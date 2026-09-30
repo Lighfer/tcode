@@ -48,6 +48,7 @@
 - 干净配置下 `providerSettingsService.getView().providers` 是否为空。若内置配置带有可见供应商，自动流程永远不会触发，必须实测。
 - Docker 镜像内的管理页与推荐模型冒烟（`smokeChecks` 尚未覆盖）；管理页在真实浏览器里的全路径。
 - M3 的测试先于实现编写，但没有逐个观察到先红后绿，不能算严格的测试先行。
+- 第三方声明清单的新鲜度：`node scripts/licenses.mjs check` 与 `check --strict` 本轮都没有运行，已知清单过期（见 M4b）。
 
 ## 4. 剩余工作（M4，按顺序）
 
@@ -64,6 +65,7 @@
 ### M4b 回归（报告真实结果，不把既有失败写成通过）
 
 - `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`、`pnpm knip`（按 Hub 与本轮文件过滤）、全量回归、Hub 测试。
+- **第三方声明清单已过期**（2026-09-30 只读检查）：`third-party/inventory.json` 记录的输入哈希有 3 个与当前文件不一致，分别是 `package.json`、`pnpm-lock.yaml`（提交 `43529f5` 时一致，由 M2 / M3 的改动造成）和 `apps/tcode-hub/package.json`（`43529f5` 时就已不一致）。预计 `node scripts/licenses.mjs check` 会失败（按 `readVerifiedNotices` 的代码推断，没有实际运行）；`readVerifiedNotices` 只被 `scripts/licenses.mjs` 与 `apps/tcode-cli/packages/cli/scripts/upload-sea-smb.mjs` 调用，桌面打包与 Hub 镜像不经过它，所以不会拦住打包。处理：先运行 `check` 确认，再用 `node scripts/licenses.mjs notices` 重新生成 `THIRD-PARTY-NOTICES.md` 与 `third-party/inventory.json`，并核对差异。该声明文件已含 `yaml@2.9.0`、`react@19.2.7`、`lucide-react@1.17.0`，内容预计基本不变（推断）。2026-09-29 本机上这条命令以退出码 1 失败过多次（当时借助临时 pnpm 包装器，约 1 分钟），日志已清理，原因未知；重跑时先把输出写入日志再看。`licenses.mjs` 的提示要求发布前再运行 `check --strict`，结果未知。
 - 既有基线：`pnpm fmt:check` 46 个文件不通过（上游遗留）；`apps/tcode-cli` lint 86 个错误 / 51 个警告；桌面端 `tsconfig.main.json` 83 个类型错误；`packages/desktop/src/main/index.ts` 有未使用导入警告。
 - 复核 `pnpm add` 在 hoisted linker 下曾出现的「-227」副作用：在干净的 `pnpm install --frozen-lockfile` 之后重跑全量回归即可确认。
 
