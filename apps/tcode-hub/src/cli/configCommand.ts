@@ -1,4 +1,4 @@
-import { CLIENT_CONFIGS_SETTING_KEY } from "../http/clientRoutes.js";
+import { ClientConfigError } from "../store/clientConfigs.js";
 import { CliUsageError, requireArg, type CliCommand } from "./command.js";
 
 function parseJsonValue(text: string): unknown {
@@ -19,21 +19,26 @@ export const configCommand: CliCommand = {
   ],
   run(args, hub) {
     const action = requireArg(args, 0, "get | set | unset");
-    const overrides = hub.settings.getJson<Record<string, unknown>>(CLIENT_CONFIGS_SETTING_KEY, {});
     if (action === "get") {
+      const overrides = hub.clientConfigs.overrides();
       const key = args[1];
       console.log(JSON.stringify(key ? overrides[key] : overrides, null, 2));
       return;
     }
     const key = requireArg(args, 1, "配置键");
     if (action === "set") {
-      overrides[key] = parseJsonValue(requireArg(args, 2, "JSON 值"));
+      const value = parseJsonValue(requireArg(args, 2, "JSON 值"));
+      try {
+        hub.clientConfigs.set(key, value);
+      } catch (error) {
+        if (error instanceof ClientConfigError) throw new CliUsageError(error.message);
+        throw error;
+      }
     } else if (action === "unset") {
-      delete overrides[key];
+      hub.clientConfigs.unset(key);
     } else {
       throw new CliUsageError(`未知子命令: ${action}`);
     }
-    hub.settings.setJson(CLIENT_CONFIGS_SETTING_KEY, overrides);
     console.log(`已更新配置项: ${key}`);
   },
 };

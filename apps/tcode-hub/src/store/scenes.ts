@@ -22,6 +22,7 @@ export function parseSceneConfigs(input: unknown): SceneConfig[] {
   if (!Array.isArray(list)) {
     throw new Error('场景配置必须是数组，或形如 {"data": [...]} 的接口响应');
   }
+  const firstIndexByKey = new Map<string, number>();
   return list.map((item, index) => {
     const scene = item as Partial<SceneConfig> | null;
     if (
@@ -33,6 +34,15 @@ export function parseSceneConfigs(input: unknown): SceneConfig[] {
     ) {
       throw new Error(`第 ${index + 1} 项场景配置缺少 namespace、scene 或 options`);
     }
+    // namespace + scene 是主键，重复项会在写入时违反唯一约束，这里提前给出可读的原因。
+    const key = JSON.stringify([scene.namespace, scene.scene]);
+    const firstIndex = firstIndexByKey.get(key);
+    if (firstIndex !== undefined) {
+      throw new Error(
+        `第 ${index + 1} 项与第 ${firstIndex + 1} 项的 namespace、scene 重复: ${scene.namespace} / ${scene.scene}`,
+      );
+    }
+    firstIndexByKey.set(key, index);
     return { namespace: scene.namespace, scene: scene.scene, options: scene.options };
   });
 }

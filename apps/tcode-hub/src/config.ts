@@ -14,6 +14,15 @@ export interface ShareLimits {
   maxTotalArtifactBytes: number;
 }
 
+/** 网页管理台配置；管理令牌未设置时整个管理台（页面与接口）不存在。 */
+export interface AdminConfig {
+  token: string | null;
+  /** 管理页（apps/tcode-hub/admin-web 构建产物）目录，缺失时页面路由返回 404。 */
+  webDir: string;
+  /** 管理界面单次上传（更新源文件、插件包）的字节上限。 */
+  maxUploadBytes: number;
+}
+
 export interface HubConfig {
   host: string;
   port: number;
@@ -24,9 +33,11 @@ export interface HubConfig {
   /** 反向代理或域名场景下显式指定的对外地址；未设置时按请求头推导。 */
   publicUrl: string | null;
   share: ShareLimits;
+  admin: AdminConfig;
 }
 
 const HUB_DEFAULT_PORT = 51234;
+const ADMIN_TOKEN_MIN_LENGTH = 16;
 
 function readPositiveNumber(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name]?.trim();
@@ -53,6 +64,18 @@ function readPublicUrl(env: NodeJS.ProcessEnv): string | null {
   return url.origin;
 }
 
+/** 令牌过短时直接报错而不是静默关闭：管理员显式想开启管理台，却给了弱口令。 */
+function readAdminToken(env: NodeJS.ProcessEnv): string | null {
+  const token = env.HUB_ADMIN_TOKEN?.trim();
+  if (!token) return null;
+  if (token.length < ADMIN_TOKEN_MIN_LENGTH) {
+    throw new Error(
+      `环境变量 HUB_ADMIN_TOKEN 去除首尾空白后至少需要 ${ADMIN_TOKEN_MIN_LENGTH} 个字符，当前长度: ${token.length}`,
+    );
+  }
+  return token;
+}
+
 export function loadHubConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
   return {
     host: env.HUB_HOST?.trim() || "0.0.0.0",
@@ -74,6 +97,13 @@ export function loadHubConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
         readPositiveNumber(env, "HUB_SHARE_MAX_TOTAL_ARTIFACT_MB", 128) * MEGABYTE,
       ),
     },
+    admin: {
+      token: readAdminToken(env),
+      webDir: resolve(env.HUB_ADMIN_WEB_DIR?.trim() || join(import.meta.dirname, "admin")),
+      maxUploadBytes: Math.round(
+        readPositiveNumber(env, "HUB_ADMIN_MAX_UPLOAD_MB", 2048) * MEGABYTE,
+      ),
+    },
   };
 }
 
@@ -85,6 +115,8 @@ export interface HubPaths {
   staticDir: string;
   pluginsDir: string;
   sharesDir: string;
+  /** 管理界面上传的暂存目录，位于数据目录内以保证与目标同一文件系统、可原子重命名；不对外提供。 */
+  uploadsDir: string;
   builtinReleaseFile: string;
 }
 
@@ -95,6 +127,7 @@ export function resolveHubPaths(config: HubConfig): HubPaths {
     staticDir,
     pluginsDir: join(config.dataDir, "plugins"),
     sharesDir: join(config.dataDir, "shares"),
+    uploadsDir: join(config.dataDir, "uploads"),
     builtinReleaseFile: join(staticDir, ...BUILTIN_RELEASE_URL_PATH.split("/").filter(Boolean)),
   };
 }

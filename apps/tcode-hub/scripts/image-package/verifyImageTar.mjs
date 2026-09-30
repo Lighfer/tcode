@@ -151,15 +151,22 @@ async function listFiles(directory, relativeTo = directory) {
   return found;
 }
 
-/** 镜像里应有的应用文件：`dist/hub.mjs` 与 `dist/web/**`，键为镜像内路径。 */
+/** 镜像里应有的应用文件：`dist/hub.mjs`、`dist/web/**` 与 `dist/admin/**`，键为镜像内路径。 */
 async function hashDistFiles(distDir) {
   try {
-    const webFiles = await listFiles(join(distDir, "web"));
+    const [webFiles, adminFiles] = await Promise.all([
+      listFiles(join(distDir, "web")),
+      listFiles(join(distDir, "admin")),
+    ]);
     const files = [
       { fullPath: join(distDir, "hub.mjs"), imagePath: "app/hub.mjs" },
       ...webFiles.map(({ fullPath, relativePath }) => ({
         fullPath,
         imagePath: `app/web/${relativePath}`,
+      })),
+      ...adminFiles.map(({ fullPath, relativePath }) => ({
+        fullPath,
+        imagePath: `app/admin/${relativePath}`,
       })),
     ];
     const hashed = await mapWithConcurrency(files, 16, async ({ fullPath, imagePath }) => [

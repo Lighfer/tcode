@@ -8,7 +8,15 @@ import {
 } from "@tcode/provider-node";
 import type { HubPaths } from "../config.js";
 
-export class CatalogError extends Error {}
+/** invalid：文件本身不合法；conflict：与已发布版本的 revision 规则冲突。 */
+export class CatalogError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "invalid" | "conflict" = "invalid",
+  ) {
+    super(message);
+  }
+}
 
 interface PublishOutcome {
   outcome: "published" | "unchanged";
@@ -26,7 +34,7 @@ interface PublishedCatalog {
   updatedAt: number;
 }
 
-type PublishedState =
+export type PublishedState =
   | { kind: "missing" }
   | { kind: "invalid"; reason: string }
   | { kind: "published"; catalog: PublishedCatalog };
@@ -102,6 +110,7 @@ export async function publishBuiltinRelease(
   if (current && next.revision < current.revision) {
     throw new CatalogError(
       `revision ${next.revision} 低于已发布的 ${current.revision}，客户端只应用更高的版本，请递增 revision`,
+      "conflict",
     );
   }
   if (current && next.revision === current.revision) {
@@ -110,6 +119,7 @@ export async function publishBuiltinRelease(
     }
     throw new CatalogError(
       `revision ${next.revision} 已发布且内容不同，客户端会拒绝同 revision 的不同内容，请递增 revision`,
+      "conflict",
     );
   }
 

@@ -72,6 +72,7 @@ describe("管理命令", () => {
   it("doctor 汇总数据库版本与发布状态", async () => {
     await runCliCommand("doctor", [], testHub.hub);
     assert.match(output.join("\n"), /结构版本 \d+/);
+    assert.match(output.join("\n"), /推荐模型配置数量: 0/);
     assert.match(output.join("\n"), /内置模型目录: 未发布/);
   });
 });

@@ -864,11 +864,7 @@ let startupOpenWorkspaceRequest: ExplicitStartupWorkspaceRequest | null =
 let forceUpdateMainWindowCreationBlocked = false;
 
 function resolveExternalWorkspaceConfirmationCopy() {
-  const effectiveLocale =
-    currentApplicationLocale === DEFAULT_LOCALE && app.isReady()
-      ? resolveSystemApplicationLocale()
-      : currentApplicationLocale;
-  return resolveExternalWorkspaceOpenDialogCopy(effectiveLocale);
+  return resolveExternalWorkspaceOpenDialogCopy(currentApplicationLocale);
 }
 
 function focusForceUpdateGateWindow() {
@@ -1868,7 +1864,6 @@ app.whenReady().then(async () => {
     session.fromPartition(EMBEDDED_BROWSER_PARTITION).protocol,
   );
   // Bootstrap: 从设置文件读取自定义数据目录，在所有 host 进程启动前生效
-  let loadedBootstrapLocale = false;
   let bootstrapSettings: AppSettings | undefined;
   try {
     bootstrapSettings = await mainSettingService.get();
@@ -1876,7 +1871,6 @@ app.whenReady().then(async () => {
       setDataBaseDir(bootstrapSettings.dataBaseDir);
     }
     if (bootstrapSettings.locale) {
-      loadedBootstrapLocale = true;
       currentApplicationLocale = bootstrapSettings.locale;
     }
     closeToTrayOnWindows = bootstrapSettings.closeToTrayOnWindows ?? true;
@@ -1917,9 +1911,6 @@ app.whenReady().then(async () => {
   }
 
   applyAppIcon(iconPath);
-  if (!loadedBootstrapLocale) {
-    currentApplicationLocale = resolveSystemApplicationLocale();
-  }
   installFinderOpenFolderWorkflow({
     platform: process.platform,
     locale: currentApplicationLocale,

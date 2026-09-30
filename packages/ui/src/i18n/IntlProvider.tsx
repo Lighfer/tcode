@@ -16,6 +16,7 @@ import {
   readSafeLocalStorage,
   writeSafeLocalStorage,
 } from "@/lib/browserEnvironment.js";
+import { resolveInitialLocalePreference } from "./initialLocalePreference.js";
 import zhCN from "./locales/zh-CN.js";
 import enUS from "./locales/en-US.js";
 
@@ -186,8 +187,8 @@ export function TCodeIntlProvider({
     writeSafeLocalStorage(LOCALE_PREFERENCE_KEY, preference);
   }, []);
 
-  const [localePreference, setLocalePreferenceState] = useState<LocalePreference>(
-    () => initialLocale ?? readStoredPreference() ?? "system",
+  const [localePreference, setLocalePreferenceState] = useState<LocalePreference>(() =>
+    resolveInitialLocalePreference({ initialLocale, storedPreference: readStoredPreference() }),
   );
   const [systemLocale, setSystemLocale] = useState<Locale>(() => resolveNavigatorSystemLocale());
   const enqueueLocalePreferenceUpdate = useCallback(

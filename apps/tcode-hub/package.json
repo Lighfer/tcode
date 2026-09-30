@@ -8,25 +8,35 @@
   "scripts": {
     "build": "tsup",
     "build:web": "node scripts/build-web.mjs",
-    "bundle": "pnpm run build && pnpm run build:web",
+    "build:admin": "node scripts/build-admin.mjs",
+    "dev:admin": "vite --config admin-web/vite.config.ts",
+    "bundle": "pnpm run build && pnpm run build:web && pnpm run build:admin",
     "start": "node dist/hub.mjs serve",
     "package:image": "node scripts/build-image-package.mjs",
     "smoke:image": "node scripts/smoke-image.mjs",
-    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "test": "node --import tsx --test \"test/**/*.test.ts\" \"admin-web/test/**/*.test.ts\"",
     "lint": "oxlint"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.11",
     "hono": "^4.12.9",
+    "yaml": "^2.9.0",
     "yauzl": "^3.3.0",
     "zod": "4.6.5"
   },
   "devDependencies": {
     "@tcode/provider-node": "workspace:*",
     "@types/node": "^25.5.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
     "@types/yauzl": "^2.10.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "lucide-react": "^1.17.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
     "tsup": "^8.4.0",
     "tsx": "^4.19.4",
-    "typescript": "^6.0.2"
+    "typescript": "^6.0.2",
+    "vite": "^8.0.8"
   }
 }

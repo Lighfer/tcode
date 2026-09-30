@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { CLIENT_CONFIGS_SETTING_KEY } from "../src/http/clientRoutes.js";
+import { CLIENT_CONFIGS_SETTING_KEY } from "../src/store/clientConfigs.js";
 import { parseSceneConfigs } from "../src/store/scenes.js";
 import { createTestHub, type TestHub } from "./helpers.js";
 

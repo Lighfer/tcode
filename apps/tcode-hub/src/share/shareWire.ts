@@ -10,7 +10,7 @@ export type AccessMode = (typeof ACCESS_MODES)[number];
 const ARTIFACT_TYPES = ["pdf", "pptx", "docx", "xlsx", "image", "html", "md", "text"] as const;
 type ArtifactType = (typeof ARTIFACT_TYPES)[number];
 
-export interface AllowedArtifact {
+interface AllowedArtifact {
   type: ArtifactType;
   extensions: string[];
   mime_types: string[];

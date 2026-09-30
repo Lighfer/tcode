@@ -10,6 +10,9 @@ services:
       # 仅在反向代理或域名访问时设置，且必须与客户端配置的服务端点同源；
       # 客户端直接访问 IP:端口 时留空，Hub 按请求的 Host 推导对外地址。
       HUB_PUBLIC_URL: "${HUB_PUBLIC_URL:-}"
+      # 管理台令牌（至少 16 个字符）。留空则不提供管理页与 /admin/api；
+      # 设置后请只在可信内网使用，http 访问时令牌以明文传输。
+      HUB_ADMIN_TOKEN: "${HUB_ADMIN_TOKEN:-}"
     volumes:
       # 更新源文件放在 ./data/static，见 README；请先手工创建该目录，保证目录属于当前管理员。
       - ./data:/data

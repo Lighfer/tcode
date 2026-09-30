@@ -11,6 +11,12 @@ export {
   type ProviderSettingsRemoteModelsResult,
   type ProviderSettingsView,
 } from "./model-provider/providerFacadeServices.js";
+export type {
+  HubProviderApiType,
+  HubProviderPreset,
+  HubProviderPresetsResult,
+  HubProviderPresetsUnavailableReason,
+} from "./model-provider/hubProviderPresets.js";
 export {
   createAccountRequestAuthService,
   type IAccountRequestAuthService,

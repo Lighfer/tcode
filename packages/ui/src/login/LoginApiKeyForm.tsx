@@ -4,37 +4,33 @@ import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
 import {
   TID_LOGIN_API_KEY_CONTINUE_BUTTON,
   TID_LOGIN_API_KEY_ERROR,
-  TID_LOGIN_API_KEY_INPUT,
-  TID_LOGIN_API_KEY_PROVIDER_ITEM,
-  TID_LOGIN_API_KEY_PROVIDER_TRIGGER,
   TID_LOGIN_API_KEY_SKIP_BUTTON,
-  testId,
 } from "@tcode/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
 import { useProviderSettingsView } from "@/hooks/useProviderSettingsView.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
-import { ProviderLogo } from "@/settings/model-provider-section/ProviderLogo.js";
 import {
+  LOGIN_CUSTOM_TEMPLATE_VALUE,
   buildLoginApiKeyDefaultModelPreferenceFromSelection,
   buildLoginApiKeySkipSettings,
   listLoginApiKeyTemplates,
   resolveLoginApiKeyDefaultTemplateId,
   resolveLoginApiKeyProbeModelId,
-  shouldShowLoginApiKeyLink,
 } from "@/login/LoginApiKeyForm.helpers.js";
+import { LoginApiKeyField } from "@/login/LoginApiKeyField.js";
+import { LoginCustomProviderFields } from "@/login/LoginCustomProviderFields.js";
+import { LoginHubPresetsNotice, LoginHubPresetsProgress } from "@/login/LoginHubPresetsStatus.js";
+import { LoginProviderSelect } from "@/login/LoginProviderSelect.js";
 import { connectLoginApiKeyProvider } from "@/login/loginApiKeyContinue.js";
+import type {
+  LoginProviderVerifyDeps,
+  LoginProviderVerifyResult,
+} from "@/login/loginProviderVerify.js";
+import { useLoginCustomProvider } from "@/login/useLoginCustomProvider.js";
+import { useLoginHubPresets } from "@/login/useLoginHubPresets.js";
 import { useTCodeStore } from "@/store/StoreProvider.js";
 
 interface LoginApiKeyFormProps {
@@ -42,9 +38,20 @@ interface LoginApiKeyFormProps {
   onSkipped: () => void | Promise<void>;
 }
 
+const PROBE_ERROR_MESSAGE_ID = {
+  auth: "login.apiKey.error.auth",
+  endpoint: "login.apiKey.error.endpoint",
+  model: "login.apiKey.error.model",
+} as const;
+
+const CUSTOM_INVALID_MESSAGE_ID = {
+  "empty-base-url": "login.custom.error.emptyBaseUrl",
+  "invalid-base-url": "login.custom.error.invalidBaseUrl",
+  "empty-model": "login.custom.error.emptyModel",
+} as const;
+
 export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
   const { intl, locale } = useTCodeIntl();
-  const platform = usePlatform();
   const { fileService, modelSelectionService, providerSettingsService, settingService } =
     useServices();
   const markApiKeyLoginSuccess = useTCodeStore((state) => state.markApiKeyLoginSuccess);
@@ -54,6 +61,8 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
   const [phase, setPhase] = useState<"save" | "probe" | null>(null);
   const [skipping, setSkipping] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const custom = useLoginCustomProvider();
+  const hubPresets = useLoginHubPresets(onSaved);
   const providerSettingsRead = useProviderSettingsView();
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
@@ -61,6 +70,7 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
     () => listLoginApiKeyTemplates(providerSettingsView?.providerTemplates),
     [providerSettingsView?.providerTemplates],
   );
+  const isCustom = templateId === LOGIN_CUSTOM_TEMPLATE_VALUE;
   const selectedTemplateId = templates.some((template) => template.templateId === templateId)
     ? templateId
     : resolveLoginApiKeyDefaultTemplateId(templates);
@@ -70,8 +80,59 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
     : intl.formatMessage({ id: "login.apiKey.providerLabel" });
   const templateAccess = selectedTemplate?.config.access;
   const apiKeyUrl = isApiKeyAccess(templateAccess) ? templateAccess.apiKeyManagementUrl : undefined;
-  // 用户已经输入或回填 API Key 后，右侧获取入口会挤占密码输入区域。
-  const showApiKeyLink = shouldShowLoginApiKeyLink(apiKeyValue, apiKeyUrl ?? undefined);
+  const busy = phase !== null || skipping || custom.fetching;
+
+  const verifyDeps = (): LoginProviderVerifyDeps => ({
+    readModelId: async (providerId) =>
+      resolveLoginApiKeyProbeModelId(await modelSelectionService.getView(), providerId),
+    ensureConversationWorkspace: () => fileService.ensureConversationWorkspace(),
+    testModelConnectivity: async (input) => {
+      setPhase("probe");
+      return providerSettingsService.testModelConnectivity(input);
+    },
+  });
+
+  const finishConnect = async (result: LoginProviderVerifyResult) => {
+    setPendingProviderId(result.providerId);
+    if (result.status === "failed") {
+      logger.warn("[LoginEntry] 供应商连通性探测未通过", {
+        templateId: isCustom ? LOGIN_CUSTOM_TEMPLATE_VALUE : selectedTemplateId,
+        kind: result.kind,
+      });
+      setError(
+        result.kind === "other"
+          ? intl.formatMessage(
+              { id: "login.apiKey.error.other" },
+              {
+                reason: result.detail || intl.formatMessage({ id: "login.apiKey.error.unknown" }),
+              },
+            )
+          : intl.formatMessage({ id: PROBE_ERROR_MESSAGE_ID[result.kind] }),
+      );
+      return;
+    }
+    const defaultModelPreference = buildLoginApiKeyDefaultModelPreferenceFromSelection(
+      await modelSelectionService.getView(),
+      result.providerId,
+    );
+    markApiKeyLoginSuccess(defaultModelPreference);
+    await onSaved();
+  };
+
+  const reportSaveError = (saveError: unknown) => {
+    logger.error("[LoginEntry] 保存 API Key provider 失败", {
+      templateId: isCustom ? LOGIN_CUSTOM_TEMPLATE_VALUE : selectedTemplateId,
+      error: saveError,
+    });
+    setError(
+      intl.formatMessage(
+        { id: "login.apiKey.saveError" },
+        {
+          error: saveError instanceof Error ? saveError.message : String(saveError),
+        },
+      ),
+    );
+  };
 
   const saveApiKeyProvider = async () => {
     setPhase("save");
@@ -88,13 +149,7 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
           createPersonalProvider: (input) => providerSettingsService.createPersonalProvider(input),
           deletePersonalProvider: (providerId) =>
             providerSettingsService.deletePersonalProvider(providerId),
-          readModelId: async (providerId) =>
-            resolveLoginApiKeyProbeModelId(await modelSelectionService.getView(), providerId),
-          ensureConversationWorkspace: () => fileService.ensureConversationWorkspace(),
-          testModelConnectivity: async (input) => {
-            setPhase("probe");
-            return providerSettingsService.testModelConnectivity(input);
-          },
+          ...verifyDeps(),
         },
       );
       if (result.status === "invalid") {
@@ -111,50 +166,55 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
         );
         return;
       }
-      setPendingProviderId(result.providerId);
-      if (result.status === "failed") {
-        logger.warn("[LoginEntry] API Key 连通性探测未通过", {
-          templateId: selectedTemplateId,
-          kind: result.kind,
-        });
-        const probeErrorId = {
-          auth: "login.apiKey.error.auth",
-          endpoint: "login.apiKey.error.endpoint",
-          model: "login.apiKey.error.model",
-        } as const;
-        setError(
-          result.kind === "other"
-            ? intl.formatMessage(
-                { id: "login.apiKey.error.other" },
-                {
-                  reason: result.detail || intl.formatMessage({ id: "login.apiKey.error.unknown" }),
-                },
-              )
-            : intl.formatMessage({ id: probeErrorId[result.kind] }),
-        );
-        return;
-      }
-      const defaultModelPreference = buildLoginApiKeyDefaultModelPreferenceFromSelection(
-        await modelSelectionService.getView(),
-        result.providerId,
-      );
-      markApiKeyLoginSuccess(defaultModelPreference);
-      await onSaved();
+      await finishConnect(result);
     } catch (saveError) {
-      logger.error("[LoginEntry] 保存 API Key provider 失败", {
-        templateId: selectedTemplateId,
-        error: saveError,
-      });
-      setError(
-        intl.formatMessage(
-          { id: "login.apiKey.saveError" },
-          {
-            error: saveError instanceof Error ? saveError.message : String(saveError),
-          },
-        ),
-      );
+      reportSaveError(saveError);
     } finally {
       setPhase(null);
+    }
+  };
+
+  const saveCustomProvider = async () => {
+    setPhase("save");
+    setError(null);
+    try {
+      const result = await custom.connect(pendingProviderId, verifyDeps());
+      if (result.status === "invalid") {
+        setError(intl.formatMessage({ id: CUSTOM_INVALID_MESSAGE_ID[result.reason] }));
+        return;
+      }
+      await finishConnect(result);
+    } catch (saveError) {
+      reportSaveError(saveError);
+    } finally {
+      setPhase(null);
+    }
+  };
+
+  const fetchCustomModels = async () => {
+    setError(null);
+    try {
+      const result = await custom.fetchModels(pendingProviderId);
+      if (result.status === "invalid") {
+        setError(intl.formatMessage({ id: CUSTOM_INVALID_MESSAGE_ID[result.reason] }));
+        return;
+      }
+      setPendingProviderId(result.providerId);
+      if (result.status === "failed") {
+        logger.warn("[LoginEntry] 获取自定义供应商模型列表失败", { detail: result.detail });
+        setError(
+          intl.formatMessage(
+            { id: "login.custom.fetchError" },
+            {
+              reason: result.detail || intl.formatMessage({ id: "login.apiKey.error.unknown" }),
+            },
+          ),
+        );
+      } else if (result.modelIds.length === 0) {
+        setError(intl.formatMessage({ id: "login.custom.fetchEmpty" }));
+      }
+    } catch (fetchError) {
+      reportSaveError(fetchError);
     }
   };
 
@@ -184,87 +244,51 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
     }
   };
 
-  const busy = phase !== null || skipping;
+  const canContinue = isCustom
+    ? custom.canSubmit
+    : Boolean(apiKeyValue.trim()) && Boolean(selectedTemplateId);
+
+  if (hubPresets.phase !== "done") return <LoginHubPresetsProgress phase={hubPresets.phase} />;
 
   return (
     <div className="space-y-4">
+      {hubPresets.reason ? <LoginHubPresetsNotice reason={hubPresets.reason} /> : null}
       <div className="space-y-2">
         <h2 className="text-ui-base font-medium text-foreground">
           {intl.formatMessage({ id: "login.apiKey.title" })}
         </h2>
         <div className="space-y-2">
-          <div>
-            <Select
-              value={selectedTemplateId ?? undefined}
-              onValueChange={(value) => setTemplateId(value)}
-              disabled={busy || templates.length === 0}
-            >
-              <SelectTrigger
-                id="login-api-key-provider"
-                size="lg"
-                className="h-10 w-full text-ui-base"
-                data-testid={TID_LOGIN_API_KEY_PROVIDER_TRIGGER}
-                aria-label={intl.formatMessage({
-                  id: "login.apiKey.providerLabel",
-                })}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="end" className="rounded-lg">
-                {templates.map((template) => (
-                  <SelectItem
-                    key={template.templateId}
-                    value={template.templateId}
-                    className="rounded-md"
-                    data-testid={testId(TID_LOGIN_API_KEY_PROVIDER_ITEM, template.templateId)}
-                  >
-                    <ProviderLogo logo={template.config.logo} className="size-4" />
-                    {resolveProviderTemplateName(template.templateId, template, locale)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="relative">
-            <Input
-              id="login-api-key"
-              type="password"
-              size="lg"
-              className={`h-10 w-full text-ui-base ${showApiKeyLink ? "pr-28" : ""}`}
-              data-testid={TID_LOGIN_API_KEY_INPUT}
-              aria-label={intl.formatMessage({
-                id: "login.apiKey.placeholder",
-              })}
-              value={apiKeyValue}
-              placeholder={intl.formatMessage({
-                id: "login.apiKey.placeholder",
-              })}
-              autoComplete="off"
-              onChange={(event) => {
-                setApiKeyValue(event.target.value);
-                setError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && apiKeyValue.trim() && !busy) {
-                  void saveApiKeyProvider();
-                }
+          <LoginProviderSelect
+            templates={templates}
+            value={(isCustom ? LOGIN_CUSTOM_TEMPLATE_VALUE : selectedTemplateId) ?? undefined}
+            disabled={busy}
+            onChange={(value) => {
+              setTemplateId(value);
+              setError(null);
+            }}
+          />
+          {isCustom ? (
+            <LoginCustomProviderFields
+              custom={custom}
+              disabled={busy}
+              onEdited={() => setError(null)}
+              onFetchModels={() => void fetchCustomModels()}
+              onSubmit={() => {
+                if (custom.canSubmit && !busy) void saveCustomProvider();
               }}
             />
-            {showApiKeyLink ? (
-              <button
-                type="button"
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ui-base font-medium text-brand underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-                disabled={busy}
-                onClick={() => {
-                  if (apiKeyUrl) {
-                    platform.openExternal(apiKeyUrl);
-                  }
-                }}
-              >
-                {intl.formatMessage({ id: "login.apiKey.getApiKey" })}
-              </button>
-            ) : null}
-          </div>
+          ) : (
+            <LoginApiKeyField
+              value={apiKeyValue}
+              apiKeyUrl={apiKeyUrl}
+              disabled={busy}
+              onChange={(value) => {
+                setApiKeyValue(value);
+                setError(null);
+              }}
+              onSubmit={() => void saveApiKeyProvider()}
+            />
+          )}
         </div>
       </div>
 
@@ -281,8 +305,8 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
           className="h-10 w-full text-ui-base"
           size="lg"
           data-testid={TID_LOGIN_API_KEY_CONTINUE_BUTTON}
-          disabled={!apiKeyValue.trim() || !selectedTemplateId || busy}
-          onClick={() => void saveApiKeyProvider()}
+          disabled={!canContinue || busy}
+          onClick={() => void (isCustom ? saveCustomProvider() : saveApiKeyProvider())}
         >
           {phase ? <Loader2Icon className="size-4 animate-spin" /> : null}
           {intl.formatMessage({

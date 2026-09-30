@@ -1,5 +1,6 @@
-# 构建上下文为 apps/tcode-hub；先在该目录执行 `pnpm run bundle` 生成 dist/hub.mjs 与 dist/web。
+# 构建上下文为 apps/tcode-hub；先在该目录执行 `pnpm run bundle` 生成 dist/hub.mjs、dist/web 与 dist/admin。
 # hub.mjs 已内联全部依赖，镜像内不需要 node_modules；SQLite 使用 Node 内置的 node:sqlite，因此要求 Node 24。
+# 管理页（admin）只有设置了 HUB_ADMIN_TOKEN 时才会被 Hub 提供。
 FROM node:24-alpine
 
 ENV NODE_ENV=production \
@@ -10,6 +11,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY dist/hub.mjs ./hub.mjs
 COPY dist/web ./web
+COPY dist/admin ./admin
 
 VOLUME ["/data"]
 EXPOSE 51234

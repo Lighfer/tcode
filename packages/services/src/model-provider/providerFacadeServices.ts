@@ -18,6 +18,7 @@ import {
   type SavePersonalModelDraftInput,
   isApiKeyAccess,
 } from "@tcode/provider";
+import { loadHubProviderPresets, type HubProviderPresetsResult } from "./hubProviderPresets.js";
 import {
   fetchProviderRemoteModels,
   ProviderRemoteModelsError,
@@ -97,6 +98,8 @@ export interface IProviderSettingsService {
   testModelConnectivity(
     input: ProviderSettingsConnectivityRequest,
   ): Promise<ModelConnectivityResult>;
+  /** 读取内网 Hub 上的推荐模型配置，供欢迎页在本机没有供应商时自动配置；失败以结果值返回。 */
+  fetchHubProviderPresets(): Promise<HubProviderPresetsResult>;
 }
 
 export const IProviderSettingsService = createServiceDescriptor<IProviderSettingsService>(
@@ -296,6 +299,7 @@ export function createProviderSettingsService(
         modelId: input.modelId,
       });
     },
+    fetchHubProviderPresets: () => loadHubProviderPresets(),
   };
 }
 

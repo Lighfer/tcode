@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { CLIENT_CONFIGS_SETTING_KEY } from "../src/http/clientRoutes.js";
+import { CLIENT_CONFIGS_SETTING_KEY } from "../src/store/clientConfigs.js";
 import { createTestHub, listenOnAddress, type TestHub } from "./helpers.js";
 import { fetchApiClient, importRepoModule } from "./repoModules.js";
 

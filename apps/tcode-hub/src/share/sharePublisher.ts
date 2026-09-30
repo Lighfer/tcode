@@ -26,7 +26,7 @@ function sha256Hex(bytes: Uint8Array): string {
 export class SharePublisher {
   constructor(private readonly deps: ShareDeps) {}
 
-  capabilities() {
+  capabilities(): ReturnType<typeof buildCapabilities> {
     return buildCapabilities(this.deps.limits);
   }
 

@@ -5,6 +5,9 @@ import { encodeCustomModelValue } from "@/lib/tcodeCustomModelValue.js";
 
 export type LoginApiKeyTemplate = ProviderSettingsView["providerTemplates"][number];
 
+/** 供应商下拉里「自定义（OpenAI 兼容）」项的取值；不会与任何模板 ID 冲突。 */
+export const LOGIN_CUSTOM_TEMPLATE_VALUE = "__custom__";
+
 export function listLoginApiKeyTemplates(
   templates: readonly LoginApiKeyTemplate[] | null | undefined,
 ): LoginApiKeyTemplate[] {

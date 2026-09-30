@@ -571,6 +571,39 @@ const enUS: Record<string, string> = {
     "Built-in provider configuration for {provider} was not found. Please try again later.",
   "login.apiKey.saveError": "Failed to save API key: {error}",
   "login.apiKey.skipError": "Failed to skip API key setup: {error}",
+  "login.custom.option": "Custom (OpenAI-compatible)",
+  "login.custom.baseUrlPlaceholder": "Endpoint URL, e.g. http://192.168.1.10:8000/v1",
+  "login.custom.apiKeyPlaceholder": "API key (optional, leave blank if no auth)",
+  "login.custom.modelPlaceholder": "Model ID, e.g. Qwen3-32B",
+  "login.custom.fetchModels": "Fetch model list",
+  "login.custom.fetchingModels": "Fetching model list",
+  "login.custom.modelPickerPlaceholder": "Pick from the models the endpoint returned",
+  "login.custom.fetchEmpty": "The endpoint returned no models. Enter a model ID manually.",
+  "login.custom.fetchError":
+    "Failed to fetch the model list: {reason}. Enter a model ID manually to continue.",
+  "login.custom.error.emptyBaseUrl": "Enter the endpoint URL.",
+  "login.custom.error.invalidBaseUrl": "The endpoint URL must start with http:// or https://.",
+  "login.custom.error.emptyModel": "Enter a model ID.",
+  "login.hubPresets.checking": "Reading the recommended model setup from the Hub…",
+  "login.hubPresets.provisioning":
+    "Creating providers from the recommended setup and testing the connection…",
+  "login.hubPresets.fallback":
+    "The Hub's recommended setup was not used. Please configure it manually.",
+  "login.hubPresets.reason.timeout": "Connecting to the Hub timed out.",
+  "login.hubPresets.reason.network":
+    "Could not reach the Hub. Check the intranet address and network.",
+  "login.hubPresets.reason.httpError": "The Hub returned an error ({detail}).",
+  "login.hubPresets.reason.invalidResponse":
+    "The recommended setup returned by the Hub is malformed.",
+  "login.hubPresets.reason.provision": "Failed to create the provider: {detail}",
+  "login.hubPresets.reason.auth":
+    "The API key provided by the Hub is invalid or not allowed. Ask the administrator to check it.",
+  "login.hubPresets.reason.endpoint":
+    "The model endpoint registered on the Hub could not be reached. Check the network or ask the administrator.",
+  "login.hubPresets.reason.model":
+    "The model service responded, but the default model registered on the Hub is unavailable. Ask the administrator to check the model ID.",
+  "login.hubPresets.reason.other": "Connection failed: {reason}",
+  "login.hubPresets.reason.unknown": "Connection failed.",
   "login.skip": "Skip for now",
   "settings.onboarding": "Onboard",
   "settings.onboardingDescription":

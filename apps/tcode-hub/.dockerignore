@@ -1,3 +1,4 @@
 *
 !dist/hub.mjs
 !dist/web
+!dist/admin

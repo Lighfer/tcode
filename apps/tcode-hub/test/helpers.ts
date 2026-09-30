@@ -6,7 +6,7 @@ import { serve } from "@hono/node-server";
 import type { Hono } from "hono";
 import { loadHubConfig } from "../src/config.js";
 import { createHubContext, type HubContext } from "../src/context.js";
-import { createHubApp } from "../src/http/app.js";
+import { createHubApp, type HubAppOptions } from "../src/http/app.js";
 
 export interface TestHub {
   hub: HubContext;
@@ -16,17 +16,21 @@ export interface TestHub {
 }
 
 /** 在独立临时目录中创建完整 Hub（真实 SQLite 与文件系统），测试结束后整体清理。 */
-export async function createTestHub(env: NodeJS.ProcessEnv = {}): Promise<TestHub> {
+export async function createTestHub(
+  env: NodeJS.ProcessEnv = {},
+  appOptions: HubAppOptions = {},
+): Promise<TestHub> {
   const root = await mkdtemp(join(tmpdir(), "tcode-hub-test-"));
   const config = loadHubConfig({
     HUB_DATA_DIR: join(root, "data"),
     HUB_WEB_DIR: join(root, "web"),
+    HUB_ADMIN_WEB_DIR: join(root, "admin"),
     ...env,
   });
   const hub = createHubContext(config);
   return {
     hub,
-    app: createHubApp(hub),
+    app: createHubApp(hub, appOptions),
     root,
     async dispose() {
       if (hub.db.isOpen) hub.db.close();

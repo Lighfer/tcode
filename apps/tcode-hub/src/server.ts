@@ -1,11 +1,13 @@
 import { serve } from "@hono/node-server";
+import { clearStagedUploads } from "./admin/adminBody.js";
 import type { HubContext } from "./context.js";
 import { createHubApp } from "./http/app.js";
 import { logError, logInfo } from "./logger.js";
 import { startShareGc } from "./share/shareLifecycle.js";
 
 /** 启动 HTTP 服务并在收到终止信号时有序关闭，保证 SQLite WAL 正常落盘。 */
-export function startServer(hub: HubContext): Promise<void> {
+export async function startServer(hub: HubContext): Promise<void> {
+  await clearStagedUploads(hub.paths.uploadsDir);
   const app = createHubApp(hub);
   return new Promise((resolveStarted, rejectStarted) => {
     let stopShareGc: (() => void) | undefined;

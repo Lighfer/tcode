@@ -36,6 +36,8 @@ const DIST_FILES: Record<string, string> = {
   "hub.mjs": "console.log('hub');",
   "web/index.html": "<!doctype html>",
   [`web/${LONG_ASSET}`]: "export {};",
+  "admin/index.html": "<!doctype html>",
+  "admin/assets/index-abc.js": "export {};",
 };
 const TAGS = ["tcode-hub:0.0.6", "tcode-hub:latest"];
 const AARCH64 = 183;
@@ -139,7 +141,7 @@ describe("镜像归档静态自检", () => {
     assert.equal(result.ok, true);
     assert.deepEqual(result.summary, {
       layerCount: 2,
-      appFileCount: 3,
+      appFileCount: 5,
       architecture: "arm64",
       nodeElfMachine: AARCH64,
     });
@@ -190,6 +192,14 @@ describe("镜像归档静态自检", () => {
     );
     const result = await verify({ imageFiles: withoutLong });
     assert.match(result.problems.join("\n"), /缺失.*chunk-/);
+  });
+
+  it("镜像缺少管理页文件时报告", async () => {
+    const withoutAdmin = Object.fromEntries(
+      Object.entries(DIST_FILES).filter(([path]) => !path.startsWith("admin/")),
+    );
+    const result = await verify({ imageFiles: withoutAdmin });
+    assert.match(result.problems.join("\n"), /缺失.*app\/admin\/index\.html/);
   });
 
   it("镜像监听相关环境变量被改动时报告", async () => {

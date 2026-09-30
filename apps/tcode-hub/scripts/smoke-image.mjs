@@ -17,6 +17,8 @@ const CHECKS_SCRIPT = join(HUB_ROOT, "scripts/image-package/smokeChecks.mjs");
 const CHECKS_PATH_IN_CONTAINER = "/tmp/smoke-checks.mjs";
 /** Dockerfile 的 HEALTHCHECK 间隔为 30 秒，首次探测在启动后约 30 秒。 */
 const HEALTHY_TIMEOUT_MS = 60_000;
+/** 仅用于冒烟容器的一次性令牌，让管理台随容器启用以便检查；容器与数据卷随后即被清理。 */
+const SMOKE_ADMIN_TOKEN = "smoke-admin-token-0123456789";
 
 const USAGE = `用法: node scripts/smoke-image.mjs [选项]
 
@@ -85,7 +87,17 @@ async function main() {
       buildxLoadArgs({ platform, tag: image, contextDir: runner.toDockerPath(HUB_ROOT) }),
     );
     runDocker(runner, ["volume", "create", volume]);
-    runDocker(runner, ["run", "-d", "--name", container, "-v", `${volume}:/data`, image]);
+    runDocker(runner, [
+      "run",
+      "-d",
+      "--name",
+      container,
+      "-e",
+      `HUB_ADMIN_TOKEN=${SMOKE_ADMIN_TOKEN}`,
+      "-v",
+      `${volume}:/data`,
+      image,
+    ]);
     runDocker(runner, [
       "cp",
       runner.toDockerPath(CHECKS_SCRIPT),

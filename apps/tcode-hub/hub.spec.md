@@ -7,8 +7,10 @@ TCode Hub 是部署在内网的单进程服务，向 TCode 客户端提供原本
 
 - 单进程 HTTP 服务（Hono + `@hono/node-server`），数据库为 `node:sqlite`（WAL），运行时要求 Node 24。
 - 发行物是 `dist/hub.mjs` 单文件 bundle，依赖全部内联，镜像内不需要 `node_modules`。
-- 管理操作只通过容器内 CLI（`node hub.mjs <命令>`）完成，Hub 不提供管理 HTTP 接口，
-  客户端可访问的接口全部免登录（内网信任模型）。
+- 管理操作有两个入口：容器内 CLI（`node hub.mjs <命令>`），以及默认关闭的网页管理台
+  （设置 `HUB_ADMIN_TOKEN` 后启用，见「管理界面与管理接口」）。二者共用同一套存储与校验逻辑。
+- 客户端可访问的接口（配置、场景、推荐模型配置、更新源、插件市场、模型目录、分享）全部免登录（内网信任模型）；
+  只有 `/admin` 与 `/admin/api/*` 需要管理令牌。
 
 ### 环境变量
 
@@ -25,17 +27,21 @@ TCode Hub 是部署在内网的单进程服务，向 TCode 客户端提供原本
 | `HUB_SHARE_MAX_ARTIFACTS`         | `50`                       | 单次分享最大附件数                                                           |
 | `HUB_SHARE_MAX_ARTIFACT_MB`       | `32`                       | 单个附件上限                                                                 |
 | `HUB_SHARE_MAX_TOTAL_ARTIFACT_MB` | `128`                      | 附件总大小上限                                                               |
+| `HUB_ADMIN_TOKEN`                 | 空                         | 管理令牌；为空时关闭网页管理台与管理接口，设置后至少 16 个字符               |
+| `HUB_ADMIN_WEB_DIR`               | `<hub.mjs 所在目录>/admin` | 管理页构建产物目录                                                           |
+| `HUB_ADMIN_MAX_UPLOAD_MB`         | `2048`                     | 管理界面单次上传（更新源文件、插件包）的大小上限                             |
 
-非法取值（非正数、非法 URL）在启动时直接报错，不回退默认值。
+非法取值（非正数、非法 URL、过短的管理令牌）在启动时直接报错，不回退默认值。
 
 ### 数据目录布局
 
 ```
 <HUB_DATA_DIR>/
-  hub.sqlite     配置、场景模板、插件索引、分享元数据
+  hub.sqlite     配置、场景模板、推荐模型配置、插件索引、分享元数据
   static/        静态根目录：更新源、远程运行时资产、内置模型目录发布文件
   plugins/       插件 zip 包
   shares/        分享附件文件
+  uploads/       管理界面上传的暂存文件（不对外提供；启动时清空，校验通过后原子移入目标位置）
 ```
 
 ## 通用约定
@@ -65,6 +71,12 @@ TCode Hub 是部署在内网的单进程服务，向 TCode 客户端提供原本
 
 返回 `scenes import` 导入的场景模板数组，按 `namespace`、`scene` 排序；未导入时为空数组。
 
+### `GET /api/v1/client/provider-presets`
+
+返回管理员登记的推荐模型配置，见「推荐模型配置」。响应 `data.presets` 为数组，按创建先后排序，未登记时为空数组；
+每项含 `id`、`name`、`apiType`、`baseUrl`、`apiKey`（未设置时为 `null`）、`modelIds`、`defaultModelId`。
+`Cache-Control: no-store`：响应含 Key 明文，不允许被中间缓存保存。
+
 ### 静态文件（`static/` 根目录）
 
 - 仅支持 `GET`/`HEAD`；不存在的文件返回真实 404，不回退成页面；不列目录。
@@ -79,9 +91,9 @@ TCode Hub 是部署在内网的单进程服务，向 TCode 客户端提供原本
 - `GET /share/:code`、`GET /cn/share/:code` 返回 `HUB_WEB_DIR/index.html`，由前端解析分享码。
 - `/assets/*` 等前端资源从 `HUB_WEB_DIR` 提供，`/assets/` 下带哈希资源 `immutable` 长期缓存，入口页 `no-cache`。
 - `HUB_WEB_DIR` 不存在时落地页路由返回 404。
-- 落地页构建产物来自 `packages/web`：`pnpm --dir apps/tcode-hub bundle` 依次生成 `dist/hub.mjs` 与 `dist/web`
-  （`build:web` 以 `TCODE_ENV=production` 构建并排除 sourcemap；入口页或样式表引用外部主机资源时构建失败，
-  保证在无互联网的内网中可完整加载）。页面加载只访问同源资源，预览数据来自
+- 落地页构建产物来自 `packages/web`：`pnpm --dir apps/tcode-hub bundle` 依次生成 `dist/hub.mjs`、`dist/web`
+  与管理页 `dist/admin`（`build:web` 以 `TCODE_ENV=production` 构建并排除 sourcemap；入口页或样式表引用外部主机资源时
+  构建失败，保证在无互联网的内网中可完整加载）。页面加载只访问同源资源，预览数据来自
   `GET /api/v1/shares/<分享码>/preview`。
 - 页面以 `tcode://share/import?code=<分享码>` 引导用户回到桌面端继续会话。浏览器内不提供账号登录：
   匿名访问私有分享时提示「请在桌面端打开此分享，或使用公开链接」。
@@ -139,6 +151,35 @@ Hub 托管管理员发布的插件包，客户端把它当作默认登记的第�
   响应体上限 10 MB，两次请求合计限时 20 秒。因此 `HUB_PUBLIC_URL` 必须与客户端配置的服务端点同源，
   否则客户端拒绝下载。
 - 已发布文件被手工改坏时，`catalog show` 与 `doctor` 标记为「已发布但无法解析」，重新发布直接覆盖。
+
+### 推荐模型配置
+
+管理员登记内网模型服务（接口地址、协议、模型、可选 Key），客户端在**首次运行且本机没有任何供应商**时
+读取并为本机创建对应供应商，新装机器无需手工填写即可使用。与「内置模型目录」的区别：目录是供用户在下拉里选择的
+供应商模板，不含 Key，也不会自动创建；推荐模型配置只服务于首次运行的自动配置。
+只能通过网页管理台维护（需设置 `HUB_ADMIN_TOKEN`），没有对应的 CLI 命令。
+
+字段与校验（管理接口写入时逐项校验，不合法一律 400 且不入库；客户端接口只输出已通过校验的数据）：
+
+| 字段             | 规则                                                                                                      |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `id`             | Hub 生成的 UUID，创建后不变                                                                               |
+| `name`           | 供应商名称，去除首尾空白后 1–64 个字符，不含控制字符；不区分英文字母大小写唯一，重复返回 409              |
+| `apiType`        | `openai-chat-completions`、`openai-responses`、`anthropic-messages` 之一，与客户端供应商协议枚举一致      |
+| `baseUrl`        | `http` 或 `https` 绝对地址，不含用户名密码与片段（`#`），去掉首尾空白与末尾 `/`；不自动补 `/v1`，前缀写全 |
+| `modelIds`       | 1–50 个模型 ID，每个去除首尾空白后 1–200 个字符且不含控制字符，不重复                                     |
+| `defaultModelId` | 必须出现在 `modelIds` 中；省略时取第一个                                                                  |
+| `apiKey`         | 可选，1–512 个字符，不含空白与控制字符（会进入请求头）；未设置时客户端接口下发 `null`                     |
+
+- 排序：按创建先后。第一项是客户端首次自动配置时验证连通性的供应商，其默认模型成为客户端的默认模型。
+- 数据库结构版本 4 新增 `provider_presets` 表，`name` 上有不区分英文字母大小写的唯一索引。
+- **API Key 明文下发的风险**：客户端接口免登录，知道 Hub 地址的任何内网主机都能读到下发的 Key，Key 也以明文存放在
+  SQLite 中，备份 `data/` 即带走 Key。因此只应填写允许内网全体使用者共用的 Key（建议专用、限额、可随时吊销），
+  不要填写个人或高权限 Key；模型服务无需鉴权时留空即可。管理接口与管理页不回显 Key：列表只返回 `hasApiKey` 与
+  `apiKeyHint`（Key 不少于 12 个字符时为 `••••` 加末 4 位，否则只有 `••••`）；编辑时 `apiKey` 缺省表示保持原值。
+  管理页在 Key 输入处给出同样的警告。
+- 客户端处理约定（详见客户端的欢迎页规格）：3 秒内没有得到合法响应即视为不可用并回到手工配置；
+  旧版 Hub 没有该接口（404）视为未登记；响应格式由 `test/providerPresetsClientContract.test.ts` 用真实客户端代码固定。
 
 ### 会话分享
 
@@ -225,9 +266,152 @@ Hub 托管管理员发布的插件包，客户端把它当作默认登记的第�
 
 - Hub 启动时及此后每小时清理一次：删除已过期的分享与超时未确认的准备，并删除其附件目录。
 - 附件按 `shares/<分享ID>/<附件ID 的 SHA-256>` 存放。
-- 管理员可用 `share list` / `share revoke` / `share gc` 手工查看、撤销与清理。
+- 管理员可用 `share list` / `share revoke` / `share gc`（或网页管理台的对应功能）手工查看、撤销与清理。
+
+## 管理界面与管理接口
+
+网页管理台把原本只能在容器内用 CLI 完成的运维操作搬到浏览器里，并新增更新源文件的上传与删除。
+它是可选功能，与 CLI 共用同一套存储与校验逻辑（发布插件、发布模型目录、场景解析、分享撤销等只有一份实现），
+两个入口的结果互相可见；管理台没有自己的业务数据。
+
+**状态所有者**：业务数据仍归 SQLite（配置、场景、插件索引、分享元数据）与数据目录下的文件（更新源、插件包、
+模型目录发布文件）；管理会话只存在于 Hub 进程内存，是管理台唯一新增的状态。
+
+### 启用与访问控制
+
+- 未设置 `HUB_ADMIN_TOKEN`（或去除首尾空白后为空）时功能关闭：`/admin` 与 `/admin/*` 的任何方法都返回 404，
+  与不存在的路径无区别，Hub 行为与不带该功能时一致。
+- 令牌去除首尾空白后至少 16 个字符，过短在启动时报错，不回退为关闭。建议用 `openssl rand -hex 24` 生成。
+- `/admin/api/*`（登录接口除外）需要凭据。管理页的入口页与静态资源不含任何数据，无需凭据即可加载，
+  以便显示登录界面。客户端可访问的接口不受影响。
+- 凭据二选一：
+  - 会话 Cookie：`POST /admin/api/session` 提交令牌，成功后签发随机会话标识，写入 `hub_admin_session`
+    （`HttpOnly`、`SameSite=Strict`、`Path=/admin`，请求经 https 到达时加 `Secure`），有效期 8 小时。
+    会话只在内存中，重启 Hub 或 `DELETE /admin/api/session` 后失效；最多保留 32 个会话，超出时淘汰最早的。
+  - `Authorization: Bearer <令牌>`：供脚本调用，逐请求校验，不产生会话。
+- 令牌比较对两侧先做 SHA-256 再用 `timingSafeEqual`，比较耗时与内容无关。
+- 防暴力破解：登录失败固定延迟 400 ms 再响应；所有来源合计 60 秒内失败达到 10 次后，登录接口返回 429
+  并带 `Retry-After`，直到窗口滑出。Hub 不按来源地址区分（容器网络后的地址不可靠），因此持续的错误尝试会暂时拦住
+  正常登录，但不影响客户端接口。
+- 跨站防护：以 Cookie 为凭据的 `POST`/`PUT`/`DELETE` 必须带请求头 `X-Hub-Admin: 1`，且请求若带 `Origin`，
+  其主机必须是请求自身的 `Host`、反向代理声明的 `X-Forwarded-Host` 或 `HUB_PUBLIC_URL` 的主机之一，
+  否则返回 403；Bearer 凭据不受此限。
+- `/admin/api/*` 响应一律 `Cache-Control: no-store`；管理页入口带 `Content-Security-Policy`
+  （`default-src 'self'; img-src 'self' data:; frame-ancestors 'none'`）、`X-Content-Type-Options: nosniff`
+  与 `Referrer-Policy: no-referrer`。
+- 令牌、会话标识与上传内容不进入日志；访问日志格式不变（方法、路径、状态码、耗时）。
+- 传输安全：内网默认是 http，令牌与会话 Cookie 明文经过网络，同网段可被嗅探。需要防嗅探时在前面放 TLS 反向代理
+  并设置 `HUB_PUBLIC_URL`，或只在受信任网络内使用。
+- 不提供使用统计、访问审计、登录历史或操作日志接口。
+
+### 管理页
+
+- 位置：`HUB_ADMIN_WEB_DIR` 下的 React 单页应用（源码 `apps/tcode-hub/admin-web`，构建产物 `dist/admin`）。
+  `GET|HEAD /admin` 与不带扩展名的 `/admin/*` 返回入口页（`no-cache`），`/admin/assets/*` 带哈希资源
+  `immutable`；目录不存在时页面路由返回 404「管理页未部署」，`/admin/api/*` 不受影响。
+- 构建产物只引用同源资源：`build:web` 的外部主机资源扫描同时覆盖 `dist/admin`，发现引用即构建失败。
+- 界面语言为中文与英文，默认中文，可在界面切换并记住；支持明暗主题；视觉遵循仓库 `DESIGN.md`。
+- 页面：概览、客户端配置、场景模板、推荐模型、插件、模型目录、分享、更新源文件。
+
+### 管理接口
+
+前缀 `/admin/api`。成功信封与错误信封沿用通用约定，错误信封的 `code` 等于 HTTP 状态码。
+除 `POST /session` 外都需要凭据；未携带或无效返回 401。
+
+| 接口                            | 说明                                                                                                                                                                                                                  |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /session`                 | 请求体 `{ "token": "..." }`，成功 200 并设置 Cookie；令牌错误 401；失败过多 429                                                                                                                                       |
+| `GET /session`                  | 会话有效返回 `{ "authenticated": true }`，否则 401（管理页据此决定是否显示登录）                                                                                                                                      |
+| `DELETE /session`               | 使当前会话失效                                                                                                                                                                                                        |
+| `GET /overview`                 | 数据目录与更新源目录、数据库路径与结构版本、Node 版本与运行时长、场景/推荐模型配置/插件/分享/配置覆盖项数量、模型目录状态、更新源根目录下的元数据文件名、分享落地页与管理页是否已部署、单次上传上限、`HUB_PUBLIC_URL` |
+| `GET /config`                   | `{ "defaults": {...}, "overrides": {...} }`：Hub 内置默认值与管理员覆盖项                                                                                                                                             |
+| `PUT /config/{键}`              | 请求体 `{ "value": <任意 JSON> }`，写入覆盖项；键须匹配 `^[A-Za-z][A-Za-z0-9_.-]{0,127}$`，缺少 `value` 返回 400                                                                                                      |
+| `DELETE /config/{键}`           | 移除覆盖项，恢复默认值                                                                                                                                                                                                |
+| `GET /scenes`                   | 场景模板列表（含创建/更新时间）                                                                                                                                                                                       |
+| `PUT /scenes`                   | 请求体为场景数组或官方接口响应形状 `{ "data": [...] }`，整体替换；格式非法或 `namespace` + `scene` 重复返回 400 且原有场景不变                                                                                        |
+| `GET /provider-presets`         | 推荐模型配置列表：`id`、`name`、`apiType`、`baseUrl`、`modelIds`、`defaultModelId`、`hasApiKey`、`apiKeyHint`、创建/更新时间；不含 Key 明文                                                                           |
+| `POST /provider-presets`        | 请求体 `{ name, apiType, baseUrl, modelIds, defaultModelId?, apiKey? }`，返回 `{ preset }`；字段非法 400，名称重复 409                                                                                                |
+| `PUT /provider-presets/{id}`    | 字段同上，整体替换；`apiKey` 缺省保持原值、`null` 清除、字符串设置新值；不存在 404，名称与其它配置重复 409                                                                                                            |
+| `DELETE /provider-presets/{id}` | 删除；不存在返回 404                                                                                                                                                                                                  |
+| `GET /plugins`                  | 已发布插件：名称、版本、分类、大小、sha256、压缩包内目录、发布/更新时间、清单展示字段                                                                                                                                 |
+| `POST /plugins?path=&category=` | 请求体为 zip 字节（`Content-Type: application/zip`），校验规则与 `plugin add` 一致；校验失败 400 并给出原因                                                                                                           |
+| `DELETE /plugins/{名称}`        | 下架并删除包文件；未发布返回 404                                                                                                                                                                                      |
+| `GET /catalog`                  | 模型目录状态 `data.kind`：`missing`、`invalid`（附 `reason`）或 `published`（附 `catalog`：revision、模板、供应商、模型规则数、大小、更新时间）                                                                       |
+| `PUT /catalog`                  | 请求体为目录 JSON 文本（≤10 MB），规则与 `catalog publish` 一致；格式错误 400，revision 回退或同 revision 内容不同 409                                                                                                |
+| `DELETE /catalog`               | 取消发布；未发布返回 404                                                                                                                                                                                              |
+| `GET /shares`                   | 有效分享：分享码、标题、模式、附件数、创建与过期时间、所有者摘要前缀（仅前 8 位）                                                                                                                                     |
+| `DELETE /shares/{分享码}`       | 撤销分享并删除附件；不存在返回 404                                                                                                                                                                                    |
+| `POST /shares/gc`               | 清理已过期分享与超时未确认的准备，返回 `{ "purged": n }`                                                                                                                                                              |
+| `GET /static`                   | 更新源目录（`static/`）下的文件：相对路径、大小、修改时间；最多 2000 项，超出时 `truncated: true`                                                                                                                     |
+| `PUT /static/{相对路径}`        | 请求体为文件字节，写入 `static/` 下的对应路径（已存在则替换），返回路径、大小与 `sha512`（base64）                                                                                                                    |
+| `DELETE /static/{相对路径}`     | 删除文件并清理因此变空的子目录；不存在返回 404                                                                                                                                                                        |
+
+通用错误：请求体格式非法 400；不存在的 `/admin/api/*` 路径 404；上传或请求体超过上限 413。
+`Content-Length` 已超限时不读取请求体即返回 413；不带 `Content-Length`（分块传输）的请求体在累计超限时中止接收，
+此时连接会被中断，浏览器可能只看到网络错误而没有 413 响应，因此管理页在上传前按概览中的上限预检。
+
+### 更新源文件规则
+
+`static/` 是客户端自动更新与远程运行时资产的来源，写入必须保证客户端读到的始终是一致的更新源。
+
+- 路径：`/` 分隔的相对路径，最多 8 段，总长不超过 512 个字符；每段只允许英文字母、数字与 `._+@()-` 及空格
+  （非 ASCII 字符、控制字符、反斜杠、`*`、`:`、`%` 等一律 400），不得以 `.` 或空格开头或结尾，长度不超过 200；
+  空段、`.`、`..` 一律 400。首段为 `admin`（不区分大小写）的路径保留给管理台，同样 400。
+  路径按原始 `/` 切分后逐段做百分号解码再校验，因此 `%2F` 之类的编码分隔符无法绕过；`%2e%2e` 形式的 `..` 段
+  在 URL 解析阶段就被折叠，到达处理器时已是规范化后的路径，结果要么落在 `static/` 内，要么匹配不到上传接口。
+  写入前逐级检查已存在的目录组件：符号链接或非目录一律 400（防止越出 `static/`）。
+- `zcode/builtin/release.json` 归模型目录发布管理，上传或删除该路径返回 409，并提示改用「模型目录」。
+- 上传先流式写入数据目录下 `uploads/` 的暂存文件（不在对外提供的根目录内，与 `static/` 同处一个文件系统，
+  因此可用 `rename` 原子移入），边写边计算 SHA-512 并统计大小；超过 `HUB_ADMIN_MAX_UPLOAD_MB`
+  立即中止并删除暂存文件（413）；校验通过后才移入目标，失败路径不留下部分文件。Hub 每次启动会清空 `uploads/`
+  中上次异常退出遗留的暂存文件。
+- **元数据文件校验**：文件名匹配 `^(latest|preview)[A-Za-z0-9._-]*\.yml$`（`latest.yml`、`latest-mac.yml`、
+  `latest-linux.yml`、`preview.yml` 等）的文件会被当作 electron-updater 的更新元数据，上传前校验：
+  - 大小不超过 1 MB，是合法 YAML 映射，含 `version`；
+  - 含非空 `files` 数组（每项有 `url` 与 `sha512`），或退化格式的顶层 `path` 与 `sha512`；
+  - 每个 `url`/`path` 必须是相对路径（不允许带协议的地址），相对于元数据文件所在目录解析后，
+    对应文件必须已存在于 `static/` 且是普通文件；若声明了 `size` 必须与实际大小一致；
+    其 SHA-512（base64）必须等于声明的 `sha512`。
+  - 任一项不满足返回 422，`msg` 列出前 5 个问题（如「引用的安装包不存在，请先上传」「sha512 与已上传文件不一致」）。
+    因此发版顺序是先传安装包与 `.blockmap`，最后传元数据；与 Hub 既有的上传顺序约定一致。
+    `.blockmap` 不参与校验（Hub 不实现 `Range`，差分下载会退回整包）。
+- 删除不做引用检查：删除被元数据引用的安装包会让客户端更新失败，界面在删除前二次确认并提示。
+- 列表递归遍历 `static/`，只列普通文件，跳过符号链接；`zcode/builtin/release.json` 标记 `managedBy: "catalog"`。
+
+### 验收场景
+
+| 场景                                                                           | 期望                                                              |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| 未设置 `HUB_ADMIN_TOKEN`，访问 `/admin`、`/admin/api/overview`（任意方法）     | 404；客户端接口与更新源不受影响                                   |
+| `HUB_ADMIN_TOKEN` 短于 16 个字符                                               | `loadHubConfig` 抛出错误，Hub 不启动                              |
+| 令牌错误登录                                                                   | 401 且延迟约 400 ms；连续 10 次后 429 带 `Retry-After`            |
+| 令牌正确登录                                                                   | 200，`Set-Cookie` 含 `HttpOnly`、`SameSite=Strict`、`Path=/admin` |
+| 无凭据访问受保护接口                                                           | 401                                                               |
+| Cookie 凭据的写请求缺少 `X-Hub-Admin` 或 `Origin` 主机不符                     | 403                                                               |
+| Bearer 凭据的写请求（不带 `X-Hub-Admin`）                                      | 正常执行                                                          |
+| 登出后再用旧 Cookie 访问                                                       | 401                                                               |
+| 写入配置覆盖项 / 移除                                                          | `GET /api/v1/client/configs` 立即体现 / 恢复默认值                |
+| 导入非法场景                                                                   | 400，原有场景不变；合法数组整体替换                               |
+| 创建合法的推荐模型配置                                                         | 客户端接口立即返回（含 Key 明文）；管理列表不含 Key 明文          |
+| 协议非法、地址带密码或非 http(s)、模型为空或重复、默认模型不在列表、Key 含空白 | 400，未入库                                                       |
+| 同名（不区分英文字母大小写）创建或改名                                         | 409，原有配置不变                                                 |
+| 更新时 `apiKey` 缺省 / `null`                                                  | 保持原 Key / 清除 Key                                             |
+| 删除推荐模型配置                                                               | 客户端接口不再返回；重复删除 404                                  |
+| 未登记任何推荐模型配置                                                         | 客户端接口 `presets` 为空数组                                     |
+| 上传合法插件 zip / 非法 zip                                                    | 出现在插件列表与市场清单 / 400 带原因；下架后市场清单不再包含     |
+| 发布模型目录 / revision 回退 / 同 revision 不同内容 / 取消发布                 | 200 且 configs 下发地址 / 409 / 409 / 200 且不再下发              |
+| 撤销分享 / 清理过期                                                            | 分享消失且附件目录删除 / 返回清理数量                             |
+| 上传安装包后上传引用它的 `latest.yml`                                          | 200；`GET /latest.yml` 与 `GET /<安装包>` 可取回且字节一致        |
+| 上传引用不存在安装包或 sha512 不符的 `latest.yml`                              | 422，`static/` 下无该文件（也无暂存残留）                         |
+| 路径含 `..`、编码后的 `..`、反斜杠、隐藏段、超长                               | 400，未写入任何文件                                               |
+| 上传超过 `HUB_ADMIN_MAX_UPLOAD_MB`                                             | 413，无残留文件                                                   |
+| 上传 / 删除 `zcode/builtin/release.json`                                       | 409                                                               |
+| 管理页目录存在 / 不存在                                                        | `/admin` 返回入口页与安全头 / 404，接口仍可用                     |
 
 ## 管理命令
+
+CLI 是始终可用的管理入口（不依赖 `HUB_ADMIN_TOKEN`）；网页管理台覆盖其中的配置、场景、插件、模型目录、分享，
+并额外提供更新源文件管理与推荐模型配置（后两项没有 CLI 命令）。
 
 | 命令                                                                 | 说明                                                                   |
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -267,6 +451,7 @@ Hub 托管管理员发布的插件包，客户端把它当作默认登记的第�
 | `SHA256SUMS`    | 除自身外各文件的 SHA-256，`sha256sum -c` 格式                                                |
 
 - 包内文本文件一律 LF 换行：在 Windows 构建机上产出的脚本若带 `\r`，在 Linux 上会直接执行失败。
+- `compose.yaml` 把 `HUB_ADMIN_TOKEN`（缺省为空，即关闭管理台）与 `HUB_PUBLIC_URL` 从宿主环境或同目录 `.env` 传入容器。
 - `compose.yaml` 的镜像取自 `TCODE_HUB_IMAGE`，缺省为 `tcode-hub:latest`；仓库另有 `compose.build.yaml`，
   叠加 `build: .` 供有互联网的机器从源码构建：`docker compose -f compose.yaml -f compose.build.yaml up -d --build`。
 
@@ -297,7 +482,7 @@ Hub 托管管理员发布的插件包，客户端把它当作默认登记的第�
 2. 镜像配置的 `architecture` 与 `os` 和目标平台一致，`Entrypoint` 为 `["node","hub.mjs"]`、`Cmd` 为 `["serve"]`、
    `WorkingDir` 为 `/app`，环境变量含 `HUB_HOST=0.0.0.0`、`HUB_PORT=51234`、`HUB_DATA_DIR=/data`；
 3. 层内 `usr/local/bin/node` 与 `bin/busybox` 的 ELF 头 `e_machine` 与目标平台一致（arm64 为 183，amd64 为 62）；
-4. 层内 `app/hub.mjs` 与 `app/web/**` 逐文件的 SHA-256 与构建机 `dist/` 完全一致，无缺失也无多余文件。
+4. 层内 `app/hub.mjs`、`app/web/**` 与 `app/admin/**` 逐文件的 SHA-256 与构建机 `dist/` 完全一致，无缺失也无多余文件。
 
 层按魔数区分 gzip 与未压缩 tar（实测 Docker 29.8.0 的 `buildx --output type=docker` 产出的层全部是 gzip），
 自检按流式解压后遍历，同一路径在后出现的层里覆盖先出现的层；tar 头支持 ustar 前缀、PAX 与 GNU 长文件名。
@@ -318,7 +503,8 @@ Hub 托管管理员发布的插件包，客户端把它当作默认登记的第�
 5. `/cn/share/<任意码>` 返回落地页 HTML；
 6. `config set` 写入后经 `/api/v1/client/configs` 立即可见；
 7. `HEALTHCHECK` 在 60 秒内进入 `healthy`（Dockerfile 的探测间隔为 30 秒，首次探测在启动后约 30 秒）；
-8. 重启容器后，配置项与静态文件仍在（数据卷与 SQLite 持久化有效）。
+8. 重启容器后，配置项与静态文件仍在（数据卷与 SQLite 持久化有效）；
+9. 未设置 `HUB_ADMIN_TOKEN` 时，`/admin` 与 `/admin/api/overview` 返回 404（管理台默认关闭）。
 
 ### 验证口径
 
@@ -326,7 +512,7 @@ Hub 托管管理员发布的插件包，客户端把它当作默认登记的第�
 | ---------------- | ------------------------------------------ | ----------- |
 | 单元测试         | 打包纯逻辑、归档遍历与自检判定             | 适用        |
 | 静态自检         | 上文四项                                   | 适用        |
-| amd64 运行时冒烟 | 上文八项：Dockerfile、卷、监听地址与持久化 | 间接推断    |
+| amd64 运行时冒烟 | 上文九项：Dockerfile、卷、监听地址与持久化 | 间接推断    |
 | amd64 包部署演练 | 按 `README.txt` 逐条执行整套部署与升级步骤 | 间接推断    |
 | arm64 运行时     | 在 arm64 环境启动容器                      | 未验证      |
 

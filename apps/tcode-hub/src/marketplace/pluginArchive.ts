@@ -14,6 +14,9 @@ const MANIFEST_PATHS = [
   ".codex-plugin/plugin.json",
 ] as const;
 
+/** 压缩包不满足发布要求（不是合法 zip、结构或大小越界、清单缺失等），区别于磁盘故障等内部错误。 */
+export class PluginArchiveError extends Error {}
+
 interface PluginArchiveInfo {
   name: string;
   version: string;
@@ -182,10 +185,9 @@ function parseManifest(text: string): {
   return { manifest, name, version };
 }
 
-/** 校验插件压缩包并读取其清单；任何客户端安装时会拒绝的结构在发布阶段即报错。 */
-export async function inspectPluginArchive(
+async function readArchiveInfo(
   zipPath: string,
-  options: { path?: string } = {},
+  options: { path?: string },
 ): Promise<PluginArchiveInfo> {
   const zip = await openZip(zipPath);
   try {
@@ -201,5 +203,23 @@ export async function inspectPluginArchive(
     return { name, version, manifest, ...(explicitPath ? { archivePath: explicitPath } : {}) };
   } finally {
     zip.close();
+  }
+}
+
+/**
+ * 校验插件压缩包并读取其清单；任何客户端安装时会拒绝的结构在发布阶段即报错。
+ * 读取压缩包过程中的任何失败（含 zip 库对损坏文件的报错）都归为校验失败，并保留原始原因。
+ */
+export async function inspectPluginArchive(
+  zipPath: string,
+  options: { path?: string } = {},
+): Promise<PluginArchiveInfo> {
+  try {
+    return await readArchiveInfo(zipPath, options);
+  } catch (error) {
+    if (error instanceof PluginArchiveError) throw error;
+    throw new PluginArchiveError(error instanceof Error ? error.message : String(error), {
+      cause: error,
+    });
   }
 }

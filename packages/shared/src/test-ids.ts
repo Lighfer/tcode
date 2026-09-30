@@ -26,6 +26,22 @@ export const TID_LOGIN_API_KEY_CANCEL_BUTTON = "login-api-key-cancel-button";
 export const TID_LOGIN_API_KEY_SKIP_BUTTON = "login-api-key-skip-button";
 /** API Key 登录错误提示 */
 export const TID_LOGIN_API_KEY_ERROR = "login-api-key-error";
+/** 欢迎页读取并应用 Hub 推荐模型配置时的进度提示 */
+export const TID_LOGIN_HUB_PRESETS_PROGRESS = "login-hub-presets-progress";
+/** 欢迎页未能使用 Hub 推荐模型配置时的说明 */
+export const TID_LOGIN_HUB_PRESETS_NOTICE = "login-hub-presets-notice";
+/** 自定义供应商登录：接口地址输入框 */
+export const TID_LOGIN_CUSTOM_BASE_URL_INPUT = "login-custom-base-url-input";
+/** 自定义供应商登录：API Key 输入框（选填） */
+export const TID_LOGIN_CUSTOM_API_KEY_INPUT = "login-custom-api-key-input";
+/** 自定义供应商登录：模型 ID 输入框 */
+export const TID_LOGIN_CUSTOM_MODEL_INPUT = "login-custom-model-input";
+/** 自定义供应商登录：获取模型列表按钮 */
+export const TID_LOGIN_CUSTOM_FETCH_MODELS_BUTTON = "login-custom-fetch-models-button";
+/** 自定义供应商登录：接口返回模型的选择触发器 */
+export const TID_LOGIN_CUSTOM_MODEL_PICKER_TRIGGER = "login-custom-model-picker-trigger";
+/** 自定义供应商登录：接口返回模型的选择项（动态后缀为模型 ID） */
+export const TID_LOGIN_CUSTOM_MODEL_PICKER_ITEM = "login-custom-model-picker-item";
 /** OAuth 弹窗内的登录按钮 */
 export const TID_OAUTH_LOGIN_BUTTON = "oauth-login-button";
 /** OAuth 弹窗取消按钮 */
