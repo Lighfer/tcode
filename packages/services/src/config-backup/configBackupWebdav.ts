@@ -3,7 +3,7 @@ import {
   CONFIG_BACKUP_WEBDAV_ERROR_CODE,
   CONFIG_BACKUP_WEBDAV_EXISTS_ERROR_CODE,
   type ConfigBackupWebdavConnection,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 export type ConfigBackupFetch = (
   url: string,

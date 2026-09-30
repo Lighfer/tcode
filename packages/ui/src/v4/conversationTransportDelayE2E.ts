@@ -1,4 +1,4 @@
-import type { CommandAck } from "@kcode/shared/kcode-protocol-v4";
+import type { CommandAck } from "@tcode/shared/tcode-protocol-v4";
 import { shouldExposeE2EStoreBridge } from "@/lib/e2eStoreBridge.js";
 
 interface DelayPlan {
@@ -14,8 +14,8 @@ export async function sendWithConversationDelayE2E(
   const host =
     typeof window === "undefined"
       ? undefined
-      : (window as Window & { __kcodeTransportDelayE2E?: DelayPlan });
-  const plan = shouldExposeE2EStoreBridge() ? host?.__kcodeTransportDelayE2E : undefined;
+      : (window as Window & { __tcodeTransportDelayE2E?: DelayPlan });
+  const plan = shouldExposeE2EStoreBridge() ? host?.__tcodeTransportDelayE2E : undefined;
   if (!plan || plan.consumed) return send();
   plan.consumed = true;
   const delay = (ms: number) =>

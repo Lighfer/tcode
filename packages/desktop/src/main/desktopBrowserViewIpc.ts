@@ -10,7 +10,7 @@ import {
   type BrowserViewRestoreTabsRequest,
   type BrowserViewportSize,
   type BrowserViewScreenshotSurfaceReadyPayload,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { registerBrowserDataIpcHandlers } from "./desktopBrowserDataIpc.js";
 
 export type AttachBrowserGuest = (

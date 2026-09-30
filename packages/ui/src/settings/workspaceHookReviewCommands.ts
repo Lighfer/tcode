@@ -2,8 +2,8 @@ import type {
   CommandPayloadMap,
   CommandType,
   WorkspaceHookReviewRequestPayload,
-} from "@kcode/shared/kcode-protocol-v4";
-import type { Hook } from "@kcode/shared";
+} from "@tcode/shared/tcode-protocol-v4";
+import type { Hook } from "@tcode/shared";
 import {
   findWorkspaceHookCommandBinding,
   findWorkspaceHookReviewBindingForItem,

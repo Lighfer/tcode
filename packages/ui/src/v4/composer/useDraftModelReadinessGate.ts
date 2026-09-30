@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { isKCodeAgentProvider, KCODE_AGENT_PROVIDER, type KCodeProvider } from "@kcode/shared";
-import type { IModelSelectionService, ModelSelectionView } from "@kcode/services";
+import { isTCodeAgentProvider, TCODE_AGENT_PROVIDER, type TCodeProvider } from "@tcode/shared";
+import type { IModelSelectionService, ModelSelectionView } from "@tcode/services";
 import {
   buildModelConfigMissingUiError,
   type ModelConfigMissingUiError,
@@ -42,14 +42,14 @@ function resolveModelSelectionReadinessStatus(
 export function useDraftModelReadinessGate(params: {
   workspacePath: string;
   workspaceIdentity?: string;
-  provider?: KCodeProvider;
+  provider?: TCodeProvider;
   sessionId: string | null;
   modelSelectionService: Pick<IModelSelectionService, "getView" | "onDidChange">;
 }): DraftModelReadinessGate {
   const { workspacePath, workspaceIdentity, provider, sessionId, modelSelectionService } = params;
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
-  const displayProvider = provider ?? KCODE_AGENT_PROVIDER;
-  const enabled = sessionId === null && isKCodeAgentProvider(displayProvider);
+  const displayProvider = provider ?? TCODE_AGENT_PROVIDER;
+  const enabled = sessionId === null && isTCodeAgentProvider(displayProvider);
   const gateKey = `${workspaceKey}\u0000${displayProvider}`;
   const [state, setState] = useState<DraftModelReadinessState>(() => ({
     gateKey,

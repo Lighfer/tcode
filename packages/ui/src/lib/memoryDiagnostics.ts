@@ -6,7 +6,7 @@ import {
   type MemoryDiagnosticsRegistry,
   type MemorySample,
   type RendererHeapSample,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { logMemoryDiagnostics } from "@/logger.js";
 
 /**

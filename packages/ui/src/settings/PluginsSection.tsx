@@ -22,15 +22,15 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { Switch } from "@/components/ui/switch.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { TID_PLUGIN_STORE_BROWSE } from "@kcode/shared";
-import type { KCodePluginInfo, KCodePluginScope, KCodePluginUserConfigOption } from "@kcode/shared";
+import { TID_PLUGIN_STORE_BROWSE } from "@tcode/shared";
+import type { TCodePluginInfo, TCodePluginScope, TCodePluginUserConfigOption } from "@tcode/shared";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import {
   useBaseWorkspaceServices,
   useWorkspaceServicesResolution,
 } from "@/hooks/useWorkspaceServices.js";
 import { getPathLeaf } from "@/lib/path.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { McpSettingsSection } from "@/settings/McpSettingsSection.js";
 import { SkillsSection } from "@/settings/SkillsSection.js";
 import { CommandsSection } from "@/settings/CommandsSection.js";
@@ -147,7 +147,7 @@ function PluginList({
   onVisibleCountChange,
 }: {
   target: WorkspaceTabState | null;
-  configScope: KCodePluginScope;
+  configScope: TCodePluginScope;
   searchQuery: string;
   isDesktop: boolean;
   isMacDesktop: boolean;
@@ -159,7 +159,7 @@ function PluginList({
   showMarketplaceBreadcrumb?: boolean;
   onVisibleCountChange?: (count: number) => void;
 }) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const targetServiceResolution = useWorkspaceServicesResolution(
     target?.workspacePath,
     target?.remoteSessionId,
@@ -407,9 +407,9 @@ function PluginList({
     }));
   };
   const getPluginOptionValue = (
-    plugin: KCodePluginInfo,
+    plugin: TCodePluginInfo,
     key: string,
-    option: KCodePluginUserConfigOption,
+    option: TCodePluginUserConfigOption,
   ): string | number | boolean => {
     const draft = pluginOptionsDrafts[plugin.id]?.[key];
     if (draft === null) return "";
@@ -420,7 +420,7 @@ function PluginList({
       (option.type === "boolean" ? false : "")
     );
   };
-  const savePluginOptions = async (plugin: KCodePluginInfo) => {
+  const savePluginOptions = async (plugin: TCodePluginInfo) => {
     const { options, clearOptionKeys } = buildPluginConfigPatch(
       plugin,
       pluginOptionsDrafts[plugin.id] ?? {},
@@ -481,7 +481,7 @@ function PluginList({
     });
   }, [initialize, pluginManagementService, configScope, target, targetServiceResolution.rpcReady]);
 
-  const renderPluginRows = (items: KCodePluginInfo[]) => (
+  const renderPluginRows = (items: TCodePluginInfo[]) => (
     <div className="overflow-hidden rounded-xl bg-surface">
       {items.map((plugin, index) => (
         <Fragment key={plugin.id}>
@@ -922,8 +922,8 @@ function PluginList({
         onPluginOpenChange={setRemotePluginSyncOpen}
         localPluginSyncService={baseServices.pluginSyncService}
         remotePluginSyncService={targetServiceResolution.services.pluginSyncService}
-        localKCodeAgentService={baseServices.kcodeAgentService}
-        remoteKCodeAgentService={targetServiceResolution.services.kcodeAgentService}
+        localTCodeAgentService={baseServices.tcodeAgentService}
+        remoteTCodeAgentService={targetServiceResolution.services.tcodeAgentService}
         remoteTarget={connectedRemoteSyncTarget}
         skillWorkspacePath=""
         mcpWorkspacePath=""
@@ -959,7 +959,7 @@ export function PluginsSection({
   onOpenPluginStore,
   showMarketplaceBreadcrumb = false,
 }: PluginsSectionProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const tabs = useTabStore((state) => state.tabs);
   const storeActiveWorkspacePath = useTabStore((state) => state.activeWorkspacePath);
   const storeActiveWorkspaceIdentity = useTabStore((state) => state.activeWorkspaceIdentity);

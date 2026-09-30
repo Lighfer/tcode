@@ -3,7 +3,7 @@ import {
   overlapsAssistantTextRanges,
   type AssistantTextRange,
 } from "@/lib/assistantDirectiveParser.js";
-import { extractKCodeFileCitationDirectives } from "@/lib/kcodeFileCitation.js";
+import { extractTCodeFileCitationDirectives } from "@/lib/tcodeFileCitation.js";
 
 function resolveCitationFileName(path: string): string {
   const normalizedPath = path.trim().replaceAll("\\", "/");
@@ -72,7 +72,7 @@ export function normalizeConversationShareMarkdown(
   artifactNames: ReadonlyMap<string, string> = new Map(),
 ): string {
   const protectedRanges = findMarkdownCodeRanges(markdown);
-  const directives = extractKCodeFileCitationDirectives(markdown).filter(
+  const directives = extractTCodeFileCitationDirectives(markdown).filter(
     (directive) => !overlapsAssistantTextRanges(directive.start, directive.end, protectedRanges),
   );
 

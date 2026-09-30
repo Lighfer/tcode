@@ -1,4 +1,4 @@
-import type { McpServerConfig, NativeMcpServerRecord } from "@kcode/shared";
+import type { McpServerConfig, NativeMcpServerRecord } from "@tcode/shared";
 import { logger } from "@/logger.js";
 import {
   fetchNativeMcpServers,
@@ -16,15 +16,15 @@ interface CommonMcpMigrationResult extends MigrateLegacyResult {
   changed: boolean;
 }
 
-function isKCodeAgentUserServer(server: NativeMcpServerRecord): boolean {
+function isTCodeAgentUserServer(server: NativeMcpServerRecord): boolean {
   return (
-    server.source === "kcodeagentmcp" &&
+    server.source === "tcodeagentmcp" &&
     server.scope === "user" &&
-    (!server.location || server.location.source === "kcode")
+    (!server.location || server.location.source === "tcode")
   );
 }
 
-export async function importLegacyCommonServersToKCodeAgent(
+export async function importLegacyCommonServersToTCodeAgent(
   platform: McpPlatformService | null,
   legacyServers: Record<string, McpServerConfig>,
   nativeServers: NativeMcpServerRecord[],
@@ -44,7 +44,7 @@ export async function importLegacyCommonServersToKCodeAgent(
   }
 
   const existingNames = new Set(
-    nativeServers.filter(isKCodeAgentUserServer).map((server) => server.name),
+    nativeServers.filter(isTCodeAgentUserServer).map((server) => server.name),
   );
   let importedCount = 0;
   let skippedCount = 0;
@@ -58,7 +58,7 @@ export async function importLegacyCommonServersToKCodeAgent(
     try {
       const persisted = await persistCliMcpToUserDirectory(platform, {
         action: "upsert",
-        source: "kcodeagentmcp",
+        source: "tcodeagentmcp",
         name,
         config,
       });
@@ -98,7 +98,7 @@ export async function importLegacyCommonServersToKCodeAgent(
   };
 }
 
-export async function migrateStoredCommonMcpToKCodeAgent(
+export async function migrateStoredCommonMcpToTCodeAgent(
   platform: McpPlatformService | null,
   nativeServers: NativeMcpServerRecord[],
   workspacePath?: string,
@@ -109,14 +109,14 @@ export async function migrateStoredCommonMcpToKCodeAgent(
   }
 
   // 旧通用 MCP 保存在 localStorage，不迁移就直接去掉 common 读取会让用户配置从设置页和运行时消失。
-  const migration = await importLegacyCommonServersToKCodeAgent(
+  const migration = await importLegacyCommonServersToTCodeAgent(
     platform,
     legacyServers,
     nativeServers,
-    "localStorage:kcode-mcp-config",
+    "localStorage:tcode-mcp-config",
   );
   if (migration.completed) {
-    // 只有确认写入 kcode agent 目录后才清理旧数据，避免 Web 端没有 desktop bridge 时丢配置。
+    // 只有确认写入 tcode agent 目录后才清理旧数据，避免 Web 端没有 desktop bridge 时丢配置。
     clearLegacyCommonMcpServers();
   }
   if (!migration.changed) {
@@ -124,7 +124,7 @@ export async function migrateStoredCommonMcpToKCodeAgent(
   }
 
   logger.info(
-    `[mcpStore] migrated ${migration.importedCount} legacy common MCP servers to kcode agent config`,
+    `[mcpStore] migrated ${migration.importedCount} legacy common MCP servers to tcode agent config`,
   );
   return fetchNativeMcpServers(platform, { workspacePath });
 }

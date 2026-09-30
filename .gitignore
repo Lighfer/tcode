@@ -1,6 +1,6 @@
 node_modules/
 dist/
-# kcode-server-cli 发行包 staging 输出，本地组装产物不入库。
+# tcode-server-cli 发行包 staging 输出，本地组装产物不入库。
 dist-release/
 # macOS CI 按架构隔离 electron-builder 输出目录，这些仍是构建产物。
 packages/desktop/dist-*/
@@ -68,7 +68,10 @@ __pycache__/
 packages/desktop/.e2e-artifacts/
 packages/desktop/.e2e-cache/
 packages/desktop/.e2e-network-capture/
-.kcode-runtime/
+.tcode-runtime/
+
+# TCode Hub 从源码运行或用 compose 启动时默认的数据目录（SQLite 数据库、分享与插件文件）。
+apps/tcode-hub/data/
 
 # desktop 源码只有 .ts。tsc -b tsconfig.main.json 会把跨 rootDir 的 import
 #（例如 schedulerProtocol、armsRumShared）就地吐出 js/d.ts，正式产物在 out/。

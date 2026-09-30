@@ -1,9 +1,9 @@
 import {
   getLatestAssistantContentPart,
-  type KCodeAssistantMessagePart,
+  type TCodeAssistantMessagePart,
 } from "./assistant-message-parts.js";
 
-export interface KCodeAssistantPresentationToolCall {
+export interface TCodeAssistantPresentationToolCall {
   toolId: string;
   parentToolUseId?: string | null;
   kind: string;
@@ -15,7 +15,7 @@ export interface KCodeAssistantPresentationToolCall {
   raw?: unknown;
 }
 
-export type KCodeAssistantPresentationBlock =
+export type TCodeAssistantPresentationBlock =
   | {
       type: "content";
       content: string;
@@ -26,21 +26,21 @@ export type KCodeAssistantPresentationBlock =
     }
   | {
       type: "tool-call";
-      toolCall: KCodeAssistantPresentationToolCall;
+      toolCall: TCodeAssistantPresentationToolCall;
     };
 
-export interface KCodeAssistantPresentation {
-  messageParts: KCodeAssistantMessagePart[];
-  blocks: KCodeAssistantPresentationBlock[];
-  latestPart: Extract<KCodeAssistantPresentationBlock, { type: "content" }> | null;
-  historyBlocks: KCodeAssistantPresentationBlock[];
+export interface TCodeAssistantPresentation {
+  messageParts: TCodeAssistantMessagePart[];
+  blocks: TCodeAssistantPresentationBlock[];
+  latestPart: Extract<TCodeAssistantPresentationBlock, { type: "content" }> | null;
+  historyBlocks: TCodeAssistantPresentationBlock[];
 }
 
-export interface BuildKCodeAssistantPresentationOptions {
+export interface BuildTCodeAssistantPresentationOptions {
   content: string;
   thought?: string;
-  toolCalls?: readonly KCodeAssistantPresentationToolCall[];
-  parts?: readonly KCodeAssistantMessagePart[];
+  toolCalls?: readonly TCodeAssistantPresentationToolCall[];
+  parts?: readonly TCodeAssistantMessagePart[];
   streaming?: boolean;
   interrupted?: boolean;
   settling?: boolean;
@@ -50,7 +50,7 @@ function buildFallbackAssistantParts({
   content,
   thought,
   toolCalls,
-}: Pick<BuildKCodeAssistantPresentationOptions, "content" | "thought" | "toolCalls">) {
+}: Pick<BuildTCodeAssistantPresentationOptions, "content" | "thought" | "toolCalls">) {
   const rootToolCalls = (toolCalls ?? []).filter((toolCall) => {
     const parentToolUseId = toolCall.parentToolUseId ?? null;
     return (
@@ -73,7 +73,7 @@ function buildFallbackAssistantParts({
   ];
 }
 
-export function buildKCodeAssistantPresentation({
+export function buildTCodeAssistantPresentation({
   content,
   thought,
   toolCalls = [],
@@ -81,14 +81,14 @@ export function buildKCodeAssistantPresentation({
   streaming = false,
   interrupted = false,
   settling = false,
-}: BuildKCodeAssistantPresentationOptions): KCodeAssistantPresentation {
+}: BuildTCodeAssistantPresentationOptions): TCodeAssistantPresentation {
   const messageParts =
     parts && parts.length > 0
       ? [...parts]
       : buildFallbackAssistantParts({ content, thought, toolCalls });
   const toolCallById = new Map(toolCalls.map((toolCall) => [toolCall.toolId, toolCall]));
   const renderedToolCallIds = new Set<string>();
-  const blocks: KCodeAssistantPresentationBlock[] = [];
+  const blocks: TCodeAssistantPresentationBlock[] = [];
 
   for (const part of messageParts) {
     if (part.type === "content") {
@@ -122,12 +122,12 @@ export function buildKCodeAssistantPresentation({
       : getLatestAssistantContentPart(
           blocks
             .filter(
-              (block): block is Extract<KCodeAssistantPresentationBlock, { type: "content" }> =>
+              (block): block is Extract<TCodeAssistantPresentationBlock, { type: "content" }> =>
                 block.type === "content",
             )
             .map((block) => ({ type: "content", content: block.content })),
         );
-  let latestPart: Extract<KCodeAssistantPresentationBlock, { type: "content" }> | null = null;
+  let latestPart: Extract<TCodeAssistantPresentationBlock, { type: "content" }> | null = null;
   let latestBlockIndex = -1;
   if (latestContentPart) {
     latestBlockIndex = blocks.findLastIndex(
@@ -136,7 +136,7 @@ export function buildKCodeAssistantPresentation({
     latestPart =
       latestBlockIndex >= 0
         ? (blocks[latestBlockIndex] as Extract<
-            KCodeAssistantPresentationBlock,
+            TCodeAssistantPresentationBlock,
             { type: "content" }
           >)
         : null;

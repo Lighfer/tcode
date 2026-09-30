@@ -1,5 +1,5 @@
-import type { BrowserCommand, BrowserCommandResult } from "@kcode/shared";
-import { browserSnapshotElementSchema } from "@kcode/shared";
+import type { BrowserCommand, BrowserCommandResult } from "@tcode/shared";
+import { browserSnapshotElementSchema } from "@tcode/shared";
 import {
   dispatchClickAt,
   dispatchDrag,
@@ -223,7 +223,7 @@ export async function handleElementInfo(
   command: Extract<BrowserCommand, { method: "elementInfo" }>,
   done: BrowserCommandDone,
 ): Promise<BrowserCommandResult> {
-  // 视口坐标 (x,y) → document.elementFromPoint → 复用快照元素结构（现分配 ref 存入 __kcodeRefs）。
+  // 视口坐标 (x,y) → document.elementFromPoint → 复用快照元素结构（现分配 ref 存入 __tcodeRefs）。
   const raw = await view.webContents.executeJavaScript(
     ELEMENT_AT_POINT_SCRIPT(command.x, command.y),
   );

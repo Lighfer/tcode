@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { KCodeTaskPendingInteraction } from "@kcode/shared";
+import type { TCodeTaskPendingInteraction } from "@tcode/shared";
 import { cn } from "@/components/lib/utils.js";
 
 interface TaskInteractionBadgeProps {
-  interaction?: KCodeTaskPendingInteraction;
+  interaction?: TCodeTaskPendingInteraction;
   legacyPending?: boolean;
   className?: string;
   /** fake-clock / SSR 注入；生产缺省使用当前绝对时间。 */
@@ -19,7 +19,7 @@ interface TaskInteractionBadgePresentation {
 }
 
 function isAskUserQuestionInteraction(
-  interaction: KCodeTaskPendingInteraction | undefined,
+  interaction: TCodeTaskPendingInteraction | undefined,
 ): boolean {
   if (!interaction || interaction.kind !== "userInput") return false;
   // 旧 sessions-index 摘要没有 toolName；autoResolution 只属于普通 AskUserQuestion，
@@ -31,7 +31,7 @@ function isAskUserQuestionInteraction(
 }
 
 function getTaskInteractionBadgePresentation(
-  interaction: KCodeTaskPendingInteraction | undefined,
+  interaction: TCodeTaskPendingInteraction | undefined,
   legacyPending: boolean,
   now: number,
 ): TaskInteractionBadgePresentation | null {
@@ -107,8 +107,8 @@ export function TaskInteractionBadge({
   const style =
     progress !== undefined
       ? ({
-          "--kcode-interaction-progress": String(progress),
-          "--kcode-interaction-remaining-ms": `${remainingMs}ms`,
+          "--tcode-interaction-progress": String(progress),
+          "--tcode-interaction-remaining-ms": `${remainingMs}ms`,
         } as CSSProperties)
       : undefined;
   const canSnooze = presentation.canSnooze && Boolean(interaction) && Boolean(onSnoozeCountdown);
@@ -141,7 +141,7 @@ export function TaskInteractionBadge({
       {progress !== undefined ? (
         <span
           aria-hidden="true"
-          className="kcode-task-interaction-countdown-fill absolute inset-0 origin-left bg-interaction-ask-fill transition-opacity group-hover/interaction-badge:opacity-0 group-focus-visible/interaction-badge:opacity-0 motion-reduce:transition-none"
+          className="tcode-task-interaction-countdown-fill absolute inset-0 origin-left bg-interaction-ask-fill transition-opacity group-hover/interaction-badge:opacity-0 group-focus-visible/interaction-badge:opacity-0 motion-reduce:transition-none"
         />
       ) : null}
       {canSnooze ? (

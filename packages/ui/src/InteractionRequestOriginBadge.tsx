@@ -1,16 +1,16 @@
-import type { KCodeInteractionRequestOrigin } from "@kcode/shared";
+import type { TCodeInteractionRequestOrigin } from "@tcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Badge } from "@/components/ui/badge.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function InteractionRequestOriginBadge({
   className,
   origin,
 }: {
   className?: string;
-  origin?: KCodeInteractionRequestOrigin;
+  origin?: TCodeInteractionRequestOrigin;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   if (origin?.kind !== "subagent") {
     return null;
   }

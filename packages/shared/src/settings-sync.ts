@@ -1,5 +1,5 @@
 export type SettingsSyncAgent =
-  | "kcode"
+  | "tcode"
   | "claudeCode"
   | "codexCli"
   | "openCode"

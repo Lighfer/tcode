@@ -202,7 +202,7 @@ export class ProviderRegistryService {
       if (generation < this.#requestedGeneration) continue;
       this.#assertNotDisposed();
 
-      if (account.basedOnKCodeBuiltinRevision !== config.kcodeBuiltinRevision) {
+      if (account.basedOnTCodeBuiltinRevision !== config.tcodeBuiltinRevision) {
         // Built-in 已变化但 Account 仍基于旧事实时，继续服务上一份完整 Registry。
         // 当前 generation 结束；等待 Account Source 的后续 change 再一次性发布最终组合。
         this.#completedGeneration = generation;
@@ -220,10 +220,10 @@ export class ProviderRegistryService {
 
       try {
         const resolution = this.#resolver.resolve({
-          kcodeBuiltinProviders: config.kcodeBuiltinProviders,
-          kcodeBuiltinProviderTemplates: config.kcodeBuiltinProviderTemplates,
+          tcodeBuiltinProviders: config.tcodeBuiltinProviders,
+          tcodeBuiltinProviderTemplates: config.tcodeBuiltinProviderTemplates,
           personalProviders: config.personalProviders,
-          kcodeBuiltinModelRules: config.kcodeBuiltinModelRules,
+          tcodeBuiltinModelRules: config.tcodeBuiltinModelRules,
           personalModels: config.personalModels,
           accountProviders: account.providers,
           accountStates: account.states,
@@ -308,7 +308,7 @@ function freezeAccountSnapshot(
 ): AccountProviderConfigSnapshot {
   return Object.freeze({
     revision: snapshot.revision,
-    basedOnKCodeBuiltinRevision: snapshot.basedOnKCodeBuiltinRevision,
+    basedOnTCodeBuiltinRevision: snapshot.basedOnTCodeBuiltinRevision,
     providers: snapshot.providers,
     ...(snapshot.states ? { states: snapshot.states } : {}),
   });

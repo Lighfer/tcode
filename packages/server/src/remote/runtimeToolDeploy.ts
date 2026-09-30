@@ -1,13 +1,13 @@
-import { getRemoteRuntimeToolsForPlatform, type RemoteResourcePackageId } from "@kcode/shared";
-import type { IRemoteBackend, RemoteEnvironment } from "@kcode/server/remote/backend.js";
+import { getRemoteRuntimeToolsForPlatform, type RemoteResourcePackageId } from "@tcode/shared";
+import type { IRemoteBackend, RemoteEnvironment } from "@tcode/server/remote/backend.js";
 import {
   REMOTE_BASE,
   type DeployLoggers,
   type RemoteAssetDeployOptions,
   waitForClose,
-} from "@kcode/server/remote/deployShared.js";
-import type { RemoteAssetInstaller } from "@kcode/server/remote/remoteAssetInstaller.js";
-import { buildWriteLiteralFileCommand } from "@kcode/server/remote/posixShell.js";
+} from "@tcode/server/remote/deployShared.js";
+import type { RemoteAssetInstaller } from "@tcode/server/remote/remoteAssetInstaller.js";
+import { buildWriteLiteralFileCommand } from "@tcode/server/remote/posixShell.js";
 
 const REMOTE_TOOLS_BASE = `${REMOTE_BASE}/tools`;
 

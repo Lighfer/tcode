@@ -1,8 +1,8 @@
-import type { KCodeMessageWithParts } from "./kcode-protocol-legacy-types.js";
-import { textFromKCodeMessageParts } from "./kcode-protocol-legacy-types.js";
-import type { KCodeStreamEvent } from "./kcode-task-types-core.js";
+import type { TCodeMessageWithParts } from "./tcode-protocol-legacy-types.js";
+import { textFromTCodeMessageParts } from "./tcode-protocol-legacy-types.js";
+import type { TCodeStreamEvent } from "./tcode-task-types-core.js";
 
-export interface KCodeBackgroundTaskNotificationInfo {
+export interface TCodeBackgroundTaskNotificationInfo {
   error?: string;
   outputFile?: string;
   result?: string;
@@ -11,9 +11,9 @@ export interface KCodeBackgroundTaskNotificationInfo {
   taskId?: string;
 }
 
-export function parseKCodeBackgroundTaskNotificationText(
+export function parseTCodeBackgroundTaskNotificationText(
   text: string | undefined,
-): { notification: KCodeBackgroundTaskNotificationInfo; toolUseId: string } | null {
+): { notification: TCodeBackgroundTaskNotificationInfo; toolUseId: string } | null {
   const trimmed = text?.trim();
   if (!trimmed?.startsWith("<task-notification>")) {
     return null;
@@ -35,16 +35,16 @@ export function parseKCodeBackgroundTaskNotificationText(
   };
 }
 
-export function collectKCodeBackgroundTaskNotificationsByToolUseId(
-  messages: readonly KCodeMessageWithParts[],
-): Map<string, KCodeBackgroundTaskNotificationInfo> {
-  const notifications = new Map<string, KCodeBackgroundTaskNotificationInfo>();
+export function collectTCodeBackgroundTaskNotificationsByToolUseId(
+  messages: readonly TCodeMessageWithParts[],
+): Map<string, TCodeBackgroundTaskNotificationInfo> {
+  const notifications = new Map<string, TCodeBackgroundTaskNotificationInfo>();
   for (const message of messages) {
     if (message.info.role !== "user") {
       continue;
     }
-    const parsed = parseKCodeBackgroundTaskNotificationText(
-      textFromKCodeMessageParts(message.parts),
+    const parsed = parseTCodeBackgroundTaskNotificationText(
+      textFromTCodeMessageParts(message.parts),
     );
     if (!parsed) {
       continue;
@@ -54,10 +54,10 @@ export function collectKCodeBackgroundTaskNotificationsByToolUseId(
   return notifications;
 }
 
-export function kcodeBackgroundTaskNotificationToolUpdateStatus(
+export function tcodeBackgroundTaskNotificationToolUpdateStatus(
   status: string | undefined,
 ): Extract<
-  Extract<KCodeStreamEvent, { type: "tool_call_update" }>["status"],
+  Extract<TCodeStreamEvent, { type: "tool_call_update" }>["status"],
   "completed" | "failed" | "stopped"
 > {
   if (status === "failed" || status === "lost") {
@@ -70,22 +70,22 @@ export function kcodeBackgroundTaskNotificationToolUpdateStatus(
   return "completed";
 }
 
-export function attachKCodeBackgroundTaskNotificationToRaw(
+export function attachTCodeBackgroundTaskNotificationToRaw(
   raw: unknown,
-  notification: KCodeBackgroundTaskNotificationInfo | undefined,
+  notification: TCodeBackgroundTaskNotificationInfo | undefined,
 ): unknown {
   if (!notification) {
     return raw;
   }
   const record = asPlainRecord(raw);
   const meta = asPlainRecord(record._meta);
-  const kcode = asPlainRecord(meta.kcode);
+  const tcode = asPlainRecord(meta.tcode);
   return {
     ...record,
     _meta: {
       ...meta,
-      kcode: {
-        ...kcode,
+      tcode: {
+        ...tcode,
         taskNotification: notification,
       },
     },

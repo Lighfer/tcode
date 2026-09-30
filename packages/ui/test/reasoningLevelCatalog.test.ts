@@ -139,7 +139,7 @@ test("摘要能认出模板和常见简写，空映射说明即将写入的字�
 test("模板与内置目录的默认 API 映射一致，并且能编译", () => {
   const builtin = JSON.parse(
     readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), "../../../config/provider/kcode-builtin.json"),
+      join(dirname(fileURLToPath(import.meta.url)), "../../../config/provider/tcode-builtin.json"),
       "utf8",
     ),
   ) as unknown;

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { DynamicWorkflowClientConfig } from "@kcode/shared";
+import type { DynamicWorkflowClientConfig } from "@tcode/shared";
 
 export type DynamicWorkflowAvailabilityStatus = "loading" | "ready";
 

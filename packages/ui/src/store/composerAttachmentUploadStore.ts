@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { AttachmentRef } from "@kcode/shared/kcode-protocol-v4";
+import type { AttachmentRef } from "@tcode/shared/tcode-protocol-v4";
 import { shouldExposeE2EStoreBridge } from "@/lib/e2eStoreBridge.js";
 import type { ChatComposerAttachment } from "@/lib/chatAttachments.js";
 
@@ -49,19 +49,19 @@ export const useComposerAttachmentUploadStore = create<ComposerAttachmentUploadS
 
 declare global {
   interface Window {
-    __kcodeComposerAttachmentUploadStoreE2E?: typeof useComposerAttachmentUploadStore;
-    __kcodeCurrentComposerAttachmentScopeKeyE2E?: string;
+    __tcodeComposerAttachmentUploadStoreE2E?: typeof useComposerAttachmentUploadStore;
+    __tcodeCurrentComposerAttachmentScopeKeyE2E?: string;
   }
 }
 
 if (shouldExposeE2EStoreBridge()) {
   // E2E 只暴露当前唯一附件 owner，供 scope 切换用例准备状态；不再把附件塞回旧 Session Store。
-  window.__kcodeComposerAttachmentUploadStoreE2E = useComposerAttachmentUploadStore;
+  window.__tcodeComposerAttachmentUploadStoreE2E = useComposerAttachmentUploadStore;
 }
 
 export function exposeComposerAttachmentScopeKeyForE2E(scopeKey: string): void {
-  if (window.__kcodeComposerAttachmentUploadStoreE2E) {
-    window.__kcodeCurrentComposerAttachmentScopeKeyE2E = scopeKey;
+  if (window.__tcodeComposerAttachmentUploadStoreE2E) {
+    window.__tcodeCurrentComposerAttachmentScopeKeyE2E = scopeKey;
   }
 }
 

@@ -1,6 +1,6 @@
-import type { Event } from "@kcode/rpc";
-import type { ConversationTelemetryFact } from "@kcode/shared/kcode-protocol-v4";
-import type { IKCodeAgentService } from "#src/kcode-agent/kcodeAgent.js";
+import type { Event } from "@tcode/rpc";
+import type { ConversationTelemetryFact } from "@tcode/shared/tcode-protocol-v4";
+import type { ITCodeAgentService } from "#src/tcode-agent/tcodeAgent.js";
 
 export interface ConversationTelemetryWorkspaceTarget {
   workspacePath: string;
@@ -16,12 +16,12 @@ export interface IConversationTelemetryService {
 }
 
 export function createConversationTelemetryService(
-  kcodeAgentService: Pick<IKCodeAgentService, "onDynamicConversationTelemetryFact">,
+  tcodeAgentService: Pick<ITCodeAgentService, "onDynamicConversationTelemetryFact">,
 ): IConversationTelemetryService {
   return {
     onFact: (target) =>
       // 带 workspace 参数的 RPC Event 必须使用 onDynamic* 命名，
       // 否则 ProxyChannel 会把它当普通 Event，并把 target 误当 listener。
-      kcodeAgentService.onDynamicConversationTelemetryFact(target),
+      tcodeAgentService.onDynamicConversationTelemetryFact(target),
   };
 }

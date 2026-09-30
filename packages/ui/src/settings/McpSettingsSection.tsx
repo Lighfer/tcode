@@ -3,29 +3,29 @@
  * MCP Settings Section
  *
  * Manages MCP server configuration in the settings page.
- * Supports the unified KCode Agent MCP source backed by settings directories.
+ * Supports the unified TCode Agent MCP source backed by settings directories.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  convertToKCodeAgentMcpServer,
+  convertToTCodeAgentMcpServer,
   TID_MCP_OPEN_AUTHORIZATION_BUTTON,
   TID_PLUGIN_MCP_SERVER_ROW,
   testId,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import type {
   RemoteTarget,
-  KCodeAvailablePluginSummary,
-  KCodeAgentMcpServer,
-  KCodeMcpListMode,
-  KCodeMcpServer,
-  KCodeMcpServerStatusSnapshot,
-  KCodePluginInfo,
-} from "@kcode/shared";
-import { isKCodeAgentMcpStatusModeUnsupportedError, type IMcpSyncService } from "@kcode/services";
+  TCodeAvailablePluginSummary,
+  TCodeAgentMcpServer,
+  TCodeMcpListMode,
+  TCodeMcpServer,
+  TCodeMcpServerStatusSnapshot,
+  TCodePluginInfo,
+} from "@tcode/shared";
+import { isTCodeAgentMcpStatusModeUnsupportedError, type IMcpSyncService } from "@tcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { logger } from "@/logger.js";
 import { McpServerForm } from "@/settings/McpServerForm.js";
@@ -73,7 +73,7 @@ import { SettingsSegmentedTabs } from "@/settings/SettingsSegmentedTabs.js";
 import { formatRemoteSkillSyncTarget } from "@/settings/RemoteSkillSyncDialog.js";
 import { selectPluginsForScope } from "@/settings/pluginCapabilityProjection.js";
 
-const DEFAULT_MCP_SOURCE: ServerScope = "kcodeagentmcp";
+const DEFAULT_MCP_SOURCE: ServerScope = "tcodeagentmcp";
 const MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_MS = 1_000;
 const MCP_OAUTH_AUTHORIZATION_STATUS_REFRESH_DURATION_MS = 5 * 60_000;
 const MCP_OAUTH_AUTHORIZATION_FOLLOWUP_REFRESH_ATTEMPTS = 10;
@@ -106,24 +106,24 @@ async function refreshMcpServerStatusList({
   workspacePath,
   mcpSyncService,
 }: {
-  beginServerStatusListRefresh: (mode?: KCodeMcpListMode) => number;
+  beginServerStatusListRefresh: (mode?: TCodeMcpListMode) => number;
   markServerStatusListRefreshFailed?: (
     error: string,
     requestEpoch: number,
-    mode?: KCodeMcpListMode,
+    mode?: TCodeMcpListMode,
   ) => void;
   mergeServerStatusSnapshots: (
-    statuses: Record<string, KCodeMcpServerStatusSnapshot>,
+    statuses: Record<string, TCodeMcpServerStatusSnapshot>,
     requestEpoch: number,
-    mode?: KCodeMcpListMode,
+    mode?: TCodeMcpListMode,
   ) => void;
   getCurrentWorkspaceKey: () => string;
-  mode?: KCodeMcpListMode;
-  mcpServers?: KCodeAgentMcpServer[];
+  mode?: TCodeMcpListMode;
+  mcpServers?: TCodeAgentMcpServer[];
   requestedWorkspaceKey: string;
   workspaceIdentity?: string;
   workspacePath: string;
-  // mcp/list 收敛到 IMcpSyncService——UI 不直接触达 kcodeAgentService。
+  // mcp/list 收敛到 IMcpSyncService——UI 不直接触达 tcodeAgentService。
   mcpSyncService: Pick<IMcpSyncService, "listWorkspaceMcpServerStatuses">;
 }): Promise<McpServerStatusListRefreshOutcome> {
   if (!requestedWorkspaceKey || getCurrentWorkspaceKey() !== requestedWorkspaceKey) {
@@ -147,7 +147,7 @@ async function refreshMcpServerStatusList({
     if (getCurrentWorkspaceKey() !== requestedWorkspaceKey) {
       return "stale-workspace";
     }
-    if (refreshMode === "status" && isKCodeAgentMcpStatusModeUnsupportedError(error)) {
+    if (refreshMode === "status" && isTCodeAgentMcpStatusModeUnsupportedError(error)) {
       return "status-mode-unsupported";
     }
     markServerStatusListRefreshFailed?.(
@@ -160,7 +160,7 @@ async function refreshMcpServerStatusList({
 }
 
 interface McpOAuthAuthorizationPendingRefresh {
-  mcpServers: KCodeAgentMcpServer[];
+  mcpServers: TCodeAgentMcpServer[];
   pendingKey: string;
   workspaceKey: string;
 }
@@ -181,7 +181,7 @@ function transitionMcpAutoStatusListRefreshKey(
 }
 
 interface McpOAuthAuthorizationFollowupRefresh {
-  mcpServers: KCodeAgentMcpServer[];
+  mcpServers: TCodeAgentMcpServer[];
   refreshKey: string;
   workspaceKey: string;
 }
@@ -196,7 +196,7 @@ function transitionMcpOAuthAuthorizationPendingRefresh({
 }: {
   activeWorkspaceKey: string;
   existingFollowup?: McpOAuthAuthorizationFollowupRefresh | null;
-  mcpServers: KCodeAgentMcpServer[];
+  mcpServers: TCodeAgentMcpServer[];
   now?: () => number;
   pendingKey: string;
   previous: McpOAuthAuthorizationPendingRefresh | null;
@@ -313,19 +313,19 @@ function createMcpStatusListRefreshQueue(): McpStatusListRefreshQueue {
 }
 
 function buildMcpOAuthAuthorizationStatusRefreshServers(
-  servers: KCodeMcpServer[],
-  statusSnapshots: Record<string, KCodeMcpServerStatusSnapshot> = {},
-): KCodeAgentMcpServer[] {
+  servers: TCodeMcpServer[],
+  statusSnapshots: Record<string, TCodeMcpServerStatusSnapshot> = {},
+): TCodeAgentMcpServer[] {
   const pendingSnapshotNames = new Set(
     Object.entries(statusSnapshots)
       .filter(([, snapshot]) => Boolean(snapshot.authorization?.authorizationUrl))
       .map(([serverName]) => serverName),
   );
-  const result: KCodeAgentMcpServer[] = [];
+  const result: TCodeAgentMcpServer[] = [];
   const seenNames = new Set<string>();
 
   for (const server of servers) {
-    if (server.source !== "kcodeagentmcp" || !server.enabled) {
+    if (server.source !== "tcodeagentmcp" || !server.enabled) {
       continue;
     }
     const hasPendingAuthorization =
@@ -333,20 +333,20 @@ function buildMcpOAuthAuthorizationStatusRefreshServers(
     if (!hasPendingAuthorization || seenNames.has(server.name)) {
       continue;
     }
-    const kcodeAgentServer = convertToKCodeAgentMcpServer(server.name, server.config);
-    if (!kcodeAgentServer) {
+    const tcodeAgentServer = convertToTCodeAgentMcpServer(server.name, server.config);
+    if (!tcodeAgentServer) {
       continue;
     }
     seenNames.add(server.name);
-    result.push(kcodeAgentServer);
+    result.push(tcodeAgentServer);
   }
 
   return result;
 }
 
-function buildMcpOAuthAuthorizationStatusRefreshOptions(mcpServers: KCodeAgentMcpServer[]): {
+function buildMcpOAuthAuthorizationStatusRefreshOptions(mcpServers: TCodeAgentMcpServer[]): {
   mode: "status";
-  mcpServers: KCodeAgentMcpServer[];
+  mcpServers: TCodeAgentMcpServer[];
 } {
   return {
     // OAuth pending/follow-up/focus 刷新只读运行态，不能让 pending 子集进入 connect replace 路径。
@@ -355,9 +355,9 @@ function buildMcpOAuthAuthorizationStatusRefreshOptions(mcpServers: KCodeAgentMc
   };
 }
 
-function buildMcpServerStatusListKey(servers: KCodeMcpServer[]): string {
+function buildMcpServerStatusListKey(servers: TCodeMcpServer[]): string {
   return servers
-    .filter((server) => server.source === "kcodeagentmcp")
+    .filter((server) => server.source === "tcodeagentmcp")
     .map((server) => {
       const enabledKey = server.enabled ? "enabled" : "disabled";
       return `${server.id}:${enabledKey}:${JSON.stringify(server.config)}`;
@@ -365,7 +365,7 @@ function buildMcpServerStatusListKey(servers: KCodeMcpServer[]): string {
     .join("|");
 }
 
-function buildPluginMcpServerStatusListKey(plugins: KCodePluginInfo[]): string {
+function buildPluginMcpServerStatusListKey(plugins: TCodePluginInfo[]): string {
   return plugins
     .map((plugin) => {
       const declaredNames = plugin.declaredMcpServerNames ?? [];
@@ -395,13 +395,13 @@ function shouldShowPluginMcpServersInMcpSettings(isRemoteSyncContext: boolean): 
 }
 
 function buildPendingMcpOAuthAuthorizationRefreshKey(
-  servers: KCodeMcpServer[],
-  statusSnapshots: Record<string, KCodeMcpServerStatusSnapshot> = {},
+  servers: TCodeMcpServer[],
+  statusSnapshots: Record<string, TCodeMcpServerStatusSnapshot> = {},
 ): string {
   const localPendingKeys = servers
     .filter(
       (server) =>
-        server.source === "kcodeagentmcp" &&
+        server.source === "tcodeagentmcp" &&
         server.enabled &&
         Boolean(server.authorization?.authorizationUrl),
     )
@@ -418,10 +418,10 @@ function PluginMcpServerList({
   onOpenAuthorization,
 }: {
   items: PluginMcpServerItem[];
-  pluginListingById: ReadonlyMap<string, KCodeAvailablePluginSummary["listing"]>;
+  pluginListingById: ReadonlyMap<string, TCodeAvailablePluginSummary["listing"]>;
   onOpenAuthorization?: (item: PluginMcpServerItem) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const openAuthorizationLabel = intl.formatMessage({
     id: "settings.mcp.oauth.openAuthorization",
   });
@@ -566,7 +566,7 @@ export function McpSettingsSection({
   onOpenPluginStore,
   showMarketplaceBreadcrumb = false,
 }: McpSettingsSectionProps) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const confirmDialog = useConfirmDialog();
   const services = useWorkspaceServices(
     workspacePath,
@@ -614,7 +614,7 @@ export function McpSettingsSection({
 
   const [showForm, setShowForm] = useState(false);
   const [formScopeKey, setFormScopeKey] = useState(parentScopeKey);
-  const [editingServer, setEditingServer] = useState<KCodeMcpServer | null>(null);
+  const [editingServer, setEditingServer] = useState<TCodeMcpServer | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [remoteMcpSyncOpen, setRemoteMcpSyncOpen] = useState(false);
   const query = searchQuery;
@@ -712,8 +712,8 @@ export function McpSettingsSection({
   const lastAutoStatusListRefreshKeyRef = useRef("");
   const requestMcpServerStatusList = useCallback(
     async (options?: {
-      mcpServers?: KCodeAgentMcpServer[];
-      mode?: KCodeMcpListMode;
+      mcpServers?: TCodeAgentMcpServer[];
+      mode?: TCodeMcpListMode;
       trigger?: McpStatusListRefreshTrigger;
     }) => {
       const trigger = options?.trigger ?? "auto";
@@ -752,7 +752,7 @@ export function McpSettingsSection({
       // skipReason 已经覆盖了这个分支，这里只为类型收窄。
       if (!requestedWorkspacePath) return;
       const requestedMcpServers =
-        options?.mcpServers ?? useMcpStore.getState().getEnabledMcpServersForKCode("kcode");
+        options?.mcpServers ?? useMcpStore.getState().getEnabledMcpServersForTCode("tcode");
       await statusListRefreshQueueRef.current?.request(async () => {
         if (!isRequestCurrent()) {
           return;
@@ -1242,7 +1242,7 @@ export function McpSettingsSection({
     void requestMcpServerStatusList();
   }
 
-  async function handleSave(form: FormState, prev?: KCodeMcpServer) {
+  async function handleSave(form: FormState, prev?: TCodeMcpServer) {
     if (!activeWorkspacePath) {
       return;
     }
@@ -1273,7 +1273,7 @@ export function McpSettingsSection({
     onFormScopeKeyChange?.(null);
   }
 
-  async function handleDelete(server: KCodeMcpServer) {
+  async function handleDelete(server: TCodeMcpServer) {
     const confirmed = await confirmDialog({
       title: intl.formatMessage({ id: "settings.mcp.deleteConfirmTitle" }, { name: server.name }),
       description: intl.formatMessage({
@@ -1296,7 +1296,7 @@ export function McpSettingsSection({
     onFormScopeKeyChange?.(null);
   }
 
-  function handleEdit(server: KCodeMcpServer) {
+  function handleEdit(server: TCodeMcpServer) {
     const ownerWorkspace = workspaceTabs.find((tab) => tab.workspacePath === server.projectPath);
     const ownedScopeKey =
       server.scope === "workspace"
@@ -1319,7 +1319,7 @@ export function McpSettingsSection({
     setShowForm(true);
   }
 
-  function handleOpenAuthorization(server: KCodeMcpServer) {
+  function handleOpenAuthorization(server: TCodeMcpServer) {
     const authorizationUrl = server.authorization?.authorizationUrl;
     if (!authorizationUrl) {
       return;

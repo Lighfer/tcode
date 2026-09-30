@@ -1,5 +1,5 @@
-import type { StorageRootSpec } from "@kcode/services";
-import type { StorageScanProgress } from "@kcode/services/node";
+import type { StorageRootSpec } from "@tcode/services";
+import type { StorageScanProgress } from "@tcode/services/node";
 
 export interface StorageScanWorkerData {
   roots: StorageRootSpec[];

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import type { ModelConfigObject } from "@kcode/provider";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { ModelConfigObject } from "@tcode/provider";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import type {
   ProviderModelDraftCommitResult,
   ProviderModelDraftValues,
@@ -49,7 +49,7 @@ export function ProviderModelReasoningSettings({
   overrideFields?: ReadonlySet<string>;
   onDraftChange: (patch: Partial<ProviderModelDraftValues>) => void;
 }) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const [customRequested, setCustomRequested] = useState(false);
   // 关闭弹窗时收起；映射校验失败时在同一轮渲染里展开，避免焦点落到尚未挂载的输入框。
   if (!open && customRequested) setCustomRequested(false);

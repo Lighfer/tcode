@@ -1,15 +1,15 @@
-import type { IUsageStatsService } from "@kcode/services";
+import type { IUsageStatsService } from "@tcode/services";
 import type {
   UsageEntitlementSnapshot,
-  KCodeAccountAccess,
-  KCodeProviderAccountAccess,
-} from "@kcode/shared";
+  TCodeAccountAccess,
+  TCodeProviderAccountAccess,
+} from "@tcode/shared";
 
 export interface UsageEntitlementRequestOptions {
   invalidateBalanceCache?: boolean;
   includeSubscription: boolean;
   preferredProviderId?: string;
-  accountAccess?: KCodeProviderAccountAccess | KCodeAccountAccess;
+  accountAccess?: TCodeProviderAccountAccess | TCodeAccountAccess;
   allowDisabledPreferredProvider: boolean;
   requirePreferredProvider: boolean;
   allowEnvApiKey?: boolean;

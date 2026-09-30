@@ -1,6 +1,6 @@
 import { PanelLeftOpen } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 interface ConversationShareSelectionReopenTabProps {
   onOpen: () => void;
@@ -9,7 +9,7 @@ interface ConversationShareSelectionReopenTabProps {
 export function ConversationShareSelectionReopenTab({
   onOpen,
 }: ConversationShareSelectionReopenTabProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   return (
     <Button

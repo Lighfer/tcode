@@ -5,7 +5,7 @@
  * 广播频道前缀 "state:" 表示状态同步类消息。
  */
 import { create } from "zustand";
-import type { IBroadcastService, BroadcastMessage } from "@kcode/services";
+import type { IBroadcastService, BroadcastMessage } from "@tcode/services";
 import type { UserInfo } from "@/lib/userInfo.js";
 import type { CodePreviewSettings } from "@/lib/codePreviewSettings.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
@@ -52,8 +52,8 @@ export interface LoginEntryAttempt {
   status: LoginEntryAttemptStatus;
 }
 
-const CODE_PREVIEW_SETTINGS_KEY = "kcode-code-preview-settings";
-const PERFORMANCE_MODE_STORAGE_KEY = "kcode-performance-mode";
+const CODE_PREVIEW_SETTINGS_KEY = "tcode-code-preview-settings";
+const PERFORMANCE_MODE_STORAGE_KEY = "tcode-performance-mode";
 
 function loadCodePreviewSettings(): CodePreviewSettings {
   try {
@@ -84,7 +84,7 @@ function loadPerformanceMode(): boolean {
 // State 定义
 // ============================================================================
 
-export interface KCodeState {
+export interface TCodeState {
   /** 展示详情偏好，不改变 Agent 权限或执行能力。 */
   interfaceMode: InterfaceMode;
   setInterfaceMode: (mode: InterfaceMode) => void;
@@ -166,14 +166,14 @@ const STATE_CHANNEL_PREFIX = "state:";
  *
  * @param broadcastService - 广播服务。Desktop 走 RPC，Web 可传 no-op 实现
  */
-export function createKCodeStore(broadcastService: IBroadcastService) {
+export function createTCodeStore(broadcastService: IBroadcastService) {
   /** 标记：正在应用来自广播的更新，此时不再重复广播（防止循环） */
   let applyingBroadcast = false;
   let loginEntryRequestSeq = 0;
   let cleanupSystemThemeListener: (() => void) | null = null;
   let syncSystemThemeListener = (_theme: Theme) => {};
 
-  const useStore = create<KCodeState>()((set, get) => ({
+  const useStore = create<TCodeState>()((set, get) => ({
     interfaceMode: normalizeInterfaceMode(readSafeLocalStorage(INTERFACE_MODE_STORAGE_KEY)),
     setInterfaceMode: (mode) => {
       const interfaceMode = normalizeInterfaceMode(mode);
@@ -188,19 +188,19 @@ export function createKCodeStore(broadcastService: IBroadcastService) {
     },
     // 默认主题统一收敛到 Zai dark，避免首次启动时 store 与其他主题入口表现不一致。
     // 仍然优先尊重 localStorage 中已保存的用户选择，不覆盖已有偏好。
-    theme: normalizeThemePreference((readSafeLocalStorage("kcode-theme") as Theme) || "zai-dark"),
+    theme: normalizeThemePreference((readSafeLocalStorage("tcode-theme") as Theme) || "zai-dark"),
     setTheme: (theme: Theme) => {
       const normalizedTheme = normalizeThemePreference(theme);
-      writeSafeLocalStorage("kcode-theme", normalizedTheme);
+      writeSafeLocalStorage("tcode-theme", normalizedTheme);
       syncSystemThemeListener(normalizedTheme);
       applyTheme(normalizedTheme);
 
       set({ theme: normalizedTheme });
     },
 
-    locale: readSafeLocalStorage("kcode-locale") || "zh-CN",
+    locale: readSafeLocalStorage("tcode-locale") || "zh-CN",
     setLocale: (locale: string) => {
-      writeSafeLocalStorage("kcode-locale", locale);
+      writeSafeLocalStorage("tcode-locale", locale);
       set({ locale });
     },
 
@@ -400,4 +400,4 @@ export function createKCodeStore(broadcastService: IBroadcastService) {
   return useStore;
 }
 
-export type KCodeStore = ReturnType<typeof createKCodeStore>;
+export type TCodeStore = ReturnType<typeof createTCodeStore>;

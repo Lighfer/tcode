@@ -1,4 +1,4 @@
-import { createUuid } from "@kcode/shared";
+import { createUuid } from "@tcode/shared";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import { getProviderFormLabel } from "@/lib/providerSettingsFormTypes.js";
 

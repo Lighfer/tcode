@@ -17,24 +17,24 @@ export function resolveUserHomeDir(options?: SubagentStorageOptions): string {
 }
 
 export async function resolveUserSubagentRoot(options?: SubagentStorageOptions): Promise<string> {
-  return join(await resolveKCodeStorageRoot(options), "agents");
+  return join(await resolveTCodeStorageRoot(options), "agents");
 }
 
 export function resolveWorkspaceSubagentRoot(workspacePath: string): string {
-  return join(workspacePath, ".kcode", "agents");
+  return join(workspacePath, ".tcode", "agents");
 }
 
 export async function resolveSubagentStateFile(options?: SubagentStorageOptions): Promise<string> {
-  return join(await resolveKCodeStorageRoot(options), "v2", "agents-state.json");
+  return join(await resolveTCodeStorageRoot(options), "v2", "agents-state.json");
 }
 
-export async function resolveKCodeStorageRoot(options?: SubagentStorageOptions): Promise<string> {
+export async function resolveTCodeStorageRoot(options?: SubagentStorageOptions): Promise<string> {
   const config = await readUserCliConfig(options);
   const storage = isObjectRecord(config.storage) ? config.storage : {};
   const storageDir =
     typeof storage.dir === "string" && storage.dir.trim().length > 0
       ? storage.dir.trim()
-      : "~/.kcode";
+      : "~/.tcode";
   return resolveConfigPath(storageDir, options);
 }
 
@@ -50,7 +50,7 @@ async function readUserCliConfig(
 ): Promise<Record<string, unknown>> {
   try {
     const raw = await readFile(
-      join(resolveUserHomeDir(options), ".kcode", "cli", "config.json"),
+      join(resolveUserHomeDir(options), ".tcode", "cli", "config.json"),
       "utf8",
     );
     const parsed = JSON.parse(raw) as unknown;

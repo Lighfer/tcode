@@ -3,11 +3,11 @@ import {
   TID_MCP_SERVER_ROW,
   testId,
   type McpServerStatus,
-  type KCodeMcpServer,
-} from "@kcode/shared";
+  type TCodeMcpServer,
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Switch } from "@/components/ui/switch.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { settingsResourceRowInteraction } from "@/settings/settingsResourceRowInteraction.js";
 import { SettingsScopeBadge } from "@/settings/SettingsScopeBadge.js";
@@ -68,17 +68,17 @@ function McpServerItem({
   onOpenAuthorization,
   hideMetadata,
 }: {
-  server: KCodeMcpServer;
-  onEdit: (server: KCodeMcpServer) => void;
+  server: TCodeMcpServer;
+  onEdit: (server: TCodeMcpServer) => void;
   onToggle: (id: string, enabled: boolean) => void;
-  onOpenAuthorization?: (server: KCodeMcpServer) => void;
+  onOpenAuthorization?: (server: TCodeMcpServer) => void;
   hideMetadata: boolean;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const typeLabel = server.config.command
     ? "stdio"
     : (server.config.type ?? (server.config.url ? "http" : "?"));
-  const canEdit = !server.location || server.location.source === "kcode";
+  const canEdit = !server.location || server.location.source === "tcode";
   const canOpenAuthorization = Boolean(server.authorization?.authorizationUrl);
   const openAuthorizationLabel = intl.formatMessage({
     id: "settings.mcp.oauth.openAuthorization",
@@ -175,16 +175,16 @@ export function McpServerList({
   emptyDescription,
   hideMetadata = false,
 }: {
-  servers: KCodeMcpServer[];
+  servers: TCodeMcpServer[];
   onCreate: () => void;
-  onEdit: (server: KCodeMcpServer) => void;
+  onEdit: (server: TCodeMcpServer) => void;
   onToggle: (id: string, enabled: boolean) => void;
-  onOpenAuthorization?: (server: KCodeMcpServer) => void;
+  onOpenAuthorization?: (server: TCodeMcpServer) => void;
   emptyTitle: string;
   emptyDescription: string;
   hideMetadata?: boolean;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   if (servers.length === 0) {
     return (

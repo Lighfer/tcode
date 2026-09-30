@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { ProviderProvisioningResult } from "@kcode/shared";
-import type { IProviderProvisioningTargetService, IServiceAccessor } from "@kcode/services";
+import type { ProviderProvisioningResult } from "@tcode/shared";
+import type { IProviderProvisioningTargetService, IServiceAccessor } from "@tcode/services";
 import {
   getProviderProvisioningSource,
   type ProviderProvisioningSource,
-} from "@kcode/services/node";
-import type { ServiceCollection } from "@kcode/services";
+} from "@tcode/services/node";
+import type { ServiceCollection } from "@tcode/services";
 
 interface RemoteProviderProvisioningExecutor {
   syncLocalToRemote(): Promise<ProviderProvisioningResult>;

@@ -1,4 +1,4 @@
-import type { WorkspaceFileEntry } from "@kcode/shared";
+import type { WorkspaceFileEntry } from "@tcode/shared";
 import {
   getWorkspaceFileAncestorDirectories,
   isWorkspaceFilePathInside,

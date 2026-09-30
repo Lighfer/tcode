@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { KCodeGroupedTaskViewNode } from "@kcode/services";
+import type { TCodeGroupedTaskViewNode } from "@tcode/services";
 import { taskKey } from "@/workspace-grouped-tasks/ids.js";
 import {
   isPotentialVerticalScrollContainer,
@@ -17,7 +17,7 @@ function shouldVirtualizeGroupedTopLevelNodes(nodeCount: number): boolean {
   return nodeCount > GROUPED_TOP_LEVEL_VIRTUALIZATION_THRESHOLD;
 }
 
-function getTopLevelNodeKey(node: KCodeGroupedTaskViewNode | undefined, index: number): string {
+function getTopLevelNodeKey(node: TCodeGroupedTaskViewNode | undefined, index: number): string {
   if (!node) {
     return `missing:${index}`;
   }
@@ -25,7 +25,7 @@ function getTopLevelNodeKey(node: KCodeGroupedTaskViewNode | undefined, index: n
 }
 
 function estimateTopLevelNodeSize(
-  node: KCodeGroupedTaskViewNode | undefined,
+  node: TCodeGroupedTaskViewNode | undefined,
   isGroupCollapsed: (groupId: string) => boolean,
 ): number {
   if (!node || node.type === "task") {
@@ -67,9 +67,9 @@ function VirtualizedGroupedTopLevelList({
   isGroupCollapsed,
   renderNode,
 }: {
-  nodes: KCodeGroupedTaskViewNode[];
+  nodes: TCodeGroupedTaskViewNode[];
   isGroupCollapsed: (groupId: string) => boolean;
-  renderNode: (node: KCodeGroupedTaskViewNode, index: number) => ReactNode;
+  renderNode: (node: TCodeGroupedTaskViewNode, index: number) => ReactNode;
 }) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null);

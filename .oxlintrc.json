@@ -60,7 +60,7 @@
     "packages/ui/src/components/ai-elements",
     ".agents/skills",
     "packages/formal-proof",
-    "apps/kcode-cli",
+    "apps/tcode-cli",
     "docs/electron"
   ]
 }

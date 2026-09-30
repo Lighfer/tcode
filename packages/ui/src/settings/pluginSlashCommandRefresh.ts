@@ -1,4 +1,4 @@
-import type { KCodeCommand, KCodeSlashCommand } from "@kcode/shared";
+import type { TCodeCommand, TCodeSlashCommand } from "@tcode/shared";
 
 function normalizeSlashCommandName(name: string): string {
   return name.trim().replace(/^\/+/, "");
@@ -8,7 +8,7 @@ function slashCommandKey(name: string): string {
   return normalizeSlashCommandName(name).toLowerCase();
 }
 
-function commandToSlashCommand(command: KCodeCommand): KCodeSlashCommand | null {
+function commandToSlashCommand(command: TCodeCommand): TCodeSlashCommand | null {
   if (!command.enabled) {
     return null;
   }
@@ -27,14 +27,14 @@ function commandToSlashCommand(command: KCodeCommand): KCodeSlashCommand | null 
 }
 
 export function mergeSlashCommandsAfterCommandRefresh(
-  currentSlashCommands: readonly KCodeSlashCommand[],
-  refreshedCommands: readonly KCodeCommand[],
-): KCodeSlashCommand[] {
+  currentSlashCommands: readonly TCodeSlashCommand[],
+  refreshedCommands: readonly TCodeCommand[],
+): TCodeSlashCommand[] {
   const preservedCommands = currentSlashCommands.filter((command) => command.source !== "custom");
   const preservedNames = new Set(
     preservedCommands.map((command) => slashCommandKey(command.name)).filter(Boolean),
   );
-  const customCommands: KCodeSlashCommand[] = [];
+  const customCommands: TCodeSlashCommand[] = [];
   const seenCustomNames = new Set<string>();
 
   for (const command of refreshedCommands) {

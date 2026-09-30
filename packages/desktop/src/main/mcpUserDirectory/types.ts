@@ -2,12 +2,12 @@
  * MCP 用户目录模块 - 类型和常量定义
  */
 
-import type { CliMcpSource, McpFileFormat } from "@kcode/shared";
+import type { CliMcpSource, McpFileFormat } from "@tcode/shared";
 
 /**
  * MCP 配置键名类型
  * - mcpServers: 通用 JSON 目录格式（.agents/mcp.json）
- * - mcp.servers: kcode CLI config.json 格式
+ * - mcp.servers: tcode CLI config.json 格式
  */
 export type McpConfigKeyName = "mcpServers" | "mcp.servers";
 
@@ -21,8 +21,8 @@ export interface McpSourceDescriptor {
 
 export const MCP_SOURCE_DESCRIPTORS: McpSourceDescriptor[] = [
   {
-    source: "kcodeagentmcp",
-    configDirSegments: [".kcode", "cli"],
+    source: "tcodeagentmcp",
+    configDirSegments: [".tcode", "cli"],
     fileName: "config.json",
     format: "json",
     configKeyName: "mcp.servers",

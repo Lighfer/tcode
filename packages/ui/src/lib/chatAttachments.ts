@@ -3,9 +3,9 @@ import { nanoid } from "nanoid";
 import {
   VIDEO_INPUT_MAX_BYTES,
   type CreateTempTextAttachmentResult,
-  type KCodePromptAttachment,
-} from "@kcode/shared";
-import { PROTOCOL_V4_LIMITS } from "@kcode/shared/kcode-protocol-v4";
+  type TCodePromptAttachment,
+} from "@tcode/shared";
+import { PROTOCOL_V4_LIMITS } from "@tcode/shared/tcode-protocol-v4";
 import {
   OversizedInlineImageAttachmentError,
   OversizedInlinePdfAttachmentError,
@@ -139,7 +139,7 @@ export function revokeChatComposerAttachment(attachment: ChatComposerAttachment)
 
 export async function serializeChatComposerAttachment(
   attachment: ChatComposerAttachment,
-): Promise<KCodePromptAttachment> {
+): Promise<TCodePromptAttachment> {
   const mimeType = normalizeComposerMimeType(
     attachment.mimeType || inferAttachmentMimeType(attachment.filename),
   );

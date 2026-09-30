@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   EMPTY_SCROLL_MASK_STATE,
   getVerticalScrollMaskStyle,
@@ -152,7 +152,7 @@ function CuaGroupChildren({
 }
 
 export function CuaGroupToolCallBlock(context: CuaGroupRenderProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const { toolCall, childToolCalls } = context.toolCallNode;
   const events: readonly ConversationCuaGroupEvent[] =
     context.events ??

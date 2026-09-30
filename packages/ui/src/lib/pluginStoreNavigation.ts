@@ -1,4 +1,4 @@
-const OPEN_PLUGIN_STORE_EVENT = "kcode:open-plugin-store";
+const OPEN_PLUGIN_STORE_EVENT = "tcode:open-plugin-store";
 
 export interface PluginStoreOpenTarget {
   pluginId?: string;

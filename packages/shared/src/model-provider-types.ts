@@ -3,7 +3,7 @@ export const BUILTIN_PROVIDER_TEMPLATE_IDS = {
   bigmodel: "bigmodel-api",
 } as const;
 
-/** 官方智谱 / Z.ai / BigModel 模板，KCode 不再向用户提供。 */
+/** 官方智谱 / Z.ai / BigModel 模板，TCode 不再向用户提供。 */
 export const OFFICIAL_ZHIPU_PROVIDER_TEMPLATE_IDS = [
   "zai-api",
   "bigmodel-api",

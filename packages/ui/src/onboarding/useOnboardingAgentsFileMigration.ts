@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   SettingsSyncClaudeAgentsFileCopyResult,
   SettingsSyncClaudeAgentsFileMigrationStatus,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 

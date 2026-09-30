@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { isAbsolute, resolve, sep } from "node:path";
-import type { GitCheckpointDiff, GitCheckpointFileDiff } from "@kcode/shared";
+import type { GitCheckpointDiff, GitCheckpointFileDiff } from "@tcode/shared";
 import { normalizeGitPath, toWorkspaceRelativeGitPath } from "../config.js";
 import { getWorkspaceHash } from "../../paths.js";
 
@@ -27,7 +27,7 @@ export function getWorkspacePathspec(workspaceInRepoPath: string): string {
 
 export function getCheckpointRefName(workspacePath: string, checkpointId: string): string {
   const workspaceHash = getWorkspaceHash(workspacePath);
-  return `refs/kcode/checkpoints/${workspaceHash}/${checkpointId}`;
+  return `refs/tcode/checkpoints/${workspaceHash}/${checkpointId}`;
 }
 
 function mapNameStatusKind(status: string): GitCheckpointFileDiff["kind"] {
@@ -184,10 +184,10 @@ export function buildAffectedRepoPaths(files: GitCheckpointFileDiff[]): string[]
 export function buildCheckpointEnv(tempIndexPath: string): NodeJS.ProcessEnv {
   return {
     GIT_INDEX_FILE: tempIndexPath,
-    GIT_AUTHOR_NAME: "KCode Checkpoint",
-    GIT_AUTHOR_EMAIL: "checkpoint@kcode.local",
-    GIT_COMMITTER_NAME: "KCode Checkpoint",
-    GIT_COMMITTER_EMAIL: "checkpoint@kcode.local",
+    GIT_AUTHOR_NAME: "TCode Checkpoint",
+    GIT_AUTHOR_EMAIL: "checkpoint@tcode.local",
+    GIT_COMMITTER_NAME: "TCode Checkpoint",
+    GIT_COMMITTER_EMAIL: "checkpoint@tcode.local",
   };
 }
 

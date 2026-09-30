@@ -1,10 +1,10 @@
 import { memo, useMemo } from "react";
 import { ActivityIcon, BotIcon, SquareTerminalIcon, Workflow } from "lucide-react";
-import { TID_V4_COMPOSER_BACKGROUND_WORK_TRIGGER } from "@kcode/shared";
-import type { BackgroundWorkSummary } from "@kcode/shared/kcode-protocol-v4";
+import { TID_V4_COMPOSER_BACKGROUND_WORK_TRIGGER } from "@tcode/shared";
+import type { BackgroundWorkSummary } from "@tcode/shared/tcode-protocol-v4";
 import { Button } from "@/components/ui/button.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 interface ComposerBackgroundWorkCounts {
   bashCount: number;
@@ -56,7 +56,7 @@ function ConversationBackgroundWorkTriggerImpl({
   onOpen,
   openTarget = "panel",
 }: ConversationBackgroundWorkTriggerProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const counts = useMemo(
     () => getComposerBackgroundWorkCounts(backgroundWorks, runningSubagentCount),
     [backgroundWorks, runningSubagentCount],

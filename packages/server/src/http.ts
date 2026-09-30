@@ -14,30 +14,27 @@ import {
   ChannelServer,
   LoggingChannelServer,
   type ISocket,
-} from "@kcode/rpc";
+} from "@tcode/rpc";
 import {
   ServiceCollection,
-  IKCodeAgentService,
-  createKCodeAgentConnectionScope,
+  ITCodeAgentService,
+  createTCodeAgentConnectionScope,
   IFileService,
   IGitService,
   ISystemService,
   ITerminalService,
-  IBotsService,
   IProviderProvisioningTargetService,
-} from "@kcode/services";
+} from "@tcode/services";
 import {
-  botProviders,
   formatLogPrefix,
   formatZodError,
   remoteTargetSchema,
   SERVER_REMOTE_PROTOCOL_VERSION,
-  KCODE_RPC_HOST_CAPABILITY_HEADER,
-  KCODE_VERSION,
-  type BotProvider,
+  TCODE_RPC_HOST_CAPABILITY_HEADER,
+  TCODE_VERSION,
   type ServerRemoteInfo,
   type ServerRemoteWorkspaceInfo,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { connectRemote, createRemoteBackend, type RemoteConnection } from "./remote/index.js";
 import { createHostCapabilityStore } from "./hostCapability.js";
 
@@ -81,7 +78,7 @@ function wrapWebSocket(ws: WebSocket): ISocket {
 }
 
 const log = (...args: unknown[]) =>
-  console.log(formatLogPrefix("kcode-server:http", process.pid), ...args);
+  console.log(formatLogPrefix("tcode-server:http", process.pid), ...args);
 
 function setupChannelServer(
   ws: WebSocket,
@@ -93,9 +90,9 @@ function setupChannelServer(
   const rawServer = new ChannelServer(protocol, "server");
   // 用日志中间件包装，统一记录所有 RPC 调用
   const server = new LoggingChannelServer(rawServer, log);
-  const agentService = services.getOptional(IKCodeAgentService);
+  const agentService = services.getOptional(ITCodeAgentService);
   const connectionScope = agentService
-    ? createKCodeAgentConnectionScope(agentService, {
+    ? createTCodeAgentConnectionScope(agentService, {
         connectionId: `server-ws-${randomUUID()}`,
         clientMode,
         role: clientMode === "desktop-continuous" ? "trusted-host-relay" : "terminal-client",
@@ -103,7 +100,7 @@ function setupChannelServer(
     : undefined;
   const overrides = new Map<string, unknown>();
   if (connectionScope) {
-    overrides.set(IKCodeAgentService.channelName, connectionScope.service);
+    overrides.set(ITCodeAgentService.channelName, connectionScope.service);
   }
   // Provisioning 携带跨 Environment 凭据，只允许 Desktop trusted host 使用；普通 Web
   // remote/replayable 客户端即使知道频道名，也不能获得 target 写入接口。
@@ -149,7 +146,7 @@ function readTrimmedEnv(name: string): string | undefined {
 
 function resolveServerId(options: HttpServerOptions): string {
   return (
-    options.serverId?.trim() || readTrimmedEnv("KCODE_SERVER_ID") || hostname() || "kcode-server"
+    options.serverId?.trim() || readTrimmedEnv("TCODE_SERVER_ID") || hostname() || "tcode-server"
   );
 }
 
@@ -157,7 +154,7 @@ function resolveServerWorkspaces(options: HttpServerOptions): ServerRemoteWorksp
   if (options.workspaces) {
     return options.workspaces;
   }
-  const workspacePath = readTrimmedEnv("KCODE_SERVER_WORKSPACE") || process.cwd();
+  const workspacePath = readTrimmedEnv("TCODE_SERVER_WORKSPACE") || process.cwd();
   return [
     {
       path: workspacePath,
@@ -169,12 +166,12 @@ function resolveServerWorkspaces(options: HttpServerOptions): ServerRemoteWorksp
 function createServerInfo(options: HttpServerOptions): ServerRemoteInfo {
   return {
     serverId: resolveServerId(options),
-    ...(options.name?.trim() || readTrimmedEnv("KCODE_SERVER_NAME")
-      ? { name: options.name?.trim() || readTrimmedEnv("KCODE_SERVER_NAME") }
+    ...(options.name?.trim() || readTrimmedEnv("TCODE_SERVER_NAME")
+      ? { name: options.name?.trim() || readTrimmedEnv("TCODE_SERVER_NAME") }
       : {}),
-    version: KCODE_VERSION,
+    version: TCODE_VERSION,
     protocolVersion: SERVER_REMOTE_PROTOCOL_VERSION,
-    authRequired: options.authRequired ?? Boolean(readTrimmedEnv("KCODE_SERVER_TOKEN")),
+    authRequired: options.authRequired ?? Boolean(readTrimmedEnv("TCODE_SERVER_TOKEN")),
     workspaces: resolveServerWorkspaces(options),
     capabilities: {
       desktopContinuous: true,
@@ -184,7 +181,7 @@ function createServerInfo(options: HttpServerOptions): ServerRemoteInfo {
   };
 }
 
-const kcodeLiteTokenCookieName = "kcode_lite_token";
+const tcodeLiteTokenCookieName = "tcode_lite_token";
 
 const staticMimeTypes: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
@@ -229,11 +226,11 @@ function hasValidLiteToken(c: Context, token: string): boolean {
   if (url.searchParams.get("token") === token) {
     c.header(
       "Set-Cookie",
-      `${kcodeLiteTokenCookieName}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax`,
+      `${tcodeLiteTokenCookieName}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax`,
     );
     return true;
   }
-  return parseCookieHeader(c.req.header("cookie")).get(kcodeLiteTokenCookieName) === token;
+  return parseCookieHeader(c.req.header("cookie")).get(tcodeLiteTokenCookieName) === token;
 }
 
 function isTokenProtectedPath(pathname: string): boolean {
@@ -337,7 +334,7 @@ export function createHttpServer(
     },
   }));
   app.use("/ws/host", async (c, next) => {
-    const capability = c.req.header(KCODE_RPC_HOST_CAPABILITY_HEADER);
+    const capability = c.req.header(TCODE_RPC_HOST_CAPABILITY_HEADER);
     if (!hostCapabilities.consume(capability)) {
       return c.json({ error: "Invalid or expired host capability" }, 401);
     }
@@ -366,68 +363,6 @@ export function createHttpServer(
       return c.json({ error: message }, 500);
     }
   });
-
-  const handleBotCallback = async (c: Context) => {
-    const provider = c.req.param("provider") as BotProvider;
-    if (!botProviders.includes(provider)) {
-      return c.json({ error: `Unsupported provider: ${provider}` }, 400);
-    }
-    if (provider !== "webhook" && provider !== "wecom") {
-      return c.json({ error: `Provider ${provider} does not support HTTP callbacks.` }, 400);
-    }
-    const botsService = services.getOptional(IBotsService);
-    if (!botsService) {
-      return c.json({ error: "Bots service is not available." }, 503);
-    }
-    const rawBodyText = await c.req.text().catch(() => "");
-    let rawBody: unknown = {};
-    if (rawBodyText) {
-      try {
-        rawBody = JSON.parse(rawBodyText) as unknown;
-      } catch {
-        rawBody = { payload: rawBodyText };
-      }
-    }
-    const webhookSecret = c.req.header("x-kcode-bot-secret");
-    const botId = c.req.param("botId");
-    const result = await botsService.handleProviderCallbackResponse(provider, {
-      ...(typeof rawBody === "object" && rawBody !== null ? rawBody : { payload: rawBody }),
-      rawBody: rawBodyText,
-      method: c.req.method,
-      msg_signature: c.req.query("msg_signature"),
-      timestamp: c.req.query("timestamp"),
-      nonce: c.req.query("nonce"),
-      echostr: c.req.query("echostr"),
-      ...(botId ? { botId } : {}),
-      ...(webhookSecret ? { webhookSecret } : {}),
-    });
-    const status = result.status ?? (result.ok ? 200 : 400);
-    if (typeof result.responseBody === "string") {
-      return c.body(result.responseBody, status as 200, {
-        "Content-Type": "text/plain; charset=utf-8",
-      });
-    }
-    if (provider === "wecom" && result.ok) {
-      return c.body("success", 200, { "Content-Type": "text/plain; charset=utf-8" });
-    }
-    const responseBody = result.responseBody ?? { ok: result.ok, replies: result.replies };
-    if (result.status === 400) {
-      return c.json(responseBody, 400);
-    }
-    if (result.status === 401) {
-      return c.json(responseBody, 401);
-    }
-    if (result.status === 503) {
-      // Bugfix：Bot 业务失败必须把可重试状态透传给 HTTP provider；返回 200 会让
-      // webhook/网关误以为消息已消费，效果与提前提交 Telegram offset 相同。
-      return c.json(responseBody, 503);
-    }
-    return c.json(responseBody, 200);
-  };
-
-  app.get("/api/bots/:provider/:botId", handleBotCallback);
-  app.post("/api/bots/:provider", handleBotCallback);
-  app.post("/api/bots/:provider/:botId", handleBotCallback);
 
   // 远程连接的 WebSocket 端点，将远程 services 桥接给浏览器
   app.get(

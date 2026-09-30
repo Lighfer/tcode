@@ -14,7 +14,7 @@ import {
   type ArmsRumEnv,
   type RemoteTarget,
   type TelemetryEventPayload,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { dispatchTaskNotification } from "./desktopNotifications.js";
 import { clearOAuthRoutesForWindow, deliverPendingDeepLink } from "./desktopOAuthDeepLink.js";
 import {
@@ -79,7 +79,7 @@ export function registerRemoteIpcHandlers(options: {
     appVersion: string;
     armsEnv: ArmsRumEnv;
   };
-  /** 仅由 VITE_KCODE_E2E_STORE_BRIDGE + test runner 双门禁打开。 */
+  /** 仅由 VITE_TCODE_E2E_STORE_BRIDGE + test runner 双门禁打开。 */
   finalArmsCustomEventE2EEnabled?: boolean;
   createRemoteWorkspaceSession: (
     win: BrowserWindow,

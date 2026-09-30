@@ -1,6 +1,6 @@
 /* oxlint-disable eslint(max-lines) -- 公开 Row 的 allow-list 构建与闭包校验必须同处一个策略边界，拆分会让 builder/validator 规则漂移。 */
-import type { ConversationShareArtifactDescriptor } from "@kcode/shared";
-import type { ArtifactRow, ConversationRow } from "@kcode/shared/kcode-protocol-v4";
+import type { ConversationShareArtifactDescriptor } from "@tcode/shared";
+import type { ArtifactRow, ConversationRow } from "@tcode/shared/tcode-protocol-v4";
 
 import { ConversationShareServiceError } from "./conversationShare.js";
 
@@ -56,7 +56,7 @@ function visitStrings(value: unknown, visitor: (value: string) => void): void {
 }
 
 function assertSafeString(value: string): void {
-  if (/^kcode-artifact:\/\//iu.test(value)) {
+  if (/^tcode-artifact:\/\//iu.test(value)) {
     throwProjectionError(
       "artifact_protocol_not_ready",
       "Artifact references must be represented by formal conversation artifact rows",
@@ -68,7 +68,7 @@ function assertSafeString(value: string): void {
 }
 
 function isPublicArtifactRef(value: string): boolean {
-  return /^kcode-artifact:\/\/share\/[A-Za-z0-9._~-]+$/u.test(value);
+  return /^tcode-artifact:\/\/share\/[A-Za-z0-9._~-]+$/u.test(value);
 }
 
 function assertTerminalAndSafe(rows: ConversationRow[]): void {
@@ -379,7 +379,7 @@ function projectRow(row: ConversationRow, index: number, ids: PublicIdMaps): Con
         mimeType: row.mimeType,
         sizeBytes: row.sizeBytes,
         sha256: row.sha256,
-        ref: `kcode-artifact://share/${artifactVersionId}`,
+        ref: `tcode-artifact://share/${artifactVersionId}`,
         state: row.state,
       };
     }
@@ -539,7 +539,7 @@ function assertConversationSharePublicProjection(input: {
     } else if (row.kind === "artifact") {
       if (
         !PUBLIC_ARTIFACT_ID.test(row.artifactVersionId) ||
-        row.ref !== `kcode-artifact://share/${row.artifactVersionId}`
+        row.ref !== `tcode-artifact://share/${row.artifactVersionId}`
       ) {
         throwProjectionError(
           "invalid_conversation",

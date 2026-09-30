@@ -1,4 +1,4 @@
-import type { SessionRealtimePort } from "@kcode/services";
+import type { SessionRealtimePort } from "@tcode/services";
 import {
   type TaskRealtimeHostDeliveryKind,
   createUuid,
@@ -10,7 +10,7 @@ import {
   HostMessageTypes,
   HostResponseTypes,
   hostIncomingMessageSchema,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 interface ParentPortLike {
   postMessage(message: unknown): void;

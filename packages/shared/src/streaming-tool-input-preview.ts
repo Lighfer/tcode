@@ -1,24 +1,24 @@
-export interface KCodeStreamingToolInputState {
+export interface TCodeStreamingToolInputState {
   deltaCount?: number;
   lastPreviewAt?: number;
   lastPreviewRawInputLength?: number;
   rawInput: string;
 }
 
-export interface KCodeStreamingToolInputPreview {
+export interface TCodeStreamingToolInputPreview {
   complete: boolean;
   input: unknown;
   rawInput: string;
 }
 
-export type KCodeStreamingToolInputPreviewMode = "active-live" | "background-summary";
+export type TCodeStreamingToolInputPreviewMode = "active-live" | "background-summary";
 
-export const KCODE_ACTIVE_STREAMING_TOOL_INPUT_EAGER_DELTA_COUNT = 1;
-export const KCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS = 750;
-export const KCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_RAW_GROWTH = 8 * 1024;
-export const KCODE_FILE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS = 1_000;
-export const KCODE_ACTIVE_STREAMING_TOOL_INPUT_TIME_BUDGET_MAX_RAW_INPUT =
-  KCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_RAW_GROWTH;
+export const TCODE_ACTIVE_STREAMING_TOOL_INPUT_EAGER_DELTA_COUNT = 1;
+export const TCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS = 750;
+export const TCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_RAW_GROWTH = 8 * 1024;
+export const TCODE_FILE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS = 1_000;
+export const TCODE_ACTIVE_STREAMING_TOOL_INPUT_TIME_BUDGET_MAX_RAW_INPUT =
+  TCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_RAW_GROWTH;
 
 const PARTIAL_JSON_STRING_FIELD_KEYS = [
   "file_path",
@@ -51,10 +51,10 @@ const PARTIAL_JSON_STRING_FIELD_KEYS = [
   "script",
 ] as const;
 
-export function appendKCodeStreamingToolInputDelta(
-  state: KCodeStreamingToolInputState | undefined,
+export function appendTCodeStreamingToolInputDelta(
+  state: TCodeStreamingToolInputState | undefined,
   delta: string,
-): KCodeStreamingToolInputState {
+): TCodeStreamingToolInputState {
   return {
     ...state,
     deltaCount: (state?.deltaCount ?? 0) + 1,
@@ -62,10 +62,10 @@ export function appendKCodeStreamingToolInputDelta(
   };
 }
 
-export function buildKCodeStreamingToolInputPreview(
+export function buildTCodeStreamingToolInputPreview(
   rawInput: string,
   completeInput?: unknown,
-): KCodeStreamingToolInputPreview {
+): TCodeStreamingToolInputPreview {
   if (completeInput !== undefined) {
     return {
       complete: true,
@@ -90,10 +90,10 @@ export function buildKCodeStreamingToolInputPreview(
   };
 }
 
-export function shouldMaterializeKCodeStreamingToolInputPreview(
-  state: KCodeStreamingToolInputState,
+export function shouldMaterializeTCodeStreamingToolInputPreview(
+  state: TCodeStreamingToolInputState,
   options: {
-    mode?: KCodeStreamingToolInputPreviewMode;
+    mode?: TCodeStreamingToolInputPreviewMode;
     now?: number;
     toolName?: string;
   } = {},
@@ -102,41 +102,41 @@ export function shouldMaterializeKCodeStreamingToolInputPreview(
     return false;
   }
   const deltaCount = state.deltaCount ?? 0;
-  if (deltaCount <= KCODE_ACTIVE_STREAMING_TOOL_INPUT_EAGER_DELTA_COUNT) {
+  if (deltaCount <= TCODE_ACTIVE_STREAMING_TOOL_INPUT_EAGER_DELTA_COUNT) {
     return true;
   }
   const lastPreviewAt = state.lastPreviewAt ?? 0;
-  if (isKCodeFileStreamingToolInputPreviewTool(options.toolName)) {
+  if (isTCodeFileStreamingToolInputPreviewTool(options.toolName)) {
     // 性能修复：Write/Edit 的半截 JSON 会触发全量内容恢复和行级 diff。
     // 大字节 chunk 不能绕过一秒窗口，否则模型输出越快，UI 反而更新越频繁。
     return (
       (options.now ?? Date.now()) - lastPreviewAt >=
-      KCODE_FILE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS
+      TCODE_FILE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS
     );
   }
   const lastPreviewRawInputLength = state.lastPreviewRawInputLength ?? 0;
   const rawGrowth = state.rawInput.length - lastPreviewRawInputLength;
-  if (rawGrowth >= KCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_RAW_GROWTH) {
+  if (rawGrowth >= TCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_RAW_GROWTH) {
     return true;
   }
   const intervalElapsed =
     (options.now ?? Date.now()) - lastPreviewAt >=
-    KCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS;
+    TCODE_ACTIVE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS;
   if (!intervalElapsed) {
     return false;
   }
   // 性能修复：大 Write/Edit 参数通常会被 provider 以 4KB 左右的慢速 chunk 推送。
   // 若只按时间预算，active 任务仍会每个 chunk 解析累计 JSON；超过小输入范围后改由 raw growth 控制。
-  return state.rawInput.length <= KCODE_ACTIVE_STREAMING_TOOL_INPUT_TIME_BUDGET_MAX_RAW_INPUT;
+  return state.rawInput.length <= TCODE_ACTIVE_STREAMING_TOOL_INPUT_TIME_BUDGET_MAX_RAW_INPUT;
 }
 
-export function isKCodeFileStreamingToolInputPreviewTool(toolName?: string): boolean {
+export function isTCodeFileStreamingToolInputPreviewTool(toolName?: string): boolean {
   const normalized = toolName?.trim().toLowerCase();
   return normalized === "write" || normalized === "edit";
 }
 
-export function markKCodeStreamingToolInputPreviewMaterialized(
-  state: KCodeStreamingToolInputState,
+export function markTCodeStreamingToolInputPreviewMaterialized(
+  state: TCodeStreamingToolInputState,
   now = Date.now(),
 ): void {
   state.lastPreviewAt = now;

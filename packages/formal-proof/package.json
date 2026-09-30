@@ -1,5 +1,5 @@
 {
-  "name": "@kcode/formal-proof",
+  "name": "@tcode/formal-proof",
   "private": true,
   "type": "module",
   "exports": {

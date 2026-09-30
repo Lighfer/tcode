@@ -1,5 +1,5 @@
-import type { IKCodeTaskService } from "@kcode/services";
-import type { KCodeTaskMeta, KCodeWorkspaceTaskListChanged } from "@kcode/shared";
+import type { ITCodeTaskService } from "@tcode/services";
+import type { TCodeTaskMeta, TCodeWorkspaceTaskListChanged } from "@tcode/shared";
 import { buildTaskEntityKey, buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import {
   markTaskQueryCacheScopesStale,
@@ -8,21 +8,21 @@ import {
   setTaskQueryCacheUnreadOverlay,
   useTaskQueryCacheStore,
 } from "@/store/taskQueryCacheStore.js";
-import { getTaskUnreadIndicator, useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import { getTaskUnreadIndicator, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { bumpTaskListMembershipVersion } from "@/v4/taskListMembershipVersion.js";
 import { logger } from "@/logger.js";
 
-type TaskUnreadService = Pick<IKCodeTaskService, "setTaskUnread">;
+type TaskUnreadService = Pick<ITCodeTaskService, "setTaskUnread">;
 
 const STATUS_UNREAD_DEDUPE_WINDOW_MS = 1_000;
 const STATUS_UNREAD_DEDUPE_MAX_KEYS = 256;
 const recentStatusUnreadAtByKey = new Map<string, number>();
 
-function isTerminalTaskStatus(status: KCodeTaskMeta["status"]): boolean {
+function isTerminalTaskStatus(status: TCodeTaskMeta["status"]): boolean {
   return status === "completed" || status === "error";
 }
 
-function buildStatusUnreadKey(event: KCodeWorkspaceTaskListChanged, taskId: string): string {
+function buildStatusUnreadKey(event: TCodeWorkspaceTaskListChanged, taskId: string): string {
   const workspaceKey = buildTaskWorkspaceKey(event.workspacePath, event.workspaceIdentity);
   return [workspaceKey, taskId, event.taskMeta?.status ?? "", event.taskMeta?.updatedAt ?? ""].join(
     "::",
@@ -52,7 +52,7 @@ function shouldSkipRecentStatusUnread(key: string): boolean {
 function shouldMarkStatusEventTaskUnread(params: {
   activeTaskId: string | null;
   activeWorkspace: { workspacePath: string; workspaceIdentity?: string };
-  event: KCodeWorkspaceTaskListChanged;
+  event: TCodeWorkspaceTaskListChanged;
 }): boolean {
   const taskId = params.event.taskId ?? params.event.taskMeta?.taskId;
   const isEventWorkspaceActive =
@@ -71,7 +71,7 @@ function shouldMarkStatusEventTaskUnread(params: {
 
 export function syncTaskUnreadFromStatusWorkspaceEvent(params: {
   activeWorkspace: { workspacePath: string; workspaceIdentity?: string };
-  event: KCodeWorkspaceTaskListChanged;
+  event: TCodeWorkspaceTaskListChanged;
   service: TaskUnreadService;
 }): void {
   const { event, service } = params;
@@ -84,7 +84,7 @@ export function syncTaskUnreadFromStatusWorkspaceEvent(params: {
     return;
   }
 
-  const store = useKCodeSessionStore.getState();
+  const store = useTCodeSessionStore.getState();
   const workspaceState = store.getWorkspaceState(event.workspacePath, event.workspaceIdentity);
   if (
     !shouldMarkStatusEventTaskUnread({

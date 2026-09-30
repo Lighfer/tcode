@@ -1,1 +1,1 @@
-export { prepareWorkspaceWithKCodeSessionService } from "@/hooks/workspacePrepareRpc.js";
+export { prepareWorkspaceWithTCodeSessionService } from "@/hooks/workspacePrepareRpc.js";

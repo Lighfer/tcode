@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UserInfo } from "@/lib/userInfo.js";
-import type { ModelSelectionView } from "@kcode/services";
+import type { ModelSelectionView } from "@tcode/services";
 import { resolveProviderAvailabilityState } from "@/lib/modelProviderAvailability.js";
 import { logger } from "@/logger.js";
 

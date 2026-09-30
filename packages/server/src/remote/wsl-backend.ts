@@ -4,20 +4,20 @@ import type { ChildProcess } from "node:child_process";
 import { access, copyFile, mkdir, readFile, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { dirname, posix } from "node:path";
-import type { WSLConnectOptions } from "@kcode/shared";
+import type { WSLConnectOptions } from "@tcode/shared";
 import type {
   IRemoteBackend,
   RemoteEnvironment,
   RemoteUploadOptions,
   StdioStream,
-} from "@kcode/server/remote/backend.js";
-import { createCloseEventController } from "@kcode/server/remote/closeEvent.js";
+} from "@tcode/server/remote/backend.js";
+import { createCloseEventController } from "@tcode/server/remote/closeEvent.js";
 import {
   normalizeRemoteArch,
   normalizeRemotePlatform,
   resolveRemotePlatform,
-} from "@kcode/server/remote/detectEnv.js";
-import { isWSLAvailable, listWSLDistros, type WSLDistro } from "@kcode/server/remote/wsl-detect.js";
+} from "@tcode/server/remote/detectEnv.js";
+import { isWSLAvailable, listWSLDistros, type WSLDistro } from "@tcode/server/remote/wsl-detect.js";
 import {
   buildWslHostGatewayCommand,
   buildWslProxyPortProbeCommand,
@@ -26,7 +26,7 @@ import {
   parseWslHostGatewayOutput,
   parseWslProxyPortProbeOutput,
   replaceProxyHostname,
-} from "@kcode/server/remote/wslProxy.js";
+} from "@tcode/server/remote/wslProxy.js";
 
 interface ResolvedWSLInfo {
   distroName: string | null;

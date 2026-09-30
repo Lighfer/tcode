@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { isApiKeyAccess, resolveProviderTemplateName } from "@kcode/provider";
+import { isApiKeyAccess, resolveProviderTemplateName } from "@tcode/provider";
 import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
 import {
   TID_LOGIN_API_KEY_CONTINUE_BUTTON,
@@ -9,7 +9,7 @@ import {
   TID_LOGIN_API_KEY_PROVIDER_TRIGGER,
   TID_LOGIN_API_KEY_SKIP_BUTTON,
   testId,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
@@ -23,7 +23,7 @@ import {
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useProviderSettingsView } from "@/hooks/useProviderSettingsView.js";
 import { useServices } from "@/hooks/useServices.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { ProviderLogo } from "@/settings/model-provider-section/ProviderLogo.js";
 import {
@@ -35,7 +35,7 @@ import {
   shouldShowLoginApiKeyLink,
 } from "@/login/LoginApiKeyForm.helpers.js";
 import { connectLoginApiKeyProvider } from "@/login/loginApiKeyContinue.js";
-import { useKCodeStore } from "@/store/StoreProvider.js";
+import { useTCodeStore } from "@/store/StoreProvider.js";
 
 interface LoginApiKeyFormProps {
   onSaved: () => void | Promise<void>;
@@ -43,11 +43,11 @@ interface LoginApiKeyFormProps {
 }
 
 export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const platform = usePlatform();
   const { fileService, modelSelectionService, providerSettingsService, settingService } =
     useServices();
-  const markApiKeyLoginSuccess = useKCodeStore((state) => state.markApiKeyLoginSuccess);
+  const markApiKeyLoginSuccess = useTCodeStore((state) => state.markApiKeyLoginSuccess);
   const [templateId, setTemplateId] = useState<string | null>(null);
   const [apiKeyValue, setApiKeyValue] = useState("");
   const [pendingProviderId, setPendingProviderId] = useState<string | null>(null);

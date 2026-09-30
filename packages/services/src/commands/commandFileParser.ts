@@ -1,4 +1,4 @@
-import type { CommandConfig } from "@kcode/shared";
+import type { CommandConfig } from "@tcode/shared";
 
 export type CommandFileFormat = "markdown";
 

@@ -1,16 +1,16 @@
 import {
-  buildKCodeEndpointUrls,
-  buildKCodeSourceHeadersFromContext,
-  KCODE_ENV,
-  KCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
-} from "@kcode/shared";
+  buildTCodeEndpointUrls,
+  buildTCodeSourceHeadersFromContext,
+  TCODE_ENV,
+  TCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
+} from "@tcode/shared";
 import {
   createSingleFeatureRollout,
   type SingleFeatureRollout,
   type SingleFeatureRolloutLogger,
 } from "./singleFeatureRollout.js";
 
-export { KCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV };
+export { TCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV };
 
 type DesktopContextPromptRolloutLogger = SingleFeatureRolloutLogger;
 export const DESKTOP_CONTEXT_PROMPT_CACHE_TTL_MS = 60 * 60 * 1_000;
@@ -68,7 +68,9 @@ export function createDesktopContextPromptRollout(options: {
 }): DesktopContextPromptRollout {
   return createSingleFeatureRollout<DesktopContextPromptConfig>({
     resolveConfig: resolveDesktopContextPromptConfig,
-    defaultValue: { enabled: false },
+    // 内网 Hub 暂不可达时保持开启：Desktop 呈现能力不应随配置服务的可用性起落。
+    // 只有 Hub 明确下发关闭（enabled=false 或缺少该 key）才会停用。
+    defaultValue: { enabled: true },
     logTag: "desktop-context-prompt",
     fetchConfig: options.fetchConfig,
     logger: options.logger,
@@ -85,7 +87,7 @@ export function createElectronDesktopContextPromptConfigFetcher(options: {
   return async (signal) => {
     const { net } = await import("electron");
     const endpointOrigin = await options.resolveEndpointOrigin();
-    const url = new URL(`${buildKCodeEndpointUrls(endpointOrigin).origin}/api/v1/client/configs`);
+    const url = new URL(`${buildTCodeEndpointUrls(endpointOrigin).origin}/api/v1/client/configs`);
     url.searchParams.set("app_version", options.appVersion);
     url.searchParams.set("platform", `${process.platform}-${process.arch}`);
 
@@ -110,13 +112,13 @@ export function createElectronDesktopContextPromptConfigFetcher(options: {
       };
       signal.addEventListener("abort", onAbort, { once: true });
 
-      const sourceHeaders = buildKCodeSourceHeadersFromContext({
+      const sourceHeaders = buildTCodeSourceHeadersFromContext({
         appVersion: options.appVersion,
         arch: process.arch,
         deviceMid: options.deviceMid,
         endpointOrigin,
         platform: process.platform,
-        releaseChannel: KCODE_ENV,
+        releaseChannel: TCODE_ENV,
         sourceTitle: "electron",
       });
       for (const [name, value] of Object.entries(sourceHeaders)) {

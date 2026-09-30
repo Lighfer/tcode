@@ -1,5 +1,5 @@
-import { workflowRunStepCounts, type WorkflowRunState } from "@kcode/shared/kcode-protocol-v4";
-import type { ConversationRow } from "@kcode/shared/kcode-protocol-v4";
+import { workflowRunStepCounts, type WorkflowRunState } from "@tcode/shared/tcode-protocol-v4";
+import type { ConversationRow } from "@tcode/shared/tcode-protocol-v4";
 import type { WorkflowCausalityGraphData } from "@/components/workflow-graph/types.js";
 import type { WorkflowRunCardSummary } from "@/ToolCallBlocks/shared.js";
 

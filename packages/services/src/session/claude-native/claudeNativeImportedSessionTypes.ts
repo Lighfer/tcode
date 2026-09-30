@@ -1,6 +1,6 @@
-import type { KCodePersistedMessage, KCodeTaskPersistStatus } from "@kcode/shared";
+import type { TCodePersistedMessage, TCodeTaskPersistStatus } from "@tcode/shared";
 
-/** 导入来源身份：外部原生 CLI（Claude Code），与 agent runtime 的 KCodeProvider 无关。 */
+/** 导入来源身份：外部原生 CLI（Claude Code），与 agent runtime 的 TCodeProvider 无关。 */
 export type ClaudeNativeImportSourceProvider = "claude";
 
 export interface ClaudeNativeImportedSessionSource {
@@ -12,7 +12,7 @@ export interface ClaudeNativeImportedSessionSource {
   updatedAt: number;
   title?: string;
   model?: string;
-  status?: KCodeTaskPersistStatus;
+  status?: TCodeTaskPersistStatus;
   migrationSource?: "claudeCode";
-  messages: KCodePersistedMessage[];
+  messages: TCodePersistedMessage[];
 }

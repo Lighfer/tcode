@@ -1,6 +1,6 @@
-import type { FileEntry, KCodeTaskMeta, KCodeTaskRuntimeStatus } from "@kcode/shared";
-import type { IFileService } from "@kcode/services";
-import type { WorkspaceKCodeUIState } from "@/store/kcodeSessionStoreTypes.js";
+import type { FileEntry, TCodeTaskMeta, TCodeTaskRuntimeStatus } from "@tcode/shared";
+import type { IFileService } from "@tcode/services";
+import type { WorkspaceTCodeUIState } from "@/store/tcodeSessionStoreTypes.js";
 import { isChatTaskRunning } from "@/lib/chatStatus.js";
 import { logger } from "@/logger.js";
 
@@ -39,8 +39,8 @@ for (let index = 1; index <= 9; index += 1) {
 }
 
 export function hasRunningWorkspaceChat(params: {
-  workspaceState: Pick<WorkspaceKCodeUIState, "draftRuntime" | "taskRuntimeByTaskId">;
-  taskItems: Pick<KCodeTaskMeta, "taskId">[];
+  workspaceState: Pick<WorkspaceTCodeUIState, "draftRuntime" | "taskRuntimeByTaskId">;
+  taskItems: Pick<TCodeTaskMeta, "taskId">[];
 }): boolean {
   if (isChatTaskRunning(params.workspaceState.draftRuntime.status)) {
     return true;
@@ -51,7 +51,7 @@ export function hasRunningWorkspaceChat(params: {
   );
 }
 
-function isWorkspaceRemovalBlockingRuntimeStatus(status: KCodeTaskRuntimeStatus): boolean {
+function isWorkspaceRemovalBlockingRuntimeStatus(status: TCodeTaskRuntimeStatus): boolean {
   return isChatTaskRunning(status);
 }
 

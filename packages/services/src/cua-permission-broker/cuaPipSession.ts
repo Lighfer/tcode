@@ -1,5 +1,5 @@
-import type { PipSessionEvent } from "@kcode/kcode-cua/pip-session";
-import { ServiceChannels } from "@kcode/shared";
+import type { PipSessionEvent } from "@tcode/tcode-cua/pip-session";
+import { ServiceChannels } from "@tcode/shared";
 
 import { createServiceDescriptor } from "../descriptors.js";
 

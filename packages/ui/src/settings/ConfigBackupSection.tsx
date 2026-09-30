@@ -10,7 +10,7 @@ import {
   TID_SETTINGS_CONFIG_BACKUP_WEBDAV_DOWNLOAD,
   TID_SETTINGS_CONFIG_BACKUP_WEBDAV_SAVE,
   TID_SETTINGS_CONFIG_BACKUP_WEBDAV_UPLOAD,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { toast } from "@/components/ui/toast.js";
@@ -19,7 +19,7 @@ import { usePlatform } from "@/hooks/usePlatform.js";
 import { useCredentials } from "@/hooks/useCredentials.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
 
@@ -40,7 +40,7 @@ function errorCode(error: unknown): string | undefined {
 }
 
 export function ConfigBackupSection() {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const platform = usePlatform();
   const { configBackupService } = useServices();
   const { settings, update, refresh } = useSettings();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ModelSelection } from "@kcode/shared";
+import type { ModelSelection } from "@tcode/shared";
 import {
   resolveComposerModelSelection,
   shouldAlignSessionModelBeforeSend,

@@ -1,11 +1,11 @@
 import { Plus, X } from "lucide-react";
-import type { ManagedSystemRolePreset } from "@kcode/services";
+import type { ManagedSystemRolePreset } from "@tcode/services";
 import {
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_ADD_PRESET,
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_DISCARD,
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_PRESET,
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_PRESET_NAME,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/alert-dialog.js";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
 
 function presetLabel(
@@ -57,7 +57,7 @@ export function ManagedSystemRolePresetToolbar({
   presets: readonly ManagedSystemRolePreset[];
   selectedPresetId: string | null;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <div className="space-y-2">
       <div className="text-ui-sm text-foreground-subtle">
@@ -178,7 +178,7 @@ export function ManagedSystemRoleDiscardDialog({
   onConfirm: () => void;
   open: boolean;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <AlertDialog
       open={open}

@@ -1,4 +1,4 @@
-import type { GitRepositorySummary } from "@kcode/shared";
+import type { GitRepositorySummary } from "@tcode/shared";
 
 type GitActionMenuPrimaryActionId = "commit" | "push";
 

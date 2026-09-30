@@ -1,7 +1,7 @@
-import type { AppSettings } from "@kcode/shared";
-import { isApiKeyAccess } from "@kcode/provider";
-import type { ModelSelectionView, ProviderSettingsView } from "@kcode/services";
-import { encodeCustomModelValue } from "@/lib/kcodeCustomModelValue.js";
+import type { AppSettings } from "@tcode/shared";
+import { isApiKeyAccess } from "@tcode/provider";
+import type { ModelSelectionView, ProviderSettingsView } from "@tcode/services";
+import { encodeCustomModelValue } from "@/lib/tcodeCustomModelValue.js";
 
 export type LoginApiKeyTemplate = ProviderSettingsView["providerTemplates"][number];
 

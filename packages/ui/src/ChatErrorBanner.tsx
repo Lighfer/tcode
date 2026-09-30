@@ -1,7 +1,7 @@
 /**
  * ChatErrorBanner — 错误提示组件
  *
- * 显示 KCode Agent 链路中的错误，带 traceId 方便排查。
+ * 显示 TCode Agent 链路中的错误，带 traceId 方便排查。
  */
 import { useState } from "react";
 import {
@@ -11,9 +11,9 @@ import {
   TID_CHAT_ERROR_DETAILS_BUTTON,
   TID_CHAT_ERROR_BANNER,
   TID_CHAT_ERROR_HOOK_ICON,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { AnchorIcon, CopyIcon, InfoIcon, SettingsIcon, X } from "lucide-react";
-import { useKCodeIntl } from "./i18n/IntlProvider.js";
+import { useTCodeIntl } from "./i18n/IntlProvider.js";
 import type { IntlInstance } from "./i18n/IntlProvider.js";
 import { Button } from "./components/ui/button.js";
 import {
@@ -25,14 +25,13 @@ import {
 } from "./components/ui/dialog.js";
 import { cn } from "./components/lib/utils.js";
 import { toast } from "./components/ui/toast.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
-import { openKCodeGitHubIssue } from "@/lib/productIssues.js";
+import { showTCodeFeedbackTip } from "@/lib/tcodeFeedback.js";
 import { getProviderBusinessErrorMessageId } from "@/lib/providerBusinessError.js";
 import {
   isSuspiciousEmptyModelResultMessage,
   resolveOffPeakTicketExpiredBusinessCode,
 } from "@/lib/providerBusinessError.js";
-import type { KCodeUiError } from "@/lib/kcodeUiError.js";
+import type { TCodeUiError } from "@/lib/tcodeUiError.js";
 
 const HISTORICAL_MODEL_UNAVAILABLE_MESSAGES = [
   "历史任务使用的模型已不可用",
@@ -49,8 +48,8 @@ const LOCALIZED_ERROR_CODES = new Set([
   MEDIA_BUDGET_CURRENT_VIDEO_TOO_LARGE_ERROR_CODE,
   // 服务层错误 message 是跨进程兜底，不能作为最终 UI 语言来源。
   // 历史任务模型不可用要按稳定 code 本地化，避免英文界面显示中文提示。
-  "KCODE_RUNTIME_MODEL_UNAVAILABLE",
-  "KCODE_BIGMODEL_TEAM_PLAN_MEMBER_REQUIRED",
+  "TCODE_RUNTIME_MODEL_UNAVAILABLE",
+  "TCODE_BIGMODEL_TEAM_PLAN_MEMBER_REQUIRED",
 ]);
 
 const MODEL_CONFIG_MISSING_CODES = new Set([
@@ -59,7 +58,7 @@ const MODEL_CONFIG_MISSING_CODES = new Set([
   "ModelConfigMissing",
 ]);
 
-function isModelConfigMissingError(error: Pick<KCodeUiError, "code" | "message">): boolean {
+function isModelConfigMissingError(error: Pick<TCodeUiError, "code" | "message">): boolean {
   // 桌面端发送前 registry 为空时，agent 会退回 CLI config 并抛 Model config is missing。
   // 真实原因是“当前没有可用模型”，不能把 CLI 配置路径直接暴露给桌面用户。
   // 这里只按结构化 code 识别，避免 UNKNOWN/SEND_FAILED 等包装错误的可读 message
@@ -68,7 +67,7 @@ function isModelConfigMissingError(error: Pick<KCodeUiError, "code" | "message">
 }
 
 export function resolveChatErrorBannerDisplayMessage(
-  error: KCodeUiError,
+  error: TCodeUiError,
   intl: IntlInstance,
 ): string {
   if (isModelConfigMissingError(error)) {
@@ -83,21 +82,21 @@ export function resolveChatErrorBannerDisplayMessage(
   }
 
   if (isSuspiciousEmptyModelResultMessage(error.message)) {
-    return intl.formatMessage({ id: "kcode.error.modelSuspiciousEmpty" });
+    return intl.formatMessage({ id: "tcode.error.modelSuspiciousEmpty" });
   }
 
   return error.code && LOCALIZED_ERROR_CODES.has(error.code)
-    ? intl.formatMessage({ id: `kcode.error.${error.code}` })
+    ? intl.formatMessage({ id: `tcode.error.${error.code}` })
     : error.message;
 }
 
 export function shouldSuppressChatErrorBanner(
-  error: Pick<KCodeUiError, "code" | "message">,
+  error: Pick<TCodeUiError, "code" | "message">,
 ): boolean {
   // 只有历史恢复残留的模型不可用提示才隐藏；当前发送/草稿报错需要展示，
   // 否则 registry 移除模型后用户会看到“请求没返回”而没有任何可操作反馈。
   return Boolean(
-    error.code === "KCODE_RUNTIME_MODEL_UNAVAILABLE" &&
+    error.code === "TCODE_RUNTIME_MODEL_UNAVAILABLE" &&
     HISTORICAL_MODEL_UNAVAILABLE_MESSAGES.some((message) => error.message.includes(message)),
   );
 }
@@ -110,15 +109,14 @@ export function ChatErrorBanner({
   onDismiss,
   onOpenModelSettings,
 }: {
-  error: KCodeUiError;
+  error: TCodeUiError;
   onRetry?: () => void;
   retryLabel?: string;
   retryDisabled?: boolean;
   onDismiss?: () => void;
   onOpenModelSettings?: () => void;
 }) {
-  const { intl } = useKCodeIntl();
-  const platform = usePlatform();
+  const { intl } = useTCodeIntl();
   const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
   const actionButtonClassName = "shrink-0";
   const iconButtonClassName = "shrink-0";
@@ -128,11 +126,6 @@ export function ChatErrorBanner({
   if (shouldSuppressChatErrorBanner(error)) {
     return null;
   }
-
-  const handleOpenFeedback = async () => {
-    await openKCodeGitHubIssue(platform);
-    toast(intl.formatMessage({ id: "chat.error.feedbackOpened" }));
-  };
 
   const handleCopyError = async () => {
     if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
@@ -258,9 +251,7 @@ export function ChatErrorBanner({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => {
-              void handleOpenFeedback();
-            }}
+            onClick={() => showTCodeFeedbackTip(intl)}
             // ChatErrorBanner 这里之前混用了原生 button，导致按钮体系、焦点态和禁用态都绕开了设计系统。
             // 统一收口到 Button 组件后，错误横幅里的所有操作按钮才能保持同一套交互和主题表现。
             className={cn(actionButtonClassName)}

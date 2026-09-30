@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
-import type { ModelConnectivityResult } from "@kcode/shared";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { ModelConnectivityResult } from "@tcode/shared";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@/hooks/useModelProviders.js";
@@ -46,7 +46,7 @@ export function ModelProviderSection({
   pendingModelProviderTarget?: SettingsModelProviderTarget;
   onConsumePendingModelProviderTarget?: () => void;
 } = {}) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const confirmDialog = useConfirmDialog();
   const platform = usePlatform();
   const {

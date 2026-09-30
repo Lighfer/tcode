@@ -13,7 +13,7 @@
  * | 闲时票据不可用 | 3102 | 400  | 单段运行时间到顶，提示新建闲时任务续跑 |
  * | 上游 HTTP 异常 | 2007 | 500  | 可重试；刷新配额，勿本地扣额度 |
  */
-import { isOffPeakTicketExpiredError } from "@kcode/shared";
+import { isOffPeakTicketExpiredError } from "@tcode/shared";
 
 const PROVIDER_BUSINESS_ERROR_CODES = [
   "1006",
@@ -40,18 +40,18 @@ export type ProviderBusinessErrorUiAction =
   | "upgrade";
 
 const PROVIDER_BUSINESS_ERROR_MESSAGE_IDS: Record<ProviderBusinessErrorCode, string> = {
-  "1006": "kcode.error.providerBusiness.1006",
-  "1005": "kcode.error.providerBusiness.1005",
-  "3006": "kcode.error.providerBusiness.3006",
-  "3002": "kcode.error.providerBusiness.3002",
-  "3001": "kcode.error.providerBusiness.3001",
-  "3007": "kcode.error.providerBusiness.3007",
-  "3008": "kcode.error.providerBusiness.3008",
-  "3009": "kcode.error.providerBusiness.3009",
-  "3010": "kcode.error.providerBusiness.3010",
-  "3102": "kcode.error.providerBusiness.3102",
-  "2007": "kcode.error.providerBusiness.2007",
-  "429": "kcode.error.providerBusiness.429",
+  "1006": "tcode.error.providerBusiness.1006",
+  "1005": "tcode.error.providerBusiness.1005",
+  "3006": "tcode.error.providerBusiness.3006",
+  "3002": "tcode.error.providerBusiness.3002",
+  "3001": "tcode.error.providerBusiness.3001",
+  "3007": "tcode.error.providerBusiness.3007",
+  "3008": "tcode.error.providerBusiness.3008",
+  "3009": "tcode.error.providerBusiness.3009",
+  "3010": "tcode.error.providerBusiness.3010",
+  "3102": "tcode.error.providerBusiness.3102",
+  "2007": "tcode.error.providerBusiness.2007",
+  "429": "tcode.error.providerBusiness.429",
 };
 
 const PROVIDER_BUSINESS_ERROR_UI_ACTIONS: Record<

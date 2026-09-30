@@ -1,14 +1,14 @@
 /* eslint-disable max-lines -- Grouped 视图 hook 集中维护 optimistic overlay、排序保存和 ungroup 持久化，拆开会让同一份 view 状态在多个 hook 间漂移。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import type {
-  KCodeGroupedTaskView,
-  KCodeGroupedTaskViewOrderInput,
-  KCodeGroupedTaskViewStructure,
-  KCodeGroupedTaskViewTopLevelNodeRef,
-  KCodeTaskGroup,
-  KCodeTaskGroupColor,
-} from "@kcode/services";
+  TCodeGroupedTaskView,
+  TCodeGroupedTaskViewOrderInput,
+  TCodeGroupedTaskViewStructure,
+  TCodeGroupedTaskViewTopLevelNodeRef,
+  TCodeTaskGroup,
+  TCodeTaskGroupColor,
+} from "@tcode/services";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useLocalWorkspaceScopes } from "@/hooks/useLocalWorkspaceScopes.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
@@ -18,9 +18,9 @@ import { mergeTaskListMembershipFields } from "@/v4/taskListRowActivity.js";
 import { fetchTaskListMembershipSets } from "@/lib/taskListMembershipSets.js";
 import { useTaskListMembershipVersion } from "@/v4/taskListMembershipVersion.js";
 import { useGlobalTaskList } from "@/hooks/useGlobalTaskList.js";
-import { selectWorkspaceKCodeState, useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import { selectWorkspaceTCodeState, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { buildTaskEntityKey, buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
-import { mergeTaskWithOptimisticMeta } from "@/lib/kcodeTaskMetaMerge.js";
+import { mergeTaskWithOptimisticMeta } from "@/lib/tcodeTaskMetaMerge.js";
 import {
   useWorkspaceTaskOptimisticOverlayByWorkspaceKey,
   type WorkspaceOptimisticTaskOverlay,
@@ -30,13 +30,13 @@ import { areStabilizedValuesEquivalent } from "@/v4/taskListItemStabilization.js
 import { taskKey as groupedTaskKey } from "@/workspace-grouped-tasks/ids.js";
 
 function applyPromotedGroupPlacements(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   promotedDraftByTaskKey: ReadonlyMap<
     string,
     WorkspaceOptimisticTaskOverlay["promotedGroupedDraftTaskByTaskId"][string]
   >,
-  optimisticTaskByKey: ReadonlyMap<string, KCodeTaskMeta>,
-): KCodeGroupedTaskView {
+  optimisticTaskByKey: ReadonlyMap<string, TCodeTaskMeta>,
+): TCodeGroupedTaskView {
   let nextView = view;
   for (const [taskKey, promotedDraft] of promotedDraftByTaskKey) {
     if (promotedDraft.placement.type === "top") {
@@ -68,9 +68,9 @@ function applyPromotedGroupPlacements(
 }
 
 function findTaskInGroupedView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   taskEntityKey: string,
-): KCodeTaskMeta | undefined {
+): TCodeTaskMeta | undefined {
   for (const node of view.nodes) {
     if (node.type === "group") {
       const task = node.tasks.find((candidate) => buildTaskEntityKey(candidate) === taskEntityKey);
@@ -83,7 +83,7 @@ function findTaskInGroupedView(
 }
 
 function isTaskFirstInGroup(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   taskEntityKey: string,
   groupId: string,
 ): boolean {
@@ -104,10 +104,10 @@ function buildWorkspaceScopes(workspaceTabs: WorkspaceTabState[]) {
 }
 
 function collectViewWorkspaceScopes(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
 ): Array<{ workspacePath: string; workspaceIdentity?: string }> {
   const workspaceScopes = new Map<string, { workspacePath: string; workspaceIdentity?: string }>();
-  const addTask = (task: KCodeTaskMeta) => {
+  const addTask = (task: TCodeTaskMeta) => {
     const workspaceKey = buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity);
     workspaceScopes.set(workspaceKey, {
       workspacePath: task.workspacePath,
@@ -127,12 +127,12 @@ function collectViewWorkspaceScopes(
 }
 
 function mergeGroupedTaskViewWithOptimistic(params: {
-  view: KCodeGroupedTaskView;
+  view: TCodeGroupedTaskView;
   optimisticOverlays: Iterable<WorkspaceOptimisticTaskOverlay>;
   visibleMissingTaskKeys: ReadonlySet<string>;
-}): KCodeGroupedTaskView {
-  const optimisticTaskByKey = new Map<string, KCodeTaskMeta>();
-  const placementTaskByKey = new Map<string, KCodeTaskMeta>();
+}): TCodeGroupedTaskView {
+  const optimisticTaskByKey = new Map<string, TCodeTaskMeta>();
+  const placementTaskByKey = new Map<string, TCodeTaskMeta>();
   const promotedDraftByTaskKey = new Map<
     string,
     WorkspaceOptimisticTaskOverlay["promotedGroupedDraftTaskByTaskId"][string]
@@ -242,8 +242,8 @@ function mergeGroupedTaskViewWithOptimistic(params: {
     );
   }
 
-  const groupMissingTasksByGroupId = new Map<string, KCodeTaskMeta[]>();
-  const topMissingTasks: KCodeTaskMeta[] = [];
+  const groupMissingTasksByGroupId = new Map<string, TCodeTaskMeta[]>();
+  const topMissingTasks: TCodeTaskMeta[] = [];
   for (const task of missingVisibleTasks) {
     const promotedDraft = promotedDraftByTaskKey.get(buildTaskEntityKey(task));
     if (promotedDraft?.placement.type === "group") {
@@ -291,7 +291,7 @@ function mergeGroupedTaskViewWithOptimistic(params: {
   );
 }
 
-function collectGroupedViewTaskKeys(view: KCodeGroupedTaskView): Set<string> {
+function collectGroupedViewTaskKeys(view: TCodeGroupedTaskView): Set<string> {
   const taskKeys = new Set<string>();
   for (const node of view.nodes) {
     if (node.type === "group") {
@@ -410,9 +410,9 @@ class GroupedRemoteDataSingleFlight<T> {
 }
 
 function prependTaskGroupToView(
-  view: KCodeGroupedTaskView,
-  group: KCodeTaskGroup,
-): KCodeGroupedTaskView {
+  view: TCodeGroupedTaskView,
+  group: TCodeTaskGroup,
+): TCodeGroupedTaskView {
   if (view.nodes.some((node) => node.type === "group" && node.group.id === group.id)) {
     return view;
   }
@@ -434,7 +434,7 @@ function prependTaskGroupToView(
 }
 
 function reconcileGroupedOptimisticTaskKeys(params: {
-  view: KCodeGroupedTaskView;
+  view: TCodeGroupedTaskView;
   optimisticOverlays: Iterable<WorkspaceOptimisticTaskOverlay>;
   previousVisibleMissingTaskKeys: ReadonlySet<string>;
 }): Set<string> {
@@ -462,7 +462,7 @@ function reconcileGroupedOptimisticTaskKeys(params: {
   return nextVisibleMissingTaskKeys;
 }
 
-function groupedNodeIdentityKey(node: KCodeGroupedTaskView["nodes"][number]): string {
+function groupedNodeIdentityKey(node: TCodeGroupedTaskView["nodes"][number]): string {
   if (node.type === "group") {
     return `group:${node.group.id}`;
   }
@@ -470,8 +470,8 @@ function groupedNodeIdentityKey(node: KCodeGroupedTaskView["nodes"][number]): st
 }
 
 function areGroupedNodesEquivalent(
-  previous: KCodeGroupedTaskView["nodes"][number],
-  next: KCodeGroupedTaskView["nodes"][number],
+  previous: TCodeGroupedTaskView["nodes"][number],
+  next: TCodeGroupedTaskView["nodes"][number],
 ): boolean {
   if (previous.type !== next.type || previous.sortOrder !== next.sortOrder) {
     return false;
@@ -498,9 +498,9 @@ function areGroupedNodesEquivalent(
  * 这里做节点级引用稳定化：等价节点复用旧对象；整树等价时返回旧视图（setState 同引用直接 bail）。
  */
 function stabilizeGroupedView(
-  previous: KCodeGroupedTaskView,
-  next: KCodeGroupedTaskView,
-): KCodeGroupedTaskView {
+  previous: TCodeGroupedTaskView,
+  next: TCodeGroupedTaskView,
+): TCodeGroupedTaskView {
   if (previous.nodes.length === 0) {
     return next;
   }
@@ -521,8 +521,8 @@ function stabilizeGroupedView(
 }
 
 function nodeToTopLevelRef(
-  node: KCodeGroupedTaskView["nodes"][number],
-): KCodeGroupedTaskViewTopLevelNodeRef {
+  node: TCodeGroupedTaskView["nodes"][number],
+): TCodeGroupedTaskViewTopLevelNodeRef {
   if (node.type === "group") {
     return { type: "group", groupId: node.group.id };
   }
@@ -536,7 +536,7 @@ function nodeToTopLevelRef(
   };
 }
 
-function viewToOrderInput(params: { view: KCodeGroupedTaskView }): KCodeGroupedTaskViewOrderInput {
+function viewToOrderInput(params: { view: TCodeGroupedTaskView }): TCodeGroupedTaskViewOrderInput {
   return {
     workspaceScopes: collectViewWorkspaceScopes(params.view),
     topLevelNodes: params.view.nodes.map(nodeToTopLevelRef),
@@ -567,13 +567,13 @@ function viewToOrderInput(params: { view: KCodeGroupedTaskView }): KCodeGroupedT
  * 若后续收到点击脏行的反馈，再考虑给缓存条目加 TTL 或降级为占位，而不是扩大这个窗口。
  */
 const GROUPED_VIEW_CACHE_MAX_KEYS = 8;
-const groupedViewCacheBySignature = new Map<string, KCodeGroupedTaskView>();
+const groupedViewCacheBySignature = new Map<string, TCodeGroupedTaskView>();
 
-function readCachedGroupedView(signature: string): KCodeGroupedTaskView | undefined {
+function readCachedGroupedView(signature: string): TCodeGroupedTaskView | undefined {
   return groupedViewCacheBySignature.get(signature);
 }
 
-function writeCachedGroupedView(signature: string, view: KCodeGroupedTaskView): void {
+function writeCachedGroupedView(signature: string, view: TCodeGroupedTaskView): void {
   groupedViewCacheBySignature.delete(signature);
   groupedViewCacheBySignature.set(signature, view);
   while (groupedViewCacheBySignature.size > GROUPED_VIEW_CACHE_MAX_KEYS) {
@@ -630,7 +630,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
       })),
     [scopes],
   );
-  const [view, setView] = useState<KCodeGroupedTaskView>(
+  const [view, setView] = useState<TCodeGroupedTaskView>(
     () => readCachedGroupedView(localWorkspaceScopeSignature) ?? { nodes: [] },
   );
   const viewRef = useRef(view);
@@ -641,11 +641,11 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
   );
   const [saving, setSaving] = useState(false);
   const requestIdRef = useRef(0);
-  const taskListVersionSignature = useKCodeSessionStore((state) =>
+  const taskListVersionSignature = useTCodeSessionStore((state) =>
     JSON.stringify(
       params.workspaceTabs.map((tab) => {
         const workspaceKey = buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity);
-        const workspaceState = selectWorkspaceKCodeState(
+        const workspaceState = selectWorkspaceTCodeState(
           state,
           tab.workspacePath,
           tab.workspaceIdentity,
@@ -685,12 +685,12 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
   const optimisticTaskOverlayByWorkspaceKey = useWorkspaceTaskOptimisticOverlayByWorkspaceKey(
     params.workspaceTabs,
   );
-  const clearPromotedGroupedDraftTask = useKCodeSessionStore(
+  const clearPromotedGroupedDraftTask = useTCodeSessionStore(
     (state) => state.clearPromotedGroupedDraftTask,
   );
   const visibleMissingTaskKeysRef = useRef<Set<string>>(new Set());
   const promotedGroupPersistenceRef = useRef<Set<string>>(new Set());
-  const displayedViewRef = useRef<KCodeGroupedTaskView>({ nodes: [] });
+  const displayedViewRef = useRef<TCodeGroupedTaskView>({ nodes: [] });
   const displayedView = useMemo(() => {
     const optimisticOverlays = [...optimisticTaskOverlayByWorkspaceKey.values()];
     const visibleMissingTaskKeys = reconcileGroupedOptimisticTaskKeys({
@@ -720,7 +720,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
   const [remoteDataLoader] = useState(
     () =>
       new GroupedRemoteDataSingleFlight<{
-        structure: KCodeGroupedTaskViewStructure;
+        structure: TCodeGroupedTaskViewStructure;
         membership: Awaited<ReturnType<typeof fetchTaskListMembershipSets>>;
       }>(),
   );
@@ -749,11 +749,11 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
       ].join("::");
       const remoteData = await remoteDataLoader.load(remoteDataKey, async () => {
         const [structureResult, membershipResult] = await Promise.all([
-          services.kcodeTaskService.listGroupedTaskViewStructure({
+          services.tcodeTaskService.listGroupedTaskViewStructure({
             workspaceScopes: scopes,
           }),
           fetchTaskListMembershipSets({
-            service: services.kcodeTaskService,
+            service: services.tcodeTaskService,
             scopes: sessionsIndexScopes,
           }),
         ]);
@@ -801,7 +801,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
     remoteDataLoader,
     scopes,
     sessionsIndexScopes,
-    services.kcodeTaskService,
+    services.tcodeTaskService,
     taskListVersionSignature,
   ]);
   const refreshRef = useRef(refresh);
@@ -809,8 +809,8 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
 
   useEffect(() => {
     const authoritativeTaskKeys = collectGroupedViewTaskKeys(view);
-    const promotedGroupTasks: KCodeTaskMeta[] = [];
-    const settledRootTasks: KCodeTaskMeta[] = [];
+    const promotedGroupTasks: TCodeTaskMeta[] = [];
+    const settledRootTasks: TCodeTaskMeta[] = [];
     for (const overlay of optimisticTaskOverlayByWorkspaceKey.values()) {
       for (const [taskId, promotedDraft] of Object.entries(
         overlay.promotedGroupedDraftTaskByTaskId ?? {},
@@ -849,7 +849,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
     // group 内 New task 过去只在 optimistic view 继承草稿位置，SQLite 仍按 root
     // 新任务置顶，刷新后任务会掉出 group。task 已进入 optimistic index 后，将同一份展示
     // view 作为完整排序事务落库，使 membership 和组内第一位顺序一起收敛。
-    void services.kcodeTaskService
+    void services.tcodeTaskService
       .applyGroupedTaskViewOrder(viewToOrderInput({ view: displayedView }))
       .then(() => {
         invalidateRemoteData();
@@ -868,13 +868,13 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
     displayedView,
     invalidateRemoteData,
     optimisticTaskOverlayByWorkspaceKey,
-    services.kcodeTaskService,
+    services.tcodeTaskService,
     view,
   ]);
 
   useEffect(() => {
     const disposables = scopes.map((scope) =>
-      services.kcodeTaskService.onDynamicWorkspaceEvent(scope)((event) => {
+      services.tcodeTaskService.onDynamicWorkspaceEvent(scope)((event) => {
         if (event.type !== "workspace_task_list_changed" || event.reason !== "task_created") {
           return;
         }
@@ -886,7 +886,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
       }),
     );
     return () => disposables.forEach((disposable) => disposable.dispose());
-  }, [invalidateRemoteData, scopes, services.kcodeTaskService]);
+  }, [invalidateRemoteData, scopes, services.tcodeTaskService]);
 
   // 唯一的自动刷新入口。refresh 身份已经包含 membership/structure/scope 版本，
   // sessions-index 内容变化再触发内存 join；避免 mount effect 与 index effect 首帧重复发起请求。
@@ -894,10 +894,10 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
     void refresh();
   }, [refresh, sessionsIndexItems]);
 
-  const createGroup = useCallback(async (): Promise<KCodeTaskGroup> => {
+  const createGroup = useCallback(async (): Promise<TCodeTaskGroup> => {
     setSaving(true);
     try {
-      const group = await services.kcodeTaskService.createTaskGroup();
+      const group = await services.tcodeTaskService.createTaskGroup();
       // 新 group 的 SQLite 顺序已经置顶，但等待异步 refresh 才展示会短暂沿用旧树并
       // 落到缺序节点末尾；先按同一 sort_order 语义乐观插顶，refresh 再以 SQLite 收敛。
       setView((current) => prependTaskGroupToView(current, group));
@@ -911,7 +911,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
     } finally {
       setSaving(false);
     }
-  }, [invalidateRemoteData, refresh, services.kcodeTaskService]);
+  }, [invalidateRemoteData, refresh, services.tcodeTaskService]);
 
   const renameGroup = useCallback(
     async (groupId: string, title: string) => {
@@ -924,7 +924,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
         return;
       }
 
-      const optimisticView: KCodeGroupedTaskView = {
+      const optimisticView: TCodeGroupedTaskView = {
         nodes: view.nodes.map((node) =>
           node.type === "group" && node.group.id === groupId
             ? {
@@ -941,7 +941,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
       setView(optimisticView);
       setSaving(true);
       try {
-        const renamedGroup = await services.kcodeTaskService.renameTaskGroup({
+        const renamedGroup = await services.tcodeTaskService.renameTaskGroup({
           groupId,
           title: nextTitle,
           workspaceScopes: collectViewWorkspaceScopes(optimisticView),
@@ -962,11 +962,11 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
         setSaving(false);
       }
     },
-    [invalidateRemoteData, scopes, services.kcodeTaskService, view],
+    [invalidateRemoteData, scopes, services.tcodeTaskService, view],
   );
 
   const updateGroupColor = useCallback(
-    async (groupId: string, color: KCodeTaskGroupColor) => {
+    async (groupId: string, color: TCodeTaskGroupColor) => {
       const previousView = view;
       const groupNode = view.nodes.find(
         (node) => node.type === "group" && node.group.id === groupId,
@@ -975,7 +975,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
         return;
       }
 
-      const optimisticView: KCodeGroupedTaskView = {
+      const optimisticView: TCodeGroupedTaskView = {
         nodes: view.nodes.map((node) =>
           node.type === "group" && node.group.id === groupId
             ? {
@@ -992,7 +992,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
       setView(optimisticView);
       setSaving(true);
       try {
-        const updatedGroup = await services.kcodeTaskService.updateTaskGroupColor({
+        const updatedGroup = await services.tcodeTaskService.updateTaskGroupColor({
           groupId,
           color,
           workspaceScopes: collectViewWorkspaceScopes(optimisticView),
@@ -1013,18 +1013,18 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
         setSaving(false);
       }
     },
-    [invalidateRemoteData, scopes, services.kcodeTaskService, view],
+    [invalidateRemoteData, scopes, services.tcodeTaskService, view],
   );
 
   const applyOrder = useCallback(
-    async (nextView: KCodeGroupedTaskView) => {
+    async (nextView: TCodeGroupedTaskView) => {
       const previousView = view;
       setView(nextView);
       setSaving(true);
       try {
         // apply 回包的视图仍由 tasks 表 join（旧数据源），不再采信；
         // 持久化成功后以「结构 + sessions-index」重建收敛（refresh）。
-        await services.kcodeTaskService.applyGroupedTaskViewOrder(
+        await services.tcodeTaskService.applyGroupedTaskViewOrder(
           viewToOrderInput({
             view: nextView,
           }),
@@ -1041,7 +1041,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
         setSaving(false);
       }
     },
-    [invalidateRemoteData, refresh, services.kcodeTaskService, view],
+    [invalidateRemoteData, refresh, services.tcodeTaskService, view],
   );
 
   const ungroupGroup = useCallback(
@@ -1052,7 +1052,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
       if (!groupNode || groupNode.type !== "group") {
         return;
       }
-      const nextView: KCodeGroupedTaskView = {
+      const nextView: TCodeGroupedTaskView = {
         nodes: view.nodes.flatMap((node) =>
           node.type === "group" && node.group.id === groupId
             ? node.tasks.map((task) => ({ type: "task" as const, task }))
@@ -1063,7 +1063,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
       setSaving(true);
       try {
         await applyOrder(nextView);
-        await services.kcodeTaskService.deleteTaskGroup({
+        await services.tcodeTaskService.deleteTaskGroup({
           groupId,
           workspaceScopes: collectViewWorkspaceScopes(nextView),
         });
@@ -1076,7 +1076,7 @@ export function useGroupedTaskView(params: { workspaceTabs: WorkspaceTabState[] 
         setSaving(false);
       }
     },
-    [applyOrder, invalidateRemoteData, refresh, scopes, services.kcodeTaskService, view],
+    [applyOrder, invalidateRemoteData, refresh, scopes, services.tcodeTaskService, view],
   );
 
   return {

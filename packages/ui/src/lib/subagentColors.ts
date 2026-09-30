@@ -1,4 +1,4 @@
-import type { AgentColor } from "@kcode/shared";
+import type { AgentColor } from "@tcode/shared";
 
 export const SUBAGENT_COLORS: AgentColor[] = [
   "yellow",

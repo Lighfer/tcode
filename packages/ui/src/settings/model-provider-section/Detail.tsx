@@ -1,11 +1,11 @@
-import type { ModelConnectivityResult } from "@kcode/shared";
+import type { ModelConnectivityResult } from "@tcode/shared";
 import {
   getProviderFormApiKeyManagementUrl,
   type ProviderSettingsFormProvider,
 } from "@/lib/providerSettingsFormTypes.js";
-import type { SavePersonalModelDraftInput } from "@kcode/provider";
-import type { ProviderSettingsView } from "@kcode/services";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { SavePersonalModelDraftInput } from "@tcode/provider";
+import type { ProviderSettingsView } from "@tcode/services";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useProviderSettingsView } from "@/hooks/useProviderSettingsView.js";
 import type { ModelProviderNavItem } from "./constants.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
@@ -59,7 +59,7 @@ export function ModelProviderSectionDetail({
   onOpenApiKeyUrl: (url: string) => void;
   providerSettingsView?: ProviderSettingsView | null;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const loadingLabel = intl.formatMessage({ id: "common.loading" });
   const rootProviderSettingsRead = useProviderSettingsView();
   const rootProviderSettingsView =

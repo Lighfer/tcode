@@ -1,6 +1,6 @@
 import { CircleStopIcon } from "lucide-react";
 import { useCallback, useMemo } from "react";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
@@ -101,7 +101,7 @@ function DetailField({
 }
 
 export function TaskStopToolCallBlock(context: ToolCallBlockRenderContext) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const { toolCall } = context.toolCallNode;
   const display = readToolResultDisplay(toolCall.raw);
   const taskStopDisplay = display?.kind === "task_stop" ? display : undefined;

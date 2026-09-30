@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { WorkflowRunWorkspaceNode } from "@kcode/shared/kcode-protocol-v4";
+import type { WorkflowRunWorkspaceNode } from "@tcode/shared/tcode-protocol-v4";
 import { logger } from "@/logger.js";
 import { useV4Conversation } from "@/v4/V4ConversationContext.js";
 

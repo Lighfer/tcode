@@ -3,7 +3,7 @@ import {
   TID_WORKFLOW_MOVE_DIALOG,
   TID_WORKFLOW_MOVE_DIALOG_SUBMIT,
   TID_WORKFLOW_MOVE_DIALOG_TARGET,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   Dialog,
@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   findAutomationWorkspaceOptionByKey,
   reconcileAutomationWorkspaceSelectionKey,
@@ -53,7 +53,7 @@ export function SavedWorkflowMoveDialog({
   onOpenChange,
   onSubmit,
 }: SavedWorkflowMoveDialogProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [targetKey, setTargetKey] = useState<string | null>(null);
 
   // 候选变化时保留仍有效的选择，否则回落到默认项目、首个候选或 null。

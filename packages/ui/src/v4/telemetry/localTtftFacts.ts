@@ -1,4 +1,4 @@
-import { LOCAL_TTFT_MAX_DETAILS, type LocalTtftFacts } from "@kcode/shared";
+import { LOCAL_TTFT_MAX_DETAILS, type LocalTtftFacts } from "@tcode/shared";
 
 export function mergeLocalTtftFacts(
   prior: LocalTtftFacts | undefined,

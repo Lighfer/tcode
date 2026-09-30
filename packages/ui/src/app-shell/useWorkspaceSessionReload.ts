@@ -1,15 +1,15 @@
 import { useCallback, useRef, useState } from "react";
-import type { IServiceAccessor } from "@kcode/services";
-import type { KCodeProvider } from "@kcode/shared";
+import type { IServiceAccessor } from "@tcode/services";
+import type { TCodeProvider } from "@tcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import {
   buildWorkspaceSessionReloadDraftError,
   shouldDebounceWorkspaceSessionReload,
 } from "@/lib/workspaceSessionReloadPlan.js";
 import { resolveWorkspaceModelConfigSyncScope } from "@/lib/modelConfigSync.js";
-import { prepareWorkspaceWithKCodeSessionService } from "@/hooks/useWorkspacePrepare.js";
+import { prepareWorkspaceWithTCodeSessionService } from "@/hooks/useWorkspacePrepare.js";
 import { logger } from "@/logger.js";
-import { useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab } from "@/store/tabStore.js";
 
@@ -40,7 +40,7 @@ export function useWorkspaceSessionReload({
   const lastReloadSessionTriggeredAtRef = useRef<number | null>(null);
 
   const handleReloadSession = useCallback(
-    async (options?: { resumeTaskId?: string | null; provider?: KCodeProvider | null }) => {
+    async (options?: { resumeTaskId?: string | null; provider?: TCodeProvider | null }) => {
       if (reloadSessionDisabled || reloadSessionPending) {
         return;
       }
@@ -55,13 +55,13 @@ export function useWorkspaceSessionReload({
       lastReloadSessionTriggeredAtRef.current = now;
       setReloadSessionPending(true);
 
-      const kcodeSessionStore = useKCodeSessionStore.getState();
-      const latestWorkspaceState = kcodeSessionStore.getWorkspaceState(
+      const tcodeSessionStore = useTCodeSessionStore.getState();
+      const latestWorkspaceState = tcodeSessionStore.getWorkspaceState(
         workspaceAbsPath,
         workspaceIdentity,
       );
       const actionScope = resolveWorkspaceModelConfigSyncScope(latestWorkspaceState);
-      const provider: KCodeProvider = options?.provider ?? actionScope.provider;
+      const provider: TCodeProvider = options?.provider ?? actionScope.provider;
       const resumeTaskId =
         options?.resumeTaskId?.trim() || latestWorkspaceState.activeTaskId || undefined;
       const shouldPrepareWorkspace = !resumeTaskId;
@@ -69,22 +69,22 @@ export function useWorkspaceSessionReload({
       // Reload session 之前只调用了服务层重建流程，没有同步 workspaceInit 状态到 UI store。
       // 草稿态下后续准备流程会继续读到旧状态，用户会误判本次重建没有生效。
       // 这里显式写入 initializing/ready/failed，保证重建状态和会话流程保持一致。
-      kcodeSessionStore.setWorkspaceInitState(
+      tcodeSessionStore.setWorkspaceInitState(
         workspaceAbsPath,
         "initializing",
         null,
         workspaceIdentity,
       );
       if (shouldPrepareWorkspace) {
-        kcodeSessionStore.setConfigOptionsStatus(workspaceAbsPath, "loading", workspaceIdentity);
+        tcodeSessionStore.setConfigOptionsStatus(workspaceAbsPath, "loading", workspaceIdentity);
         // 草稿态点击 reload 后若不清空旧错误，输入区会继续显示上一轮失败提示，
         // 用户会误判本次重建仍失败。这里在新一轮重建开始时先清空草稿错误。
-        kcodeSessionStore.setDraftError(workspaceAbsPath, null, workspaceIdentity);
-        kcodeSessionStore.setTaskState(workspaceAbsPath, "idle", null, workspaceIdentity);
+        tcodeSessionStore.setDraftError(workspaceAbsPath, null, workspaceIdentity);
+        tcodeSessionStore.setTaskState(workspaceAbsPath, "idle", null, workspaceIdentity);
       }
 
       try {
-        await services.kcodeTaskService.restartWorkspaceProcess({
+        await services.tcodeTaskService.restartWorkspaceProcess({
           workspacePath: workspaceAbsPath,
           ...(workspaceIdentity ? { workspaceIdentity } : {}),
           provider,
@@ -92,45 +92,45 @@ export function useWorkspaceSessionReload({
         });
 
         if (shouldPrepareWorkspace) {
-          const prepareResult = await prepareWorkspaceWithKCodeSessionService({
+          const prepareResult = await prepareWorkspaceWithTCodeSessionService({
             workspacePath: workspaceAbsPath,
             workspaceIdentity,
             provider,
-            kcodeSessionService: services.kcodeSessionService,
+            tcodeSessionService: services.tcodeSessionService,
           });
 
-          const latestAfterPrepare = kcodeSessionStore.getWorkspaceState(
+          const latestAfterPrepare = tcodeSessionStore.getWorkspaceState(
             workspaceAbsPath,
             workspaceIdentity,
           );
           if (latestAfterPrepare.selectedProvider === provider) {
-            const latestAfterResolve = kcodeSessionStore.getWorkspaceState(
+            const latestAfterResolve = tcodeSessionStore.getWorkspaceState(
               workspaceAbsPath,
               workspaceIdentity,
             );
             if (latestAfterResolve.selectedProvider === provider) {
-              kcodeSessionStore.setConfigOptions(
+              tcodeSessionStore.setConfigOptions(
                 workspaceAbsPath,
                 prepareResult.configOptions ?? [],
                 workspaceIdentity,
               );
-              kcodeSessionStore.setConfigOptionsStatus(
+              tcodeSessionStore.setConfigOptionsStatus(
                 workspaceAbsPath,
                 "ready",
                 workspaceIdentity,
               );
-              kcodeSessionStore.setSlashCommands(
+              tcodeSessionStore.setSlashCommands(
                 workspaceAbsPath,
                 prepareResult.slashCommands ?? [],
                 workspaceIdentity,
               );
-              kcodeSessionStore.setDraftError(workspaceAbsPath, null, workspaceIdentity);
+              tcodeSessionStore.setDraftError(workspaceAbsPath, null, workspaceIdentity);
             }
           }
         }
 
-        kcodeSessionStore.setWorkspaceInitAttempts(workspaceAbsPath, 0, workspaceIdentity);
-        kcodeSessionStore.setWorkspaceInitState(workspaceAbsPath, "ready", null, workspaceIdentity);
+        tcodeSessionStore.setWorkspaceInitAttempts(workspaceAbsPath, 0, workspaceIdentity);
+        tcodeSessionStore.setWorkspaceInitState(workspaceAbsPath, "ready", null, workspaceIdentity);
 
         logger.info(
           `[App] workspace session 重建完成 workspace=${workspaceAbsPath} provider=${provider} resumeTaskId=${resumeTaskId ?? "<none>"}`,
@@ -149,17 +149,17 @@ export function useWorkspaceSessionReload({
             message,
           },
         );
-        kcodeSessionStore.setWorkspaceInitState(
+        tcodeSessionStore.setWorkspaceInitState(
           workspaceAbsPath,
           "failed",
           message,
           workspaceIdentity,
         );
         if (shouldPrepareWorkspace) {
-          kcodeSessionStore.setConfigOptionsStatus(workspaceAbsPath, "error", workspaceIdentity);
+          tcodeSessionStore.setConfigOptionsStatus(workspaceAbsPath, "error", workspaceIdentity);
           // 草稿态下 reload 前会先清空旧错误；如果失败后不回填 draftError，
           // 聊天区只剩 toast，用户看不到可重试的详细报错。这里统一回填标准化错误到输入区。
-          kcodeSessionStore.setDraftError(workspaceAbsPath, reloadDraftError, workspaceIdentity);
+          tcodeSessionStore.setDraftError(workspaceAbsPath, reloadDraftError, workspaceIdentity);
         }
         toast(intl.formatMessage({ id: "appHeader.reloadSessionFailed" }));
       } finally {
@@ -170,8 +170,8 @@ export function useWorkspaceSessionReload({
       intl,
       reloadSessionDisabled,
       reloadSessionPending,
-      services.kcodeTaskService,
-      services.kcodeSessionService,
+      services.tcodeTaskService,
+      services.tcodeSessionService,
       workspaceAbsPath,
       workspaceIdentity,
     ],

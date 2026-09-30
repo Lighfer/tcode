@@ -1,10 +1,10 @@
 import { memo } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import type { UniqueIdentifier } from "@dnd-kit/core";
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import { MessageCirclePlus } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { GroupedTaskRow } from "@/workspace-grouped-tasks/task-row.js";
 import type { TaskGroupMenuItem } from "@/workspace-grouped-tasks/shared.js";
 
@@ -15,7 +15,7 @@ export function EmptyGroupDropZone({
   groupId: string;
   onCreateTask: () => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const droppable = useDroppable({
     id: `group-empty-drop:${groupId}`,
     data: {
@@ -69,7 +69,7 @@ function GroupedTaskItemComponent({
   dragOverlay,
   tooltipsDisabled,
 }: {
-  task: KCodeTaskMeta;
+  task: TCodeTaskMeta;
   groupId?: string;
   groups: TaskGroupMenuItem[];
   remoteSessionId?: string;
@@ -78,13 +78,13 @@ function GroupedTaskItemComponent({
   activeTaskId: string | null;
   workspaceLabel: string;
   onSelectTask: (workspacePath: string, taskId: string, workspaceIdentity?: string) => void;
-  onCloseTask: (task: KCodeTaskMeta) => void;
-  onOpenFileTree?: (task: KCodeTaskMeta) => void;
-  onMoveTaskToGroup: (task: KCodeTaskMeta, groupId: string | null) => void;
-  onMoveTaskToTop: (task: KCodeTaskMeta) => void;
-  onStartRenameTask: (task: KCodeTaskMeta) => void;
-  onArchiveTask: (task: KCodeTaskMeta) => void;
-  onMarkTaskAsUnread: (task: KCodeTaskMeta) => void;
+  onCloseTask: (task: TCodeTaskMeta) => void;
+  onOpenFileTree?: (task: TCodeTaskMeta) => void;
+  onMoveTaskToGroup: (task: TCodeTaskMeta, groupId: string | null) => void;
+  onMoveTaskToTop: (task: TCodeTaskMeta) => void;
+  onStartRenameTask: (task: TCodeTaskMeta) => void;
+  onArchiveTask: (task: TCodeTaskMeta) => void;
+  onMarkTaskAsUnread: (task: TCodeTaskMeta) => void;
   dragId?: UniqueIdentifier;
   dragging?: boolean;
   dragOverlay?: boolean;

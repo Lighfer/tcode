@@ -1,6 +1,6 @@
-import type { KCodeTaskRuntimeStatus } from "@kcode/shared";
-import { getWorkspaceDisplayedTaskState } from "@/store/kcodeSessionStore.js";
-import type { KCodeSessionStoreState, WorkspaceKCodeUIState } from "@/store/kcodeSessionStore.js";
+import type { TCodeTaskRuntimeStatus } from "@tcode/shared";
+import { getWorkspaceDisplayedTaskState } from "@/store/tcodeSessionStore.js";
+import type { TCodeSessionStoreState, WorkspaceTCodeUIState } from "@/store/tcodeSessionStore.js";
 
 interface RemoteWorkspaceRuntimeTab {
   workspacePath: string;
@@ -9,17 +9,17 @@ interface RemoteWorkspaceRuntimeTab {
 
 interface MarkRemoteWorkspaceRunningTasksFailedParams {
   tabs: RemoteWorkspaceRuntimeTab[];
-  getWorkspaceState: KCodeSessionStoreState["getWorkspaceState"];
-  setTaskRuntimeState: KCodeSessionStoreState["setTaskRuntimeState"];
+  getWorkspaceState: TCodeSessionStoreState["getWorkspaceState"];
+  setTaskRuntimeState: TCodeSessionStoreState["setTaskRuntimeState"];
   reason: string;
 }
 
-function isRunningRuntimeStatus(status: KCodeTaskRuntimeStatus): boolean {
+function isRunningRuntimeStatus(status: TCodeTaskRuntimeStatus): boolean {
   return status === "creating" || status === "restoring" || status === "streaming";
 }
 
 function shouldTreatPersistedRunningTaskAsRunning(
-  workspaceState: WorkspaceKCodeUIState,
+  workspaceState: WorkspaceTCodeUIState,
   taskId: string,
 ): boolean {
   const runtimeState = workspaceState.taskRuntimeByTaskId[taskId];
@@ -32,7 +32,7 @@ function shouldTreatPersistedRunningTaskAsRunning(
   return isRunningRuntimeStatus(runtimeState.status);
 }
 
-function collectRemoteWorkspaceRunningTaskIds(workspaceState: WorkspaceKCodeUIState): string[] {
+function collectRemoteWorkspaceRunningTaskIds(workspaceState: WorkspaceTCodeUIState): string[] {
   const taskIds = new Set<string>();
 
   if (

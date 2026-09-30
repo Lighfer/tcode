@@ -1,1 +1,1 @@
-export * from "@kcode/shared/workspaceFileSearch";
+export * from "@tcode/shared/workspaceFileSearch";

@@ -1,21 +1,21 @@
-import type { IRemoteBackend, RemoteUploadOptions } from "@kcode/server/remote";
-import { quotePosixPathArg } from "@kcode/server/remote/posixShell.js";
-import type { TraceId, KCodePromptAttachment } from "@kcode/shared";
+import type { IRemoteBackend, RemoteUploadOptions } from "@tcode/server/remote";
+import { quotePosixPathArg } from "@tcode/server/remote/posixShell.js";
+import type { TraceId, TCodePromptAttachment } from "@tcode/shared";
 import { randomUUID } from "node:crypto";
 
-const REMOTE_PROMPT_ATTACHMENT_ROOT = "~/.kcode/tmp/prompt-attachments";
-const REMOTE_PROMPT_ATTACHMENT_RELATIVE_ROOT = ".kcode/tmp/prompt-attachments";
+const REMOTE_PROMPT_ATTACHMENT_ROOT = "~/.tcode/tmp/prompt-attachments";
+const REMOTE_PROMPT_ATTACHMENT_RELATIVE_ROOT = ".tcode/tmp/prompt-attachments";
 
 interface RemotePromptAttachmentMaterializeInput {
   taskId?: string;
   content: string;
   traceId: TraceId | string;
-  attachments?: KCodePromptAttachment[];
+  attachments?: TCodePromptAttachment[];
 }
 
 interface RemotePromptAttachmentMaterializeResult {
   content: string;
-  attachments?: KCodePromptAttachment[];
+  attachments?: TCodePromptAttachment[];
   uploadedCount: number;
 }
 
@@ -32,7 +32,7 @@ export async function materializeRemotePromptAttachments(
   }
 
   const replacements = new Map<string, string>();
-  const nextAttachments: KCodePromptAttachment[] = [];
+  const nextAttachments: TCodePromptAttachment[] = [];
   let remoteRootPromise: Promise<string> | undefined;
   let uploadedCount = 0;
   let changed = false;
@@ -88,7 +88,7 @@ export async function materializeRemotePromptAttachments(
     nextAttachments.push({
       ...attachment,
       localPath: remotePath,
-    } as KCodePromptAttachment);
+    } as TCodePromptAttachment);
     replacements.set(localPath, remotePath);
     uploadedCount += 1;
     changed = true;
@@ -222,7 +222,7 @@ async function waitForRemoteCommand(
   });
 }
 
-function getAttachmentLocalPath(attachment: KCodePromptAttachment): string | undefined {
+function getAttachmentLocalPath(attachment: TCodePromptAttachment): string | undefined {
   const localPath = attachment.localPath?.trim();
   return localPath ? attachment.localPath : undefined;
 }
@@ -353,7 +353,7 @@ function createRemotePromptAttachmentServiceProxy<T extends object>(
           traceId,
           content,
           attachments: Array.isArray((params as { attachments?: unknown }).attachments)
-            ? (params as { attachments?: KCodePromptAttachment[] }).attachments
+            ? (params as { attachments?: TCodePromptAttachment[] }).attachments
             : undefined,
         });
         const nextParams: Record<string, unknown> = {

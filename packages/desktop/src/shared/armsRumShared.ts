@@ -1,9 +1,9 @@
 import {
-  mapKCodeEnvToArmsRumEnv,
-  type KCodeRuntimeEnv,
-  KCODE_ARMS_RUM_ENDPOINT,
-  KCODE_VERSION,
-} from "@kcode/shared";
+  mapTCodeEnvToArmsRumEnv,
+  type TCodeRuntimeEnv,
+  TCODE_ARMS_RUM_ENDPOINT,
+  TCODE_VERSION,
+} from "@tcode/shared";
 
 /** 主进程 init 的 browserCollectors，经 autoInject 注入到 renderer 的 RumSDK.init(collectors) */
 export const ARMS_BROWSER_COLLECTORS = {
@@ -34,12 +34,12 @@ export function parseArmsViewName(url: string): string {
 }
 
 /** Renderer Browser SDK init 配置（与主进程 endpoint/env/version 对齐） */
-export function buildArmsBrowserInitConfig(runtimeEnv: KCodeRuntimeEnv) {
+export function buildArmsBrowserInitConfig(runtimeEnv: TCodeRuntimeEnv) {
   return {
     enable: true,
-    version: KCODE_VERSION,
-    endpoint: KCODE_ARMS_RUM_ENDPOINT,
-    env: mapKCodeEnvToArmsRumEnv(runtimeEnv),
+    version: TCODE_VERSION,
+    endpoint: TCODE_ARMS_RUM_ENDPOINT,
+    env: mapTCodeEnvToArmsRumEnv(runtimeEnv),
     sessionConfig: {
       sampleRate: 1,
     },

@@ -1,4 +1,4 @@
-import { Emitter, VSBuffer, type ISocket } from "@kcode/rpc";
+import { Emitter, VSBuffer, type ISocket } from "@tcode/rpc";
 import type { StdioStream } from "./backend.js";
 
 /**

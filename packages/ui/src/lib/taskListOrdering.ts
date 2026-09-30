@@ -1,4 +1,4 @@
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import { isTaskListRowActive } from "@/v4/taskListRowActivity.js";
 
 type TaskListTimeSortBy = "created" | "updated";
@@ -62,9 +62,9 @@ function compareTaskListItemsWithRunningFirst<T extends TaskListSortableItem>(
   return compareTaskListItemsByTime(left, right, sortBy);
 }
 
-export function compareKCodeTaskListItems(
-  left: KCodeTaskMeta,
-  right: KCodeTaskMeta,
+export function compareTCodeTaskListItems(
+  left: TCodeTaskMeta,
+  right: TCodeTaskMeta,
   sortBy: TaskListTimeSortBy,
 ): number {
   return compareTaskListItemsWithRunningFirst(left, right, sortBy, isTaskListRowActive);

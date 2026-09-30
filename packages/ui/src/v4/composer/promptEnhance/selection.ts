@@ -18,7 +18,7 @@
  *
  * 纯函数模块，无 React 依赖，便于单测直接加载。
  */
-import type { ModelSelection, PromptEnhanceSettings } from "@kcode/shared";
+import type { ModelSelection, PromptEnhanceSettings } from "@tcode/shared";
 
 /**
  * 只依赖 Selection View 里本模块真正读到的字段，不绑服务侧完整类型：

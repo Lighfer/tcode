@@ -5,11 +5,11 @@ import { join } from "node:path";
 import {
   DEFAULT_LOCALE,
   type Locale,
-  KCODE_BUILD_TIME,
-  KCODE_COMMIT,
-  KCODE_ENV,
-  KCODE_VERSION,
-} from "@kcode/shared";
+  TCODE_BUILD_TIME,
+  TCODE_COMMIT,
+  TCODE_ENV,
+  TCODE_VERSION,
+} from "@tcode/shared";
 import { createCustomAboutDialogHtml } from "./aboutWindow.js";
 
 interface DesktopBuildMetadata {
@@ -52,7 +52,7 @@ interface AboutSnapshotOptions {
   };
 }
 
-const ABOUT_APPLICATION_NAME = "KCode Desktop App";
+const ABOUT_APPLICATION_NAME = "TCode Desktop App";
 // 自定义 About 内容本体是 256x280；原生窗口如果同尺寸会让内容贴满透明窗口边界。
 // 这里给 BrowserWindow 额外留出背景呼吸空间，避免正式 About 看起来比 demo 更局促。
 const ABOUT_WINDOW_WIDTH = 256;
@@ -68,18 +68,18 @@ const ABOUT_MESSAGES: Record<
   }
 > = {
   "zh-CN": {
-    aboutTitle: "关于 KCode",
+    aboutTitle: "关于 TCode",
     versionLabel: "版本",
     okButtonLabel: "确定",
     optimizedForAppleSilicon: "已针对 Apple Silicon 优化。",
-    copyright: (year) => `版权所有 © ${year} KCode。`,
+    copyright: (year) => `版权所有 © ${year} TCode。`,
   },
   "en-US": {
-    aboutTitle: "About KCode",
+    aboutTitle: "About TCode",
     versionLabel: "version",
     okButtonLabel: "OK",
     optimizedForAppleSilicon: "Optimized for Apple Silicon.",
-    copyright: (year) => `Copyright © ${year} KCode.`,
+    copyright: (year) => `Copyright © ${year} TCode.`,
   },
 };
 
@@ -161,11 +161,11 @@ export function createAboutSnapshot(options: AboutSnapshotOptions = {}): AboutSn
       options.appVersion ??
         buildMetadata?.appVersion ??
         readDesktopPackageVersion() ??
-        KCODE_VERSION,
+        TCODE_VERSION,
     ),
-    buildCommitId: normalizeValue(buildMetadata?.buildCommitId ?? KCODE_COMMIT),
-    buildTime: normalizeValue(buildMetadata?.buildTime ?? KCODE_BUILD_TIME),
-    environment: normalizeValue(options.environment ?? KCODE_ENV),
+    buildCommitId: normalizeValue(buildMetadata?.buildCommitId ?? TCODE_COMMIT),
+    buildTime: normalizeValue(buildMetadata?.buildTime ?? TCODE_BUILD_TIME),
+    environment: normalizeValue(options.environment ?? TCODE_ENV),
     electronVersion: normalizeValue(runtimeVersions.electron),
     electronBuilderVersion: resolveElectronBuilderVersion(buildMetadata),
     chromiumVersion: normalizeValue(runtimeVersions.chrome),
@@ -233,7 +233,7 @@ export async function showAboutDialog(
   const { app, BrowserWindow } = await import("electron");
   const snapshot = createAboutSnapshot({
     // 开发态 app.getVersion() 读的是 Electron 运行壳版本（如 41.0.3），
-    // 不能当作 KCode 产品版本。About 只展示编译期 / 打包元数据里的产品版本。
+    // 不能当作 TCode 产品版本。About 只展示编译期 / 打包元数据里的产品版本。
     buildMetadata: readBuildMetadata(),
   });
   const aboutMessages = getAboutMessages(locale);

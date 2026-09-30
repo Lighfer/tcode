@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain } from "electron";
-import { PlatformChannels, type RendererActionTraceConfigV1 } from "@kcode/shared";
+import { PlatformChannels, type RendererActionTraceConfigV1 } from "@tcode/shared";
 import type { RendererActionTraceBroker } from "./rendererActionTraceBroker.js";
 import type { RendererActionTraceRollout } from "./rendererActionTraceRollout.js";
 
@@ -116,8 +116,8 @@ function resolveRuntimeConfig(
   config: RendererActionTraceConfigV1,
   env: Record<string, string | undefined>,
 ): RendererActionTraceConfigV1 {
-  if (isTruthy(env.KCODE_LOCAL_TTFT_ENABLED)) config = { ...config, localTtftEnabled: true };
-  if (!isTruthy(env.KCODE_RENDERER_ACTION_TRACE_ENABLED)) return config;
+  if (isTruthy(env.TCODE_LOCAL_TTFT_ENABLED)) config = { ...config, localTtftEnabled: true };
+  if (!isTruthy(env.TCODE_RENDERER_ACTION_TRACE_ENABLED)) return config;
   return {
     ...config,
     enabled: true,

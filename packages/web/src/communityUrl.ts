@@ -1,11 +1,11 @@
 import {
-  DEFAULT_KCODE_ENDPOINT_ORIGIN,
-  KCODE_VERSION,
+  DEFAULT_TCODE_ENDPOINT_ORIGIN,
+  TCODE_VERSION,
   buildHelpAppConfigUrl,
   createHelpAppConfigReader,
   resolveHelpAppConfig,
   type Locale,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import localDefaultAppConfig from "../../../config/default.json" with { type: "json" };
 
 interface ResolveWebCommunityUrlOptions {
@@ -22,11 +22,11 @@ export async function resolveWebHelpConfig(options: ResolveWebCommunityUrlOption
   const env = import.meta.env;
   const endpoint =
     options.endpointOrigin ??
-    (env?.VITE_KCODE_BASE_URL?.trim() ||
-      env?.VITE_KCODE_ENDPOINT_ORIGIN?.trim() ||
-      DEFAULT_KCODE_ENDPOINT_ORIGIN);
+    (env?.VITE_TCODE_BASE_URL?.trim() ||
+      env?.VITE_TCODE_ENDPOINT_ORIGIN?.trim() ||
+      DEFAULT_TCODE_ENDPOINT_ORIGIN);
   // 服务端拒绝 platform=web；浏览器省略可选平台参数，避免伪装桌面系统。
-  const url = buildHelpAppConfigUrl(endpoint, KCODE_VERSION);
+  const url = buildHelpAppConfigUrl(endpoint, TCODE_VERSION);
   let remote: unknown;
   try {
     remote = await (

@@ -20,7 +20,7 @@ Composer 工具栏中段常驻一枚生成指标状态栏，展示当前 product
 
 - `ProductProjection` 拥有累加器，也拥有下发。`turnHeader.metrics` 是该行收口时的副本。`snapshot.composerTurnMetrics` 是状态栏的当前轮事实，经 `state.updated` 下发。
 - 桌面实时链路和手机回放链路读同一份 snapshot 字段。`rows.window` 只有尾部 60 行，窗口外的 `row.upserted` 是空操作，所以状态栏不从行窗口取数。
-- `tokensPerSecond` 复用 `@kcode/shared` 的 `calculateOutputTps`。分子只用计时完整的主回合请求，与 Developer Tools 单请求 TPS 同一函数、同一计时窗。
+- `tokensPerSecond` 复用 `@tcode/shared` 的 `calculateOutputTps`。分子只用计时完整的主回合请求，与 Developer Tools 单请求 TPS 同一函数、同一计时窗。
 - `resolveTurnMetricsView` 只做空值收口，`buildTurnMetricsSegments` 拥有段落生成与格式化，`isComposerTurnMetricsVisible` 只读展示开关。`TurnMetricsBar` 只做渲染与开关门。
 - `ConversationComposer` 把 `snapshot.composerTurnMetrics` 交给 `resolveTurnMetricsView`，并作为 `toolbarStatus` 插槽传给 `ChatPromptEditor`。`ChatPromptEditor` 只负责摆位；窄宽折叠由 `useComposerToolbarFit` 写 `data-composer-compact`。
 

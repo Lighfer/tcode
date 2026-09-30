@@ -14,19 +14,19 @@ import type {
   PluginSyncImportResult,
   PluginSyncRemoteStatus,
   RemoteTarget,
-  KCodePluginOptionValue,
-  KCodePluginInfo,
-  KCodePluginMarketplaceSummary,
-  KCodePluginUserConfigOption,
-  KCodePluginsOverviewResult,
-} from "@kcode/shared";
-import type { IPluginSyncService, IKCodeAgentService } from "@kcode/services";
+  TCodePluginOptionValue,
+  TCodePluginInfo,
+  TCodePluginMarketplaceSummary,
+  TCodePluginUserConfigOption,
+  TCodePluginsOverviewResult,
+} from "@tcode/shared";
+import type { IPluginSyncService, ITCodeAgentService } from "@tcode/services";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatRemoteSkillSyncTarget } from "@/settings/RemoteSkillSyncDialog.js";
 import {
   isRemoteSyncPreflightTimeoutError,
@@ -39,12 +39,12 @@ type Step = RemotePluginSyncDialogStep;
 type RemotePluginSyncKind = "inline" | "marketplace";
 
 interface RemotePluginSyncPluginOptions {
-  configuredOptions: Record<string, KCodePluginOptionValue>;
-  userConfig: Record<string, KCodePluginUserConfigOption>;
+  configuredOptions: Record<string, TCodePluginOptionValue>;
+  userConfig: Record<string, TCodePluginUserConfigOption>;
 }
 
 type RemotePluginSyncAgentService = Pick<
-  IKCodeAgentService,
+  ITCodeAgentService,
   | "addPluginMarketplace"
   | "cancelPluginOperation"
   | "configurePlugin"
@@ -157,8 +157,8 @@ interface RemotePluginSyncDialogProps {
   onOpenChange: (open: boolean) => void;
   localPluginSyncService: IPluginSyncService;
   remotePluginSyncService: IPluginSyncService;
-  localKCodeAgentService?: RemotePluginSyncAgentService | null;
-  remoteKCodeAgentService?: RemotePluginSyncAgentService | null;
+  localTCodeAgentService?: RemotePluginSyncAgentService | null;
+  remoteTCodeAgentService?: RemotePluginSyncAgentService | null;
   remoteTarget: RemoteTarget;
   localWorkspacePath?: string;
   workspacePath: string;
@@ -254,8 +254,8 @@ function shouldAllowRemotePluginSyncDialogOpenChange(
 }
 
 function buildMarketplaceRemotePluginSyncCandidates(
-  overview: KCodePluginsOverviewResult,
-  plugins: readonly KCodePluginInfo[],
+  overview: TCodePluginsOverviewResult,
+  plugins: readonly TCodePluginInfo[],
 ): RemotePluginSyncCandidate[] {
   const pluginInfoById = new Map(plugins.map((plugin) => [plugin.id, plugin]));
   const marketplaceSourceById = new Map(
@@ -295,7 +295,7 @@ function buildMarketplaceRemotePluginSyncCandidates(
 
 function buildMarketplaceRemotePluginStatuses(
   candidates: readonly RemotePluginSyncCandidate[],
-  remoteOverview: KCodePluginsOverviewResult,
+  remoteOverview: TCodePluginsOverviewResult,
 ): RemotePluginSyncCandidateStatus[] {
   const installedById = new Map(
     remoteOverview.installedPlugins.map((plugin) => [plugin.id, plugin]),
@@ -315,12 +315,12 @@ function buildMarketplaceRemotePluginStatuses(
   });
 }
 
-function componentTypesFromPluginInfo(plugin: KCodePluginInfo | undefined): string[] {
+function componentTypesFromPluginInfo(plugin: TCodePluginInfo | undefined): string[] {
   return plugin?.components?.map((component) => component.kind) ?? [];
 }
 
 function buildRemotePluginSyncPluginOptions(
-  plugin: KCodePluginInfo | undefined,
+  plugin: TCodePluginInfo | undefined,
 ): RemotePluginSyncPluginOptions | undefined {
   const configuredOptions = plugin?.configuredOptions ?? {};
   if (Object.keys(configuredOptions).length === 0) {
@@ -334,7 +334,7 @@ function buildRemotePluginSyncPluginOptions(
 
 function applyPluginInfoToRemoteSyncCandidate(
   candidate: RemotePluginSyncCandidate,
-  plugin: KCodePluginInfo | undefined,
+  plugin: TCodePluginInfo | undefined,
 ): RemotePluginSyncCandidate {
   const pluginOptions = buildRemotePluginSyncPluginOptions(plugin);
   return pluginOptions ? { ...candidate, pluginOptions } : candidate;
@@ -342,7 +342,7 @@ function applyPluginInfoToRemoteSyncCandidate(
 
 function enrichRemotePluginSyncCandidatesWithPluginInfo(
   candidates: readonly RemotePluginSyncCandidate[],
-  plugins: readonly KCodePluginInfo[],
+  plugins: readonly TCodePluginInfo[],
 ): RemotePluginSyncCandidate[] {
   const pluginInfoById = new Map(plugins.map((plugin) => [plugin.id, plugin]));
   return candidates.map((candidate) =>
@@ -370,7 +370,7 @@ function summarizeLocalPluginOptionsForDisplay(
 }
 
 function serializeMarketplaceSourceInput(
-  marketplace: KCodePluginMarketplaceSummary,
+  marketplace: TCodePluginMarketplaceSummary,
 ): string | undefined {
   const source = marketplace.source;
   const sourceKind = typeof source.source === "string" ? source.source : "";
@@ -389,7 +389,7 @@ function serializeMarketplaceSourceInput(
 }
 
 function buildMarketplaceSourceSyncInfo(
-  marketplace: KCodePluginMarketplaceSummary,
+  marketplace: TCodePluginMarketplaceSummary,
 ): Pick<
   NonNullable<RemotePluginSyncCandidate["marketplacePlugin"]>,
   "marketplaceSourceArchive" | "marketplaceSourceInput"
@@ -413,11 +413,11 @@ function buildMarketplaceSourceSyncInfo(
 async function loadRemotePluginSyncCandidates(params: {
   localPluginSyncService: IPluginSyncService;
   localWorkspacePath: string;
-  localKCodeAgentService?: RemotePluginSyncAgentService | null;
+  localTCodeAgentService?: RemotePluginSyncAgentService | null;
   remotePluginSyncService: IPluginSyncService;
   remoteWorkspaceIdentity?: string;
   remoteWorkspacePath: string;
-  remoteKCodeAgentService?: RemotePluginSyncAgentService | null;
+  remoteTCodeAgentService?: RemotePluginSyncAgentService | null;
 }): Promise<{
   candidates: RemotePluginSyncCandidate[];
   statuses: RemotePluginSyncCandidateStatus[];
@@ -442,18 +442,18 @@ async function loadRemotePluginSyncCandidates(params: {
     }),
   );
 
-  if (!params.localKCodeAgentService || !params.remoteKCodeAgentService) {
+  if (!params.localTCodeAgentService || !params.remoteTCodeAgentService) {
     return { candidates: inlineCandidates, statuses: inlineStatuses };
   }
 
   const [localOverview, localPluginsResult, remoteOverview] = await Promise.all([
-    params.localKCodeAgentService.getPluginsOverview({
+    params.localTCodeAgentService.getPluginsOverview({
       workspacePath: params.localWorkspacePath,
     }),
-    params.localKCodeAgentService.listPlugins({
+    params.localTCodeAgentService.listPlugins({
       workspacePath: params.localWorkspacePath,
     }),
-    params.remoteKCodeAgentService.getPluginsOverview({
+    params.remoteTCodeAgentService.getPluginsOverview({
       workspacePath: params.remoteWorkspacePath,
       ...(params.remoteWorkspaceIdentity
         ? { workspaceIdentity: params.remoteWorkspaceIdentity }
@@ -599,14 +599,14 @@ async function awaitRemotePluginSyncStep<T>(
   }
 }
 
-function isPathPluginOption(option: KCodePluginUserConfigOption | undefined): boolean {
+function isPathPluginOption(option: TCodePluginUserConfigOption | undefined): boolean {
   return option?.type === "file" || option?.type === "directory";
 }
 
 function isPortablePluginOptionValue(
-  value: KCodePluginOptionValue,
-  localOption: KCodePluginUserConfigOption | undefined,
-  remoteOption: KCodePluginUserConfigOption | undefined,
+  value: TCodePluginOptionValue,
+  localOption: TCodePluginUserConfigOption | undefined,
+  remoteOption: TCodePluginUserConfigOption | undefined,
 ): boolean {
   if (!localOption || !remoteOption) {
     return false;
@@ -626,9 +626,9 @@ function isPortablePluginOptionValue(
 
 function buildPortablePluginOptionsSyncPlan(
   localOptions: RemotePluginSyncPluginOptions,
-  remotePlugin: KCodePluginInfo,
-): { options: Record<string, KCodePluginOptionValue>; skippedCount: number } {
-  const options: Record<string, KCodePluginOptionValue> = {};
+  remotePlugin: TCodePluginInfo,
+): { options: Record<string, TCodePluginOptionValue>; skippedCount: number } {
+  const options: Record<string, TCodePluginOptionValue> = {};
   let skippedCount = 0;
   for (const [key, value] of Object.entries(localOptions.configuredOptions)) {
     if (
@@ -647,8 +647,8 @@ function buildPortablePluginOptionsSyncPlan(
 }
 
 function arePluginOptionsEqual(
-  left: Record<string, KCodePluginOptionValue>,
-  right: Record<string, KCodePluginOptionValue>,
+  left: Record<string, TCodePluginOptionValue>,
+  right: Record<string, TCodePluginOptionValue>,
 ): boolean {
   const leftEntries = Object.entries(left);
   if (leftEntries.length !== Object.keys(right).length) {
@@ -662,7 +662,7 @@ async function syncPortablePluginOptions(
     onItemProgress?: (event: RemotePluginSyncProgressEvent) => void;
     remoteWorkspaceIdentity?: string;
     remoteWorkspacePath: string;
-    remoteKCodeAgentService?: RemotePluginSyncAgentService | null;
+    remoteTCodeAgentService?: RemotePluginSyncAgentService | null;
     signal?: AbortSignal;
     stopControl?: RemotePluginSyncStopControl;
   },
@@ -672,8 +672,8 @@ async function syncPortablePluginOptions(
   if (!localOptions || Object.keys(localOptions.configuredOptions).length === 0) {
     return;
   }
-  const remoteKCodeAgentService = params.remoteKCodeAgentService;
-  if (!remoteKCodeAgentService) {
+  const remoteTCodeAgentService = params.remoteTCodeAgentService;
+  if (!remoteTCodeAgentService) {
     emitRemotePluginSyncProgress(
       params,
       row,
@@ -692,7 +692,7 @@ async function syncPortablePluginOptions(
     params,
     row,
     `RPC plugins/list for options ${row.candidate.pluginId}`,
-    () => remoteKCodeAgentService.listPlugins(workspace),
+    () => remoteTCodeAgentService.listPlugins(workspace),
   );
   const remotePlugin = remotePlugins.plugins.find((plugin) => plugin.id === row.candidate.pluginId);
   if (!remotePlugin) {
@@ -741,7 +741,7 @@ async function syncPortablePluginOptions(
     row,
     `RPC plugins/configure ${portableCount} portable option(s) for ${row.candidate.pluginId}`,
     () =>
-      remoteKCodeAgentService.configurePlugin({
+      remoteTCodeAgentService.configurePlugin({
         ...workspace,
         options: mergedOptions,
         pluginId: row.candidate.pluginId,
@@ -756,7 +756,7 @@ async function syncSelectedRemotePlugins(params: {
   remotePluginSyncService: IPluginSyncService;
   remoteWorkspaceIdentity?: string;
   remoteWorkspacePath: string;
-  remoteKCodeAgentService?: RemotePluginSyncAgentService | null;
+  remoteTCodeAgentService?: RemotePluginSyncAgentService | null;
   rows: readonly RemotePluginSyncRow[];
   signal?: AbortSignal;
   stopControl?: RemotePluginSyncStopControl;
@@ -847,7 +847,7 @@ async function syncMarketplaceRemotePlugin(
     remotePluginSyncService: IPluginSyncService;
     remoteWorkspaceIdentity?: string;
     remoteWorkspacePath: string;
-    remoteKCodeAgentService?: RemotePluginSyncAgentService | null;
+    remoteTCodeAgentService?: RemotePluginSyncAgentService | null;
     selectedMarketplacePluginNames: ReadonlyMap<string, string[]>;
     signal?: AbortSignal;
     stopControl?: RemotePluginSyncStopControl;
@@ -859,10 +859,10 @@ async function syncMarketplaceRemotePlugin(
   const directoryName = `${candidate.marketplace}/${candidate.name}`;
   try {
     throwIfRemotePluginSyncStopped(params, row);
-    if (!params.remoteKCodeAgentService || !marketplacePlugin) {
+    if (!params.remoteTCodeAgentService || !marketplacePlugin) {
       throw new Error("remote plugin install service is not available");
     }
-    const remoteKCodeAgentService = params.remoteKCodeAgentService;
+    const remoteTCodeAgentService = params.remoteTCodeAgentService;
     const workspace = {
       workspacePath: params.remoteWorkspacePath,
       ...(params.remoteWorkspaceIdentity
@@ -878,7 +878,7 @@ async function syncMarketplaceRemotePlugin(
           localPluginSyncService: params.localPluginSyncService,
           onItemProgress: params.onItemProgress,
           remotePluginSyncService: params.remotePluginSyncService,
-          remoteKCodeAgentService,
+          remoteTCodeAgentService,
           selectedMarketplacePluginNames: params.selectedMarketplacePluginNames,
           signal: params.signal,
           stopControl: params.stopControl,
@@ -893,7 +893,7 @@ async function syncMarketplaceRemotePlugin(
       row,
       `RPC plugins/install ${candidate.pluginId}`,
       (operationId) =>
-        remoteKCodeAgentService.installPlugin({
+        remoteTCodeAgentService.installPlugin({
           ...workspace,
           marketplace: candidate.marketplace,
           operationId,
@@ -917,7 +917,7 @@ async function syncMarketplaceRemotePlugin(
       row,
       `RPC plugins/setEnabled enabled=${String(candidate.enabled)} for ${candidate.pluginId}`,
       () =>
-        remoteKCodeAgentService.setPluginEnabled({
+        remoteTCodeAgentService.setPluginEnabled({
           ...workspace,
           enabled: candidate.enabled,
           pluginId: candidate.pluginId,
@@ -970,7 +970,7 @@ async function prepareRemoteMarketplaceSource(
     localPluginSyncService: IPluginSyncService;
     onItemProgress?: (event: RemotePluginSyncProgressEvent) => void;
     remotePluginSyncService: IPluginSyncService;
-    remoteKCodeAgentService: RemotePluginSyncAgentService;
+    remoteTCodeAgentService: RemotePluginSyncAgentService;
     selectedMarketplacePluginNames: ReadonlyMap<string, string[]>;
     signal?: AbortSignal;
     stopControl?: RemotePluginSyncStopControl;
@@ -990,7 +990,7 @@ async function prepareRemoteMarketplaceSource(
       row,
       `RPC plugins/marketplace/add ${candidate.marketplace} from ${marketplaceSourceInput}`,
       (operationId) =>
-        params.remoteKCodeAgentService.addPluginMarketplace({
+        params.remoteTCodeAgentService.addPluginMarketplace({
           ...workspace,
           operationId,
           source: marketplaceSourceInput,
@@ -1031,7 +1031,7 @@ async function prepareRemoteMarketplaceSource(
     row,
     `RPC plugins/marketplace/add mirrored ${candidate.marketplace} from ${imported.path}`,
     (operationId) =>
-      params.remoteKCodeAgentService.addPluginMarketplace({
+      params.remoteTCodeAgentService.addPluginMarketplace({
         ...workspace,
         operationId,
         source: imported.path,
@@ -1057,7 +1057,7 @@ function formatInstallError(
 }
 
 function RemotePluginSyncTitle() {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [warningTooltipOpen, setWarningTooltipOpen] = useState(false);
   const warningTitle = intl.formatMessage({
     id: "settings.plugins.remoteSync.warningTitle",
@@ -1098,7 +1098,7 @@ function RemotePluginSyncExistingFilterCheckbox({
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   return (
     <label className="inline-flex h-6 cursor-pointer items-center gap-2 rounded-md px-1 text-ui-base text-foreground-subtle hover:text-foreground">
@@ -1124,7 +1124,7 @@ function RemotePluginSyncTargetRow({
   showExistingFilter: boolean;
   onShowExistingRemotePluginsChange: (checked: boolean) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   return (
     <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1154,7 +1154,7 @@ function RemotePluginSyncBulkSelectionCheckbox({
   onSelectAll: () => void;
   onClearAll: () => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const inputRef = useRef<HTMLInputElement>(null);
   const disabled = totalSelectable === 0;
   const checked = totalSelectable > 0 && selectedCount >= totalSelectable;
@@ -1203,7 +1203,7 @@ function RemotePluginSyncSelectionList({
   emptyMessageId?: string;
   onToggle: (pluginId: string, checked: boolean) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   if (rows.length === 0) {
     return (
@@ -1302,7 +1302,7 @@ function RemotePluginSyncSelectionList({
 }
 
 function RemotePluginSyncStatusBadge({ status }: { status: RemotePluginSyncProgressStatus }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const label = intl.formatMessage({ id: `settings.plugins.remoteSync.${status}` });
   const icon =
     status === "synced" ? (
@@ -1331,7 +1331,7 @@ function RemotePluginSyncStatusBadge({ status }: { status: RemotePluginSyncProgr
 }
 
 function RemotePluginSyncLogHoverCard({ logs }: { logs: readonly string[] }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const shownLogs = logs.length > 0 ? logs : ["Queued plugin sync"];
 
   return (
@@ -1371,7 +1371,7 @@ function RemotePluginSyncProgressList({
   rows: readonly RemotePluginSyncRow[];
   onStop: (candidateId: string) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   if (rows.length === 0) {
     return (
@@ -1475,7 +1475,7 @@ function RemotePluginSyncProgressList({
 }
 
 function RemotePluginSyncResultList({ result }: { result: RemotePluginSyncRunResult | null }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const items = result?.results ?? [];
 
   if (items.length === 0) {
@@ -1513,16 +1513,16 @@ function RemotePluginSyncResultList({ result }: { result: RemotePluginSyncRunRes
 }
 
 export function RemotePluginSyncDialog(props: RemotePluginSyncDialogProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const {
     localPluginSyncService,
     localWorkspacePath,
-    localKCodeAgentService,
+    localTCodeAgentService,
     onOpenChange,
     onSynced,
     open,
     remotePluginSyncService,
-    remoteKCodeAgentService,
+    remoteTCodeAgentService,
     remoteTarget,
     workspacePath,
     workspaceIdentity,
@@ -1567,11 +1567,11 @@ export function RemotePluginSyncDialog(props: RemotePluginSyncDialogProps) {
         const { candidates, statuses } = await loadRemotePluginSyncCandidates({
           localPluginSyncService,
           localWorkspacePath: localWorkspacePath ?? workspacePath,
-          localKCodeAgentService,
+          localTCodeAgentService,
           remotePluginSyncService,
           remoteWorkspaceIdentity: workspaceIdentity,
           remoteWorkspacePath: workspacePath,
-          remoteKCodeAgentService,
+          remoteTCodeAgentService,
         });
         if (cancelled) {
           return;
@@ -1599,10 +1599,10 @@ export function RemotePluginSyncDialog(props: RemotePluginSyncDialogProps) {
   }, [
     localPluginSyncService,
     localWorkspacePath,
-    localKCodeAgentService,
+    localTCodeAgentService,
     open,
     remotePluginSyncService,
-    remoteKCodeAgentService,
+    remoteTCodeAgentService,
     workspaceIdentity,
     workspacePath,
   ]);
@@ -1770,15 +1770,15 @@ export function RemotePluginSyncDialog(props: RemotePluginSyncDialogProps) {
         remotePluginSyncService,
         remoteWorkspaceIdentity: workspaceIdentity,
         remoteWorkspacePath: workspacePath,
-        remoteKCodeAgentService,
+        remoteTCodeAgentService,
         rows: selectedRows,
         signal: syncAbortController.signal,
         stopControl: {
           cancelOperation: async (operationId) => {
-            if (!remoteKCodeAgentService?.cancelPluginOperation) {
+            if (!remoteTCodeAgentService?.cancelPluginOperation) {
               return;
             }
-            await remoteKCodeAgentService.cancelPluginOperation({ operationId });
+            await remoteTCodeAgentService.cancelPluginOperation({ operationId });
           },
           isStopped: (candidateId) => stopRequestedRef.current.has(candidateId),
           waitForStop: (candidateId) => {

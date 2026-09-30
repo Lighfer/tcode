@@ -1,4 +1,4 @@
-import type { CommandStorageLevel } from "@kcode/shared";
+import type { CommandStorageLevel } from "@tcode/shared";
 import { getPluginWorkspaceKey } from "@/settings/PluginScopeMenu.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 

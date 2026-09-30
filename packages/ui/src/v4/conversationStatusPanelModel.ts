@@ -1,4 +1,4 @@
-import type { GitRepositorySummary } from "@kcode/shared";
+import type { GitRepositorySummary } from "@tcode/shared";
 import type {
   BackgroundWorkSummary,
   GoalState,
@@ -6,8 +6,8 @@ import type {
   RunningSubagentSummary,
   ToolCallRow,
   WorkflowRunState,
-} from "@kcode/shared/kcode-protocol-v4";
-import { workflowRunStepCounts } from "@kcode/shared/kcode-protocol-v4";
+} from "@tcode/shared/tcode-protocol-v4";
+import { workflowRunStepCounts } from "@tcode/shared/tcode-protocol-v4";
 import { extractPlanToolCallContent, getPlanDirectoryTitle } from "@/lib/planToolCall.js";
 
 export interface ConversationStatusPanelGitModel {
@@ -243,7 +243,7 @@ function buildRunningWorkflowRuns(
     if (run.status !== "pending" && run.status !== "running") continue;
     const work = workflowWorkByWorkId.get(run.runId);
     if (work) joinedWorkIds.add(run.runId);
-    // 计数与聊天紧凑卡同源（唯一实现在 @kcode/shared 的 workflowRunStepCounts：表内 + 表外）。
+    // 计数与聊天紧凑卡同源（唯一实现在 @tcode/shared 的 workflowRunStepCounts：表内 + 表外）。
     const steps = workflowRunStepCounts(run);
     rows.push({
       runId: run.runId,

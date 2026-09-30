@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
-import type { KCodeGroupedTaskViewNode, KCodeTaskGroupColor } from "@kcode/services";
+import type { TCodeGroupedTaskViewNode, TCodeTaskGroupColor } from "@tcode/services";
 import {
   CRON_DEFAULT_GROUP_ID,
   OFF_PEAK_DEFAULT_GROUP_ID,
-  type KCodeTaskMeta,
-} from "@kcode/shared";
+  type TCodeTaskMeta,
+} from "@tcode/shared";
 import { ChevronDownIcon, ChevronRightIcon, MessageCirclePlus } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
@@ -30,7 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
 import { EmptyGroupDropZone } from "@/workspace-grouped-tasks/task-item.js";
@@ -83,16 +83,16 @@ export function GroupItem({
   activeDragGroupId,
   tooltipsDisabled,
 }: {
-  node: Extract<KCodeGroupedTaskViewNode, { type: "group" }>;
+  node: Extract<TCodeGroupedTaskViewNode, { type: "group" }>;
   groups: TaskGroupMenuItem[];
   activeWorkspacePath: string;
   activeWorkspaceIdentity?: string;
   activeTaskId: string | null;
-  getTaskRemoteSessionId: (task: KCodeTaskMeta) => string | undefined;
-  getTaskWorkspaceLabel: (task: KCodeTaskMeta) => string;
+  getTaskRemoteSessionId: (task: TCodeTaskMeta) => string | undefined;
+  getTaskWorkspaceLabel: (task: TCodeTaskMeta) => string;
   onSelectTask: (workspacePath: string, taskId: string, workspaceIdentity?: string) => void;
-  onCloseTask: (task: KCodeTaskMeta) => void;
-  onOpenFileTree?: (task: KCodeTaskMeta) => void;
+  onCloseTask: (task: TCodeTaskMeta) => void;
+  onOpenFileTree?: (task: TCodeTaskMeta) => void;
   onCreateTask: () => void;
   hasDraftTask?: boolean;
   draftTaskActive?: boolean;
@@ -100,13 +100,13 @@ export function GroupItem({
   onSelectDraftTask?: () => void;
   onCloseDraftTask?: () => void;
   onRenameGroup: (groupId: string, title: string) => void;
-  onUpdateGroupColor: (groupId: string, color: KCodeTaskGroupColor) => void;
+  onUpdateGroupColor: (groupId: string, color: TCodeTaskGroupColor) => void;
   onUngroupGroup: (groupId: string) => void;
-  onMoveTaskToGroup: (task: KCodeTaskMeta, groupId: string | null) => void;
-  onMoveTaskToTop: (task: KCodeTaskMeta) => void;
-  onStartRenameTask: (task: KCodeTaskMeta) => void;
-  onArchiveTask: (task: KCodeTaskMeta) => void;
-  onMarkTaskAsUnread: (task: KCodeTaskMeta) => void;
+  onMoveTaskToGroup: (task: TCodeTaskMeta, groupId: string | null) => void;
+  onMoveTaskToTop: (task: TCodeTaskMeta) => void;
+  onStartRenameTask: (task: TCodeTaskMeta) => void;
+  onArchiveTask: (task: TCodeTaskMeta) => void;
+  onMarkTaskAsUnread: (task: TCodeTaskMeta) => void;
   newGroupSetup: boolean;
   onNewGroupSetupStarted: (groupId: string) => void;
   collapsed: boolean;
@@ -115,7 +115,7 @@ export function GroupItem({
   activeDragGroupId?: string | null;
   tooltipsDisabled?: boolean;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(node.group.title);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -406,7 +406,7 @@ export function GroupItem({
 
   const handleGroupColorChange = useCallback(
     (color: string) => {
-      onUpdateGroupColor(node.group.id, color as KCodeTaskGroupColor);
+      onUpdateGroupColor(node.group.id, color as TCodeTaskGroupColor);
     },
     [node.group.id, onUpdateGroupColor],
   );

@@ -1,6 +1,6 @@
-import type { IPlatformService, UpdateStatePayload } from "@kcode/shared";
+import type { IPlatformService, UpdateStatePayload } from "@tcode/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { UpdateStatusDialog } from "@/UpdateStatusDialog.js";
 import { formatUpdateReleaseDate, getLocalizedUpdateReleaseNotes } from "@/updateReleaseNotes.js";
@@ -28,7 +28,7 @@ export function UpdateStatusDialogController({
   edgeToEdge?: boolean;
   showOverlay?: boolean;
 }) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const requestConfirmation = useConfirmDialog();
   const [autoDownloadAndInstallUpdates, setAutoDownloadAndInstallUpdates] = useState(false);
   const [updateActionInFlight, setUpdateActionInFlightState] = useState<UpdateActionInFlight>(null);

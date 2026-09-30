@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { WorkspaceFileEntry } from "@kcode/shared";
+import type { WorkspaceFileEntry } from "@tcode/shared";
 import {
   packWorkspaceFileEntries,
   unpackWorkspaceFileEntries,
-} from "@kcode/shared/workspaceFileEntriesCodec";
+} from "@tcode/shared/workspaceFileEntriesCodec";
 import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { fetchWorkspaceFileEntriesPacked } from "@/workspace-file-search/fetchWorkspaceFileEntries.js";
 import { useWorkspaceFileSearchFilterEntries } from "@/workspace-file-search/useWorkspaceFileSearchFilter.js";

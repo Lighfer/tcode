@@ -10,7 +10,7 @@ import type {
   StorageCleanResult,
   StorageManagementBridge,
   StorageUsageSnapshot,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { logger } from "@/logger.js";
 
 const STORAGE_SCAN_BLUR_CANCEL_MS = 60_000;

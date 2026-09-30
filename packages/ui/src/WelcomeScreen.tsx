@@ -1,9 +1,9 @@
 /**
  * WelcomeScreen —— API Key 登录入口
  */
-import { useKCodeIntl } from "./i18n/IntlProvider.js";
+import { useTCodeIntl } from "./i18n/IntlProvider.js";
 import { LoginApiKeyForm } from "./login/LoginApiKeyForm.js";
-import { KCodeAboutLogo } from "@/components/ui/KCodeAboutLogo.js";
+import { TCodeAboutLogo } from "@/components/ui/TCodeAboutLogo.js";
 import { ThemeHeroVisual } from "./openWorkspacePageThemeHero.js";
 
 interface WelcomeScreenProps {
@@ -13,7 +13,7 @@ interface WelcomeScreenProps {
 export type LoginCompleteReason = "apiKey" | "skip";
 
 export function WelcomeScreen({ onComplete }: WelcomeScreenProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   return (
     <main className="relative flex h-full min-h-dvh items-center justify-center overflow-hidden bg-background px-4 py-6 text-foreground sm:px-6">
@@ -45,10 +45,10 @@ function LoginPanelLogo() {
     // 登录 logo 壳是固定深色底，边框不能跟随浅色主题 token，否则浅色主题下边框过重。
     <div
       className="relative mb-1 flex size-16 items-center justify-center rounded-2xl bg-[linear-gradient(180deg,#000000_0%,#151718_100%)] text-[#ffffff] shadow-lg/20 before:pointer-events-none before:absolute before:inset-0 before:rounded-2xl before:border before:border-[rgba(255,255,255,0.1)]"
-      aria-label="KCode"
+      aria-label="TCode"
       role="img"
     >
-      <KCodeAboutLogo className="h-auto w-10" />
+      <TCodeAboutLogo className="h-auto w-10" />
     </div>
   );
 }

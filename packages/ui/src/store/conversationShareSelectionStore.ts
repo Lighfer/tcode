@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import type { ConversationShareAccessMode } from "@kcode/shared";
-import type { ConversationShareFailureIssue } from "@kcode/services";
+import type { ConversationShareAccessMode } from "@tcode/shared";
+import type { ConversationShareFailureIssue } from "@tcode/services";
 
 type ConversationShareScope = "all" | "partial";
 type ConversationShareSelectionView = "selection" | "timeline";

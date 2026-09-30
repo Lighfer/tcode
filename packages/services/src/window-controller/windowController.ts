@@ -1,6 +1,6 @@
-import type { Event } from "@kcode/rpc";
-import { ServiceChannels } from "@kcode/shared";
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { Event } from "@tcode/rpc";
+import { ServiceChannels } from "@tcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import type {
   ControllerResyncParams,
   ControllerResyncResult,
@@ -11,14 +11,14 @@ import type {
   WindowHostControllerTaskRow,
   WindowHostControllerWorkspaceFrame,
   WindowHostTaskAddress,
-} from "@kcode/shared/kcode-protocol-v4";
+} from "@tcode/shared/tcode-protocol-v4";
 import { createServiceDescriptor } from "../descriptors.js";
-import type { KCodeArchivedTaskDeletionResult } from "#src/session/kcodeTaskService.js";
+import type { TCodeArchivedTaskDeletionResult } from "#src/session/tcodeTaskService.js";
 import type {
-  KCodeTaskListItem,
-  KCodeTaskListQuery,
-  KCodeTaskListResult,
-} from "../session/kcodeTaskListTypes.js";
+  TCodeTaskListItem,
+  TCodeTaskListQuery,
+  TCodeTaskListResult,
+} from "../session/tcodeTaskListTypes.js";
 
 export type WindowHostControllerMutation =
   | { kind: "pin"; pinned: boolean }
@@ -30,14 +30,14 @@ export type WindowHostControllerMutation =
   | { kind: "open" }
   | { kind: "resume" };
 
-export type WindowHostControllerTaskListItem = KCodeTaskListItem & {
+export type WindowHostControllerTaskListItem = TCodeTaskListItem & {
   remoteSessionId?: string;
   sourceAvailability: "online" | "offline";
   liveStatus: WindowHostControllerTaskRow["liveStatus"];
   activity?: WindowHostControllerTaskRow["activity"];
 };
 
-export interface WindowHostControllerTaskListResult extends Omit<KCodeTaskListResult, "items"> {
+export interface WindowHostControllerTaskListResult extends Omit<TCodeTaskListResult, "items"> {
   items: WindowHostControllerTaskListItem[];
 }
 
@@ -54,12 +54,12 @@ export interface IWindowControllerService {
   deleteArchivedTasks(params: {
     address: WindowHostTaskAddress;
     taskIds: string[];
-  }): Promise<KCodeArchivedTaskDeletionResult>;
-  listTaskList(params: KCodeTaskListQuery): Promise<WindowHostControllerTaskListResult>;
+  }): Promise<TCodeArchivedTaskDeletionResult>;
+  listTaskList(params: TCodeTaskListQuery): Promise<WindowHostControllerTaskListResult>;
   mutateTask(params: {
     address: WindowHostTaskAddress;
     mutation: WindowHostControllerMutation;
-  }): Promise<KCodeTaskMeta | null>;
+  }): Promise<TCodeTaskMeta | null>;
   subscribeControllerV4(params: ControllerSubscribeParams): Promise<ControllerSubscribeResult>;
   resyncControllerV4(params: ControllerResyncParams): Promise<ControllerResyncResult>;
   unsubscribeControllerV4(params: ControllerUnsubscribeParams): Promise<void>;

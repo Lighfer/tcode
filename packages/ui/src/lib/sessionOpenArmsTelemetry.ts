@@ -1,4 +1,4 @@
-import type { ArmsCustomEventPayload } from "@kcode/shared";
+import type { ArmsCustomEventPayload } from "@tcode/shared";
 import { logger } from "@/logger.js";
 
 const SESSION_OPEN_ARMS_GROUP = "ui_perf";

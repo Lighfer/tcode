@@ -70,7 +70,7 @@ export function buildNativeSearchToolsWindows({
     arch: config.arch,
     outputDir,
   });
-  const workDir = mkdtempSync(join(tmpdir(), "kcode-native-search-build-"));
+  const workDir = mkdtempSync(join(tmpdir(), "tcode-native-search-build-"));
   const cmakeBuildDir = join(workDir, "cmake-build");
   const cmakeOutputDir = join(workDir, "cmake-output");
   const env = {
@@ -79,7 +79,7 @@ export function buildNativeSearchToolsWindows({
     LC_ALL: "C",
   };
 
-  console.log("==> KCode native search build");
+  console.log("==> TCode native search build");
   console.log(`    target:  ${plan.platformKey}`);
   console.log(`    output:  ${plan.outputDir}`);
   console.log(`    workdir: ${workDir}`);
@@ -109,14 +109,14 @@ export function buildNativeSearchToolsWindows({
         config.generator,
         "-A",
         config.generatorArchitecture,
-        `-DKCODE_BUILD_PATH=${toCmakePath(workDir)}`,
-        `-DKCODE_UGREP_OUTPUT_DIR=${toCmakePath(cmakeOutputDir)}`,
-        `-DKCODE_UGREP_SOURCE_DIR=${toCmakePath(sources.ugrep)}`,
-        `-DKCODE_PCRE2_SOURCE_DIR=${toCmakePath(sources.pcre2)}`,
-        `-DKCODE_ZLIB_SOURCE_DIR=${toCmakePath(sources.zlib)}`,
-        `-DKCODE_BZIP2_SOURCE_DIR=${toCmakePath(sources.bzip2)}`,
-        `-DKCODE_ZSTD_SOURCE_DIR=${toCmakePath(sources.zstd)}`,
-        `-DKCODE_BROTLI_SOURCE_DIR=${toCmakePath(sources.brotli)}`,
+        `-DTCODE_BUILD_PATH=${toCmakePath(workDir)}`,
+        `-DTCODE_UGREP_OUTPUT_DIR=${toCmakePath(cmakeOutputDir)}`,
+        `-DTCODE_UGREP_SOURCE_DIR=${toCmakePath(sources.ugrep)}`,
+        `-DTCODE_PCRE2_SOURCE_DIR=${toCmakePath(sources.pcre2)}`,
+        `-DTCODE_ZLIB_SOURCE_DIR=${toCmakePath(sources.zlib)}`,
+        `-DTCODE_BZIP2_SOURCE_DIR=${toCmakePath(sources.bzip2)}`,
+        `-DTCODE_ZSTD_SOURCE_DIR=${toCmakePath(sources.zstd)}`,
+        `-DTCODE_BROTLI_SOURCE_DIR=${toCmakePath(sources.brotli)}`,
       ],
       { env, quiet },
     );

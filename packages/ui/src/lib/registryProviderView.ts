@@ -1,4 +1,4 @@
-import type { ModelSelectionView } from "@kcode/services";
+import type { ModelSelectionView } from "@tcode/services";
 
 export function resolveProviderLabel(
   providerId: string | undefined,

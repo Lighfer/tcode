@@ -1,14 +1,14 @@
-import type { KCodeProvider, KCodeTaskRuntimeStatus } from "@kcode/shared";
+import type { TCodeProvider, TCodeTaskRuntimeStatus } from "@tcode/shared";
 
-function isBusyTaskRuntimeStatus(status: KCodeTaskRuntimeStatus): boolean {
+function isBusyTaskRuntimeStatus(status: TCodeTaskRuntimeStatus): boolean {
   return status === "creating" || status === "restoring" || status === "streaming";
 }
 
 function buildTaskProviderByTaskId(
-  optimisticTaskMetaByTaskId: Record<string, { provider?: KCodeProvider }>,
-  taskListCache?: Array<{ taskId: string; provider?: KCodeProvider }> | null,
-): Record<string, KCodeProvider | undefined> {
-  const providerByTaskId: Record<string, KCodeProvider | undefined> = {};
+  optimisticTaskMetaByTaskId: Record<string, { provider?: TCodeProvider }>,
+  taskListCache?: Array<{ taskId: string; provider?: TCodeProvider }> | null,
+): Record<string, TCodeProvider | undefined> {
+  const providerByTaskId: Record<string, TCodeProvider | undefined> = {};
 
   for (const task of taskListCache ?? []) {
     if (!task.provider) {
@@ -28,10 +28,10 @@ function buildTaskProviderByTaskId(
 }
 
 export function hasBusyTaskInWorkspaceProvider(
-  selectedProvider: KCodeProvider,
-  taskRuntimeByTaskId: Record<string, { status: KCodeTaskRuntimeStatus; provider?: KCodeProvider }>,
-  optimisticTaskMetaByTaskId: Record<string, { provider?: KCodeProvider }>,
-  taskListCache?: Array<{ taskId: string; provider?: KCodeProvider }> | null,
+  selectedProvider: TCodeProvider,
+  taskRuntimeByTaskId: Record<string, { status: TCodeTaskRuntimeStatus; provider?: TCodeProvider }>,
+  optimisticTaskMetaByTaskId: Record<string, { provider?: TCodeProvider }>,
+  taskListCache?: Array<{ taskId: string; provider?: TCodeProvider }> | null,
   activeTaskId?: string | null,
 ): boolean {
   const providerByTaskId = buildTaskProviderByTaskId(optimisticTaskMetaByTaskId, taskListCache);

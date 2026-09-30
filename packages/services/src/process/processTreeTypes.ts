@@ -1,4 +1,4 @@
-import type { TraceId } from "@kcode/shared";
+import type { TraceId } from "@tcode/shared";
 
 export interface ProcessTreeTerminatorLogger {
   debug?: (traceId: TraceId | undefined, ...args: unknown[]) => void;

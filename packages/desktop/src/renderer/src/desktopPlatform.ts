@@ -1,5 +1,5 @@
-import { recordArmsCustomEventForE2E } from "@kcode/ui";
-import { DesktopCommandIds, buildLocalMediaPreviewUrl, type IPlatformService } from "@kcode/shared";
+import { recordArmsCustomEventForE2E } from "@tcode/ui";
+import { DesktopCommandIds, buildLocalMediaPreviewUrl, type IPlatformService } from "@tcode/shared";
 
 import { desktopBrowserPlatformBridge } from "./desktopBrowserPlatformBridge.js";
 
@@ -10,152 +10,149 @@ export function createDesktopPlatform(options: {
     canSelectFilePath: true,
     createLocalMediaPreviewUrl: buildLocalMediaPreviewUrl,
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
-    selectDirectory: () => window.kcode.selectDirectory(),
-    selectFile: () => window.kcode.selectFile(),
-    selectFiles: () => window.kcode.selectFiles?.() ?? Promise.resolve([]),
-    createTempTextAttachment: (payload) => window.kcode.createTempTextAttachment(payload),
-    onRemoteConnectionLog: (handler) => window.kcode.onRemoteConnectionLog(handler),
-    onRemoteSessionClosed: (handler) => window.kcode.onRemoteSessionClosed(handler),
-    onBotRemoteWorkspaceReconnected: (handler) =>
-      window.kcode.onBotRemoteWorkspaceReconnected(handler),
+    selectDirectory: () => window.tcode.selectDirectory(),
+    selectFile: () => window.tcode.selectFile(),
+    selectFiles: () => window.tcode.selectFiles?.() ?? Promise.resolve([]),
+    createTempTextAttachment: (payload) => window.tcode.createTempTextAttachment(payload),
+    onRemoteConnectionLog: (handler) => window.tcode.onRemoteConnectionLog(handler),
+    onRemoteSessionClosed: (handler) => window.tcode.onRemoteSessionClosed(handler),
     activateOrSetWorkspace: (path) =>
-      window.kcode.activateOrSetWorkspace?.(path) ?? Promise.resolve({ activated: false }),
+      window.tcode.activateOrSetWorkspace?.(path) ?? Promise.resolve({ activated: false }),
     connectRemote: (remoteOptions, requestId, context) =>
-      window.kcode.connectRemote(remoteOptions, requestId, context),
+      window.tcode.connectRemote(remoteOptions, requestId, context),
     cancelPendingRemoteConnection: (requestId) =>
-      window.kcode.cancelPendingRemoteConnection?.(requestId) ?? Promise.resolve(),
+      window.tcode.cancelPendingRemoteConnection?.(requestId) ?? Promise.resolve(),
     bindRemoteWorkspaceSessionContext: (context) =>
-      window.kcode.bindRemoteWorkspaceSessionContext?.(context) ?? Promise.resolve(),
-    disposeRemoteSession: (sessionId) => window.kcode.disposeRemoteSession(sessionId),
-    isDockerAvailable: () => window.kcode.isDockerAvailable(),
-    listWSLDistros: () => window.kcode.listWSLDistros(),
-    listDockerContainers: () => window.kcode.listDockerContainers(),
-    listSSHConfigAliases: () => window.kcode.listSSHConfigAliases(),
-    loadMcpFromUserDirectory: (payload) => window.kcode.loadMcpFromUserDirectory(payload),
-    saveMcpToUserDirectory: (payload) => window.kcode.saveMcpToUserDirectory(payload),
-    migrateLegacyCommonMcp: (payload) => window.kcode.migrateLegacyCommonMcp(payload),
-    openExternal: (url) => window.kcode.openExternal(url),
-    openFeedback: () => window.kcode.executeDesktopCommand(DesktopCommandIds.OpenFeedback),
-    openCommunity: () => window.kcode.executeDesktopCommand(DesktopCommandIds.OpenCommunity),
-    canOpenCommunity: (locale) => window.kcode.canOpenCommunity(locale),
-    openInFileManager: (path) => window.kcode.openInFileManager(path),
-    openExternalFile: (path) => window.kcode.openExternalFile(path),
-    openCuaPermissionOnboarding: window.kcode.openCuaPermissionOnboarding
+      window.tcode.bindRemoteWorkspaceSessionContext?.(context) ?? Promise.resolve(),
+    disposeRemoteSession: (sessionId) => window.tcode.disposeRemoteSession(sessionId),
+    isDockerAvailable: () => window.tcode.isDockerAvailable(),
+    listWSLDistros: () => window.tcode.listWSLDistros(),
+    listDockerContainers: () => window.tcode.listDockerContainers(),
+    listSSHConfigAliases: () => window.tcode.listSSHConfigAliases(),
+    loadMcpFromUserDirectory: (payload) => window.tcode.loadMcpFromUserDirectory(payload),
+    saveMcpToUserDirectory: (payload) => window.tcode.saveMcpToUserDirectory(payload),
+    migrateLegacyCommonMcp: (payload) => window.tcode.migrateLegacyCommonMcp(payload),
+    openExternal: (url) => window.tcode.openExternal(url),
+    openCommunity: () => window.tcode.executeDesktopCommand(DesktopCommandIds.OpenCommunity),
+    canOpenCommunity: (locale) => window.tcode.canOpenCommunity(locale),
+    openInFileManager: (path) => window.tcode.openInFileManager(path),
+    openExternalFile: (path) => window.tcode.openExternalFile(path),
+    openCuaPermissionOnboarding: window.tcode.openCuaPermissionOnboarding
       ? (permissionOptions) =>
-          window.kcode.openCuaPermissionOnboarding?.(permissionOptions) ??
+          window.tcode.openCuaPermissionOnboarding?.(permissionOptions) ??
           Promise.resolve({ success: false, error: "not_supported" })
       : undefined,
-    prepareCuaHelperPermissionDrag: window.kcode.prepareCuaHelperPermissionDrag
+    prepareCuaHelperPermissionDrag: window.tcode.prepareCuaHelperPermissionDrag
       ? () =>
-          window.kcode.prepareCuaHelperPermissionDrag?.() ??
+          window.tcode.prepareCuaHelperPermissionDrag?.() ??
           Promise.resolve({ success: false, error: "not_supported" })
       : undefined,
-    startCuaHelperPermissionDrag: window.kcode.startCuaHelperPermissionDrag
-      ? () => window.kcode.startCuaHelperPermissionDrag?.()
+    startCuaHelperPermissionDrag: window.tcode.startCuaHelperPermissionDrag
+      ? () => window.tcode.startCuaHelperPermissionDrag?.()
       : undefined,
-    onShareImport: (callback) => window.kcode.onShareImport?.(callback) ?? (() => {}),
-    notifyRendererReady: () => window.kcode.notifyRendererReady(),
-    reportTelemetryEvent: (payload) => window.kcode.reportTelemetryEvent(payload),
+    onShareImport: (callback) => window.tcode.onShareImport?.(callback) ?? (() => {}),
+    notifyRendererReady: () => window.tcode.notifyRendererReady(),
+    reportTelemetryEvent: (payload) => window.tcode.reportTelemetryEvent(payload),
     reportArmsCustomEvent: (payload) => {
       recordArmsCustomEventForE2E(payload);
-      return window.kcode.reportArmsCustomEvent(payload);
+      return window.tcode.reportArmsCustomEvent(payload);
     },
-    getRendererActionTraceConfig: window.kcode.getRendererActionTraceConfig
-      ? () => window.kcode.getRendererActionTraceConfig!()
+    getRendererActionTraceConfig: window.tcode.getRendererActionTraceConfig
+      ? () => window.tcode.getRendererActionTraceConfig!()
       : undefined,
-    onRendererActionTraceConfigChanged: window.kcode.onRendererActionTraceConfigChanged
-      ? (callback) => window.kcode.onRendererActionTraceConfigChanged!(callback)
+    onRendererActionTraceConfigChanged: window.tcode.onRendererActionTraceConfigChanged
+      ? (callback) => window.tcode.onRendererActionTraceConfigChanged!(callback)
       : undefined,
-    reportLocalTtftBatch: (batch) => window.kcode.reportLocalTtftBatch(batch),
-    reportRendererActionTraceBatch: window.kcode.reportRendererActionTraceBatch
-      ? (batch) => window.kcode.reportRendererActionTraceBatch!(batch)
+    reportLocalTtftBatch: (batch) => window.tcode.reportLocalTtftBatch(batch),
+    reportRendererActionTraceBatch: window.tcode.reportRendererActionTraceBatch
+      ? (batch) => window.tcode.reportRendererActionTraceBatch!(batch)
       : undefined,
-    reportRendererHeapSample: window.kcode.reportRendererHeapSample
-      ? (sample) => window.kcode.reportRendererHeapSample!(sample)
+    reportRendererHeapSample: window.tcode.reportRendererHeapSample
+      ? (sample) => window.tcode.reportRendererHeapSample!(sample)
       : undefined,
-    showTaskNotification: (payload) => window.kcode.showTaskNotification(payload),
-    syncWindowTabs: (paths) => window.kcode.syncWindowTabs(paths),
-    syncWindowUnreadCount: (count) => window.kcode.syncWindowUnreadCount(count),
-    syncActiveTaskSession: (sessionId) => window.kcode.syncActiveTaskSession(sessionId),
-    syncAppSettings: (patch) => window.kcode.syncAppSettings?.(patch),
-    setShortcutRecordingActive: (active) => window.kcode.setShortcutRecordingActive?.(active),
-    onFocusTab: (handler) => window.kcode.onFocusTab(handler),
-    onNewTab: (handler) => window.kcode.onNewTab(handler),
+    showTaskNotification: (payload) => window.tcode.showTaskNotification(payload),
+    syncWindowTabs: (paths) => window.tcode.syncWindowTabs(paths),
+    syncWindowUnreadCount: (count) => window.tcode.syncWindowUnreadCount(count),
+    syncActiveTaskSession: (sessionId) => window.tcode.syncActiveTaskSession(sessionId),
+    syncAppSettings: (patch) => window.tcode.syncAppSettings?.(patch),
+    setShortcutRecordingActive: (active) => window.tcode.setShortcutRecordingActive?.(active),
+    onFocusTab: (handler) => window.tcode.onFocusTab(handler),
+    onNewTab: (handler) => window.tcode.onNewTab(handler),
     onCloseActiveContextRequest: (handler) =>
-      window.kcode.onCloseActiveContextRequest?.(handler) ?? (() => {}),
-    onOpenBrowserUrl: (handler) => window.kcode.onOpenBrowserUrl?.(handler) ?? (() => {}),
+      window.tcode.onCloseActiveContextRequest?.(handler) ?? (() => {}),
+    onOpenBrowserUrl: (handler) => window.tcode.onOpenBrowserUrl?.(handler) ?? (() => {}),
     onBrowserViewScreenshotSurfacePrepare: (handler) =>
-      window.kcode.onBrowserViewScreenshotSurfacePrepare?.(handler) ?? (() => {}),
+      window.tcode.onBrowserViewScreenshotSurfacePrepare?.(handler) ?? (() => {}),
     onBrowserViewScreenshotSurfaceRelease: (handler) =>
-      window.kcode.onBrowserViewScreenshotSurfaceRelease?.(handler) ?? (() => {}),
+      window.tcode.onBrowserViewScreenshotSurfaceRelease?.(handler) ?? (() => {}),
     browserViewScreenshotSurfaceReady: (payload) =>
-      window.kcode.browserViewScreenshotSurfaceReady?.(payload),
+      window.tcode.browserViewScreenshotSurfaceReady?.(payload),
     ...desktopBrowserPlatformBridge,
-    onNewTask: (handler) => window.kcode.onNewTask(handler),
+    onNewTask: (handler) => window.tcode.onNewTask(handler),
     onOpenWorkspace: (handler) => {
       // 开发态或升级后的旧窗口可能仍运行未暴露 onOpenWorkspace 的 preload，
       // renderer 直接调用会在启动时崩溃。这里和 activateOrSetWorkspace 一样做兼容兜底，
       // 缺少该 bridge 时只禁用原生菜单回调，不影响应用继续打开。
-      return window.kcode.onOpenWorkspace?.(handler) ?? (() => {});
+      return window.tcode.onOpenWorkspace?.(handler) ?? (() => {});
     },
-    onOpenWorkspacePath: (handler) => window.kcode.onOpenWorkspacePath?.(handler) ?? (() => {}),
-    onWindowFullscreenChanged: (handler) => window.kcode.onWindowFullscreenChanged(handler),
-    getDesktopWindowChromeState: window.kcode.getDesktopWindowChromeState
-      ? () => window.kcode.getDesktopWindowChromeState!()
+    onOpenWorkspacePath: (handler) => window.tcode.onOpenWorkspacePath?.(handler) ?? (() => {}),
+    onWindowFullscreenChanged: (handler) => window.tcode.onWindowFullscreenChanged(handler),
+    getDesktopWindowChromeState: window.tcode.getDesktopWindowChromeState
+      ? () => window.tcode.getDesktopWindowChromeState!()
       : undefined,
-    onDesktopWindowChromeStateChanged: window.kcode.onDesktopWindowChromeStateChanged
-      ? (handler) => window.kcode.onDesktopWindowChromeStateChanged!(handler)
+    onDesktopWindowChromeStateChanged: window.tcode.onDesktopWindowChromeStateChanged
+      ? (handler) => window.tcode.onDesktopWindowChromeStateChanged!(handler)
       : undefined,
-    getWindowControlsOverlayMetrics: () => window.kcode.getWindowControlsOverlayMetrics?.() ?? null,
+    getWindowControlsOverlayMetrics: () => window.tcode.getWindowControlsOverlayMetrics?.() ?? null,
     onWindowControlsOverlayChanged: (handler) =>
-      window.kcode.onWindowControlsOverlayChanged?.(handler) ?? (() => {}),
+      window.tcode.onWindowControlsOverlayChanged?.(handler) ?? (() => {}),
     getDesktopZoomLevel: () =>
-      window.kcode.getDesktopZoomLevel?.() ?? Promise.resolve({ zoomLevel: 0 }),
+      window.tcode.getDesktopZoomLevel?.() ?? Promise.resolve({ zoomLevel: 0 }),
     onDesktopZoomLevelChanged: (handler) =>
-      window.kcode.onDesktopZoomLevelChanged?.(handler) ?? (() => {}),
-    onTaskNotificationClick: (handler) => window.kcode.onTaskNotificationClick(handler),
-    exportLogs: () => window.kcode.exportLogs(),
+      window.tcode.onDesktopZoomLevelChanged?.(handler) ?? (() => {}),
+    onTaskNotificationClick: (handler) => window.tcode.onTaskNotificationClick(handler),
+    exportLogs: () => window.tcode.exportLogs(),
     captureWindowScreenshot: () =>
-      window.kcode.captureWindowScreenshot?.() ?? Promise.resolve(null),
-    onUpdateReady: (callback) => window.kcode.onUpdateReady(callback),
-    onUpdateCheckResult: (callback) => window.kcode.onUpdateCheckResult(callback),
-    onUpdateStateChanged: (callback) => window.kcode.onUpdateStateChanged?.(callback) ?? (() => {}),
+      window.tcode.captureWindowScreenshot?.() ?? Promise.resolve(null),
+    onUpdateReady: (callback) => window.tcode.onUpdateReady(callback),
+    onUpdateCheckResult: (callback) => window.tcode.onUpdateCheckResult(callback),
+    onUpdateStateChanged: (callback) => window.tcode.onUpdateStateChanged?.(callback) ?? (() => {}),
     getUpdateState: () =>
-      window.kcode.getUpdateState?.() ?? Promise.resolve({ kind: "idle", enabled: true }),
-    downloadUpdate: () => window.kcode.downloadUpdate?.() ?? Promise.resolve(),
-    cancelUpdateDownload: () => window.kcode.cancelUpdateDownload?.() ?? Promise.resolve(),
-    openUpdateStatusWindow: () => window.kcode.openUpdateStatusWindow?.() ?? Promise.resolve(),
+      window.tcode.getUpdateState?.() ?? Promise.resolve({ kind: "idle", enabled: true }),
+    downloadUpdate: () => window.tcode.downloadUpdate?.() ?? Promise.resolve(),
+    cancelUpdateDownload: () => window.tcode.cancelUpdateDownload?.() ?? Promise.resolve(),
+    openUpdateStatusWindow: () => window.tcode.openUpdateStatusWindow?.() ?? Promise.resolve(),
     getAutoUpdatePreferences: () =>
-      window.kcode.getAutoUpdatePreferences?.() ??
+      window.tcode.getAutoUpdatePreferences?.() ??
       Promise.resolve({ autoDownloadAndInstallUpdates: false }),
     setAutoDownloadAndInstallUpdates: (enabled) =>
-      window.kcode.setAutoDownloadAndInstallUpdates?.(enabled) ?? Promise.resolve(),
+      window.tcode.setAutoDownloadAndInstallUpdates?.(enabled) ?? Promise.resolve(),
     getDesktopSessionActivity: () =>
-      window.kcode.getDesktopSessionActivity?.() ??
+      window.tcode.getDesktopSessionActivity?.() ??
       Promise.resolve({ runningAgentSessionCount: 0 }),
-    getKCodeStdioTapDevState: () =>
-      window.kcode.getKCodeStdioTapDevState?.() ??
+    getTCodeStdioTapDevState: () =>
+      window.tcode.getTCodeStdioTapDevState?.() ??
       Promise.resolve({ enabled: false, visible: false, logDir: "", statePath: "" }),
-    onSettingsChanged: (callback) => window.kcode.onSettingsChanged?.(callback) ?? (() => {}),
+    onSettingsChanged: (callback) => window.tcode.onSettingsChanged?.(callback) ?? (() => {}),
     onApplicationLocaleChanged: (callback) =>
-      window.kcode.onApplicationLocaleChanged?.(callback) ?? (() => {}),
-    onPostUpdateReleaseNotes: (callback) => window.kcode.onPostUpdateReleaseNotes(callback),
+      window.tcode.onApplicationLocaleChanged?.(callback) ?? (() => {}),
+    onPostUpdateReleaseNotes: (callback) => window.tcode.onPostUpdateReleaseNotes(callback),
     acknowledgePostUpdateReleaseNotes: (version) =>
-      window.kcode.acknowledgePostUpdateReleaseNotes(version),
-    skipUpdateVersion: (version) => window.kcode.skipUpdateVersion?.(version) ?? Promise.resolve(),
-    quitAndInstallUpdate: () => window.kcode.quitAndInstallUpdate(),
-    getInstalledEditors: () => window.kcode.getInstalledEditors(),
+      window.tcode.acknowledgePostUpdateReleaseNotes(version),
+    skipUpdateVersion: (version) => window.tcode.skipUpdateVersion?.(version) ?? Promise.resolve(),
+    quitAndInstallUpdate: () => window.tcode.quitAndInstallUpdate(),
+    getInstalledEditors: () => window.tcode.getInstalledEditors(),
     getApplicationIcon: (bundleId) =>
-      window.kcode.getApplicationIcon?.(bundleId) ?? Promise.resolve(null),
+      window.tcode.getApplicationIcon?.(bundleId) ?? Promise.resolve(null),
     openInEditor: (editorId, path, editorOptions) =>
-      window.kcode.openInEditor(editorId, path, editorOptions),
-    executeDesktopCommand: (command) => window.kcode.executeDesktopCommand(command),
-    setApplicationLocale: (locale) => window.kcode.setApplicationLocale(locale),
+      window.tcode.openInEditor(editorId, path, editorOptions),
+    executeDesktopCommand: (command) => window.tcode.executeDesktopCommand(command),
+    setApplicationLocale: (locale) => window.tcode.setApplicationLocale(locale),
     getSystemLocale: () =>
-      window.kcode.getSystemLocale?.() ??
+      window.tcode.getSystemLocale?.() ??
       Promise.resolve(navigator.language.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US"),
-    setTitleBarTheme: (theme) => window.kcode.setTitleBarTheme(theme),
+    setTitleBarTheme: (theme) => window.tcode.setTitleBarTheme(theme),
     getDeviceId: () =>
-      (window as Window & { __KCODE_DEVICE_ID__?: string }).__KCODE_DEVICE_ID__ ?? "",
+      (window as Window & { __TCODE_DEVICE_ID__?: string }).__TCODE_DEVICE_ID__ ?? "",
   };
 }

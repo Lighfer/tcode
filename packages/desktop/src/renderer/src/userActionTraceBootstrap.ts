@@ -1,12 +1,12 @@
 import {
   DISABLED_RENDERER_ACTION_TRACE_CONFIG,
   RENDERER_ACTION_TRACE_SERVICE_NAME,
-  KCODE_ENV,
-  KCODE_VERSION,
+  TCODE_ENV,
+  TCODE_VERSION,
   type IPlatformService,
   type RendererActionTraceConfigV1,
-} from "@kcode/shared";
-import { RendererUserActionTelemetry, setUserActionTelemetry } from "@kcode/ui";
+} from "@tcode/shared";
+import { RendererUserActionTelemetry, setUserActionTelemetry } from "@tcode/ui";
 
 export function initializeDesktopUserActionTrace(options: {
   platform: IPlatformService;
@@ -24,8 +24,8 @@ export function initializeDesktopUserActionTrace(options: {
     config: DISABLED_RENDERER_ACTION_TRACE_CONFIG,
     resource: {
       serviceName: RENDERER_ACTION_TRACE_SERVICE_NAME,
-      serviceVersion: KCODE_VERSION || "unknown",
-      deploymentEnvironment: options.isLocalDevelopmentRuntime ? "development" : KCODE_ENV,
+      serviceVersion: TCODE_VERSION || "unknown",
+      deploymentEnvironment: options.isLocalDevelopmentRuntime ? "development" : TCODE_ENV,
       rendererInstanceId,
     },
     sendBatch: (batch) => sendBatch(batch),

@@ -3,15 +3,15 @@ import type {
   McpServerConfig,
   McpSource,
   NativeMcpServerRecord,
-  KCodeMcpServer,
-} from "@kcode/shared";
+  TCodeMcpServer,
+} from "@tcode/shared";
 
-const MCP_CONFIG_KEY = "kcode-mcp-config";
-export const MCP_DELETED_PRELOAD_KEY = "kcode-mcp-deleted-preload";
+const MCP_CONFIG_KEY = "tcode-mcp-config";
+export const MCP_DELETED_PRELOAD_KEY = "tcode-mcp-deleted-preload";
 
 export const DEFAULT_MCP_CONFIG: McpConfig = {
   mcp: { mcpServers: {} },
-  kcodeagentmcp: { mcpServers: {}, projects: {} },
+  tcodeagentmcp: { mcpServers: {}, projects: {} },
 };
 
 export function safeReadJson<T>(key: string, fallback: T): T {
@@ -90,7 +90,7 @@ export function makeServerId(
   directorySource?: NonNullable<NativeMcpServerRecord["location"]>["source"],
 ): string {
   const sourceKey =
-    source === "kcodeagentmcp" && directorySource && directorySource !== "kcode"
+    source === "tcodeagentmcp" && directorySource && directorySource !== "tcode"
       ? `${source}-${directorySource}`
       : source;
   return `${sourceKey}-${toIdKey(toScopeKey(projectPath))}-${toIdKey(name)}`;
@@ -101,8 +101,8 @@ export function buildServerList(
   nativeServers: NativeMcpServerRecord[],
   enabledStates: Record<string, boolean>,
   deletedPreload: Set<string>,
-  existingServers: KCodeMcpServer[],
-): KCodeMcpServer[] {
+  existingServers: TCodeMcpServer[],
+): TCodeMcpServer[] {
   const existingById = new Map(existingServers.map((s) => [s.id, s]));
 
   function makeServer(
@@ -110,12 +110,12 @@ export function buildServerList(
     name: string,
     serverConfig: McpServerConfig,
     source: McpSource,
-    scope: KCodeMcpServer["scope"],
+    scope: TCodeMcpServer["scope"],
     enabledBySource?: boolean,
     projectPath?: string,
-    file?: KCodeMcpServer["file"],
-    location?: KCodeMcpServer["location"],
-  ): KCodeMcpServer {
+    file?: TCodeMcpServer["file"],
+    location?: TCodeMcpServer["location"],
+  ): TCodeMcpServer {
     const prev = existingById.get(serverId);
     const configChanged = prev ? !isSameMcpServerConfig(prev.config, serverConfig) : true;
     return {
@@ -138,7 +138,7 @@ export function buildServerList(
     };
   }
 
-  const servers: KCodeMcpServer[] = [];
+  const servers: TCodeMcpServer[] = [];
 
   for (const server of nativeServers) {
     const serverId = makeServerId(
@@ -171,7 +171,7 @@ function isSameMcpServerConfig(left: McpServerConfig, right: McpServerConfig): b
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-export function getServerPriority(server: KCodeMcpServer): number {
+export function getServerPriority(server: TCodeMcpServer): number {
   if (server.scope === "workspace") return 2;
   if (server.scope === "user") return 1;
   return 0;

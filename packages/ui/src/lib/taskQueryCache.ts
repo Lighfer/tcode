@@ -1,18 +1,18 @@
 import type {
-  KCodeTaskListKind,
-  KCodeTaskListSortBy,
-  KCodeTaskListWorkspaceScope,
-} from "@kcode/services";
-import type { KCodeTaskMeta } from "@kcode/shared";
-import { resolveWorkspaceStateKey } from "@/store/kcodeSessionStoreSelectors.js";
+  TCodeTaskListKind,
+  TCodeTaskListSortBy,
+  TCodeTaskListWorkspaceScope,
+} from "@tcode/services";
+import type { TCodeTaskMeta } from "@tcode/shared";
+import { resolveWorkspaceStateKey } from "@/store/tcodeSessionStoreSelectors.js";
 
 export type TaskEntityKey = string;
 export type TaskListCacheKey = string;
-export type TaskListQueryKind = KCodeTaskListKind | "workspace";
+export type TaskListQueryKind = TCodeTaskListKind | "workspace";
 
 export interface TaskListCacheDescriptor {
   kind: TaskListQueryKind;
-  sortBy: KCodeTaskListSortBy;
+  sortBy: TCodeTaskListSortBy;
   search: string;
   expanded: boolean;
   visibleLimit: number | null;
@@ -42,15 +42,15 @@ export function buildTaskWorkspaceKey(workspacePath: string, workspaceIdentity?:
 }
 
 export function buildTaskEntityKey(
-  task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+  task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
 ): TaskEntityKey {
   return `${buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity)}::${task.taskId}`;
 }
 
 function normalizeTaskListWorkspaceScopes(
-  scopes: KCodeTaskListWorkspaceScope[],
-): KCodeTaskListWorkspaceScope[] {
-  const uniqueScopes = new Map<string, KCodeTaskListWorkspaceScope>();
+  scopes: TCodeTaskListWorkspaceScope[],
+): TCodeTaskListWorkspaceScope[] {
+  const uniqueScopes = new Map<string, TCodeTaskListWorkspaceScope>();
 
   for (const scope of scopes) {
     const workspaceKey = buildTaskWorkspaceKey(scope.workspacePath, scope.workspaceIdentity);
@@ -71,8 +71,8 @@ function normalizeTaskListSearch(search?: string): string {
 
 export function buildTaskListCacheDescriptor(params: {
   kind: TaskListQueryKind;
-  workspaceScopes: KCodeTaskListWorkspaceScope[];
-  sortBy: KCodeTaskListSortBy;
+  workspaceScopes: TCodeTaskListWorkspaceScope[];
+  sortBy: TCodeTaskListSortBy;
   search?: string;
   expanded: boolean;
   visibleLimit?: number | null;

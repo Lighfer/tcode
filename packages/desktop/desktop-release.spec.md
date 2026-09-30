@@ -1,0 +1,82 @@
+# 桌面离线打包与内网发布
+
+## 行为
+
+桌面安装包在各目标系统的机器上离线构建，仓库不提供 CI 发布流水线。更新通过内网更新服务器 `http://192.168.9.164:51234/` 分发，打包应用只请求这个地址；更新源与通道规则见 `packages/desktop/src/main/desktop-auto-update.spec.md`。
+
+产品版本只写在仓库根 `package.json` 与 `packages/desktop/package.json`，两处必须一致。运行时版本来自编译期注入，不读 git。
+
+发布流程：
+
+1. 修改两处 `package.json` 的版本号。
+2. 在每台目标系统的机器上执行 `TCODE_ENV=production pnpm bundle:desktop -- --os <mac|win|linux> --arch <x64|arm64>`，产物在 `packages/desktop/dist`。打包机没有外网或没有 `xz`（Windows 常见）时另设 `TCODE_SKIP_REMOTE_ASSETS=1`。
+3. 各次打包的 `dist` 放进同一目录的不同子目录，运行 `node packages/desktop/scripts/collect-release-assets.mjs <产物目录> <发布目录> [--notes-file <说明.md>]`。
+4. 把发布目录的全部文件复制到更新服务器的根目录：先复制安装包与 `.blockmap`，最后复制各通道 manifest。
+
+| 平台                        | 安装包                      | 更新资产                                       |
+| --------------------------- | --------------------------- | ---------------------------------------------- |
+| macOS Apple Silicon / Intel | `.dmg`                      | `.zip`、`.blockmap`、合并后的 `latest-mac.yml` |
+| Windows x64 / ARM64         | NSIS `.exe`                 | `.blockmap`、合并后的 `latest.yml`             |
+| Linux x64                   | `.deb`、`.rpm`、`.AppImage` | `.blockmap`、`latest-linux.yml`                |
+| Linux ARM64                 | `.deb`、`.rpm`、`.AppImage` | `.blockmap`、`latest-linux-arm64.yml`          |
+
+- 打包必须设置 `TCODE_ENV=production`。未设置或取值不是 `production` 时按 test 处理：安装包是 `TCode Preview` 身份，文件名带 `_TEST`，且 Preview 身份禁用自动更新
+- 不启用 Apple / Windows 签名和公证；本机打开 macOS 包仍按 README 去掉隔离属性
+- `TCODE_SKIP_REMOTE_ASSETS=1` 让 `prepare:runtime-assets` 跳过 `prepare:remote-assets`。后者为开发态 `mock-cdn` 从 `TCODE_NODE_DIST_MIRROR`（默认 `https://cdn.npmmirror.com/binaries/node`）下载 Node 的 `.tar.xz` 并打包跨平台 remote 运行时，需要外网访问与 `xz`，缺任何一个都会在这一步失败。安装包不受影响：`electron-builder.config.js` 不打包 `mock-cdn`，打包后的应用取 remote 资产走 CDN 与本地缓存目录，不读安装包内路径（见 `desktopRuntimeEnv.ts` 的 `resolveRemoteAssetDirs`）
+- 不另写打包实现，只调度 `packages/desktop/scripts/bundle.mjs`；它以 `--publish never` 调用 electron-builder，打包不上传
+- 每台打包机只打本机系统的包。Linux 仍会多打 `.pkg.tar.zst`（electron-builder 现有 pacman target），打包机必须安装 `libarchive-tools`（`bsdtar`），否则 fpm 打 pacman 会以 127 退出，deb/rpm/AppImage 也一起失败
+- Linux 按 electron-builder 约定分文件：x64 是 `latest-linux.yml`，arm64 是 `latest-linux-arm64.yml`，不得把 ARM 清单改名或并进 x64 文件。同名 manifest（如 mac 的 arm64 与 x64）由 `collect-release-assets.mjs` 合并
+- 发布通道由 manifest 的版本号决定：含 `-`（如 `0.0.2-preview.1`）是预览版，只写 `preview*.yml`；不含 `-` 的正式版同时写 `latest*.yml` 与 `preview*.yml`（内容相同），preview 用户因此不会落后于正式版。通道文件名规则见 `desktop-auto-update.spec.md`
+- `collect-release-assets.mjs` 只收集 manifest 引用的安装包及其 `.blockmap`，`win-unpacked`、`.app` 等中间目录里的文件不会混入；manifest 引用的文件缺失、或同一批产物混入多个版本时直接失败，不产生半成品发布目录
+- Windows 卸载（非覆盖更新）由 `build/installer.nsh` 的 `customUnInstall` 清理应用运行时写入当前用户注册表的项：Explorer 右键菜单 `HKCU\Software\Classes\Directory\shell\TCode.OpenInTCode` 与 `HKCU\Software\Classes\Drive\shell\TCode.OpenInTCode`，以及 `HKCU\Software\Classes\tcode` 协议项。协议项只在其打开命令恰好指向被卸载的 `TCode.exe` 时删除，避免误删另一个同 scheme 安装的注册；覆盖更新不清理，新版本启动时会重新注册。卸载器只能清理当前用户的 HKCU，其他 Windows 用户的同类残留需在各自账户下卸载或手动清理
+- 更新说明写入各通道 manifest 的 `releaseNotes`，应用内更新提示与更新完成后展示；缺省时不展示
+- 上传顺序：先传安装包与 `.blockmap`，最后才传各通道 manifest，客户端读到 manifest 时，它引用的文件一定已就绪
+- 更新服务器只增不删：历史安装包与 `.blockmap` 保留，供差分更新使用；差分下载按客户端当前版本请求旧版本的 `.blockmap`，缺失或服务器不支持 Range 请求时 electron-updater 退回整包下载。旧版本的清理由运维手动完成
+- 更新服务器是静态 HTTP 目录，对不存在的文件必须返回 404，不能像单页应用那样回退到 `index.html`；否则通道 manifest 缺失时客户端拿到的是 200 的 HTML，`electron-updater` 会报解析错误，而不是"通道文件不存在"
+- 更新源是明文 HTTP，manifest 里的 sha512 只校验下载完整性，不证明来源。更新服务器必须限定在受信内网，且只有维护者可写；安装包未签名时，能改写该目录的人可以向所有客户端推送任意程序
+- 重发较旧版本会把通道 manifest 回滚到旧版本（客户端不会降级，但也拿不到更新的版本），只应在有意回滚时这样做
+
+## 更新服务器
+
+服务器地址固定为 `update-feed.mjs` 里的 `http://192.168.9.164:51234/`，已打包的应用会忽略 `TCODE_UPDATE_FEED_URL` 覆盖（仅未打包的开发态生效）。服务器换 IP 或端口时，同步修改 `update-feed.mjs` 与 `dev-app-update.yml` 并重新打包，已安装的旧客户端仍会请求旧地址。
+
+`packages/desktop/scripts/serve-update-feed.mjs` 是随仓库提供的参考实现，只依赖 Node，不需要安装仓库依赖：
+
+```bash
+node packages/desktop/scripts/serve-update-feed.mjs --root <发布目录> [--port 51234] [--host 0.0.0.0]
+```
+
+- 只响应 GET 与 HEAD，其余方法返回 405；不存在的文件与目录返回 404，越出发布目录的路径返回 404，畸形的百分号编码返回 400
+- 不实现 Range，也不声明 `Accept-Ranges`：electron-updater 的差分下载因此明确失败并退回整包下载。需要差分更新时，换用支持多区间 Range 的静态服务器
+- 每次请求都重新读取磁盘，发版时按上传顺序替换发布目录里的文件即可，不需要重启进程
+- 每个请求向标准输出写一行日志。开机自启与崩溃拉起由服务器的系统服务负责，脚本不处理
+
+## 运行时外联边界
+
+打包应用运行时只访问内网更新服务器、内网 Hub，以及用户自己配置的模型、MCP、插件市场与网页；Chromium 内建的公网服务不得自行发起请求。
+
+拼写词典是其中已确认的出口：Windows / Linux 的 Electron 用 hunspell 检查拼写，Session 创建后 Chromium 会立即为默认语言 `en-US` 从 `redirector.gvt1.com` 下载词典，并被重定向到 `gvt1-cn.com` 边缘节点，URL 参数里带有出口 IP。Electron 41 下实测 `session.setSpellCheckerEnabled(false)`、`webPreferences.spellcheck: false`、`--lang`、`--disable-spell-checking` 都不能取消这次下载，`setSpellCheckerDictionaryDownloadURL` 只是把请求改投别处；只有在下载发起之前把该 Session 的词典语言清空，才不会发出请求。
+
+- 拼写检查在 `app` 的 `session-created` 事件里统一关闭：每个 Session 创建的同一同步时刻调用 `setSpellCheckerLanguages([])` 与 `setSpellCheckerEnabled(false)`。默认 Session、内置浏览器 partition、`<webview>` 自建的 partition 与浏览器录像的临时 partition 都由它覆盖，新增 Session 不需要再单独处理
+- 监听在主进程入口模块求值阶段（`ready` 之前）注册。不能放到需要 `await` 的网络策略之后逐个补设：`ready` 处理函数最先访问默认 Session 与内置浏览器 partition，随后每个 `await` 都会让下载抢在补设之前发起
+- 不预置假词典文件，也不靠改下载地址规避
+
+## 所有者
+
+`bundle.mjs` 是打包的唯一入口，每次只打本机系统。`collect-release-assets.mjs` 汇总产物、合并 manifest、按通道写出 manifest。`update-feed.mjs` 是更新服务器地址与通道命名的唯一来源，`dev-app-update.yml` 必须与它一致（有单测）。`serve-update-feed.mjs` 提供发布目录。发布目录复制到更新服务器由人工完成。
+
+`desktopSpellcheckPolicy.ts` 是拼写检查开关的唯一写入点；`desktopNetworkPolicy.ts` 只负责代理与证书。
+
+## 验收
+
+- 未设置 `TCODE_ENV=production` 时产物带 `_TEST` 后缀且应用名为 `TCode Preview`，不能作为正式发布包
+- 汇总预览版后只有 `preview*.yml`，不会覆盖服务器上已有的 `latest*.yml`；汇总正式版后 `latest*.yml` 与 `preview*.yml` 内容一致
+- 请求更新服务器上不存在的文件（如尚未发布的 `preview.yml`）返回 404
+- `serve-update-feed.mjs` 完整返回 manifest 与安装包、忽略 `?noCache=` 查询串、`HEAD` 不带正文、拒绝 `..` 与 `%2e%2e` 越界、带 `Range` 的请求得到完整内容且响应不含 `Accept-Ranges`（有单测）
+- 没有 manifest、引用的安装包缺失、多个版本混在一起时，汇总失败且不创建发布目录
+- 汇总只复制 manifest 引用的安装包与 `.blockmap`，`win-unpacked` 里的同扩展名文件不会进入发布目录
+- Linux ARM64 必须产出 `latest-linux-arm64.yml`；只有 `latest-linux.yml` 视为发布缺陷，安装包即使打完也不能当成功
+- 每个新建的 Session 在创建时已清空词典语言并关闭拼写检查（有单测）；打包应用运行期间的 NetLog 里没有对 `gvt1.com` 的请求，也不会创建 `Dictionaries` 目录
+- Windows 安装并启动一次后卸载，上述三处 HKCU 注册表项不再存在；覆盖更新后它们仍存在
+- 资产名符合 `TCode-<version>-<mac|win|linux>-<arch>.<ext>`
+- Linux 打包机缺少 `bsdtar` 造成的失败，视为打包环境缺陷，不是打包脚本缺陷

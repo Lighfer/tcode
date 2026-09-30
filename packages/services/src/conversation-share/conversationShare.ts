@@ -6,10 +6,10 @@ import type {
   ConversationSharePreview,
   ConversationShareRecord,
   Locale,
-} from "@kcode/shared";
-import { ServiceChannels } from "@kcode/shared";
-import type { ConversationRow } from "@kcode/shared/kcode-protocol-v4";
-import { Event as RpcEvent, type Event } from "@kcode/rpc";
+} from "@tcode/shared";
+import { ServiceChannels } from "@tcode/shared";
+import type { ConversationRow } from "@tcode/shared/tcode-protocol-v4";
+import { Event as RpcEvent, type Event } from "@tcode/rpc";
 
 import { createServiceDescriptor } from "../descriptors.js";
 import type { ConversationShareClientErrorKind } from "./conversationShareHttpClient.js";
@@ -108,6 +108,7 @@ export type ConversationShareFailureIssueCode =
   | "artifact_total_size_limit"
   | "payload_size_limit"
   | "upload_incomplete"
+  | "service_unreachable"
   | "unknown";
 
 export interface ConversationShareFailureIssue {

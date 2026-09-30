@@ -5,8 +5,8 @@ import {
   broadcastMessageSchema,
   formatZodError,
   hostResponseMessageSchema,
-} from "@kcode/shared";
-import type { BroadcastMessage } from "@kcode/services";
+} from "@tcode/shared";
+import type { BroadcastMessage } from "@tcode/services";
 import { logger } from "./logger.js";
 
 /**

@@ -1,11 +1,11 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { z } from "zod";
-import { prepareTasksIndexStorage } from "@kcode/services/storage-startup";
+import { prepareTasksIndexStorage } from "@tcode/services/storage-startup";
 import {
   classifyDatabaseStartupError,
   databaseStartupErrorDetails,
   databaseMigrationFactsSchema,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 const data = z
   .object({ path: z.string().min(1) })

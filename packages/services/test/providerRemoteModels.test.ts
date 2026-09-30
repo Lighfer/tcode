@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   resolvePersonalModelDeletionPlan,
   resolveRemoteModelImportPlan,
-} from "@kcode/provider";
+} from "@tcode/provider";
 import {
   parseProviderRemoteModelIds,
   resolveProviderModelsUrl,

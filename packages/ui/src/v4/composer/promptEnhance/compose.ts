@@ -3,7 +3,7 @@
  *
  * 纯函数模块，不依赖 React 与服务；只做 type-only 的共享类型导入，便于单测直接加载。
  */
-import type { PromptEnhanceMode } from "@kcode/shared";
+import type { PromptEnhanceMode } from "@tcode/shared";
 import { resolvePromptEnhanceTemplate } from "./prompts.js";
 
 /** 背景抬头的固定文案；开关关闭或无历史时整段不拼，不留空抬头。 */

@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   askUserQuestionDisplaySchema,
   toolOutputSchema,
-} from "../../shared/src/kcode-protocol-v4/toolDisplay.js";
+} from "../../shared/src/tcode-protocol-v4/toolDisplay.js";
 import {
   getAskUserQuestionAnswerText,
   normalizeAskUserQuestionInput,

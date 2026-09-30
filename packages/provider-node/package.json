@@ -1,5 +1,5 @@
 {
-  "name": "@kcode/provider-node",
+  "name": "@tcode/provider-node",
   "private": true,
   "type": "module",
   "exports": {
@@ -11,13 +11,13 @@
     "lint": "oxlint"
   },
   "dependencies": {
-    "@kcode/provider": "workspace:*",
-    "@kcode/shared": "workspace:*",
+    "@tcode/provider": "workspace:*",
+    "@tcode/shared": "workspace:*",
     "zod": "4.6.5"
   },
   "devDependencies": {
     "@types/node": "^25.5.0",
-    "@kcode/model-option-map": "workspace:*",
+    "@tcode/model-option-map": "workspace:*",
     "typescript": "^6.0.2"
   }
 }

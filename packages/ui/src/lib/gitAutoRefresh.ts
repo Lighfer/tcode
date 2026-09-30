@@ -1,4 +1,4 @@
-import type { GitRepositorySummary, SystemInfo } from "@kcode/shared";
+import type { GitRepositorySummary, SystemInfo } from "@tcode/shared";
 
 interface GitAutoRefreshWatchPath {
   path: string;

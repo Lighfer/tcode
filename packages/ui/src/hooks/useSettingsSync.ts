@@ -5,11 +5,11 @@ import type {
   SettingsSyncDiscoveryResult,
   SettingsSyncImportResult,
   SettingsSyncSelection,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { logger } from "@/logger.js";
 import { useServices } from "@/hooks/useServices.js";
-import { useKCodeSessionService } from "@/hooks/useKCodeSessionService.js";
-import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/kcodeDraftSkillInvalidation.js";
+import { useTCodeSessionService } from "@/hooks/useTCodeSessionService.js";
+import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/tcodeDraftSkillInvalidation.js";
 import type { SettingsSyncUiState, SettingsSyncUiTask } from "@/settings-sync/types.js";
 
 const IMPORTING_TASK_DELAY_MS = 320;
@@ -144,7 +144,7 @@ function applyTaskResults(
 
 export function useSettingsSync(params: { workspacePath?: string; workspaceIdentity?: string }) {
   const { settingsSyncService } = useServices();
-  const kcodeSessionService = useKCodeSessionService(
+  const tcodeSessionService = useTCodeSessionService(
     params.workspacePath,
     undefined,
     params.workspaceIdentity,
@@ -462,7 +462,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
 
         if (selections.some((selection) => selection.category === "skills")) {
           await invalidateDeferredDraftSessionForSkillChange({
-            kcodeSessionService,
+            tcodeSessionService,
             workspacePath: params.workspacePath,
             workspaceIdentity: params.workspaceIdentity,
             reason: "settings-sync-skill-import",
@@ -515,7 +515,7 @@ export function useSettingsSync(params: { workspacePath?: string; workspaceIdent
       params.workspaceIdentity,
       params.workspacePath,
       settingsSyncService,
-      kcodeSessionService,
+      tcodeSessionService,
       state.discovery,
       state.selectedKeys,
     ],

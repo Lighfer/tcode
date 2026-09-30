@@ -6,9 +6,9 @@ import type {
   CodingPlanUsageSnapshot,
   UsageStatsRange,
   UsageStatsSnapshot,
-  KCodeAccountAccess,
-  KCodeProviderAccountAccess,
-} from "@kcode/shared";
+  TCodeAccountAccess,
+  TCodeProviderAccountAccess,
+} from "@tcode/shared";
 import { logger } from "@/logger.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useStableAccountAccess } from "@/hooks/useStableAccountAccess.js";
@@ -75,7 +75,7 @@ export function useUsageStats(
     dataSource?: "local" | "monitor";
     enabled?: boolean;
     preferredProviderId?: string;
-    accountAccess?: KCodeProviderAccountAccess | KCodeAccountAccess;
+    accountAccess?: TCodeProviderAccountAccess | TCodeAccountAccess;
     requirePreferredProvider?: boolean;
     allowEnvApiKey?: boolean;
   } = {},
@@ -245,7 +245,7 @@ export function useCodingPlanUsageStats(
   options: {
     enabled?: boolean;
     preferredProviderId?: string;
-    accountAccess?: KCodeProviderAccountAccess | KCodeAccountAccess;
+    accountAccess?: TCodeProviderAccountAccess | TCodeAccountAccess;
     customStartDate?: string | null;
     customEndDate?: string | null;
   },

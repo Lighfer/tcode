@@ -37,8 +37,8 @@ modules:
   - id: server
     roots: [packages/server/src]
     managed: false
-  - id: kcode-server-cli
-    roots: [packages/kcode-server-cli/src]
+  - id: tcode-server-cli
+    roots: [packages/tcode-server-cli/src]
     managed: false
   - id: ui
     roots: [packages/ui/src]
@@ -52,12 +52,15 @@ modules:
   - id: formal-proof
     roots: [packages/formal-proof/src]
     managed: false
-  - id: kcode-cli
-    roots: [apps/kcode-cli]
+  - id: tcode-cli
+    roots: [apps/tcode-cli]
     managed: false
-  - id: website
-    roots: [apps/website]
-    managed: false
+  - id: tcode-hub
+    roots: [apps/tcode-hub/src]
+    managed: true
+    requires: []
+    publicEntrypoints: [apps/tcode-hub/src/contract.ts]
+    owner: intranet-hub
 
 global:
   maxFileLines: 400

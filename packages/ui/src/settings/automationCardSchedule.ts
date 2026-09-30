@@ -1,4 +1,4 @@
-import type { KCodeAutomationScheduleRule } from "@kcode/shared";
+import type { TCodeAutomationScheduleRule } from "@tcode/shared";
 import {
   describeCron,
   describeCronBuilder,
@@ -6,7 +6,7 @@ import {
   type IntlLike,
 } from "@/settings/automationFormat.js";
 
-function scheduleRuleToBuilder(rule: KCodeAutomationScheduleRule): CronBuilderState {
+function scheduleRuleToBuilder(rule: TCodeAutomationScheduleRule): CronBuilderState {
   return {
     frequency: "custom",
     hour: rule.hour,
@@ -27,7 +27,7 @@ function scheduleRuleToBuilder(rule: KCodeAutomationScheduleRule): CronBuilderSt
 export function describeAutomationCardSchedule(
   automation: {
     cronExpr: string;
-    scheduleRule?: KCodeAutomationScheduleRule;
+    scheduleRule?: TCodeAutomationScheduleRule;
     recurring?: boolean;
     maxRuns?: number;
   },

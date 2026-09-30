@@ -3,15 +3,15 @@ import {
   TID_CHAT_THOUGHT_LEVEL_SELECT_ITEM,
   TID_CHAT_THOUGHT_LEVEL_SELECT_TRIGGER,
   testId,
-  type KCodeConfigOption,
-  type KCodeProvider,
-} from "@kcode/shared";
+  type TCodeConfigOption,
+  type TCodeProvider,
+} from "@tcode/shared";
 import { BrainIcon, ChevronDownIcon } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select.js";
-import type { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   isCoarseTouchDevice,
   shouldRestoreChatInputFocusAfterPickerClose,
@@ -50,10 +50,10 @@ export function ThoughtLevelCycleControl({
   composerCollapsePriority?: number;
   interactionMode?: ThoughtLevelInteractionMode;
   indicatorClassName?: string;
-  intl: ReturnType<typeof useKCodeIntl>["intl"];
+  intl: ReturnType<typeof useTCodeIntl>["intl"];
   labelVisibilityClassName?: string;
-  option: KCodeConfigOption;
-  provider?: KCodeProvider;
+  option: TCodeConfigOption;
+  provider?: TCodeProvider;
   showInvalidCurrentValue?: boolean;
   restoreFocusSelector?: string | null;
   shortcutLabel?: string;

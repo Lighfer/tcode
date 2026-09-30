@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createProviderConfigRuntime } from "../src/model-provider/providerConfigRuntime.js";
-import { readLegacyKCodeConfigProviders } from "../src/model-provider/legacyKCodeConfigProviderReader.js";
+import { readLegacyTCodeConfigProviders } from "../src/model-provider/legacyTCodeConfigProviderReader.js";
 import { getAppConfigDir, setDataBaseDir } from "../src/paths.js";
 
 const legacyConfig = {
@@ -29,7 +29,7 @@ const legacyConfig = {
 };
 
 async function setup() {
-  const dir = await mkdtemp(join(tmpdir(), "kcode-provider-migration-"));
+  const dir = await mkdtemp(join(tmpdir(), "tcode-provider-migration-"));
   setDataBaseDir(dir);
   const configDir = getAppConfigDir();
   await mkdir(configDir, { recursive: true });
@@ -40,15 +40,15 @@ async function setup() {
   let reads = 0;
   const recoveries: unknown[] = [];
   const runtime = createProviderConfigRuntime({
-    kcodeBuiltinFilePath: fileURLToPath(
-      new URL("../../../config/provider/kcode-builtin.json", import.meta.url),
+    tcodeBuiltinFilePath: fileURLToPath(
+      new URL("../../../config/provider/tcode-builtin.json", import.meta.url),
     ),
     personalFilePath: personalPath,
     personalPollingIntervalMs: false,
     watch: false,
     readLegacyProviders: async () => {
       reads += 1;
-      return readLegacyKCodeConfigProviders();
+      return readLegacyTCodeConfigProviders();
     },
     onPersonalConfigRecovery: (event) => recoveries.push(event.error),
   });
@@ -67,7 +67,7 @@ async function setup() {
   };
 }
 
-test("startup migrates published KCode config into personal config without changing the source", async () => {
+test("startup migrates published TCode config into personal config without changing the source", async () => {
   const fixture = await setup();
   try {
     await fixture.runtime.start();
@@ -187,8 +187,8 @@ test("leftover official zhipu-account and official template ids are skipped with
     assert.equal(config.personalProviders.has("leftover-zhipu-account"), false);
     assert.equal(config.personalProviders.has("leftover-official-template"), false);
     assert.equal(config.personalProviders.has("account:zai-individual-coding-plan"), false);
-    assert.equal(config.kcodeBuiltinProviders.has("zai-api"), false);
-    assert.equal(config.kcodeBuiltinProviderTemplates.has("zai-api"), false);
+    assert.equal(config.tcodeBuiltinProviders.has("zai-api"), false);
+    assert.equal(config.tcodeBuiltinProviderTemplates.has("zai-api"), false);
     const keep = config.personalProviders.getRule("keep-custom");
     assert.ok(keep);
     assert.equal(keep.config.access?.toJSON().apiKey, "keep-key");

@@ -1,5 +1,5 @@
-import type { CuaPermissionKind } from "@kcode/shared";
-import type { CuaPermissionStatus } from "@kcode/services";
+import type { CuaPermissionKind } from "@tcode/shared";
+import type { CuaPermissionStatus } from "@tcode/services";
 
 function isActionablePermissionState(state: CuaPermissionStatus["accessibility"]): boolean {
   return state === "denied" || state === "stale";

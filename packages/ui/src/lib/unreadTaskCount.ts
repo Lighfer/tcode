@@ -1,11 +1,11 @@
-import { getVisibleTaskMetas } from "@/store/kcodeSessionStoreSelectors.js";
-import type { WorkspaceKCodeUIState } from "@/store/kcodeSessionStoreTypes.js";
+import { getVisibleTaskMetas } from "@/store/tcodeSessionStoreSelectors.js";
+import type { WorkspaceTCodeUIState } from "@/store/tcodeSessionStoreTypes.js";
 
 type WorkspaceUnreadState = Pick<
-  WorkspaceKCodeUIState,
+  WorkspaceTCodeUIState,
   "optimisticTaskListByTaskId" | "taskListCache"
 > &
-  Partial<Pick<WorkspaceKCodeUIState, "taskUnreadByTaskId">>;
+  Partial<Pick<WorkspaceTCodeUIState, "taskUnreadByTaskId">>;
 
 export function countAllUnreadTasks(workspaces: Record<string, WorkspaceUnreadState>): number {
   const countedTaskKeys = new Set<string>();

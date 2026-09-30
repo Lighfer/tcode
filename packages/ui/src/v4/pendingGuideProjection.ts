@@ -1,4 +1,4 @@
-import type { QueueItem, QueueState } from "@kcode/shared/kcode-protocol-v4";
+import type { QueueItem, QueueState } from "@tcode/shared/tcode-protocol-v4";
 
 interface PendingGuideQueueProjection {
   pendingGuides: readonly QueueItem[];

@@ -4,17 +4,17 @@ import {
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
   type PersonalProviderConfigRecoveryEvent,
   type NodeProviderConfigRuntimeOptions,
-} from "@kcode/provider-node";
+} from "@tcode/provider-node";
 import type { ModelProviderConfig } from "./legacyModelProviderSerialized.js";
 import { getAppConfigDir } from "../paths.js";
 import { importLegacyPersonalProviderConfig } from "./legacyPersonalProviderConfigImporter.js";
 
 export interface ProviderConfigRuntimeOptions {
-  readonly kcodeBuiltinFilePath: string;
-  readonly kcodeBuiltinActiveFilePath?: string;
-  readonly kcodeBuiltinRemote?: NodeProviderConfigRuntimeOptions["kcodeBuiltinRemote"];
-  readonly kcodeBuiltinEnvironment?: NodeProviderConfigRuntimeOptions["kcodeBuiltinEnvironment"];
-  readonly onKCodeBuiltinRefreshError?: (error: unknown) => void;
+  readonly tcodeBuiltinFilePath: string;
+  readonly tcodeBuiltinActiveFilePath?: string;
+  readonly tcodeBuiltinRemote?: NodeProviderConfigRuntimeOptions["tcodeBuiltinRemote"];
+  readonly tcodeBuiltinEnvironment?: NodeProviderConfigRuntimeOptions["tcodeBuiltinEnvironment"];
+  readonly onTCodeBuiltinRefreshError?: (error: unknown) => void;
   readonly onPersonalConfigRecovery?: (event: PersonalProviderConfigRecoveryEvent) => void;
   readonly onPersonalConfigPollingError?: (error: unknown) => void;
   readonly personalFilePath?: string;
@@ -25,7 +25,7 @@ export interface ProviderConfigRuntimeOptions {
 
 /**
  * Services 装配层：提供 App 配置目录和已发布旧配置的一次性迁移入口。
- * 配置迁移保留 KCode 用户的供应商数据，文件运行时由 @kcode/provider-node 唯一实现。
+ * 配置迁移保留 TCode 用户的供应商数据，文件运行时由 @tcode/provider-node 唯一实现。
  */
 export class ProviderConfigRuntime {
   readonly configService: NodeProviderConfigRuntime["configService"];
@@ -33,11 +33,11 @@ export class ProviderConfigRuntime {
 
   constructor(options: ProviderConfigRuntimeOptions) {
     const runtimeOptions: NodeProviderConfigRuntimeOptions = {
-      kcodeBuiltinFilePath: options.kcodeBuiltinFilePath,
-      kcodeBuiltinActiveFilePath: options.kcodeBuiltinActiveFilePath,
-      kcodeBuiltinRemote: options.kcodeBuiltinRemote,
-      kcodeBuiltinEnvironment: options.kcodeBuiltinEnvironment,
-      onKCodeBuiltinRefreshError: options.onKCodeBuiltinRefreshError,
+      tcodeBuiltinFilePath: options.tcodeBuiltinFilePath,
+      tcodeBuiltinActiveFilePath: options.tcodeBuiltinActiveFilePath,
+      tcodeBuiltinRemote: options.tcodeBuiltinRemote,
+      tcodeBuiltinEnvironment: options.tcodeBuiltinEnvironment,
+      onTCodeBuiltinRefreshError: options.onTCodeBuiltinRefreshError,
       onPersonalConfigRecovery: options.onPersonalConfigRecovery,
       onPersonalConfigPollingError: options.onPersonalConfigPollingError,
       personalFilePath:
@@ -65,16 +65,16 @@ export class ProviderConfigRuntime {
     return this.#runtime.personalRepository;
   }
 
-  resolveKCodeBuiltinActiveFilePath(): Promise<string> {
-    return this.#runtime.resolveKCodeBuiltinActiveFilePath();
+  resolveTCodeBuiltinActiveFilePath(): Promise<string> {
+    return this.#runtime.resolveTCodeBuiltinActiveFilePath();
   }
 
-  refreshKCodeBuiltin(options?: { readonly force?: boolean }) {
-    return this.#runtime.refreshKCodeBuiltin(options);
+  refreshTCodeBuiltin(options?: { readonly force?: boolean }) {
+    return this.#runtime.refreshTCodeBuiltin(options);
   }
 
-  onDidCheckKCodeBuiltin(listener: () => Promise<void>): () => void {
-    return this.#runtime.onDidCheckKCodeBuiltin(listener);
+  onDidCheckTCodeBuiltin(listener: () => Promise<void>): () => void {
+    return this.#runtime.onDidCheckTCodeBuiltin(listener);
   }
 
   dispose(): void {

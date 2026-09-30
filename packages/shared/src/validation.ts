@@ -5,26 +5,26 @@ import {
 } from "./sessionCreateTelemetry.js";
 /* eslint-disable max-lines -- 运行时 schema 当前集中在共享包入口，外部 relay payload 校验加入后先保持单一导出面。 */
 import { z } from "zod";
-import { kcodeProcessDiagnosticSchema } from "./process-diagnostic.js";
+import { tcodeProcessDiagnosticSchema } from "./process-diagnostic.js";
 import { browserCommandSchema } from "./browser-use/commands.js";
 import { browserCommandResultSchema } from "./browser-use/result.js";
 import { REMOTE_ASSET_INSTALL_MODES } from "./remoteAssetInstallMode.js";
 import { PROCESS_RESOURCE_CLI_LANES } from "./processResourceTelemetry.js";
 import { isKnownRemoteResourcePackageId } from "./remoteResourcePackages.js";
-import { kcodeProviderSchema } from "./providers.js";
-import { kcodeAgentProviderSchema } from "./kcode-agent-policy.js";
+import { tcodeProviderSchema } from "./providers.js";
+import { tcodeAgentProviderSchema } from "./tcode-agent-policy.js";
 import { modelSelectionSchema } from "./model-selection.js";
 import { providerProvisioningTriggerSchema } from "./provider-provisioning.js";
 import {
-  kcodeMcpTelemetryEventSchema,
-  kcodeMcpResourceSamplesSchema,
-  kcodeToolExecResourceSchema,
-  kcodeProcessResourceSampleSchema,
-} from "./kcode-protocol/index.js";
-import { kcodeTaskModeSchema } from "./kcode-task-mode-schema.js";
-import { PROTOCOL_V4_LIMITS } from "./kcode-protocol-v4/core.js";
-import { errorAttributionSchema } from "./kcode-protocol-v4/snapshot.js";
-import { sessionWorkflowActivitySchema } from "./kcode-protocol-v4/sessions-index-workflow-activity.js";
+  tcodeMcpTelemetryEventSchema,
+  tcodeMcpResourceSamplesSchema,
+  tcodeToolExecResourceSchema,
+  tcodeProcessResourceSampleSchema,
+} from "./tcode-protocol/index.js";
+import { tcodeTaskModeSchema } from "./tcode-task-mode-schema.js";
+import { PROTOCOL_V4_LIMITS } from "./tcode-protocol-v4/core.js";
+import { errorAttributionSchema } from "./tcode-protocol-v4/snapshot.js";
+import { sessionWorkflowActivitySchema } from "./tcode-protocol-v4/sessions-index-workflow-activity.js";
 import {
   taskOwnerCommandDeliverySchema,
   taskOwnerCommandRequestSchema,
@@ -40,7 +40,7 @@ import {
 } from "./task-realtime-core.js";
 
 export { WSL_USER_MAX_LENGTH, isValidWslUser, wslUserSchema } from "./wslUserValidation.js";
-export { kcodeTaskModeSchema } from "./kcode-task-mode-schema.js";
+export { tcodeTaskModeSchema } from "./tcode-task-mode-schema.js";
 import { wslUserSchema } from "./wslUserValidation.js";
 export {
   appSettingsOccupationEnum,
@@ -100,7 +100,7 @@ export const remoteTargetSchema = z.discriminatedUnion("kind", [
 ]);
 
 export const helloMessageSchema = z.object({
-  type: z.literal("kcode-hello"),
+  type: z.literal("tcode-hello"),
   version: z.string(),
   platform: z.string(),
   arch: z.string(),
@@ -108,7 +108,7 @@ export const helloMessageSchema = z.object({
 });
 
 export const helloAckMessageSchema = z.object({
-  type: z.literal("kcode-hello-ack"),
+  type: z.literal("tcode-hello-ack"),
   version: z.string(),
   clientId: nonEmptyStringSchema,
 });
@@ -187,7 +187,7 @@ export const hostInitLocalMessageSchema = z.object({
   workspaceIdentity: nonEmptyStringSchema.optional(),
   agentWarmupTargets: z.array(hostAgentWarmupTargetSchema).max(3).optional(),
   agentSpawnFallbackCwd: nonEmptyStringSchema.optional(),
-  kcodeBuiltinProviderConfigFilePath: nonEmptyStringSchema,
+  tcodeBuiltinProviderConfigFilePath: nonEmptyStringSchema,
   runtimeProcessEnvPatch: z
     .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string())
     .optional(),
@@ -321,29 +321,6 @@ export const hostTaskOwnerCommandResultMessageSchema = z.object({
   result: taskOwnerCommandResultSchema,
 });
 
-export const hostBotRemoteWorkspaceReconnectResultMessageSchema = z.object({
-  type: z.literal("bot-remote-workspace-reconnect-result"),
-  requestId: nonEmptyStringSchema,
-  ok: z.boolean(),
-  sessionId: nonEmptyStringSchema.optional(),
-  error: z.string().optional(),
-});
-
-export const hostBotRemoteWorkspaceConnectionStatusResultMessageSchema = z.object({
-  type: z.literal("bot-remote-workspace-connection-status-result"),
-  requestId: nonEmptyStringSchema,
-  ok: z.boolean(),
-  connected: z.boolean().optional(),
-  error: z.string().optional(),
-});
-
-export const hostBotRemoteWorkspaceRuntimePortMessageSchema = z.object({
-  type: z.literal("bot-remote-workspace-runtime-port"),
-  requestId: nonEmptyStringSchema,
-  ok: z.boolean(),
-  error: z.string().optional(),
-});
-
 export const sessionMessageRequestSchema = z.object({
   content: nonEmptyStringSchema,
   createdAt: nonEmptyStringSchema,
@@ -398,7 +375,7 @@ export const hostOffPeakRunMessageSchema = z.object({
   workspacePath: nonEmptyStringSchema,
   workspaceIdentity: z.string().optional(),
   prompt: nonEmptyStringSchema,
-  // 权限四档映射现有 KCodeTaskMode；与 cron-run 的 mode 同样按宽松 string 传输
+  // 权限四档映射现有 TCodeTaskMode；与 cron-run 的 mode 同样按宽松 string 传输
   permissionMode: nonEmptyStringSchema,
   modelSelection: modelSelectionSchema,
   conversationId: z.string().optional(),
@@ -479,9 +456,6 @@ export const hostIncomingMessageSchema = z.discriminatedUnion("type", [
   hostTaskRunLeaseResultMessageSchema,
   hostTaskOwnerCommandDeliverMessageSchema,
   hostTaskOwnerCommandResultMessageSchema,
-  hostBotRemoteWorkspaceReconnectResultMessageSchema,
-  hostBotRemoteWorkspaceConnectionStatusResultMessageSchema,
-  hostBotRemoteWorkspaceRuntimePortMessageSchema,
   hostSessionMessageDeliverMessageSchema,
   hostSessionMessageDeliveryResultMessageSchema,
   hostCronRunMessageSchema,
@@ -535,16 +509,16 @@ export const hostLogResponseSchema = z.object({
   message: z.string(),
 });
 
-export { kcodeProviderSchema };
+export { tcodeProviderSchema };
 
-export const kcodeTaskMigrationSourceSchema = z.enum(["claudeCode"]);
+export const tcodeTaskMigrationSourceSchema = z.enum(["claudeCode"]);
 
 export const hostAgentProcessSpawnedResponseSchema = z.object({
   type: z.literal("agent-process-spawned"),
   /** 进程泳道（mcp-status 等），旧 Host 不带该字段。 */
   lane: nonEmptyStringSchema.optional(),
   pid: z.number().int().positive(),
-  provider: kcodeProviderSchema,
+  provider: tcodeProviderSchema,
   workspacePath: nonEmptyStringSchema,
   command: z.string(),
   args: z.array(z.string()),
@@ -559,7 +533,7 @@ export const hostAgentProcessReadyResponseSchema = z.object({
   /** 进程泳道（mcp-status 等），旧 Host 不带该字段。 */
   lane: nonEmptyStringSchema.optional(),
   pid: z.number().int().positive(),
-  provider: kcodeProviderSchema,
+  provider: tcodeProviderSchema,
   workspacePath: nonEmptyStringSchema,
   readyAt: z.number().int().nonnegative(),
   startupDurationMs: z.number().int().nonnegative(),
@@ -573,7 +547,7 @@ export const hostAgentProcessExitedResponseSchema = z.object({
   /** 进程泳道（mcp-status 等），旧 Host 不带该字段。 */
   lane: nonEmptyStringSchema.optional(),
   pid: z.number().int().positive(),
-  provider: kcodeProviderSchema,
+  provider: tcodeProviderSchema,
   workspacePath: nonEmptyStringSchema,
   exitCode: z.number().int().nullable(),
   signal: z.string().nullable(),
@@ -596,7 +570,7 @@ export const hostAgentProcessErrorResponseSchema = z.object({
   /** 进程泳道（mcp-status 等），旧 Host 不带该字段。 */
   lane: nonEmptyStringSchema.optional(),
   pid: z.number().int().positive().nullable(),
-  provider: kcodeProviderSchema,
+  provider: tcodeProviderSchema,
   workspacePath: nonEmptyStringSchema,
   command: z.string(),
   args: z.array(z.string()),
@@ -616,11 +590,11 @@ export const hostAgentProcessExceptionResponseSchema = z
     type: z.literal("agent-process-exception"),
     lane: nonEmptyStringSchema.optional(),
     pid: z.number().int().positive(),
-    provider: kcodeProviderSchema,
+    provider: tcodeProviderSchema,
     workspacePath: nonEmptyStringSchema,
     runtimeGeneration: z.number().int().positive(),
     runtimeInstanceId: nonEmptyStringSchema,
-    diagnostic: kcodeProcessDiagnosticSchema,
+    diagnostic: tcodeProcessDiagnosticSchema,
   })
   .strict();
 export type HostAgentProcessExceptionResponse = z.infer<
@@ -635,7 +609,7 @@ export type HostAgentProcessExceptionResponse = z.infer<
  * 会被协议层直接拒绝。`lane` 可选是为了兼容版本落后、还没打标的远端 server。
  */
 export const processResourceCliLaneSchema = z.enum(PROCESS_RESOURCE_CLI_LANES);
-export const agentLaneResourceSampleSchema = kcodeProcessResourceSampleSchema
+export const agentLaneResourceSampleSchema = tcodeProcessResourceSampleSchema
   .extend({ lane: processResourceCliLaneSchema.optional() })
   .strict();
 export type AgentLaneResourceSample = z.infer<typeof agentLaneResourceSampleSchema>;
@@ -662,7 +636,7 @@ export const nodeSelfResourceSampleSchema = z
   .object({
     /**
      * 整机归一化 CPU 百分比，100 表示所有逻辑核占满。
-     * 上限刻意放宽（与 CLI 的 `kcodeProcessResourceSampleSchema` 同口径）：读数异常时宁可让
+     * 上限刻意放宽（与 CLI 的 `tcodeProcessResourceSampleSchema` 同口径）：读数异常时宁可让
      * 样本带着离谱数值上去、由平台侧数值异常规则暴露，也不在客户端静默丢样本。
      */
     cpuPercent: z.number().finite().nonnegative().max(100_000),
@@ -698,7 +672,7 @@ export const hostMcpResourceSamplesResponseSchema = z
     type: z.literal("mcp-resource-samples"),
     runtimeSurface: z.enum(["local", "remote"]),
     environmentKey: resourceTelemetryEnvironmentKeySchema.optional(),
-    samples: kcodeMcpResourceSamplesSchema,
+    samples: tcodeMcpResourceSamplesSchema,
   })
   .strict();
 export type HostMcpResourceSamplesResponse = z.infer<typeof hostMcpResourceSamplesResponseSchema>;
@@ -707,7 +681,7 @@ export const hostToolExecResourceResponseSchema = z
   .object({
     type: z.literal("tool-exec-resource"),
     runtimeSurface: z.enum(["local", "remote"]),
-    sample: kcodeToolExecResourceSchema,
+    sample: tcodeToolExecResourceSchema,
   })
   .strict();
 export type HostToolExecResourceResponse = z.infer<typeof hostToolExecResourceResponseSchema>;
@@ -716,7 +690,7 @@ export const hostMcpTelemetryResponseSchema = z
   .object({
     type: z.literal("mcp-telemetry"),
     runtimeSurface: z.enum(["local", "remote"]),
-    event: kcodeMcpTelemetryEventSchema,
+    event: tcodeMcpTelemetryEventSchema,
   })
   .strict();
 export type HostMcpTelemetryResponse = z.infer<typeof hostMcpTelemetryResponseSchema>;
@@ -803,30 +777,6 @@ export const hostTaskOwnerCommandRequestResponseSchema = z.object({
 export const hostTaskOwnerCommandResultResponseSchema = z.object({
   type: z.literal("task-owner-command-result"),
   result: taskOwnerCommandResultSchema,
-});
-
-export const hostBotRemoteWorkspaceReconnectRequestResponseSchema = z.object({
-  type: z.literal("bot-remote-workspace-reconnect-request"),
-  requestId: nonEmptyStringSchema,
-  workspacePath: nonEmptyStringSchema,
-  workspaceIdentity: nonEmptyStringSchema,
-  target: remoteTargetSchema,
-});
-
-export const hostBotRemoteWorkspaceConnectionStatusRequestResponseSchema = z.object({
-  type: z.literal("bot-remote-workspace-connection-status-request"),
-  requestId: nonEmptyStringSchema,
-  workspacePath: nonEmptyStringSchema,
-  workspaceIdentity: nonEmptyStringSchema,
-  target: remoteTargetSchema,
-});
-
-export const hostBotRemoteWorkspaceRuntimePortRequestResponseSchema = z.object({
-  type: z.literal("bot-remote-workspace-runtime-port-request"),
-  requestId: nonEmptyStringSchema,
-  workspacePath: nonEmptyStringSchema,
-  workspaceIdentity: nonEmptyStringSchema,
-  target: remoteTargetSchema,
 });
 
 export const hostSessionMessageSendRequestedResponseSchema = z.object({
@@ -999,9 +949,6 @@ export const hostResponseMessageSchema = z.discriminatedUnion("type", [
   hostTaskRunLeaseReleaseResponseSchema,
   hostTaskOwnerCommandRequestResponseSchema,
   hostTaskOwnerCommandResultResponseSchema,
-  hostBotRemoteWorkspaceReconnectRequestResponseSchema,
-  hostBotRemoteWorkspaceConnectionStatusRequestResponseSchema,
-  hostBotRemoteWorkspaceRuntimePortRequestResponseSchema,
   hostSessionMessageSendRequestedResponseSchema,
   hostSessionRouteAnnounceResponseSchema,
   hostSessionMessageDeliverResultResponseSchema,
@@ -1016,9 +963,9 @@ export const hostResponseMessageSchema = z.discriminatedUnion("type", [
   hostOffPeakSchedulerWakeRequestResponseSchema,
 ]);
 
-export const kcodeTaskPersistStatusSchema = z.enum(["running", "completed", "error"]);
+export const tcodeTaskPersistStatusSchema = z.enum(["running", "completed", "error"]);
 
-export const kcodePromptImageAttachmentSchema = z.object({
+export const tcodePromptImageAttachmentSchema = z.object({
   kind: z.literal("image"),
   filename: z.string(),
   mimeType: z.string(),
@@ -1029,7 +976,7 @@ export const kcodePromptImageAttachmentSchema = z.object({
 
 // 附件 TypeScript 联合类型新增 video 后，手写的持久化运行时 schema 未同步，
 // session 恢复解析会拒绝含视频的用户消息。字段与 image 的 inline/local 引用语义保持一致。
-export const kcodePromptVideoAttachmentSchema = z.object({
+export const tcodePromptVideoAttachmentSchema = z.object({
   kind: z.literal("video"),
   filename: z.string(),
   mimeType: z.string(),
@@ -1038,7 +985,7 @@ export const kcodePromptVideoAttachmentSchema = z.object({
   localPath: z.string().optional(),
 });
 
-export const kcodePromptPdfAttachmentSchema = z.object({
+export const tcodePromptPdfAttachmentSchema = z.object({
   kind: z.literal("pdf"),
   filename: z.string(),
   mimeType: z.string(),
@@ -1047,7 +994,7 @@ export const kcodePromptPdfAttachmentSchema = z.object({
   localPath: z.string().optional(),
 });
 
-export const kcodePromptFileAttachmentSchema = z.object({
+export const tcodePromptFileAttachmentSchema = z.object({
   kind: z.literal("file"),
   filename: z.string(),
   mimeType: z.string(),
@@ -1057,14 +1004,14 @@ export const kcodePromptFileAttachmentSchema = z.object({
   localPath: z.string().optional(),
 });
 
-export const kcodePromptAttachmentSchema = z.discriminatedUnion("kind", [
-  kcodePromptImageAttachmentSchema,
-  kcodePromptVideoAttachmentSchema,
-  kcodePromptPdfAttachmentSchema,
-  kcodePromptFileAttachmentSchema,
+export const tcodePromptAttachmentSchema = z.discriminatedUnion("kind", [
+  tcodePromptImageAttachmentSchema,
+  tcodePromptVideoAttachmentSchema,
+  tcodePromptPdfAttachmentSchema,
+  tcodePromptFileAttachmentSchema,
 ]);
 
-export const kcodePersistedToolCallSchema = z.object({
+export const tcodePersistedToolCallSchema = z.object({
   toolName: z.string().optional(),
   title: z.string().optional(),
   kind: z.string().optional(),
@@ -1086,7 +1033,7 @@ export const kcodePersistedToolCallSchema = z.object({
     .optional(),
 });
 
-const kcodePersistedMessagePartSchema = z.discriminatedUnion("type", [
+const tcodePersistedMessagePartSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("content"), content: z.string() }),
   z.object({ type: z.literal("thought"), content: z.string() }),
   z.object({
@@ -1095,7 +1042,7 @@ const kcodePersistedMessagePartSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-export const kcodePersistedMessageSchema = z.object({
+export const tcodePersistedMessageSchema = z.object({
   id: z.string().optional(),
   role: z.enum(["user", "assistant"]),
   content: z.string(),
@@ -1108,10 +1055,10 @@ export const kcodePersistedMessageSchema = z.object({
   durationMs: z.number().int().nonnegative().optional(),
   interrupted: z.boolean().optional(),
   feedback: z.enum(["like", "dislike"]).optional(),
-  attachments: z.array(kcodePromptAttachmentSchema).optional(),
-  tools: z.array(kcodePersistedToolCallSchema).optional(),
+  attachments: z.array(tcodePromptAttachmentSchema).optional(),
+  tools: z.array(tcodePersistedToolCallSchema).optional(),
   thought: z.string().optional(),
-  parts: z.array(kcodePersistedMessagePartSchema).optional(),
+  parts: z.array(tcodePersistedMessagePartSchema).optional(),
   checkpointState: z.enum(["partial"]).optional(),
   checkpointReason: z.enum(["tool_completed", "part_boundary", "periodic"]).optional(),
   checkpointUpdatedAt: z.number().int().nonnegative().optional(),
@@ -1139,9 +1086,9 @@ export const kcodePersistedMessageSchema = z.object({
     .optional(),
 });
 
-export const kcodeTaskGoalStatusSchema = z.enum(["active", "paused", "budget_limited", "complete"]);
+export const tcodeTaskGoalStatusSchema = z.enum(["active", "paused", "budget_limited", "complete"]);
 
-export const kcodeTaskTargetChangedActionSchema = z.enum([
+export const tcodeTaskTargetChangedActionSchema = z.enum([
   "set",
   "status_updated",
   "cleared",
@@ -1151,16 +1098,16 @@ export const kcodeTaskTargetChangedActionSchema = z.enum([
   "summary_updated",
 ]);
 
-export const kcodeTaskTargetChangedSourceSchema = z.enum(["command", "tool", "runtime"]);
+export const tcodeTaskTargetChangedSourceSchema = z.enum(["command", "tool", "runtime"]);
 
-export const kcodeTaskGoalSchema = z.object({
+export const tcodeTaskGoalSchema = z.object({
   sessionID: nonEmptyStringSchema,
   targetID: nonEmptyStringSchema,
   objective: nonEmptyStringSchema,
   // 2.15.0 之前的 /goal 历史任务没有写 summaryTitle。
   // 读取 task index 老数据时要补成 null，否则整个任务列表会被运行时 schema 拒绝。
   summaryTitle: z.string().min(1).nullable().default(null),
-  status: kcodeTaskGoalStatusSchema,
+  status: tcodeTaskGoalStatusSchema,
   tokenBudget: z.number().int().positive().nullable(),
   tokensUsed: z.number().int().nonnegative(),
   timeUsedSeconds: z.number().int().nonnegative(),
@@ -1173,18 +1120,18 @@ export const kcodeTaskGoalSchema = z.object({
   }),
 });
 
-export const kcodeTaskGoalChangedPatchSchema = z.object({
-  action: kcodeTaskTargetChangedActionSchema,
-  source: kcodeTaskTargetChangedSourceSchema,
-  target: kcodeTaskGoalSchema.nullable(),
-  previousTarget: kcodeTaskGoalSchema.nullable().optional(),
+export const tcodeTaskGoalChangedPatchSchema = z.object({
+  action: tcodeTaskTargetChangedActionSchema,
+  source: tcodeTaskTargetChangedSourceSchema,
+  target: tcodeTaskGoalSchema.nullable(),
+  previousTarget: tcodeTaskGoalSchema.nullable().optional(),
 });
 
-export const kcodeTaskTargetStatusSchema = kcodeTaskGoalStatusSchema;
-export const kcodeTaskTargetSchema = kcodeTaskGoalSchema;
-export const kcodeTaskTargetChangedPatchSchema = kcodeTaskGoalChangedPatchSchema;
+export const tcodeTaskTargetStatusSchema = tcodeTaskGoalStatusSchema;
+export const tcodeTaskTargetSchema = tcodeTaskGoalSchema;
+export const tcodeTaskTargetChangedPatchSchema = tcodeTaskGoalChangedPatchSchema;
 
-export const kcodeTaskMetaSchema = z.object({
+export const tcodeTaskMetaSchema = z.object({
   taskId: nonEmptyStringSchema,
   traceId: nonEmptyStringSchema,
   title: z.string(),
@@ -1194,12 +1141,12 @@ export const kcodeTaskMetaSchema = z.object({
   workspacePurpose: z.enum(["project", "conversation"]).optional(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
-  mode: kcodeTaskModeSchema,
+  mode: tcodeTaskModeSchema,
   model: z.string().optional(),
   thoughtLevel: nonEmptyStringSchema.optional(),
   runtimeEpoch: z.number().int().nonnegative().optional(),
-  provider: kcodeAgentProviderSchema.optional(),
-  migrationSource: kcodeTaskMigrationSourceSchema.optional(),
+  provider: tcodeAgentProviderSchema.optional(),
+  migrationSource: tcodeTaskMigrationSourceSchema.optional(),
   forkedFromTaskId: nonEmptyStringSchema.optional(),
   // cron automation 身份：随 meta_json 一起持久化（单一来源），同时在写入时投影到 tasks 表
   // cron_automation_id 索引列，供按 automation 反查 session。runId 属于 automation_runs /
@@ -1209,7 +1156,7 @@ export const kcodeTaskMetaSchema = z.object({
   // off_peak_task_id 索引投影列（兜底/反查）。
   offPeakTaskId: nonEmptyStringSchema.optional(),
   unreadAt: z.number().int().nonnegative().optional(),
-  status: kcodeTaskPersistStatusSchema.optional(),
+  status: tcodeTaskPersistStatusSchema.optional(),
   lastError: z
     .object({
       code: z.string().optional(),
@@ -1236,20 +1183,20 @@ export const kcodeTaskMetaSchema = z.object({
       ),
     })
     .optional(),
-  target: kcodeTaskGoalSchema.nullable().optional(),
+  target: tcodeTaskGoalSchema.nullable().optional(),
 });
 
-export const kcodeTaskIndexEntrySchema = z.object({
+export const tcodeTaskIndexEntrySchema = z.object({
   workspaceHash: nonEmptyStringSchema,
   taskId: nonEmptyStringSchema,
 });
 
-export const kcodePinnedTasksFileSchema = z.object({
+export const tcodePinnedTasksFileSchema = z.object({
   version: z.literal("1"),
-  tasks: z.array(kcodeTaskIndexEntrySchema),
+  tasks: z.array(tcodeTaskIndexEntrySchema),
 });
 
-const kcodePersistedFileSnapshotSchema = z.object({
+const tcodePersistedFileSnapshotSchema = z.object({
   path: z.string(),
   beforeContent: z.string().nullable(),
   afterContent: z.string(),
@@ -1267,21 +1214,21 @@ const kcodePersistedFileSnapshotSchema = z.object({
     .optional(),
 });
 
-const kcodePersistedFileChangeSchema = z.object({
+const tcodePersistedFileChangeSchema = z.object({
   turnIndex: z.number().int().nonnegative(),
-  snapshots: z.array(kcodePersistedFileSnapshotSchema),
+  snapshots: z.array(tcodePersistedFileSnapshotSchema),
   fileState: z.enum(["applied", "reverted"]).optional(),
 });
 
-const kcodePersistedTurnCheckpointSchema = z.object({
+const tcodePersistedTurnCheckpointSchema = z.object({
   turnIndex: z.number().int().nonnegative(),
   baseFileCheckpointId: nonEmptyStringSchema,
   resultFileCheckpointId: nonEmptyStringSchema.optional(),
 });
 
-export const kcodeSessionFileSchema = z.object({
-  meta: kcodeTaskMetaSchema,
-  messages: z.array(kcodePersistedMessageSchema),
-  fileChanges: z.array(kcodePersistedFileChangeSchema).optional(),
-  turnCheckpoints: z.array(kcodePersistedTurnCheckpointSchema).optional(),
+export const tcodeSessionFileSchema = z.object({
+  meta: tcodeTaskMetaSchema,
+  messages: z.array(tcodePersistedMessageSchema),
+  fileChanges: z.array(tcodePersistedFileChangeSchema).optional(),
+  turnCheckpoints: z.array(tcodePersistedTurnCheckpointSchema).optional(),
 });

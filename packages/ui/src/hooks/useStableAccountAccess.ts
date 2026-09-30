@@ -1,7 +1,7 @@
 import { useRef } from "react";
-import type { KCodeAccountAccess, KCodeProviderAccountAccess } from "@kcode/shared";
+import type { TCodeAccountAccess, TCodeProviderAccountAccess } from "@tcode/shared";
 
-type StableAccountAccess = KCodeProviderAccountAccess | KCodeAccountAccess;
+type StableAccountAccess = TCodeProviderAccountAccess | TCodeAccountAccess;
 
 /** Schema 解析会为同一份 Account Access 生成新对象；hook 依赖必须按配置值稳定。 */
 export function useStableAccountAccess(

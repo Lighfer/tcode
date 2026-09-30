@@ -1,4 +1,4 @@
-import type { PipSessionEvent } from "@kcode/kcode-cua/pip-session";
+import type { PipSessionEvent } from "@tcode/tcode-cua/pip-session";
 
 type FocusEvent = Extract<PipSessionEvent, { kind: "focus-changed" }>;
 

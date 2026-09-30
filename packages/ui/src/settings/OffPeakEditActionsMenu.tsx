@@ -1,7 +1,7 @@
 /* 闲时任务编辑页顶栏动作菜单：Save 右侧「⋯」→ 按状态给 暂停/继续 + 删除。
    与列表卡片菜单同义，供编辑页内直接操作；queued→暂停、paused→继续，终态只留删除。
    样式与定时任务编辑页顶栏菜单同源。 */
-import { TID_OFFPEAK_CARD_MENU, type KCodeOffPeakTask } from "@kcode/shared";
+import { TID_OFFPEAK_CARD_MENU, type TCodeOffPeakTask } from "@tcode/shared";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +15,7 @@ import {
   AutomationPauseActionIcon,
   AutomationTrashIcon,
 } from "@/settings/AutomationDesignPrimitives.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function OffPeakEditActionsMenu({
   task,
@@ -23,12 +23,12 @@ export function OffPeakEditActionsMenu({
   onContinue,
   onDelete,
 }: {
-  task: KCodeOffPeakTask;
-  onPause?: (task: KCodeOffPeakTask) => void;
-  onContinue?: (task: KCodeOffPeakTask) => void;
-  onDelete?: (task: KCodeOffPeakTask) => void;
+  task: TCodeOffPeakTask;
+  onPause?: (task: TCodeOffPeakTask) => void;
+  onContinue?: (task: TCodeOffPeakTask) => void;
+  onDelete?: (task: TCodeOffPeakTask) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

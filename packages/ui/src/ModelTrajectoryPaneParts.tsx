@@ -1,12 +1,12 @@
 import type {
-  KCodeModelTrajectoryMessage,
-  KCodeModelTrajectoryRecord,
-  KCodeModelTrajectoryUsage,
-} from "@kcode/services";
+  TCodeModelTrajectoryMessage,
+  TCodeModelTrajectoryRecord,
+  TCodeModelTrajectoryUsage,
+} from "@tcode/services";
 import { Fragment } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { Badge } from "@/components/ui/badge.js";
-import type { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { ContentPartView, EmptyState, summarizeRecords } from "@/ModelTrajectoryPaneDetails.js";
 import { ExpandableTrajectoryMessage } from "@/ModelTrajectoryExpandableMessage.js";
 import { ModelTrajectoryErrorBlock } from "@/ModelTrajectoryErrorBlock.js";
@@ -20,7 +20,7 @@ import { TrajectorySectionTitle } from "@/ModelTrajectorySectionTitle.js";
 
 export { EmptyState, summarizeRecords } from "@/ModelTrajectoryPaneDetails.js";
 
-export type IntlShape = ReturnType<typeof useKCodeIntl>["intl"];
+export type IntlShape = ReturnType<typeof useTCodeIntl>["intl"];
 
 export function CallCard({
   record,
@@ -29,9 +29,9 @@ export function CallCard({
   expansionKeyPrefix,
   intl,
 }: {
-  record: KCodeModelTrajectoryRecord;
+  record: TCodeModelTrajectoryRecord;
   index: number;
-  inputMessages: KCodeModelTrajectoryMessage[];
+  inputMessages: TCodeModelTrajectoryMessage[];
   expansionKeyPrefix?: string;
   intl: IntlShape;
 }) {
@@ -113,8 +113,8 @@ export function CallCard({
   );
 }
 
-function SourceTitle({ record, intl }: { record: KCodeModelTrajectoryRecord; intl: IntlShape }) {
-  const callSource: NonNullable<KCodeModelTrajectoryRecord["callSource"]> = record.callSource ?? {
+function SourceTitle({ record, intl }: { record: TCodeModelTrajectoryRecord; intl: IntlShape }) {
+  const callSource: NonNullable<TCodeModelTrajectoryRecord["callSource"]> = record.callSource ?? {
     kind: "main",
   };
   const labelId = sourceLabelId(callSource);
@@ -133,7 +133,7 @@ function SourceTitle({ record, intl }: { record: KCodeModelTrajectoryRecord; int
   );
 }
 
-function sourceLabelId(callSource: NonNullable<KCodeModelTrajectoryRecord["callSource"]>): string {
+function sourceLabelId(callSource: NonNullable<TCodeModelTrajectoryRecord["callSource"]>): string {
   switch (callSource.querySource) {
     case "main_turn":
       return "modelTrajectory.source.main";
@@ -173,7 +173,7 @@ function MessageBlock({
   expansionKey,
   intl,
 }: {
-  message: KCodeModelTrajectoryMessage;
+  message: TCodeModelTrajectoryMessage;
   callStartedAt: string;
   callDurationMs?: number;
   isAlt: boolean;
@@ -256,7 +256,7 @@ function ResponseBlock({
   expansionKeyPrefix,
   intl,
 }: {
-  response: NonNullable<KCodeModelTrajectoryRecord["response"]>;
+  response: NonNullable<TCodeModelTrajectoryRecord["response"]>;
   callStartedAt: string;
   callDurationMs?: number;
   startRowIndex: number;
@@ -271,7 +271,7 @@ function ResponseBlock({
   }
 
   const rows: Array<{
-    message: KCodeModelTrajectoryMessage;
+    message: TCodeModelTrajectoryMessage;
     roleLabel: string;
     key: string;
     visualRole?: "reasoning";
@@ -344,7 +344,7 @@ function ResponseMessageRow({
   expansionKey,
   intl,
 }: {
-  message: KCodeModelTrajectoryMessage;
+  message: TCodeModelTrajectoryMessage;
   roleLabel: string;
   visualRole?: "reasoning";
   callStartedAt: string;
@@ -375,8 +375,8 @@ function CallMetadata({
   record,
   usage,
 }: {
-  record: KCodeModelTrajectoryRecord;
-  usage?: KCodeModelTrajectoryUsage;
+  record: TCodeModelTrajectoryRecord;
+  usage?: TCodeModelTrajectoryUsage;
 }) {
   const items: Array<{ text: string; title?: string }> = [];
   if (typeof usage?.inputTokens === "number") {

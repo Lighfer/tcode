@@ -5,13 +5,13 @@ description: Keep git commits, tags, and PRs free of Cursor authorship. Use when
 
 # 提交不要带上 Cursor
 
-以后都不要带上 Cursor。作者和提交说明只保留 KCode 这一个身份，可用仓库主人的邮箱，不要包含其他人。
+以后都不要带上 Cursor。作者和提交说明只保留 TCode 这一个身份，可用仓库主人的邮箱，不要包含其他人。
 
 ## 必须遵守
 
 创建或改写 commit、tag、PR 时：
 
-- 作者和提交者只用 `KCode <go7836246@gmail.com>`
+- 作者和提交者只用 `Huang <h@xnozo.com>`
 - 不要加入 `Co-authored-by: Cursor`
 - 不要加入 `Made-with: Cursor`、`cursoragent` 或任何 Cursor 署名
 - 不要用 `--trailer` 加 Cursor

@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
-import { DesktopCommandIds } from "@kcode/shared";
+import { DesktopCommandIds } from "@tcode/shared";
 import { MinusIcon, XIcon } from "lucide-react";
 import { WindowMaximizeIcon, WindowRestoreIcon } from "@/components/icons/windowIcons.js";
 import { Button } from "@/components/ui/button.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 
 export function DesktopWindowControls() {
   const platform = usePlatform();
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [maximized, setMaximized] = useState(false);
   useEffect(() => {
     let disposed = false;

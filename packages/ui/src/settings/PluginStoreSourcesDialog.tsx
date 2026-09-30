@@ -1,8 +1,8 @@
 import { AlertTriangle, Loader2, RefreshCw, Trash2 } from "lucide-react";
-import type { KCodePluginMarketplaceSummary } from "@kcode/shared";
+import type { TCodePluginMarketplaceSummary } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { resolveMarketplaceDisplayName } from "@/settings/pluginSourceLabel.js";
 import {
   isPublicStoreMarketplaceId,
@@ -10,16 +10,16 @@ import {
 } from "@/settings/pluginStoreListing.js";
 
 // 官方市场不可移除：移除后启动时会被重新补种，只会造成「删了又回来」的困惑。
-function isRemovableMarketplace(marketplace: KCodePluginMarketplaceSummary): boolean {
+function isRemovableMarketplace(marketplace: TCodePluginMarketplaceSummary): boolean {
   return !isPublicStoreMarketplaceId(marketplace.id);
 }
 
 function PluginStoreSourceRefreshFailure({
   failure,
 }: {
-  failure: NonNullable<KCodePluginMarketplaceSummary["refreshFailure"]>;
+  failure: NonNullable<TCodePluginMarketplaceSummary["refreshFailure"]>;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <div
       className="mt-1 flex min-w-0 items-start gap-1 text-ui-base text-destructive"
@@ -48,12 +48,12 @@ export function PluginStoreSourcesDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  marketplaces: KCodePluginMarketplaceSummary[];
+  marketplaces: TCodePluginMarketplaceSummary[];
   onUpdateMarketplace: (marketplace: string) => void;
   onRemoveMarketplace: (marketplace: string) => void;
   operationId: string | null;
 }) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const sortedMarketplaces = sortMarketplaceSources(marketplaces, locale);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

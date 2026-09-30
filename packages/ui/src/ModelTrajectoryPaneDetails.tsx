@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import type { KCodeModelTrajectoryContentPart, KCodeModelTrajectoryRecord } from "@kcode/services";
+import type { TCodeModelTrajectoryContentPart, TCodeModelTrajectoryRecord } from "@tcode/services";
 import { Badge } from "@/components/ui/badge.js";
 import { cn } from "@/components/lib/utils.js";
-import type { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
-type IntlShape = ReturnType<typeof useKCodeIntl>["intl"];
+type IntlShape = ReturnType<typeof useTCodeIntl>["intl"];
 
 export function ContentPartView({
   part,
@@ -12,7 +12,7 @@ export function ContentPartView({
   sectionLabel,
   showToolHeader = true,
 }: {
-  part: KCodeModelTrajectoryContentPart;
+  part: TCodeModelTrajectoryContentPart;
   intl: IntlShape;
   sectionLabel?: string;
   showToolHeader?: boolean;
@@ -184,7 +184,7 @@ export function EmptyState({
   );
 }
 
-export function summarizeRecords(records: KCodeModelTrajectoryRecord[]): {
+export function summarizeRecords(records: TCodeModelTrajectoryRecord[]): {
   totalTokens: number;
   models: string[];
 } {

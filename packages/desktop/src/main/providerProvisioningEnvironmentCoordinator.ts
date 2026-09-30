@@ -1,4 +1,4 @@
-import type { ProviderProvisioningTrigger } from "@kcode/shared";
+import type { ProviderProvisioningTrigger } from "@tcode/shared";
 
 type ExecuteSync = (trigger: ProviderProvisioningTrigger) => Promise<void>;
 

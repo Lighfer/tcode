@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MODEL_FALLBACK_CHAIN_LIMIT, type ModelFallbackRef } from "@kcode/shared";
+import { MODEL_FALLBACK_CHAIN_LIMIT, type ModelFallbackRef } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   Select,
@@ -11,7 +11,7 @@ import {
 import { toast } from "@/components/ui/toast.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import {
   readWorkspaceModelFallbackChain,
@@ -31,7 +31,7 @@ export function ModelFallbackSetting({
   workspaceIdentity?: string;
   workspacePath?: string | null;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const { settings, update } = useSettings();
   const [saving, setSaving] = useState(false);
   const workspaceKey = workspacePath

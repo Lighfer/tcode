@@ -3,14 +3,14 @@ import {
   type IMemoryService,
   type ISettingService,
   type ProjectMemoryWorkspaceSummary,
-} from "@kcode/services";
+} from "@tcode/services";
 import {
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_SWITCH,
   TID_SETTINGS_MEMORY_SWITCH,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
 import { Switch } from "@/components/ui/switch.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { ManagedSystemRoleEditor } from "@/settings/ManagedSystemRoleEditor.js";
 import {
   MemorySettingsViewer,
@@ -77,7 +77,7 @@ export function MemorySettingsSection({
   projectMemoryViewerAvailable: boolean;
   workspaceDisplayNames?: readonly string[];
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const catalogRequestIdRef = useRef(0);
   const [pendingManagedSystemRoleEnabled, setPendingManagedSystemRoleEnabled] = useState<
     boolean | null

@@ -1,5 +1,5 @@
-import type { AppSettings, RemoteWorkspaceSessionEntry } from "@kcode/shared";
-import { resolveStartupLocalWorkspaceSessionIndex } from "@kcode/shared";
+import type { AppSettings, RemoteWorkspaceSessionEntry } from "@tcode/shared";
+import { resolveStartupLocalWorkspaceSessionIndex } from "@tcode/shared";
 import {
   buildPersistedWorkspaceSessionEntries,
   buildRemoteWorkspaceSessionEntryMap,

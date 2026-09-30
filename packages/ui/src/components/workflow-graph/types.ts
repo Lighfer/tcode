@@ -1,4 +1,4 @@
-import type { ToolCallCreateWorkflowCausalityGraph } from "@kcode/shared/kcode-protocol-v4";
+import type { ToolCallCreateWorkflowCausalityGraph } from "@tcode/shared/tcode-protocol-v4";
 
 /**
  * The graph the renderer consumes is exactly the bounded display payload from the

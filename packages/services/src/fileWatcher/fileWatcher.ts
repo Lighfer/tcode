@@ -1,6 +1,6 @@
-import type { Event } from "@kcode/rpc";
-import type { FileWatchEvent } from "@kcode/shared";
-import { ServiceChannels } from "@kcode/shared";
+import type { Event } from "@tcode/rpc";
+import type { FileWatchEvent } from "@tcode/shared";
+import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 /**

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { SHORTCUT_COMMANDS, type ShortcutCommandId } from "@kcode/shared";
+import { SHORTCUT_COMMANDS, type ShortcutCommandId } from "@tcode/shared";
 import {
   isEditableShortcutEventTarget,
   isShiftOnlyPrintableBinding,

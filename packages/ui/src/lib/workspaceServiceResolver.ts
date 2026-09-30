@@ -1,4 +1,4 @@
-import type { IServiceAccessor } from "@kcode/services";
+import type { IServiceAccessor } from "@tcode/services";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 
 interface WorkspaceServiceTarget {

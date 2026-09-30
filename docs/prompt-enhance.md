@@ -1,7 +1,7 @@
 # 提示词增强（Prompt Enhance）实现规范
 
 > 本文档是「提示词增强」功能的完整规范：产品规则、状态所有者、接口与验收场景；自包含，不依赖任何外部文档。
-> 源码事实以当前检出的 kcode 仓库为准；本文档与源码冲突时，先对齐本文档再改代码。
+> 源码事实以当前检出的 tcode 仓库为准；本文档与源码冲突时，先对齐本文档再改代码。
 
 ## 问题陈述
 
@@ -32,8 +32,8 @@
 17. 作为用户，我想在三种改写模式（基础 / 编程任务 / 创意）中选择，默认是基础，这样不同场景用不同力度。
 18. 作为用户，我想让改写参考最近几轮对话来消解「那个」「刚才那个报错」这类指代，这样增强结果更贴合上下文。
 19. 作为用户，我想能关掉上下文参考、或调整参考轮数（默认 3 轮），这样我可以控制背景注入。
-20. 作为用户，我想模型通道默认跟随 kcode 当前生效的模型，这样我不用重复配置。
-21. 作为用户，我想改 kcode 的模型配置后增强通道自动跟随，这样我不用手动同步。
+20. 作为用户，我想模型通道默认跟随 tcode 当前生效的模型，这样我不用重复配置。
+21. 作为用户，我想改 tcode 的模型配置后增强通道自动跟随，这样我不用手动同步。
 22. 作为用户，我想能为增强单独指定一个已配置的 provider 和模型，这样我可以用便宜的模型做改写。
 23. 作为用户，我想独立通道下能调推理强度（低/中/高/默认），这样我可以在速度和质量间权衡。
 24. 作为用户，我想在设置里看到当前实际生效的通道与模型名，这样我一眼知道改写会走哪里。
@@ -52,7 +52,7 @@
 ### 模块划分
 
 - **设置 schema**：`packages/shared` 的 appSettings 校验 schema 增加 `promptEnhance` 嵌套对象（见下「设置数据形状」），patch schema 同步。`AppSettings` 类型随 schema 推导更新。
-- **提示词常量与拼装**：新目录 `packages/ui/src/v4/composer/promptEnhance/`，含 8 个纯模块：`prompts.ts`（模板正文与展示用拼装）、`compose.ts`（占位符替换、背景前置、消息组装）、`gates.ts`（行内引用闸与还原闸）、`runTracker.ts`（活动 run 与递增 runId）、`operationId.ts`（跨进程取消句柄生成）、`request.ts`（请求参数组装与请求级超时常量）、`settings.ts`（设置补齐与整对象写回；默认值在模块内联、与 shared 常量逐字一致，由测试的漂移断言锁住两份不漂移）、`selection.ts`（通道解析）。全部不依赖 React，可独立测试；对 `@kcode/shared`、`@kcode/services` 只用 type-only 导入，保证 `tsx --test` 直接加载。
+- **提示词常量与拼装**：新目录 `packages/ui/src/v4/composer/promptEnhance/`，含 8 个纯模块：`prompts.ts`（模板正文与展示用拼装）、`compose.ts`（占位符替换、背景前置、消息组装）、`gates.ts`（行内引用闸与还原闸）、`runTracker.ts`（活动 run 与递增 runId）、`operationId.ts`（跨进程取消句柄生成）、`request.ts`（请求参数组装与请求级超时常量）、`settings.ts`（设置补齐与整对象写回；默认值在模块内联、与 shared 常量逐字一致，由测试的漂移断言锁住两份不漂移）、`selection.ts`（通道解析）。全部不依赖 React，可独立测试；对 `@tcode/shared`、`@tcode/services` 只用 type-only 导入，保证 `tsx --test` 直接加载。
 - **Composer 入口**：新组件 `PromptEnhanceActions` 挂进 `ConversationComposer` 的 `leadingActionsNode`（与模式切换、CUA 入口同簇）；新 hook `usePromptEnhance` 承载增强流程状态机。
 - **设置分区**：新文件 `packages/ui/src/settings/PromptEnhanceSection.tsx`（自包含模式，先例：`ModelFallbackSetting` / `ProactiveSuggestionsSetting`），注册进设置导航（`SettingsSectionId` 增加 `"promptEnhance"`，分组 `basics`）与 SettingsPage 条件渲染链。
 - **i18n**：`zh-CN.ts` 与 `en-US.ts` 两个 locale 文件同步增加 `settings.promptEnhance.*` 与 `chat.toolbar.promptEnhance.*` 文案；无引用的旧 `chat.promptEnhance.*` 一并删除。
@@ -61,9 +61,9 @@
 
 - **草稿文本**：沿用现有双层结构——composer 本地 `text`/`textRef` + per-session 草稿 owner `useDraftConfigControl`（`updateComposerContent`）。增强回填走「编辑器句柄 `setText` + `updateText` + `updateComposerContent`」三连，与发送失败回滚（`restoreSubmittedDraft`）使用同一组写入路径。
 - **还原点**：composer 组件内 ref（内存态，随组件卸载消失），内容为「增强前原文 + 增强结果」两个字符串。不持久化、不进 store。跟随草稿生命周期：草稿 scope 变化、或草稿被清空（发送成功 / 手动清空）即刻失效——否则会留下一个点了必然被拒的「还原」。
-- **设置**：appSettings（`~/.kcode/v2/setting.json`，经 `ISettingService.update(patch)` 原子写盘）。不新增 localStorage 状态。
+- **设置**：appSettings（`~/.tcode/v2/setting.json`，经 `ISettingService.update(patch)` 原子写盘）。不新增 localStorage 状态。
 - **进行中的请求**：hook 内 ref 持有 run tracker；「当前是否有活动 run」与「单调递增的 runId」是两件事，必须分开——用墓碑占位活动 run 会让取消后的下一次点击继续被判成取消，按钮再也发不出请求。runId 只用于丢弃迟到响应，且只增不复用。
-- **取消句柄**：每次增强生成一个可序列化的 `operationId`（`promptEnhance/operationId.ts`），随 `generateWorkspaceText` 一起下发给 Host。hook 用一个 ref 持有「这次请求怎么取消」（operationId + 发起时的 workspace target），发起时固化、作废或正常结束时释放，取消 = 作废 run + 调 `kcodeAgentService.cancelWorkspaceGenerateText`。句柄必须固化 target：scope 变化后组件读到的是新 target，按新 target 发取消会打到另一台 Host 并返回 `cancelled:false`，旧请求继续跑到超时；发起与取消的 target 共用 `buildPromptEnhanceWorkspaceTarget`，避免两处字段漂移。取消是 best-effort：`cancelled:false`（进程已回收 / 请求已结束）与取消 RPC 失败各留一条 `warn` 轨迹，但用户可见结果不变（草稿不动 + toast「已取消」）。**不能靠 AbortSignal**：RPC 实参按 JSON 序列化（见 `packages/rpc/src/serialization.ts` 的 Object fallback），`AbortSignal` 没有可枚举字段，跨进程到服务侧只剩 `{}`，服务里 `params.signal?.addEventListener` 直接抛 `is not a function`。`signal` 字段仍留在服务接口上给同进程调用方用（当前仓库已无调用方传它，Git 提交消息生成也不传），跨进程一律走 `operationId`。
+- **取消句柄**：每次增强生成一个可序列化的 `operationId`（`promptEnhance/operationId.ts`），随 `generateWorkspaceText` 一起下发给 Host。hook 用一个 ref 持有「这次请求怎么取消」（operationId + 发起时的 workspace target），发起时固化、作废或正常结束时释放，取消 = 作废 run + 调 `tcodeAgentService.cancelWorkspaceGenerateText`。句柄必须固化 target：scope 变化后组件读到的是新 target，按新 target 发取消会打到另一台 Host 并返回 `cancelled:false`，旧请求继续跑到超时；发起与取消的 target 共用 `buildPromptEnhanceWorkspaceTarget`，避免两处字段漂移。取消是 best-effort：`cancelled:false`（进程已回收 / 请求已结束）与取消 RPC 失败各留一条 `warn` 轨迹，但用户可见结果不变（草稿不动 + toast「已取消」）。**不能靠 AbortSignal**：RPC 实参按 JSON 序列化（见 `packages/rpc/src/serialization.ts` 的 Object fallback），`AbortSignal` 没有可枚举字段，跨进程到服务侧只剩 `{}`，服务里 `params.signal?.addEventListener` 直接抛 `is not a function`。`signal` 字段仍留在服务接口上给同进程调用方用（当前仓库已无调用方传它，Git 提交消息生成也不传），跨进程一律走 `operationId`。
 - **草稿 scope 防护**：composer 用固定 key 跨 session 复用，因此 scope（`workspaceKey\0sessionId`）变化时会主动作废在途请求并清掉还原点——否则新会话会继承上一个草稿的「还原」按钮和一个不会结束的「增强中」。请求区间内 scope 变化时，迟到的结果一律丢弃：不回填、不立还原点。切会话/切草稿后 composer 属于另一个草稿 owner，回填会直接污染新会话的草稿。
 - **设置写入形状**：`ISettingService.update` 只做外层浅合并（`{ ...current, ...patch }`），嵌套对象是整体替换。因此写回必须提交完整 `promptEnhance` 对象（`mergePromptEnhanceSettingsPatch`），只交单个字段会被 schema 默认值重置掉用户其它选择。
 
@@ -86,9 +86,9 @@ promptEnhance: {
 
 ### 模型调用
 
-- 统一复用现有 `kcodeAgentService.generateWorkspaceText`（Git 提交消息生成同款链路），`querySource` 固定为 `"prompt_enhance"`，调用方传 `operationId`、`maxOutputTokens` 与 `requestTimeoutMs`（请求级 60s）。**不新增 CLI 协议方法、不新增裸 HTTP 客户端。**
+- 统一复用现有 `tcodeAgentService.generateWorkspaceText`（Git 提交消息生成同款链路），`querySource` 固定为 `"prompt_enhance"`，调用方传 `operationId`、`maxOutputTokens` 与 `requestTimeoutMs`（请求级 60s）。**不新增 CLI 协议方法、不新增裸 HTTP 客户端。**
 - **CLI 执行链走流式累积**：`workspace/generateText`（CLI core 的 `generateWorkspaceTextImpl`）此前用 `model.generateText`（AI SDK 非流式 `doGenerate`）。实测部分 openai-compatible 网关的非流式响应包在自定义信封里（如 `{"success":…,"data":…}`），AI SDK 按标准 OpenAI 形状做 schema 校验失败后统一报 `Invalid JSON response`，经失败归类器到 UI 只剩 "Model request failed."；同一网关的流式 SSE 是标准格式（主回合与连通性探测都走流式）。因此该入口改为 `model.streamText` 流式累积出等价结果（text / finishReason / usage / toolCalls，见 `workspace-generate-text-accumulate.ts`），结果形状与非流式返回值一致；Git 提交消息同一入口一并受益。取消不受影响：仍是 operationId → AbortController，流式下中断更及时。
-- **取消通道**：CLI 侧早在 `workspace/generateText` 的 `operationId` 上登记 AbortController（`bootstrap/src/kcode-protocol/server.ts` 的 `withWorkspaceGenerateTextSignal`），`workspace/cancelGenerateText` 按 id 触发。本次只把这条既有能力接到服务面：`KCodeAgentGenerateWorkspaceTextParams` 增加可选 `operationId`（Host 优先用它，缺省时才按 `signal` 自造 uuid），并新增 `cancelWorkspaceGenerateText(params)` 服务方法（控制面 best-effort，超时 5s；目标 workspace 无活跃 Agent 进程时直接返回 `cancelled: false`，不为此启动进程）。UI 因此不新增任何本地进程内状态。
+- **取消通道**：CLI 侧早在 `workspace/generateText` 的 `operationId` 上登记 AbortController（`bootstrap/src/tcode-protocol/server.ts` 的 `withWorkspaceGenerateTextSignal`），`workspace/cancelGenerateText` 按 id 触发。本次只把这条既有能力接到服务面：`TCodeAgentGenerateWorkspaceTextParams` 增加可选 `operationId`（Host 优先用它，缺省时才按 `signal` 自造 uuid），并新增 `cancelWorkspaceGenerateText(params)` 服务方法（控制面 best-effort，超时 5s；目标 workspace 无活跃 Agent 进程时直接返回 `cancelled: false`，不为此启动进程）。UI 因此不新增任何本地进程内状态。
 - **请求必须自带输出预算**：CLI 的模型校验把「请求没给 `maxOutputTokens`」与「超出模型上限」判成同一个错误（`maxOutputTokens is outside the model option range`，见 `adapters/src/model/model.ts` 的 `validateOptions`），而唯一权威上限在 CLI 进程的 `optionSpecs` 里。因此 UI 从 Selection View 的完整 Model Config 读模型声明的上限（`config.optionSpecs.maxOutputTokens.max`）直接作为请求预算——与 `workspace/generateText` 非 git 分支的既有口径一致（普通 Turn 会再按剩余上下文窗口收窄，辅助改写请求没有这个必要）。模型视图还没就绪时增强入口直接禁用（此时构造不出合法请求）；视图就绪但模型已不在已发布列表时不发请求，提示用户重选。
 - **选型必须满足模型的档位契约**：Registry 校验拒绝「options 里没有 reasoningLevel」与「档位不在模型 `optionSpecs.reasoningLevel.values` 内」（`reasoning-level-missing` / `reasoning-level-not-supported`）。所以自动通道沿用 composer 当前选型的档位、独立通道用设置档位，两者都要落到模型声明的档位集合上：设置里的 `"default"` 表示「交给模型默认档」（Model Config 末位即默认档），显式档位不被支持时同样回落到模型默认档并留一条 `warn`（不静默：轨迹里能看到被替换掉的档位）。
 - **自动通道**：基准选型取 **composer 当前草稿的生效选型**（`draftConfig.modelSelection`，即 `resolveComposerModelSelection(draft.modelSelection, modelSelectionView)` 的结果，与工具栏展示、提交门禁同源），模型与推理档位都随之跟随。
@@ -402,16 +402,16 @@ Composer 工具条上的「设置」入口通过现有设置导航意图机制�
 - **run 跟踪模块单测**：取消后仍能发起新 run（不能被上一次的 run 挡住）；取消后迟到的旧结果不得被判成当前 run，旧 run 结束也不能让出新 run 的活动位；只有当前 run 能结束自己。`operationId.ts` 断言前缀与两次调用不重复。
 - **请求参数护栏单测**（`request.ts`）：断言参数对象**不含** `signal`（一旦有人把它加回去，这条测试就红）；`operationId` / `maxOutputTokens` / `requestTimeoutMs` / `querySource` / `messages` 经 `JSON.parse(JSON.stringify(...))` 后原样存活；工作区身份字段仅在赋值时出现。取消句柄的固化逻辑（target 随发起时锁定）在 hook 内，不进单测，靠手动验证覆盖。
 - **设置与选型模块单测**：缺失/半截配置补齐成完整设置；写回 patch 是完整对象。选型解析（`selection.ts`）用 Selection View 替身断言：输出预算取模型声明的上限；档位落在模型档位集合内（设置 `default` → 模型默认档；不支持的档位 → 回落默认档并回传被替换的档位）；自动通道采用传入的当前选型（模型与档位都跟着它走，不再回落 Registry 初始推荐）；缺 currentSelection / 缺 customSelection / 模型不在视图 / 模型配置缺上限或缺档位一律返回 null（不发请求）。
-- 新测试文件必须登记进 `.github/workflows/ci.yml` 的 Focused tests（该工作流按文件显式列测试，不跑全量发现）。若新测试经 import 链间接加载某个 workspace 包的构建产物（该包 `exports` 的子路径指向 `dist/`），必须在同一 step 补一条 `pnpm --filter <包名> build`：CI 是全新检出，根目录 `typecheck` 只做 `--noEmit`、不产出 `dist`，漏构建会让整个文件以 `ERR_MODULE_NOT_FOUND` 失败（core 的附件测试经 hydrator 依赖 `@kcode/dynamic-workflow/projections` 即是此例）。
-- **CLI 流式累积模块单测**（colocated，`node:test`，位置 `apps/kcode-cli/packages/core/src/runtime/methods/workspace-generate-text-accumulate.test.ts`，先例 `model-fallback.test.ts`）：text_delta 顺序拼接；tool_call 按 id 去重；finish 提供 finishReason 与 usage；error 事件按流式错误语义抛出（非 Error 形态不丢信息）；流在 finish 前结束判失败；无 toolCalls 时结果不携带该字段。
+- 若新测试经 import 链间接加载某个 workspace 包的构建产物（该包 `exports` 的子路径指向 `dist/`），运行前必须先 `pnpm --filter <包名> build`：全新检出时根目录 `typecheck` 只做 `--noEmit`、不产出 `dist`，漏构建会让整个文件以 `ERR_MODULE_NOT_FOUND` 失败（core 的附件测试经 hydrator 依赖 `@tcode/dynamic-workflow/projections` 即是此例）。
+- **CLI 流式累积模块单测**（colocated，`node:test`，位置 `apps/tcode-cli/packages/core/src/runtime/methods/workspace-generate-text-accumulate.test.ts`，先例 `model-fallback.test.ts`）：text_delta 顺序拼接；tool_call 按 id 去重；finish 提供 finishReason 与 usage；error 事件按流式错误语义抛出（非 Error 形态不丢信息）；流在 finish 前结束判失败；无 toolCalls 时结果不携带该字段。
 - **手动验证**（`pnpm dev:desktop`）：三档各跑一次增强、进行中取消、还原成功、手改后还原被拒、设置持久化（重启后保留）、总开关关掉后工具条入口消失且进行中请求被取消、重开后模式/通道仍在、自动通道跟随 composer 当前选型——切模型后点增强确认走新模型、切推理档位后确认走新档位；**在途改草稿**——点增强后立刻在输入框里补一段，结果回来时草稿必须保持用户改后的内容、只给「已在增强期间被修改」提示，不得被结果覆盖；**卸载取消**——增强进行中关掉标签页或切走 workspace，再回来不得看到属于上一个会话的成功提示；闸门口径三条——**加了附件仍可增强**（chip 保留、增强结果正常回填）、草稿里插入行内引用（@文件 或 `/命令`）默认被拒、开着「允许改写草稿里的行内引用」时放行且引用变成纯文本；另需覆盖两条模型契约——独立通道把推理档位设成「默认」仍能成功发起（选择必须带模型支持的档位），模型被删除后点击给出「没有可用的增强模型」而不是模型校验错误；以及在非标准 openai-compatible 网关（非流式响应带自定义信封，如 CPA）下增强仍成功。
 - 提交前执行 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`，报告真实结果。
 
 ## 不做的事
 
 - 不做 CDP / DOM 注入；不做写后 DOM 探测、多通路写入重试、注入幂等、页面探针、注入版本号（原生状态写入使这些防护失去意义）。
-- 不做自由填写的 endpoint/key/model 通道；独立通道只从 kcode 已配置 provider 中选择，凭据沿用 provider 体系，设置文件不落地任何密钥。
-- 不做推理强度字段名探测；推理强度复用 kcode 的 reasoningLevel 语义，由 provider 链路处理字段映射。
+- 不做自由填写的 endpoint/key/model 通道；独立通道只从 tcode 已配置 provider 中选择，凭据沿用 provider 体系，设置文件不落地任何密钥。
+- 不做推理强度字段名探测；推理强度复用 tcode 的 reasoningLevel 语义，由 provider 链路处理字段映射。
 - 不自动发送增强结果；不提供「增强并发送」变体。
 - 不持久化还原点；不做多级撤销历史（只有一级还原点）。
 - 不新增 CLI 协议方法：`workspace/generateText` 的 `operationId` 与 `workspace/cancelGenerateText` 已存在，服务面只做透传。

@@ -1,9 +1,9 @@
 import type {
   PluginScope,
   PluginsOverviewResult,
-  KCodePluginsMarketplaceMutationResult,
-} from "@kcode/shared";
-import { ServiceChannels } from "@kcode/shared";
+  TCodePluginsMarketplaceMutationResult,
+} from "@tcode/shared";
+import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IPluginsService {
@@ -25,7 +25,7 @@ export interface IPluginsService {
     workspacePath: string;
     workspaceIdentity?: string;
     marketplace?: string;
-  }): Promise<KCodePluginsMarketplaceMutationResult | void>;
+  }): Promise<TCodePluginsMarketplaceMutationResult | void>;
   installPlugin(params: {
     workspacePath: string;
     workspaceIdentity?: string;

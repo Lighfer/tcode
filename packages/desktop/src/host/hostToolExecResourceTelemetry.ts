@@ -1,9 +1,9 @@
-import type { IDisposable } from "@kcode/rpc";
-import type { IKCodeAgentService } from "@kcode/services";
-import { HostResponseTypes, type ProcessResourceRuntimeSurface } from "@kcode/shared";
+import type { IDisposable } from "@tcode/rpc";
+import type { ITCodeAgentService } from "@tcode/services";
+import { HostResponseTypes, type ProcessResourceRuntimeSurface } from "@tcode/shared";
 
 export function registerHostToolExecResourceTelemetry(options: {
-  agentService: Pick<IKCodeAgentService, "onDynamicToolExecResource">;
+  agentService: Pick<ITCodeAgentService, "onDynamicToolExecResource">;
   postMessage(message: unknown): void;
   runtimeSurface: ProcessResourceRuntimeSurface;
 }): IDisposable {

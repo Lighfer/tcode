@@ -2,7 +2,7 @@ import {
   normalizeModelFallbackChain,
   type AppSettings,
   type ModelFallbackRef,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 export function workspaceModelFallbackKey(
   workspaceIdentity: string | undefined,

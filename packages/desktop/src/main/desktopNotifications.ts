@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Notification } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
-import type { TaskNotificationPayload } from "@kcode/shared";
-import { formatZodError, PlatformChannels, taskNotificationPayloadSchema } from "@kcode/shared";
+import type { TaskNotificationPayload } from "@tcode/shared";
+import { formatZodError, PlatformChannels, taskNotificationPayloadSchema } from "@tcode/shared";
 
 const TASK_NOTIFICATION_DEDUPE_WINDOW_MS = 3000;
 const MAX_ACTIVE_TASK_NOTIFICATIONS = 100;

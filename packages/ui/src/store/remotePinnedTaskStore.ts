@@ -1,20 +1,20 @@
 import { create } from "zustand";
-import type { KCodeTaskMeta } from "@kcode/shared";
-import type { IKCodeTaskService } from "@kcode/services";
+import type { TCodeTaskMeta } from "@tcode/shared";
+import type { ITCodeTaskService } from "@tcode/services";
 import { logger } from "@/logger.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { getRemoteWorkspaceSession } from "@/store/remoteWorkspaceSessionStore.js";
 
 interface RemotePinnedTaskState {
-  itemsByWorkspaceKey: Record<string, KCodeTaskMeta[]>;
+  itemsByWorkspaceKey: Record<string, TCodeTaskMeta[]>;
   loadingByWorkspaceKey: Record<string, boolean>;
   errorByWorkspaceKey: Record<string, string>;
   refreshWorkspace: (params: {
     workspacePath: string;
     workspaceIdentity?: string;
-    kcodeTaskService: Pick<IKCodeTaskService, "listPinnedTasks">;
+    tcodeTaskService: Pick<ITCodeTaskService, "listPinnedTasks">;
   }) => Promise<void>;
-  upsertTask: (task: KCodeTaskMeta) => void;
+  upsertTask: (task: TCodeTaskMeta) => void;
   removeTask: (workspacePath: string, taskId: string, workspaceIdentity?: string) => void;
   clearWorkspace: (workspacePath: string, workspaceIdentity?: string) => void;
 }
@@ -23,7 +23,7 @@ function getWorkspaceKey(workspacePath: string, workspaceIdentity?: string): str
   return buildTaskWorkspaceKey(workspacePath, workspaceIdentity);
 }
 
-function sortPinnedTasks(tasks: KCodeTaskMeta[]): KCodeTaskMeta[] {
+function sortPinnedTasks(tasks: TCodeTaskMeta[]): TCodeTaskMeta[] {
   return [...tasks].sort((left, right) => {
     if (right.updatedAt !== left.updatedAt) {
       return right.updatedAt - left.updatedAt;
@@ -39,7 +39,7 @@ export const useRemotePinnedTaskStore = create<RemotePinnedTaskState>()((set) =>
   itemsByWorkspaceKey: {},
   loadingByWorkspaceKey: {},
   errorByWorkspaceKey: {},
-  async refreshWorkspace({ workspacePath, workspaceIdentity, kcodeTaskService }) {
+  async refreshWorkspace({ workspacePath, workspaceIdentity, tcodeTaskService }) {
     const workspaceKey = getWorkspaceKey(workspacePath, workspaceIdentity);
     set((state) => ({
       loadingByWorkspaceKey: {
@@ -53,7 +53,7 @@ export const useRemotePinnedTaskStore = create<RemotePinnedTaskState>()((set) =>
     }));
 
     try {
-      const items = await kcodeTaskService.listPinnedTasks({
+      const items = await tcodeTaskService.listPinnedTasks({
         workspacePath,
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
       });
@@ -152,6 +152,6 @@ export async function refreshRemotePinnedTasksForSession({
   await useRemotePinnedTaskStore.getState().refreshWorkspace({
     workspacePath,
     workspaceIdentity,
-    kcodeTaskService: session.services.kcodeTaskService,
+    tcodeTaskService: session.services.tcodeTaskService,
   });
 }

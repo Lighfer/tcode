@@ -1,36 +1,36 @@
 /* eslint-disable max-lines -- autoUpdater 需要集中维护 Electron 事件、菜单状态与 IPC 交互，过度拆分会让更新状态流更难追踪 */
-import type { ISettingService } from "@kcode/services";
+import type { ISettingService } from "@tcode/services";
 import {
   DEFAULT_LOCALE,
   desktopMenuMessageIds,
   formatDesktopMenuMessage,
   getDesktopMenuMessage,
   PlatformChannels,
-  KCODE_VERSION,
+  TCODE_VERSION,
   type ElectronReleaseChannel,
   type Locale,
   type PostUpdateReleaseNotesPayload,
   type UpdateCheckResultPayload,
   type UpdateStatePayload,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { app, BrowserWindow, ipcMain, Menu } from "electron";
 import pkg, { CancellationToken } from "electron-updater";
 import semver from "semver";
 import {
   resolveDesktopUpdateFeed,
-  toElectronUpdaterFeedURL,
-} from "../../scripts/github-release-feed.mjs";
+  UPDATE_CHANNEL_BY_RELEASE_CHANNEL,
+} from "../../scripts/update-feed.mjs";
 import { logger } from "./logger.js";
 const { autoUpdater } = pkg;
 
 export const CHECK_FOR_UPDATE_MENU_ID = "check-for-update";
 const AUTO_UPDATE_POLL_INTERVAL_MS = 60 * 60 * 1000;
-const UPDATE_FEED_URL_ENV = "KCODE_UPDATE_FEED_URL";
-const UPDATE_FEED_URL_SWITCH = "--kcode-update-feed-url";
-const DEV_AUTO_UPDATE_ENV = "KCODE_AUTO_UPDATE_DEV";
-const DEV_AUTO_UPDATE_SWITCH = "--kcode-auto-update-dev";
-const DEV_AUTO_UPDATE_VERSION_ENV = "KCODE_AUTO_UPDATE_DEV_VERSION";
-const DEV_AUTO_UPDATE_VERSION_SWITCH = "--kcode-auto-update-dev-version";
+const UPDATE_FEED_URL_ENV = "TCODE_UPDATE_FEED_URL";
+const UPDATE_FEED_URL_SWITCH = "--tcode-update-feed-url";
+const DEV_AUTO_UPDATE_ENV = "TCODE_AUTO_UPDATE_DEV";
+const DEV_AUTO_UPDATE_SWITCH = "--tcode-auto-update-dev";
+const DEV_AUTO_UPDATE_VERSION_ENV = "TCODE_AUTO_UPDATE_DEV_VERSION";
+const DEV_AUTO_UPDATE_VERSION_SWITCH = "--tcode-auto-update-dev-version";
 let readyUpdateVersion: string | null = null;
 let readyUpdateReleaseNotes: PostUpdateReleaseNotesPayload | null = null;
 let readyUpdateRestoredFromPendingReleaseNotes = false;
@@ -74,7 +74,7 @@ type UpdateDownloadedInfoLike = {
   path?: string | null;
   files?: Array<{ url?: string | null } | null> | null;
   packages?: Record<string, { path?: string | null } | null> | null;
-  kcodeReleaseChannel?: ElectronReleaseChannel | null;
+  tcodeReleaseChannel?: ElectronReleaseChannel | null;
   releaseName?: string | null;
   releaseNotes?: string | ReleaseNoteInfoLike[] | null;
   releaseDate?: string | Date | null;
@@ -166,7 +166,7 @@ function resolveDevAutoUpdateVersion(): string | null {
   const configuredVersion =
     process.env[DEV_AUTO_UPDATE_VERSION_ENV]?.trim() ||
     readCommandLineSwitchValue(DEV_AUTO_UPDATE_VERSION_SWITCH)?.trim() ||
-    KCODE_VERSION;
+    TCODE_VERSION;
   const parsed = semver.parse(configuredVersion);
   if (!parsed) {
     logger.warn(`[auto-update] ignore invalid dev update version=${configuredVersion}`);
@@ -240,8 +240,8 @@ function getAutoUpdaterReleaseChannelForCurrentState(): ElectronReleaseChannel {
 function readUpdateInfoReleaseChannel(
   info: UpdateDownloadedInfoLike,
 ): ElectronReleaseChannel | null {
-  return info.kcodeReleaseChannel === "preview" || info.kcodeReleaseChannel === "stable"
-    ? info.kcodeReleaseChannel
+  return info.tcodeReleaseChannel === "preview" || info.tcodeReleaseChannel === "stable"
+    ? info.tcodeReleaseChannel
     : null;
 }
 
@@ -744,29 +744,29 @@ async function syncAutoUpdateCheckChannelFromSettings(
       `[auto-update] ${reason}: check channel ${availableUpdateChannel} -> ${nextChannel}`,
     );
   }
-  // GitHub provider 用 allowPrerelease 区分 stable / preview。
+  // generic provider 用 manifest 文件名（latest*.yml / preview*.yml）区分 stable / preview。
   // 如果 begin 阶段仍用默认 stable 作为 expected channel，冷启动 preview 结果会被误判为 stale。
   availableUpdateChannel = nextChannel;
   activeAutoUpdateCheckChannel = nextChannel;
-  applyDesktopUpdateAllowPrerelease(nextChannel);
+  applyDesktopUpdateChannel(nextChannel);
 }
 
-function applyDesktopUpdateAllowPrerelease(channel: ElectronReleaseChannel): void {
-  autoUpdater.allowPrerelease = channel === "preview";
+function applyDesktopUpdateChannel(channel: ElectronReleaseChannel): void {
+  autoUpdater.channel = UPDATE_CHANNEL_BY_RELEASE_CHANNEL[channel];
+  // channel setter 会顺带打开 allowDowngrade；这里必须复位，否则从 preview 切回 stable 时
+  // 会把已安装的较新 preview 版本"更新"成较旧的正式版。
+  autoUpdater.allowDowngrade = false;
 }
 
 function applyDesktopUpdateFeed(options: InitAutoUpdaterOptions): void {
   const feed = resolveDesktopUpdateFeed({
     isPackaged: app.isPackaged,
-    receivePreviewUpdates: availableUpdateChannel === "preview",
     overrideUrl: options.updateFeedSource?.url,
   });
-  applyDesktopUpdateAllowPrerelease(availableUpdateChannel);
-  autoUpdater.setFeedURL(toElectronUpdaterFeedURL(feed));
+  applyDesktopUpdateChannel(availableUpdateChannel);
+  autoUpdater.setFeedURL(feed);
   logger.info(
-    feed.provider === "generic"
-      ? `[auto-update] generic update feed applied url=${redactUpdateFeedUrlForLog(feed.url)} allowPrerelease=${feed.allowPrerelease}`
-      : `[auto-update] GitHub update feed applied owner=${feed.owner} repo=${feed.repo} allowPrerelease=${feed.allowPrerelease}`,
+    `[auto-update] update feed applied url=${redactUpdateFeedUrlForLog(feed.url)} channel=${availableUpdateChannel}`,
   );
 }
 
@@ -842,7 +842,7 @@ async function persistPendingPostUpdateReleaseNotes(
 /**
  * 待展示说明里的 version 来自「已下载的安装包」；当前进程版本在安装完成前仍可能是旧版，
  * 此时待展示版本高于当前运行版本属于正常中间态，不能丢弃。
- * 若用户跳过自动更新链路（官网安装包等）直接升到更高版本，磁盘里可能仍残留更早一次下载写入的 pending，
+ * 若用户跳过自动更新链路（手动运行安装包等）直接升到更高版本，磁盘里可能仍残留更早一次下载写入的 pending，
  * 此时待展示版本低于已安装版本，应在启动时丢弃，否则会弹出旧版更新说明。
  */
 function shouldDiscardStalePendingReleaseNotes(
@@ -1364,7 +1364,7 @@ export function refreshAutoUpdaterReleaseChannel(
   if (checkForUpdatesInFlight) {
     // 用户可能在启动检查尚未完成时切换 preview 开关。
     // 不能立刻改 availableUpdateChannel，否则旧请求返回时会把旧通道的版本标成新通道；
-    // 这里只记录待刷新通道，等当前 check 收口后再按新通道请求 GitHub Release。
+    // 这里只记录待刷新通道，等当前 check 收口后再按新通道请求更新 manifest。
     pendingManifestReleaseChannelRefresh = nextChannel;
     logger.info(
       `[auto-update] defer ${reason}: check already in flight, next channel=${nextChannel}`,
@@ -1379,10 +1379,10 @@ export function refreshAutoUpdaterReleaseChannel(
   }
 
   logger.info(
-    `[auto-update] ${reason}: refresh GitHub channel ${currentChannel} -> ${nextChannel}`,
+    `[auto-update] ${reason}: refresh update channel ${currentChannel} -> ${nextChannel}`,
   );
   availableUpdateChannel = nextChannel;
-  applyDesktopUpdateAllowPrerelease(nextChannel);
+  applyDesktopUpdateChannel(nextChannel);
   clearAvailableUpdateState();
   setAutoUpdaterMenuState({ kind: "checking", enabled: false });
   const checkId = beginAutoUpdateCheck();
@@ -1509,7 +1509,7 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
       return;
     }
 
-    // 发布链路即使改成“安装包先、latest.yml 后”，GitHub Release 资产仍可能晚于客户端轮询。
+    // 发布链路即使改成“安装包先、latest.yml 后”，更新资产仍可能晚于客户端轮询可见。
     // 如果 checking / downloading 阶段继续并发触发 checkForUpdates，会把同一轮更新流重复拉起，
     // 造成无效请求、噪音日志，甚至把用户看到的菜单状态来回覆盖，所以自动轮询只在 idle 或
     // update-downloaded 态进入；后者继续轮询是为了发现取代已下载版本的新版本。

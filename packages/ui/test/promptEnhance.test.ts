@@ -25,7 +25,7 @@ import {
   mergePromptEnhanceSettingsPatch,
   resolvePromptEnhanceSettings,
 } from "../src/v4/composer/promptEnhance/settings.js";
-import { PROMPT_ENHANCE_SETTINGS_DEFAULTS } from "@kcode/shared";
+import { PROMPT_ENHANCE_SETTINGS_DEFAULTS } from "@tcode/shared";
 
 /** 从基础档用户消息里取出外层 JSON 结构，验证内嵌草稿仍是合法 JSON 字段。 */
 function extractOriginalPromptJson(userMessage: string): unknown {

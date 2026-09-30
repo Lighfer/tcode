@@ -1,9 +1,9 @@
-import type { KCodeTaskGroupColor } from "@kcode/services";
+import type { TCodeTaskGroupColor } from "@tcode/services";
 import { Hash } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { TASK_GROUP_COLOR_CLASS } from "@/workspace-grouped-tasks/types.js";
 
-function TaskGroupColorMark({ color }: { color: KCodeTaskGroupColor }) {
+function TaskGroupColorMark({ color }: { color: TCodeTaskGroupColor }) {
   return (
     <span
       className={cn(
@@ -16,7 +16,7 @@ function TaskGroupColorMark({ color }: { color: KCodeTaskGroupColor }) {
   );
 }
 
-function TaskGroupColorDot({ color }: { color: KCodeTaskGroupColor }) {
+function TaskGroupColorDot({ color }: { color: TCodeTaskGroupColor }) {
   return <span className={cn("size-2.5 shrink-0 rounded-full", TASK_GROUP_COLOR_CLASS[color])} />;
 }
 

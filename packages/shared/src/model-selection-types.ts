@@ -1,5 +1,7 @@
-export const KCODE_AGENT_PROVIDER_NOT_READY_CODE = "KCODE_AGENT_PROVIDER_NOT_READY" as const;
-export const KCODE_AGENT_PROVIDER_NOT_READY_REASON = "provider_not_ready" as const;
+export const TCODE_AGENT_PROVIDER_NOT_READY_CODE = "TCODE_AGENT_PROVIDER_NOT_READY" as const;
+export const TCODE_AGENT_PROVIDER_NOT_READY_REASON = "provider_not_ready" as const;
+export const TCODE_AGENT_PROVIDER_NOT_READY_MESSAGE =
+  "当前没有可用的模型供应商和模型，请先在设置中添加模型供应商。" as const;
 
 export type ModelSelectionGhostReason =
   | "mismatch"

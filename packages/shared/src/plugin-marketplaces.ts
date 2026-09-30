@@ -8,7 +8,7 @@ export interface DefaultPluginMarketplace {
   lastUpdated?: string;
 }
 
-export const KCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID = "kcode-plugins-official";
+export const TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID = "tcode-plugins-official";
 
 export const OFFICIAL_PLUGIN_MARKETPLACE_SOURCE_KIND = "bundled" as const;
 
@@ -38,19 +38,19 @@ export function isRetiredOfficialPluginMarketplaceUrl(url: string): boolean {
 
 /** Settings 三类资源发现共用；Bootstrap 单测与官方 definition 的 defaultEnabled 机械对照。 */
 export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set([
-  "browser-use@kcode-plugins-official",
-  "image-search@kcode-plugins-official",
-  "documents@kcode-plugins-official",
-  "pdf@kcode-plugins-official",
-  "presentations@kcode-plugins-official",
-  "spreadsheets@kcode-plugins-official",
+  "browser-use@tcode-plugins-official",
+  "image-search@tcode-plugins-official",
+  "documents@tcode-plugins-official",
+  "pdf@tcode-plugins-official",
+  "presentations@tcode-plugins-official",
+  "spreadsheets@tcode-plugins-official",
   // node_repl 宿主：不进市场、不对用户露出，也不贡献任何 skill/command/subagent，但必须
   // 始终可用 —— node_repl 的注册门禁是「Browser Use 或 Computer Use 任一启用」，宿主自己
   // 不参与那个判断。Browser Use 默认开着，宿主若默认关就等于它上来就没有宿主。
-  "node-repl-host@kcode-plugins-official",
-  "skill-creator@kcode-plugins-official",
-  "plugin-creator@kcode-plugins-official",
-  "kcode-guide@kcode-plugins-official",
+  "node-repl-host@tcode-plugins-official",
+  "skill-creator@tcode-plugins-official",
+  "plugin-creator@tcode-plugins-official",
+  "tcode-guide@tcode-plugins-official",
   // 电脑控制回退为默认关闭，故 computer-use 不在此名单内。
   // 该集合必须与 official-plugin-definitions.ts 里标了 defaultEnabled 的插件逐一对应，
   // bootstrap 的「Settings 默认启用集合与 CLI 的官方插件声明一致」单测机械对照两者。
@@ -58,16 +58,40 @@ export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set(
 
 export const DEFAULT_PLUGIN_MARKETPLACES: DefaultPluginMarketplace[] = [
   {
-    // KCode 官方唯一市场：只合并本地 seed 分片。不再登记远端 CDN source。
-    id: KCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-    name: KCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-    description: "Official KCode plugins marketplace: built-in plugins bundled with KCode.",
+    // TCode 官方唯一市场：只合并本地 seed 分片。不再登记远端 CDN source。
+    id: TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+    name: TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+    description: "Official TCode plugins marketplace: built-in plugins bundled with TCode.",
     pluginCount: 0,
   },
 ];
 
-// 商店「公开」分段只有一个 KCode 官方市场 id，只展示内置插件。
-export const PUBLIC_STORE_MARKETPLACE_IDS = [KCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID] as const;
+/** 内网 Hub 托管的插件市场 id；必须与 Hub 市场清单的 name 一致。 */
+export const TCODE_HUB_PLUGIN_MARKETPLACE_ID = "tcode-hub";
+
+export const TCODE_HUB_PLUGIN_MARKETPLACE_PATH = "/marketplace/marketplace.json";
+
+/**
+ * Hub 市场的默认登记项。清单地址取决于客户端服务端点（可由环境变量覆盖），
+ * 因此不放进静态的 DEFAULT_PLUGIN_MARKETPLACES，而是按端点在运行时生成。
+ */
+export function createHubPluginMarketplaceDefault(
+  endpointOrigin: string,
+): DefaultPluginMarketplace {
+  return {
+    id: TCODE_HUB_PLUGIN_MARKETPLACE_ID,
+    source: `${endpointOrigin}${TCODE_HUB_PLUGIN_MARKETPLACE_PATH}`,
+    name: TCODE_HUB_PLUGIN_MARKETPLACE_ID,
+    description: "TCode Hub 内网插件市场：由管理员发布，内网用户可直接安装。",
+    pluginCount: 0,
+  };
+}
+
+// 商店「公开」分段：TCode 官方内置市场与内网 Hub 市场。两者都由启动时播种，不可移除。
+export const PUBLIC_STORE_MARKETPLACE_IDS = [
+  TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+  TCODE_HUB_PLUGIN_MARKETPLACE_ID,
+] as const;
 
 export function isPublicStoreMarketplaceId(id: string): boolean {
   return (PUBLIC_STORE_MARKETPLACE_IDS as readonly string[]).includes(id);

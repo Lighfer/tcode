@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 桌面平台 IPC 集中装配，拆散会让权限边界更难审计；行数随平台能力增长。 */
 import { BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
-import { readKCodeStdioTapDevState } from "@kcode/services/node";
+import { readTCodeStdioTapDevState } from "@tcode/services/node";
 import {
   DesktopCommandIds,
   appSettingsPatchSchema,
@@ -20,7 +20,7 @@ import {
   type CreateTempTextAttachmentRequest,
   type UpdateStatePayload,
   type WindowControlsOverlayReadyPayload,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { getInstalledEditors } from "./editors.js";
 import { getApplicationIcon } from "./applicationIcons.js";
 import { exportLogs } from "./exportLogs.js";
@@ -179,7 +179,7 @@ export function registerPlatformIpcHandlers(options: {
     if (typeof active === "boolean") setResourceUsageSamplingActive(event.sender.id, active);
   });
   registerResourceManagerStorageIpc();
-  ipcMain.handle(PlatformChannels.GetKCodeStdioTapDevState, () => readKCodeStdioTapDevState());
+  ipcMain.handle(PlatformChannels.GetTCodeStdioTapDevState, () => readTCodeStdioTapDevState());
   ipcMain.on(PlatformChannels.OpenResourceManager, () => {
     openResourceManager();
   });

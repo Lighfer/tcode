@@ -1,4 +1,4 @@
-import type { BrowserCommand, BrowserCommandResult } from "@kcode/shared";
+import type { BrowserCommand, BrowserCommandResult } from "@tcode/shared";
 import {
   handleCheck,
   handleClick,

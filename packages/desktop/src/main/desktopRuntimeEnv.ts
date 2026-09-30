@@ -2,33 +2,33 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, win32 } from "node:path";
-import type { ConnectOptions } from "@kcode/server/remote";
-import { listSSHConfigAliasesFromLocalConfig } from "@kcode/services/node";
-import { DEV_HELPER_APP_NAME, HELPER_APP_NAME } from "@kcode/kcode-cua/broker/helperConstants";
+import type { ConnectOptions } from "@tcode/server/remote";
+import { listSSHConfigAliasesFromLocalConfig } from "@tcode/services/node";
+import { DEV_HELPER_APP_NAME, HELPER_APP_NAME } from "@tcode/tcode-cua/broker/helperConstants";
 import {
-  KCODE_APP_VERSION_ENV,
-  KCODE_AGENT_RUNTIME,
-  KCODE_DYNAMIC_WORKFLOW_MODE_ENV,
-  KCODE_ENV,
-  KCODE_PRODUCT_FLAVOR,
-  KCODE_RUNTIME_ENV_KEY,
-  KCODE_VERSION,
-  buildKCodeToolEnvPassthroughEnv,
-  resolveRuntimeKCodeEndpointOrigin,
+  TCODE_APP_VERSION_ENV,
+  TCODE_AGENT_RUNTIME,
+  TCODE_DYNAMIC_WORKFLOW_MODE_ENV,
+  TCODE_ENV,
+  TCODE_PRODUCT_FLAVOR,
+  TCODE_RUNTIME_ENV_KEY,
+  TCODE_VERSION,
+  buildTCodeToolEnvPassthroughEnv,
+  resolveRuntimeTCodeEndpointOrigin,
   readProductEndpointEnv,
   pickProductEndpointEnv,
   normalizeDynamicWorkflowMode,
-  readKCodeAgentTelemetryEnv,
-  sanitizeKCodeRuntimeEnv,
-  type KCodeRuntimeEnv,
-} from "@kcode/shared";
+  readTCodeAgentTelemetryEnv,
+  sanitizeTCodeRuntimeEnv,
+  type TCodeRuntimeEnv,
+} from "@tcode/shared";
 import { resolvePlatformKeyForPackagedApp } from "../../scripts/target-platform.mjs";
 import {
   getAppConfigDir,
   getDataBaseDir,
-  KCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV,
-  KCODE_WINDOWS_APP_INSTALL_DIR_ENV,
-} from "@kcode/services/node";
+  TCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV,
+  TCODE_WINDOWS_APP_INSTALL_DIR_ENV,
+} from "@tcode/services/node";
 import {
   resolveRemoteCdnBaseUrls as resolveOrderedRemoteCdnBaseUrls,
   type ResolveRemoteCdnOptions,
@@ -36,12 +36,12 @@ import {
 import { getElectronAppPath, isElectronAppPackaged } from "./desktopElectronApp.js";
 
 const isLocalDevelopmentRuntime = !isElectronAppPackaged();
-export const desktopRuntimeEnv: KCodeRuntimeEnv = isLocalDevelopmentRuntime
+export const desktopRuntimeEnv: TCodeRuntimeEnv = isLocalDevelopmentRuntime
   ? "development"
   : "production";
-// 身份看编译期 flavor 而不是 KCODE_ENV：KCODE_PREVIEW_IDENTITY=1 的生产后端构建同样是 Preview，
+// 身份看编译期 flavor 而不是 TCODE_ENV：TCODE_PREVIEW_IDENTITY=1 的生产后端构建同样是 Preview，
 // 需要独立的应用名、Electron 数据目录和 Helper 安装子目录才能与正式版并排运行。
-const isPreviewPackagedRuntime = !isLocalDevelopmentRuntime && KCODE_PRODUCT_FLAVOR === "preview";
+const isPreviewPackagedRuntime = !isLocalDevelopmentRuntime && TCODE_PRODUCT_FLAVOR === "preview";
 
 function readRuntimeEnvOverride(name: string): string | undefined {
   return process.env[name]?.trim() || undefined;
@@ -52,26 +52,26 @@ function isTruthyRuntimeEnvOverride(name: string): boolean {
   return value === "1" || value === "true" || value === "yes" || value === "on";
 }
 
-// e2e 运行的是生产构建，默认会和本机正式版 KCode 共用 app name / userData，
+// e2e 运行的是生产构建，默认会和本机正式版 TCode 共用 app name / userData，
 // 触发 Electron 单实例锁后只激活已有窗口，Chromedriver 无法接管测试进程。
 // 这里允许测试显式隔离运行时身份，正常桌面/远控路径保持原来的默认值。
 export const runtimeApplicationName =
-  readRuntimeEnvOverride("KCODE_DESKTOP_APPLICATION_NAME") ??
-  (isLocalDevelopmentRuntime ? "KCode Dev" : isPreviewPackagedRuntime ? "KCode Preview" : "KCode");
+  readRuntimeEnvOverride("TCODE_DESKTOP_APPLICATION_NAME") ??
+  (isLocalDevelopmentRuntime ? "TCode Dev" : isPreviewPackagedRuntime ? "TCode Preview" : "TCode");
 // Electron 的 app.getPath("home") 不一定跟随测试进程里的 HOME 覆盖。
-// e2e 默认工作区依赖 home 路径，因此提供显式覆盖，避免测试写到开发者真实 ~/KCodeProject。
-export const runtimeHomePath = readRuntimeEnvOverride("KCODE_DESKTOP_HOME_DIR");
+// e2e 默认工作区依赖 home 路径，因此提供显式覆盖，避免测试写到开发者真实 ~/TCodeProject。
+export const runtimeHomePath = readRuntimeEnvOverride("TCODE_DESKTOP_HOME_DIR");
 // Chromedriver 管理 Electron 时会注入临时 userData；e2e 默认路径模式下导入期不能提前读取 appData。
 export const shouldUseElectronDefaultUserDataPath = isTruthyRuntimeEnvOverride(
-  "KCODE_DESKTOP_USE_ELECTRON_DEFAULT_USER_DATA",
+  "TCODE_DESKTOP_USE_ELECTRON_DEFAULT_USER_DATA",
 );
 export const runtimeUserDataPath =
-  readRuntimeEnvOverride("KCODE_DESKTOP_USER_DATA_DIR") ??
+  readRuntimeEnvOverride("TCODE_DESKTOP_USER_DATA_DIR") ??
   (shouldUseElectronDefaultUserDataPath
     ? undefined
     : join(getElectronAppPath("appData"), runtimeApplicationName));
 export const runtimeSessionDataPath =
-  readRuntimeEnvOverride("KCODE_DESKTOP_SESSION_DATA_DIR") ??
+  readRuntimeEnvOverride("TCODE_DESKTOP_SESSION_DATA_DIR") ??
   (runtimeUserDataPath ? join(runtimeUserDataPath, "session") : undefined);
 // Chromedriver 会注入临时 --user-data-dir，并在该目录等待 DevToolsActivePort。
 // e2e 如果再用 app.setPath 覆盖 userData/sessionData，端口文件会被写到另一个目录，
@@ -89,17 +89,17 @@ export type RemoteAssetDirs = Pick<
 type LocalRuntimeEnv = Record<string, string | undefined>;
 
 export async function isDockerDaemonAvailable(): Promise<boolean> {
-  const { isDockerAvailable } = await import("@kcode/server/remote");
+  const { isDockerAvailable } = await import("@tcode/server/remote");
   return isDockerAvailable();
 }
 
 export async function listAvailableWSLDistros() {
-  const { listWSLDistros } = await import("@kcode/server/remote");
+  const { listWSLDistros } = await import("@tcode/server/remote");
   return listWSLDistros();
 }
 
 export async function listAvailableDockerContainers() {
-  const { listDockerContainers } = await import("@kcode/server/remote");
+  const { listDockerContainers } = await import("@tcode/server/remote");
   return listDockerContainers();
 }
 
@@ -152,7 +152,7 @@ export function loadHostProcessEnvFromLocalFiles(): Record<string, string> {
   if (isElectronAppPackaged()) {
     // 安装包不内嵌 OTLP 端点或鉴权，避免 CI 凭据随产物公开；连接配置由运行时环境提供。
     // 只保留打包身份元数据，缺少端点时不会启用上报。
-    return { KCODE_TELEMETRY_RUNTIME_DISTRIBUTION: "packaged" };
+    return { TCODE_TELEMETRY_RUNTIME_DISTRIBUTION: "packaged" };
   }
 
   const desktopRoot = resolve(import.meta.dirname, "../..");
@@ -194,7 +194,7 @@ export function loadHostProcessEnvFromLocalFiles(): Record<string, string> {
     Object.assign(merged, parsed);
   }
 
-  return applySelectedKCodeEnvLinks(merged);
+  return applySelectedTCodeEnvLinks(merged);
 }
 
 function resolveDevelopmentMockCdnDir(): string {
@@ -203,7 +203,7 @@ function resolveDevelopmentMockCdnDir(): string {
 
 function resolveAvailableDevelopmentMockCdnDir(): string | undefined {
   const mockCdnDir = resolveDevelopmentMockCdnDir();
-  const releaseDir = join(mockCdnDir, "releases", KCODE_VERSION);
+  const releaseDir = join(mockCdnDir, "releases", TCODE_VERSION);
   // 开发态 mock-cdn 是可选离线缓存。当前版本目录不存在时继续传 mockCdnDir，
   // 会让 WSL/SSH 重连先命中一个必然缺失的本地路径，遮蔽已有的 CDN/cache fallback。
   return existsSync(releaseDir) ? mockCdnDir : undefined;
@@ -219,19 +219,19 @@ function isTruthyEnvFlag(value: string | undefined): boolean {
 }
 
 function shouldUseRemoteCdnInDevelopment(localEnv: LocalRuntimeEnv = {}): boolean {
-  return isTruthyEnvFlag(resolveEnvValue("KCODE_DEV_REMOTE_ASSET_USE_CDN", localEnv));
+  return isTruthyEnvFlag(resolveEnvValue("TCODE_DEV_REMOTE_ASSET_USE_CDN", localEnv));
 }
 
 function resolveRemoteCdnBaseUrls(
   options: ResolveRemoteCdnOptions = {},
   localEnv: LocalRuntimeEnv = {},
 ): string[] {
-  const raw = resolveEnvValue("KCODE_REMOTE_ASSET_CDN_BASE_URL", localEnv);
+  const raw = resolveEnvValue("TCODE_REMOTE_ASSET_CDN_BASE_URL", localEnv);
   return resolveOrderedRemoteCdnBaseUrls({
     ...options,
-    env: KCODE_ENV,
+    env: TCODE_ENV,
     overrideBaseUrl: raw,
-    version: KCODE_VERSION,
+    version: TCODE_VERSION,
   });
 }
 
@@ -239,18 +239,18 @@ function resolveEnvValue(envName: string, localEnv: LocalRuntimeEnv = {}): strin
   return process.env[envName]?.trim() || localEnv[envName]?.trim() || undefined;
 }
 
-export function resolveKCodeEndpointEnvBaseOrigin(
+export function resolveTCodeEndpointEnvBaseOrigin(
   localEnv: LocalRuntimeEnv = {},
 ): string | undefined {
   const buildEnv = readProductEndpointEnv();
   // main 进程临时验证更新服务时不会重新写 .env，命令行传入的 endpoint 必须优先于本地文件。
   return (
-    process.env["KCODE_BASE_URL"]?.trim() ||
-    process.env["KCODE_ENDPOINT_ORIGIN"]?.trim() ||
-    localEnv.KCODE_BASE_URL?.trim() ||
-    localEnv.KCODE_ENDPOINT_ORIGIN?.trim() ||
-    buildEnv.KCODE_BASE_URL?.trim() ||
-    buildEnv.KCODE_ENDPOINT_ORIGIN?.trim() ||
+    process.env["TCODE_BASE_URL"]?.trim() ||
+    process.env["TCODE_ENDPOINT_ORIGIN"]?.trim() ||
+    localEnv.TCODE_BASE_URL?.trim() ||
+    localEnv.TCODE_ENDPOINT_ORIGIN?.trim() ||
+    buildEnv.TCODE_BASE_URL?.trim() ||
+    buildEnv.TCODE_ENDPOINT_ORIGIN?.trim() ||
     undefined
   );
 }
@@ -265,26 +265,26 @@ function readDefinedProcessEnv(): Record<string, string> {
   return values;
 }
 
-function applySelectedKCodeEnvLinks(env: Record<string, string>): Record<string, string> {
+function applySelectedTCodeEnvLinks(env: Record<string, string>): Record<string, string> {
   const endpointEnv = {
     ...readProductEndpointEnv(),
     ...env,
-    KCODE_ENV,
+    TCODE_ENV,
   };
 
   return {
     ...pickProductEndpointEnv(endpointEnv),
     ...env,
-    KCODE_BASE_URL: env.KCODE_BASE_URL ?? resolveRuntimeKCodeEndpointOrigin(endpointEnv),
+    TCODE_BASE_URL: env.TCODE_BASE_URL ?? resolveRuntimeTCodeEndpointOrigin(endpointEnv),
   };
 }
 
-function resolveHostProcessNodeEnv(): KCodeRuntimeEnv {
+function resolveHostProcessNodeEnv(): TCodeRuntimeEnv {
   return desktopRuntimeEnv;
 }
 
 function resolveRemoteAssetCacheDir(localEnv: LocalRuntimeEnv = {}): string {
-  const overrideCacheDir = resolveEnvValue("KCODE_REMOTE_ASSET_CACHE_DIR", localEnv);
+  const overrideCacheDir = resolveEnvValue("TCODE_REMOTE_ASSET_CACHE_DIR", localEnv);
   if (overrideCacheDir) {
     // 开发态需要复用正式版 remote cache 验证下载判断，但不能整体切换 Electron userData。
     // 因此只允许覆盖 remote assets cache 目录，避免污染登录态、窗口状态等其它开发数据。
@@ -324,8 +324,8 @@ export function resolveRemoteAssetDirs(
   };
 }
 
-function resolveBundledKCodeAgentBinaryPath(): string | undefined {
-  const runtime = KCODE_AGENT_RUNTIME;
+function resolveBundledTCodeAgentBinaryPath(): string | undefined {
+  const runtime = TCODE_AGENT_RUNTIME;
   const entrySegments = runtime.resolveEntrySegments(process.platform);
   const platformKey = resolvePlatformKeyForPackagedApp();
   const candidates = [
@@ -389,7 +389,7 @@ function resolveBundledLarkCliBinaryPath(): string | undefined {
 }
 
 export function resolveBundledGlmBinaryPath(): string | undefined {
-  return resolveBundledKCodeAgentBinaryPath();
+  return resolveBundledTCodeAgentBinaryPath();
 }
 
 function resolveHostProcessBinaryEnv(
@@ -397,7 +397,7 @@ function resolveHostProcessBinaryEnv(
   hostProcessLocalEnv: Record<string, string>,
   bundledPath: string | undefined,
 ): string | undefined {
-  // KCode Agent 与 app 协议适配强绑定版本，生产包必须优先使用随包携带的固定 runtime。
+  // TCode Agent 与 app 协议适配强绑定版本，生产包必须优先使用随包携带的固定 runtime。
   // 用户机器或本地 .env 里残留的 GLM_BINARY_PATH 即使存在，也可能版本不兼容。
   // 只有 bundled runtime 缺失时才把显式路径作为兜底，避免用户本机 CLI 覆盖内嵌版本。
   if (bundledPath) {
@@ -449,10 +449,10 @@ function resolveDynamicWorkflowModeHostEnv(options: {
 }): Record<string, string> {
   if (!options.isPackaged) {
     const mode = normalizeDynamicWorkflowMode(options.inheritedValue);
-    return mode ? { [KCODE_DYNAMIC_WORKFLOW_MODE_ENV]: mode } : {};
+    return mode ? { [TCODE_DYNAMIC_WORKFLOW_MODE_ENV]: mode } : {};
   }
   if (options.isPreview) {
-    return { [KCODE_DYNAMIC_WORKFLOW_MODE_ENV]: "alwaysOn" };
+    return { [TCODE_DYNAMIC_WORKFLOW_MODE_ENV]: "alwaysOn" };
   }
   return {};
 }
@@ -466,7 +466,7 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     glmBinaryPath,
   );
   const resolvedLarkCliBinaryPath = resolveHostProcessBinaryEnv(
-    "KCODE_LARK_CLI_BINARY",
+    "TCODE_LARK_CLI_BINARY",
     hostProcessLocalEnv,
     larkCliBinaryPath,
   );
@@ -485,74 +485,74 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
           // (1|true|on, case-insensitive). Accepting only the literal "1" silently
           // ignored `true`/`on` set by scripts following the documented dev flow.
           ["1", "true", "on"].includes(
-              rawInheritedEnv.KCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL?.trim().toLowerCase() ?? "",
+              rawInheritedEnv.TCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL?.trim().toLowerCase() ?? "",
             )
-          ? rawInheritedEnv.KCODE_CUA_BUNDLED_HELPER_APP_PATH?.trim() ||
+          ? rawInheritedEnv.TCODE_CUA_BUNDLED_HELPER_APP_PATH?.trim() ||
             join(
-              rawInheritedEnv.KCODE_HOME?.trim() || join(homedir(), ".kcode"),
+              rawInheritedEnv.TCODE_HOME?.trim() || join(homedir(), ".tcode"),
               "computer-use",
               "dev",
               DEV_HELPER_APP_NAME,
             )
           : undefined;
   const windowsAppInstallDir = resolveWindowsAppInstallDirForDataBaseDirGuard();
-  const agentTelemetryEnv = readKCodeAgentTelemetryEnv(rawInheritedEnv);
+  const agentTelemetryEnv = readTCodeAgentTelemetryEnv(rawInheritedEnv);
   // Desktop 身份由 host 从凭据仓库和本机状态读取后可信注入；外部环境只能配置 OTLP 连接，
   // 不能伪造 uid/device/runtime surface 或绕过本地 identity state 的隔离边界。
   for (const key of [
-    "KCODE_TELEMETRY_USER_ID",
-    "KCODE_TELEMETRY_USER_ID_HASH",
-    "KCODE_TELEMETRY_USER_SUBJECT_ID",
-    "KCODE_TELEMETRY_IDENTITY_STATE",
-    "KCODE_TELEMETRY_DEVICE_MID",
-    "KCODE_TELEMETRY_RUNTIME_SURFACE",
+    "TCODE_TELEMETRY_USER_ID",
+    "TCODE_TELEMETRY_USER_ID_HASH",
+    "TCODE_TELEMETRY_USER_SUBJECT_ID",
+    "TCODE_TELEMETRY_IDENTITY_STATE",
+    "TCODE_TELEMETRY_DEVICE_MID",
+    "TCODE_TELEMETRY_RUNTIME_SURFACE",
   ]) {
     delete agentTelemetryEnv[key];
   }
-  const inheritedEnv = applySelectedKCodeEnvLinks({
-    ...sanitizeKCodeRuntimeEnv(rawInheritedEnv),
-    ...buildKCodeToolEnvPassthroughEnv(rawInheritedEnv),
+  const inheritedEnv = applySelectedTCodeEnvLinks({
+    ...sanitizeTCodeRuntimeEnv(rawInheritedEnv),
+    ...buildTCodeToolEnvPassthroughEnv(rawInheritedEnv),
   });
   // A release app must never inherit the local unsigned-Helper escape hatch.
   // Otherwise a developer shell/launchctl variable can make the signed app
   // reject its verified bundled Helper and route onboarding to a stale dev app.
   if (packagedDesktop) {
-    delete inheritedEnv.KCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL;
+    delete inheritedEnv.TCODE_CUA_HELPER_ALLOW_UNSIGNED_LOCAL;
   }
   const dynamicWorkflowModeHostEnv = resolveDynamicWorkflowModeHostEnv({
-    inheritedValue: rawInheritedEnv[KCODE_DYNAMIC_WORKFLOW_MODE_ENV],
+    inheritedValue: rawInheritedEnv[TCODE_DYNAMIC_WORKFLOW_MODE_ENV],
     isPackaged: packagedDesktop,
     isPreview: isPreviewPackagedRuntime,
   });
   // 三层里有两层不写这个键，空对象无法覆盖 inheritedEnv，所以先无条件删掉继承值再按决策 spread 回去。
   // 少了这一行，production 包和 dev 的非法取值都会原样穿透到 Host。
-  delete inheritedEnv[KCODE_DYNAMIC_WORKFLOW_MODE_ENV];
+  delete inheritedEnv[TCODE_DYNAMIC_WORKFLOW_MODE_ENV];
 
   return {
     ...inheritedEnv,
     // OTLP 凭据只定向传到 host；host 初始化 services 时会立即捕获并从 process.env 清除，
     // 后续只在启动 Agent 时短暂注入，不会进入 Bash/MCP/tool env。
     ...agentTelemetryEnv,
-    // KCode 运行时不再使用 NODE_ENV；它会被用户 shell、包管理器和测试框架复用。
-    // 这里显式下发 KCODE_RUNTIME_ENV，并在继承环境里清掉 NODE_ENV，避免 host/agent/Bash 被污染。
-    [KCODE_RUNTIME_ENV_KEY]: resolveHostProcessNodeEnv(),
+    // TCode 运行时不再使用 NODE_ENV；它会被用户 shell、包管理器和测试框架复用。
+    // 这里显式下发 TCODE_RUNTIME_ENV，并在继承环境里清掉 NODE_ENV，避免 host/agent/Bash 被污染。
+    [TCODE_RUNTIME_ENV_KEY]: resolveHostProcessNodeEnv(),
     // 显式注入编译期产品身份，保证主进程与 host 的身份语义一致；地址独立解析。
-    // inheritedEnv 从 .env 通用变量补齐 KCode/ZAI 链接，未覆盖时统一使用线上默认值。
-    KCODE_ENV,
+    // inheritedEnv 从 .env 通用变量补齐 TCode/ZAI 链接，未覆盖时统一使用线上默认值。
+    TCODE_ENV,
     // Preview 与生产版共享任务、配置和凭据，但不同版本的 Helper 不能互相覆盖或触发降级保护。
-    // 只隔离 computer-use 下的运行组件，不改写 KCODE_HOME / KCODE_DATA_BASE_DIR 业务数据根。
-    ...(isPreviewPackagedRuntime ? { KCODE_CUA_HELPER_INSTALL_VARIANT: "preview" } : {}),
+    // 只隔离 computer-use 下的运行组件，不改写 TCODE_HOME / TCODE_DATA_BASE_DIR 业务数据根。
+    ...(isPreviewPackagedRuntime ? { TCODE_CUA_HELPER_INSTALL_VARIANT: "preview" } : {}),
     // Dynamic Workflow 灰度的本地覆盖：Main 决策后写入，production 包为空对象（继承值已在上面删除）。
     ...dynamicWorkflowModeHostEnv,
     // 模型请求默认 header 由 agent 进程构造，过去只继承 shell env 导致桌面启动时拿不到 app 版本。
     // 这里从 main 进程显式下发，agent 子进程继承 host env 后即可稳定写入请求 header。
-    [KCODE_APP_VERSION_ENV]: KCODE_VERSION,
-    ...(dataBaseDir !== homedir() ? { KCODE_DATA_BASE_DIR: dataBaseDir } : {}),
-    ...(windowsAppInstallDir ? { [KCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir } : {}),
+    [TCODE_APP_VERSION_ENV]: TCODE_VERSION,
+    ...(dataBaseDir !== homedir() ? { TCODE_DATA_BASE_DIR: dataBaseDir } : {}),
+    ...(windowsAppInstallDir ? { [TCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir } : {}),
     ...(bundledCuaHelperAppPath
-      ? { [KCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]: bundledCuaHelperAppPath }
+      ? { [TCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]: bundledCuaHelperAppPath }
       : {}),
     ...(resolvedGlmBinaryPath ? { GLM_BINARY_PATH: resolvedGlmBinaryPath } : {}),
-    ...(resolvedLarkCliBinaryPath ? { KCODE_LARK_CLI_BINARY: resolvedLarkCliBinaryPath } : {}),
+    ...(resolvedLarkCliBinaryPath ? { TCODE_LARK_CLI_BINARY: resolvedLarkCliBinaryPath } : {}),
   };
 }

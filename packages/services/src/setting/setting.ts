@@ -1,9 +1,9 @@
-import type { AppSettings } from "@kcode/shared";
+import type { AppSettings } from "@tcode/shared";
 import type {
   ManagedSystemRoleEditorSnapshot,
   ManagedSystemRolePreset,
 } from "./managedSystemRoleProjection.js";
-import { ServiceChannels } from "@kcode/shared";
+import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface ISettingService {

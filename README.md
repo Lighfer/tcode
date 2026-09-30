@@ -1,20 +1,14 @@
-# KCode
+# TCode
 
 <div align="center">
-  <img src="public/logo/kcode-app-icon.png" alt="KCode" width="128" height="128" />
+  <img src="public/logo/tcode-app-icon.png" alt="TCode" width="128" height="128" />
 </div>
 <p align="center">
   简体中文 | <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://linux.do"><img src="https://img.shields.io/badge/LINUX-DO-ffb000?style=for-the-badge&labelColor=24292f" alt="LINUX DO" /></a>
-</p>
-<p align="center">
-  <a href="https://kcode.wiki"><img src="https://img.shields.io/badge/Website-kcode.wiki-111111" alt="Website" /></a>
-  <a href="https://github.com/7836246/kcode/releases/latest"><img src="https://img.shields.io/github/v/release/7836246/kcode?label=Release" alt="Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-green" alt="License" /></a>
-  <a href="https://github.com/7836246/kcode/stargazers"><img src="https://img.shields.io/github/stars/7836246/kcode" alt="Stars" /></a>
 </p>
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white" alt="macOS" />
@@ -23,28 +17,55 @@
 </p>
 
 <div align="center">
-  <img src="public/screenshots/kcode-hero.png" alt="KCode" width="920" />
+  <img src="public/screenshots/tcode-hero.png" alt="TCode" width="920" />
 </div>
 
-**KCode** 是开源 AI 编程工作台，提供桌面应用、浏览器界面和终端 Agent。自行配置模型供应商即可使用。
+**TCode** 是开源 AI 编程工作台，提供桌面应用、浏览器界面和终端 Agent。自行配置模型供应商即可使用。
 
 ## 安装
 
-安装包在 [GitHub Releases](https://github.com/7836246/kcode/releases/latest)。维护者尚未配齐签名证书时，包是未签名的，下载后按系统提示放行：
+TCode 面向内网使用，安装包由维护者离线打包后分发；装好之后，客户端会自动从内网更新服务器检查并升级。安装包未签名，按系统提示放行：
 
-- **macOS**：拖进应用程序后若提示「已损坏」，执行 `xattr -dr com.apple.quarantine /Applications/KCode.app`
+- **macOS**：拖进应用程序后若提示「已损坏」，执行 `xattr -dr com.apple.quarantine /Applications/TCode.app`
 - **Windows**：SmartScreen 若提示无法识别，选「更多信息」→「仍要运行」
 - **Linux**：AppImage 先 `chmod +x`；deb / rpm 用发行版包管理器安装
 
-更完整的步骤见 [安装文档](https://kcode.wiki/docs/install)。
+## 快速开始
+
+- **使用者**：安装维护者分发的安装包，进入 设置 → 模型设置 添加模型供应商即可开始，详见 [使用手册](docs/user-guide.md)。
+- **管理员**：在内网服务器部署 TCode Hub（Docker，支持 Linux ARM64 / AMD64），提供自动更新、插件市场、会话分享等服务，详见 [部署手册](docs/deployment.md)。
+- **开发者**：
+
+  ```bash
+  pnpm install
+  pnpm bootstrap
+  pnpm dev:desktop
+  ```
+
+  环境要求、测试与打包见 [开发手册](docs/development.md)。
+
+## 文档
+
+| 文档                                      | 面向   | 内容                                                          |
+| ----------------------------------------- | ------ | ------------------------------------------------------------- |
+| [使用手册](docs/user-guide.md)            | 使用者 | 安装、模型与 MCP 配置、插件商店、会话分享、自动更新、常见问题 |
+| [部署手册](docs/deployment.md)            | 管理员 | Hub 部署、发布安装包与更新、客户端验证、升级与备份            |
+| [开发手册](docs/development.md)           | 开发者 | 环境、日常开发、测试与静态检查、桌面与 Hub 打包、同步上游     |
+| [零外联验证](docs/egress-verification.md) | 开发者 | 验证应用不主动访问互联网的方法、判定标准与局限                |
+| [TCode Hub](apps/tcode-hub/README.md)     | 管理员 | Hub 的构建、部署、运维与发布内容                              |
+| [参与贡献](CONTRIBUTING.md)               | 开发者 | 改代码约定、离线发布流程、签名                                |
 
 ## 上游
 
-相对 [ZCode](https://github.com/zai-org/ZCode) 公开源码，KCode 主要改了这些：
+相对 [ZCode](https://github.com/zai-org/ZCode) 公开源码，TCode 主要改了这些：
 
-- 产品名、图标、命令和环境变量统一为 KCode
+- 产品名、图标、命令和环境变量统一为 TCode
 - 去掉智谱 / Z.ai 登录、OAuth、套餐和升级实现，改为自行配置供应商
 - 官方插件市场改为仓库内置目录，不再拉取 Z.ai CDN
+- 运行时不主动访问互联网：遥测与统计固定关闭，网页抓取与网络搜索默认关闭，自动更新只请求内网更新服务器
+- 新增内网服务 [TCode Hub](apps/tcode-hub/README.md)，承担客户端配置、更新源、插件市场、会话分享等原本依赖云端的能力
+- 移除 IM 机器人（Bots）；闲时任务、套餐与额度、官方 MCP 等云端能力已停用
+- 桌面安装包离线打包，仓库不提供 CI 发布流水线
 - 内置插件创建器；设置里可开关并编辑自定义系统角色
 - 批准菜单和计划模式的交互按本仓库的产品规则收口
 

@@ -1,8 +1,8 @@
 import { SelectionActionMenu } from "@/v4/SelectionActionMenu.js";
 import { useTextSelection } from "@/hooks/useTextSelection.js";
 import { useCallback, useRef, type RefObject } from "react";
-import type { ConversationRow } from "@kcode/shared/kcode-protocol-v4";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { ConversationRow } from "@tcode/shared/tcode-protocol-v4";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   createConversationSelectionReference,
   type ConversationSelectionContentType,
@@ -53,7 +53,7 @@ export function ConversationSelectionTooltip({
   onAddToCurrentTask: (reference: ConversationSelectionReference) => void;
   onAskInSideChat: (reference: ConversationSelectionReference) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const inspectSelection = useCallback((): TooltipState | null => {

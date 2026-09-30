@@ -4,7 +4,7 @@ import {
   TID_RESOURCE_MANAGER_STORAGE_CONFIRM_ACCEPT,
   TID_RESOURCE_MANAGER_STORAGE_CONFIRM_CANCEL,
   TID_RESOURCE_MANAGER_STORAGE_CONFIRM_DIALOG,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,7 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatBytes } from "@/resource-manager/resourceUsageView.js";
 import { storageCategoryTitleId } from "./storageCategoryPresentation.js";
 
@@ -35,7 +35,7 @@ export function StorageCleanConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <AlertDialog
       open={target !== null}

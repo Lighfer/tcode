@@ -9,9 +9,9 @@ import {
   type SessionSummary,
   type SessionsIndexTopicFrame,
   type TopicFrameDeliveryKind,
-} from "@kcode/shared/kcode-protocol-v4";
-import { isKCodeFileLockTimeoutError } from "@kcode/shared";
-import { KCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "@kcode/services";
+} from "@tcode/shared/tcode-protocol-v4";
+import { isTCodeFileLockTimeoutError } from "@tcode/shared";
+import { TCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "@tcode/services";
 import { logger } from "@/logger.js";
 import type { SessionsIndexTransport } from "@/v4/agentSessionsIndexTransport.js";
 
@@ -41,7 +41,7 @@ const TRANSIENT_SUBSCRIBE_RETRY_DELAYS_MS = [250, 1_000, 3_000] as const;
 const ERROR_RECOVERY_RETRY_DELAYS_MS = [5_000, 15_000, 60_000] as const;
 
 function isTransientSubscribeError(error: unknown): boolean {
-  if (isKCodeFileLockTimeoutError(error)) {
+  if (isTCodeFileLockTimeoutError(error)) {
     return true;
   }
   const code =
@@ -63,7 +63,7 @@ function isRuntimeUnavailableError(error: unknown): boolean {
     typeof error === "object" &&
     error !== null &&
     "code" in error &&
-    (error as { code?: unknown }).code === KCODE_AGENT_RUNTIME_UNAVAILABLE_CODE
+    (error as { code?: unknown }).code === TCODE_AGENT_RUNTIME_UNAVAILABLE_CODE
   );
 }
 

@@ -1,4 +1,4 @@
-import type { ConversationRow, SessionPhase } from "@kcode/shared/kcode-protocol-v4";
+import type { ConversationRow, SessionPhase } from "@tcode/shared/tcode-protocol-v4";
 
 interface AssistantPreviewPptxCompletedTurn {
   turnId: string;

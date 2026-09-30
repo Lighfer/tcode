@@ -1,4 +1,4 @@
-import type { WorkflowRunState } from "@kcode/shared/kcode-protocol-v4";
+import type { WorkflowRunState } from "@tcode/shared/tcode-protocol-v4";
 import type { StepRunStatus } from "@/components/workflow-graph/types.js";
 
 /**

@@ -1,4 +1,4 @@
-import { modelSelectionSchema, type ModelSelection } from "@kcode/shared";
+import { modelSelectionSchema, type ModelSelection } from "@tcode/shared";
 
 export function normalizeSubagentModelSelection(
   selection: ModelSelection | undefined,

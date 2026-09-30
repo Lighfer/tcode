@@ -8,14 +8,14 @@ import {
   createNodeProviderRuntimePathEnv,
   NodeModelSelectionConfigRepository,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
-} from "@kcode/provider-node";
+} from "@tcode/provider-node";
 import { getAppConfigDir as resolveAppConfigDir } from "./paths.js";
-import { buildLocalMediaPreviewUrl, type ProviderProvisioningTrigger } from "@kcode/shared";
+import { buildLocalMediaPreviewUrl, type ProviderProvisioningTrigger } from "@tcode/shared";
 
 export {
-  materializeKCodeBuiltinProviderConfig,
-  KCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV,
-} from "@kcode/provider-node";
+  materializeTCodeBuiltinProviderConfig,
+  TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV,
+} from "@tcode/provider-node";
 
 export { createFileService } from "./file/fileService.js";
 export {
@@ -41,8 +41,8 @@ export {
   parseFsFaultRulesFromEnvValue,
   resetProcessFsFaultInjectorForTests,
   setFsFaultInjectorForTests,
-  KCODE_E2E_FS_FAULTS_ALLOW_ENV,
-  KCODE_E2E_FS_FAULTS_ENV,
+  TCODE_E2E_FS_FAULTS_ALLOW_ENV,
+  TCODE_E2E_FS_FAULTS_ENV,
 } from "./fs/fsFaultInjection.js";
 export type {
   FsFaultCheckInput,
@@ -55,7 +55,7 @@ export type {
 export {
   setDataBaseDir,
   getDataBaseDir,
-  getKCodeDataRootDir,
+  getTCodeDataRootDir,
   getConversationWorkspaceDir,
   getAppConfigDir,
   getExportLogStageDir,
@@ -63,7 +63,7 @@ export {
   getGitCheckpointIndexRootDir,
   copyDataDirectory,
   validateDataBaseDirTarget,
-  KCODE_WINDOWS_APP_INSTALL_DIR_ENV,
+  TCODE_WINDOWS_APP_INSTALL_DIR_ENV,
 } from "./paths.js";
 export { createGitService } from "./git/gitService.js";
 export { GitCommitMessageGenerator } from "./git/gitCommitMessageGenerator.js";
@@ -77,29 +77,28 @@ export {
 } from "./setting/settingService.js";
 export { createCredentialService } from "./credential/credentialService.js";
 export { createBroadcastService } from "./broadcast/broadcastService.js";
-export { createKCodeAgentService } from "./kcode-agent/kcodeAgentService.js";
-export { createKCodeTaskServiceAdapter } from "./kcode-agent/kcodeTaskServiceAdapter.js";
-export { createBotsService } from "./bots/botsService.js";
-export { createKCodeSessionService } from "./kcode-session/kcodeSessionService.js";
+export { createTCodeAgentService } from "./tcode-agent/tcodeAgentService.js";
+export { createTCodeTaskServiceAdapter } from "./tcode-agent/tcodeTaskServiceAdapter.js";
+export { createTCodeSessionService } from "./tcode-session/tcodeSessionService.js";
 export {
-  resolveDefaultKCodeAgentCommand,
-  KCodeAgentProcessManager,
-} from "./kcode-agent/kcodeAgentProcessManager.js";
+  resolveDefaultTCodeAgentCommand,
+  TCodeAgentProcessManager,
+} from "./tcode-agent/tcodeAgentProcessManager.js";
 export type {
-  KCodeAgentCommand,
-  KCodeAgentCommandResolver,
-  KCodeAgentCommandResolverContext,
-  KCodeAgentProcessManagerOptions,
-} from "./kcode-agent/kcodeAgentProcessManager.js";
-export { KCodeProtocolClient } from "./kcode-agent/kcodeProtocolClient.js";
-export type { KCodeProtocolTransport } from "./kcode-agent/kcodeProtocolTransport.js";
-export { KCodeStdioTransport } from "./kcode-agent/kcodeStdioTransport.js";
+  TCodeAgentCommand,
+  TCodeAgentCommandResolver,
+  TCodeAgentCommandResolverContext,
+  TCodeAgentProcessManagerOptions,
+} from "./tcode-agent/tcodeAgentProcessManager.js";
+export { TCodeProtocolClient } from "./tcode-agent/tcodeProtocolClient.js";
+export type { TCodeProtocolTransport } from "./tcode-agent/tcodeProtocolTransport.js";
+export { TCodeStdioTransport } from "./tcode-agent/tcodeStdioTransport.js";
 export {
-  getKCodeStdioTapDevLogDir,
-  readKCodeStdioTapDevState,
-  setKCodeStdioTapDevEnabled,
-} from "./kcode-agent/kcodeStdioTapDevConfig.js";
-export type { KCodeStdioTapDevState } from "@kcode/shared";
+  getTCodeStdioTapDevLogDir,
+  readTCodeStdioTapDevState,
+  setTCodeStdioTapDevEnabled,
+} from "./tcode-agent/tcodeStdioTapDevConfig.js";
+export type { TCodeStdioTapDevState } from "@tcode/shared";
 export {
   createCuaHelperInstaller,
   requestHelperAccessibilityPermissionViaLaunchServices,
@@ -261,10 +260,10 @@ import { ISettingService } from "./setting/setting.js";
 import { IOnboardingRecordService } from "./onboarding/onboardingRecord.js";
 import { ICredentialService } from "./credential/credential.js";
 import { IBroadcastService } from "./broadcast/broadcast.js";
-import { IKCodeTaskService } from "./session/kcodeTaskService.js";
-import { IKCodeAgentService } from "./kcode-agent/kcodeAgent.js";
-import type { CuaOperationStateReporter } from "./kcode-agent/cuaOperationTurnTracker.js";
-import { IKCodeSessionService } from "./kcode-session/kcodeSession.js";
+import { ITCodeTaskService } from "./session/tcodeTaskService.js";
+import { ITCodeAgentService } from "./tcode-agent/tcodeAgent.js";
+import type { CuaOperationStateReporter } from "./tcode-agent/cuaOperationTurnTracker.js";
+import { ITCodeSessionService } from "./tcode-session/tcodeSession.js";
 import {
   createUnsupportedConversationShareService,
   IConversationShareService,
@@ -275,6 +274,7 @@ import {
   conversationShareConnectionScopeFactory,
 } from "./conversation-share/conversationShareService.js";
 import { createLocalConversationShareArtifactSource } from "./conversation-share/conversationShareArtifactSource.js";
+import { createConversationShareDeviceTokenProvider } from "./conversation-share/conversationShareDeviceToken.js";
 import { ConversationShareHttpClient } from "./conversation-share/conversationShareHttpClient.js";
 import { IFileWatcherService } from "./fileWatcher/fileWatcher.js";
 import { IUsageStatsService } from "./usage-stats/usageStats.js";
@@ -290,7 +290,6 @@ import { ICommandsService } from "./commands/commands.js";
 import { IHooksService } from "./hooks/hooks.js";
 import { IMemoryService } from "./memory/memory.js";
 import { ISettingsSyncService } from "./settings-sync/settingsSync.js";
-import { IBotsService } from "./bots/bots.js";
 import { IPromptAttachmentTransferService } from "./prompt-attachment-transfer/promptAttachmentTransfer.js";
 import { createFileService } from "./file/fileService.js";
 import { createMediaPreviewService } from "./media-preview/mediaPreview.js";
@@ -305,21 +304,19 @@ import { createOnboardingRecordService } from "./onboarding/onboardingRecordServ
 import { createObservableSettingService } from "./setting/observableSettingService.js";
 import { createCredentialService } from "./credential/credentialService.js";
 import { createBroadcastService } from "./broadcast/broadcastService.js";
-import { createKCodeAgentService } from "./kcode-agent/kcodeAgentService.js";
-import type { KCodeAgentCommandResolver } from "./kcode-agent/kcodeAgentProcessManager.js";
-import { buildAgentTelemetrySpawnEnv } from "./kcode-agent/agentTelemetryEnv.js";
-import { resolveKCodeAgentPresentationSurface } from "./kcode-agent/kcodeAgentPresentationSurface.js";
-import { createKCodeTaskServiceAdapter } from "./kcode-agent/kcodeTaskServiceAdapter.js";
-import { createBotsService } from "./bots/botsService.js";
-import { createBotRemoteWorkspaceService } from "./bots/botRemoteWorkspaceBridge.js";
-import { createKCodeSessionService } from "./kcode-session/kcodeSessionService.js";
-import { createKCodeTaskIndexSyncer } from "./kcode-agent/kcodeTaskIndexSyncer.js";
+import { createTCodeAgentService } from "./tcode-agent/tcodeAgentService.js";
+import type { TCodeAgentCommandResolver } from "./tcode-agent/tcodeAgentProcessManager.js";
+import { buildAgentTelemetrySpawnEnv } from "./tcode-agent/agentTelemetryEnv.js";
+import { resolveTCodeAgentPresentationSurface } from "./tcode-agent/tcodeAgentPresentationSurface.js";
+import { createTCodeTaskServiceAdapter } from "./tcode-agent/tcodeTaskServiceAdapter.js";
+import { createTCodeSessionService } from "./tcode-session/tcodeSessionService.js";
+import { createTCodeTaskIndexSyncer } from "./tcode-agent/tcodeTaskIndexSyncer.js";
 import { TaskIndexRepo } from "./session/taskIndexRepo.js";
 import type { SessionMessageSendRequested } from "#src/session/sessionMailbox.js";
 import { createFileWatcherService } from "./fileWatcher/fileWatcherService.js";
-import { readLegacyKCodeConfigProviders } from "./model-provider/legacyKCodeConfigProviderReader.js";
+import { readLegacyTCodeConfigProviders } from "./model-provider/legacyTCodeConfigProviderReader.js";
 import { createProviderConfigRuntime } from "./model-provider/providerConfigRuntime.js";
-import { fetchKCodeBuiltinRemoteRelease } from "./model-provider/kcodeBuiltinRemoteConfig.js";
+import { fetchTCodeBuiltinRemoteRelease } from "./model-provider/tcodeBuiltinRemoteConfig.js";
 import {
   createProviderRuntimeFromConfigRuntime,
   type ProviderRuntime,
@@ -372,7 +369,7 @@ import {
   buildAgentRuntimeEnv,
 } from "./runtime-tools/agentProxyEnv.js";
 import { ensureAppCaCert } from "./runtime-tools/appCaCert.js";
-import { buildHelperOpenArgs, isCuaLocalDevelopmentRuntime } from "@kcode/kcode-cua/broker/server";
+import { buildHelperOpenArgs, isCuaLocalDevelopmentRuntime } from "@tcode/tcode-cua/broker/server";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import { IOffPeakTaskService } from "./session/offPeakTask.js";
 import { createOfficialMcpAuthHeadersResolver } from "./official-mcp/officialMcpCredentials.js";
@@ -390,7 +387,7 @@ import {
   ICuaPipSessionService,
   isCuaHelperError,
   isOfficialCuaPluginEnabledForWorkspace,
-  isPotentialKCodeCuaAgentMcpServer,
+  isPotentialTCodeCuaAgentMcpServer,
   isScreenCaptureProbeSuccess,
   markCuaProductHelperAgentEnvUnavailable,
   reapOrphanedHelpers,
@@ -416,34 +413,35 @@ import {
 } from "#src/cua-permission-broker/windowsCuaDevRuntime.js";
 import { createCanonicalCuaHelperInstaller } from "./cua-permission-broker/cuaHelperInstaller.js";
 import { WindowsCuaHelperHost } from "#src/cua-permission-broker/windowsCuaDevHelperHost.js";
-import { DEV_HELPER_APP_NAME, HELPER_APP_NAME } from "@kcode/kcode-cua/broker/helperConstants";
-import { resolveBrokerSocketPath } from "@kcode/kcode-cua/broker/socketPath";
+import { DEV_HELPER_APP_NAME, HELPER_APP_NAME } from "@tcode/tcode-cua/broker/helperConstants";
+import { resolveBrokerSocketPath } from "@tcode/tcode-cua/broker/socketPath";
 import {
-  DEFAULT_KCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
+  DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
   formatLogPrefix,
   type ServiceAuthorityMode,
-  resolveRuntimeKCodeEndpointOrigin,
+  resolveRuntimeTCodeEndpointOrigin,
   type BrowserBackendDescriptor,
   type BrowserClientMode,
   type BrowserCommand,
-  isKCodeCuaMcpCommand,
-  isKCodeCuaMcpPackageArg,
-  isKCodeCuaInternalFeatureEnabled,
-  KCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
-  type KCodeAutomation,
-  type KCodeAutomationRun,
-  getCapturedKCodeAgentTelemetryEnv,
-  KCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
-  KCODE_VERSION,
-  buildRuntimeKCodeApiUrl,
-} from "@kcode/shared";
+  isTCodeCuaMcpCommand,
+  isTCodeCuaMcpPackageArg,
+  isTCodeCuaInternalFeatureEnabled,
+  TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
+  type TCodeAutomation,
+  type TCodeAutomationRun,
+  getCapturedTCodeAgentTelemetryEnv,
+  TCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
+  TCODE_VERSION,
+  buildRuntimeTCodeApiUrl,
+} from "@tcode/shared";
 
-// 这些 conversation-share 实现依赖 Node 文件系统；仅通过 @kcode/services/node 暴露，
+// 这些 conversation-share 实现依赖 Node 文件系统；仅通过 @tcode/services/node 暴露，
 // 防止 browser-safe 根入口把 node:* 依赖带进 renderer。
 export {
   ConversationShareService,
   ConversationShareHttpClient,
   conversationShareConnectionScopeFactory,
+  createConversationShareDeviceTokenProvider,
 };
 
 interface ServiceWithDisposeAll {
@@ -608,10 +606,10 @@ export function shouldEnableDefaultCuaProductHelper(
     env?: NodeJS.ProcessEnv;
   } = {},
 ): boolean {
-  // CUA 已随正式版默认开启（isKCodeCuaInternalFeatureEnabled 默认 ON，仅显式 0/false/off 关闭；2026-08 注释更正——旧注释称默认关闭已过期）。显式开启后 macOS 使用既有产品 Helper，Windows 使用安装包内 runtime；
+  // CUA 已随正式版默认开启（isTCodeCuaInternalFeatureEnabled 默认 ON，仅显式 0/false/off 关闭；2026-08 注释更正——旧注释称默认关闭已过期）。显式开启后 macOS 使用既有产品 Helper，Windows 使用安装包内 runtime；
   // 两端都保持按需启动。关闭时不创建 host、不探测资源、不产生子进程或权限提示。
   const env = options.env ?? process.env;
-  if (!isKCodeCuaInternalFeatureEnabled(env)) return false;
+  if (!isTCodeCuaInternalFeatureEnabled(env)) return false;
   const platform = options.platform ?? process.platform;
   return platform === "darwin" || platform === "win32";
 }
@@ -717,14 +715,14 @@ export function createDynamicCuaProductMcpServerResolver(options: {
       // delegate 可能跨过 Helper start/health await；dispose 在等待中置 terminal 时，不能把旧代际
       // 刚注入的 socket/token 交给晚到 Agent。移除 CUA candidate，保持其它 MCP 原样。
       return options.isResolverCurrent?.(resolver, context) === false
-        ? servers?.filter((server) => !isPotentialKCodeCuaAgentMcpServer(server))
+        ? servers?.filter((server) => !isPotentialTCodeCuaAgentMcpServer(server))
         : resolved;
     },
     async restart() {
       // 委托到底层真实 resolver（由 ICuaPermissionService.restartHelper 经此调用）。
       const resolver = await options.getResolver();
       if (!resolver) {
-        throw new Error("KCode Computer Use is not enabled (plugin off or not product mode).");
+        throw new Error("TCode Computer Use is not enabled (plugin off or not product mode).");
       }
       await resolver.restart();
     },
@@ -732,7 +730,7 @@ export function createDynamicCuaProductMcpServerResolver(options: {
       // 授权完成后的 restart 必须保留 session id，才能复用底层的幂等与时序保障。
       const resolver = await options.getResolver();
       if (!resolver) {
-        throw new Error("KCode Computer Use is not enabled (plugin off or not product mode).");
+        throw new Error("TCode Computer Use is not enabled (plugin off or not product mode).");
       }
       await resolver.restartAfterPermissionGrant(onboardingSessionId);
     },
@@ -963,12 +961,12 @@ export function createDefaultCuaProductHelper(
   };
 }
 
-export const KCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV = "KCODE_CUA_BUNDLED_HELPER_APP_PATH";
+export const TCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV = "TCODE_CUA_BUNDLED_HELPER_APP_PATH";
 
 export function resolveBundledCuaHelperAppPath(
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  const injectedPath = env[KCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]?.trim();
+  const injectedPath = env[TCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]?.trim();
   if (injectedPath) {
     return injectedPath;
   }
@@ -980,9 +978,9 @@ export function resolveBundledCuaHelperAppPath(
 
 export { isOfficialCuaPluginEnabledForWorkspace };
 
-export function hasGlobalCliKCodeCuaServer(env: NodeJS.ProcessEnv = process.env): boolean {
+export function hasGlobalCliTCodeCuaServer(env: NodeJS.ProcessEnv = process.env): boolean {
   const home = env.HOME?.trim() || homedir();
-  const configPath = join(home, ".kcode", "cli", "config.json");
+  const configPath = join(home, ".tcode", "cli", "config.json");
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(configPath, "utf8"));
@@ -993,24 +991,24 @@ export function hasGlobalCliKCodeCuaServer(env: NodeJS.ProcessEnv = process.env)
   if (isRecord(parsed.features) && parsed.features.mcp === false) return false;
   if (!isRecord(parsed.mcp) || !isRecord(parsed.mcp.servers)) return false;
   return Object.entries(parsed.mcp.servers).some(([name, config]) =>
-    isGlobalCliKCodeCuaServer(name, config),
+    isGlobalCliTCodeCuaServer(name, config),
   );
 }
 
-function isGlobalCliKCodeCuaServer(name: string, config: unknown): boolean {
+function isGlobalCliTCodeCuaServer(name: string, config: unknown): boolean {
   if (!isRecord(config)) return false;
   if (config.enabled === false) return false;
   if (typeof config.type === "string" && config.type !== "stdio") return false;
   if (name === "computer-use") return true;
-  // 与 desktop/services resolver 和 CLI bootstrap 共用 @kcode/shared 的单一事实源，避免第三处
-  // 判定漂移：git/.git/本地路径形态的 kcode-cua 若这里漏判，全局 CLI env 注入不会带 broker
+  // 与 desktop/services resolver 和 CLI bootstrap 共用 @tcode/shared 的单一事实源，避免第三处
+  // 判定漂移：git/.git/本地路径形态的 tcode-cua 若这里漏判，全局 CLI env 注入不会带 broker
   // socket/token，agent 会回退成 Python/uvx 自己持有 macOS TCC（违反 product broker 边界）。
-  if (typeof config.command === "string" && isKCodeCuaMcpCommand(config.command)) {
+  if (typeof config.command === "string" && isTCodeCuaMcpCommand(config.command)) {
     return true;
   }
   return (
     Array.isArray(config.args) &&
-    config.args.some((arg) => typeof arg === "string" && isKCodeCuaMcpPackageArg(arg))
+    config.args.some((arg) => typeof arg === "string" && isTCodeCuaMcpPackageArg(arg))
   );
 }
 
@@ -1058,7 +1056,7 @@ export async function buildCuaProductHelperAgentEnv(
   // 只收敛后续 spawn admission，再开放 broker tuple；
   // 绝不从后台 completion 异步打断首个 session，也绝不让 spawn 等 10s。
   //
-  // fail-closed 理由：CLI 全局配置里存在 kcode-cua 时，返回空 env 会让 agent 按原始
+  // fail-closed 理由：CLI 全局配置里存在 tcode-cua 时，返回空 env 会让 agent 按原始
   // 无 broker 凭据启动 MCP 子进程会绕过已获授权的 Helper broker，让 Python
   // MCP 成为实际 TCC 执行主体。broker 未就绪时必须返回 BROKER_UNAVAILABLE，绝不返回空 env。
   try {
@@ -1101,7 +1099,7 @@ export async function buildCuaProductHelperAgentEnv(
       cuaProductHelperAgentEnvRetryAt.delete(host);
       return {
         [BROKER_SOCKET_ENV]: transport.socketPath,
-        [KCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: transport.pluginAuthority,
+        [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: transport.pluginAuthority,
       };
     }
     // 原来只在 1s 超时后读取预留 tuple，Host 已安全占住 socket 时也会白等。
@@ -1114,7 +1112,7 @@ export async function buildCuaProductHelperAgentEnv(
       // token 鉴权已整体删除（连接门是代码签名身份）。凭据只剩 socket + authority。
       return {
         [BROKER_SOCKET_ENV]: reserved.socketPath,
-        [KCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: reserved.pluginAuthority,
+        [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: reserved.pluginAuthority,
       };
     }
     // 有界 deadline race：cold launch 没在 1s 内 ready 且无预留才 fail-closed。waitForCuaHelperStartup
@@ -1134,7 +1132,7 @@ export async function buildCuaProductHelperAgentEnv(
     cuaProductHelperAgentEnvRetryAt.delete(host);
     return {
       [BROKER_SOCKET_ENV]: handle.socketPath,
-      [KCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: handle.pluginAuthority,
+      [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: handle.pluginAuthority,
     };
   } catch (error) {
     // caller_timeout 仅表示共享的 30s startup 仍在后台运行；trackCuaProductHelperStartup 会在其
@@ -1155,7 +1153,7 @@ export async function buildCuaProductHelperAgentEnv(
         cuaProductHelperAgentEnvRetryAt.delete(host);
         return {
           [BROKER_SOCKET_ENV]: reserved.socketPath,
-          [KCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: reserved.pluginAuthority,
+          [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: reserved.pluginAuthority,
         };
       }
     }
@@ -1165,7 +1163,7 @@ export async function buildCuaProductHelperAgentEnv(
     }
     logger.warn(
       undefined,
-      `Computer Use Helper broker_unavailable; disabling workspace kcode-cua MCP server for this agent spawn (${cuaHelperStartErrorDetail(error)})`,
+      `Computer Use Helper broker_unavailable; disabling workspace tcode-cua MCP server for this agent spawn (${cuaHelperStartErrorDetail(error)})`,
     );
     return {
       [BROKER_UNAVAILABLE_ENV]: isCallerTimeout
@@ -1212,25 +1210,25 @@ export function createLocalServices(options: {
   ) => Promise<void> | void;
   /** desktop local host 在 manual run 落库后直接派发，不经过 scheduler 正常路径。 */
   onAutomationManualRunRequested?: (params: {
-    automation: KCodeAutomation;
-    run: KCodeAutomationRun;
+    automation: TCodeAutomation;
+    run: TCodeAutomationRun;
   }) => Promise<void>;
   /** 闲时任务翻 schedulable 后请求宿主立即唤醒 scheduler（desktop host 注入 parentPort 转发）。 */
   onOffPeakSchedulerWakeRequested?: () => void;
   // 注入点：默认 resolver 已能覆盖 dev/桌面/SSH 远端三类形态；
   // 测试或特殊宿主想强制走自定义 binary/参数时从这里注入。
-  kcodeAgentCommandResolver?: KCodeAgentCommandResolver;
+  tcodeAgentCommandResolver?: TCodeAgentCommandResolver;
   /** Desktop Main 提前异步采集的本机 runtime 环境；Local Host 注入后不再同步启动 login shell。 */
   runtimeProcessEnvPatch?: Record<string, string>;
   /** 本地桌面上次 workspace 缺失时，仅用于 Agent 子进程 spawn.cwd 兜底。 */
-  kcodeAgentSpawnFallbackCwd?: string;
+  tcodeAgentSpawnFallbackCwd?: string;
   /** desktop-attached remote server 从 Desktop Host 收到的一次性 Agent 网络配置。 */
   remoteAgentNetwork?: {
     httpProxy?: string;
     noProxy?: string;
   };
-  /** 所属 Environment 的 KCode Built-in Provider Config 物理路径。 */
-  kcodeBuiltinProviderConfigFilePath: string;
+  /** 所属 Environment 的 TCode Built-in Provider Config 物理路径。 */
+  tcodeBuiltinProviderConfigFilePath: string;
   /** HTTP Server 只有在调用方明确配置认证时才暴露跨 Environment Provisioning target。 */
   providerProvisioningTargetEnabled?: boolean;
   /** Desktop Host 私有通知；只在 Source 成功持久化后请求 Main 调度远端镜像。 */
@@ -1277,13 +1275,13 @@ export function createLocalServices(options: {
   const isDesktopAttachedRemote = options?.serviceAuthorityMode === "desktop-attached-remote";
   // host / remote server 以前直接沿用当前进程环境启动后续服务。
   // GUI 启动的 desktop、SSH/WSL/Docker 拉起的 remote server 往往拿不到用户 login shell 里的 PATH，
-  // 导致 bun 这类只在 shell profile 里追加的命令在 KCode Agent/终端里不可见。
+  // 导致 bun 这类只在 shell profile 里追加的命令在 TCode Agent/终端里不可见。
   // 这里在所有本地服务启动前统一修正运行时环境，并顺带把内置 rg 注入 PATH，
-  // 让 KCode Agent、终端、认证 runtime 共用同一套命令解析结果。
+  // 让 TCode Agent、终端、认证 runtime 共用同一套命令解析结果。
   initializeRuntimeProcessEnv(options?.runtimeProcessEnvPatch);
 
   const desktopContextPromptEnabledRaw =
-    process.env[KCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV]?.trim();
+    process.env[TCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV]?.trim();
   const desktopContextPromptEnabled =
     desktopContextPromptEnabledRaw === "1"
       ? true
@@ -1303,9 +1301,9 @@ export function createLocalServices(options: {
   const settingService = createObservableSettingService(
     options?.settingService ?? localSettings!.service,
   );
-  const resolveCurrentKCodeEndpointOrigin = async () =>
-    resolveRuntimeKCodeEndpointOrigin(process.env, {
-      overrideOrigin: (await settingService.get()).kcodeEndpointOrigin,
+  const resolveCurrentTCodeEndpointOrigin = async () =>
+    resolveRuntimeTCodeEndpointOrigin(process.env, {
+      overrideOrigin: (await settingService.get()).tcodeEndpointOrigin,
     });
   const credentialService = createCredentialService();
   const broadcastService = createBroadcastService(options?.parentPort ?? null);
@@ -1322,7 +1320,7 @@ export function createLocalServices(options: {
     });
   const apiClient = createNodeApiClient({
     fetchImpl: hostApiNetworkTransport.fetch,
-    resolveKCodeEndpointOrigin: resolveCurrentKCodeEndpointOrigin,
+    resolveTCodeEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
   });
   const systemService = createSystemService();
   // 官方账号登录已下线；onboarding 不再从 oauth 残留补 userId。
@@ -1336,28 +1334,28 @@ export function createLocalServices(options: {
   const providerConfigLog = createServiceLogger("provider-config");
   const clientConfigPlatform = resolveClientConfigPlatform();
   const providerConfigRuntime = createProviderConfigRuntime({
-    kcodeBuiltinFilePath: options.kcodeBuiltinProviderConfigFilePath,
-    kcodeBuiltinEnvironment: {
+    tcodeBuiltinFilePath: options.tcodeBuiltinProviderConfigFilePath,
+    tcodeBuiltinEnvironment: {
       environmentConfigRoot: resolveAppConfigDir(),
       platform: clientConfigPlatform,
-      appVersion: KCODE_VERSION,
-      resolveEndpointOrigin: resolveCurrentKCodeEndpointOrigin,
+      appVersion: TCODE_VERSION,
+      resolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
       onRefreshResult: (event) => {
         if (event.result === "updated")
-          providerConfigLog.info(undefined, "KCode Built-in CDN 配置已更新", event);
-        else providerConfigLog.debug(undefined, "KCode Built-in 刷新检查", event);
+          providerConfigLog.info(undefined, "TCode Built-in CDN 配置已更新", event);
+        else providerConfigLog.debug(undefined, "TCode Built-in 刷新检查", event);
       },
       fetchRelease: (endpointOrigin, signal) =>
-        fetchKCodeBuiltinRemoteRelease({
+        fetchTCodeBuiltinRemoteRelease({
           apiClient,
           endpointOrigin,
           signal,
-          appVersion: KCODE_VERSION,
+          appVersion: TCODE_VERSION,
           platform: clientConfigPlatform,
         }),
     },
-    onKCodeBuiltinRefreshError: (error) => {
-      providerConfigLog.warn(undefined, "KCode Built-in Config 远端刷新失败", { error });
+    onTCodeBuiltinRefreshError: (error) => {
+      providerConfigLog.warn(undefined, "TCode Built-in Config 远端刷新失败", { error });
     },
     onPersonalConfigRecovery: (event) => {
       providerConfigLog.warn(
@@ -1374,9 +1372,9 @@ export function createLocalServices(options: {
         error,
       });
     },
-    // 已发布 config.json 保存的是 KCode 用户配置；清理第三方 ACP 不能移除这条升级路径。
+    // 已发布 config.json 保存的是 TCode 用户配置；清理第三方 ACP 不能移除这条升级路径。
     // Repository 仅在新 Personal 配置不存在时导入，并保留旧文件以便回滚。
-    readLegacyProviders: () => readLegacyKCodeConfigProviders(),
+    readLegacyProviders: () => readLegacyTCodeConfigProviders(),
   });
   const modelSelectionConfiguredDefaultSource = new NodeModelSelectionConfigRepository({
     personalRepository: providerConfigRuntime.personalRepository,
@@ -1397,7 +1395,7 @@ export function createLocalServices(options: {
     }),
   ];
   let providerConnectivityAgentService:
-    | Pick<IKCodeAgentService, "testModelConnectivity">
+    | Pick<ITCodeAgentService, "testModelConnectivity">
     | undefined;
   const providerRuntime = createProviderRuntimeFromConfigRuntime({
     configRuntime: providerConfigRuntime,
@@ -1413,11 +1411,11 @@ export function createLocalServices(options: {
       },
     }),
   });
-  // mcpSync/hooks 里引用 kcodeAgentService 的闭包是惰性调用，声明顺序不影响初始化。
+  // mcpSync/hooks 里引用 tcodeAgentService 的闭包是惰性调用，声明顺序不影响初始化。
   const skillsService = createSkillsService({ isDesktopRuntime: true });
   const mcpSyncService = createMcpSyncService({
     // mcp/list 的 host 消费点收拢到 mcpSync 服务；真实状态检查仍在 agent 进程。
-    listMcpServerStatuses: (params) => kcodeAgentService.listMcpServerStatuses(params),
+    listMcpServerStatuses: (params) => tcodeAgentService.listMcpServerStatuses(params),
   });
   const pluginSyncService = createPluginSyncService();
   const subagentsService = createSubagentsService({
@@ -1435,18 +1433,18 @@ export function createLocalServices(options: {
   // CUA spawn/resolve 等按需边界执行；④ Helper restart 尽可能复用 host transport，既有 Agent
   // 的 session、进程与 MCP stream 保持不变。
   const cuaProductHelperWorkspaceRegistry = new CuaProductHelperWorkspaceRegistry();
-  // createDefaultCuaProductHelper() 在 kcodeAgentService 存在之前就要组装 resolver，
-  // 但"是否有活跃 turn"这个信号只有 kcodeAgentService 建好之后才能查询。用前向引用占位——resolver 真正
+  // createDefaultCuaProductHelper() 在 tcodeAgentService 存在之前就要组装 resolver，
+  // 但"是否有活跃 turn"这个信号只有 tcodeAgentService 建好之后才能查询。用前向引用占位——resolver 真正
   // 调用 hasActiveTurn() 发生在后续某次 resolveMcpServers（异步），那时 hasActiveTurnRef 早已被赋值。
   // 先用前向引用连接 agent service 的 CUA turn tracker，避免在活跃 CUA 请求中途重启 Helper；
   // service 创建完成后再赋值。Helper recovery 始终不能回收 Agent。
   let hasActiveTurnRef: (() => boolean) | undefined;
   const isCuaEnabledForContext = (context?: CuaProductMcpServerResolverContext): boolean =>
-    // 保留 main 原有 gate 行为（避免回归）：dev/internal 特性开启时（KCODE_CUA_DEV_MODE=1 或
-    // KCODE_CUA_PRODUCT_HELPER=1）即视为启用，不依赖 config.json 显式 enable——main 的 bootstrap
-    // 用 isKCodeCuaInternalFeatureEnabled 门控 bundled plugin，与 feat 的 workspace enablement 不同。
+    // 保留 main 原有 gate 行为（避免回归）：dev/internal 特性开启时（TCODE_CUA_DEV_MODE=1 或
+    // TCODE_CUA_PRODUCT_HELPER=1）即视为启用，不依赖 config.json 显式 enable——main 的 bootstrap
+    // 用 isTCodeCuaInternalFeatureEnabled 门控 bundled plugin，与 feat 的 workspace enablement 不同。
     // 生产路径（dev mode off）回落到官方插件 workspace enablement 判定（与 feat 一致）。
-    isKCodeCuaInternalFeatureEnabled(process.env) ||
+    isTCodeCuaInternalFeatureEnabled(process.env) ||
     isOfficialCuaPluginEnabledForWorkspace({
       env: process.env,
       workingDirectory: context?.workspacePath,
@@ -1459,7 +1457,7 @@ export function createLocalServices(options: {
     context?: CuaProductMcpServerResolverContext,
   ): ManagedDefaultCuaProductHelper | undefined => {
     const helper = createDefaultCuaProductHelper({
-      // 转发活跃-turn 查询（前向引用，kcodeAgentService 建好后赋值）。
+      // 转发活跃-turn 查询（前向引用，tcodeAgentService 建好后赋值）。
       hasActiveTurn: () => hasActiveTurnRef?.() ?? false,
     });
     if (!helper) return undefined;
@@ -1536,17 +1534,17 @@ export function createLocalServices(options: {
   // 签名门查询；产品 Helper 不嵌 dev policy，这对 argv 无效（产品签名天然过 Team 门）。
   // 拉起后轮询 ping（5s/100ms），就绪返回 socket 路径，否则 null。
   //
-  // dev 判定直接用上游的 isCuaLocalDevelopmentRuntime（@kcode/kcode-cua/broker/server，
+  // dev 判定直接用上游的 isCuaLocalDevelopmentRuntime（@tcode/tcode-cua/broker/server，
   // 即本文件已经用来 import buildHelperOpenArgs 的那个 subpath，可正常导入）。
   //
   // 行为等价性（别误读成安全加固）：上游是 `COMPILED_LOCAL_DEVELOPMENT_RUNTIME &&
-  // KCODE_RUNTIME_ENV!=="production"`，而那个编译期常量只有 scripts/build-cua-helper-app.mjs
+  // TCODE_RUNTIME_ENV!=="production"`，而那个编译期常量只有 scripts/build-cua-helper-app.mjs
   // 会用 define 折叠（Helper bundle）；desktop host bundle 没有该 define，于是回退成
   // `process.env.NODE_ENV !== "production"` —— 正是复制品写的那一项。所以在**当前**打包形态下
-  // 两者逐字等价，关门靠的是 KCODE_RUNTIME_ENV=production（打包态显式注入且不传 NODE_ENV）。
+  // 两者逐字等价，关门靠的是 TCODE_RUNTIME_ENV=production（打包态显式注入且不传 NODE_ENV）。
   //
   // 换成上游的收益是消除漂移面：折叠点、因子个数与 fail-closed 方向都由上游一处决定，
-  // 哪天 host bundle 也补上 __KCODE_LOCAL_DEVELOPMENT_RUNTIME__ define（Helper 侧已经有），
+  // 哪天 host bundle 也补上 __TCODE_LOCAL_DEVELOPMENT_RUNTIME__ define（Helper 侧已经有），
   // 编译期门自动生效，不需要再回来改这里。
 
   const launchStandaloneCuaHelperForStatus = async (): Promise<string | null> => {
@@ -1557,7 +1555,7 @@ export function createLocalServices(options: {
     const socketPath = resolveBrokerSocketPath();
     // standaloneHelperCandidatePaths 未在上游 exports 白名单——此处按同一规则枚举安装候选
     //（dev-desktop → dev/ 前缀；app 名一律取 helperConstants，不写字面量）。
-    const home = process.env.KCODE_HOME?.trim() || join(homedir(), ".kcode");
+    const home = process.env.TCODE_HOME?.trim() || join(homedir(), ".tcode");
     const baseRoot = join(home, "computer-use");
     // 安装布局见上游 helperLauncher.resolveCuaHelperInstallRoot：dev 是独立子根 `dev/` 且 app
     // 名换成 DEV_HELPER_APP_NAME；preview 是独立子根 `preview/` 但**沿用**稳定 app 名
@@ -1604,7 +1602,7 @@ export function createLocalServices(options: {
     enabled: cuaPipSessionEnabled,
     resolveCredentials: async () => {
       const host = defaultCuaProductHelperLifecycle.peek()?.helper.macPermissionHost;
-      // PiP 客户端以 role=presentation 声明，资格由 Helper 按对端（KCode 主进程）签名 identifier 裁决。
+      // PiP 客户端以 role=presentation 声明，资格由 Helper 按对端（TCode 主进程）签名 identifier 裁决。
       if (host?.running && host.socketPath) {
         return {
           socketPath: host.socketPath,
@@ -1650,7 +1648,7 @@ export function createLocalServices(options: {
       ) {
         return {
           available: false,
-          reason: "KCode Computer Use is not enabled (plugin off or not product mode).",
+          reason: "TCode Computer Use is not enabled (plugin off or not product mode).",
         };
       }
       // 懒启动：状态查询绝不拉起 Helper。托管 host 在（如刚完成授权流）→ 全量查询；
@@ -1669,13 +1667,13 @@ export function createLocalServices(options: {
           return {
             available: false,
             reason:
-              "KCode Computer Use is not running; it will start automatically on first Computer Use use.",
+              "TCode Computer Use is not running; it will start automatically on first Computer Use use.",
             idle: true,
           } satisfies { available: false; reason: string; idle: true };
         }
         // standalone Helper 上直接查权限真值（身份模式，无 token）。
         try {
-          const { callBrokerMethod } = await import("@kcode/kcode-cua/broker/helperHealth");
+          const { callBrokerMethod } = await import("@tcode/tcode-cua/broker/helperHealth");
           const report = await callBrokerMethod<{
             grant_owner: string;
             owner?: { display_name?: string };
@@ -1698,7 +1696,7 @@ export function createLocalServices(options: {
         } catch {
           return {
             available: false,
-            reason: "KCode Computer Use is starting up; retry in a moment.",
+            reason: "TCode Computer Use is starting up; retry in a moment.",
             idle: true,
           } satisfies { available: false; reason: string; idle: true };
         }
@@ -1708,7 +1706,7 @@ export function createLocalServices(options: {
         if (!helper || !isDefaultCuaProductHelperCurrent(helper)) {
           return {
             available: false,
-            reason: "KCode Computer Use lifecycle is disposed.",
+            reason: "TCode Computer Use lifecycle is disposed.",
           };
         }
         // Screen Recording 的真值必须来自一个新进程：撤销对已运行的常驻 Helper 不生效，
@@ -1717,7 +1715,7 @@ export function createLocalServices(options: {
         if (!isDefaultCuaProductHelperCurrent(helper)) {
           return {
             available: false,
-            reason: "KCode Computer Use lifecycle is disposed.",
+            reason: "TCode Computer Use lifecycle is disposed.",
           };
         }
         // 真实 screen-capture 探针：TCC screen_recording === "granted" 只说明系统记录了授权，并不保证
@@ -1732,7 +1730,7 @@ export function createLocalServices(options: {
         if (!isDefaultCuaProductHelperCurrent(helper)) {
           return {
             available: false,
-            reason: "KCode Computer Use lifecycle is disposed.",
+            reason: "TCode Computer Use lifecycle is disposed.",
           };
         }
         const reportedOwnerDisplayName =
@@ -1776,7 +1774,7 @@ export function createLocalServices(options: {
       ) {
         return {
           ok: false,
-          reason: "KCode Computer Use is not enabled (plugin off or not product mode).",
+          reason: "TCode Computer Use is not enabled (plugin off or not product mode).",
         };
       }
       // 走 resolver.restart()，让 host 尽可能复用 transport；不得通过 disposeWorkspace
@@ -1789,7 +1787,7 @@ export function createLocalServices(options: {
       if (!resolver) {
         return {
           ok: false,
-          reason: "KCode Computer Use is not enabled (plugin off or not product mode).",
+          reason: "TCode Computer Use is not enabled (plugin off or not product mode).",
         };
       }
       try {
@@ -1801,35 +1799,35 @@ export function createLocalServices(options: {
         if (!helper || !isDefaultCuaProductHelperCurrent(helper)) {
           return {
             ok: false,
-            reason: "KCode Computer Use lifecycle is disposed.",
+            reason: "TCode Computer Use lifecycle is disposed.",
           };
         }
         return { ok: true };
       } catch (error) {
         return {
           ok: false,
-          reason: `Failed to restart KCode Computer Use: ${
+          reason: `Failed to restart TCode Computer Use: ${
             error instanceof Error ? error.message : String(error)
           }`,
         };
       }
     },
   };
-  const kcodeAgentService = createKCodeAgentService({
+  const tcodeAgentService = createTCodeAgentService({
     ...(modelSelectionReadinessSource ? { modelSelectionReadinessSource } : {}),
     authorizeLocalMediaPreviewPath: options?.authorizeLocalMediaPreviewPath,
-    commandResolver: options?.kcodeAgentCommandResolver,
-    presentationSurface: resolveKCodeAgentPresentationSurface({
+    commandResolver: options?.tcodeAgentCommandResolver,
+    presentationSurface: resolveTCodeAgentPresentationSurface({
       runtimeSurface: options?.agentRuntimeContext?.runtimeSurface,
       serviceAuthorityMode: options?.serviceAuthorityMode,
       desktopContextPromptEnabled,
     }),
     onAutomationManualRunRequested: options?.onAutomationManualRunRequested,
     // createLocalServices 虽然暴露了 reporter 注入点，旧装配却没有继续传给
-    // KCodeAgentProcessManager，导致 host 永远不向 main 上报 Agent spawn/exit，进程监控器
+    // TCodeAgentProcessManager，导致 host 永远不向 main 上报 Agent spawn/exit，进程监控器
     // 因而看不到实际运行的 Agent，也无法验证只读到可写升级是否复用同一进程。
     processLifecycleReporter: options?.processLifecycleReporter,
-    spawnFallbackCwd: options?.kcodeAgentSpawnFallbackCwd,
+    spawnFallbackCwd: options?.tcodeAgentSpawnFallbackCwd,
     // browser-use：host→main 执行桥透传给 agent service 的 onRequest browserExecute 路由。
     browserControlExecutor: options?.browserControlExecutor,
     // 官方 Server MCP 身份头：host 是唯一身份权威，Agent 经反向请求索取。
@@ -1841,7 +1839,7 @@ export function createLocalServices(options: {
     })
       ? options?.cuaOperationStateReporter
       : undefined,
-    // KCode 只发布 turn/session 事实；面板 terminal policy 由 producer coordinator 决定。
+    // TCode 只发布 turn/session 事实；面板 terminal policy 由 producer coordinator 决定。
     ...(options?.serviceAuthorityMode === "desktop-local"
       ? {
           onCuaPipSessionLifecycle: (_workspace, event) => {
@@ -1892,7 +1890,7 @@ export function createLocalServices(options: {
         // 它不需要 host——托管态由 host 铸造，懒启动态在此按 spawn 铸造，语义与校验完全一致。
         cuaProductHelperEnv = {
           [BROKER_SOCKET_ENV]: resolveBrokerSocketPath(),
-          [KCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: randomBytes(16).toString("hex"),
+          [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: randomBytes(16).toString("hex"),
         };
         cuaProductHelperWorkspaceRegistry.setEnabled(context, false);
       } else if (cuaProductHelperHost && helper) {
@@ -1915,7 +1913,7 @@ export function createLocalServices(options: {
           [BROKER_UNAVAILABLE_ENV]: "broker_unavailable: helper lifecycle is disposed",
         };
       }
-      const telemetryEnv = getCapturedKCodeAgentTelemetryEnv();
+      const telemetryEnv = getCapturedTCodeAgentTelemetryEnv();
       const telemetryConfigured = Boolean(
         telemetryEnv.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || telemetryEnv.OTEL_EXPORTER_OTLP_ENDPOINT,
       );
@@ -1933,9 +1931,9 @@ export function createLocalServices(options: {
         }),
         // 把 host 解析出的权威 origin（含 settings 覆盖）下发给 agent，否则 agent 侧只按
         // env 推导，test env + 自定义端点时两侧信任判定的输入分叉、官方 MCP 整体 fail closed。
-        ...buildAgentEndpointOriginEnv(await resolveCurrentKCodeEndpointOrigin()),
-        // broker 凭据（socket/token）注入 agent spawn env，让内置 kcode-cua plugin 的
-        // computer-use MCP server 经 __kcode-plugin-host 恢复 token 后连上 broker。
+        ...buildAgentEndpointOriginEnv(await resolveCurrentTCodeEndpointOrigin()),
+        // broker 凭据（socket/token）注入 agent spawn env，让内置 tcode-cua plugin 的
+        // computer-use MCP server 经 __tcode-plugin-host 恢复 token 后连上 broker。
         // 上面 cuaProductHelperEnv 已完成代际校验与 unavailable 兜底，取代 staging 侧
         // 直接调用 buildCuaProductHelperAgentEnv 的旧路径。
         ...cuaProductHelperEnv,
@@ -1948,7 +1946,7 @@ export function createLocalServices(options: {
         ...createNodeProviderRuntimePathEnv({
           // Built-in Active 路径按当前 Endpoint 隔离，不能通过同步的固定路径
           // getter 读取；Agent spawn 必须等待本轮 Endpoint Source 完成解析和物化。
-          kcodeBuiltinFilePath: await providerConfigRuntime.resolveKCodeBuiltinActiveFilePath(),
+          tcodeBuiltinFilePath: await providerConfigRuntime.resolveTCodeBuiltinActiveFilePath(),
           personalFilePath: join(resolveAppConfigDir(), PERSONAL_PROVIDER_CONFIG_FILE_NAME),
         }),
       };
@@ -1960,11 +1958,13 @@ export function createLocalServices(options: {
           resolveSessionRuntimePreferences: async (scope) => {
             // 预算已统一，不能把可选远端配置作为本地/手机 shared-host 建会话的前置条件。
             const settings = await settingService.get();
-            const modelContextBudgetStrategy = DEFAULT_KCODE_MODEL_CONTEXT_BUDGET_STRATEGY;
+            const modelContextBudgetStrategy = DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY;
             return {
               askUserQuestionAutoResolutionEnabled:
                 settings.askUserQuestionAutoResolutionEnabled !== false,
               nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
+              webFetchEnabled: settings.webFetchEnabled === true,
+              webSearchEnabled: settings.webSearchEnabled === true,
               memoryEnabled: settings.memoryEnabled === true,
               modelContextBudgetStrategy,
               // user-execution 只消费 Shell；共享默认策略是统一 result schema 的兼容占位，
@@ -1976,17 +1976,17 @@ export function createLocalServices(options: {
           },
         }),
   });
-  providerConnectivityAgentService = kcodeAgentService;
+  providerConnectivityAgentService = tcodeAgentService;
   // Helper health probe 短暂超时不应在 Computer Use turn 中途回收 Agent。resolver 会把 restart
   // 推迟到下一个 request/turn 边界；若 broker 确实已失效，当前 turn 会自然失败并由下一次请求恢复。
-  hasActiveTurnRef = () => kcodeAgentService.hasActiveCuaOperationTurn();
-  // desktop-continuous UI 直接订阅 kcodeSessionService，绕开 KCode task adapter 的
+  hasActiveTurnRef = () => tcodeAgentService.hasActiveCuaOperationTurn();
+  // desktop-continuous UI 直接订阅 tcodeSessionService，绕开 TCode task adapter 的
   // mapServiceEvent 路径，导致 task_complete 永远不会写回 sqlite，侧边栏 spinner 不停。
   // 在 services 层装配一个共享的 taskIndexRepo + syncer，session 任意入口都会唤醒
   // shadow 订阅，把 runtime 终态收敛进 sqlite。
   const taskIndexRepo = new TaskIndexRepo();
-  const kcodeTaskIndexSyncer = createKCodeTaskIndexSyncer({
-    agentService: kcodeAgentService,
+  const tcodeTaskIndexSyncer = createTCodeTaskIndexSyncer({
+    agentService: tcodeAgentService,
     taskIndexRepo,
   });
   // The plugin can be toggled at runtime. Do not let a previously created resolver continue
@@ -2006,9 +2006,9 @@ export function createLocalServices(options: {
   });
   const cuaProductMcpServerResolver =
     options?.cuaProductMcpServerResolver ?? defaultCuaProductMcpServerResolver;
-  const kcodeSessionService = createKCodeSessionService({
-    agentService: kcodeAgentService,
-    taskIndexSyncer: kcodeTaskIndexSyncer,
+  const tcodeSessionService = createTCodeSessionService({
+    agentService: tcodeAgentService,
+    taskIndexSyncer: tcodeTaskIndexSyncer,
     cuaProductMcpServerResolver,
   });
   const gitCommitMessageGenerator = new GitCommitMessageGenerator({
@@ -2021,7 +2021,7 @@ export function createLocalServices(options: {
     },
     textGenerator: {
       async generateText(params) {
-        return await kcodeAgentService.generateWorkspaceText({
+        return await tcodeAgentService.generateWorkspaceText({
           workspacePath: params.workspacePath,
           ...(params.workspaceIdentity ? { workspaceIdentity: params.workspaceIdentity } : {}),
           selection: params.selection,
@@ -2035,18 +2035,13 @@ export function createLocalServices(options: {
   const gitService = createGitService({
     commitMessageGenerator: gitCommitMessageGenerator,
   });
-  // task wrapper 由 KCode task service adapter 提供；核心 session 状态由 KCode agent server 维护。
-  const kcodeTaskService = createKCodeTaskServiceAdapter({
-    kcodeAgentService,
+  // task wrapper 由 TCode task service adapter 提供；核心 session 状态由 TCode agent server 维护。
+  const tcodeTaskService = createTCodeTaskServiceAdapter({
+    tcodeAgentService,
     taskIndexRepo,
-    taskIndexSyncer: kcodeTaskIndexSyncer,
+    taskIndexSyncer: tcodeTaskIndexSyncer,
     settingService,
     cuaProductMcpServerResolver,
-  });
-  const botRemoteWorkspaceService = createBotRemoteWorkspaceService({
-    parentPort: options?.parentPort,
-    settingService,
-    credentialService,
   });
   const fileService = createFileService({
     workspaceFileSearchFilter: options?.workspaceFileSearchFilter,
@@ -2060,16 +2055,16 @@ export function createLocalServices(options: {
     // 分享运行时始终走真实 API；测试/Mock 场景应在 service 单测或 Web fixture 中显式注入，
     // 不能让开发环境默认生成仅存在于进程内存的 mock-share 链接。
     apiClient,
-    baseUrl: buildRuntimeKCodeApiUrl(process.env, "/api/v1"),
-    tokenProvider: async (): Promise<string | null> => null,
+    baseUrl: buildRuntimeTCodeApiUrl(process.env, "/api/v1"),
+    tokenProvider: createConversationShareDeviceTokenProvider(credentialService),
   });
   const conversationShareService: IConversationShareServiceType = isDesktopAttachedRemote
     ? createUnsupportedConversationShareService({
         message: "Conversation publishing is not available for remote workspaces",
       })
     : new ConversationShareService({
-        kcodeAgentService,
-        kcodeSessionService,
+        tcodeAgentService,
+        tcodeSessionService,
         client: conversationShareClient,
         artifactSource: createLocalConversationShareArtifactSource(),
       });
@@ -2087,31 +2082,17 @@ export function createLocalServices(options: {
     .register(IOnboardingRecordService, onboardingRecordService)
     .register(ICredentialService, credentialService)
     .register(IBroadcastService, broadcastService)
-    .register(IKCodeTaskService, kcodeTaskService)
-    .register(IKCodeAgentService, kcodeAgentService)
-    .register(IKCodeSessionService, kcodeSessionService)
+    .register(ITCodeTaskService, tcodeTaskService)
+    .register(ITCodeAgentService, tcodeAgentService)
+    .register(ITCodeSessionService, tcodeSessionService)
     .register(ICuaPermissionService, cuaPermissionService)
     .register(ICuaPipSessionService, cuaPipSessionService)
     .register(IConversationShareService, conversationShareService)
-    .register(
-      IBotsService,
-      createBotsService({
-        credentialService,
-        kcodeTaskService,
-        broadcastService,
-        settingService,
-        modelSelectionService: providerRuntime.modelSelection,
-        remoteWorkspaceService: botRemoteWorkspaceService,
-        // 远端与本地 Bot 都读取所属 Environment 的 Model Selection View。
-        // 远端启动期不再轮询旧 Preset，避免重新制造一套模型候选事实。
-        runStartupBackgroundTasks: !isDesktopAttachedRemote,
-      }),
-    )
     .register(IFileWatcherService, createFileWatcherService())
     .register(
       IUsageStatsService,
       createUsageStatsService({
-        kcodeAgentService,
+        tcodeAgentService,
       }),
     )
     .register(IClientConfigService, createClientConfigService())
@@ -2124,13 +2105,13 @@ export function createLocalServices(options: {
     .register(IPluginSyncService, pluginSyncService)
     .register(IPluginsService, createPluginsService({ isDesktopRuntime: true }))
     // 设置页插件管理薄服务——plugins/* 旧协议词的 host 侧唯一消费点。
-    .register(IPluginManagementService, createPluginManagementService({ kcodeAgentService }))
+    .register(IPluginManagementService, createPluginManagementService({ tcodeAgentService }))
     .register(ISubagentsService, subagentsService)
     .register(ICommandsService, createCommandsService({ isDesktopRuntime: true }))
     .register(
       IHooksService,
       createHooksService({
-        grantWorkspaceHookTrust: (params) => kcodeAgentService.grantWorkspaceHookTrust(params),
+        grantWorkspaceHookTrust: (params) => tcodeAgentService.grantWorkspaceHookTrust(params),
       }),
     )
     .register(IMemoryService, createMemoryService())
@@ -2223,10 +2204,9 @@ export function disposeServiceResources(services: ServiceCollection): void {
   // 这里集中调用各服务的本地 disposeAll 钩子，把“退出 app = 回收所有托管资源”落成机械动作。
   const disposableServices = [
     services.getOptional(ITerminalService),
-    services.getOptional(IKCodeTaskService),
-    services.getOptional(IKCodeAgentService),
-    services.getOptional(IKCodeSessionService),
-    services.getOptional(IBotsService),
+    services.getOptional(ITCodeTaskService),
+    services.getOptional(ITCodeAgentService),
+    services.getOptional(ITCodeSessionService),
     services.getOptional(IFileWatcherService),
     services.getOptional(IOffPeakTaskService),
   ].filter((service) => service !== undefined);
@@ -2254,13 +2234,12 @@ export function disposeServiceResources(services: ServiceCollection): void {
 
 export async function disposeServiceResourcesAndWait(services: ServiceCollection): Promise<void> {
   // app 关闭时 host 需要等 agent 进程树完成 graceful + force 清理。
-  // 旧的同步 dispose 会在 host 退出时丢掉强杀 timer，导致 kcode-cli/app-server 变成孤儿进程。
+  // 旧的同步 dispose 会在 host 退出时丢掉强杀 timer，导致 tcode-cli/app-server 变成孤儿进程。
   const disposableServices = [
     services.getOptional(ITerminalService),
-    services.getOptional(IKCodeTaskService),
-    services.getOptional(IKCodeAgentService),
-    services.getOptional(IKCodeSessionService),
-    services.getOptional(IBotsService),
+    services.getOptional(ITCodeTaskService),
+    services.getOptional(ITCodeAgentService),
+    services.getOptional(ITCodeSessionService),
     services.getOptional(IFileWatcherService),
     services.getOptional(IOffPeakTaskService),
   ].filter((service) => service !== undefined);

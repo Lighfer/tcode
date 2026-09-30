@@ -1,5 +1,5 @@
-import type { Event } from "@kcode/rpc";
-import { ServiceChannels } from "@kcode/shared";
+import type { Event } from "@tcode/rpc";
+import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 import type { TerminalFontFamilySource, TerminalThemeProfile } from "./terminalProfile.js";
 

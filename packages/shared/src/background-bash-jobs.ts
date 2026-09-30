@@ -1,42 +1,42 @@
 import {
-  collectVisibleKCodeBackgroundTaskControlItems,
-  getKCodeBackgroundTaskControlItemElapsedMs,
-  isActiveKCodeBackgroundTaskControlItem,
-  parseKCodeBackgroundTaskControlItems,
-  type KCodeBackgroundTaskControlItem,
-  type KCodeBackgroundTaskControlStatus,
+  collectVisibleTCodeBackgroundTaskControlItems,
+  getTCodeBackgroundTaskControlItemElapsedMs,
+  isActiveTCodeBackgroundTaskControlItem,
+  parseTCodeBackgroundTaskControlItems,
+  type TCodeBackgroundTaskControlItem,
+  type TCodeBackgroundTaskControlStatus,
 } from "./background-task-controls.js";
 
-export type KCodeBackgroundBashJobStatus = KCodeBackgroundTaskControlStatus;
-export type KCodeBackgroundBashJob = KCodeBackgroundTaskControlItem & {
+export type TCodeBackgroundBashJobStatus = TCodeBackgroundTaskControlStatus;
+export type TCodeBackgroundBashJob = TCodeBackgroundTaskControlItem & {
   taskKind: "bash";
 };
 
-export function parseKCodeBackgroundBashJobs(value: unknown): KCodeBackgroundBashJob[] {
-  return parseKCodeBackgroundTaskControlItems(value).filter(isBackgroundBashJob);
+export function parseTCodeBackgroundBashJobs(value: unknown): TCodeBackgroundBashJob[] {
+  return parseTCodeBackgroundTaskControlItems(value).filter(isBackgroundBashJob);
 }
 
-export function isActiveKCodeBackgroundBashJob(job: KCodeBackgroundBashJob): boolean {
-  return isActiveKCodeBackgroundTaskControlItem(job);
+export function isActiveTCodeBackgroundBashJob(job: TCodeBackgroundBashJob): boolean {
+  return isActiveTCodeBackgroundTaskControlItem(job);
 }
 
-export function getKCodeBackgroundBashJobElapsedMs(
-  job: KCodeBackgroundBashJob,
+export function getTCodeBackgroundBashJobElapsedMs(
+  job: TCodeBackgroundBashJob,
   now = Date.now(),
 ): number {
-  return getKCodeBackgroundTaskControlItemElapsedMs(job, now);
+  return getTCodeBackgroundTaskControlItemElapsedMs(job, now);
 }
 
-export function collectVisibleKCodeBackgroundBashJobs(
-  jobs: readonly KCodeBackgroundBashJob[],
+export function collectVisibleTCodeBackgroundBashJobs(
+  jobs: readonly TCodeBackgroundBashJob[],
   now = Date.now(),
   thresholdMs = 30_000,
-): Array<KCodeBackgroundBashJob & { elapsedMs: number }> {
-  return collectVisibleKCodeBackgroundTaskControlItems(jobs, now, thresholdMs) as Array<
-    KCodeBackgroundBashJob & { elapsedMs: number }
+): Array<TCodeBackgroundBashJob & { elapsedMs: number }> {
+  return collectVisibleTCodeBackgroundTaskControlItems(jobs, now, thresholdMs) as Array<
+    TCodeBackgroundBashJob & { elapsedMs: number }
   >;
 }
 
-function isBackgroundBashJob(job: KCodeBackgroundTaskControlItem): job is KCodeBackgroundBashJob {
+function isBackgroundBashJob(job: TCodeBackgroundTaskControlItem): job is TCodeBackgroundBashJob {
   return job.taskKind === "bash";
 }

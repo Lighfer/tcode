@@ -1,14 +1,14 @@
-import type { McpServerStatus, KCodeMcpServer, KCodeMcpServerStatusSnapshot } from "@kcode/shared";
+import type { McpServerStatus, TCodeMcpServer, TCodeMcpServerStatusSnapshot } from "@tcode/shared";
 
 type MappedMcpServerStatus = {
-  authorization?: KCodeMcpServerStatusSnapshot["authorization"];
+  authorization?: TCodeMcpServerStatusSnapshot["authorization"];
   error?: string;
-  failureKind?: KCodeMcpServerStatusSnapshot["failureKind"];
+  failureKind?: TCodeMcpServerStatusSnapshot["failureKind"];
   serverRequestId?: string;
   status: McpServerStatus;
 };
 
-function mapRuntimeStatusToUi(snapshot: KCodeMcpServerStatusSnapshot): MappedMcpServerStatus {
+function mapRuntimeStatusToUi(snapshot: TCodeMcpServerStatusSnapshot): MappedMcpServerStatus {
   switch (snapshot.status) {
     case "connected":
     case "connecting":
@@ -44,13 +44,13 @@ function mapRuntimeStatusToUi(snapshot: KCodeMcpServerStatusSnapshot): MappedMcp
 }
 
 export function mergeMcpServerStatusSnapshots(
-  servers: KCodeMcpServer[],
-  statuses: Record<string, KCodeMcpServerStatusSnapshot>,
+  servers: TCodeMcpServer[],
+  statuses: Record<string, TCodeMcpServerStatusSnapshot>,
   options: { markMissingConnectingAsError?: boolean } = {},
-): KCodeMcpServer[] {
+): TCodeMcpServer[] {
   const markMissingConnectingAsError = options.markMissingConnectingAsError ?? true;
   return servers.map((server) => {
-    if (server.source !== "kcodeagentmcp") {
+    if (server.source !== "tcodeagentmcp") {
       return server;
     }
     const snapshot = statuses[server.name];

@@ -1,19 +1,19 @@
 import { useCallback, useMemo, useState } from "react";
-import type { KCodeInstalledPluginSummary, KCodePluginInfo } from "@kcode/shared";
-import type { IPluginManagementService } from "@kcode/services";
+import type { TCodeInstalledPluginSummary, TCodePluginInfo } from "@tcode/shared";
+import type { IPluginManagementService } from "@tcode/services";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 
 interface UsePluginUninstallInput {
   pluginService: IPluginManagementService;
-  installedPlugins: KCodeInstalledPluginSummary[];
-  plugins: KCodePluginInfo[];
+  installedPlugins: TCodeInstalledPluginSummary[];
+  plugins: TCodePluginInfo[];
   operationId: string | null;
   // 卸载会让插件提供的技能/命令失效，调用方传入统一的「能力变更后刷新」收尾逻辑。
   onAfterUninstall: () => Promise<void>;
 }
 
 interface PluginUninstallController {
-  pendingPlugin: KCodePluginInfo | KCodeInstalledPluginSummary | null;
+  pendingPlugin: TCodePluginInfo | TCodeInstalledPluginSummary | null;
   uninstalling: boolean;
   requestUninstall: (pluginId: string) => void;
   cancelUninstall: () => void;

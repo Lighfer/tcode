@@ -3,8 +3,8 @@ import { Client as SSHClient } from "ssh2";
 import type { ConnectConfig } from "ssh2";
 import { createReadStream } from "node:fs";
 import { posix } from "node:path";
-import { Emitter } from "@kcode/rpc";
-import { resolveKCodeRuntimeEnv } from "@kcode/shared";
+import { Emitter } from "@tcode/rpc";
+import { resolveTCodeRuntimeEnv } from "@tcode/shared";
 import type {
   IRemoteBackend,
   RemoteDisconnectEvent,
@@ -12,29 +12,29 @@ import type {
   RemoteEnvironment,
   RemoteUploadOptions,
   StdioStream,
-} from "@kcode/server/remote/backend.js";
+} from "@tcode/server/remote/backend.js";
 import {
   normalizeRemoteArch,
   normalizeRemotePlatform,
   resolveRemotePlatform,
-} from "@kcode/server/remote/detectEnv.js";
-import { createCloseEventController } from "@kcode/server/remote/closeEvent.js";
+} from "@tcode/server/remote/detectEnv.js";
+import { createCloseEventController } from "@tcode/server/remote/closeEvent.js";
 import {
   buildPosixShellExecCommand,
   quotePosixShellArg,
   resolvePosixHomePath,
-} from "@kcode/server/remote/posixShell.js";
+} from "@tcode/server/remote/posixShell.js";
 import {
   buildSSHConnectConfig,
   createKeyboardInteractiveResponder,
   normalizeSSHConnectError,
-} from "@kcode/server/remote/sshAuth.js";
+} from "@tcode/server/remote/sshAuth.js";
 import {
   createSSHUploadProgressReporter,
   formatSSHUploadError,
   formatSSHUploadLabel,
   readLocalFileSize,
-} from "@kcode/server/remote/sshUploadProgress.js";
+} from "@tcode/server/remote/sshUploadProgress.js";
 
 export interface SSHBackendOptions {
   host: string;
@@ -137,7 +137,7 @@ export class SSHBackend implements IRemoteBackend {
       password: options.password,
       agent: options.agent,
     });
-    if (resolveKCodeRuntimeEnv(process.env) === "development") {
+    if (resolveTCodeRuntimeEnv(process.env) === "development") {
       this.config.debug = (message: string) => {
         // SSH ready 超时只暴露 client-timeout 时无法判断卡在 TCP、协商还是认证。
         // 仅开发环境输出 ssh2 握手细节；CHANNEL_DATA / EXTENDED_DATA 是命令 stdout/stderr 数据包，

@@ -2,9 +2,9 @@ import type {
   ConversationShareFailureIssue,
   ConversationSharePreflightResult,
   ConversationShareTurnPreflightResult,
-} from "@kcode/services";
-import { extractConversationPreviewFileReferences } from "@kcode/shared";
-import type { ConversationRow } from "@kcode/shared/kcode-protocol-v4";
+} from "@tcode/services";
+import { extractConversationPreviewFileReferences } from "@tcode/shared";
+import type { ConversationRow } from "@tcode/shared/tcode-protocol-v4";
 
 function hashString(value: string): string {
   let hash = 2166136261;

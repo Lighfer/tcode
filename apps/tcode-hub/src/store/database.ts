@@ -1,0 +1,96 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export type HubDatabase = DatabaseSync;
+
+/**
+ * 按顺序执行的结构迁移，下标 + 1 即 user_version。
+ * 只允许追加新条目，已发布的迁移不得改写。
+ */
+const MIGRATIONS: readonly string[] = [
+  `CREATE TABLE settings (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL,
+     updated_at INTEGER NOT NULL
+   );
+   CREATE TABLE client_scenes (
+     namespace TEXT NOT NULL,
+     scene TEXT NOT NULL,
+     options TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL,
+     PRIMARY KEY (namespace, scene)
+   );`,
+  `CREATE TABLE plugins (
+     name TEXT PRIMARY KEY,
+     version TEXT NOT NULL,
+     sha256 TEXT NOT NULL,
+     size INTEGER NOT NULL,
+     archive_path TEXT,
+     category TEXT,
+     listing TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );`,
+  `CREATE TABLE shares (
+     id TEXT PRIMARY KEY,
+     code TEXT NOT NULL UNIQUE,
+     owner_id TEXT NOT NULL,
+     client_request_id TEXT NOT NULL,
+     title TEXT NOT NULL,
+     access_mode TEXT NOT NULL,
+     payload_sha256 TEXT NOT NULL,
+     artifact_count INTEGER NOT NULL,
+     status TEXT NOT NULL,
+     rows_json TEXT,
+     projection_sha256 TEXT,
+     artifact_set_sha256 TEXT,
+     created_at INTEGER NOT NULL,
+     confirmed_at INTEGER,
+     expires_at INTEGER NOT NULL,
+     UNIQUE (owner_id, client_request_id)
+   );
+   CREATE INDEX shares_expires_at ON shares (expires_at);
+   CREATE TABLE share_artifacts (
+     share_id TEXT NOT NULL REFERENCES shares (id) ON DELETE CASCADE,
+     artifact_id TEXT NOT NULL,
+     size_bytes INTEGER NOT NULL,
+     descriptor_json TEXT NOT NULL,
+     PRIMARY KEY (share_id, artifact_id)
+   );`,
+];
+
+function migrate(db: HubDatabase): void {
+  const row = db.prepare("PRAGMA user_version").get() as { user_version: number } | undefined;
+  const current = row?.user_version ?? 0;
+  if (current > MIGRATIONS.length) {
+    throw new Error(
+      `数据库版本 ${current} 高于当前程序支持的版本 ${MIGRATIONS.length}，请升级 Hub`,
+    );
+  }
+  for (let version = current; version < MIGRATIONS.length; version += 1) {
+    db.exec("BEGIN");
+    try {
+      db.exec(MIGRATIONS[version]!);
+      db.exec(`PRAGMA user_version = ${version + 1}`);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
+export function openDatabase(databasePath: string): HubDatabase {
+  mkdirSync(dirname(databasePath), { recursive: true });
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+    migrate(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  return db;
+}

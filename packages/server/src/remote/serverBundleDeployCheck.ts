@@ -1,11 +1,11 @@
-import type { IRemoteBackend, StdioStream } from "@kcode/server/remote/backend.js";
-import { quotePosixPathArg, quotePosixShellArg } from "@kcode/server/remote/posixShell.js";
+import type { IRemoteBackend, StdioStream } from "@tcode/server/remote/backend.js";
+import { quotePosixPathArg, quotePosixShellArg } from "@tcode/server/remote/posixShell.js";
 
 const REQUIRED_SERVER_BUNDLE_MARKERS = [
   "skill-sync",
   "mcp-sync",
   "plugin-sync",
-  "__kcode_rpc_nested_uint8array_v1",
+  "__tcode_rpc_nested_uint8array_v1",
   "exportMarketplaceSourceArchive",
   "importMarketplaceSourceArchive",
 ];

@@ -1,6 +1,6 @@
-import type { Hook, KCodeWorkspaceHookTrustGrantResult } from "@kcode/shared";
-import type { WorkspaceHookBundleSnapshotData } from "@kcode/shared/workspace-hook-discovery";
-import { ServiceChannels } from "@kcode/shared";
+import type { Hook, TCodeWorkspaceHookTrustGrantResult } from "@tcode/shared";
+import type { WorkspaceHookBundleSnapshotData } from "@tcode/shared/workspace-hook-discovery";
+import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IHooksService {
@@ -33,7 +33,7 @@ export interface IHooksService {
     workspacePath: string;
     bundleDigest: string;
     hookDeclarationDigest: string;
-  }): Promise<KCodeWorkspaceHookTrustGrantResult>;
+  }): Promise<TCodeWorkspaceHookTrustGrantResult>;
 }
 
 export const IHooksService = createServiceDescriptor<IHooksService>(ServiceChannels.Hooks);

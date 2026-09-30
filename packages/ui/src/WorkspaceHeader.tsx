@@ -1,14 +1,13 @@
 import type {
-  KCodeProvider,
-  KCodeTaskMeta,
-  KCodeTaskChangeSummary,
+  TCodeProvider,
+  TCodeTaskMeta,
+  TCodeTaskChangeSummary,
   EditorInfo,
   GitRepositorySummary,
   RemoteTarget,
-} from "@kcode/shared";
-import type { UserInfo } from "@/lib/userInfo.js";
+} from "@tcode/shared";
 import { useState } from "react";
-import { TID_WORKSPACE_HEADER } from "@kcode/shared";
+import { TID_WORKSPACE_HEADER } from "@tcode/shared";
 import type { ConversationDropTargetController } from "@/v4/composer/conversationDropTarget.js";
 import { cn } from "@/components/lib/utils.js";
 import {
@@ -33,7 +32,6 @@ export function WorkspaceHeader({
   activeTaskChangeSummary,
   hasUpdateReady,
   activeTaskId,
-  user,
   activeTraceId,
   activeSessionId,
   activeTaskProvider,
@@ -73,16 +71,15 @@ export function WorkspaceHeader({
   localWorkspacePath?: string;
   projectName: string;
   activeTaskTitle: string;
-  activeTaskChangeSummary?: KCodeTaskChangeSummary | null;
+  activeTaskChangeSummary?: TCodeTaskChangeSummary | null;
   hasUpdateReady: boolean;
   activeTaskId: string | null;
-  user?: UserInfo | null;
   activeTraceId: string | null;
   activeSessionId: string | null;
-  activeTaskProvider: KCodeProvider | null;
-  resolvedActiveTaskMeta?: KCodeTaskMeta | null;
+  activeTaskProvider: TCodeProvider | null;
+  resolvedActiveTaskMeta?: TCodeTaskMeta | null;
   sessionLogPath: string | null;
-  nativeSessionLogProvider: KCodeProvider | null;
+  nativeSessionLogProvider: TCodeProvider | null;
   nativeSessionLogPath: string | null;
   nativeSessionLogExists: boolean;
   nativeSessionLogLoading: boolean;
@@ -106,7 +103,7 @@ export function WorkspaceHeader({
   toggleSidePaneShortcutLabel?: string;
   onReloadSession: (options?: {
     resumeTaskId?: string | null;
-    provider?: KCodeProvider | null;
+    provider?: TCodeProvider | null;
   }) => void | Promise<void>;
   reloadSessionDisabled?: boolean;
   reloadSessionPending?: boolean;
@@ -200,7 +197,6 @@ export function WorkspaceHeader({
         <WorkspaceHeaderActionSection
           variant={variant}
           activeTaskId={activeTaskId}
-          user={user}
           readOnlyReason={readOnlyReason}
           workspaceAbsPath={workspaceAbsPath}
           workspaceIdentity={workspaceIdentity}

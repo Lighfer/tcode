@@ -1,6 +1,6 @@
 import type { CatalogModelInfo } from "./modelInfoCatalog.js";
 
-const KCODE_REASONING_LEVELS = [
+const TCODE_REASONING_LEVELS = [
   "disabled",
   "enabled",
   "minimal",
@@ -134,8 +134,8 @@ function mapReasoningLevel(value: string): string | undefined {
     case "maximum":
       return "max";
     default:
-      return KCODE_REASONING_LEVELS.includes(
-        value.trim().toLowerCase() as (typeof KCODE_REASONING_LEVELS)[number],
+      return TCODE_REASONING_LEVELS.includes(
+        value.trim().toLowerCase() as (typeof TCODE_REASONING_LEVELS)[number],
       )
         ? value.trim().toLowerCase()
         : undefined;

@@ -1,6 +1,5 @@
 # 修复原因：显式开启开发态自动更新时 electron-updater 会读取 dev-app-update.yml 初始化下载缓存。
-# 正式 feed 是 GitHub Releases；本地联调可用 KCODE_UPDATE_FEED_URL 覆盖为 generic。
-provider: github
-owner: 7836246
-repo: kcode
-updaterCacheDirName: kcode-dev-updater
+# 正式 feed 是内网更新服务器 http://192.168.9.164:51234/；本地联调可用 TCODE_UPDATE_FEED_URL 覆盖。
+provider: generic
+url: http://192.168.9.164:51234/
+updaterCacheDirName: tcode-dev-updater

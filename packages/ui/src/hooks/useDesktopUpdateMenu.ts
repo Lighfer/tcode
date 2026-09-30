@@ -1,4 +1,4 @@
-import { DesktopCommandIds, type UpdateStatePayload } from "@kcode/shared";
+import { DesktopCommandIds, type UpdateStatePayload } from "@tcode/shared";
 import { useEffect, useState } from "react";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import {

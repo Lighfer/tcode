@@ -1,10 +1,10 @@
 import { net } from "electron";
 import {
   buildHelpAppConfigUrl,
-  buildKCodeSourceHeadersFromContext,
+  buildTCodeSourceHeadersFromContext,
   createHelpAppConfigReader,
-  KCODE_ENV,
-} from "@kcode/shared";
+  TCODE_ENV,
+} from "@tcode/shared";
 
 export function createDesktopHelpConfigReader(options: {
   resolveEndpointOrigin: () => Promise<string>;
@@ -20,13 +20,13 @@ export function createDesktopHelpConfigReader(options: {
         options.appVersion,
         `${process.platform}-${process.arch}`,
       ),
-      buildKCodeSourceHeadersFromContext({
+      buildTCodeSourceHeadersFromContext({
         endpointOrigin,
         appVersion: options.appVersion,
         deviceMid: options.deviceMid,
         platform: process.platform,
         arch: process.arch,
-        releaseChannel: KCODE_ENV,
+        releaseChannel: TCODE_ENV,
         sourceTitle: "electron",
       }),
     );

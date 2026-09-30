@@ -1,8 +1,8 @@
-import type { SkillSyncImportResult } from "@kcode/shared";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { SkillSyncImportResult } from "@tcode/shared";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function RemoteSkillSyncResultList({ result }: { result: SkillSyncImportResult | null }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   if (!result) {
     return null;
   }

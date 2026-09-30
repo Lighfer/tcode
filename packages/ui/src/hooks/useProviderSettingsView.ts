@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import type { IProviderSettingsService, ProviderSettingsView } from "@kcode/services";
+import type { IProviderSettingsService, ProviderSettingsView } from "@tcode/services";
 import { logger } from "@/logger.js";
 import {
   getProviderSettingsSnapshot,

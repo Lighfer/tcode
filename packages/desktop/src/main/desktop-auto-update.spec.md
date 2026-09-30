@@ -2,9 +2,9 @@
 
 ## 行为
 
-正式桌面包的产品版本来自仓库根与 `@kcode/desktop` 的 `package.json`，编译期打进 `__KCODE_VERSION__`。git tag 不是运行时版本源。
+正式桌面包的产品版本来自仓库根与 `@tcode/desktop` 的 `package.json`，编译期打进 `__TCODE_VERSION__`。git tag 不是运行时版本源。
 
-打包应用检查更新时只问 GitHub Releases：`7836246/kcode`。不再请求 `zcode.z.ai` 的 electron manifest，也不再走官方 CDN feed。
+打包应用检查更新时只问内网更新服务器 `http://192.168.9.164:51234/`（electron-updater generic provider）。不再请求 `zcode.z.ai` 的 electron manifest，也不再走官方 CDN feed。启动时检查一次，之后每小时轮询一次。
 
 ```text
 设置 receivePreviewUpdates
@@ -12,30 +12,36 @@
         ▼
 applyDesktopUpdateFeed（唯一 feed 所有者）
         │
-        ├─ 正式包：GitHub provider（owner/repo 固定）
-        │     stable  → allowPrerelease=false，只看 latest release
-        │     preview → allowPrerelease=true，可看 GitHub pre-release
+        ├─ 正式包：generic provider，url 固定为更新服务器地址
         │
-        └─ 未打包且提供 KCODE_UPDATE_FEED_URL / --kcode-update-feed-url
-              → generic provider（本地联调）
+        └─ 未打包且提供 TCODE_UPDATE_FEED_URL / --tcode-update-feed-url
+              → 覆盖 generic url（本地联调）
+        │
+        ▼
+applyDesktopUpdateChannel（唯一通道所有者，每次检查前按设置写入）
+        │     stable  → autoUpdater.channel = latest，读 latest*.yml
+        │     preview → autoUpdater.channel = preview，读 preview*.yml
         │
         ▼
 electron-updater checkForUpdates / downloadUpdate
 ```
 
 - 正式包忽略更新源覆盖，避免环境变量把更新请求改道
-- `KCode Preview` 身份仍禁用自动更新；本规则只约束正式 `KCode` 包
-- GitHub pre-release 约定：tag 含 `-`（如 `v0.0.2-preview.1`）时 Release 标为 prerelease
-- 开发态 `dev-app-update.yml` 指向同一 GitHub 仓库，真实安装包 URL 仍由 GitHub Release 资产提供
-- Linux 更新清单文件名跟 electron-updater 一致：x64 读 `latest-linux.yml`，arm64 读 `latest-linux-arm64.yml`
+- `TCode Preview` 身份仍禁用自动更新；本规则只约束正式 `TCode` 包
+- 通道只靠 manifest 文件名区分：`latest*.yml` 只含正式版；`preview*.yml` 含预览版，发布正式版时也会同步写入同一份内容，preview 用户因此不会落后于正式版。版本号含 `-`（如 `0.0.2-preview.1`）视为预览版
+- `autoUpdater.channel` 的 setter 会打开 electron-updater 的 `allowDowngrade`，`applyDesktopUpdateChannel` 赋值后必须复位为 false，避免从 preview 切回 stable 时把已安装的较新预览版“更新”成较旧的正式版
+- 开发态 `dev-app-update.yml` 指向同一更新服务器；安装包地址由 manifest 里的相对路径与更新服务器地址拼出
+- 更新源是明文 HTTP：manifest 里的 sha512 只校验下载完整性，不证明来源，更新服务器必须限定在受信内网。发布与服务器要求见 `packages/desktop/desktop-release.spec.md`
+- Linux 更新清单文件名跟 electron-updater 一致：x64 读 `latest-linux.yml`（preview 为 `preview-linux.yml`），arm64 读 `latest-linux-arm64.yml`（preview 为 `preview-linux-arm64.yml`）
+- 更新说明来自 manifest 的 `releaseNotes`（Markdown）字段；缺省时更新提示与更新完成后都不展示更新说明
 
 ## 所有者
 
-`applyDesktopUpdateFeed` 是更新源的唯一写入点。`resolveDesktopUpdateFeed` 只做纯解析。菜单、IPC、下载状态仍由 `autoUpdater.ts` 持有。
+`applyDesktopUpdateFeed` 是更新源的唯一写入点，`applyDesktopUpdateChannel` 是通道的唯一写入点。`resolveDesktopUpdateFeed` 只做纯解析。菜单、IPC、下载状态仍由 `autoUpdater.ts` 持有。
 
 ## 验收
 
-- 正式包 checkForUpdates 使用 GitHub provider，不访问 `/api/v1/releases/electron/manifest`
-- 未开 preview 时 `allowPrerelease` 为 false；开启后为 true
+- 正式包 checkForUpdates 使用 generic provider，url 为更新服务器地址，不访问 `/api/v1/releases/electron/manifest`
+- 未开 preview 时 channel 为 `latest`；开启后为 `preview`；两种通道下 `allowDowngrade` 都为 false
 - 正式包传入更新源覆盖时被忽略并打 warn
 - 未打包开发构建可以使用 generic URL 覆盖

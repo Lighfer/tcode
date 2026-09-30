@@ -1,5 +1,5 @@
-import type { SessionCreateSource } from "@kcode/shared";
-import type { GroupedDraftTaskState } from "@/store/kcodeSessionStoreTypes.js";
+import type { SessionCreateSource } from "@tcode/shared";
+import type { GroupedDraftTaskState } from "@/store/tcodeSessionStoreTypes.js";
 
 export interface PendingCommandClientContext {
   workspace?: {

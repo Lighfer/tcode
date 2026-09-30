@@ -7,7 +7,7 @@ import type {
   HookEvent,
   SettingsDirectoryLocation,
   SettingsDirectorySource,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   buildWorkspaceHookBundleSnapshot,
   createWorkspaceHookSourceInput,
@@ -17,22 +17,22 @@ import {
   type WorkspaceHookBundleSnapshotData,
   type WorkspaceHookSourceInput,
   type WorkspaceHooksConfig,
-} from "@kcode/shared/workspace-hook-discovery";
-import { parseWorkspaceHookTrustStoreContent } from "@kcode/shared/workspace-hook-trust-store-file";
+} from "@tcode/shared/workspace-hook-discovery";
+import { parseWorkspaceHookTrustStoreContent } from "@tcode/shared/workspace-hook-trust-store-file";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import type { IHooksService } from "./hooks.js";
 import { atomicWriteWorkspaceHookConfig } from "./workspaceHookConfigMutation.js";
 import {
   fromLegacyHooksConfig,
   fromProjectSnapshot,
-  fromUserKCodeSource,
+  fromUserTCodeSource,
   resolveNextRootEnabled,
-  toKCodeHooksEvents,
+  toTCodeHooksEvents,
   type LegacyHooksConfig,
 } from "./workspaceHookSettingsModel.js";
 
 const SETTINGS_FILE = "settings.json";
-const KCODE_CONFIG_FILE = "config.json";
+const TCODE_CONFIG_FILE = "config.json";
 const HOOK_EVENTS: readonly HookEvent[] = [
   "SessionStart",
   "UserPromptSubmit",
@@ -43,7 +43,7 @@ const HOOK_EVENTS: readonly HookEvent[] = [
   "Stop",
 ];
 
-interface KCodeConfigFile {
+interface TCodeConfigFile {
   hooks?: WorkspaceHooksConfig;
   [key: string]: unknown;
 }
@@ -55,8 +55,8 @@ function resolveUserHomeDir(): string {
 
 function getRootDir(source: SettingsDirectorySource, workspacePath?: string): string {
   const baseDir = workspacePath ?? resolveUserHomeDir();
-  if (source === "kcode") {
-    return workspacePath ? join(baseDir, ".kcode") : join(baseDir, ".kcode", "cli");
+  if (source === "tcode") {
+    return workspacePath ? join(baseDir, ".tcode") : join(baseDir, ".tcode", "cli");
   }
   return join(baseDir, source === "agents" ? ".agents" : ".claude");
 }
@@ -64,7 +64,7 @@ function getRootDir(source: SettingsDirectorySource, workspacePath?: string): st
 function getConfigPath(source: SettingsDirectorySource, workspacePath?: string): string {
   return join(
     getRootDir(source, workspacePath),
-    source === "kcode" ? KCODE_CONFIG_FILE : SETTINGS_FILE,
+    source === "tcode" ? TCODE_CONFIG_FILE : SETTINGS_FILE,
   );
 }
 
@@ -102,8 +102,8 @@ async function readJsonFile<T>(filePath: string): Promise<T | null> {
   }
 }
 
-async function readUserKCodeSource(): Promise<WorkspaceHookSourceInput | undefined> {
-  const path = getConfigPath("kcode");
+async function readUserTCodeSource(): Promise<WorkspaceHookSourceInput | undefined> {
+  const path = getConfigPath("tcode");
   const config = await readJsonFile<Record<string, unknown>>(path);
   const parsed = workspaceHooksConfigSchema.safeParse(config?.hooks);
   if (!parsed.success) return undefined;
@@ -155,7 +155,7 @@ async function readPersistentWorkspaceHookTrustDigests(
   workspaceIdentity: string,
   logger: ServiceLogger,
 ): Promise<{ digests: Set<string>; corrupt: boolean }> {
-  const userConfig = (await readJsonFile<Record<string, unknown>>(getConfigPath("kcode"))) ?? {};
+  const userConfig = (await readJsonFile<Record<string, unknown>>(getConfigPath("tcode"))) ?? {};
   const storage = isRecord(userConfig.storage) ? userConfig.storage : {};
   const configured = typeof storage.dir === "string" ? storage.dir.trim() : "";
   const home = resolveUserHomeDir();
@@ -165,7 +165,7 @@ async function readPersistentWorkspaceHookTrustDigests(
       : isAbsolute(configured)
         ? resolve(configured)
         : resolve(home, configured)
-    : join(home, ".kcode");
+    : join(home, ".tcode");
   const trustFilePath = join(storageRoot, "security", "workspace-hook-trust-v1.json");
 
   // 异步读取 + ENOENT 区分：不用 existsSync 预检——同步调用会阻塞服务
@@ -226,7 +226,7 @@ async function loadHooksImpl(
   const workspaceIdentity = params.workspaceIdentity?.trim() || workspacePath;
   const [{ sources: projectSources }, userSource] = await Promise.all([
     readWorkspaceHookProjectSources({ workingDirectory: workspacePath }),
-    readUserKCodeSource(),
+    readUserTCodeSource(),
   ]);
   const runtimeRoot = resolveWorkspaceHookRuntimeRoot([
     userSource?.hooks,
@@ -250,11 +250,11 @@ async function loadHooksImpl(
     }),
     ...(await loadLegacyHooksFromLocation("agents", workspacePath)),
     ...(await loadLegacyHooksFromLocation("claude", workspacePath)),
-    ...fromUserKCodeSource({
+    ...fromUserTCodeSource({
       source: userSource,
       runtimeRoot,
       workspacePath,
-      location: buildLocation("kcode"),
+      location: buildLocation("tcode"),
     }),
     ...(await loadLegacyHooksFromLocation("agents")),
     ...(await loadLegacyHooksFromLocation("claude")),
@@ -267,19 +267,19 @@ async function loadHooksImpl(
   };
 }
 
-async function writeKCodeHooksConfig(
+async function writeTCodeHooksConfig(
   workspacePath: string | undefined,
   hooks: Hook[],
 ): Promise<void> {
-  const configPath = getConfigPath("kcode", workspacePath);
-  const existingConfig = (await readJsonFile<KCodeConfigFile>(configPath)) ?? {};
+  const configPath = getConfigPath("tcode", workspacePath);
+  const existingConfig = (await readJsonFile<TCodeConfigFile>(configPath)) ?? {};
   const enabled = resolveNextRootEnabled(existingConfig.hooks?.enabled, hooks);
   await atomicWriteWorkspaceHookConfig(configPath, {
     ...existingConfig,
     hooks: {
       ...existingConfig.hooks,
       ...(enabled !== undefined ? { enabled } : {}),
-      events: toKCodeHooksEvents(hooks),
+      events: toTCodeHooksEvents(hooks),
     },
   });
 }
@@ -289,22 +289,22 @@ async function saveHooksImpl(params: {
   workspacePath: string;
   hooks: Hook[];
 }): Promise<void> {
-  const currentProjectConfigPath = resolve(params.workspacePath, ".kcode", "config.json");
+  const currentProjectConfigPath = resolve(params.workspacePath, ".tcode", "config.json");
   const userHooks = params.hooks.filter(
     (hook) =>
       hook.editable !== false &&
-      (!hook.location || (hook.location.source === "kcode" && hook.location.scope === "user")),
+      (!hook.location || (hook.location.source === "tcode" && hook.location.scope === "user")),
   );
   const projectHooks = params.hooks.filter(
     (hook) =>
       hook.editable !== false &&
-      hook.location?.source === "kcode" &&
+      hook.location?.source === "tcode" &&
       hook.location.scope === "project" &&
       (!hook.configuredState ||
         resolve(hook.configuredState.sourcePath) === currentProjectConfigPath),
   );
-  await writeKCodeHooksConfig(undefined, userHooks);
-  await writeKCodeHooksConfig(params.workspacePath, projectHooks);
+  await writeTCodeHooksConfig(undefined, userHooks);
+  await writeTCodeHooksConfig(params.workspacePath, projectHooks);
 }
 
 export function createHooksService(

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import { GroupedTaskItem } from "@/workspace-grouped-tasks/task-item.js";
 import { taskKey } from "@/workspace-grouped-tasks/ids.js";
 import {
@@ -59,22 +59,22 @@ export function VirtualizedGroupedTaskList({
   activeDragTaskKey,
   tooltipsDisabled,
 }: {
-  tasks: KCodeTaskMeta[];
+  tasks: TCodeTaskMeta[];
   groupId: string;
   groups: TaskGroupMenuItem[];
   activeWorkspacePath: string;
   activeWorkspaceIdentity?: string;
   activeTaskId: string | null;
-  getTaskRemoteSessionId: (task: KCodeTaskMeta) => string | undefined;
-  getTaskWorkspaceLabel: (task: KCodeTaskMeta) => string;
+  getTaskRemoteSessionId: (task: TCodeTaskMeta) => string | undefined;
+  getTaskWorkspaceLabel: (task: TCodeTaskMeta) => string;
   onSelectTask: (workspacePath: string, taskId: string, workspaceIdentity?: string) => void;
-  onCloseTask: (task: KCodeTaskMeta) => void;
-  onOpenFileTree?: (task: KCodeTaskMeta) => void;
-  onMoveTaskToGroup: (task: KCodeTaskMeta, groupId: string | null) => void;
-  onMoveTaskToTop: (task: KCodeTaskMeta) => void;
-  onStartRenameTask: (task: KCodeTaskMeta) => void;
-  onArchiveTask: (task: KCodeTaskMeta) => void;
-  onMarkTaskAsUnread: (task: KCodeTaskMeta) => void;
+  onCloseTask: (task: TCodeTaskMeta) => void;
+  onOpenFileTree?: (task: TCodeTaskMeta) => void;
+  onMoveTaskToGroup: (task: TCodeTaskMeta, groupId: string | null) => void;
+  onMoveTaskToTop: (task: TCodeTaskMeta) => void;
+  onStartRenameTask: (task: TCodeTaskMeta) => void;
+  onArchiveTask: (task: TCodeTaskMeta) => void;
+  onMarkTaskAsUnread: (task: TCodeTaskMeta) => void;
   activeDragTaskKey?: string | null;
   tooltipsDisabled?: boolean;
 }) {
@@ -149,7 +149,7 @@ export function VirtualizedGroupedTaskList({
   const measureElement = rowVirtualizer.measureElement;
 
   const renderTask = useCallback(
-    (task: KCodeTaskMeta) => (
+    (task: TCodeTaskMeta) => (
       <GroupedTaskItem
         key={taskKey(task)}
         task={task}

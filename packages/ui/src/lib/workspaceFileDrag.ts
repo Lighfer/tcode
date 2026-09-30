@@ -1,8 +1,8 @@
 import { buildFileMentionMarkdown } from "@/mentions/mentionMarkdown.js";
 
-export const WORKSPACE_FILE_DRAG_MIME = "application/x-kcode-workspace-file";
-export const WORKSPACE_FILE_ADD_TO_CHAT_EVENT = "kcode:add-workspace-file-to-chat";
-export const WORKSPACE_FILE_DRAG_STATE_EVENT = "kcode:workspace-file-drag-state";
+export const WORKSPACE_FILE_DRAG_MIME = "application/x-tcode-workspace-file";
+export const WORKSPACE_FILE_ADD_TO_CHAT_EVENT = "tcode:add-workspace-file-to-chat";
+export const WORKSPACE_FILE_DRAG_STATE_EVENT = "tcode:workspace-file-drag-state";
 
 export interface WorkspaceFileDragPayload {
   type: "file" | "directory";

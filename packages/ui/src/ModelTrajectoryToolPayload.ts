@@ -1,18 +1,18 @@
-import type { KCodeModelTrajectoryMessage } from "@kcode/services";
+import type { TCodeModelTrajectoryMessage } from "@tcode/services";
 
-export function trajectoryToolOutputs(message: KCodeModelTrajectoryMessage): string[] {
+export function trajectoryToolOutputs(message: TCodeModelTrajectoryMessage): string[] {
   return message.parts.flatMap((part) =>
     part.kind === "tool-result" ? [formatTrajectoryToolPayload(part.output)] : [],
   );
 }
 
-export function trajectoryToolCallInputs(message: KCodeModelTrajectoryMessage): string[] {
+export function trajectoryToolCallInputs(message: TCodeModelTrajectoryMessage): string[] {
   return message.parts.flatMap((part) =>
     part.kind === "tool-call" ? [formatTrajectoryToolPayload(part.input)] : [],
   );
 }
 
-export function trajectoryToolHasError(message: KCodeModelTrajectoryMessage): boolean {
+export function trajectoryToolHasError(message: TCodeModelTrajectoryMessage): boolean {
   return message.parts.some(
     (part) =>
       (part.kind === "tool-result" && isErrorTextObject(part.output)) ||
@@ -20,7 +20,7 @@ export function trajectoryToolHasError(message: KCodeModelTrajectoryMessage): bo
   );
 }
 
-export function trajectoryToolMetadata(message: KCodeModelTrajectoryMessage): {
+export function trajectoryToolMetadata(message: TCodeModelTrajectoryMessage): {
   names: string;
   ids: string;
 } {

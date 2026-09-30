@@ -1,5 +1,5 @@
 import { app } from "electron";
-import { getAppConfigDir } from "@kcode/services/node";
+import { getAppConfigDir } from "@tcode/services/node";
 
 type ElectronAppPathName = "appData" | "userData";
 

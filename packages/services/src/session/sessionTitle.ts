@@ -1,8 +1,8 @@
-import type { KCodePromptAttachment } from "@kcode/shared";
+import type { TCodePromptAttachment } from "@tcode/shared";
 
 export function deriveSessionTitle(
   content: string,
-  attachments: readonly KCodePromptAttachment[],
+  attachments: readonly TCodePromptAttachment[],
 ): string {
   if (content.length > 0) {
     return content.slice(0, 50) + (content.length > 50 ? "..." : "");

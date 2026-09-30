@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
 import type { WebContents } from "electron";
-import { type Locale, PlatformChannels } from "@kcode/shared";
+import { type Locale, PlatformChannels } from "@tcode/shared";
 import {
   extractWorkspaceOpenPath,
   extractShareImportCode,
@@ -97,16 +97,16 @@ export function resolveExternalWorkspaceOpenDialogCopy(
   if (locale === "zh-CN") {
     return {
       buttons: ["打开文件夹", "取消"],
-      title: "打开外部 KCode 链接？",
-      message: "是否在 KCode 中打开此文件夹？",
+      title: "打开外部 TCode 链接？",
+      message: "是否在 TCode 中打开此文件夹？",
       detail: (path) => `${path}\n\n只打开你信任来源的文件夹。项目设置可能影响 agent runtime。`,
     };
   }
 
   return {
     buttons: ["Open folder", "Cancel"],
-    title: "Open external KCode link?",
-    message: "Open this folder in KCode?",
+    title: "Open external TCode link?",
+    message: "Open this folder in TCode?",
     detail: (path) =>
       `${path}\n\nOnly open folders from sources you trust. Project settings may affect the agent runtime.`,
   };
@@ -271,7 +271,7 @@ export function handleDeepLink(
     return false;
   }
 
-  // 官方 OAuth / 支付 deep link 已下线；kcode://oauth 与 kcode://payment 不再投递。
+  // 官方 OAuth / 支付 deep link 已下线；tcode://oauth 与 tcode://payment 不再投递。
   logger.warn("[deep-link] 未识别的 deep link，已忽略", {
     host: parsedUrl.hostname,
     path: parsedUrl.pathname,
@@ -286,7 +286,7 @@ export function registerDeepLinkProtocol(
   },
   options: { iconPath?: string } = {},
 ) {
-  const scheme = "kcode";
+  const scheme = "tcode";
 
   if (process.defaultApp && process.argv.length >= 2) {
     const entry = resolve(process.argv[1]!);

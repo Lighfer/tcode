@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
-  KCodePluginReferenceCatalogEntry,
-  KCodePluginsReferenceCatalogResult,
-} from "@kcode/shared";
+  TCodePluginReferenceCatalogEntry,
+  TCodePluginsReferenceCatalogResult,
+} from "@tcode/shared";
 import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
 import { logger } from "@/logger.js";
 
 interface PluginReferenceCatalogState {
-  entries: KCodePluginReferenceCatalogEntry[];
+  entries: TCodePluginReferenceCatalogEntry[];
   authority: "session" | "workspace" | null;
   loading: boolean;
   error: string | null;
@@ -41,14 +41,14 @@ interface PluginReferenceCatalogOptions {
 
 let sessionCatalogRequests = new WeakMap<
   object,
-  Map<string, Promise<KCodePluginsReferenceCatalogResult>>
+  Map<string, Promise<TCodePluginsReferenceCatalogResult>>
 >();
 
 function releaseSessionCatalogRequest(
   services: object,
-  serviceCache: Map<string, Promise<KCodePluginsReferenceCatalogResult>>,
+  serviceCache: Map<string, Promise<TCodePluginsReferenceCatalogResult>>,
   requestKey: string,
-  request: Promise<KCodePluginsReferenceCatalogResult>,
+  request: Promise<TCodePluginsReferenceCatalogResult>,
 ): void {
   // 成功 Promise 曾永久驻留，并在 Agent runtime 换代后继续冒充新
   // runtime 的 Session authority。缓存只能做挂载期的 in-flight 单飞；旧请求
@@ -62,9 +62,9 @@ function releaseSessionCatalogRequest(
 
 function releaseSessionCatalogRequestWhenSettled(
   services: object,
-  serviceCache: Map<string, Promise<KCodePluginsReferenceCatalogResult>>,
+  serviceCache: Map<string, Promise<TCodePluginsReferenceCatalogResult>>,
   requestKey: string,
-  request: Promise<KCodePluginsReferenceCatalogResult>,
+  request: Promise<TCodePluginsReferenceCatalogResult>,
 ): void {
   const release = () => releaseSessionCatalogRequest(services, serviceCache, requestKey, request);
   void request.then(release, release);
@@ -105,7 +105,7 @@ export function usePluginReferenceCatalog(
 
   useEffect(() => {
     if (!enabled || !workspacePath || !sessionId || !rpcReady) return;
-    const subscription = services.kcodeAgentService.onAgentRuntimeRestarted((event) => {
+    const subscription = services.tcodeAgentService.onAgentRuntimeRestarted((event) => {
       if (event.workspaceKey !== workspaceKey) return;
       // Runtime restart 后 workspace/session/attachment 都可能保持不变；显式推进代次，
       // 让旧 authority 首帧失效并保证新 runtime 必须重新执行 RPC。
@@ -137,8 +137,8 @@ export function usePluginReferenceCatalog(
       ...(remoteSessionId ? { remoteSessionId } : {}),
       ...(sessionId ? { sessionId } : {}),
     };
-    let request: Promise<KCodePluginsReferenceCatalogResult>;
-    let requestServiceCache: Map<string, Promise<KCodePluginsReferenceCatalogResult>> | undefined;
+    let request: Promise<TCodePluginsReferenceCatalogResult>;
+    let requestServiceCache: Map<string, Promise<TCodePluginsReferenceCatalogResult>> | undefined;
     if (options?.dedupeSessionRequest && sessionId) {
       let serviceCache = sessionCatalogRequests.get(services);
       if (!serviceCache) {

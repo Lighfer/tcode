@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { Loader2Icon } from "lucide-react";
-import type { KCodeTaskSnapshotToolFieldRef } from "@kcode/shared";
+import type { TCodeTaskSnapshotToolFieldRef } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function ToolSnapshotFieldNotice({
   refs,
   onLoadFullToolCallFields,
 }: {
-  refs: readonly KCodeTaskSnapshotToolFieldRef[];
+  refs: readonly TCodeTaskSnapshotToolFieldRef[];
   onLoadFullToolCallFields?: () => Promise<boolean | void> | boolean | void;
 }) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   if (refs.length === 0 || !onLoadFullToolCallFields) {

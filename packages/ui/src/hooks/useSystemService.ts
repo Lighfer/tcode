@@ -7,7 +7,7 @@ import type {
   IntranetProbeResult,
   IntranetProbeTarget,
   SystemInfo,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { logger } from "@/logger.js";
 import { useServices } from "./useServices.js";
 

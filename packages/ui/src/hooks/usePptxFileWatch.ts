@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { IDisposable } from "@kcode/rpc";
-import type { IFileWatcherService } from "@kcode/services";
-import type { FileWatchEvent } from "@kcode/shared";
+import type { IDisposable } from "@tcode/rpc";
+import type { IFileWatcherService } from "@tcode/services";
+import type { FileWatchEvent } from "@tcode/shared";
 import { logger } from "@/logger.js";
 import { getContainingDirectoryPath } from "@/lib/path.js";
 

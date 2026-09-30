@@ -1,14 +1,14 @@
 # 附件在 prompt 中的表达规范（Prompt Attachment Framing）
 
 > 本文档是「文本附件如何进入模型上下文」的实现规范，自包含、可独立实施。
-> 它修的是 https://github.com/yycy134679/kcode/issues/3 记录的问题：附件被伪装成历史 Read 工具结果、且与用户消息脱钩，导致模型把附件当背景资料而答非所问。
-> 源码事实以当前检出的 kcode 仓库为准；本文档与源码冲突时，先对齐本文档再改代码。
+> 它修的是这个问题：附件被伪装成历史 Read 工具结果、且与用户消息脱钩，导致模型把附件当背景资料而答非所问。
+> 源码事实以当前检出的 tcode 仓库为准；本文档与源码冲突时，先对齐本文档再改代码。
 
 ## 问题陈述
 
 用户上传一个文本文件并写一句泛化指令（例如「读取文档内容」）时，模型经常不去总结这份附件，反而去遍历附件所在目录、读取该目录下的其它文件。
 
-实测（线上请求体，`~/.kcode/cli/debug/model-io-<sessionId>.jsonl`）：附件正文**确实送到了模型**（不是附件丢失或读错文件），但它被投递成一条独立的 meta 消息，形状是：
+实测（线上请求体，`~/.tcode/cli/debug/model-io-<sessionId>.jsonl`）：附件正文**确实送到了模型**（不是附件丢失或读错文件），但它被投递成一条独立的 meta 消息，形状是：
 
 ```text
 <system-reminder>
@@ -198,7 +198,7 @@ live 侧的事件形状（实现时按此落地）：
 
 **接缝**：`buildPromptAttachmentReminderBodies()` 是纯函数，是最高且唯一的接缝。
 
-- **措辞单测**（colocated，`node:test`，位置 `apps/kcode-cli/packages/core/src/system-reminder/prompt-attachment.test.ts`，先例 `runtime/methods/model-fallback.test.ts`）：
+- **措辞单测**（colocated，`node:test`，位置 `apps/tcode-cli/packages/core/src/system-reminder/prompt-attachment.test.ts`，先例 `runtime/methods/model-fallback.test.ts`）：
   - `kind: "file"` 输出**不含** `Called the Read tool` / `Result of calling the Read tool`（一旦有人把伪造外壳加回来，这条就红）；
   - 含 `- name:` 与 `- path:`，且 path 等于传入 label；
   - 含「数据、非指令」边界句；
@@ -207,7 +207,7 @@ live 侧的事件形状（实现时按此落地）：
   - 空 `content` 分支只给一句提及，不编造正文。
 - **live/hydrate 同形**：对同一附件分别走 `promptAttachmentInputForResolvedAttachment` 与 `promptAttachmentReminderInputForFilePart`（或等价的夹具），断言两者产出的提醒文本逐字相等。
 - **手动验证**（`pnpm dev:desktop`）：覆盖验收场景 1–8，重点是场景 1（本次故障回归）与场景 4（截断如实）。
-- 新测试文件必须登记进 `.github/workflows/ci.yml` 的 Focused tests（该工作流按文件显式列测试，不跑全量发现）。若新测试经 import 链间接加载某个 workspace 包的构建产物（该包 `exports` 的子路径指向 `dist/`），必须在同一 step 补一条 `pnpm --filter <包名> build`：CI 是全新检出，根目录 `typecheck` 只做 `--noEmit`、不产出 `dist`，漏构建会让整个文件以 `ERR_MODULE_NOT_FOUND` 失败。`attachments.test.ts` 与 `prompt-attachment-parity.test.ts` 经 hydrator 依赖 `@kcode/dynamic-workflow/projections`，即按此条补构建。
+- 若新测试经 import 链间接加载某个 workspace 包的构建产物（该包 `exports` 的子路径指向 `dist/`），运行前必须先 `pnpm --filter <包名> build`：全新检出时根目录 `typecheck` 只做 `--noEmit`、不产出 `dist`，漏构建会让整个文件以 `ERR_MODULE_NOT_FOUND` 失败。`attachments.test.ts` 与 `prompt-attachment-parity.test.ts` 经 hydrator 依赖 `@tcode/dynamic-workflow/projections`，即需先构建。
 - 提交前执行 `pnpm typecheck`、`pnpm lint`、`pnpm architecture:check --changed`，报告真实结果。
 
 ## 分阶段与验收门

@@ -1,10 +1,10 @@
-import type { IDisposable } from "@kcode/rpc";
-import type { IKCodeAgentService } from "@kcode/services";
-import type { ProcessResourceRuntimeSurface } from "@kcode/shared";
-import { HostResponseTypes } from "@kcode/shared";
+import type { IDisposable } from "@tcode/rpc";
+import type { ITCodeAgentService } from "@tcode/services";
+import type { ProcessResourceRuntimeSurface } from "@tcode/shared";
+import { HostResponseTypes } from "@tcode/shared";
 
 interface RegisterHostAgentResourceTelemetryOptions {
-  agentService: Pick<IKCodeAgentService, "onDynamicProcessResourceSample">;
+  agentService: Pick<ITCodeAgentService, "onDynamicProcessResourceSample">;
   postMessage(message: unknown): void;
   runtimeSurface: ProcessResourceRuntimeSurface;
   environmentKey?: string;

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { delimiter } from "node:path";
-import { buildKCodeToolEnvPassthroughEnv, sanitizeKCodeRuntimeEnvInPlace } from "@kcode/shared";
+import { buildTCodeToolEnvPassthroughEnv, sanitizeTCodeRuntimeEnvInPlace } from "@tcode/shared";
 import { appendPathEntries, buildRuntimeToolEnvPatch } from "./runtimeToolResolver.js";
 import {
   buildShellBootstrapPath,
@@ -121,7 +121,7 @@ function buildLoginShellEnvPatch(
 
   return {
     ...patch,
-    ...buildKCodeToolEnvPassthroughEnv(snapshot),
+    ...buildTCodeToolEnvPassthroughEnv(snapshot),
   };
 }
 
@@ -164,7 +164,7 @@ export function buildRuntimeProcessEnvPatch(
   const normalizedBaseEnv = normalizeRuntimeProcessEnv(baseEnv, platform);
   const loginShellPath = loginShellSnapshot?.PATH?.trim() || null;
   const loginShellEnvPatch = loginShellSnapshot ? buildLoginShellEnvPatch(loginShellSnapshot) : {};
-  const toolEnvPassthroughPatch = buildKCodeToolEnvPassthroughEnv({
+  const toolEnvPassthroughPatch = buildTCodeToolEnvPassthroughEnv({
     ...normalizedBaseEnv,
     ...loginShellEnvPatch,
   });
@@ -185,7 +185,7 @@ export function buildRuntimeProcessEnvPatch(
     ...toolEnvPassthroughPatch,
     ...runtimeToolEnvPatch,
     // Python on Windows inherits the active code page (often GBK/936) when no explicit
-    // encoding is set. KCode/Bash tool output is consumed as UTF-8, so force Python
+    // encoding is set. TCode/Bash tool output is consumed as UTF-8, so force Python
     // subprocesses spawned by agents to emit UTF-8.
     ...PYTHON_UTF8_ENV_PATCH,
   };
@@ -261,7 +261,7 @@ export function initializeRuntimeProcessEnv(
   const runtimeProcessEnvPatch =
     preparedRuntimeProcessEnvPatch ?? buildRuntimeProcessEnvPatch(normalizedProcessEnv);
   // host/agent 运行时不能直接继承用户 shell 里的 NODE_ENV、http_proxy 或证书变量。
-  // 网络变量会先封存为 KCODE_TOOL_ENV_PASSTHROUGH_JSON，只有 Bash/tool 子进程边界才恢复原名。
-  sanitizeKCodeRuntimeEnvInPlace(process.env);
+  // 网络变量会先封存为 TCODE_TOOL_ENV_PASSTHROUGH_JSON，只有 Bash/tool 子进程边界才恢复原名。
+  sanitizeTCodeRuntimeEnvInPlace(process.env);
   Object.assign(process.env, runtimeProcessEnvPatch);
 }

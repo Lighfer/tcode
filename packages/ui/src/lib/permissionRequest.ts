@@ -1,12 +1,12 @@
-import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@kcode/shared/kcode-protocol-v4";
-import type { KCodePermissionOption } from "@kcode/shared";
+import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@tcode/shared/tcode-protocol-v4";
+import type { TCodePermissionOption } from "@tcode/shared";
 
 export {
   getPermissionRequestPreview,
   type PermissionRequestFileChange,
   type PermissionRequestPreview,
   type PermissionRequestScope,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 type PermissionOptionDisplayKind =
   | "allowOnce"
@@ -53,7 +53,7 @@ export function getPermissionOptionDisplayKind(kind: string): PermissionOptionDi
 }
 
 export function shouldPreferPermissionOptionName(
-  option: Pick<KCodePermissionOption, "kind" | "name">,
+  option: Pick<TCodePermissionOption, "kind" | "name">,
 ): boolean {
   const normalizedName = normalizeInlineText(option.name).toLowerCase();
   if (normalizedName.length === 0) {
@@ -84,8 +84,8 @@ function getPermissionOptionSortPriority(kind: string): number {
 }
 
 export function sortPermissionOptions(
-  options: readonly KCodePermissionOption[],
-): KCodePermissionOption[] {
+  options: readonly TCodePermissionOption[],
+): TCodePermissionOption[] {
   return options
     .map((option, index) => ({ option, index }))
     .sort((left, right) => {

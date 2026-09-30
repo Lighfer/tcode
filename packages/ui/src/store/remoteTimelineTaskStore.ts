@@ -1,12 +1,12 @@
 import { create } from "zustand";
-import type { KCodeTaskMeta } from "@kcode/shared";
-import type { KCodeTaskListSortBy, IKCodeTaskService } from "@kcode/services";
+import type { TCodeTaskMeta } from "@tcode/shared";
+import type { TCodeTaskListSortBy, ITCodeTaskService } from "@tcode/services";
 import { logger } from "@/logger.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { getRemoteWorkspaceSession } from "@/store/remoteWorkspaceSessionStore.js";
 
 interface RemoteTimelineTaskState {
-  itemsByWorkspaceKey: Record<string, KCodeTaskMeta[]>;
+  itemsByWorkspaceKey: Record<string, TCodeTaskMeta[]>;
   totalByWorkspaceKey: Record<string, number>;
   hasMoreByWorkspaceKey: Record<string, boolean>;
   loadingByWorkspaceKey: Record<string, boolean>;
@@ -14,11 +14,11 @@ interface RemoteTimelineTaskState {
   refreshWorkspace: (params: {
     workspacePath: string;
     workspaceIdentity?: string;
-    kcodeTaskService: Pick<IKCodeTaskService, "listTaskList">;
-    sortBy: KCodeTaskListSortBy;
+    tcodeTaskService: Pick<ITCodeTaskService, "listTaskList">;
+    sortBy: TCodeTaskListSortBy;
     limit?: number;
   }) => Promise<void>;
-  upsertTask: (task: KCodeTaskMeta, sortBy?: KCodeTaskListSortBy) => void;
+  upsertTask: (task: TCodeTaskMeta, sortBy?: TCodeTaskListSortBy) => void;
   removeTask: (workspacePath: string, taskId: string, workspaceIdentity?: string) => void;
   clearWorkspace: (workspacePath: string, workspaceIdentity?: string) => void;
 }
@@ -28,9 +28,9 @@ function getWorkspaceKey(workspacePath: string, workspaceIdentity?: string): str
 }
 
 function sortTimelineTasks(
-  tasks: KCodeTaskMeta[],
-  sortBy: KCodeTaskListSortBy = "updated",
-): KCodeTaskMeta[] {
+  tasks: TCodeTaskMeta[],
+  sortBy: TCodeTaskListSortBy = "updated",
+): TCodeTaskMeta[] {
   return [...tasks].sort((left, right) => {
     if (sortBy === "created") {
       if (right.createdAt !== left.createdAt) {
@@ -57,7 +57,7 @@ export const useRemoteTimelineTaskStore = create<RemoteTimelineTaskState>()((set
   hasMoreByWorkspaceKey: {},
   loadingByWorkspaceKey: {},
   errorByWorkspaceKey: {},
-  async refreshWorkspace({ workspacePath, workspaceIdentity, kcodeTaskService, sortBy, limit }) {
+  async refreshWorkspace({ workspacePath, workspaceIdentity, tcodeTaskService, sortBy, limit }) {
     const workspaceKey = getWorkspaceKey(workspacePath, workspaceIdentity);
     set((state) => ({
       loadingByWorkspaceKey: {
@@ -71,7 +71,7 @@ export const useRemoteTimelineTaskStore = create<RemoteTimelineTaskState>()((set
     }));
 
     try {
-      const result = await kcodeTaskService.listTaskList({
+      const result = await tcodeTaskService.listTaskList({
         kind: "timeline",
         workspaceScopes: [
           {
@@ -191,7 +191,7 @@ export async function refreshRemoteTimelineTasksForSession({
   sessionId: string;
   workspacePath: string;
   workspaceIdentity?: string;
-  sortBy?: KCodeTaskListSortBy;
+  sortBy?: TCodeTaskListSortBy;
   limit?: number;
 }): Promise<void> {
   const session = getRemoteWorkspaceSession(sessionId);
@@ -207,7 +207,7 @@ export async function refreshRemoteTimelineTasksForSession({
   await useRemoteTimelineTaskStore.getState().refreshWorkspace({
     workspacePath,
     workspaceIdentity,
-    kcodeTaskService: session.services.kcodeTaskService,
+    tcodeTaskService: session.services.tcodeTaskService,
     sortBy,
     limit,
   });

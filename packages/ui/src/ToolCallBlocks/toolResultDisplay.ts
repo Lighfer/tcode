@@ -13,7 +13,7 @@ import {
   type ToolCallListWorkflowRunsDisplay,
   type ToolCallResumeWorkflowRunDisplay,
   type ToolCallSavedWorkflowListDisplay,
-} from "@kcode/shared/kcode-protocol-v4";
+} from "@tcode/shared/tcode-protocol-v4";
 
 interface LocalAgentMessageToolResultDisplay {
   kind: "local_agent_message";

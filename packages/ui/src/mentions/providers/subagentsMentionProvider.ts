@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@kcode/shared";
+import type { AgentSummary } from "@tcode/shared";
 import { buildSubagentMentionMarkdown } from "@/mentions/mentionMarkdown.js";
 import type { MentionItem } from "@/mentions/mentionTypes.js";
 

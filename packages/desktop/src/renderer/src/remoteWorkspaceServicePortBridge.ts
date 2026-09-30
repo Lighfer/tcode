@@ -1,4 +1,4 @@
-import { InternalChannels, type RemoteTarget } from "@kcode/shared";
+import { InternalChannels, type RemoteTarget } from "@tcode/shared";
 
 export interface RemoteWorkspaceServicePortRegistration {
   attachmentId: string;

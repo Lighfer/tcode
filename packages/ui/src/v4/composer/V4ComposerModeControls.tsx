@@ -4,11 +4,11 @@ import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_CHAT_MODE_SELECT_ITEM,
   TID_V4_COMPOSER_INPUT,
-  KCODE_AGENT_PROVIDER,
-  getKCodeAgentAvailableModes,
+  TCODE_AGENT_PROVIDER,
+  getTCodeAgentAvailableModes,
   testId,
-  type KCodeConfigOption,
-} from "@kcode/shared";
+  type TCodeConfigOption,
+} from "@tcode/shared";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -24,7 +24,7 @@ import {
   getModeOptionDescriptionMessageId,
   resolveModeOptionIcon,
 } from "@/chat-input-toolbar/display.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { isCoarseTouchDevice } from "@/lib/pickerFocus.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
@@ -55,22 +55,22 @@ function V4ComposerModeSwitchImpl({
   | "onConfigPickerOpenChange"
   | "onSwitchMode"
 >) {
-  const { intl } = useKCodeIntl();
-  const displayProvider = provider ?? KCODE_AGENT_PROVIDER;
+  const { intl } = useTCodeIntl();
+  const displayProvider = provider ?? TCODE_AGENT_PROVIDER;
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
-  const modes = getKCodeAgentAvailableModes();
+  const modes = getTCodeAgentAvailableModes();
   const permissions = modes.filter((mode) => mode.id !== "plan");
   const selected = permissions.find((mode) => mode.id === draftConfig?.mode);
   const label = (mode: (typeof modes)[number]) =>
     getModeOptionDisplayLabel(intl, displayProvider, { value: mode.id, name: mode.name });
-  const modeOption = useMemo<KCodeConfigOption>(
+  const modeOption = useMemo<TCodeConfigOption>(
     () => ({
       id: "mode",
       name: "Mode",
       category: "mode",
       type: "select",
       currentValue: draftConfig?.mode ?? "build",
-      options: getKCodeAgentAvailableModes()
+      options: getTCodeAgentAvailableModes()
         .filter((mode) => mode.id !== "plan")
         .map((mode) => ({ value: mode.id, name: mode.name })),
     }),

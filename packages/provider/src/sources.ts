@@ -8,19 +8,19 @@ export interface ProviderSource<TSnapshot> {
 
 export interface ProviderConfigSnapshot {
   readonly revision: string;
-  readonly kcodeBuiltinRevision: string;
+  readonly tcodeBuiltinRevision: string;
   readonly personalRevision: string;
-  readonly kcodeBuiltinProviders: ProviderConfigMap;
-  readonly kcodeBuiltinProviderTemplates: ProviderTemplateMap;
+  readonly tcodeBuiltinProviders: ProviderConfigMap;
+  readonly tcodeBuiltinProviderTemplates: ProviderTemplateMap;
   readonly personalProviders: ProviderConfigMap;
-  readonly kcodeBuiltinModelRules: ModelConfigRules;
+  readonly tcodeBuiltinModelRules: ModelConfigRules;
   readonly personalModels: ModelConfigRules;
   readonly personalProviderOrder?: readonly string[];
 }
 
 export interface AccountProviderConfigSnapshot {
   readonly revision: string;
-  readonly basedOnKCodeBuiltinRevision: string;
+  readonly basedOnTCodeBuiltinRevision: string;
   readonly providers: ProviderConfigMap;
   readonly states?: AccountProviderStates;
 }
@@ -29,17 +29,17 @@ export interface AccountProviderConfigSnapshot {
 export function createFailClosedAccountProviderConfigSnapshot(
   config: ProviderConfigSnapshot,
 ): AccountProviderConfigSnapshot {
-  return createAccountProviderConfigSnapshot(config.kcodeBuiltinRevision, ProviderConfigMap.empty());
+  return createAccountProviderConfigSnapshot(config.tcodeBuiltinRevision, ProviderConfigMap.empty());
 }
 
 export function createAccountProviderConfigSnapshot(
-  basedOnKCodeBuiltinRevision: string,
+  basedOnTCodeBuiltinRevision: string,
   providers: ProviderConfigMap,
   states?: AccountProviderStates,
 ): AccountProviderConfigSnapshot {
   return Object.freeze({
-    revision: `account:${JSON.stringify([basedOnKCodeBuiltinRevision, providers.toJSON(), states])}`,
-    basedOnKCodeBuiltinRevision,
+    revision: `account:${JSON.stringify([basedOnTCodeBuiltinRevision, providers.toJSON(), states])}`,
+    basedOnTCodeBuiltinRevision,
     providers,
     ...(states ? { states } : {}),
   });
@@ -47,7 +47,7 @@ export function createAccountProviderConfigSnapshot(
 
 const EMPTY_ACCOUNT_PROVIDER_CONFIG_SNAPSHOT: AccountProviderConfigSnapshot = Object.freeze({
   revision: "empty-account-config-v1",
-  basedOnKCodeBuiltinRevision: "uninitialized",
+  basedOnTCodeBuiltinRevision: "uninitialized",
   providers: ProviderConfigMap.empty(),
 });
 
@@ -83,7 +83,7 @@ function freezeAccountProviderConfigSnapshot(
 ): AccountProviderConfigSnapshot {
   return Object.freeze({
     revision: snapshot.revision,
-    basedOnKCodeBuiltinRevision: snapshot.basedOnKCodeBuiltinRevision,
+    basedOnTCodeBuiltinRevision: snapshot.basedOnTCodeBuiltinRevision,
     providers: snapshot.providers,
     ...(snapshot.states ? { states: snapshot.states } : {}),
   });

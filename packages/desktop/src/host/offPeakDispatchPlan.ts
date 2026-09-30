@@ -1,4 +1,4 @@
-import { OffPeakPermanentDispatchError } from "@kcode/services/node";
+import { OffPeakPermanentDispatchError } from "@tcode/services/node";
 
 /**
  * 闲时派发三分支：

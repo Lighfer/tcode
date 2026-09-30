@@ -1,8 +1,8 @@
 import { Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { IServiceAccessor } from "@kcode/services";
-import { TID_TERMINAL, TID_TERMINAL_CLOSE_BUTTON } from "@kcode/shared";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { IServiceAccessor } from "@tcode/services";
+import { TID_TERMINAL, TID_TERMINAL_CLOSE_BUTTON } from "@tcode/shared";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { logger } from "@/logger.js";
 import { Button } from "@/components/ui/button.js";
@@ -44,7 +44,7 @@ export function Terminal({
   onClose: () => void;
   onOpenBrowserUrl: (url: string) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const isOfficeMode = useIsOfficeMode();
   const workspaceKey = workspaceIdentity?.trim() || cwd || "__default__";
   const [panelState, setPanelState] = useState<TerminalPanelState>(() => {

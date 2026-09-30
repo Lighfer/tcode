@@ -5,7 +5,7 @@ import {
   CONFIG_BACKUP_INVALID_PACKAGE_ERROR_CODE,
   CONFIG_BACKUP_MIN_PASSPHRASE_LENGTH,
   CONFIG_BACKUP_PASSPHRASE_TOO_SHORT_ERROR_CODE,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 const CIPHER = "aes-256-gcm";
 const KEY_BYTES = 32;

@@ -1,4 +1,4 @@
-import type { IDisposable, Event } from "@kcode/rpc";
+import type { IDisposable, Event } from "@tcode/rpc";
 
 export interface RemoteEnvironment {
   platform: string; // "linux" | "darwin"

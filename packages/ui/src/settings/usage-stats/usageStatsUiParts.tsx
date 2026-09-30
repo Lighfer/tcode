@@ -1,5 +1,5 @@
-import type { AppUsageRange } from "@kcode/shared";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { AppUsageRange } from "@tcode/shared";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
 
 export const RANGE_OPTIONS: AppUsageRange[] = ["7d", "30d"];
@@ -81,7 +81,7 @@ export function formatMonth(locale: string, dateKey: string): string {
 }
 
 export function resolveModelLabel(
-  intl: ReturnType<typeof useKCodeIntl>["intl"],
+  intl: ReturnType<typeof useTCodeIntl>["intl"],
   modelId: string | null,
 ): string {
   return modelId?.trim() || intl.formatMessage({ id: "settings.usage.unknownModel" });

@@ -1,13 +1,13 @@
 import {
   ApiError,
-  DEFAULT_KCODE_ENDPOINT_ORIGIN,
-  normalizeKCodeEndpointOrigin,
-  rewriteKCodeEndpointUrl,
+  DEFAULT_TCODE_ENDPOINT_ORIGIN,
+  normalizeTCodeEndpointOrigin,
+  rewriteTCodeEndpointUrl,
   type ApiClient,
   type ApiRequestInit,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
-import { buildKCodeSourceHeaders } from "../sourceHeaders.js";
+import { buildTCodeSourceHeaders } from "../sourceHeaders.js";
 import { withRequestIdHeader } from "./requestIdHeaders.js";
 
 const log = createServiceLogger("node-api-client");
@@ -16,7 +16,7 @@ interface NodeApiClientOptions {
   fetchImpl?: typeof fetch;
   onZcodeJwtInvalid?: (input: string | URL, headers: Headers) => void;
   isZcodeJwtRequest?: (input: string | URL, headers: Headers) => boolean | Promise<boolean>;
-  resolveKCodeEndpointOrigin?: () => Promise<string> | string;
+  resolveTCodeEndpointOrigin?: () => Promise<string> | string;
 }
 
 function resolveMethod(init?: ApiRequestInit): string {
@@ -36,24 +36,24 @@ function readHeaderKeys(headers: RequestInit["headers"] | undefined): string[] {
 
 function isRequestForEndpoint(input: string | URL, endpointOrigin: string): boolean {
   try {
-    return new URL(resolveUrl(input)).origin === normalizeKCodeEndpointOrigin(endpointOrigin);
+    return new URL(resolveUrl(input)).origin === normalizeTCodeEndpointOrigin(endpointOrigin);
   } catch {
     return false;
   }
 }
 
-function withKCodeEndpointHeaders(
+function withTCodeEndpointHeaders(
   headers: RequestInit["headers"] | undefined,
   endpointOrigin: string,
 ): RequestInit["headers"] {
-  const next = new Headers(buildKCodeSourceHeaders());
+  const next = new Headers(buildTCodeSourceHeaders());
   if (headers) {
     new Headers(headers).forEach((value, key) => {
       next.set(key, value);
     });
   }
 
-  if (next.get("HTTP-Referer") === DEFAULT_KCODE_ENDPOINT_ORIGIN) {
+  if (next.get("HTTP-Referer") === DEFAULT_TCODE_ENDPOINT_ORIGIN) {
     next.set("HTTP-Referer", endpointOrigin);
   }
   return next;
@@ -68,14 +68,14 @@ function resolveRequestHeaders(
     return headers;
   }
 
-  // KCode 后端请求以前只有部分业务路径手动补来源头。
+  // TCode 后端请求以前只有部分业务路径手动补来源头。
   // 统一在 ApiClient 出口按 endpoint origin 注入，避免 OAuth/config/billing/snapshot 等链路遗漏。
-  return withKCodeEndpointHeaders(headers, endpointOrigin);
+  return withTCodeEndpointHeaders(headers, endpointOrigin);
 }
 
 export class NodeApiClient implements ApiClient {
   private readonly fetchImpl?: typeof fetch;
-  private readonly resolveKCodeEndpointOrigin?: () => Promise<string> | string;
+  private readonly resolveTCodeEndpointOrigin?: () => Promise<string> | string;
   private readonly onZcodeJwtInvalid?: (input: string | URL, headers: Headers) => void;
   private readonly isZcodeJwtRequest?: NodeApiClientOptions["isZcodeJwtRequest"];
 
@@ -83,15 +83,15 @@ export class NodeApiClient implements ApiClient {
     this.fetchImpl = options.fetchImpl;
     this.onZcodeJwtInvalid = options.onZcodeJwtInvalid;
     this.isZcodeJwtRequest = options.isZcodeJwtRequest;
-    this.resolveKCodeEndpointOrigin = options.resolveKCodeEndpointOrigin;
+    this.resolveTCodeEndpointOrigin = options.resolveTCodeEndpointOrigin;
   }
 
   async request(input: string | URL, init?: ApiRequestInit): Promise<Response> {
-    const endpointOrigin = this.resolveKCodeEndpointOrigin
-      ? await this.resolveKCodeEndpointOrigin()
+    const endpointOrigin = this.resolveTCodeEndpointOrigin
+      ? await this.resolveTCodeEndpointOrigin()
       : undefined;
-    const activeEndpointOrigin = endpointOrigin ?? DEFAULT_KCODE_ENDPOINT_ORIGIN;
-    const requestInput = rewriteKCodeEndpointUrl(input, activeEndpointOrigin);
+    const activeEndpointOrigin = endpointOrigin ?? DEFAULT_TCODE_ENDPOINT_ORIGIN;
+    const requestInput = rewriteTCodeEndpointUrl(input, activeEndpointOrigin);
     const url = resolveUrl(requestInput);
     const method = resolveMethod(init);
     const timeoutMs = init?.timeoutMs;
@@ -120,7 +120,7 @@ export class NodeApiClient implements ApiClient {
       );
       if (isRequestForEndpoint(requestInput, activeEndpointOrigin)) {
         // 调试说明：这里只记录 header key，避免 Authorization / token 等敏感值落盘。
-        log.debug(undefined, "kcode endpoint request headers prepared", {
+        log.debug(undefined, "tcode endpoint request headers prepared", {
           headerKeys: readHeaderKeys(requestHeaders),
           method,
           url,
@@ -137,7 +137,7 @@ export class NodeApiClient implements ApiClient {
             this.onZcodeJwtInvalid?.(requestInput, new Headers(requestHeaders));
           }
         } catch (error) {
-          log.warn("kcode jwt invalid response observation failed", { error });
+          log.warn("tcode jwt invalid response observation failed", { error });
         }
       }
       return response;

@@ -9,7 +9,7 @@ import {
   TID_BROWSER_RESPONSIVE_RESIZE_LEFT,
   TID_BROWSER_RESPONSIVE_RESIZE_TOP,
   TID_BROWSER_RESPONSIVE_RESIZE_WIDTH,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { GripHorizontalIcon, GripVerticalIcon } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 

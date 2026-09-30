@@ -1,5 +1,5 @@
-import type { IPluginManagementService } from "@kcode/services";
-import type { KCodePluginScope } from "@kcode/shared";
+import type { IPluginManagementService } from "@tcode/services";
+import type { TCodePluginScope } from "@tcode/shared";
 import { logger } from "@/logger.js";
 import type { PluginManagementState } from "@/store/pluginManagementStore.js";
 
@@ -74,7 +74,7 @@ export async function loadInto(
   params: {
     workspacePath: string;
     workspaceIdentity: string | null;
-    configScope: KCodePluginScope | null;
+    configScope: TCodePluginScope | null;
     pluginService: IPluginManagementService;
   },
 ): Promise<void> {
@@ -106,7 +106,7 @@ async function runLoadInto(
   params: {
     workspacePath: string;
     workspaceIdentity: string | null;
-    configScope: KCodePluginScope | null;
+    configScope: TCodePluginScope | null;
     workspaceKey: string;
     pluginService: IPluginManagementService;
   },

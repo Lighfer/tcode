@@ -1,5 +1,5 @@
-import { HostResponseTypes } from "@kcode/shared";
-import { setNetworkTelemetrySink, type NetworkObservation } from "@kcode/rpc";
+import { HostResponseTypes } from "@tcode/shared";
+import { setNetworkTelemetrySink, type NetworkObservation } from "@tcode/rpc";
 
 interface HostNetworkTelemetryParentPort {
   postMessage(message: unknown): void;

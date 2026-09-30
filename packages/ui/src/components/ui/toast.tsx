@@ -76,7 +76,7 @@ function ensureHost() {
   }
 
   const host = document.createElement("div");
-  host.id = "kcode-toast-host";
+  host.id = "tcode-toast-host";
   document.body.appendChild(host);
   const root = createRoot(host);
   root.render(<ToastContainer />);

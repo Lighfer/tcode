@@ -1,4 +1,4 @@
-import type { BrowserCommandResult } from "@kcode/shared";
+import type { BrowserCommandResult } from "@tcode/shared";
 
 export type BrowserCommandDone = (
   partial: Omit<BrowserCommandResult, "elapsedMs">,

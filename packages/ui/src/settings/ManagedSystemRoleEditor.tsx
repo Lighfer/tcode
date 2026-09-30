@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Save, Undo2 } from "lucide-react";
-import type { ISettingService, ManagedSystemRolePreset } from "@kcode/services";
+import type { ISettingService, ManagedSystemRolePreset } from "@tcode/services";
 import {
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_EDITOR,
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_PREVIEW,
@@ -9,13 +9,13 @@ import {
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_TAB_EDIT,
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_TAB_PREVIEW,
   TID_SETTINGS_MANAGED_SYSTEM_ROLE_UPDATE_PRESET,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { Textarea } from "@/components/ui/textarea.js";
 import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
 import { SettingsGroupCard } from "@/settings/SettingsPageParts.js";
 import {
@@ -42,7 +42,7 @@ export function ManagedSystemRoleEditor({
   ready: boolean;
   settingService: ManagedSystemRoleSettingService;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [draft, setDraft] = useState("");
   const [saved, setSaved] = useState("");
   const [template, setTemplate] = useState("");

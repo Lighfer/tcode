@@ -1,5 +1,5 @@
 {
-  "name": "@kcode/web",
+  "name": "@tcode/web",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,9 +9,9 @@
     "lint:fix": "oxlint --fix"
   },
   "dependencies": {
-    "@kcode/client": "workspace:*",
-    "@kcode/shared": "workspace:*",
-    "@kcode/ui": "workspace:*",
+    "@tcode/client": "workspace:*",
+    "@tcode/shared": "workspace:*",
+    "@tcode/ui": "workspace:*",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },

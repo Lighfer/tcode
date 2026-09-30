@@ -14,7 +14,7 @@ export type {
   IntegratedTerminalShellSelection,
   Locale,
   LocalePreference,
-  KCodeInteractionBehavior,
+  TCodeInteractionBehavior,
   TabId,
   TabState,
   ResourceUsageCategory,
@@ -28,9 +28,9 @@ export type {
 } from "./protocol.js";
 export type { WorkspacePurpose } from "./workspacePurpose.js";
 export { DEFAULT_LOCALE } from "./protocol.js";
-export { KCODE_VERSION, KCODE_COMMIT, KCODE_BUILD_TIME } from "./version.js";
+export { TCODE_VERSION, TCODE_COMMIT, TCODE_BUILD_TIME } from "./version.js";
 export type { HelloMessage, HelloAckMessage } from "./handshake.js";
-export type { ArmsRumEnv, KCodeEnv, KCodeProductFlavor } from "./env.js";
+export type { ArmsRumEnv, TCodeEnv, TCodeProductFlavor } from "./env.js";
 export type { RemoteAssetInstallMode } from "./remoteAssetInstallMode.js";
 export type {
   RemoteResourcePackageId,
@@ -60,17 +60,17 @@ export {
   serializeShortcutBinding,
 } from "./shortcutCommands.js";
 export {
-  KCODE_ENV,
-  KCODE_PRODUCT_FLAVOR,
-  KCODE_APP_VERSION_ENV,
-  KCODE_BUILD_COMMIT_ID_ENV,
-  RUNTIME_KCODE_DEBUG,
-  KCODE_TELEMETRY_REPORT_ENDPOINT,
-  KCODE_ARMS_RUM_ENDPOINT,
-  KCODE_TELEMETRY_ENABLED,
-  mapKCodeEnvToArmsRumEnv,
-  normalizeKCodeEnv,
-  normalizeKCodeProductFlavor,
+  TCODE_ENV,
+  TCODE_PRODUCT_FLAVOR,
+  TCODE_APP_VERSION_ENV,
+  TCODE_BUILD_COMMIT_ID_ENV,
+  RUNTIME_TCODE_DEBUG,
+  TCODE_TELEMETRY_REPORT_ENDPOINT,
+  TCODE_ARMS_RUM_ENDPOINT,
+  TCODE_TELEMETRY_ENABLED,
+  mapTCodeEnvToArmsRumEnv,
+  normalizeTCodeEnv,
+  normalizeTCodeProductFlavor,
 } from "./env.js";
 export * from "./errors.js";
 export type { SessionCreateSource } from "./sessionCreateSource.js";
@@ -78,31 +78,31 @@ export { resolveSafeEndpointHostname } from "./endpointHostname.js";
 export * from "./rendererActionTrace.js";
 export * from "./validation.js";
 export * from "./api.js";
-export * from "./kcode-protocol/index.js";
+export * from "./tcode-protocol/index.js";
 export * from "./account-provider-state.js";
 // re-home：旧协议承重面的幸存文件（消费者继续走 barrel，零感知）
-export * from "./kcode-protocol-legacy-types.js";
-export * from "./kcode-task-types-core.js";
+export * from "./tcode-protocol-legacy-types.js";
+export * from "./tcode-task-types-core.js";
 export * from "./task-realtime-core.js";
 export * from "./remote-workspace-identity.js";
-export * from "./kcode-api-retry-status.js";
-export * from "./kcode-network-debug-status.js";
-export * from "./kcode-session-visible-content.js";
+export * from "./tcode-api-retry-status.js";
+export * from "./tcode-network-debug-status.js";
+export * from "./tcode-session-visible-content.js";
 export * from "./official-mcp-auth.js";
 export * from "./official-mcp-tool-error.js";
 export * from "./conversation-message-projection-policy.js";
 export * from "./conversation-share.js";
 export * from "./conversation-preview-artifacts.js";
-export * from "./kcode-session-task-status.js";
-export * from "./kcode-tool-projection-memory.js";
-export * from "./kcode-slash-command-help.js";
-export * from "./kcodeEndpoint.js";
-export * from "./kcode-source-headers.js";
-export * from "./kcode-agent-policy.js";
-export * from "./kcode-media-policy.js";
+export * from "./tcode-session-task-status.js";
+export * from "./tcode-tool-projection-memory.js";
+export * from "./tcode-slash-command-help.js";
+export * from "./tcodeEndpoint.js";
+export * from "./tcode-source-headers.js";
+export * from "./tcode-agent-policy.js";
+export * from "./tcode-media-policy.js";
 export * from "./media-preview.js";
 export * from "./plugin-display-name.js";
-export * from "./kcode-agent-runtime.js";
+export * from "./tcode-agent-runtime.js";
 export * from "./runtimeEnv.js";
 export * from "./dynamic-workflow-feature.js";
 export * from "./markdown-artifact-images.js";
@@ -172,7 +172,6 @@ export { LAUNCH_MARKS_QUERY_KEY, parseLaunchMarks, serializeLaunchMarks } from "
 export type {
   CancelPendingRemoteConnectionRequest,
   BindRemoteWorkspaceSessionContextRequest,
-  BotRemoteWorkspaceReconnectedEvent,
   BrowserTabResidencyState,
   BrowserViewCloseTabNotification,
   BrowserViewCloseTabRequest,
@@ -219,7 +218,7 @@ export type {
   UpdateCheckResultPayload,
   UpdateStatePayload,
   WSLDistro,
-  KCodeStdioTapDevState,
+  TCodeStdioTapDevState,
 } from "./platform.js";
 export type {
   CuaAccessibilitySettingsResult,
@@ -227,15 +226,15 @@ export type {
   OpenCuaPermissionOnboardingOptions,
   PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
-export type { KCodeTaskCreateResult } from "./kcode-task-types.js";
-export * from "./kcode-task-types.js";
+export type { TCodeTaskCreateResult } from "./tcode-task-types.js";
+export * from "./tcode-task-types.js";
 export * from "./automation-types.js";
 export * from "./off-peak-types.js";
 export * from "./background-task-control-merge.js";
 export * from "./background-task-controls.js";
 export * from "./background-task-notifications.js";
 export * from "./background-bash-jobs.js";
-export * from "./kcode-agent-model-state.js";
+export * from "./tcode-agent-model-state.js";
 export * from "./task-realtime.js";
 export { formatTimestamp, formatLogPrefix } from "./log-format.js";
 export * from "./model-provider-types.js";
@@ -247,7 +246,6 @@ export * from "./custom-model-value.js";
 export * from "./model-selection-types.js";
 export * from "./model-selection-key.js";
 export * from "./model-selection.js";
-export * from "./product-links.js";
 export * from "./legacy-model-provider-identity.js";
 export * from "./official-glm-model-id.js";
 export * from "./skills-types.js";
@@ -267,9 +265,8 @@ export * from "./process-names.js";
 export * from "./mcp.js";
 export * from "./runtime-tool-runtime.js";
 export * from "./git.js";
-export * from "./bots.js";
 export * from "./assistant-message-parts.js";
-export * from "./kcodePersistedMessageMerge.js";
+export * from "./tcodePersistedMessageMerge.js";
 export * from "./assistant-presentation.js";
 export * from "./tool-call-summary.js";
 export * from "./tool-identity.js";
@@ -284,7 +281,6 @@ export * from "./forceUpdate.js";
 export * from "./intranetProbe.js";
 export * from "./intranetDefaults.js";
 export * from "./hooks.js";
-export * from "./openrouter-attribution.js";
 export * from "./workspaceSessionRestore.js";
 export * from "./skill-scan-policy.js";
 export * from "./browser-use/index.js";

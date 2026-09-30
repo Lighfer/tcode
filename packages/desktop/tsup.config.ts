@@ -1,4 +1,4 @@
-import { pickProductEndpointEnv } from "@kcode/shared/kcodeEndpoint";
+import { pickProductEndpointEnv } from "@tcode/shared/tcodeEndpoint";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -30,9 +30,9 @@ function loadEnvFiles(): Record<string, string> {
     }
   }
   // 真实环境变量优先级最高
-  if (process.env.KCODE_ENV) vars.KCODE_ENV = process.env.KCODE_ENV;
-  if (process.env.KCODE_BASE_URL) vars.KCODE_BASE_URL = process.env.KCODE_BASE_URL;
-  if (process.env.VITE_KCODE_BASE_URL) vars.VITE_KCODE_BASE_URL = process.env.VITE_KCODE_BASE_URL;
+  if (process.env.TCODE_ENV) vars.TCODE_ENV = process.env.TCODE_ENV;
+  if (process.env.TCODE_BASE_URL) vars.TCODE_BASE_URL = process.env.TCODE_BASE_URL;
+  if (process.env.VITE_TCODE_BASE_URL) vars.VITE_TCODE_BASE_URL = process.env.VITE_TCODE_BASE_URL;
   return {
     ...vars,
     ...Object.fromEntries(
@@ -44,16 +44,16 @@ function loadEnvFiles(): Record<string, string> {
 }
 
 const env = loadEnvFiles();
-const { environment: kcodeEnv } = await loadBuiltinProviderConfig();
-// 安装包身份与后端环境分轴：KCODE_PREVIEW_IDENTITY=1 让生产后端的构建仍以 KCode Preview 身份打包运行。
-const kcodeProductFlavor = resolveDesktopProductFlavor({ ...process.env, KCODE_ENV: kcodeEnv });
-console.log(`[tsup] KCODE_ENV=${kcodeEnv} KCODE_PRODUCT_FLAVOR=${kcodeProductFlavor}`);
+const { environment: tcodeEnv } = await loadBuiltinProviderConfig();
+// 安装包身份与后端环境分轴：TCODE_PREVIEW_IDENTITY=1 让生产后端的构建仍以 TCode Preview 身份打包运行。
+const tcodeProductFlavor = resolveDesktopProductFlavor({ ...process.env, TCODE_ENV: tcodeEnv });
+console.log(`[tsup] TCODE_ENV=${tcodeEnv} TCODE_PRODUCT_FLAVOR=${tcodeProductFlavor}`);
 
 export function resolveDesktopTsupBundleSecurityOptions(
   runtimeEnv: Record<string, string | undefined> = process.env,
 ) {
   const isProduction = runtimeEnv.NODE_ENV === "production";
-  const isE2ECoverageBuild = runtimeEnv.KCODE_E2E_COVERAGE === "1";
+  const isE2ECoverageBuild = runtimeEnv.TCODE_E2E_COVERAGE === "1";
   return {
     // 发布包的 main/host/preload 之前没有随 NODE_ENV=production 压缩，
     // 产物保留大量源码注释与格式化换行，增加逆向和内部实现暴露风险。
@@ -81,20 +81,20 @@ const desktopTsupBundleSecurityOptions = resolveDesktopTsupBundleSecurityOptions
 
 function createSharedDefines() {
   return {
-    __KCODE_VERSION__: JSON.stringify(buildMetadata.appVersion),
-    __KCODE_COMMIT__: JSON.stringify(buildMetadata.buildCommitId),
-    __KCODE_BUILD_TIME__: JSON.stringify(buildMetadata.buildTime),
-    __KCODE_ENV__: JSON.stringify(kcodeEnv),
-    __KCODE_ENDPOINT_ENV__: JSON.stringify(pickProductEndpointEnv(env)),
-    __KCODE_PRODUCT_FLAVOR__: JSON.stringify(kcodeProductFlavor),
+    __TCODE_VERSION__: JSON.stringify(buildMetadata.appVersion),
+    __TCODE_COMMIT__: JSON.stringify(buildMetadata.buildCommitId),
+    __TCODE_BUILD_TIME__: JSON.stringify(buildMetadata.buildTime),
+    __TCODE_ENV__: JSON.stringify(tcodeEnv),
+    __TCODE_ENDPOINT_ENV__: JSON.stringify(pickProductEndpointEnv(env)),
+    __TCODE_PRODUCT_FLAVOR__: JSON.stringify(tcodeProductFlavor),
     // Computer Use Helper build identity — helperInstaller 读它决定下载哪个 Helper bundle。
-    // 缺失时 installer 抛 "Packaged KCode is missing its embedded Computer Use Helper build identity"。
-    // CI 构建时通过 KCODE_CUA_HELPER_BUILD_ID env 注入；dev 为空串走兜底（dev helper 不走下载）。
-    __KCODE_CUA_HELPER_BUILD_ID__: JSON.stringify(
-      process.env.KCODE_CUA_HELPER_BUILD_ID?.trim() ?? "",
+    // 缺失时 installer 抛 "Packaged TCode is missing its embedded Computer Use Helper build identity"。
+    // CI 构建时通过 TCODE_CUA_HELPER_BUILD_ID env 注入；dev 为空串走兜底（dev helper 不走下载）。
+    __TCODE_CUA_HELPER_BUILD_ID__: JSON.stringify(
+      process.env.TCODE_CUA_HELPER_BUILD_ID?.trim() ?? "",
     ),
     // 客户端只有一个 CDN 配置，与发布端 OSS 目标列表分离。
-    __KCODE_CDN_BASE_URL__: JSON.stringify(env.KCODE_CDN_BASE_URL?.trim() || ""),
+    __TCODE_CDN_BASE_URL__: JSON.stringify(env.TCODE_CDN_BASE_URL?.trim() || ""),
   };
 }
 
@@ -103,7 +103,6 @@ const desktopNodeRuntimeExternals = [
   "node-pty",
   "ssh2",
   "undici",
-  "@larksuiteoapi/node-sdk",
   "yaml",
   // node-forge 内部用动态 require("crypto")，内联进 ESM main/host bundle 后 Electron 会报
   // Dynamic require of "crypto" is not supported。和 undici 同样保留为运行时外部依赖。
@@ -125,7 +124,7 @@ export default defineConfig([
     entry: {
       "main/index": "src/main/index.ts",
       "main/browserWebmRecorder": "src/main/browserView/electronBrowserWebmRecorder.ts",
-      "main/kcodeDataSizeWorker": "src/main/kcodeDataSizeWorker.ts",
+      "main/tcodeDataSizeWorker": "src/main/tcodeDataSizeWorker.ts",
       // 资源管理器「存储」tab 的扫描 Worker：main 持有 StorageService，遍历放独立线程，供 new Worker(new URL()) 解析。
       "main/storageScanWorker": "src/main/storageScanWorker.ts",
     },
@@ -138,19 +137,19 @@ export default defineConfig([
     // desktop 保持 undici 为外部依赖，remote 单文件 bundle 再单独内联。
     external: desktopNodeRuntimeExternals,
     noExternal: [
-      "@kcode/server",
-      "@kcode/shared",
-      "@kcode/rpc",
-      "@kcode/services",
-      "@kcode/client",
+      "@tcode/server",
+      "@tcode/shared",
+      "@tcode/rpc",
+      "@tcode/services",
+      "@tcode/client",
       // Provider Refactor 的 workspace 包导出 TypeScript 源码；Electron 生产运行时没有
       // TS loader，必须随 Desktop bundle 内联，不能留下指向 src/index.ts 的裸包引用。
-      "@kcode/provider",
-      "@kcode/provider-node",
+      "@tcode/provider",
+      "@tcode/provider-node",
       // services 已内联进 main，但其 producer import 曾被保留为裸包引用；
-      // electron-builder 又会排除 node_modules/@kcode，导致安装包启动即 ERR_MODULE_NOT_FOUND。
+      // electron-builder 又会排除 node_modules/@tcode，导致安装包启动即 ERR_MODULE_NOT_FOUND。
       // producer 的 JS broker 必须跟随 services 一起内联，原生 addon 仍只存在于独立 Helper。
-      "@kcode/kcode-cua",
+      "@tcode/tcode-cua",
     ],
     // OTLP 端点与鉴权只在运行时读取；构建环境中的凭据不能写进公开安装包。
     define: createSharedDefines(),
@@ -178,7 +177,7 @@ export default defineConfig([
     platform: "node",
     target: "node22",
     external: ["electron"],
-    noExternal: ["@kcode/shared"],
+    noExternal: ["@tcode/shared"],
     outExtension: () => ({ js: ".cjs" }),
     define: createSharedDefines(),
     esbuildOptions(options) {
@@ -201,14 +200,14 @@ export default defineConfig([
     // 这里同样保留为外部依赖，避免 desktop 开发态和打包态 host 进程启动失败。
     external: desktopNodeRuntimeExternals,
     noExternal: [
-      "@kcode/server",
-      "@kcode/shared",
-      "@kcode/rpc",
-      "@kcode/services",
-      "@kcode/client",
-      "@kcode/provider",
-      "@kcode/provider-node",
-      "@kcode/kcode-cua",
+      "@tcode/server",
+      "@tcode/shared",
+      "@tcode/rpc",
+      "@tcode/services",
+      "@tcode/client",
+      "@tcode/provider",
+      "@tcode/provider-node",
+      "@tcode/tcode-cua",
     ],
     define: createSharedDefines(),
     // 与 main 保持一致的 chunk 隔离策略，避免 host/main 产物相互覆盖。
@@ -226,18 +225,18 @@ export default defineConfig([
     format: "esm",
     platform: "node",
     target: "node22",
-    // 与 host 同构：常驻 cron scheduler 进程复用 @kcode/services（tasks-index + cron），
+    // 与 host 同构：常驻 cron scheduler 进程复用 @tcode/services（tasks-index + cron），
     // 同样保留 undici 等为外部依赖，避免 Electron ESM runtime 的 dynamic require 崩溃。
     external: desktopNodeRuntimeExternals,
     noExternal: [
-      "@kcode/server",
-      "@kcode/shared",
-      "@kcode/rpc",
-      "@kcode/services",
-      "@kcode/client",
-      "@kcode/provider",
-      "@kcode/provider-node",
-      "@kcode/kcode-cua",
+      "@tcode/server",
+      "@tcode/shared",
+      "@tcode/rpc",
+      "@tcode/services",
+      "@tcode/client",
+      "@tcode/provider",
+      "@tcode/provider-node",
+      "@tcode/tcode-cua",
     ],
     define: createSharedDefines(),
     esbuildOptions(options) {

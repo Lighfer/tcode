@@ -4,11 +4,11 @@ import { cp } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { basename, join, win32 } from "node:path";
 import { homedir } from "node:os";
-import { DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE } from "@kcode/shared";
+import { DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE } from "@tcode/shared";
 
 let _dataBaseDir: string | null = null;
-export const KCODE_WINDOWS_APP_INSTALL_DIR_ENV = "KCODE_WINDOWS_APP_INSTALL_DIR";
-const envDataBaseDir = process.env.KCODE_DATA_BASE_DIR?.trim() || null;
+export const TCODE_WINDOWS_APP_INSTALL_DIR_ENV = "TCODE_WINDOWS_APP_INSTALL_DIR";
+const envDataBaseDir = process.env.TCODE_DATA_BASE_DIR?.trim() || null;
 const defaultDataBaseDir = process.env.HOME?.trim() || homedir();
 
 interface DataBaseDirTargetValidationOptions {
@@ -30,7 +30,7 @@ export function setDataBaseDir(dir: string | null): void {
   _dataBaseDir = dir?.trim() || null;
 }
 
-/** Get the current base directory. Priority: setDataBaseDir() > env KCODE_DATA_BASE_DIR > homedir(). */
+/** Get the current base directory. Priority: setDataBaseDir() > env TCODE_DATA_BASE_DIR > homedir(). */
 export function getDataBaseDir(): string {
   if (_dataBaseDir) return _dataBaseDir;
   if (envDataBaseDir) return envDataBaseDir;
@@ -39,19 +39,19 @@ export function getDataBaseDir(): string {
   return defaultDataBaseDir;
 }
 
-/** {dataBaseDir}/.kcode */
-export function getKCodeDataRootDir(): string {
-  return join(getDataBaseDir(), ".kcode");
+/** {dataBaseDir}/.tcode */
+export function getTCodeDataRootDir(): string {
+  return join(getDataBaseDir(), ".tcode");
 }
 
-/** 非项目对话共享的真实工作目录；默认 ~/.kcode/workspace/default。 */
+/** 非项目对话共享的真实工作目录；默认 ~/.tcode/workspace/default。 */
 export function getConversationWorkspaceDir(): string {
-  return join(getKCodeDataRootDir(), "workspace", "default");
+  return join(getTCodeDataRootDir(), "workspace", "default");
 }
 
-/** {dataBaseDir}/.kcode/v2 */
+/** {dataBaseDir}/.tcode/v2 */
 export function getAppConfigDir(): string {
-  return join(getKCodeDataRootDir(), "v2");
+  return join(getTCodeDataRootDir(), "v2");
 }
 
 function readEnvValue(env: Record<string, string | undefined>, key: string): string | undefined {
@@ -112,11 +112,11 @@ function collectWindowsForbiddenAppInstallDirs(
   const localAppData = readEnvValue(env, "LOCALAPPDATA");
   const candidates = [
     options.appInstallDir,
-    readEnvValue(env, KCODE_WINDOWS_APP_INSTALL_DIR_ENV),
-    programFiles ? win32.join(programFiles, "KCode") : null,
-    programFilesX86 ? win32.join(programFilesX86, "KCode") : null,
-    programW6432 ? win32.join(programW6432, "KCode") : null,
-    localAppData ? win32.join(localAppData, "Programs", "KCode") : null,
+    readEnvValue(env, TCODE_WINDOWS_APP_INSTALL_DIR_ENV),
+    programFiles ? win32.join(programFiles, "TCode") : null,
+    programFilesX86 ? win32.join(programFilesX86, "TCode") : null,
+    programW6432 ? win32.join(programW6432, "TCode") : null,
+    localAppData ? win32.join(localAppData, "Programs", "TCode") : null,
   ];
   const seen = new Set<string>();
   const result: string[] = [];
@@ -159,18 +159,18 @@ export function validateDataBaseDirTarget(
 }
 
 export function getExportLogStageDir(): string {
-  return join(getKCodeDataRootDir(), "export-log-stage");
+  return join(getTCodeDataRootDir(), "export-log-stage");
 }
 
 export function getExportLogDir(): string {
-  return join(getKCodeDataRootDir(), "export-log");
+  return join(getTCodeDataRootDir(), "export-log");
 }
 
 export function getGitCheckpointIndexRootDir(): string {
-  return join(getKCodeDataRootDir(), "git-checkpoint-index");
+  return join(getTCodeDataRootDir(), "git-checkpoint-index");
 }
 
-/** ~/.kcode/v2/tasks-index.sqlite */
+/** ~/.tcode/v2/tasks-index.sqlite */
 export function getTasksIndexDatabasePath(): string {
   return join(getAppConfigDir(), "tasks-index.sqlite");
 }
@@ -180,7 +180,7 @@ function getWorkspaceKey(workspacePath: string, workspaceIdentity?: string): str
   return workspaceIdentity?.trim() || workspacePath;
 }
 
-/** 与 KCode session 持久化一致：使用 workspaceKey 的 SHA-256 前 12 位 */
+/** 与 TCode session 持久化一致：使用 workspaceKey 的 SHA-256 前 12 位 */
 export function getWorkspaceHash(workspacePath: string, workspaceIdentity?: string): string {
   return createHash("sha256")
     .update(getWorkspaceKey(workspacePath, workspaceIdentity))
@@ -188,12 +188,12 @@ export function getWorkspaceHash(workspacePath: string, workspaceIdentity?: stri
     .slice(0, 12);
 }
 
-/** ~/.kcode/v2/sessions/{workspaceHash} */
+/** ~/.tcode/v2/sessions/{workspaceHash} */
 function getTaskSessionDir(workspacePath: string, workspaceIdentity?: string): string {
   return join(getAppConfigDir(), "sessions", getWorkspaceHash(workspacePath, workspaceIdentity));
 }
 
-/** ~/.kcode/v2/sessions/{workspaceHash}/{taskId}.json */
+/** ~/.tcode/v2/sessions/{workspaceHash}/{taskId}.json */
 export function getLegacyTaskSessionSnapshotPath(
   workspacePath: string,
   taskId: string,
@@ -202,7 +202,7 @@ export function getLegacyTaskSessionSnapshotPath(
   return join(getTaskSessionDir(workspacePath, workspaceIdentity), `${taskId}.json`);
 }
 
-/** ~/.kcode/v2/sessions/{workspaceHash}/{taskId}.deleted.json */
+/** ~/.tcode/v2/sessions/{workspaceHash}/{taskId}.deleted.json */
 export function getLegacyDeletedTaskSessionSnapshotPath(
   workspacePath: string,
   taskId: string,
@@ -212,13 +212,13 @@ export function getLegacyDeletedTaskSessionSnapshotPath(
 }
 
 /**
- * Copy the .kcode/v2 data directory from one base dir to another.
+ * Copy the .tcode/v2 data directory from one base dir to another.
  * Excludes setting.json and its transient atomic-write siblings — bootstrap
  * state must only live at the default homedir location.
  */
 export async function copyDataDirectory(oldBaseDir: string, newBaseDir: string): Promise<void> {
-  const oldDir = join(oldBaseDir, ".kcode", "v2");
-  const newDir = join(newBaseDir, ".kcode", "v2");
+  const oldDir = join(oldBaseDir, ".tcode", "v2");
+  const newDir = join(newBaseDir, ".tcode", "v2");
   await cp(oldDir, newDir, {
     recursive: true,
     force: false,

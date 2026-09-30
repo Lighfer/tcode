@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sparseShape } from "@kcode/shared/config-schema";
+import { sparseShape } from "@tcode/shared/config-schema";
 
 export const providerApiTypeDataSchema = z.enum([
   "anthropic-messages",

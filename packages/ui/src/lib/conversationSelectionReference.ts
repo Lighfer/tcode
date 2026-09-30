@@ -1,4 +1,4 @@
-import { createUuid } from "@kcode/shared";
+import { createUuid } from "@tcode/shared";
 
 export const CONVERSATION_SELECTION_MAX_TEXT_LENGTH = 8_000;
 const CONVERSATION_SELECTION_MAX_COUNT = 8;
@@ -52,10 +52,10 @@ type ConversationSelectionAppendResult =
     }
   | { ok: false; reason: ConversationSelectionLimitReason };
 
-const ADD_EVENT = "kcode:conversation-selection-add";
+const ADD_EVENT = "tcode:conversation-selection-add";
 const USER_SELECT_BLOCK_PATTERN = /(?:\n\n)?# userselect:\n```userselect\n([\s\S]*?)\n```\s*$/;
 const LEGACY_BLOCK_PATTERN =
-  /(?:\n\n)?# Conversation selections:\n```kcode-conversation-selections\n([\s\S]*?)\n```\s*$/;
+  /(?:\n\n)?# Conversation selections:\n```tcode-conversation-selections\n([\s\S]*?)\n```\s*$/;
 const referencesByScope = new Map<string, readonly ConversationSelectionReference[]>();
 const limitReasonByScope = new Map<string, ConversationSelectionLimitReason>();
 

@@ -1,4 +1,4 @@
-type KCodeUserQuestionAnswers = Record<string, unknown>;
+type TCodeUserQuestionAnswers = Record<string, unknown>;
 
 type AskUserQuestionType = "single" | "multiple";
 
@@ -20,7 +20,7 @@ interface AskUserQuestionItem {
 
 interface AskUserQuestionData {
   questions: AskUserQuestionItem[];
-  answers?: KCodeUserQuestionAnswers;
+  answers?: TCodeUserQuestionAnswers;
 }
 
 interface AskUserQuestionAnswerDraft {
@@ -104,11 +104,11 @@ function readQuestions(input: unknown): unknown[] {
   if (Array.isArray(questions)) {
     return questions;
   }
-  // KCode Agent 的单题输入与交互请求的多题输入共用展示管线。
+  // TCode Agent 的单题输入与交互请求的多题输入共用展示管线。
   return typeof input.question === "string" && Array.isArray(input.options) ? [input] : [];
 }
 
-function readAnswers(input: unknown): KCodeUserQuestionAnswers | undefined {
+function readAnswers(input: unknown): TCodeUserQuestionAnswers | undefined {
   if (!isPlainRecord(input)) {
     return undefined;
   }
@@ -131,7 +131,7 @@ function parseJsonRecord(output: unknown): Record<string, unknown> | undefined {
   }
 }
 
-function readNestedAskUserQuestionAnswers(input: unknown): KCodeUserQuestionAnswers | undefined {
+function readNestedAskUserQuestionAnswers(input: unknown): TCodeUserQuestionAnswers | undefined {
   const record = parseJsonRecord(input);
   if (!record) {
     return undefined;
@@ -164,10 +164,10 @@ function readNestedAskUserQuestionAnswers(input: unknown): KCodeUserQuestionAnsw
   return readNestedAskUserQuestionAnswers(record.output);
 }
 
-function parseKCodeAskUserQuestionOutput(
+function parseTCodeAskUserQuestionOutput(
   output: unknown,
   input: unknown,
-): KCodeUserQuestionAnswers | undefined {
+): TCodeUserQuestionAnswers | undefined {
   const outputRecord = parseJsonRecord(output);
   if (!outputRecord) {
     return undefined;
@@ -298,7 +298,7 @@ const ANSWER_LIST_SEPARATOR = "，";
  * 文本。载荷由 CLI 产出、随 tool part metadata 持久化，冷恢复与实时链路同源。
  * 空对象是「用户未作答、runtime 自动继续」的显式语义，必须原样返回，不能当成缺失。
  */
-function readAskUserQuestionDisplayAnswers(display: unknown): KCodeUserQuestionAnswers | undefined {
+function readAskUserQuestionDisplayAnswers(display: unknown): TCodeUserQuestionAnswers | undefined {
   if (!isPlainRecord(display) || display.kind !== ASK_USER_QUESTION_DISPLAY_KIND) {
     return undefined;
   }
@@ -310,7 +310,7 @@ export function readAskUserQuestionAnswers(value: {
   output?: unknown;
   raw?: unknown;
   display?: unknown;
-}): KCodeUserQuestionAnswers | undefined {
+}): TCodeUserQuestionAnswers | undefined {
   const displayAnswers = readAskUserQuestionDisplayAnswers(value.display);
   if (displayAnswers) {
     return displayAnswers;
@@ -319,12 +319,12 @@ export function readAskUserQuestionAnswers(value: {
   if (nestedOutputAnswers) {
     return nestedOutputAnswers;
   }
-  const parsedKCodeOutputAnswers = parseKCodeAskUserQuestionOutput(
+  const parsedTCodeOutputAnswers = parseTCodeAskUserQuestionOutput(
     value.output,
     readAskUserQuestionInput(value),
   );
-  if (parsedKCodeOutputAnswers) {
-    return parsedKCodeOutputAnswers;
+  if (parsedTCodeOutputAnswers) {
+    return parsedTCodeOutputAnswers;
   }
   if (isPlainRecord(value.input) && isPlainRecord(value.input.answers)) {
     return value.input.answers;
@@ -334,23 +334,23 @@ export function readAskUserQuestionAnswers(value: {
     if (nestedRawOutputAnswers) {
       return nestedRawOutputAnswers;
     }
-    const parsedRawKCodeOutputAnswers = parseKCodeAskUserQuestionOutput(
+    const parsedRawTCodeOutputAnswers = parseTCodeAskUserQuestionOutput(
       value.raw.rawOutput,
       readAskUserQuestionInput(value),
     );
-    if (parsedRawKCodeOutputAnswers) {
-      return parsedRawKCodeOutputAnswers;
+    if (parsedRawTCodeOutputAnswers) {
+      return parsedRawTCodeOutputAnswers;
     }
     const nestedRawAnswers = readNestedAskUserQuestionAnswers(value.raw.output);
     if (nestedRawAnswers) {
       return nestedRawAnswers;
     }
-    const parsedRawKCodeAnswers = parseKCodeAskUserQuestionOutput(
+    const parsedRawTCodeAnswers = parseTCodeAskUserQuestionOutput(
       value.raw.output,
       readAskUserQuestionInput(value),
     );
-    if (parsedRawKCodeAnswers) {
-      return parsedRawKCodeAnswers;
+    if (parsedRawTCodeAnswers) {
+      return parsedRawTCodeAnswers;
     }
     const nestedRawContentAnswers = readNestedAskUserQuestionAnswers(value.raw.content);
     if (nestedRawContentAnswers) {
@@ -373,7 +373,7 @@ function toDisplayAnswerText(question: AskUserQuestionItem, text: string) {
 
 export function getAskUserQuestionAnswerText(
   question: AskUserQuestionItem,
-  answers: KCodeUserQuestionAnswers | undefined,
+  answers: TCodeUserQuestionAnswers | undefined,
   noAnswerText: string,
 ) {
   const value = answers?.[question.question] ?? answers?.[question.id];

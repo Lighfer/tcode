@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { win32 } from "node:path";
-import type { ApplicationIconInfo } from "@kcode/shared";
+import type { ApplicationIconInfo } from "@tcode/shared";
 import { createEncodedPowerShellArgs } from "../../scripts/powershell-command.mjs";
 
 const SAFE_AUMID = /^[^\\/\s!]+![^\\/\s!]+$/u;
@@ -17,7 +17,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 
-public static class KCodeAumidIcon {
+public static class TCodeAumidIcon {
   [StructLayout(LayoutKind.Sequential)]
   private struct SIZE { public int cx; public int cy; }
 
@@ -64,8 +64,8 @@ public static class KCodeAumidIcon {
   }
 }
 '@;
-$kcodeIconBytes=[KCodeAumidIcon]::Read($kcodeArg0);
-[Console]::Out.Write([Convert]::ToBase64String($kcodeIconBytes));
+$tcodeIconBytes=[TCodeAumidIcon]::Read($tcodeArg0);
+[Console]::Out.Write([Convert]::ToBase64String($tcodeIconBytes));
 `;
 
 interface WindowsAumidIconDependencies {

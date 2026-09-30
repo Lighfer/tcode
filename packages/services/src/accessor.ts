@@ -8,11 +8,10 @@ import type { ITerminalService } from "./terminal/terminal.js";
 import type { ISettingService } from "./setting/setting.js";
 import type { ICredentialService } from "./credential/credential.js";
 import type { IBroadcastService } from "./broadcast/broadcast.js";
-import type { IKCodeTaskService } from "./session/kcodeTaskService.js";
-import type { IKCodeAgentService } from "./kcode-agent/kcodeAgent.js";
-import type { IKCodeSessionService } from "./kcode-session/kcodeSession.js";
+import type { ITCodeTaskService } from "./session/tcodeTaskService.js";
+import type { ITCodeAgentService } from "./tcode-agent/tcodeAgent.js";
+import type { ITCodeSessionService } from "./tcode-session/tcodeSession.js";
 import type { ICuaPermissionService } from "./cua-permission-broker/cuaPermissionService.js";
-import type { IBotsService } from "./bots/bots.js";
 import type { IFileWatcherService } from "./fileWatcher/fileWatcher.js";
 import type {
   IModelSelectionService,
@@ -51,15 +50,14 @@ export interface IServiceAccessor {
   readonly onboardingRecordService?: IOnboardingRecordService;
   readonly credentialService: ICredentialService;
   readonly broadcastService: IBroadcastService;
-  readonly kcodeTaskService: IKCodeTaskService;
+  readonly tcodeTaskService: ITCodeTaskService;
   /** 窗口 Host 聚合面；旧 server wire 或测试 double 可暂不提供。 */
   readonly windowControllerService?: IWindowControllerService;
-  readonly kcodeAgentService: IKCodeAgentService;
-  readonly kcodeSessionService: IKCodeSessionService;
+  readonly tcodeAgentService: ITCodeAgentService;
+  readonly tcodeSessionService: ITCodeSessionService;
   // CUA 是 opt-in 内测特性：local macOS host 提供，远端 等 host 没有。可选避免连锁必填。
   readonly cuaPermissionService?: ICuaPermissionService;
   readonly conversationShareService: IConversationShareService;
-  readonly botsService: IBotsService;
   readonly fileWatcherService: IFileWatcherService;
   /** 当前 Environment 的 Provider 配置与设置视图。 */
   readonly providerSettingsService: IProviderSettingsService;
@@ -75,7 +73,7 @@ export interface IServiceAccessor {
   readonly mcpSyncService: IMcpSyncService;
   readonly pluginSyncService: IPluginSyncService;
   readonly pluginsService: IPluginsService;
-  /** 设置页插件管理（UI 不再直触 kcodeAgentService 的 plugins/* 面） */
+  /** 设置页插件管理（UI 不再直触 tcodeAgentService 的 plugins/* 面） */
   readonly pluginManagementService: IPluginManagementService;
   readonly subagentsService: ISubagentsService;
   readonly commandsService: ICommandsService;

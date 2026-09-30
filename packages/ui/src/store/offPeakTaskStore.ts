@@ -2,10 +2,10 @@ import { create } from "zustand";
 import type {
   OffPeakTaskCreateResult,
   OffPeakTakeNumberAvailability,
-  KCodeOffPeakTask,
+  TCodeOffPeakTask,
   ModelSelection,
-} from "@kcode/shared";
-import type { IOffPeakTaskService, OffPeakClientConfig } from "@kcode/services";
+} from "@tcode/shared";
+import type { IOffPeakTaskService, OffPeakClientConfig } from "@tcode/services";
 import { logger } from "@/logger.js";
 
 // 闲时任务管理 store（与 automationManagementStore 独立）：走 IOffPeakTaskService RPC。
@@ -42,7 +42,7 @@ export interface OffPeakCreateDraft {
 export type OffPeakTakeNumberAvailabilityStatus = "idle" | "loading" | "ready" | "error";
 
 interface OffPeakTaskState {
-  tasks: KCodeOffPeakTask[];
+  tasks: TCodeOffPeakTask[];
   loading: boolean;
   error: string | null;
   operationId: string | null;
@@ -130,7 +130,7 @@ export const useOffPeakTaskStore = create<OffPeakTaskState>((set, get) => ({
     const run = (async () => {
       const tasks = await offPeakTaskService.list().catch((error) => {
         logger.warn("[off-peak] list failed", toErrorMessage(error));
-        return [] as KCodeOffPeakTask[];
+        return [] as TCodeOffPeakTask[];
       });
       // 官方套餐灰度已下线：不再读取 Coding Plan 配置，创建入口保持关闭。
       set({

@@ -10,7 +10,7 @@ import type {
   TaskRunLeaseTarget,
   TaskStreamMirrorPublishOp,
   TaskStreamMirrorTarget,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 export interface SessionRealtimePort {
   readonly hostId: string;

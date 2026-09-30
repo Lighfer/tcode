@@ -10,7 +10,12 @@ import {
   PeriodicExportingMetricReader,
 } from "@opentelemetry/sdk-metrics";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
-import { LOCAL_TTFT_BUCKETS_MS, localTtftBatchSchema, type LocalTtftBatch } from "@kcode/shared";
+import {
+  LOCAL_TTFT_BUCKETS_MS,
+  localTtftBatchSchema,
+  TCODE_TELEMETRY_ENABLED,
+  type LocalTtftBatch,
+} from "@tcode/shared";
 import {
   createRendererActionTraceExporter,
   parseRendererActionTraceHeaders,
@@ -27,19 +32,20 @@ export function createLocalTtftExporter(options: {
   version: string;
   logger: { warn(...args: unknown[]): void };
 }) {
-  const exporter = createRendererActionTraceExporter(options.env);
+  const telemetryEnv = TCODE_TELEMETRY_ENABLED ? options.env : {};
+  const exporter = createRendererActionTraceExporter(telemetryEnv);
   const endpoint =
-    validHttpUrl(options.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT) ??
+    validHttpUrl(telemetryEnv.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT) ??
     validHttpUrl(
-      options.env.OTEL_EXPORTER_OTLP_ENDPOINT
-        ? `${options.env.OTEL_EXPORTER_OTLP_ENDPOINT.replace(/\/$/, "")}/v1/metrics`
+      telemetryEnv.OTEL_EXPORTER_OTLP_ENDPOINT
+        ? `${telemetryEnv.OTEL_EXPORTER_OTLP_ENDPOINT.replace(/\/$/, "")}/v1/metrics`
         : undefined,
     );
   const resource = resourceFromAttributes({
-    "service.name": "kcode-local-ttft",
+    "service.name": "tcode-local-ttft",
     "service.version": options.version,
     "os.type": process.platform,
-    "kcode.telemetry.schema_version": 1,
+    "tcode.telemetry.schema_version": 1,
   });
   const meterProvider = new MeterProvider({
     resource,
@@ -49,8 +55,8 @@ export function createLocalTtftExporter(options: {
             exporter: new OTLPMetricExporter({
               url: endpoint,
               headers: parseRendererActionTraceHeaders(
-                options.env.OTEL_EXPORTER_OTLP_METRICS_HEADERS ??
-                  options.env.OTEL_EXPORTER_OTLP_HEADERS,
+                telemetryEnv.OTEL_EXPORTER_OTLP_METRICS_HEADERS ??
+                  telemetryEnv.OTEL_EXPORTER_OTLP_HEADERS,
               ),
               temporalityPreference: AggregationTemporality.DELTA,
               timeoutMillis: EXPORT_TIMEOUT_MS,
@@ -62,7 +68,7 @@ export function createLocalTtftExporter(options: {
       : [],
     views: [
       {
-        instrumentName: "kcode.local_ttft.*",
+        instrumentName: "tcode.local_ttft.*",
         aggregation: {
           type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
           options: { boundaries: LOCAL_TTFT_BUCKETS_MS },
@@ -71,38 +77,38 @@ export function createLocalTtftExporter(options: {
         aggregationCardinalityLimit: 256,
       },
       {
-        instrumentName: "kcode.local_ttft.*",
+        instrumentName: "tcode.local_ttft.*",
         instrumentType: InstrumentType.COUNTER,
         aggregationCardinalityLimit: 256,
       },
     ],
   });
-  const meter = meterProvider.getMeter("@kcode/local-ttft", "1");
-  const duration = meter.createHistogram("kcode.local_ttft.duration", { unit: "ms" });
-  const stageDuration = meter.createHistogram("kcode.local_ttft.stage.duration", { unit: "ms" });
-  const stageObservation = meter.createHistogram("kcode.local_ttft.stage.observation.duration", {
+  const meter = meterProvider.getMeter("@tcode/local-ttft", "1");
+  const duration = meter.createHistogram("tcode.local_ttft.duration", { unit: "ms" });
+  const stageDuration = meter.createHistogram("tcode.local_ttft.stage.duration", { unit: "ms" });
+  const stageObservation = meter.createHistogram("tcode.local_ttft.stage.observation.duration", {
     unit: "ms",
   });
   const preparationObservation = meter.createHistogram(
-    "kcode.local_ttft.preparation.observation.duration",
+    "tcode.local_ttft.preparation.observation.duration",
     { unit: "ms" },
   );
-  const systemDuration = meter.createHistogram("kcode.local_ttft.system.duration", { unit: "ms" });
-  const preparationDuration = meter.createHistogram("kcode.local_ttft.preparation.duration", {
+  const systemDuration = meter.createHistogram("tcode.local_ttft.system.duration", { unit: "ms" });
+  const preparationDuration = meter.createHistogram("tcode.local_ttft.preparation.duration", {
     unit: "ms",
   });
-  const attemptDuration = meter.createHistogram("kcode.local_ttft.attempt.duration", {
+  const attemptDuration = meter.createHistogram("tcode.local_ttft.attempt.duration", {
     unit: "ms",
   });
-  const executionDuration = meter.createHistogram("kcode.local_ttft.execution.duration", {
+  const executionDuration = meter.createHistogram("tcode.local_ttft.execution.duration", {
     unit: "ms",
   });
-  const failureWait = meter.createHistogram("kcode.local_ttft.no_output.wait", { unit: "ms" });
-  const textDuration = meter.createHistogram("kcode.local_ttft.first_text.duration", {
+  const failureWait = meter.createHistogram("tcode.local_ttft.no_output.wait", { unit: "ms" });
+  const textDuration = meter.createHistogram("tcode.local_ttft.first_text.duration", {
     unit: "ms",
   });
-  const outcomes = meter.createCounter("kcode.local_ttft.records");
-  const drops = meter.createCounter("kcode.local_ttft.dropped");
+  const outcomes = meter.createCounter("tcode.local_ttft.records");
+  const drops = meter.createCounter("tcode.local_ttft.dropped");
   const queue: LocalTtftBatch[] = [];
   const dedupe = new LocalTtftExportDedupe(options.now);
   const modelLabels = new Set<string>();

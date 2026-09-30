@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { Emitter, VSBuffer, SocketProtocol, ChannelServer, type ISocket } from "@kcode/rpc";
+import { Emitter, VSBuffer, SocketProtocol, ChannelServer, type ISocket } from "@tcode/rpc";
 import {
-  IKCodeAgentService,
-  createKCodeAgentConnectionScope,
+  ITCodeAgentService,
+  createTCodeAgentConnectionScope,
   type ServiceCollection,
-} from "@kcode/services";
+} from "@tcode/services";
 
 /**
  * Wrap process.stdin/stdout as an ISocket for RPC communication.
@@ -57,9 +57,9 @@ export function createStdioServer(services: ServiceCollection) {
   const socket = wrapStdio();
   const protocol = new SocketProtocol(socket);
   const channelServer = new ChannelServer(protocol, "stdio");
-  const agentService = services.getOptional(IKCodeAgentService);
+  const agentService = services.getOptional(ITCodeAgentService);
   const connectionScope = agentService
-    ? createKCodeAgentConnectionScope(agentService, {
+    ? createTCodeAgentConnectionScope(agentService, {
         connectionId: `server-stdio-${randomUUID()}`,
         clientMode: "desktop-continuous",
         role: "trusted-host-relay",
@@ -68,7 +68,7 @@ export function createStdioServer(services: ServiceCollection) {
   services.exposeOnChannelServer(
     channelServer,
     connectionScope
-      ? new Map([[IKCodeAgentService.channelName, connectionScope.service]])
+      ? new Map([[ITCodeAgentService.channelName, connectionScope.service]])
       : new Map(),
   );
   let stopPromise: Promise<void> | undefined;

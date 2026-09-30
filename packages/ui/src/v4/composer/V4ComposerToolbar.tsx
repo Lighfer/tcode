@@ -15,20 +15,20 @@
  * 提交时由宿主（SessionPane）把冻结选择随 Submission 一起发送。
  * 三件套不能全部门控在 config!==null 上——草稿态会整体不渲染。
  */
-import { isApiKeyAccess } from "@kcode/provider";
+import { isApiKeyAccess } from "@tcode/provider";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   TID_V4_MODEL_CONFIG,
   TID_V4_COMPOSER_INPUT,
-  KCODE_AGENT_PROVIDER,
-  type KCodeConfigOption,
-  type KCodeProvider,
-} from "@kcode/shared";
+  TCODE_AGENT_PROVIDER,
+  type TCodeConfigOption,
+  type TCodeProvider,
+} from "@tcode/shared";
 import type {
   SessionConfigState,
   SessionPhase,
   SessionUsageState,
-} from "@kcode/shared/kcode-protocol-v4";
+} from "@tcode/shared/tcode-protocol-v4";
 import { ModelConfigSelect, type ModelSelectGroup } from "@/ModelConfigSelect.js";
 import { Button } from "@/components/ui/button.js";
 import { ChatContextUsage } from "@/chat-input-toolbar/display.js";
@@ -43,13 +43,13 @@ import {
 import { resolveV4ModelTriggerDisplay } from "@/v4/composer/modelTriggerDisplay.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
-import type { ModelSelectionView } from "@kcode/services";
+import type { ModelSelectionView } from "@tcode/services";
 import type { ModelSelectionState } from "@/hooks/useModelSelectionView.js";
-import { useToolbarConfigOptions } from "@/hooks/useKCodeConfig.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useToolbarConfigOptions } from "@/hooks/useTCodeConfig.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { logger } from "@/logger.js";
-import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/kcodeCustomModelValue.js";
+import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/tcodeCustomModelValue.js";
 import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
 import {
   resolveDraftDisplayedConfig,
@@ -80,7 +80,7 @@ export interface V4ComposerToolbarProps {
   modelSelectionReload?: () => void;
   sessionId: string | null;
   phase: SessionPhase | null;
-  provider?: KCodeProvider;
+  provider?: TCodeProvider;
   /** 当前工具条是否运行在 Web 远控壳中。 */
   /** 当前视口是否为手机输入布局。 */
   isMobileViewport?: boolean;
@@ -133,8 +133,8 @@ function V4ComposerModelControlsImpl({
   onSendCompressionCommand,
   onRecoverCustomModelSelection,
 }: V4ComposerToolbarProps) {
-  const { intl, locale } = useKCodeIntl();
-  const displayProvider = provider ?? KCODE_AGENT_PROVIDER;
+  const { intl, locale } = useTCodeIntl();
+  const displayProvider = provider ?? TCODE_AGENT_PROVIDER;
   // 配置面读取：workspace 缺省目录（taskId=null），不读旧会话态。
   const { error: configOptionsError } = useToolbarConfigOptions(
     workspacePath,
@@ -169,7 +169,7 @@ function V4ComposerModelControlsImpl({
         type: "select",
         currentValue: "",
         options: [],
-      } satisfies KCodeConfigOption)
+      } satisfies TCodeConfigOption)
     : undefined;
   const effectiveConfig = useMemo<SessionConfigState | null>(
     () => resolveDraftDisplayedConfig(draftConfig ?? {}),
@@ -339,7 +339,7 @@ function V4ComposerModelControlsImpl({
   );
 
   // 候选档位只来自目标 Host 的 ModelSelectionView，已选档位只来自 Composer。
-  const thoughtOption = useMemo<KCodeConfigOption | null>(() => {
+  const thoughtOption = useMemo<TCodeConfigOption | null>(() => {
     if (!effectiveConfig) return null;
     if (!draftModelThoughtOption) return null;
     return {

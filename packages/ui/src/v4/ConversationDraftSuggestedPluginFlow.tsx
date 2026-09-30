@@ -1,13 +1,13 @@
 import {
-  KCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-  type KCodePluginsResolveSuggestedReferenceResult,
-} from "@kcode/shared";
+  TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+  type TCodePluginsResolveSuggestedReferenceResult,
+} from "@tcode/shared";
 
 export interface DraftSuggestedPluginFlow {
   anchorItemId: string;
   operationId: string;
   plugin: { stableId: string; label: string };
-  result?: KCodePluginsResolveSuggestedReferenceResult;
+  result?: TCodePluginsResolveSuggestedReferenceResult;
   stage: "checking" | "missing" | "disabled" | "unavailable";
 }
 
@@ -39,12 +39,12 @@ export async function trackDraftSuggestedPluginOperation<T>(
 }
 
 export function resolveDraftSuggestedPluginFlowStage(
-  result: KCodePluginsResolveSuggestedReferenceResult,
+  result: TCodePluginsResolveSuggestedReferenceResult,
 ): DraftSuggestedPluginFlow["stage"] {
   const { status } = result;
   if (
     (status === "ready" || status === "disabled" || status === "missing") &&
-    (result.marketplace !== KCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID ||
+    (result.marketplace !== TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID ||
       result.sourceTrust !== "official" ||
       !result.pluginName)
   ) {

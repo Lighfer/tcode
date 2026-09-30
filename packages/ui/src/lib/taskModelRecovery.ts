@@ -1,6 +1,6 @@
-import type { KCodeConfigOption, KCodeTaskMeta } from "@kcode/shared";
-import { getKCodeAgentModeSelectOptions } from "@kcode/shared";
-import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/kcodeCustomModelValue.js";
+import type { TCodeConfigOption, TCodeTaskMeta } from "@tcode/shared";
+import { getTCodeAgentModeSelectOptions } from "@tcode/shared";
+import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/tcodeCustomModelValue.js";
 
 function parseProviderQualifiedModel(
   model: string,
@@ -47,7 +47,7 @@ function resolveGlmRecoveredTaskModelValue(taskModel: string | undefined): strin
 }
 
 function resolveRecoveredTaskModelValue(
-  taskMeta: Pick<KCodeTaskMeta, "provider" | "model">,
+  taskMeta: Pick<TCodeTaskMeta, "provider" | "model">,
 ): string | null {
   const normalizedTaskModel = taskMeta.model?.trim();
   if (!normalizedTaskModel || isSyntheticModelPlaceholder(normalizedTaskModel)) {
@@ -67,7 +67,7 @@ function resolveModelOptionName(modelValue: string): string {
   return customModel?.modelName?.trim() || providerQualifiedModel?.modelName || modelValue;
 }
 
-function ensureModelOptionValue(option: KCodeConfigOption, modelValue: string): KCodeConfigOption {
+function ensureModelOptionValue(option: TCodeConfigOption, modelValue: string): TCodeConfigOption {
   const options = option.options ?? [];
   const hasOption = options.some((candidate) => candidate.value === modelValue);
   if (hasOption && option.currentValue === modelValue) {
@@ -89,7 +89,7 @@ function ensureModelOptionValue(option: KCodeConfigOption, modelValue: string): 
   };
 }
 
-function createRecoveredModelOption(modelValue: string): KCodeConfigOption {
+function createRecoveredModelOption(modelValue: string): TCodeConfigOption {
   return {
     category: "model",
     currentValue: modelValue,
@@ -105,18 +105,18 @@ function createRecoveredModelOption(modelValue: string): KCodeConfigOption {
   };
 }
 
-function createRecoveredModeOption(modeValue: string): KCodeConfigOption {
+function createRecoveredModeOption(modeValue: string): TCodeConfigOption {
   return {
     category: "mode",
     currentValue: modeValue,
     id: "mode",
     name: "Mode",
-    options: getKCodeAgentModeSelectOptions(),
+    options: getTCodeAgentModeSelectOptions(),
     type: "select",
   };
 }
 
-function createRecoveredThoughtLevelOption(thoughtLevel: string): KCodeConfigOption {
+function createRecoveredThoughtLevelOption(thoughtLevel: string): TCodeConfigOption {
   return {
     category: "thought_level",
     currentValue: thoughtLevel,
@@ -133,9 +133,9 @@ function createRecoveredThoughtLevelOption(thoughtLevel: string): KCodeConfigOpt
 }
 
 function ensureSelectOptionCurrentValue(
-  option: KCodeConfigOption,
+  option: TCodeConfigOption,
   value: string,
-): KCodeConfigOption {
+): TCodeConfigOption {
   const options = option.options ?? [];
   const hasOption = options.some((candidate) => candidate.value === value);
   if (hasOption && option.currentValue === value) {
@@ -161,9 +161,9 @@ function mergeRecoveredTaskModelConfigOptions({
   taskMeta,
   configOptions,
 }: {
-  taskMeta: Pick<KCodeTaskMeta, "provider" | "model">;
-  configOptions: readonly KCodeConfigOption[];
-}): KCodeConfigOption[] | null {
+  taskMeta: Pick<TCodeTaskMeta, "provider" | "model">;
+  configOptions: readonly TCodeConfigOption[];
+}): TCodeConfigOption[] | null {
   const recoveredModelValue = resolveRecoveredTaskModelValue(taskMeta);
   if (!recoveredModelValue) {
     return null;
@@ -198,10 +198,10 @@ export function resolveTaskRestorePreloadConfigOptions({
   taskMeta,
   cachedTaskConfigOptions,
 }: {
-  taskMeta: Pick<KCodeTaskMeta, "provider" | "model"> &
-    Partial<Pick<KCodeTaskMeta, "mode" | "thoughtLevel">>;
-  cachedTaskConfigOptions?: readonly KCodeConfigOption[];
-}): KCodeConfigOption[] {
+  taskMeta: Pick<TCodeTaskMeta, "provider" | "model"> &
+    Partial<Pick<TCodeTaskMeta, "mode" | "thoughtLevel">>;
+  cachedTaskConfigOptions?: readonly TCodeConfigOption[];
+}): TCodeConfigOption[] {
   let cachedOptions = [...(cachedTaskConfigOptions ?? [])];
   const recoveredOptions = mergeRecoveredTaskModelConfigOptions({
     taskMeta,

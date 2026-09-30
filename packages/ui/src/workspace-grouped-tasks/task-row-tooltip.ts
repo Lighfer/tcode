@@ -1,7 +1,7 @@
-import type { KCodeTaskChangeSummary } from "@kcode/shared";
+import type { TCodeTaskChangeSummary } from "@tcode/shared";
 
 export function formatGroupedTaskHoverChangeParts(
-  summary: KCodeTaskChangeSummary | null,
+  summary: TCodeTaskChangeSummary | null,
 ): string[] {
   if (!summary) {
     return [];

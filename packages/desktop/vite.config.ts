@@ -4,7 +4,7 @@ import { dirname, extname, isAbsolute, resolve } from "node:path";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { resolveKCodeEndpointOrigin, pickProductEndpointEnv } from "@kcode/shared/kcodeEndpoint";
+import { resolveTCodeEndpointOrigin, pickProductEndpointEnv } from "@tcode/shared/tcodeEndpoint";
 import { pdfJsCMapsPlugin } from "../ui/vite/pdfJsCMapsPlugin.js";
 import { getBuildMetadata } from "./scripts/build-metadata.mjs";
 import { resolveDesktopProductFlavor } from "./scripts/desktop-product-identity.mjs";
@@ -46,7 +46,7 @@ export const desktopRendererDependencyAliases = {
   "lucide-react": resolveInstalledPackageRoot("lucide-react"),
 } as const;
 
-function resolveKCodeEnv(value: string | undefined): "test" | "production" {
+function resolveTCodeEnv(value: string | undefined): "test" | "production" {
   return value?.trim().toLowerCase() === "production" ? "production" : "test";
 }
 
@@ -72,7 +72,7 @@ function createE2EUIRendererCoveragePlugin(repoRoot: string): Plugin {
   );
 
   return {
-    name: "kcode:e2e-ui-source-coverage",
+    name: "tcode:e2e-ui-source-coverage",
     enforce: "pre",
     transform(sourceCode, id, options) {
       if (options?.ssr || id.startsWith("\0")) {
@@ -141,23 +141,23 @@ function stripViteRequestQuery(id: string) {
 }
 
 export default defineConfig(({ mode }) => {
-  // `.env*` 只提供链接常量；当前产品环境由启动脚本或 CI 注入 KCODE_ENV。
+  // `.env*` 只提供链接常量；当前产品环境由启动脚本或 CI 注入 TCODE_ENV。
   const env = { ...loadEnv(mode, "../..", ""), ...process.env };
   const repoRoot = resolve(__dirname, "../..");
-  const kcodeEnv = resolveKCodeEnv(env.KCODE_ENV);
+  const tcodeEnv = resolveTCodeEnv(env.TCODE_ENV);
   // 安装包身份与后端环境分轴；renderer 用它决定是否展示更新入口。
-  const kcodeProductFlavor = resolveDesktopProductFlavor({
+  const tcodeProductFlavor = resolveDesktopProductFlavor({
     ...process.env,
     ...env,
-    KCODE_ENV: kcodeEnv,
+    TCODE_ENV: tcodeEnv,
   });
   const e2eCoverageEnabled =
-    env.KCODE_E2E_COVERAGE === "1" || process.env.KCODE_E2E_COVERAGE === "1";
+    env.TCODE_E2E_COVERAGE === "1" || process.env.TCODE_E2E_COVERAGE === "1";
   const e2eStoreBridgeEnabled =
-    env.VITE_KCODE_E2E_STORE_BRIDGE === "1" || process.env.VITE_KCODE_E2E_STORE_BRIDGE === "1";
-  const kcodeEndpointOrigin = resolveKCodeEndpointOrigin({
-    env: kcodeEnv,
-    envBaseOrigin: env.KCODE_BASE_URL ?? env.KCODE_ENDPOINT_ORIGIN,
+    env.VITE_TCODE_E2E_STORE_BRIDGE === "1" || process.env.VITE_TCODE_E2E_STORE_BRIDGE === "1";
+  const tcodeEndpointOrigin = resolveTCodeEndpointOrigin({
+    env: tcodeEnv,
+    envBaseOrigin: env.TCODE_BASE_URL ?? env.TCODE_ENDPOINT_ORIGIN,
   });
   const plugins = [
     ...(e2eCoverageEnabled ? [createE2EUIRendererCoveragePlugin(repoRoot)] : []),
@@ -186,21 +186,21 @@ export default defineConfig(({ mode }) => {
     },
     server: { port: 5174, strictPort: true },
     define: {
-      __KCODE_ENDPOINT_ENV__: JSON.stringify(pickProductEndpointEnv(env)),
-      __KCODE_VERSION__: JSON.stringify(buildMetadata.appVersion),
-      __KCODE_COMMIT__: JSON.stringify(buildMetadata.buildCommitId),
-      __KCODE_BUILD_TIME__: JSON.stringify(buildMetadata.buildTime),
-      __KCODE_ENV__: JSON.stringify(kcodeEnv),
-      __KCODE_PRODUCT_FLAVOR__: JSON.stringify(kcodeProductFlavor),
-      __KCODE_LOCAL_DEVELOPMENT_RUNTIME__: JSON.stringify(mode !== "production"),
-      "import.meta.env.VITE_KCODE_BASE_URL": JSON.stringify(kcodeEndpointOrigin),
-      // 兼容旧 renderer 读取名；新代码统一读 VITE_KCODE_BASE_URL。
-      "import.meta.env.VITE_KCODE_ENDPOINT_ORIGIN": JSON.stringify(kcodeEndpointOrigin),
+      __TCODE_ENDPOINT_ENV__: JSON.stringify(pickProductEndpointEnv(env)),
+      __TCODE_VERSION__: JSON.stringify(buildMetadata.appVersion),
+      __TCODE_COMMIT__: JSON.stringify(buildMetadata.buildCommitId),
+      __TCODE_BUILD_TIME__: JSON.stringify(buildMetadata.buildTime),
+      __TCODE_ENV__: JSON.stringify(tcodeEnv),
+      __TCODE_PRODUCT_FLAVOR__: JSON.stringify(tcodeProductFlavor),
+      __TCODE_LOCAL_DEVELOPMENT_RUNTIME__: JSON.stringify(mode !== "production"),
+      "import.meta.env.VITE_TCODE_BASE_URL": JSON.stringify(tcodeEndpointOrigin),
+      // 兼容旧 renderer 读取名；新代码统一读 VITE_TCODE_BASE_URL。
+      "import.meta.env.VITE_TCODE_ENDPOINT_ORIGIN": JSON.stringify(tcodeEndpointOrigin),
       "import.meta.env.VITE_REWARDS_WEBVIEW_ORIGIN": JSON.stringify(
         env.VITE_REWARDS_WEBVIEW_ORIGIN ?? process.env.VITE_REWARDS_WEBVIEW_ORIGIN ?? "",
       ),
-      // E2E store bridge 只能由 WDIO 专用变量打开，避免把 KCODE_ENV=test 产品环境误当成测试运行态。
-      "import.meta.env.VITE_KCODE_E2E_STORE_BRIDGE": JSON.stringify(
+      // E2E store bridge 只能由 WDIO 专用变量打开，避免把 TCODE_ENV=test 产品环境误当成测试运行态。
+      "import.meta.env.VITE_TCODE_E2E_STORE_BRIDGE": JSON.stringify(
         e2eStoreBridgeEnabled ? "1" : "",
       ),
     },

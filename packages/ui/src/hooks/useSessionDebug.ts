@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { SessionDebugSnapshot } from "@kcode/shared";
+import type { SessionDebugSnapshot } from "@tcode/shared";
 import { useServices } from "@/hooks/useServices.js";
 
 const REFRESH_INTERVAL_MS = 1000;
@@ -16,11 +16,11 @@ export function useSessionDebug({
   taskId: string | null;
   enabled?: boolean;
 }) {
-  const { kcodeAgentService } = useServices();
+  const { tcodeAgentService } = useServices();
   const scopeKey = JSON.stringify([workspaceIdentity?.trim() || workspacePath, taskId]);
   const [result, setResult] = useState<{
     key: string;
-    service: typeof kcodeAgentService;
+    service: typeof tcodeAgentService;
     data: SessionDebugSnapshot | null;
     error: boolean;
   } | null>(null);
@@ -30,19 +30,19 @@ export function useSessionDebug({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
       try {
-        const data = await kcodeAgentService.readSessionDebug({
+        const data = await tcodeAgentService.readSessionDebug({
           workspacePath,
           workspaceIdentity,
           sessionId: taskId,
         });
-        if (!disposed) setResult({ key: scopeKey, service: kcodeAgentService, data, error: false });
+        if (!disposed) setResult({ key: scopeKey, service: tcodeAgentService, data, error: false });
       } catch {
         if (!disposed)
           setResult((previous) => ({
             key: scopeKey,
-            service: kcodeAgentService,
+            service: tcodeAgentService,
             data:
-              previous?.key === scopeKey && previous.service === kcodeAgentService
+              previous?.key === scopeKey && previous.service === tcodeAgentService
                 ? previous.data
                 : null,
             error: true,
@@ -57,7 +57,7 @@ export function useSessionDebug({
       disposed = true;
       clearTimeout(timer);
     };
-  }, [enabled, scopeKey, taskId, workspaceIdentity, workspacePath, kcodeAgentService]);
-  const current = result?.key === scopeKey && result.service === kcodeAgentService ? result : null;
+  }, [enabled, scopeKey, taskId, workspaceIdentity, workspacePath, tcodeAgentService]);
+  const current = result?.key === scopeKey && result.service === tcodeAgentService ? result : null;
   return { ...(current?.data ?? EMPTY_DEBUG), error: current?.error ?? false };
 }

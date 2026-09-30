@@ -155,9 +155,9 @@ export class AccountProviderService implements ProviderSource<AccountProviderCon
       let config: ProviderConfigSnapshot | undefined;
       try {
         config = await this.#configSource.read();
-        const configuredProviders = config.kcodeBuiltinProviders;
+        const configuredProviders = config.tcodeBuiltinProviders;
         const { providers, states } = await this.#resolve({
-          configRevision: config.kcodeBuiltinRevision,
+          configRevision: config.tcodeBuiltinRevision,
           configuredProviders,
           previousProviders: latest?.providers ?? ProviderConfigMap.empty(),
           previousStates: latest?.states,
@@ -172,14 +172,14 @@ export class AccountProviderService implements ProviderSource<AccountProviderCon
         this.#assertNotDisposed();
         if (
           this.#pendingReasons.size > 0 ||
-          currentConfig.kcodeBuiltinRevision !== config.kcodeBuiltinRevision
+          currentConfig.tcodeBuiltinRevision !== config.tcodeBuiltinRevision
         ) {
           this.#pendingReasons.add("superseded-resolution");
           continue;
         }
-        const basedOnKCodeBuiltinRevision = config.kcodeBuiltinRevision;
+        const basedOnTCodeBuiltinRevision = config.tcodeBuiltinRevision;
         const next = createAccountProviderConfigSnapshot(
-          basedOnKCodeBuiltinRevision,
+          basedOnTCodeBuiltinRevision,
           providers,
           states,
         );

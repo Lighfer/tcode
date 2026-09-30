@@ -1,5 +1,5 @@
-import type { BrowserCommand, BrowserCommandResult } from "@kcode/shared";
-import { browserSnapshotSchema } from "@kcode/shared";
+import type { BrowserCommand, BrowserCommandResult } from "@tcode/shared";
+import { browserSnapshotSchema } from "@tcode/shared";
 import { EVALUATE_SCRIPT, SNAPSHOT_SCRIPT, VIEWPORT_SCRIPT } from "./browserCommandScripts.js";
 import {
   DEFAULT_NAVIGATE_SETTLE_MS,

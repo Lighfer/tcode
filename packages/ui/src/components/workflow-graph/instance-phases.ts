@@ -1,4 +1,4 @@
-import type { WorkflowRunState } from "@kcode/shared/kcode-protocol-v4";
+import type { WorkflowRunState } from "@tcode/shared/tcode-protocol-v4";
 import { phaseNameMatches } from "./phase-name.js";
 import type { WorkflowCausalityGraphData } from "./types.js";
 

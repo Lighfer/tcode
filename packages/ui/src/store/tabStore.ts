@@ -12,7 +12,7 @@ import {
   type TabId,
   type TabState,
   type WorkspacePurpose,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   persistWorkspaceExpandedPreference,
   readWorkspaceExpansionState,

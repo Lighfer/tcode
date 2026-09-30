@@ -1,4 +1,4 @@
-const KCODE_PROCESS_PREFIX = "kcode";
+const TCODE_PROCESS_PREFIX = "tcode";
 const MAX_PROCESS_NAME_SEGMENT_LENGTH = 24;
 
 function sanitizeProcessNameSegment(value: string | null | undefined): string | null {
@@ -18,11 +18,11 @@ function sanitizeProcessNameSegment(value: string | null | undefined): string | 
   return normalized.slice(0, MAX_PROCESS_NAME_SEGMENT_LENGTH);
 }
 
-function joinKCodeProcessName(...segments: Array<string | null | undefined>): string {
+function joinTCodeProcessName(...segments: Array<string | null | undefined>): string {
   const sanitizedSegments = segments
     .map((segment) => sanitizeProcessNameSegment(segment))
     .filter((segment): segment is string => Boolean(segment));
-  return [KCODE_PROCESS_PREFIX, ...sanitizedSegments].join("-");
+  return [TCODE_PROCESS_PREFIX, ...sanitizedSegments].join("-");
 }
 
 function pickWorkspaceTag(workspacePath: string | null | undefined): string | undefined {
@@ -35,44 +35,44 @@ function pickWorkspaceTag(workspacePath: string | null | undefined): string | un
   return parts.at(-1) ?? trimmedPath;
 }
 
-export function formatKCodeMainProcessName(): string {
-  return joinKCodeProcessName("main");
+export function formatTCodeMainProcessName(): string {
+  return joinTCodeProcessName("main");
 }
 
-export function formatKCodeGpuProcessName(): string {
-  return joinKCodeProcessName("gpu");
+export function formatTCodeGpuProcessName(): string {
+  return joinTCodeProcessName("gpu");
 }
 
-export function formatKCodeHostProcessName(label?: string): string {
-  return joinKCodeProcessName("host", label);
+export function formatTCodeHostProcessName(label?: string): string {
+  return joinTCodeProcessName("host", label);
 }
 
-export function formatKCodeRendererProcessName(windowTitle?: string): string {
+export function formatTCodeRendererProcessName(windowTitle?: string): string {
   const normalizedTitle = windowTitle?.trim();
-  if (!normalizedTitle || normalizedTitle === "KCode") {
-    return joinKCodeProcessName("renderer", "main");
+  if (!normalizedTitle || normalizedTitle === "TCode") {
+    return joinTCodeProcessName("renderer", "main");
   }
 
   if (normalizedTitle === "Resource Manager") {
-    return joinKCodeProcessName("renderer", "resource-manager");
+    return joinTCodeProcessName("renderer", "resource-manager");
   }
 
-  const remoteWindowPrefix = "KCode - ";
+  const remoteWindowPrefix = "TCode - ";
   if (normalizedTitle.startsWith(remoteWindowPrefix)) {
-    return joinKCodeProcessName(
+    return joinTCodeProcessName(
       "renderer",
       "remote",
       normalizedTitle.slice(remoteWindowPrefix.length),
     );
   }
 
-  return joinKCodeProcessName("renderer", normalizedTitle);
+  return joinTCodeProcessName("renderer", normalizedTitle);
 }
 
-export function formatKCodeAgentProcessName(provider: string, workspacePath?: string): string {
-  return joinKCodeProcessName("agent", provider, pickWorkspaceTag(workspacePath));
+export function formatTCodeAgentProcessName(provider: string, workspacePath?: string): string {
+  return joinTCodeProcessName("agent", provider, pickWorkspaceTag(workspacePath));
 }
 
-export function formatKCodeUtilityProcessName(name?: string, type = "utility"): string {
-  return joinKCodeProcessName(type, name);
+export function formatTCodeUtilityProcessName(name?: string, type = "utility"): string {
+  return joinTCodeProcessName(type, name);
 }

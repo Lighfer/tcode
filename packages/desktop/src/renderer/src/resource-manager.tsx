@@ -1,13 +1,13 @@
 import { createRoot } from "react-dom/client";
-import type { ResourceUsageSnapshot, StorageManagementBridge } from "@kcode/shared";
-import "@kcode/ui/styles.css";
+import type { ResourceUsageSnapshot, StorageManagementBridge } from "@tcode/shared";
+import "@tcode/ui/styles.css";
 import {
   ResourceManagerApp,
-  KCodeIntlProvider,
+  TCodeIntlProvider,
   applyUiFontSizePx,
   loadUiFontSizePx,
   subscribeToUiFontSizeStorageChanges,
-} from "@kcode/ui";
+} from "@tcode/ui";
 
 declare global {
   interface Window {
@@ -29,7 +29,7 @@ function resolveTheme(theme: Theme): "light" | "dark" {
 }
 
 function applyResourceManagerTheme(): void {
-  const savedTheme = (localStorage.getItem("kcode-theme") as Theme | null) ?? "zai-dark";
+  const savedTheme = (localStorage.getItem("tcode-theme") as Theme | null) ?? "zai-dark";
   const resolvedTheme = resolveTheme(savedTheme);
   const appliedTheme =
     savedTheme === "system"
@@ -56,7 +56,7 @@ const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
     // 语言沿用主窗口写入 localStorage 的偏好；不接 settingService，避免独立窗口再起一份 RPC。
-    <KCodeIntlProvider>
+    <TCodeIntlProvider>
       <ResourceManagerApp
         setSamplingActive={window.resourceManager?.setSamplingActive}
         getSnapshot={
@@ -64,6 +64,6 @@ if (root) {
         }
         storage={window.resourceManager?.storage}
       />
-    </KCodeIntlProvider>,
+    </TCodeIntlProvider>,
   );
 }

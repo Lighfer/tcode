@@ -16,7 +16,7 @@ import {
   type modelPropertiesDataSchema,
   type modelOptionSpecsDataSchema,
   type modelConfigDataSchema,
-} from "@kcode/shared/model-config";
+} from "@tcode/shared/model-config";
 import { validateConfigSchema } from "./schema-validation.js";
 import { clearManualModelConfig } from "./manual-model-config.js";
 import {
@@ -512,7 +512,7 @@ export class ModelConfigRules {
     return undefined;
   }
 
-  toKCodeBuiltinJSON(): BuiltinModelConfigRulesData {
+  toTCodeBuiltinJSON(): BuiltinModelConfigRulesData {
     return builtinModelConfigRulesSchema.parse({
       modelRules: this.#collect("model"),
       modelApiRules: this.#collect("model-api"),
@@ -532,7 +532,7 @@ export class ModelConfigRules {
 
   toJSON() {
     return {
-      ...this.toKCodeBuiltinJSON(),
+      ...this.toTCodeBuiltinJSON(),
       manualProviderModelRules: this.#collect("manual-provider-model"),
     };
   }

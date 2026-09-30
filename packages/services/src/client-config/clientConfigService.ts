@@ -1,4 +1,4 @@
-import type { ClientConfigSnapshot } from "@kcode/shared";
+import type { ClientConfigSnapshot } from "@tcode/shared";
 import type { IClientConfigService } from "./clientConfig.js";
 
 const FAIL_CLOSED_SNAPSHOT: ClientConfigSnapshot = Object.freeze({

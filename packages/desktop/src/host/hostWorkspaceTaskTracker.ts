@@ -1,4 +1,4 @@
-import { resolveWorkspaceKey } from "@kcode/shared";
+import { resolveWorkspaceKey } from "@tcode/shared";
 
 interface HostWorkspaceTaskContext {
   workspacePath: string;

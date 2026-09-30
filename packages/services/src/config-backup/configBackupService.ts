@@ -7,9 +7,9 @@ import {
   appSettingsPatchSchema,
   type AppSettings,
   type ConfigBackupImportResult,
-} from "@kcode/shared";
-import type { PersonalProviderConfigRepository } from "@kcode/provider";
-import { decodeProviderConfigFile, encodeProviderConfigFile } from "@kcode/provider-node";
+} from "@tcode/shared";
+import type { PersonalProviderConfigRepository } from "@tcode/provider";
+import { decodeProviderConfigFile, encodeProviderConfigFile } from "@tcode/provider-node";
 import type { ISettingService } from "../setting/setting.js";
 import type { IConfigBackupService } from "./configBackup.js";
 import {

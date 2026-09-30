@@ -4,7 +4,7 @@ import type {
   GitBranchMutationResult,
   GitFileChange,
   GitHeadRefType,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 interface GitDirtySectionLike {
   changes: Array<{

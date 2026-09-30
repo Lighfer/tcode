@@ -1,0 +1,7 @@
+# 叠加在 compose.yaml 上，从源码构建镜像（需要互联网以拉取基础镜像）：
+#   pnpm --dir apps/tcode-hub bundle
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+# 构建上下文是本目录，只会用到 dist/hub.mjs 与 dist/web（见 .dockerignore）。
+services:
+  tcode-hub:
+    build: .

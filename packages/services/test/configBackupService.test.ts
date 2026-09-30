@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ModelConfigRules, ProviderConfigMap } from "@kcode/provider";
-import { appSettingsSchema, CONFIG_BACKUP_WEBDAV_EXISTS_ERROR_CODE } from "@kcode/shared";
-import type { PersonalProviderConfigRepository } from "@kcode/provider-node";
-import type { ProviderConfigLayerSnapshot } from "@kcode/provider";
+import { ModelConfigRules, ProviderConfigMap } from "@tcode/provider";
+import { appSettingsSchema, CONFIG_BACKUP_WEBDAV_EXISTS_ERROR_CODE } from "@tcode/shared";
+import type { PersonalProviderConfigRepository } from "@tcode/provider-node";
+import type { ProviderConfigLayerSnapshot } from "@tcode/provider";
 import type { ISettingService } from "../src/setting/setting.js";
 import { createConfigBackupService } from "../src/config-backup/configBackupService.js";
 import { pickPortableSettings } from "../src/config-backup/portableSettings.js";

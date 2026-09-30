@@ -27,7 +27,7 @@ export interface NormalizedUnknownError {
   code?: string;
 }
 
-export const KCODE_FILE_LOCK_TIMEOUT_ERROR_CODE = "KCODE_FILE_LOCK_TIMEOUT" as const;
+export const TCODE_FILE_LOCK_TIMEOUT_ERROR_CODE = "TCODE_FILE_LOCK_TIMEOUT" as const;
 
 export function stringifyUnknownValue(value: unknown): string {
   if (typeof value === "string") {
@@ -87,6 +87,6 @@ export function normalizeUnknownError(error: unknown): NormalizedUnknownError {
   };
 }
 
-export function isKCodeFileLockTimeoutError(error: unknown): boolean {
-  return normalizeUnknownError(error).code === KCODE_FILE_LOCK_TIMEOUT_ERROR_CODE;
+export function isTCodeFileLockTimeoutError(error: unknown): boolean {
+  return normalizeUnknownError(error).code === TCODE_FILE_LOCK_TIMEOUT_ERROR_CODE;
 }

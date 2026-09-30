@@ -1,5 +1,5 @@
-import type { KCodeConfigOption, KCodeProvider } from "@kcode/shared";
-import type { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { TCodeConfigOption, TCodeProvider } from "@tcode/shared";
+import type { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { getConfigOptionEntryLabel } from "@/chat-input-toolbar/display.js";
 import {
   normalizeThoughtLevelText,
@@ -8,7 +8,7 @@ import {
 
 export { thoughtLevelLabelId } from "@/chat-input-toolbar/thoughtLevelLabels.js";
 
-type ThoughtLevelEntry = NonNullable<KCodeConfigOption["options"]>[number];
+type ThoughtLevelEntry = NonNullable<TCodeConfigOption["options"]>[number];
 
 const NO_THOUGHT_LEVEL_VALUES = new Set([
   "disabled",
@@ -26,7 +26,7 @@ export function isNoThoughtLevel(entry: ThoughtLevelEntry): boolean {
 }
 
 export function getNextThoughtLevelValue(
-  option: Pick<KCodeConfigOption, "type" | "currentValue" | "options">,
+  option: Pick<TCodeConfigOption, "type" | "currentValue" | "options">,
 ): string | null {
   if (option.type !== "select" || !option.options || option.options.length < 2) {
     return null;
@@ -42,9 +42,9 @@ export function getNextThoughtLevelValue(
 }
 
 export function getThoughtLevelLabel(
-  intl: ReturnType<typeof useKCodeIntl>["intl"],
-  provider: KCodeProvider | undefined,
-  option: KCodeConfigOption,
+  intl: ReturnType<typeof useTCodeIntl>["intl"],
+  provider: TCodeProvider | undefined,
+  option: TCodeConfigOption,
   entry: ThoughtLevelEntry,
 ): string {
   const labelId = thoughtLevelLabelId(entry.value);

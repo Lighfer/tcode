@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { IPlatformService } from "@kcode/shared";
+import type { IPlatformService } from "@tcode/shared";
 import { logger } from "@/logger.js";
 import {
   bindRemoteWorkspaceIdentity,

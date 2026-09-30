@@ -3,19 +3,19 @@ import type {
   IntegratedTerminalShellOption,
   IntegratedTerminalShellSelection,
   LocalePreference,
-  KCodeInteractionBehavior,
-} from "@kcode/shared";
+  TCodeInteractionBehavior,
+} from "@tcode/shared";
 import {
   TID_SETTINGS_ASK_USER_QUESTION_AUTO_RESOLUTION_SWITCH,
   TID_SETTINGS_NATIVE_SEARCH_SWITCH,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { useState, useCallback, useEffect } from "react";
-import type { IPlatformService } from "@kcode/shared";
+import type { IPlatformService } from "@tcode/shared";
 import {
   TID_SETTINGS_LOCALE_SELECT_ITEM,
   TID_SETTINGS_LOCALE_SELECT_TRIGGER,
   testId,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   Select,
   SelectContent,
@@ -28,10 +28,11 @@ import { Input } from "@/components/ui/input.js";
 import { Button } from "@/components/ui/button.js";
 import { SettingsBadge, SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
 import { DataBaseDirControl } from "@/settings/DataBaseDirControl.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { ComposerTurnMetricsSetting } from "@/settings/ComposerTurnMetricsSetting.js";
 import { ProactiveSuggestionsSetting } from "@/settings/ProactiveSuggestionsSetting.js";
+import { WebToolsSettings } from "@/settings/WebToolsSettings.js";
 import { normalizeInterfaceMode, type InterfaceMode } from "@/lib/interfaceMode.js";
 import {
   createSettingsPageConfig,
@@ -39,12 +40,12 @@ import {
   type SettingsSectionId,
 } from "@/settings/settingsPageConfig.js";
 
-export type { Locale, LocalePreference } from "@kcode/shared";
+export type { Locale, LocalePreference } from "@tcode/shared";
 export { type SettingsSectionId };
 export { createSettingsPageConfig, resolveSettingsSectionForPlatform };
 
 const TASK_AUTO_ARCHIVE_DAY_OPTIONS = [3, 7, 14, 30] as const;
-const KCODE_INTERACTION_BEHAVIOR_OPTIONS: readonly KCodeInteractionBehavior[] = ["queue", "guide"];
+const TCODE_INTERACTION_BEHAVIOR_OPTIONS: readonly TCodeInteractionBehavior[] = ["queue", "guide"];
 
 export function GeneralSectionContent({
   localePreference,
@@ -80,7 +81,7 @@ export function GeneralSectionContent({
   toolGroupingExploreEnabled,
   toolGroupingTerminalEnabled,
   toolGroupingChangesEnabled,
-  kcodeInteractionBehavior,
+  tcodeInteractionBehavior,
   askUserQuestionAutoResolutionEnabled = true,
   modelIoFullRetentionEnabled = false,
   onDataBaseDirChange,
@@ -104,7 +105,7 @@ export function GeneralSectionContent({
   onToolGroupingExploreEnabledChange,
   onToolGroupingTerminalEnabledChange,
   onToolGroupingChangesEnabledChange,
-  onKCodeInteractionBehaviorChange,
+  onTCodeInteractionBehaviorChange,
   onAskUserQuestionAutoResolutionEnabledChange = async () => {},
   onModelIoFullRetentionEnabledChange = async () => {},
   onOpenOnboardingDialog,
@@ -143,7 +144,7 @@ export function GeneralSectionContent({
   toolGroupingExploreEnabled: boolean;
   toolGroupingTerminalEnabled: boolean;
   toolGroupingChangesEnabled: boolean;
-  kcodeInteractionBehavior: KCodeInteractionBehavior;
+  tcodeInteractionBehavior: TCodeInteractionBehavior;
   askUserQuestionAutoResolutionEnabled?: boolean;
   modelIoFullRetentionEnabled?: boolean;
   onDataBaseDirChange: (dir: string) => Promise<void>;
@@ -167,12 +168,12 @@ export function GeneralSectionContent({
   onToolGroupingExploreEnabledChange: (enabled: boolean) => Promise<void>;
   onToolGroupingTerminalEnabledChange: (enabled: boolean) => Promise<void>;
   onToolGroupingChangesEnabledChange: (enabled: boolean) => Promise<void>;
-  onKCodeInteractionBehaviorChange: (behavior: KCodeInteractionBehavior) => Promise<void>;
+  onTCodeInteractionBehaviorChange: (behavior: TCodeInteractionBehavior) => Promise<void>;
   onAskUserQuestionAutoResolutionEnabledChange?: (enabled: boolean) => Promise<void>;
   onModelIoFullRetentionEnabledChange?: (enabled: boolean) => Promise<void>;
   onOpenOnboardingDialog: () => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const hasServices = Boolean(useOptionalServices());
   // 部分 SSR 单测会用精简 props 直接渲染本组件，新增终端设置项后旧 helper 未必同步传值。
   // 这里把运行时缺省值兜到“继承系统 profile”，避免 undefined.trim() 把无关测试打断。
@@ -551,6 +552,7 @@ export function GeneralSectionContent({
             />
           }
         />
+        {hasServices ? <WebToolsSettings /> : null}
       </SettingsGroupCard>
 
       <SettingsGroupCard>
@@ -672,25 +674,25 @@ export function GeneralSectionContent({
 
       <SettingsGroupCard>
         <SettingsRow
-          label={intl.formatMessage({ id: "settings.kcodeInteractionBehavior" })}
+          label={intl.formatMessage({ id: "settings.tcodeInteractionBehavior" })}
           description={intl.formatMessage({
-            id: "settings.kcodeInteractionBehaviorDescription",
+            id: "settings.tcodeInteractionBehaviorDescription",
           })}
           control={
             <Select
-              value={kcodeInteractionBehavior}
+              value={tcodeInteractionBehavior}
               onValueChange={(value) => {
-                void onKCodeInteractionBehaviorChange(value as KCodeInteractionBehavior);
+                void onTCodeInteractionBehaviorChange(value as TCodeInteractionBehavior);
               }}
             >
               <SelectTrigger size="lg" className="w-[260px] min-w-0 justify-between">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {KCODE_INTERACTION_BEHAVIOR_OPTIONS.map((behavior) => (
+                {TCODE_INTERACTION_BEHAVIOR_OPTIONS.map((behavior) => (
                   <SelectItem key={behavior} value={behavior}>
                     {intl.formatMessage({
-                      id: `settings.kcodeInteractionBehavior.option.${behavior}`,
+                      id: `settings.tcodeInteractionBehavior.option.${behavior}`,
                     })}
                   </SelectItem>
                 ))}
@@ -891,7 +893,7 @@ export function GeneralSectionContent({
 }
 
 export function GeneralSectionHeader({ localePreference }: { localePreference: LocalePreference }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   return (
     <div className="mt-4 flex flex-wrap gap-2">

@@ -7,7 +7,7 @@ import {
   ProviderConfig,
   ProviderConfigMap,
   type ProviderConfigLayerUpdate,
-} from "@kcode/provider";
+} from "@tcode/provider";
 import {
   isModelProviderModelConfig,
   normalizeModelProviderConfiguredBaseUrl,
@@ -44,7 +44,7 @@ export function importLegacyPersonalProviderConfig(
     if (!providerId) continue;
     // 官方内置 / 账号供应商已下线；残留 ID 不得再映射成可用模板。
     if (providerId.startsWith("builtin:") || providerId.startsWith("account:")) continue;
-    // Built-in 整体由当前 KCode Built-in Config 与 Account Overlay 重建；models-dev 已
+    // Built-in 整体由当前 TCode Built-in Config 与 Account Overlay 重建；models-dev 已
     // 退役，workspace 也不是全局 Personal 输入。只允许旧自定义 Provider 进入新文件。
     if (legacy.source !== undefined && legacy.source !== "custom") continue;
 

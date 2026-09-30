@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { CommandAck, CommandType } from "@kcode/shared/kcode-protocol-v4";
+import type { CommandAck, CommandType } from "@tcode/shared/tcode-protocol-v4";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { logger } from "@/logger.js";
 import {

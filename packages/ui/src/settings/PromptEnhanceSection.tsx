@@ -18,7 +18,7 @@ import {
   promptEnhanceModes,
   promptEnhanceReasoningLevels,
   type PromptEnhanceSettings,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   Select,
@@ -31,7 +31,7 @@ import { Switch } from "@/components/ui/switch.js";
 import { toast } from "@/components/ui/toast.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
 import { SettingsSegmentedTabs } from "@/settings/SettingsSegmentedTabs.js";
@@ -52,7 +52,7 @@ export function PromptEnhanceSection({
   workspaceIdentity?: string | undefined;
   workspacePath?: string | null | undefined;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const { settings, update } = useSettings();
   const [saving, setSaving] = useState(false);
   const [promptBodyOpen, setPromptBodyOpen] = useState(false);

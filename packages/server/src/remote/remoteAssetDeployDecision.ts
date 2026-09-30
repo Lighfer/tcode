@@ -1,25 +1,25 @@
-import { KCODE_VERSION } from "@kcode/shared";
-import type { IRemoteBackend, RemoteEnvironment } from "@kcode/server/remote/backend.js";
+import { TCODE_VERSION } from "@tcode/shared";
+import type { IRemoteBackend, RemoteEnvironment } from "@tcode/server/remote/backend.js";
 import {
   REMOTE_BASE,
   type DeployLoggers,
   type RemoteAssetDeployOptions,
-} from "@kcode/server/remote/deployShared.js";
+} from "@tcode/server/remote/deployShared.js";
 import {
   readRemoteAssetComponentMeta,
   writeRemoteAssetComponentMeta,
-} from "@kcode/server/remote/remoteAssetLiveIdentity.js";
+} from "@tcode/server/remote/remoteAssetLiveIdentity.js";
 import {
   fetchRemoteAssetManifestFromCdn,
   resolveRemoteAssetComponentCacheVersion,
   selectRemoteAssetManifestComponents,
   type RemoteAssetManifest,
-} from "@kcode/server/remote/remoteAssetCache.js";
+} from "@tcode/server/remote/remoteAssetCache.js";
 import {
   LocalUploadAssetInstaller,
   type RemoteAssetInstaller,
-} from "@kcode/server/remote/remoteAssetInstaller.js";
-import type { RemoteAssetNetworkPort } from "@kcode/server/remote/remoteAssetNetwork.js";
+} from "@tcode/server/remote/remoteAssetInstaller.js";
+import type { RemoteAssetNetworkPort } from "@tcode/server/remote/remoteAssetNetwork.js";
 
 const REMOTE_NODE_PTY_PATH = `${REMOTE_BASE}/build/Release/pty.node`;
 const REMOTE_NODE_PTY_SPAWN_HELPER_PATH = `${REMOTE_BASE}/build/Release/spawn-helper`;
@@ -300,7 +300,7 @@ async function resolveComponentManifest(
         remoteCdnBaseUrl: options.remoteCdnBaseUrl,
         remoteCdnBaseUrls: options.remoteCdnBaseUrls,
         remoteCacheDir: options.remoteCacheDir,
-        version: KCODE_VERSION,
+        version: TCODE_VERSION,
         platformArch: `${env.platform}-${env.arch}`,
         manifestRequestTimeoutMs: options.manifestRequestTimeoutMs,
         remoteAssetNetwork: options.remoteAssetNetwork,

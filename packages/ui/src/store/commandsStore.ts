@@ -5,18 +5,18 @@ import type {
   CommandSetEnabledParams,
   CommandUpdateParams,
   UserCommand,
-  KCodeCommand,
-} from "@kcode/shared";
-import type { ICommandsService } from "@kcode/services";
+  TCodeCommand,
+} from "@tcode/shared";
+import type { ICommandsService } from "@tcode/services";
 
 interface CommandsStoreState {
   workspacePath: string | null;
   workspaceIdentity: string | null;
   loadedWorkspacePath: string | null;
   loadedWorkspaceIdentity: string | null;
-  commands: KCodeCommand[];
+  commands: TCodeCommand[];
   userCommands: UserCommand[];
-  pluginCommands: KCodeCommand[];
+  pluginCommands: TCodeCommand[];
   capability: { userScopeAvailable: boolean };
   loading: boolean;
   error: string | null;

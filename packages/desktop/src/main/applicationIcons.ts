@@ -6,7 +6,7 @@ import type {
   ApplicationIconInfo,
   ApplicationIconRequest,
   ApplicationIconLocator,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { app } from "electron";
 import { getAppIconDataUrl } from "./editors.js";
 import { logger } from "./logger.js";

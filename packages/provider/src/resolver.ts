@@ -1,6 +1,6 @@
 /* oxlint-disable eslint(max-lines) -- Resolver 同时产出 Settings 分层结果与唯一 Registry 完整类型证明。 */
 import type { z } from "zod";
-import type { completeModelConfigDataSchema } from "@kcode/shared/model-config";
+import type { completeModelConfigDataSchema } from "@tcode/shared/model-config";
 import type {
   completeApiKeyAccessDataSchema,
   completeZhipuAccountAccessDataSchema,
@@ -131,10 +131,10 @@ export function createRegistryModelConfig(
 }
 
 export interface ProviderConfigResolverInput {
-  readonly kcodeBuiltinProviders: ProviderConfigMap;
-  readonly kcodeBuiltinProviderTemplates?: ProviderTemplateMap;
+  readonly tcodeBuiltinProviders: ProviderConfigMap;
+  readonly tcodeBuiltinProviderTemplates?: ProviderTemplateMap;
   readonly personalProviders: ProviderConfigMap;
-  readonly kcodeBuiltinModelRules: ModelConfigRules;
+  readonly tcodeBuiltinModelRules: ModelConfigRules;
   readonly personalModels: ModelConfigRules;
   readonly accountProviders: ProviderConfigMap;
   readonly accountStates?: AccountProviderStates;
@@ -187,10 +187,10 @@ export interface ProviderConfigResolution {
 export class ProviderConfigResolver {
   resolve(input: ProviderConfigResolverInput): ProviderConfigResolution {
     // 官方账号 overlay 已下线；残留 zhipu-account / 官方模板不得进入可用 Registry。
-    const kcodeBuiltinProviders = omitRetiredOfficialProviders(input.kcodeBuiltinProviders);
+    const tcodeBuiltinProviders = omitRetiredOfficialProviders(input.tcodeBuiltinProviders);
     const personalProvidersInput = omitRetiredOfficialProviders(input.personalProviders);
-    const concreteBuiltinProviders = kcodeBuiltinProviders;
-    const providerTemplates = input.kcodeBuiltinProviderTemplates;
+    const concreteBuiltinProviders = tcodeBuiltinProviders;
+    const providerTemplates = input.tcodeBuiltinProviderTemplates;
     const effectiveBuiltinProviders = concreteBuiltinProviders.mapConfigs((concrete, _id, rule) => {
       const template = rule.templateId
         ? providerTemplates?.get(rule.templateId)?.config
@@ -209,7 +209,7 @@ export class ProviderConfigResolver {
     });
     const effectiveProviders = effectiveBuiltinProviders.overlay(templatePersonalProviders);
     const effectiveModelRules = ModelConfigRules.composeEffective(
-      input.kcodeBuiltinModelRules,
+      input.tcodeBuiltinModelRules,
       input.personalModels,
     );
     const issues: ConfigValidationIssue[] = [];
@@ -217,7 +217,7 @@ export class ProviderConfigResolver {
     const registryProviders: Provider[] = [];
 
     for (const providerId of resolveProviderOrder(
-      { ...input, kcodeBuiltinProviders, personalProviders: personalProvidersInput },
+      { ...input, tcodeBuiltinProviders, personalProviders: personalProvidersInput },
       effectiveProviders,
     )) {
       const rule = effectiveProviders.getRule(providerId)!;
@@ -270,7 +270,7 @@ export class ProviderConfigResolver {
           apiType: config.api?.type,
           baseUrl: config.api?.baseUrl,
         });
-        const effectiveBuiltinConfig = input.kcodeBuiltinModelRules.resolve({
+        const effectiveBuiltinConfig = input.tcodeBuiltinModelRules.resolve({
           providerId,
           templateId,
           modelId,
@@ -365,7 +365,7 @@ function resolveProviderOrder(
   input: ProviderConfigResolverInput,
   effectiveProviders: ProviderConfigMap,
 ): readonly ProviderId[] {
-  const builtinIds = input.kcodeBuiltinProviders
+  const builtinIds = input.tcodeBuiltinProviders
     .keys()
     .filter((providerId) => effectiveProviders.has(providerId));
   const builtinSet = new Set(builtinIds);

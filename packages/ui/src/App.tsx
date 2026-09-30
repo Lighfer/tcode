@@ -1,9 +1,9 @@
 /* eslint-disable max-lines -- App 当前集中编排 workspace 级状态、导航、Git 派生数据和 shell wiring；已将新增 side pane memory 桥接抽出，剩余拆分需要按 shell 边界单独重构。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { GitChangeSourceId, WorkspacePurpose } from "@kcode/shared";
-import { useKCodeStore } from "@/store/StoreProvider.js";
-import { getVisibleTaskMetas, useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import type { GitChangeSourceId, WorkspacePurpose } from "@tcode/shared";
+import { useTCodeStore } from "@/store/StoreProvider.js";
+import { getVisibleTaskMetas, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { useTaskQueryCacheStore } from "@/store/taskQueryCacheStore.js";
 import { useAppPanels } from "@/hooks/useAppPanels.js";
 import { useGitAutoRefresh } from "@/hooks/useGitAutoRefresh.js";
@@ -15,7 +15,7 @@ import { useEnsureWorkspaceMcpLoaded } from "@/hooks/useEnsureWorkspaceMcpLoaded
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceReadOnly, isWorkspaceTab } from "@/store/tabStore.js";
 import type { TaskChatMessage as TestChatMessage } from "@/lib/taskChatMessageTypes.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { getPathLeaf } from "@/lib/path.js";
 import {
@@ -44,13 +44,13 @@ import {
   type SettingsSectionId,
 } from "@/lib/settingsNavigation.js";
 import { runWorkspaceVisibleCommand } from "@/lib/workspaceVisibleCommand.js";
-import appLogoUrl from "@/assets/provider-icons/logo-kcode.svg";
+import appLogoUrl from "@/assets/provider-icons/logo-tcode.svg";
 import { resolveTheme } from "@/useTheme.js";
 import { WorkspaceShellLayout } from "@/app-shell/WorkspaceShellLayout.js";
 import { useAppChromeState } from "@/app-shell/useAppChromeState.js";
 import { useWorkspaceSessionReload } from "@/app-shell/useWorkspaceSessionReload.js";
 import { useWorkspaceShellLifecycle } from "@/app-shell/useWorkspaceShellLifecycle.js";
-import { useWorkspaceShellKCodeState } from "@/app-shell/useWorkspaceShellKCodeState.js";
+import { useWorkspaceShellTCodeState } from "@/app-shell/useWorkspaceShellTCodeState.js";
 import { useWorkspaceMainViewSettingsExit } from "@/app-shell/useWorkspaceMainViewSettingsExit.js";
 import {
   useWorkspaceTaskNavigation,
@@ -128,7 +128,7 @@ export function App({
   const openWorkspaceShortcutLabel = useShortcutCommandLabel("openWorkspace");
   const isLinuxDesktop = Boolean(isDesktop && !isMacDesktop && !isWindowsDesktop);
   const supportsEmbeddedBrowser = explicitSupportsEmbeddedBrowser ?? Boolean(isDesktop);
-  const { intl, locale, setLocale } = useKCodeIntl();
+  const { intl, locale, setLocale } = useTCodeIntl();
   const isOfficeMode = useIsOfficeMode();
   const platform = usePlatform();
   // 进程内存本地诊断日志：每窗口一个 60s 采样器，
@@ -191,21 +191,21 @@ export function App({
   const workspaceReadOnlyReason = workspaceReadOnly
     ? intl.formatMessage({ id: "workspaceSidebar.unavailableLocalDirectory" })
     : undefined;
-  const { workspaceShellKCodeState, reloadSessionDisabled } = useWorkspaceShellKCodeState(
+  const { workspaceShellTCodeState, reloadSessionDisabled } = useWorkspaceShellTCodeState(
     workspaceAbsPath,
     workspaceIdentity,
   );
-  const activeTaskId = workspaceShellKCodeState.activeTaskId;
+  const activeTaskId = workspaceShellTCodeState.activeTaskId;
   // 右侧栏按对话隔离的归属 id：草稿态 activeTaskId 为 null，用 draftSessionId 兜底
   //（draftSessionId 稳定、每个新对话唯一、发首条消息后会变成 activeTaskId），
   // 从而新建对话不会串到上一个对话/草稿留下的 tab，且草稿转正后 tab 归属无缝衔接。
-  const draftSessionId = useKCodeSessionStore(
+  const draftSessionId = useTCodeSessionStore(
     (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftSessionId,
   );
   const sidePaneOwnerId = activeTaskId ?? draftSessionId ?? null;
   const [summaryPanelVariantOverride, setSummaryPanelVariantOverride] =
     useState<ChatViewSummaryPanelVariant | null>(null);
-  const draftFocusVersion = workspaceShellKCodeState.draftFocusVersion;
+  const draftFocusVersion = workspaceShellTCodeState.draftFocusVersion;
   const {
     isTerminalOpen,
     setIsTerminalOpen,
@@ -266,7 +266,7 @@ export function App({
     }),
   });
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
-  const notificationEnabled = useKCodeStore((s) => s.notificationEnabled);
+  const notificationEnabled = useTCodeStore((s) => s.notificationEnabled);
   useWorkspaceTerminalTaskNotifications({
     workspacePath: workspaceAbsPath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
@@ -347,8 +347,8 @@ export function App({
     workspaceAbsPath,
     workspaceIdentity,
   });
-  const theme = useKCodeStore((s) => s.theme);
-  const setTheme = useKCodeStore((s) => s.setTheme);
+  const theme = useTCodeStore((s) => s.theme);
+  const setTheme = useTCodeStore((s) => s.setTheme);
   const {
     isMacFullscreen,
     desktopWindowChromeState,
@@ -382,7 +382,7 @@ export function App({
     activeTaskId,
     workspaceRemoteSessionId,
     workspaceIdentity,
-    selectedProvider: workspaceShellKCodeState.selectedProvider,
+    selectedProvider: workspaceShellTCodeState.selectedProvider,
     intl,
   });
   const workspaceTabs = useMemo(
@@ -675,9 +675,9 @@ export function App({
       targetWorkspacePath: string,
       targetWorkspaceIdentity?: string,
       targetWorkspacePurpose?: WorkspacePurpose,
-      createSource?: import("@kcode/shared").SessionCreateSource,
+      createSource?: import("@tcode/shared").SessionCreateSource,
     ) => {
-      const store = useKCodeSessionStore.getState();
+      const store = useTCodeSessionStore.getState();
       const resolvedTargetWorkspaceIdentity =
         targetWorkspaceIdentity ??
         tabs.filter(isWorkspaceTab).find((tab) => tab.workspacePath === targetWorkspacePath)
@@ -686,7 +686,7 @@ export function App({
         return;
       }
       const targetSelectedProvider = resolveWorkspaceSwitchDraftProvider({
-        currentSelectedProvider: workspaceShellKCodeState.selectedProvider,
+        currentSelectedProvider: workspaceShellTCodeState.selectedProvider,
         targetWorkspacePath,
         targetWorkspaceIdentity: resolvedTargetWorkspaceIdentity,
         workspaces: store.workspaces,
@@ -756,7 +756,7 @@ export function App({
       tabs,
       workspaceAbsPath,
       workspaceIdentity,
-      workspaceShellKCodeState.selectedProvider,
+      workspaceShellTCodeState.selectedProvider,
     ],
   );
 
@@ -781,16 +781,16 @@ export function App({
         setTestMessages([...messages]);
       },
       getChatMessageCount: () => testMessages?.length ?? 0,
-      getPluginsOverview: (params) => services.kcodeAgentService.getPluginsOverview(params),
-      addPluginMarketplace: (params) => services.kcodeAgentService.addPluginMarketplace(params),
+      getPluginsOverview: (params) => services.tcodeAgentService.getPluginsOverview(params),
+      addPluginMarketplace: (params) => services.tcodeAgentService.addPluginMarketplace(params),
       updatePluginMarketplace: (params) =>
-        services.kcodeAgentService.updatePluginMarketplace(params),
-      installPlugin: (params) => services.kcodeAgentService.installPlugin(params),
-      listPlugins: (params) => services.kcodeAgentService.listPlugins(params),
+        services.tcodeAgentService.updatePluginMarketplace(params),
+      installPlugin: (params) => services.tcodeAgentService.installPlugin(params),
+      listPlugins: (params) => services.tcodeAgentService.listPlugins(params),
       getPluginReferenceCatalog: (params) =>
-        services.kcodeAgentService.getPluginReferenceCatalog(params),
+        services.tcodeAgentService.getPluginReferenceCatalog(params),
     }),
-    [locale, services.kcodeAgentService, setLocale, theme, setTheme, testMessages],
+    [locale, services.tcodeAgentService, setLocale, theme, setTheme, testMessages],
   );
   useTestActions(testActions);
   const [workspaceMainView, setWorkspaceMainView] = useState<WorkspaceMainView>("chat");
@@ -866,7 +866,7 @@ export function App({
   const handleSelectAdjacentConversation = useCallback(
     (direction: "previous" | "next") => {
       runVisibleWorkspaceCommand(() => {
-        const sessionState = useKCodeSessionStore.getState();
+        const sessionState = useTCodeSessionStore.getState();
         const workspaceState = sessionState.getWorkspaceState(workspaceAbsPath, workspaceIdentity);
         const fallbackTaskIds = getVisibleTaskMetas(workspaceState).map((task) => task.taskId);
         const taskQueryCacheState = useTaskQueryCacheStore.getState();
@@ -1100,7 +1100,7 @@ export function App({
         isDesktop={isDesktop}
         isMacDesktop={isMacDesktop}
         isWindowsDesktop={isWindowsDesktop}
-        workspaceShellKCodeState={workspaceShellKCodeState}
+        workspaceShellTCodeState={workspaceShellTCodeState}
         theme={theme}
         isMacFullscreen={isMacFullscreen}
         desktopWindowChromeState={desktopWindowChromeState}

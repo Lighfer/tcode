@@ -1,11 +1,11 @@
 import { memo, useMemo } from "react";
 import { ActivityIcon } from "lucide-react";
-import { TID_V4_COMPOSER_TURN_METRICS } from "@kcode/shared";
+import { TID_V4_COMPOSER_TURN_METRICS } from "@tcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   buildTurnMetricsSegments,
   formatTurnMetricsSummary,
@@ -36,7 +36,7 @@ const TurnMetricsBarView = memo(function TurnMetricsBarViewImpl({
   metrics,
   streaming,
 }: TurnMetricsView) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const segments = useMemo(
     () => buildTurnMetricsSegments(metrics, intl.formatMessage, locale),
     [metrics, intl, locale],

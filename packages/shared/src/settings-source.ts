@@ -1,4 +1,4 @@
-export type SettingsDirectorySource = "kcode" | "agents" | "claude";
+export type SettingsDirectorySource = "tcode" | "agents" | "claude";
 
 export type SettingsDirectoryScope = "user" | "project";
 

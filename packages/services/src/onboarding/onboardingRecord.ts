@@ -2,8 +2,8 @@ import type {
   OnboardingRecordEntry,
   OnboardingRecordEntryInput,
   OnboardingRecordFile,
-} from "@kcode/shared";
-import { ServiceChannels, type AppSettings } from "@kcode/shared";
+} from "@tcode/shared";
+import { ServiceChannels, type AppSettings } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 /** 登录态变化时按 record 回填 settings 的字段范围（settings 仍是运行时唯一事实源）。 */

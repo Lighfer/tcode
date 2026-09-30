@@ -2,10 +2,10 @@
  * usePlatform —— 通过 React Context 提供 IPlatformService
  *
  * 平台操作（native dialog、窗口生命周期等）通过此 hook 访问，
- * 替代直接调用 window.kcode。
+ * 替代直接调用 window.tcode。
  */
 import { createContext, useContext, useCallback, type ReactNode } from "react";
-import type { IPlatformService, RemoteTarget } from "@kcode/shared";
+import type { IPlatformService, RemoteTarget } from "@tcode/shared";
 
 const PlatformContext = createContext<IPlatformService | null>(null);
 

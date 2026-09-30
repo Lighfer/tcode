@@ -10,8 +10,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
-import type { ModelConfigObject, ProviderApiType } from "@kcode/provider";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import type { ModelConfigObject, ProviderApiType } from "@tcode/provider";
 import type {
   ProviderModelDraftValues,
   ProviderModelDraftCommitResult,
@@ -82,7 +82,7 @@ export function ProviderModelMetadataDialog({
   modelDefaultsLoaded?: boolean;
   onModelIdBlur?: () => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [validationAttempt, setValidationAttempt] = useState(0);
   const commit = async () => {
     const result = await onCommit();

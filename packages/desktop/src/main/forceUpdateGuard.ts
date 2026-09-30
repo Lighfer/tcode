@@ -1,4 +1,4 @@
-import type { ForceUpdateRequirement, Locale } from "@kcode/shared";
+import type { ForceUpdateRequirement, Locale } from "@tcode/shared";
 import type { ForceAutoUpdateState } from "./autoUpdater.js";
 
 export interface ForceUpdateDialogText {

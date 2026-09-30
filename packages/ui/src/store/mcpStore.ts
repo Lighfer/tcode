@@ -4,7 +4,7 @@
  */
 import { create } from "zustand";
 import type {
-  KCodeAgentMcpServer,
+  TCodeAgentMcpServer,
   CliMcpSource,
   McpConfig,
   McpScope,
@@ -12,11 +12,11 @@ import type {
   McpServerStatus,
   McpSource,
   NativeMcpServerRecord,
-  KCodeMcpListMode,
-  KCodeMcpServerStatusSnapshot,
-  KCodeMcpServer,
-} from "@kcode/shared";
-import { convertToKCodeAgentMcpServer } from "@kcode/shared";
+  TCodeMcpListMode,
+  TCodeMcpServerStatusSnapshot,
+  TCodeMcpServer,
+} from "@tcode/shared";
+import { convertToTCodeAgentMcpServer } from "@tcode/shared";
 import { logger } from "@/logger.js";
 import {
   fetchNativeMcpServers,
@@ -27,8 +27,8 @@ import {
   type MigrateLegacyResult,
 } from "@/store/mcpStoreDesktop.js";
 import {
-  importLegacyCommonServersToKCodeAgent,
-  migrateStoredCommonMcpToKCodeAgent,
+  importLegacyCommonServersToTCodeAgent,
+  migrateStoredCommonMcpToTCodeAgent,
 } from "@/store/mcpStoreMigration.js";
 import {
   buildServerList,
@@ -61,8 +61,8 @@ interface UpdateServerStatusOptions {
 interface McpStoreState {
   config: McpConfig;
   nativeServers: NativeMcpServerRecord[];
-  servers: KCodeMcpServer[];
-  statusSnapshots: Record<string, KCodeMcpServerStatusSnapshot>;
+  servers: TCodeMcpServer[];
+  statusSnapshots: Record<string, TCodeMcpServerStatusSnapshot>;
   currentProjectPath: string;
   currentWorkspaceIdentity?: string;
   enabledStates: Record<string, boolean>;
@@ -96,9 +96,9 @@ interface McpStoreState {
     projectPath?: string,
   ) => Promise<void>;
   deleteScopedMcpServer: (source: McpSource, name: string, projectPath?: string) => void;
-  addKCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
-  updateKCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
-  deleteKCodeAgentMcpServer: (name: string, projectPath?: string) => void;
+  addTCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
+  updateTCodeAgentMcpServer: (name: string, config: McpServerConfig, projectPath?: string) => void;
+  deleteTCodeAgentMcpServer: (name: string, projectPath?: string) => void;
   toggleServer: (id: string, enabled: boolean) => Promise<void>;
   updateServerStatus: (
     id: string,
@@ -106,24 +106,24 @@ interface McpStoreState {
     error?: string,
     options?: UpdateServerStatusOptions,
   ) => void;
-  beginServerStatusListRefresh: (mode?: KCodeMcpListMode) => number;
+  beginServerStatusListRefresh: (mode?: TCodeMcpListMode) => number;
   markServerStatusListRefreshFailed: (
     error: string,
     requestEpoch: number,
-    mode?: KCodeMcpListMode,
+    mode?: TCodeMcpListMode,
   ) => void;
   mergeServerStatusSnapshots: (
-    statuses: Record<string, KCodeMcpServerStatusSnapshot>,
+    statuses: Record<string, TCodeMcpServerStatusSnapshot>,
     requestEpoch: number,
     mode?: "connect" | "status",
   ) => void;
-  getServer: (id: string) => KCodeMcpServer | undefined;
+  getServer: (id: string) => TCodeMcpServer | undefined;
   setCurrentProjectPath: (
     path: string,
     workspaceIdentity?: string,
     directoryService?: McpDirectoryService | null,
   ) => void;
-  getEnabledMcpServersForKCode: (provider: string) => KCodeAgentMcpServer[];
+  getEnabledMcpServersForTCode: (provider: string) => TCodeAgentMcpServer[];
   checkAllServerStatus: (
     tester: (config: McpServerConfig) => Promise<{ success: boolean; error?: string }>,
   ) => Promise<void>;
@@ -136,7 +136,7 @@ interface McpStoreState {
 export const useMcpStore = create<McpStoreState>((set, get) => {
   let loadMcpPromise: Promise<boolean> | null = null;
   let loadMcpWorkspaceKey: string | null = null;
-  const statusListEpochs: Record<KCodeMcpListMode, number> = {
+  const statusListEpochs: Record<TCodeMcpListMode, number> = {
     connect: 0,
     status: 0,
   };
@@ -153,7 +153,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
     const effectiveWorkspaceIdentity = workspaceIdentity ?? get().currentWorkspaceIdentity;
     if (!effectiveWorkspaceIdentity?.trim()) {
       // 本地 workspace 仍要走 desktop platform 路径，才能执行旧 common MCP
-      // 到用户级 KCode Agent MCP 的迁移；目录服务只用于远端 workspace 覆盖路由。
+      // 到用户级 TCode Agent MCP 的迁移；目录服务只用于远端 workspace 覆盖路由。
       return null;
     }
     return directoryService ?? mcpDirectoryService;
@@ -251,8 +251,8 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
 
     loadConfig: () => {
       const config = loadPersistedConfig();
-      // MCP 启停状态已经迁移到 ~/.kcode/cli/config.json，不能再读取旧 localStorage，
-      // 否则旧的本地开关会覆盖新的 KCode Agent 配置来源。
+      // MCP 启停状态已经迁移到 ~/.tcode/cli/config.json，不能再读取旧 localStorage，
+      // 否则旧的本地开关会覆盖新的 TCode Agent 配置来源。
       const enabledStates: Record<string, boolean> = {};
       const deletedPreload = new Set<string>(safeReadJson<string[]>(MCP_DELETED_PRELOAD_KEY, []));
       const servers = buildServerList(config, [], enabledStates, deletedPreload, []);
@@ -312,7 +312,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
             activeDirectoryService,
           );
           if (!activeDirectoryService) {
-            servers = await migrateStoredCommonMcpToKCodeAgent(
+            servers = await migrateStoredCommonMcpToTCodeAgent(
               mcpPlatformService,
               servers,
               latestWorkspacePath,
@@ -372,12 +372,12 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       safeWriteJson(MCP_DELETED_PRELOAD_KEY, Array.from(deletedPreloadMcpServers));
     },
 
-    addMcpServer: (name, config) => get().addKCodeAgentMcpServer(name, config),
-    updateMcpServer: (name, config) => get().updateKCodeAgentMcpServer(name, config),
-    deleteMcpServer: (name) => get().deleteKCodeAgentMcpServer(name),
+    addMcpServer: (name, config) => get().addTCodeAgentMcpServer(name, config),
+    updateMcpServer: (name, config) => get().updateTCodeAgentMcpServer(name, config),
+    deleteMcpServer: (name) => get().deleteTCodeAgentMcpServer(name),
     addScopedMcpServer: async (source, name, config, projectPath) => {
       invalidateStatusListRequests();
-      const targetSource: CliMcpSource = source === "mcp" ? "kcodeagentmcp" : source;
+      const targetSource: CliMcpSource = source === "mcp" ? "tcodeagentmcp" : source;
       // 设置页保存后会马上触发 agent 侧 mcp/list 重连。
       // 先等配置落盘，再更新本地 store，避免 agent 读到旧 timeoutMs 后展示旧健康状态。
       await persistScopedChange(targetSource, {
@@ -391,7 +391,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
     },
     updateScopedMcpServer: async (source, name, config, projectPath) => {
       invalidateStatusListRequests();
-      const targetSource: CliMcpSource = source === "mcp" ? "kcodeagentmcp" : source;
+      const targetSource: CliMcpSource = source === "mcp" ? "tcodeagentmcp" : source;
       // 本地状态变化会驱动健康状态刷新，必须在磁盘配置更新后发生。
       await persistScopedChange(targetSource, {
         action: "upsert",
@@ -404,7 +404,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
     },
     deleteScopedMcpServer: (source, name, projectPath) => {
       invalidateStatusListRequests();
-      const targetSource: CliMcpSource = source === "mcp" ? "kcodeagentmcp" : source;
+      const targetSource: CliMcpSource = source === "mcp" ? "tcodeagentmcp" : source;
       persistScopedChange(targetSource, {
         action: "delete",
         source: targetSource,
@@ -424,12 +424,12 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         }),
       );
     },
-    addKCodeAgentMcpServer: (name, config, projectPath) =>
-      get().addScopedMcpServer("kcodeagentmcp", name, config, projectPath),
-    updateKCodeAgentMcpServer: (name, config, projectPath) =>
-      get().updateScopedMcpServer("kcodeagentmcp", name, config, projectPath),
-    deleteKCodeAgentMcpServer: (name, projectPath) =>
-      get().deleteScopedMcpServer("kcodeagentmcp", name, projectPath),
+    addTCodeAgentMcpServer: (name, config, projectPath) =>
+      get().addScopedMcpServer("tcodeagentmcp", name, config, projectPath),
+    updateTCodeAgentMcpServer: (name, config, projectPath) =>
+      get().updateScopedMcpServer("tcodeagentmcp", name, config, projectPath),
+    deleteTCodeAgentMcpServer: (name, projectPath) =>
+      get().deleteScopedMcpServer("tcodeagentmcp", name, projectPath),
 
     toggleServer: async (id, enabled) => {
       invalidateStatusListRequests();
@@ -499,7 +499,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         servers: state.servers.map((server) => {
           const enabled = state.enabledStates[server.id] ?? server.enabled;
           if (
-            server.source !== "kcodeagentmcp" ||
+            server.source !== "tcodeagentmcp" ||
             !enabled ||
             (!server.changed && server.status !== "unknown")
           ) {
@@ -529,7 +529,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         statusSnapshots: {},
         servers: state.servers.map((server) => {
           const enabled = state.enabledStates[server.id] ?? server.enabled;
-          if (server.source !== "kcodeagentmcp" || !enabled || server.status !== "connecting") {
+          if (server.source !== "tcodeagentmcp" || !enabled || server.status !== "connecting") {
             return server;
           }
           return {
@@ -601,14 +601,14 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
       }
     },
 
-    getEnabledMcpServersForKCode: (_provider) => {
+    getEnabledMcpServersForTCode: (_provider) => {
       const { servers, enabledStates, currentProjectPath } = get();
-      const candidates = new Map<string, KCodeMcpServer>();
+      const candidates = new Map<string, TCodeMcpServer>();
 
       for (const server of servers) {
         const isEnabled = enabledStates[server.id] ?? server.enabled;
         if (!isEnabled) continue;
-        if (server.source !== "kcodeagentmcp") continue;
+        if (server.source !== "tcodeagentmcp") continue;
         if (server.scope === "workspace" && server.projectPath !== currentProjectPath) continue;
 
         const existing = candidates.get(server.name);
@@ -617,10 +617,10 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         }
       }
 
-      const result: KCodeAgentMcpServer[] = [];
+      const result: TCodeAgentMcpServer[] = [];
       for (const server of candidates.values()) {
-        const kcodeAgentServer = convertToKCodeAgentMcpServer(server.name, server.config);
-        if (kcodeAgentServer) result.push(kcodeAgentServer);
+        const tcodeAgentServer = convertToTCodeAgentMcpServer(server.name, server.config);
+        if (tcodeAgentServer) result.push(tcodeAgentServer);
       }
       return result;
     },
@@ -646,7 +646,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
 
     mergePreloadedMcpServers: (preloaded) => {
       const { deletedPreloadMcpServers, nativeServers } = get();
-      const targetSource: CliMcpSource = "kcodeagentmcp";
+      const targetSource: CliMcpSource = "tcodeagentmcp";
       const nextNativeServers = nativeServers.slice();
       let changed = false;
 
@@ -677,7 +677,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
     },
 
     deletePreloadedMcpServer: (source, name) => {
-      const targetSource: CliMcpSource = source === "mcp" ? "kcodeagentmcp" : source;
+      const targetSource: CliMcpSource = source === "mcp" ? "tcodeagentmcp" : source;
       const key = makeServerId(targetSource, name);
       persistScopedChange(targetSource, { action: "delete", source: targetSource, name });
       set((state) => {
@@ -711,7 +711,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
         get().nativeServers.length > 0
           ? get().nativeServers
           : await fetchNativeMcpServers(mcpPlatformService, { workspacePath: latestWorkspacePath });
-      const migration = await importLegacyCommonServersToKCodeAgent(
+      const migration = await importLegacyCommonServersToTCodeAgent(
         mcpPlatformService,
         result.servers ?? {},
         currentNativeServers,

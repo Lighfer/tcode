@@ -6,8 +6,8 @@ import {
   type PersonalProviderConfigRepository,
   type ProviderConfigLayerSnapshot,
   type ProviderConfigLayerUpdate,
-} from "@kcode/provider";
-import { atomicWritePrivateTextFile, withFileLock } from "@kcode/shared/node";
+} from "@tcode/provider";
+import { atomicWritePrivateTextFile, withFileLock } from "@tcode/shared/node";
 import {
   decodeProviderConfigFile,
   encodeProviderConfigFile,

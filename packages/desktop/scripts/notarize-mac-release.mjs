@@ -24,7 +24,7 @@ async function findAppBundle(directory) {
 }
 
 async function restapleZip(zipPath) {
-  const workdir = await mkdtemp(path.join(tmpdir(), "kcode-notarize-"));
+  const workdir = await mkdtemp(path.join(tmpdir(), "tcode-notarize-"));
   try {
     run("ditto", ["-x", "-k", zipPath, workdir]);
     const appPath = await findAppBundle(workdir);

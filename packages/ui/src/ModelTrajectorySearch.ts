@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { KCodeModelTrajectoryMessage, KCodeModelTrajectoryRecord } from "@kcode/services";
+import type { TCodeModelTrajectoryMessage, TCodeModelTrajectoryRecord } from "@tcode/services";
 import {
   trajectoryToolCallInputs,
   trajectoryToolMetadata,
@@ -27,8 +27,8 @@ interface TrajectorySearchIndex {
 
 export interface TrajectorySearchTimelineItem {
   key: string;
-  record: KCodeModelTrajectoryRecord;
-  inputMessages: KCodeModelTrajectoryMessage[];
+  record: TCodeModelTrajectoryRecord;
+  inputMessages: TCodeModelTrajectoryMessage[];
 }
 
 interface SearchTarget {
@@ -98,7 +98,7 @@ function messageTargets(
   callKey: string,
   callIndex: number,
   expansionKey: string,
-  message: KCodeModelTrajectoryMessage,
+  message: TCodeModelTrajectoryMessage,
 ): SearchTarget[] {
   const metadata = trajectoryToolMetadata(message);
   const content = message.parts.some((part) => part.kind === "tool-result")

@@ -181,9 +181,8 @@ export function createCustomAboutDialogHtml(input: CustomAboutDialogHtmlInput): 
               focusable="false"
             >
               <g fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M64 24 V194" />
-                <path d="M80 109 L208 24" />
-                <path d="M80 109 L208 194" />
+                <path d="M56 24 H200" />
+                <path d="M128 24 V194" />
               </g>
             </svg>
           </div>

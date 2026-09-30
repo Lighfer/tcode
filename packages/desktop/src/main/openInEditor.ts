@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { shell } from "electron";
-import type { OpenInEditorOptions, OpenInEditorRemoteTarget } from "@kcode/shared";
-import { listWSLDistros } from "@kcode/server/remote/wsl-detect.js";
+import type { OpenInEditorOptions, OpenInEditorRemoteTarget } from "@tcode/shared";
+import { listWSLDistros } from "@tcode/server/remote/wsl-detect.js";
 import { getEditorDefsForCurrentPlatform, resolveEditorDefAppPath } from "./editors.js";
 import { logger } from "./logger.js";
 import { isDelegatedWindowsExplorerExit } from "./windowsExplorerDelegation.js";

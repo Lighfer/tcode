@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { WorkflowRunArtifactSummary } from "@kcode/shared/kcode-protocol-v4";
+import type { WorkflowRunArtifactSummary } from "@tcode/shared/tcode-protocol-v4";
 import {
   WorkflowCompletionCard,
   type WorkflowCompletionFigures,

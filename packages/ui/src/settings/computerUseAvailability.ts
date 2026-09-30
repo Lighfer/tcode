@@ -1,5 +1,5 @@
-import type { RemoteTarget } from "@kcode/shared";
-import { isRemoteWorkspaceIdentity } from "@kcode/shared";
+import type { RemoteTarget } from "@tcode/shared";
+import { isRemoteWorkspaceIdentity } from "@tcode/shared";
 
 type ComputerUseAvailabilityKind =
   | "local-macos"
@@ -58,7 +58,7 @@ export function resolveComputerUseAvailability({
   return { kind: "local-linux", supported: false };
 }
 
-const COMPUTER_USE_SEARCH_TERMS = ["电脑控制", "computer use", "kcode-cua", "cua"];
+const COMPUTER_USE_SEARCH_TERMS = ["电脑控制", "computer use", "tcode-cua", "cua"];
 
 export function matchesComputerUseSearch(query: string): boolean {
   const normalized = query.trim().toLocaleLowerCase();

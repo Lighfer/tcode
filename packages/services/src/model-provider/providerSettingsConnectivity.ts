@@ -1,4 +1,4 @@
-import type { ModelConnectivityResult } from "@kcode/shared";
+import type { ModelConnectivityResult } from "@tcode/shared";
 import type { ProviderSettingsConnectivityTester } from "./providerFacadeServices.js";
 
 interface FormalModelConnectivityInput {

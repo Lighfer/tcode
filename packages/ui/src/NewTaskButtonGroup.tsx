@@ -1,7 +1,7 @@
 import { MessageCirclePlus } from "lucide-react";
-import { TID_TASK_NEW_BUTTON } from "@kcode/shared";
+import { TID_TASK_NEW_BUTTON } from "@tcode/shared";
 import { cn } from "@/components/lib/utils.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
 
@@ -12,7 +12,7 @@ export function NewTaskButtonGroup({
   onCreateTask: () => void;
   disabled?: boolean;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const newTaskShortcutLabel = useShortcutCommandLabel("newTask");
   return (
     <div

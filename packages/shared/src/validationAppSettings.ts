@@ -5,7 +5,7 @@ import type { AppSettings } from "./protocol.js";
 import { REMOTE_ASSET_INSTALL_MODES } from "./remoteAssetInstallMode.js";
 import { isKnownRemoteResourcePackageId } from "./remoteResourcePackages.js";
 import { wslUserSchema } from "./wslUserValidation.js";
-import { normalizeKCodeEndpointOrigin } from "./kcodeEndpoint.js";
+import { normalizeTCodeEndpointOrigin } from "./tcodeEndpoint.js";
 import {
   DEFAULT_EMBEDDED_BROWSER_VIEWPORT_PREFERENCE,
   embeddedBrowserViewportPreferenceSchema,
@@ -37,13 +37,13 @@ const configBackupWebdavSettingsSchema = z
   .object({
     url: nonEmptyStringSchema,
     username: z.string().default(""),
-    remotePath: z.string().trim().min(1).default("kcode-config-backup.kcb"),
+    remotePath: z.string().trim().min(1).default("tcode-config-backup.kcb"),
   })
   .strict();
 
 export const localeSchema = z.enum(["zh-CN", "en-US"]);
 const localePreferenceSchema = z.enum(["system", "zh-CN", "en-US"]);
-const kcodeInteractionBehaviorSchema = z.enum(["queue", "guide"]);
+const tcodeInteractionBehaviorSchema = z.enum(["queue", "guide"]);
 const electronReleaseChannelSchema = z.enum(["stable", "preview"]);
 const desktopZoomLevelSchema = z.number().int().min(-3).max(5);
 const desktopWindowSizeSchema = z.object({
@@ -129,7 +129,7 @@ const appWorkspaceSessionEntrySchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-const kcodeEndpointOriginSchema = z.preprocess((value) => {
+const tcodeEndpointOriginSchema = z.preprocess((value) => {
   if (typeof value !== "string") {
     return undefined;
   }
@@ -138,25 +138,25 @@ const kcodeEndpointOriginSchema = z.preprocess((value) => {
     return undefined;
   }
   try {
-    return normalizeKCodeEndpointOrigin(trimmed);
+    return normalizeTCodeEndpointOrigin(trimmed);
   } catch {
     return undefined;
   }
 }, z.string().optional());
 
-function sanitizeKCodeEndpointOrigin(value: unknown): unknown {
+function sanitizeTCodeEndpointOrigin(value: unknown): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return value;
   }
   const raw = value as Record<string, unknown>;
-  if (!("kcodeEndpointOrigin" in raw)) {
+  if (!("tcodeEndpointOrigin" in raw)) {
     return value;
   }
-  const parsed = kcodeEndpointOriginSchema.safeParse(raw.kcodeEndpointOrigin);
+  const parsed = tcodeEndpointOriginSchema.safeParse(raw.tcodeEndpointOrigin);
   if (parsed.success && typeof parsed.data === "string") {
-    return { ...raw, kcodeEndpointOrigin: parsed.data };
+    return { ...raw, tcodeEndpointOrigin: parsed.data };
   }
-  const { kcodeEndpointOrigin: _kcodeEndpointOrigin, ...next } = raw;
+  const { tcodeEndpointOrigin: _tcodeEndpointOrigin, ...next } = raw;
   // 非生产 endpoint override 是开发辅助字段，坏值只丢弃该字段，不能拖垮整个 settings 读取。
   return next;
 }
@@ -460,7 +460,7 @@ const appSettingsObjectSchema = z.object({
   toolGroupingExploreEnabled: z.boolean().default(true),
   toolGroupingTerminalEnabled: z.boolean().default(true),
   toolGroupingChangesEnabled: z.boolean().default(false),
-  kcodeInteractionBehavior: kcodeInteractionBehaviorSchema.default("queue"),
+  tcodeInteractionBehavior: tcodeInteractionBehaviorSchema.default("queue"),
   modelFallbackByWorkspace: z.record(z.string(), modelFallbackChainSchema).optional(),
   askUserQuestionAutoResolutionEnabled: z.boolean().default(true),
   modelIoFullRetentionEnabled: z.boolean().default(false),
@@ -470,6 +470,8 @@ const appSettingsObjectSchema = z.object({
   providerFamilyDomainUpdatedAt: z.number().int().nonnegative().optional(),
   providerFamilyDomainMigrated: z.boolean().default(false),
   nativeSearchEnhancementsEnabled: z.boolean().default(true),
+  webFetchEnabled: z.boolean().default(false),
+  webSearchEnabled: z.boolean().default(false),
   onboardingOccupation: appSettingsOccupationSchema.nullish(),
   proactiveSuggestionsEnabled: z.boolean().optional(),
   /** 输入框草稿改写（增强）通道与力度；整对象带默认值，写回时必须整体提交。 */
@@ -485,7 +487,7 @@ const appSettingsObjectSchema = z.object({
   autoDownloadAndInstallUpdates: z.boolean().default(false),
   skippedElectronUpdateVersions: skippedElectronUpdateVersionsSchema,
   settingsSyncFirstRunPromptHandled: z.boolean().optional(),
-  kcodeEndpointOrigin: kcodeEndpointOriginSchema.optional(),
+  tcodeEndpointOrigin: tcodeEndpointOriginSchema.optional(),
   configBackupWebdav: configBackupWebdavSettingsSchema.optional(),
 });
 
@@ -496,7 +498,7 @@ export const appSettingsSchema = z.preprocess(
         migrateMessageStreamShowReasoningDefault(
           migrateCloseToTrayOnWindowsDefault(
             migrateLegacyLocalePreference(
-              sanitizeKCodeEndpointOrigin(migrateLegacyWorkspaceSession(value)),
+              sanitizeTCodeEndpointOrigin(migrateLegacyWorkspaceSession(value)),
             ),
           ),
         ),
@@ -534,7 +536,7 @@ export const appSettingsPatchSchema = z.object({
   toolGroupingExploreEnabled: z.boolean().optional(),
   toolGroupingTerminalEnabled: z.boolean().optional(),
   toolGroupingChangesEnabled: z.boolean().optional(),
-  kcodeInteractionBehavior: kcodeInteractionBehaviorSchema.optional(),
+  tcodeInteractionBehavior: tcodeInteractionBehaviorSchema.optional(),
   modelFallbackByWorkspace: z.record(z.string(), modelFallbackChainSchema).optional(),
   askUserQuestionAutoResolutionEnabled: z.boolean().optional(),
   modelIoFullRetentionEnabled: z.boolean().optional(),
@@ -544,6 +546,8 @@ export const appSettingsPatchSchema = z.object({
   providerFamilyDomainUpdatedAt: z.number().int().nonnegative().optional(),
   providerFamilyDomainMigrated: z.boolean().optional(),
   nativeSearchEnhancementsEnabled: z.boolean().optional(),
+  webFetchEnabled: z.boolean().optional(),
+  webSearchEnabled: z.boolean().optional(),
   onboardingOccupation: z
     .enum([
       "office",
@@ -577,6 +581,6 @@ export const appSettingsPatchSchema = z.object({
     .partialRecord(electronReleaseChannelSchema, nonEmptyStringSchema)
     .optional(),
   settingsSyncFirstRunPromptHandled: z.boolean().optional(),
-  kcodeEndpointOrigin: kcodeEndpointOriginSchema.optional(),
+  tcodeEndpointOrigin: tcodeEndpointOriginSchema.optional(),
   configBackupWebdav: configBackupWebdavSettingsSchema.optional(),
 });

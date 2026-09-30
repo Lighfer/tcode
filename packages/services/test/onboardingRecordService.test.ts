@@ -7,7 +7,7 @@ import { createOnboardingRecordService } from "../src/onboarding/onboardingRecor
 import { getAppConfigDir, setDataBaseDir } from "../src/paths.js";
 
 async function setup(options?: { hasStoredOccupation?: boolean; userId?: string | null }) {
-  const dir = await mkdtemp(join(tmpdir(), "kcode-onboarding-record-"));
+  const dir = await mkdtemp(join(tmpdir(), "tcode-onboarding-record-"));
   setDataBaseDir(dir);
   await mkdir(getAppConfigDir(), { recursive: true });
   const service = createOnboardingRecordService({

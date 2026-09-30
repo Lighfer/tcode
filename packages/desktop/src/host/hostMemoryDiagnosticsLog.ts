@@ -4,7 +4,7 @@ import {
   MEMORY_SAMPLE_INTERVAL_MS,
   memoryUsageToSampleFields,
   type MemorySample,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 interface HostMemoryDiagnosticsLogger {
   info(...args: unknown[]): void;

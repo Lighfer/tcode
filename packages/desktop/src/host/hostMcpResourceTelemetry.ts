@@ -1,9 +1,9 @@
-import type { IDisposable } from "@kcode/rpc";
-import type { IKCodeAgentService } from "@kcode/services";
-import { HostResponseTypes, type ProcessResourceRuntimeSurface } from "@kcode/shared";
+import type { IDisposable } from "@tcode/rpc";
+import type { ITCodeAgentService } from "@tcode/services";
+import { HostResponseTypes, type ProcessResourceRuntimeSurface } from "@tcode/shared";
 
 export function registerHostMcpResourceTelemetry(options: {
-  agentService: Pick<IKCodeAgentService, "onDynamicMcpResourceSamples">;
+  agentService: Pick<ITCodeAgentService, "onDynamicMcpResourceSamples">;
   postMessage(message: unknown): void;
   runtimeSurface: ProcessResourceRuntimeSurface;
   environmentKey?: string;

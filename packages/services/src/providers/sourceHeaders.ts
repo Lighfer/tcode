@@ -2,17 +2,17 @@ import { readFileSync } from "node:fs";
 import { version as readOsVersion } from "node:os";
 import { join } from "node:path";
 import {
-  buildKCodeSourceHeadersFromContext,
-  normalizeKCodeSourceHeaderValue,
-  KCODE_ENV,
-  KCODE_SOURCE_HEADERS,
-  KCODE_VERSION,
-} from "@kcode/shared";
+  buildTCodeSourceHeadersFromContext,
+  normalizeTCodeSourceHeaderValue,
+  TCODE_ENV,
+  TCODE_SOURCE_HEADERS,
+  TCODE_VERSION,
+} from "@tcode/shared";
 import { getAppConfigDir } from "../paths.js";
 
-export { KCODE_SOURCE_HEADERS };
+export { TCODE_SOURCE_HEADERS };
 
-interface KCodeSourceHeaderOptions {
+interface TCodeSourceHeaderOptions {
   appVersion?: string;
   arch?: string;
   clientLanguage?: string;
@@ -25,7 +25,7 @@ interface KCodeSourceHeaderOptions {
 let cachedDeviceMid: { stateFile: string; value: string } | null = null;
 
 function normalizePrintableHeaderValue(value: string | undefined): string | undefined {
-  return normalizeKCodeSourceHeaderValue(value);
+  return normalizeTCodeSourceHeaderValue(value);
 }
 
 function resolveClientLanguage(): string {
@@ -62,13 +62,13 @@ function readExistingDeviceMid(): string | undefined {
   }
 }
 
-export function buildKCodeSourceHeaders(
-  options: KCodeSourceHeaderOptions = {},
+export function buildTCodeSourceHeaders(
+  options: TCodeSourceHeaderOptions = {},
 ): Record<string, string> {
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
-  const appVersion = normalizePrintableHeaderValue(options.appVersion ?? KCODE_VERSION);
-  const releaseChannel = normalizePrintableHeaderValue(options.releaseChannel ?? KCODE_ENV);
+  const appVersion = normalizePrintableHeaderValue(options.appVersion ?? TCODE_VERSION);
+  const releaseChannel = normalizePrintableHeaderValue(options.releaseChannel ?? TCODE_ENV);
   const clientLanguage =
     normalizePrintableHeaderValue(options.clientLanguage) ?? resolveClientLanguage();
   const clientTimezone =
@@ -76,7 +76,7 @@ export function buildKCodeSourceHeaders(
   const osVersion = normalizePrintableHeaderValue(options.osVersion ?? readOsVersion());
   const deviceMid = readExistingDeviceMid();
 
-  return buildKCodeSourceHeadersFromContext({
+  return buildTCodeSourceHeadersFromContext({
     appVersion,
     arch,
     clientLanguage,

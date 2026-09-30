@@ -11,14 +11,14 @@ import { useOnboardingRecordService } from "@/hooks/useOnboardingRecordService.j
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useEffectiveShortcutBindings } from "@/shortcuts/useShortcutBindings.js";
 import { matchesShortcutBinding } from "@/shortcuts/bindings.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
 import { Checkbox } from "@/components/ui/checkbox.js";
-import { useKCodeStore } from "@/store/StoreProvider.js";
+import { useTCodeStore } from "@/store/StoreProvider.js";
 import type { InterfaceMode } from "@/lib/interfaceMode.js";
 import { logger } from "@/logger.js";
 import { DesktopWindowControls } from "@/DesktopWindowControls.js";
-import type { OnboardingRecordEntry } from "@kcode/shared";
+import type { OnboardingRecordEntry } from "@tcode/shared";
 import {
   persistCompletedOnboardingRecord,
   scheduleDismissAutoOnboarding,
@@ -43,20 +43,20 @@ export function OccupationOnboarding({
   const platform = usePlatform();
   const onboardingRecord = useOnboardingRecordService();
   const shortcutBindings = useEffectiveShortcutBindings();
-  const requested = useKCodeStore((state) => state.newUserOnboardingOpen);
-  const setRequested = useKCodeStore((state) => state.setNewUserOnboardingOpen);
+  const requested = useTCodeStore((state) => state.newUserOnboardingOpen);
+  const setRequested = useTCodeStore((state) => state.setNewUserOnboardingOpen);
   // 用户身份变化时按 userId 重新判定是否触发引导。
-  const userId = useKCodeStore((state) => state.user?.id) ?? null;
-  const { intl } = useKCodeIntl();
+  const userId = useTCodeStore((state) => state.user?.id) ?? null;
+  const { intl } = useTCodeIntl();
   const t = (key: string) => intl.formatMessage({ id: `occupationOnboarding.${key}` });
   const [occupation, setOccupation] = useState<OccupationValue | null>("developer");
-  const savedInterfaceMode = useKCodeStore((state) => state.interfaceMode);
-  const setInterfaceMode = useKCodeStore((state) => state.setInterfaceMode);
+  const savedInterfaceMode = useTCodeStore((state) => state.interfaceMode);
+  const setInterfaceMode = useTCodeStore((state) => state.setInterfaceMode);
   // mode 为 null 表示模式页被"跳过"（跳过是显式答案，记录里保留 null 而非兜底值）。
   const [mode, setMode] = useState<InterfaceMode | null>(savedInterfaceMode);
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const preferences = step === 2;
-  const requestOnboardingDialog = useKCodeStore((state) => state.requestOnboardingDialog);
+  const requestOnboardingDialog = useTCodeStore((state) => state.requestOnboardingDialog);
   const [migration, setMigration] = useState(false);
   const [memory, setMemory] = useState(savedInterfaceMode === "office");
   const [suggestions, setSuggestions] = useState(savedInterfaceMode === "office");

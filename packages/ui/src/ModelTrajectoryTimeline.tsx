@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, type RefObject } from "react";
-import type { KCodeModelTrajectoryRecord } from "@kcode/services";
+import type { TCodeModelTrajectoryRecord } from "@tcode/services";
 import {
   type TrajectorySearchMatch,
   type TrajectorySearchTimelineItem,
@@ -141,7 +141,7 @@ export function ModelTrajectoryTimeline({
   );
 }
 
-export function resolveTrajectoryTimelineItems(records: KCodeModelTrajectoryRecord[]) {
+export function resolveTrajectoryTimelineItems(records: TCodeModelTrajectoryRecord[]) {
   let previousConversationMessageCount = 0;
 
   return records.map((record, index) => {
@@ -165,11 +165,11 @@ export function resolveTrajectoryInputMessages({
   index,
   previousConversationMessageCount,
 }: {
-  record: KCodeModelTrajectoryRecord;
+  record: TCodeModelTrajectoryRecord;
   index: number;
   previousConversationMessageCount: number;
 }): {
-  inputMessages: KCodeModelTrajectoryRecord["request"]["messages"];
+  inputMessages: TCodeModelTrajectoryRecord["request"]["messages"];
   nextConversationMessageCount: number;
 } {
   const messages = record.request.messages;
@@ -192,16 +192,16 @@ export function resolveTrajectoryInputMessages({
   };
 }
 
-function shouldUseConversationDelta(record: KCodeModelTrajectoryRecord): boolean {
+function shouldUseConversationDelta(record: TCodeModelTrajectoryRecord): boolean {
   const kind = record.callSource?.kind;
   return kind === undefined || kind === "main" || kind === "subagent";
 }
 
 function computeDeltaMessages(
-  messages: KCodeModelTrajectoryRecord["request"]["messages"],
+  messages: TCodeModelTrajectoryRecord["request"]["messages"],
   previousMessageCount: number,
   index: number,
-): KCodeModelTrajectoryRecord["request"]["messages"] {
+): TCodeModelTrajectoryRecord["request"]["messages"] {
   if (index === 0) return messages;
   if (messages.length > previousMessageCount) return messages.slice(previousMessageCount);
   if (messages.length < previousMessageCount) return messages;

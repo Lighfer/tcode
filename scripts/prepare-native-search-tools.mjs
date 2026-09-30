@@ -24,8 +24,8 @@ function ensureCachedBinaryExecutable(binaryPath, targetPlatform) {
 }
 
 export async function prepareNativeSearchTools({
-  platform = process.env.KCODE_TARGET_OS || process.platform,
-  arch = process.env.KCODE_TARGET_ARCH || process.arch,
+  platform = process.env.TCODE_TARGET_OS || process.platform,
+  arch = process.env.TCODE_TARGET_ARCH || process.arch,
   outputDir,
   dependenciesDir,
   prebuiltPlan,
@@ -99,8 +99,8 @@ function readOption(name) {
 
 async function main() {
   await prepareNativeSearchTools({
-    platform: readOption("platform") ?? process.env.KCODE_TARGET_OS ?? process.platform,
-    arch: readOption("arch") ?? process.env.KCODE_TARGET_ARCH ?? process.arch,
+    platform: readOption("platform") ?? process.env.TCODE_TARGET_OS ?? process.platform,
+    arch: readOption("arch") ?? process.env.TCODE_TARGET_ARCH ?? process.arch,
     outputDir: readOption("output-dir"),
   });
 }

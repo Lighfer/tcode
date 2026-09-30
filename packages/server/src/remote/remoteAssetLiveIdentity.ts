@@ -1,27 +1,27 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { KCODE_VERSION } from "@kcode/shared";
-import type { IRemoteBackend } from "@kcode/server/remote/backend.js";
-import type { RemoteEnvironment } from "@kcode/server/remote/backend.js";
+import { TCODE_VERSION } from "@tcode/shared";
+import type { IRemoteBackend } from "@tcode/server/remote/backend.js";
+import type { RemoteEnvironment } from "@tcode/server/remote/backend.js";
 import {
   REMOTE_BASE,
   type DeployLoggers,
   waitForClose,
-} from "@kcode/server/remote/deployShared.js";
+} from "@tcode/server/remote/deployShared.js";
 import {
   buildWriteLiteralFileCommand,
   quotePosixPathArg,
-} from "@kcode/server/remote/posixShell.js";
+} from "@tcode/server/remote/posixShell.js";
 import {
   fetchRemoteAssetManifestRefFromCdn,
   type RemoteAssetManifest,
   type RemoteAssetManifestRef,
-} from "@kcode/server/remote/remoteAssetCache.js";
+} from "@tcode/server/remote/remoteAssetCache.js";
 import {
   buildReleaseBaseCandidates,
   resolveRemoteCdnBaseUrls,
-} from "@kcode/server/remote/remoteAssetCdn.js";
-import type { RemoteAssetNetworkPort } from "@kcode/server/remote/remoteAssetNetwork.js";
+} from "@tcode/server/remote/remoteAssetCdn.js";
+import type { RemoteAssetNetworkPort } from "@tcode/server/remote/remoteAssetNetwork.js";
 
 const REMOTE_ASSET_COMPONENT_META_DIR = `${REMOTE_BASE}/.asset-components`;
 
@@ -205,14 +205,14 @@ async function resolveFreshComponentManifest(
   if (options.mockCdnDir) {
     try {
       const content = await readFile(
-        join(options.mockCdnDir, "releases", KCODE_VERSION, `manifest-${platformArch}.json`),
+        join(options.mockCdnDir, "releases", TCODE_VERSION, `manifest-${platformArch}.json`),
         "utf8",
       );
       return {
         manifest: JSON.parse(content) as RemoteAssetManifest,
         releaseBaseCandidatesForComponents: buildReleaseBaseCandidates(
           resolveRemoteCdnBaseUrls(options),
-          KCODE_VERSION,
+          TCODE_VERSION,
         ),
       };
     } catch (error) {
@@ -229,7 +229,7 @@ async function resolveFreshComponentManifest(
         remoteCdnBaseUrl: options.remoteCdnBaseUrl,
         remoteCdnBaseUrls: options.remoteCdnBaseUrls,
         remoteCacheDir: options.remoteCacheDir,
-        version: KCODE_VERSION,
+        version: TCODE_VERSION,
         platformArch,
         manifestRequestTimeoutMs: options.manifestRequestTimeoutMs,
         remoteAssetNetwork: options.remoteAssetNetwork,

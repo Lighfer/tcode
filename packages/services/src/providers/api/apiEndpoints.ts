@@ -1,6 +1,6 @@
-import { buildRuntimeKCodeApiUrl } from "@kcode/shared";
+import { buildRuntimeTCodeApiUrl } from "@tcode/shared";
 
-export const KCODE_CLIENT_SCENES_URL = buildRuntimeKCodeApiUrl(
+export const TCODE_CLIENT_SCENES_URL = buildRuntimeTCodeApiUrl(
   process.env,
   "/api/v1/client/scenes",
 );

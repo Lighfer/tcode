@@ -85,7 +85,7 @@ export async function captureWindowScreenshot(senderWindow: BrowserWindow | null
   const buffer = image.toPNG();
   return {
     dataBase64: buffer.toString("base64"),
-    filename: `kcode-error-${new Date().toISOString().replace(/[:.]/g, "-")}.png`,
+    filename: `tcode-error-${new Date().toISOString().replace(/[:.]/g, "-")}.png`,
     contentType: "image/png",
     size: buffer.byteLength,
   };

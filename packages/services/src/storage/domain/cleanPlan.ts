@@ -7,7 +7,7 @@ import {
   isProtectedStoragePath,
   type StorageCatalogContext,
 } from "./storageCatalog.js";
-import type { StorageCategoryId } from "@kcode/shared";
+import type { StorageCategoryId } from "@tcode/shared";
 
 export interface StorageCleanCandidate {
   relativePath: string;

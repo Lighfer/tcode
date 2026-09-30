@@ -1,20 +1,20 @@
 import { Terminal } from "lucide-react";
-import type { UserCommand, KCodeCommand } from "@kcode/shared";
-import { isPluginCommand, isUserCommand } from "@kcode/shared";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { UserCommand, TCodeCommand } from "@tcode/shared";
+import { isPluginCommand, isUserCommand } from "@tcode/shared";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { Switch } from "@/components/ui/switch.js";
 import { settingsResourceRowInteraction } from "@/settings/settingsResourceRowInteraction.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import type { StorePluginItem } from "@/settings/pluginStoreListing.js";
 
-export function isEditableUserCommand(command: KCodeCommand): command is UserCommand {
-  return isUserCommand(command) && command.location.source === "kcode";
+export function isEditableUserCommand(command: TCodeCommand): command is UserCommand {
+  return isUserCommand(command) && command.location.source === "tcode";
 }
 
 interface CommandCardProps {
-  command: KCodeCommand;
-  onEdit?: (command: KCodeCommand) => void;
-  onToggle?: (command: KCodeCommand, enabled: boolean) => void;
+  command: TCodeCommand;
+  onEdit?: (command: TCodeCommand) => void;
+  onToggle?: (command: TCodeCommand, enabled: boolean) => void;
   isOperating?: boolean;
   pluginIconItem?: Pick<StorePluginItem, "name" | "listing">;
 }
@@ -26,7 +26,7 @@ export function CommandCard({
   isOperating,
   pluginIconItem,
 }: CommandCardProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const canEdit = isEditableUserCommand(command);
   const editable = canEdit && Boolean(onEdit) && !isOperating;
 

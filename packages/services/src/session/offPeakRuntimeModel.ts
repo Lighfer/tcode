@@ -1,12 +1,12 @@
 /* eslint-disable max-lines -- Off-Peak 凭证解析、支持矩阵与 Request Auth 共用同一组契约，拆散会让双凭证/Team 身份边界更难追踪。 */
 /* Host 派发时按当前票据构造逐请求鉴权材料；Provider/Model 静态事实由 Built-in Config 提供。 */
 import {
-  buildRuntimeKCodeApiUrl,
+  buildRuntimeTCodeApiUrl,
   type OffPeakCodingPlanKind,
   type OffPeakCodingPlanSupport,
   type OffPeakCodingPlanUnsupportedReason,
-  type KCodeAccountAccess,
-} from "@kcode/shared";
+  type TCodeAccountAccess,
+} from "@tcode/shared";
 import { isOffPeakMockEnabled, startOffPeakMockGateway } from "./offPeakMockGateway.js";
 import type { ServiceLogger } from "../logger/serviceLogger.js";
 import type { IAccountRequestAuthService } from "../model-provider/accountRequestAuthService.js";
@@ -26,7 +26,7 @@ export class OffPeakCredentialsUnavailableError extends OffPeakPermanentDispatch
   constructor(readonly missing: "jwt" | "codingPlanApiKey") {
     super(
       missing === "jwt"
-        ? "off-peak requires kcode login (jwt missing)"
+        ? "off-peak requires tcode login (jwt missing)"
         : "off-peak requires a coding plan provider api key",
     );
     this.name = "OffPeakCredentialsUnavailableError";
@@ -71,7 +71,7 @@ interface OffPeakCredentialResolverDeps {
   accountRequestAuthService: IAccountRequestAuthService;
   resolveAccountProvider(): Promise<{
     readonly providerId: string;
-    readonly access: KCodeAccountAccess;
+    readonly access: TCodeAccountAccess;
     readonly baseURL?: string;
   } | null>;
   env?: NodeJS.ProcessEnv;
@@ -191,7 +191,7 @@ export async function resolveOffPeakMockUpstream(deps: {
 
 /**
  * origin 解析器（memoized）：mock 模式懒启动进程内网关（固定端口，多实例经 EADDRINUSE
- * 复用同一份票据状态），真实模式指向 kcode API origin。node 服务装配与 host 派发两侧
+ * 复用同一份票据状态），真实模式指向 tcode API origin。node 服务装配与 host 派发两侧
  * 各持一个解析器也安全——谁先绑定谁持有网关，另一方外部复用。
  */
 export function createOffPeakOriginResolver(deps: {
@@ -207,7 +207,7 @@ export function createOffPeakOriginResolver(deps: {
       if (!originPromise) {
         originPromise = (async () => {
           if (!isOffPeakMockEnabled(env)) {
-            return new URL(buildRuntimeKCodeApiUrl(env, "/")).origin;
+            return new URL(buildRuntimeTCodeApiUrl(env, "/")).origin;
           }
           const gateway = await startOffPeakMockGateway({
             logger: deps.logger,

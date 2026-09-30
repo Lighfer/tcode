@@ -7,12 +7,12 @@ import spreadsheetsIconUrl from "@/assets/plugin-icons/spreadsheets.png";
 import { isTrustedImageUrl } from "@/lib/trustedImageUrl.js";
 
 const OFFICIAL_PLUGIN_ICON_BY_ID: Readonly<Record<string, string>> = {
-  "documents@kcode-plugins-official": documentsIconUrl,
-  "image-search@kcode-plugins-official": imageSearchIconUrl,
-  "pdf@kcode-plugins-official": pdfIconUrl,
-  "plugin-creator@kcode-plugins-official": pluginCreatorIconUrl,
-  "presentations@kcode-plugins-official": presentationsIconUrl,
-  "spreadsheets@kcode-plugins-official": spreadsheetsIconUrl,
+  "documents@tcode-plugins-official": documentsIconUrl,
+  "image-search@tcode-plugins-official": imageSearchIconUrl,
+  "pdf@tcode-plugins-official": pdfIconUrl,
+  "plugin-creator@tcode-plugins-official": pluginCreatorIconUrl,
+  "presentations@tcode-plugins-official": presentationsIconUrl,
+  "spreadsheets@tcode-plugins-official": spreadsheetsIconUrl,
 };
 
 const TRUSTED_BUNDLED_PLUGIN_ICONS = new Set(Object.values(OFFICIAL_PLUGIN_ICON_BY_ID));

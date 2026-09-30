@@ -1,5 +1,5 @@
 import { computeAggregateStats, type AggregateStats } from "./resourceMetricsStats.js";
-import type { NetworkObservation, NetworkTransportKind } from "@kcode/rpc";
+import type { NetworkObservation, NetworkTransportKind } from "@tcode/rpc";
 
 export type NetworkErrorKind =
   | "timeout"

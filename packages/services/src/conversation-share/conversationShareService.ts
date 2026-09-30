@@ -13,7 +13,7 @@ import type {
   ConversationShareContinuation,
   ConversationShareRecord,
   Locale,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   decodeConversationShareRows,
   buildConversationPreviewArtifactCandidates,
@@ -21,18 +21,18 @@ import {
   extractConversationPreviewFileReferences,
   type ConversationPreviewArtifactCandidate,
   localizeConversationShareUrl,
-  resolveRuntimeKCodeEndpointOrigin,
-} from "@kcode/shared";
-import type { ConversationRow } from "@kcode/shared/kcode-protocol-v4";
+  resolveRuntimeTCodeEndpointOrigin,
+} from "@tcode/shared";
+import type { ConversationRow } from "@tcode/shared/tcode-protocol-v4";
 import {
   PROTOCOL_V4_LIMITS,
-  KCODE_ATTACHMENT_FAULT_CODES,
-  readKCodeAttachmentFaultCode,
-} from "@kcode/shared/kcode-protocol-v4";
-import { Emitter } from "@kcode/rpc";
+  TCODE_ATTACHMENT_FAULT_CODES,
+  readTCodeAttachmentFaultCode,
+} from "@tcode/shared/tcode-protocol-v4";
+import { Emitter } from "@tcode/rpc";
 
-import type { IKCodeAgentService } from "../kcode-agent/kcodeAgent.js";
-import type { IKCodeSessionService } from "#src/kcode-session/kcodeSession.js";
+import type { ITCodeAgentService } from "../tcode-agent/tcodeAgent.js";
+import type { ITCodeSessionService } from "#src/tcode-session/tcodeSession.js";
 import { getConversationWorkspaceDir } from "#src/paths.js";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import {
@@ -160,14 +160,14 @@ function uniqueImportedFileName(
 }
 
 interface ConversationShareServiceOptions {
-  kcodeAgentService: ConversationShareAgentService;
+  tcodeAgentService: ConversationShareAgentService;
   client: ConversationShareHttpClient;
   artifactSource: ConversationShareArtifactSource;
   confirmPollIntervalMs?: number;
   confirmPollTimeoutMs?: number;
   now?: () => number;
   sleep?: (delayMs: number) => Promise<void>;
-  kcodeSessionService?: Pick<IKCodeSessionService, "createSession" | "listSessions">;
+  tcodeSessionService?: Pick<ITCodeSessionService, "createSession" | "listSessions">;
   download?: (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
   /** 单个 artifact 下载的超时（含读 body）；缺省 120s。 */
   downloadTimeoutMs?: number;
@@ -178,7 +178,7 @@ interface ConversationShareServiceOptions {
 }
 
 type ConversationShareAgentService = Pick<
-  IKCodeAgentService,
+  ITCodeAgentService,
   | "conversationRowsRangeV4"
   | "conversationFileChangesV4"
   | "conversationAttachmentReadV4"
@@ -307,7 +307,7 @@ function hasUnsafeShareString(value: unknown): boolean {
 }
 
 function hasUnsupportedArtifactReference(value: unknown): boolean {
-  if (typeof value === "string") return /^kcode-artifact:\/\//iu.test(value);
+  if (typeof value === "string") return /^tcode-artifact:\/\//iu.test(value);
   if (Array.isArray(value)) return value.some(hasUnsupportedArtifactReference);
   if (!value || typeof value !== "object") return false;
   return Object.entries(value as Record<string, unknown>).some(([key, entry]) =>
@@ -512,14 +512,14 @@ function allowedArtifactFor(
  *
  * 不能按 `error.message` 正则分类：RPC 包装/schema 校验一变就失效——
  * 超大附件的 ZodError 曾因此被误判成「未知」并降级成 deferred，静默丢内容。
- * 仅在 fault 码缺席时保留一条 errno 文本兜底，用于尚未带结构化码的旧 kcode-cli。
+ * 仅在 fault 码缺席时保留一条 errno 文本兜底，用于尚未带结构化码的旧 tcode-cli。
  */
 function isDefiniteMissingAttachment(error: unknown): boolean {
-  const faultCode = readKCodeAttachmentFaultCode(error);
+  const faultCode = readTCodeAttachmentFaultCode(error);
   if (faultCode) {
     return (
-      faultCode === KCODE_ATTACHMENT_FAULT_CODES.shareStatNotFound ||
-      faultCode === KCODE_ATTACHMENT_FAULT_CODES.statNotFile
+      faultCode === TCODE_ATTACHMENT_FAULT_CODES.shareStatNotFound ||
+      faultCode === TCODE_ATTACHMENT_FAULT_CODES.statNotFile
     );
   }
   const message = error instanceof Error ? error.message : String(error);
@@ -527,13 +527,13 @@ function isDefiniteMissingAttachment(error: unknown): boolean {
 }
 
 function isAttachmentAuthorizationError(error: unknown): boolean {
-  const faultCode = readKCodeAttachmentFaultCode(error);
+  const faultCode = readTCodeAttachmentFaultCode(error);
   if (faultCode) {
     return (
-      faultCode === KCODE_ATTACHMENT_FAULT_CODES.shareStatNotAuthorized ||
-      faultCode === KCODE_ATTACHMENT_FAULT_CODES.shareReadNotAuthorized ||
-      faultCode === KCODE_ATTACHMENT_FAULT_CODES.shareStatConnectionUntrusted ||
-      faultCode === KCODE_ATTACHMENT_FAULT_CODES.shareReadConnectionUntrusted
+      faultCode === TCODE_ATTACHMENT_FAULT_CODES.shareStatNotAuthorized ||
+      faultCode === TCODE_ATTACHMENT_FAULT_CODES.shareReadNotAuthorized ||
+      faultCode === TCODE_ATTACHMENT_FAULT_CODES.shareStatConnectionUntrusted ||
+      faultCode === TCODE_ATTACHMENT_FAULT_CODES.shareReadConnectionUntrusted
     );
   }
   const message = error instanceof Error ? error.message : String(error);
@@ -542,10 +542,10 @@ function isAttachmentAuthorizationError(error: unknown): boolean {
 
 /** 附件体积超出协议/通道可承载范围：选择阶段就应作为确定阻断呈现。 */
 function isAttachmentTooLargeError(error: unknown): boolean {
-  const faultCode = readKCodeAttachmentFaultCode(error);
+  const faultCode = readTCodeAttachmentFaultCode(error);
   return (
-    faultCode === KCODE_ATTACHMENT_FAULT_CODES.shareStatTooLarge ||
-    faultCode === KCODE_ATTACHMENT_FAULT_CODES.previewTooLarge
+    faultCode === TCODE_ATTACHMENT_FAULT_CODES.shareStatTooLarge ||
+    faultCode === TCODE_ATTACHMENT_FAULT_CODES.previewTooLarge
   );
 }
 
@@ -662,7 +662,7 @@ function selectRows(
 }
 
 export class ConversationShareService implements IConversationShareService {
-  private readonly kcodeAgentService: ConversationShareAgentService;
+  private readonly tcodeAgentService: ConversationShareAgentService;
   private readonly client: ConversationShareHttpClient;
   private readonly artifactSource: ConversationShareArtifactSource;
   private readonly confirmPollIntervalMs: number;
@@ -674,8 +674,8 @@ export class ConversationShareService implements IConversationShareService {
     string,
     Emitter<ConversationShareImportProgress>
   >();
-  private readonly kcodeSessionService?: Pick<
-    IKCodeSessionService,
+  private readonly tcodeSessionService?: Pick<
+    ITCodeSessionService,
     "createSession" | "listSessions"
   >;
   private readonly download: (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
@@ -706,31 +706,31 @@ export class ConversationShareService implements IConversationShareService {
   private importIndexWriteChain: Promise<void> = Promise.resolve();
 
   constructor(options: ConversationShareServiceOptions) {
-    this.kcodeAgentService = options.kcodeAgentService;
+    this.tcodeAgentService = options.tcodeAgentService;
     this.client = options.client;
     this.artifactSource = options.artifactSource;
     this.confirmPollIntervalMs = options.confirmPollIntervalMs ?? DEFAULT_CONFIRM_POLL_INTERVAL_MS;
     this.confirmPollTimeoutMs = options.confirmPollTimeoutMs ?? DEFAULT_CONFIRM_POLL_TIMEOUT_MS;
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? wait;
-    this.kcodeSessionService = options.kcodeSessionService;
+    this.tcodeSessionService = options.tcodeSessionService;
     this.download = options.download ?? ((url, init) => fetch(url, { signal: init?.signal }));
     this.downloadTimeoutMs = options.downloadTimeoutMs ?? DOWNLOAD_TIMEOUT_MS;
     this.conversationWorkspaceRoot =
       options.conversationWorkspaceRoot ?? getConversationWorkspaceDir();
     // 兜底写死生产站 https://zcode.z.ai/cn/share，于是测试环境（API base 走
-    // 配置的 KCode origin）导入后回链仍指向生产站，点分割线打开的是另一个环境的分享。
-    // 改用与 API base 同一个环境解析器（buildRuntimeKCodeApiUrl 也走它），保证同环境。
-    // 优先级不变：显式 option > KCODE_CONVERSATION_SHARE_WEB_URL > 按环境推导。
+    // 配置的 TCode origin）导入后回链仍指向生产站，点分割线打开的是另一个环境的分享。
+    // 改用与 API base 同一个环境解析器（buildRuntimeTCodeApiUrl 也走它），保证同环境。
+    // 优先级不变：显式 option > TCODE_CONVERSATION_SHARE_WEB_URL > 按环境推导。
     this.shareWebUrl = (
       options.shareWebUrl ??
-      process.env.KCODE_CONVERSATION_SHARE_WEB_URL ??
-      `${resolveRuntimeKCodeEndpointOrigin(process.env)}/cn/share`
+      process.env.TCODE_CONVERSATION_SHARE_WEB_URL ??
+      `${resolveRuntimeTCodeEndpointOrigin(process.env)}/cn/share`
     ).replace(/\/+$/u, "");
-    this.importIndexPath = join(this.conversationWorkspaceRoot, ".kcode-share-imports.json");
+    this.importIndexPath = join(this.conversationWorkspaceRoot, ".tcode-share-imports.json");
     this.logger = options.logger ?? createServiceLogger("conversation-share");
     this.completedImportsLoaded = this.loadCompletedImportIndex();
-    if (this.kcodeSessionService) {
+    if (this.tcodeSessionService) {
       void this.cleanupAbandonedImports().catch(() => undefined);
     }
   }
@@ -771,7 +771,7 @@ export class ConversationShareService implements IConversationShareService {
     input: ConversationSharePreflightInput,
   ): Promise<ConversationSharePreflightResult> {
     try {
-      return await this.preflightWithAgent(input, this.kcodeAgentService);
+      return await this.preflightWithAgent(input, this.tcodeAgentService);
     } catch (error) {
       throw normalizeConversationShareConnectionError(error);
     }
@@ -1317,12 +1317,36 @@ export class ConversationShareService implements IConversationShareService {
     }
   }
 
+  /**
+   * 导入的有效落点：请求里的 target 只是 renderer 的意图，远程目标与未指定目标都会落到默认会话目录。
+   * 去重键、importRoot、marker 与完成记录索引都必须以有效落点为准，
+   * 否则同一落点会因请求口径不同而绕过去重，撞上已存在的 importRoot。
+   */
+  private resolveImportTarget(input: ImportConversationShareInput): {
+    remoteTarget: boolean;
+    workspacePath: string;
+    workspaceIdentity: string | undefined;
+  } {
+    const remoteTarget =
+      input.targetWorkspaceKind === "remote" || Boolean(input.targetWorkspaceIdentity);
+    return {
+      remoteTarget,
+      workspacePath:
+        input.targetWorkspacePath && !remoteTarget
+          ? input.targetWorkspacePath
+          : this.conversationWorkspaceRoot,
+      workspaceIdentity:
+        input.targetWorkspaceIdentity && !remoteTarget ? input.targetWorkspaceIdentity : undefined,
+    };
+  }
+
   async importShare(
     input: ImportConversationShareInput,
     operationId: string,
   ): Promise<ImportConversationShareResult> {
     await this.completedImportsLoaded;
-    const workspaceKey = workspaceKeyOf(input.targetWorkspacePath, input.targetWorkspaceIdentity);
+    const target = this.resolveImportTarget(input);
+    const workspaceKey = workspaceKeyOf(target.workspacePath, target.workspaceIdentity);
     const workspaceKeyedShare = importDedupeKey(input.shareCode, workspaceKey);
     const key = `${workspaceKeyedShare}\u0000${input.clientRequestId}`;
     const completed =
@@ -1371,7 +1395,7 @@ export class ConversationShareService implements IConversationShareService {
     input: ImportConversationShareInput,
     operationId: string,
   ): Promise<ImportConversationShareResult> {
-    if (!this.kcodeSessionService) {
+    if (!this.tcodeSessionService) {
       throwServiceError("feature_disabled", "Conversation share import is unavailable");
     }
     // 两个摘要已在 ConversationShareHttpClient.getContinuation 里对服务端原样发来的值复核过。
@@ -1379,17 +1403,10 @@ export class ConversationShareService implements IConversationShareService {
     // 所有老客户端算出不同的哈希，把纯 additive 的演进误报成「分享文件校验失败」。
     const continuation = await this.getContinuation(input);
 
-    const remoteTarget =
-      input.targetWorkspaceKind === "remote" || Boolean(input.targetWorkspaceIdentity);
-    const workspacePath =
-      input.targetWorkspacePath && !remoteTarget
-        ? input.targetWorkspacePath
-        : this.conversationWorkspaceRoot;
-    const workspaceIdentity =
-      input.targetWorkspaceIdentity && !remoteTarget ? input.targetWorkspaceIdentity : undefined;
-    const shareRoot = join(workspacePath, ".kcode-share");
+    const { remoteTarget, workspacePath, workspaceIdentity } = this.resolveImportTarget(input);
+    const shareRoot = join(workspacePath, ".tcode-share");
     const importRoot = join(shareRoot, sanitizeFileSegment(continuation.share.share_id));
-    const markerPath = join(importRoot, ".kcode-share-import.json");
+    const markerPath = join(importRoot, ".tcode-share-import.json");
     const stagingPath = join(importRoot, ".share-import-staging");
     const finalArtifactsPath = join(importRoot, "shared-artifacts");
     const conversationPath = join(importRoot, "shared-conversation.json");
@@ -1411,7 +1428,7 @@ export class ConversationShareService implements IConversationShareService {
         typeof existingMarker.sessionId === "string" &&
         existingMarker.sessionId.startsWith("share-import-")
       ) {
-        const sessions = await this.kcodeSessionService.listSessions({ workspacePath, limit: 100 });
+        const sessions = await this.tcodeSessionService.listSessions({ workspacePath, limit: 100 });
         const existingSession = sessions.find(
           (item) => item.sessionId === existingMarker.sessionId,
         );
@@ -1546,7 +1563,7 @@ export class ConversationShareService implements IConversationShareService {
         await writeFile(join(stagingPath, fileName), bytes);
         installedArtifacts.push({
           artifactId: artifact.artifact_id,
-          workspaceRelativePath: `.kcode-share/${sanitizeFileSegment(continuation.share.share_id)}/shared-artifacts/${fileName}`,
+          workspaceRelativePath: `.tcode-share/${sanitizeFileSegment(continuation.share.share_id)}/shared-artifacts/${fileName}`,
           displayName: artifact.display_name,
           mimeType: artifact.mime_type,
           sha256: artifact.sha256,
@@ -1639,7 +1656,7 @@ export class ConversationShareService implements IConversationShareService {
         }),
         "utf8",
       );
-      const snapshot = await this.kcodeSessionService.createSession({
+      const snapshot = await this.tcodeSessionService.createSession({
         workspacePath,
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
         sessionId,
@@ -1706,7 +1723,7 @@ export class ConversationShareService implements IConversationShareService {
   /**
    * 按 contextId 找回导入时落盘的公开 rows。
    *
-   * 目录名用的是 share_id 而不是 contextId（二者不等价），所以扫 .kcode-share/ 下各
+   * 目录名用的是 share_id 而不是 contextId（二者不等价），所以扫 .tcode-share/ 下各
    * importRoot 并比对文件内的 contextId —— 不额外维护索引，历史导入也能被读到。
    * 内容来自磁盘，属跨存储边界，必须过 schema 再交给渲染层。
    */
@@ -1714,7 +1731,7 @@ export class ConversationShareService implements IConversationShareService {
     workspacePath: string;
     contextId: string;
   }): Promise<ImportedConversationShare | null> {
-    const shareRoot = join(input.workspacePath, ".kcode-share");
+    const shareRoot = join(input.workspacePath, ".tcode-share");
     let entries: Dirent[];
     try {
       entries = await readdir(shareRoot, { withFileTypes: true });
@@ -1788,11 +1805,11 @@ export class ConversationShareService implements IConversationShareService {
       } catch {
         continue;
       }
-      const keyParts = key.split("\u0000");
-      const shareCode = keyParts[0]!;
-      const workspaceKey =
-        keyParts[1] ?? workspaceKeyOf(record.workspacePath, record.workspaceIdentity);
-      const workspaceKeyedShare = importDedupeKey(shareCode, workspaceKey);
+      const shareCode = key.split("\u0000")[0]!;
+      const workspaceKeyedShare = importDedupeKey(
+        shareCode,
+        workspaceKeyOf(record.workspacePath, record.workspaceIdentity),
+      );
       const result: ImportConversationShareResult = {
         workspacePath: record.workspacePath,
         ...(record.workspaceIdentity ? { workspaceIdentity: record.workspaceIdentity } : {}),
@@ -1832,7 +1849,7 @@ export class ConversationShareService implements IConversationShareService {
   }
 
   async publish(input: PublishTextConversationInput, operationId: string) {
-    return this.publishWithAgent(input, operationId, this.kcodeAgentService);
+    return this.publishWithAgent(input, operationId, this.tcodeAgentService);
   }
 
   private async publishWithAgent(
@@ -1887,7 +1904,7 @@ export class ConversationShareService implements IConversationShareService {
   private async publishInternal(
     input: PublishTextConversationInput,
     operationId?: string,
-    agentService: ConversationShareAgentService = this.kcodeAgentService,
+    agentService: ConversationShareAgentService = this.tcodeAgentService,
   ): Promise<ConversationShareRecord> {
     const report = (
       phase: ConversationSharePublishProgress["phase"],
@@ -1978,7 +1995,7 @@ export class ConversationShareService implements IConversationShareService {
       if (snapshot) preflightPreviewSnapshots.set(productTurnId, snapshot);
     }
     const artifactSnapshot = await buildConversationShareArtifactSnapshot({
-      kcodeAgentService: agentService,
+      tcodeAgentService: agentService,
       artifactSource: this.artifactSource,
       input,
       selectedRows,
@@ -2164,16 +2181,16 @@ export class ConversationShareService implements IConversationShareService {
   }
 
   private async cleanupAbandonedImports(): Promise<void> {
-    if (!this.kcodeSessionService) return;
+    if (!this.tcodeSessionService) return;
     await this.completedImportsLoaded;
     // 只扫描默认 conversation workspace 的 import-owned 子目录；其它 workspace 的 marker
     // 在下一次带 target 的导入请求中处理，避免启动期枚举并触碰用户项目目录。
-    const shareRoot = join(this.conversationWorkspaceRoot, ".kcode-share");
+    const shareRoot = join(this.conversationWorkspaceRoot, ".tcode-share");
     const imports = await readdir(shareRoot, { withFileTypes: true }).catch(() => []);
     for (const entry of imports) {
       if (!entry.isDirectory()) continue;
       const importRoot = join(shareRoot, entry.name);
-      const markerPath = join(importRoot, ".kcode-share-import.json");
+      const markerPath = join(importRoot, ".tcode-share-import.json");
       let marker: {
         sessionId?: unknown;
         shareCode?: unknown;
@@ -2190,7 +2207,7 @@ export class ConversationShareService implements IConversationShareService {
       if (typeof marker.sessionId !== "string" || !marker.sessionId.startsWith("share-import-"))
         continue;
       try {
-        const sessions = await this.kcodeSessionService.listSessions({
+        const sessions = await this.tcodeSessionService.listSessions({
           workspacePath: this.conversationWorkspaceRoot,
           limit: 100,
         });

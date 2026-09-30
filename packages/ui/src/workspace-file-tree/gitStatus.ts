@@ -1,4 +1,4 @@
-import type { IGitService } from "@kcode/services";
+import type { IGitService } from "@tcode/services";
 import {
   buildWorkspaceFileGitStatusByPath,
   isWorkspaceFileTreeGitStatusAvailable,

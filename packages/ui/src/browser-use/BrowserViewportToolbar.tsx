@@ -7,7 +7,7 @@ import {
   TID_BROWSER_RESPONSIVE_ZOOM_OPTION,
   TID_BROWSER_RESPONSIVE_ZOOM_SELECT,
   type BrowserViewportSize,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   BROWSER_VIEWPORT_ZOOM_OPTIONS,
   type BrowserViewportZoom,
@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 type ViewportDimension = "height" | "width";
 
@@ -52,7 +52,7 @@ export function BrowserViewportToolbar({
   viewportSize: BrowserViewportSize;
   zoom: BrowserViewportZoom;
 }): React.JSX.Element {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [widthDraft, setWidthDraft] = useState(String(viewportSize.width));
   const [heightDraft, setHeightDraft] = useState(String(viewportSize.height));
   const [invalidDrafts, setInvalidDrafts] = useState<Record<ViewportDimension, boolean>>({

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { normalize } from "node:path";
-import type { KCodeAgentMcpServer } from "@kcode/shared";
+import type { TCodeAgentMcpServer } from "@tcode/shared";
 
 function normalizePathForCompare(value: string): string {
   const normalized = normalize(value.trim()).replace(/[\\/]+$/, "");
@@ -8,8 +8,8 @@ function normalizePathForCompare(value: string): string {
 }
 
 function isFilesystemServer(
-  server: KCodeAgentMcpServer,
-): server is Extract<KCodeAgentMcpServer, { command: string }> {
+  server: TCodeAgentMcpServer,
+): server is Extract<TCodeAgentMcpServer, { command: string }> {
   return (
     "command" in server &&
     server.name === "filesystem" &&
@@ -18,9 +18,9 @@ function isFilesystemServer(
 }
 
 export function appendWorkspaceToFilesystemMcpServers(
-  mcpServers: KCodeAgentMcpServer[] | undefined,
+  mcpServers: TCodeAgentMcpServer[] | undefined,
   workspacePath: string,
-): KCodeAgentMcpServer[] | undefined {
+): TCodeAgentMcpServer[] | undefined {
   if (!mcpServers || mcpServers.length === 0) {
     return mcpServers;
   }

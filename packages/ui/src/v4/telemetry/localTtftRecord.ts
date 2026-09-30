@@ -6,8 +6,8 @@ import {
   type LocalTtftFacts,
   type LocalTtftRecord,
   type LocalTtftOutputKind,
-} from "@kcode/shared";
-import type { ConversationRow } from "@kcode/shared/kcode-protocol-v4";
+} from "@tcode/shared";
+import type { ConversationRow } from "@tcode/shared/tcode-protocol-v4";
 export interface LocalTtftPending {
   context: LocalTtftContext;
   workspace: string;

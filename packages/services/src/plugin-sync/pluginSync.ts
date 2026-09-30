@@ -4,8 +4,8 @@ import type {
   PluginSyncImportResult,
   PluginSyncRemoteStatusResult,
   RemoteSyncWriteAccessResult,
-} from "@kcode/shared";
-import { ServiceChannels } from "@kcode/shared";
+} from "@tcode/shared";
+import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IPluginSyncService {

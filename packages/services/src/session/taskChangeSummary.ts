@@ -1,10 +1,10 @@
 import type {
-  KCodePersistedFileChange,
-  KCodeTaskChangeSummary,
-  KCodeTaskChangedFileSummary,
-  KCodeTaskMeta,
-} from "@kcode/shared";
-import { computeLineChangeStat } from "@kcode/shared";
+  TCodePersistedFileChange,
+  TCodeTaskChangeSummary,
+  TCodeTaskChangedFileSummary,
+  TCodeTaskMeta,
+} from "@tcode/shared";
+import { computeLineChangeStat } from "@tcode/shared";
 
 interface AggregatedFileChange {
   path: string;
@@ -19,9 +19,9 @@ interface AggregatedFileChange {
  * 每个轮次独立计算 diff，用于在每条 assistant 消息下方显示该轮的文件改动。
  */
 export function buildPerTurnChangeSummaries(
-  fileChanges: readonly KCodePersistedFileChange[] | undefined,
-): Map<number, KCodeTaskChangeSummary> {
-  const result = new Map<number, KCodeTaskChangeSummary>();
+  fileChanges: readonly TCodePersistedFileChange[] | undefined,
+): Map<number, TCodeTaskChangeSummary> {
+  const result = new Map<number, TCodeTaskChangeSummary>();
   if (!fileChanges || fileChanges.length === 0) {
     return result;
   }
@@ -53,7 +53,7 @@ export function buildPerTurnChangeSummaries(
 
     let added = 0;
     let removed = 0;
-    const files: KCodeTaskChangedFileSummary[] = Array.from(turnFileMap.entries())
+    const files: TCodeTaskChangedFileSummary[] = Array.from(turnFileMap.entries())
       .map(([path, file]) => {
         const fileStat = computeLineChangeStat(file.beforeContent, file.afterContent);
         added += fileStat.added;
@@ -80,8 +80,8 @@ export function buildPerTurnChangeSummaries(
 }
 
 export function buildTaskChangeSummary(
-  fileChanges: readonly KCodePersistedFileChange[] | undefined,
-): KCodeTaskChangeSummary | undefined {
+  fileChanges: readonly TCodePersistedFileChange[] | undefined,
+): TCodeTaskChangeSummary | undefined {
   if (!fileChanges || fileChanges.length === 0) {
     return undefined;
   }
@@ -114,7 +114,7 @@ export function buildTaskChangeSummary(
 
   let added = 0;
   let removed = 0;
-  const files: KCodeTaskChangedFileSummary[] = Array.from(changedFileMap.values())
+  const files: TCodeTaskChangedFileSummary[] = Array.from(changedFileMap.values())
     .map((file) => {
       const fileStat = computeLineChangeStat(file.originalContent, file.finalContent);
       added += fileStat.added;

@@ -324,6 +324,10 @@ export const TID_SETTINGS_BACK_BUTTON = "settings-back-button";
 export const TID_SETTINGS_SECTION_NAV = "settings-section-nav";
 /** 常规设置中的增强 Find/Grep 开关 */
 export const TID_SETTINGS_NATIVE_SEARCH_SWITCH = "settings-native-search-switch";
+/** 常规设置中的 WebFetch 联网工具开关 */
+export const TID_SETTINGS_WEB_FETCH_SWITCH = "settings-web-fetch-switch";
+/** 常规设置中的 WebSearch 联网工具开关 */
+export const TID_SETTINGS_WEB_SEARCH_SWITCH = "settings-web-search-switch";
 /** 设置页「提示词增强」总开关 */
 export const TID_SETTINGS_PROMPT_ENHANCE_ENABLED_SWITCH = "settings-prompt-enhance-enabled-switch";
 /** 设置页「显示生成指标」开关 */

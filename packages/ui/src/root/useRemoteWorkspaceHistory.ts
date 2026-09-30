@@ -3,13 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type {
   AppSettings,
-  BotRemoteWorkspaceReconnectedEvent,
   IPlatformService,
   RemoteSessionClosedEvent,
   RemoteWorkspaceSessionEntry,
-} from "@kcode/shared";
-import { buildSshRemoteHostKey, createUuid, stripRemoteTargetSecrets } from "@kcode/shared";
-import type { IServiceAccessor } from "@kcode/services";
+} from "@tcode/shared";
+import { buildSshRemoteHostKey, createUuid, stripRemoteTargetSecrets } from "@tcode/shared";
+import type { IServiceAccessor } from "@tcode/services";
 import {
   bindRemoteWorkspaceIdentity,
   bindRemoteWorkspacePath,
@@ -17,7 +16,7 @@ import {
   type RemoteWorkspaceSession,
   unregisterRemoteWorkspaceSession,
 } from "@/store/remoteWorkspaceSessionStore.js";
-import { useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { refreshRemotePinnedTasksForSession } from "@/store/remotePinnedTaskStore.js";
 import { refreshRemoteTimelineTasksForSession } from "@/store/remoteTimelineTaskStore.js";
 import { toast } from "@/components/ui/toast.js";
@@ -69,20 +68,6 @@ async function bindRemoteWorkspaceContextAndGetSession(params: {
     throw new Error(`远程 workspace session 不存在: ${params.sessionId}`);
   }
   return currentSession;
-}
-
-function resolveBotRemoteWorkspaceReconnectedIdentity(params: {
-  event: Pick<BotRemoteWorkspaceReconnectedEvent, "workspaceIdentity">;
-  resolvedWorkspacePath: string;
-  target: BotRemoteWorkspaceReconnectedEvent["target"];
-}): string {
-  const eventWorkspaceIdentity = params.event.workspaceIdentity.trim();
-  if (eventWorkspaceIdentity) {
-    // Bugfix: Bot task/stream 广播继续使用 bot context 捕获的 workspaceIdentity。
-    // 这里如果用 canonical path 重新计算 identity，UI tab 会订阅到另一个 key，导致远端结果被过滤掉。
-    return eventWorkspaceIdentity;
-  }
-  return buildRemoteWorkspaceIdentity(params.resolvedWorkspacePath, params.target);
 }
 
 function shouldPersistRemoteWorkspaceFailure(params: {
@@ -560,11 +545,9 @@ async function selectRemoteWorkspaceProjectFromDialog({
   // 断连 tab 与首次连接统一等到服务绑定完成后再由 addTab 原子激活，避免暴露半连接 workspace。
 
   // 新建连接不带 context，main/host 的 logical session
-  // descriptor 停留在连接根目录 "/"，identity 也是 Host 用解析后 target 自建的；而 tab、远程历史与
-  // 手机可见 workspace 列表用的都是这里算出的 canonicalPath/workspaceIdentity。
-  // 手机桥接（attachRemoteWorkspaceSessionHost）要求二者三元全等，所以选目录后必须先把 canonical
-  // context 绑定回 main，再提交 connected 状态与 tab。df2db1df7a 把 provider 同步移到 main/host 时
-  // 顺带删掉了这次 bind，导致新建连接后选的目录在手机端必然被 REMOTE_WORKSPACE_IDENTITY_MISMATCH 拒绝。
+  // descriptor 停留在连接根目录 "/"，identity 也是 Host 用解析后 target 自建的；而 tab 与远程历史
+  // 用的都是这里算出的 canonicalPath/workspaceIdentity。renderer attachment 的 scope 取自 descriptor，
+  // 所以选目录后必须先把 canonical context 绑定回 main，再提交 connected 状态与 tab。
   // bind 失败时 fail-closed：回收 session 并把错误抛回连接弹窗，不留下 descriptor 与 tab 不一致的 session。
   try {
     await bindRemoteWorkspaceSessionContext({
@@ -629,7 +612,7 @@ export function useRemoteWorkspaceHistory({
   addTab,
   onWorkspaceActivated,
 }: {
-  intl: ReturnType<typeof import("@/i18n/IntlProvider.js").useKCodeIntl>["intl"];
+  intl: ReturnType<typeof import("@/i18n/IntlProvider.js").useTCodeIntl>["intl"];
   services: IServiceAccessor;
   platform: IPlatformService;
   supportsSettings: boolean;
@@ -764,7 +747,7 @@ export function useRemoteWorkspaceHistory({
 
       // 远程连接成功只代表 main/host 已经建好 session，
       // renderer 侧的 MessagePort 仍然可能在下一拍才注册进 zustand store。
-      // 如果此时立刻 addTab，会短暂走到本地 services，导致首屏读目录/预热 KCode Agent 命中错误服务。
+      // 如果此时立刻 addTab，会短暂走到本地 services，导致首屏读目录/预热 TCode Agent 命中错误服务。
       // 这里等 session 真正挂进 store 再继续。
       await waitForRemoteWorkspaceSessionReady(result.sessionId);
       if (!context) {
@@ -1149,11 +1132,11 @@ export function useRemoteWorkspaceHistory({
       ]
         .filter(Boolean)
         .join(" ");
-      const kcodeSessionStore = useKCodeSessionStore.getState();
+      const tcodeSessionStore = useTCodeSessionStore.getState();
       const failedTaskCount = markRemoteWorkspaceRunningTasksFailed({
         tabs: matchedTabs,
-        getWorkspaceState: kcodeSessionStore.getWorkspaceState,
-        setTaskRuntimeState: kcodeSessionStore.setTaskRuntimeState,
+        getWorkspaceState: tcodeSessionStore.getWorkspaceState,
+        setTaskRuntimeState: tcodeSessionStore.setTaskRuntimeState,
         reason,
       });
 
@@ -1211,99 +1194,11 @@ export function useRemoteWorkspaceHistory({
     [commitRemoteWorkspaceSessionMutation, tabStoreApi],
   );
 
-  const handleBotRemoteWorkspaceReconnected = useCallback(
-    async (event: BotRemoteWorkspaceReconnectedEvent) => {
-      if (!canUseRemoteWorkspace) {
-        return;
-      }
-
-      const sessionId = event.sessionId.trim();
-      if (!sessionId) {
-        return;
-      }
-
-      try {
-        await waitForRemoteWorkspaceSessionReady(sessionId);
-        const remoteSession = getRemoteWorkspaceSession(sessionId);
-        if (!remoteSession) {
-          throw new Error(`远程 workspace session 不存在: ${sessionId}`);
-        }
-        if (!remoteSession.target) {
-          // Bugfix: Bot 重连事件来自 main/host，必须带可持久化的 target。
-          // Web relay 的桥接 session 没有 target，不能进入远程历史重连分支。
-          throw new Error(`远程 workspace session 缺少连接目标: ${sessionId}`);
-        }
-
-        const resolvedWorkspacePath = await resolveRemoteWorkspaceCanonicalPath(
-          sessionId,
-          event.workspacePath,
-        );
-        const resolvedWorkspaceIdentity = resolveBotRemoteWorkspaceReconnectedIdentity({
-          event,
-          resolvedWorkspacePath,
-          target: remoteSession.target,
-        });
-
-        bindRemoteWorkspacePath(resolvedWorkspacePath, sessionId);
-        bindRemoteWorkspaceIdentity(resolvedWorkspaceIdentity, sessionId);
-        // Bugfix: Bot 触发的远端重连发生在 main/host，不会经过侧栏手动重连的 React 流程。
-        // 这里收到 main 的成功事件后，把已创建的 session 绑定回 tab 和远端历史，UI 才会从“未连接”变为“已连接”。
-        tabStoreApi.getState().ensureWorkspaceTab(resolvedWorkspacePath, {
-          remoteSessionId: sessionId,
-          remoteTarget: remoteSession.target,
-          workspaceIdentity: resolvedWorkspaceIdentity,
-        });
-        await commitRemoteWorkspaceSessionMutation(
-          buildRemoteWorkspaceSessionMutation({
-            remoteSessions: remoteWorkspaceSessionsRef.current,
-            workspacePath: resolvedWorkspacePath,
-            workspaceIdentity: resolvedWorkspaceIdentity,
-            target: remoteSession.target,
-            lastConnectionStatus: "connected",
-            touchOpenedAt: true,
-          }),
-        );
-        await Promise.all([
-          refreshRemotePinnedTasksForSession({
-            sessionId,
-            workspacePath: resolvedWorkspacePath,
-            workspaceIdentity: resolvedWorkspaceIdentity,
-          }),
-          refreshRemoteTimelineTasksForSession({
-            sessionId,
-            workspacePath: resolvedWorkspacePath,
-            workspaceIdentity: resolvedWorkspaceIdentity,
-          }),
-        ]);
-      } catch (error) {
-        logger.warn("[Root] Bot 远端 workspace 重连成功后同步 UI 状态失败", {
-          sessionId,
-          workspacePath: event.workspacePath,
-          workspaceIdentity: event.workspaceIdentity,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    },
-    [
-      canUseRemoteWorkspace,
-      commitRemoteWorkspaceSessionMutation,
-      resolveRemoteWorkspaceCanonicalPath,
-      tabStoreApi,
-      waitForRemoteWorkspaceSessionReady,
-    ],
-  );
-
   useEffect(() => {
     return platform.onRemoteSessionClosed((event) => {
       void handleRemoteWorkspaceSessionClosed(event);
     });
   }, [handleRemoteWorkspaceSessionClosed, platform]);
-
-  useEffect(() => {
-    return platform.onBotRemoteWorkspaceReconnected((event) => {
-      void handleBotRemoteWorkspaceReconnected(event);
-    });
-  }, [handleBotRemoteWorkspaceReconnected, platform]);
 
   const handleRemoteWorkspaceTabsClosed = useCallback(
     (workspaceKeys: string[]) => {

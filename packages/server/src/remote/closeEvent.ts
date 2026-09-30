@@ -1,4 +1,4 @@
-import { Emitter, type Event } from "@kcode/rpc";
+import { Emitter, type Event } from "@tcode/rpc";
 
 interface CloseEventController {
   event: Event<number>;

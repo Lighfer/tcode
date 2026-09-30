@@ -13,7 +13,7 @@ import {
 } from "@/components/workflow-timeline/WorkflowArtifactTile.js";
 import { useWorkflowRunArtifactBytes } from "@/hooks/useWorkflowRunArtifactBytes.js";
 import { useWorkflowRunArtifactData } from "@/hooks/useWorkflowRunArtifactData.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import type { Theme } from "@/useTheme.js";
 
 /**
@@ -125,7 +125,7 @@ export function WorkflowArtifactTilePreview({
   runId: string;
   theme: Theme;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const preset = isArtifactPresetKind(artifact.kind);
   const mode = preset ? undefined : previewModeFor(artifact);
   const bytesState = useWorkflowRunArtifactBytes({

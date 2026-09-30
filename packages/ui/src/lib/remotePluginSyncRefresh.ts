@@ -2,17 +2,17 @@ import type {
   ICommandsService,
   IMcpSyncService,
   ISkillsService,
-  IKCodeAgentService,
-  IKCodeSessionService,
-} from "@kcode/services";
+  ITCodeAgentService,
+  ITCodeSessionService,
+} from "@tcode/services";
 import { logger } from "@/logger.js";
-import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/kcodeDraftSkillInvalidation.js";
+import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/tcodeDraftSkillInvalidation.js";
 import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js";
 import { mergeSlashCommandsAfterCommandRefresh } from "@/settings/pluginSlashCommandRefresh.js";
 import { useCommandsStore } from "@/store/commandsStore.js";
 import { useMcpStore } from "@/store/mcpStore.js";
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
-import { useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 
 function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -50,15 +50,15 @@ async function refreshSlashCommandsAfterRemotePluginSync(params: {
       });
     }
 
-    const kcodeSessionStore = useKCodeSessionStore.getState();
-    const currentSlashCommands = kcodeSessionStore.getWorkspaceState(
+    const tcodeSessionStore = useTCodeSessionStore.getState();
+    const currentSlashCommands = tcodeSessionStore.getWorkspaceState(
       workspacePath,
       workspaceIdentityParam,
     ).slashCommands;
     // 远程插件同步入口不一定打开过命令设置页，commandsStore 可能尚未初始化。
-    // 输入框 `/` 面板读取的是 kcodeSessionStore.slashCommands，所以同步后必须直接
+    // 输入框 `/` 面板读取的是 tcodeSessionStore.slashCommands，所以同步后必须直接
     // 向当前远端 workspace 拉取 commands 并写回 slashCommands，不能只刷新设置页 store。
-    kcodeSessionStore.setSlashCommands(
+    tcodeSessionStore.setSlashCommands(
       workspacePath,
       mergeSlashCommandsAfterCommandRefresh(currentSlashCommands, result.commands),
       workspaceIdentityParam,
@@ -90,8 +90,8 @@ export async function refreshWorkspacePluginCapabilitiesAfterRemoteSync(params: 
   skillsService: ISkillsService;
   workspaceIdentity?: string | null;
   workspacePath?: string | null;
-  kcodeAgentService: IKCodeAgentService;
-  kcodeSessionService: Pick<IKCodeSessionService, "closeSession">;
+  tcodeAgentService: ITCodeAgentService;
+  tcodeSessionService: Pick<ITCodeSessionService, "closeSession">;
 }): Promise<void> {
   const workspacePath = params.workspacePath;
   if (!workspacePath) {
@@ -105,11 +105,11 @@ export async function refreshWorkspacePluginCapabilitiesAfterRemoteSync(params: 
     pluginStore.workspacePath === workspacePath &&
     pluginStore.workspaceIdentity === workspaceIdentity
   ) {
-    await pluginStore.refresh(params.kcodeAgentService);
+    await pluginStore.refresh(params.tcodeAgentService);
   }
 
   await invalidateDeferredDraftSessionForSkillChange({
-    kcodeSessionService: params.kcodeSessionService,
+    tcodeSessionService: params.tcodeSessionService,
     workspacePath,
     workspaceIdentity: workspaceIdentityParam,
     reason: params.reason,

@@ -1,5 +1,5 @@
 import { resolvePluginIconSource } from "@/lib/pluginIconSource.js";
-import type { KCodePluginReferenceCatalogEntry } from "@kcode/shared";
+import type { TCodePluginReferenceCatalogEntry } from "@tcode/shared";
 import type { ConversationStoreStatus } from "@/v4/conversationProjectionStore.js";
 
 export function isSessionPluginCatalogReady(
@@ -25,7 +25,7 @@ export function hasPluginReferenceUserRows(
  */
 export function buildSessionPluginIconMap(
   authority: "session" | "workspace" | null,
-  entries: readonly KCodePluginReferenceCatalogEntry[],
+  entries: readonly TCodePluginReferenceCatalogEntry[],
 ): ReadonlyMap<string, string> {
   if (authority !== "session") {
     return new Map();

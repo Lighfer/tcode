@@ -1,18 +1,18 @@
 import type { RefObject } from "react";
 import type {
-  KCodeProvider,
+  TCodeProvider,
   SessionCreateSource,
-  KCodeTaskRuntimeStatus,
-  KCodeTaskMeta,
+  TCodeTaskRuntimeStatus,
+  TCodeTaskMeta,
   GitChangeSourceId,
   DesktopWindowChromeState,
   IPlatformService,
   RemoteTarget,
   RemoteWorkspaceSessionEntry,
   UpdateStatePayload,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import type { UserInfo } from "@/lib/userInfo.js";
-import type { IServiceAccessor } from "@kcode/services";
+import type { IServiceAccessor } from "@tcode/services";
 import type { BrowserNavigationRequest, RecentClosedSidePaneTab } from "@/hooks/useAppPanels.js";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@/lib/assistantPreviewCards.js";
@@ -29,7 +29,7 @@ import type {
   WorkspaceSidePaneState,
 } from "@/lib/workspaceSidePane.js";
 import type { TreemappingSidePaneTab } from "@/lib/workspaceSidePane.js";
-import type { WorkspaceKCodeUIState } from "@/store/kcodeSessionStore.js";
+import type { WorkspaceTCodeUIState } from "@/store/tcodeSessionStore.js";
 import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.js";
 import type { Theme } from "@/useTheme.js";
 import type {
@@ -40,26 +40,26 @@ import type {
 import type {
   ComposerMentionPrefill,
   GroupedDraftTaskPlacement,
-} from "@/store/kcodeSessionStoreTypes.js";
+} from "@/store/tcodeSessionStoreTypes.js";
 import type { TaskFindDialogProps } from "@/quickpick/TaskFindDialog.js";
 import type { AutomationsNavigationTab, OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
 
-export interface WorkspaceShellKCodeState {
-  activeTaskId: WorkspaceKCodeUIState["activeTaskId"];
-  draftFocusVersion: WorkspaceKCodeUIState["draftFocusVersion"];
-  modelSwitchPending: WorkspaceKCodeUIState["modelSwitchPending"];
-  modelSwitchStage: WorkspaceKCodeUIState["modelSwitchStage"];
-  selectedProvider: WorkspaceKCodeUIState["selectedProvider"];
-  optimisticTaskListByTaskId: WorkspaceKCodeUIState["optimisticTaskListByTaskId"];
-  workspaceInit: WorkspaceKCodeUIState["workspaceInit"];
-  taskStatus: KCodeTaskRuntimeStatus;
+export interface WorkspaceShellTCodeState {
+  activeTaskId: WorkspaceTCodeUIState["activeTaskId"];
+  draftFocusVersion: WorkspaceTCodeUIState["draftFocusVersion"];
+  modelSwitchPending: WorkspaceTCodeUIState["modelSwitchPending"];
+  modelSwitchStage: WorkspaceTCodeUIState["modelSwitchStage"];
+  selectedProvider: WorkspaceTCodeUIState["selectedProvider"];
+  optimisticTaskListByTaskId: WorkspaceTCodeUIState["optimisticTaskListByTaskId"];
+  workspaceInit: WorkspaceTCodeUIState["workspaceInit"];
+  taskStatus: TCodeTaskRuntimeStatus;
   taskError: string | null;
 }
 
 export interface CreateTaskOptions {
   /** 异步预填只能提交到解析 Skill 时的同一新任务目标。 */
   expectedWorkspaceKey?: string;
-  provider?: KCodeProvider;
+  provider?: TCodeProvider;
   groupedDraftPlacement?: GroupedDraftTaskPlacement;
   createSource?: SessionCreateSource;
   /** 新草稿输入框预填文本；只写草稿，不自动发送。 */
@@ -70,7 +70,7 @@ export interface CreateTaskOptions {
   targetWorkspace?: { workspacePath: string; workspaceIdentity?: string };
 }
 
-export type CreateTaskRequest = KCodeProvider | CreateTaskOptions;
+export type CreateTaskRequest = TCodeProvider | CreateTaskOptions;
 
 export interface AppProps {
   services: IServiceAccessor;
@@ -128,7 +128,7 @@ export interface WorkspaceShellLayoutProps extends AppProps {
   handleOpenAutomations: OpenAutomationsMain;
   handleOpenPluginStore: () => void;
   handleManageInstalledPlugins: () => void;
-  workspaceShellKCodeState: WorkspaceShellKCodeState;
+  workspaceShellTCodeState: WorkspaceShellTCodeState;
   theme: Theme;
   isMacFullscreen: boolean;
   desktopWindowChromeState: DesktopWindowChromeState | null;
@@ -162,9 +162,9 @@ export interface WorkspaceShellLayoutProps extends AppProps {
     workspacePath: string;
     label: string;
     remoteSessionId?: string;
-    remoteTarget?: import("@kcode/shared").RemoteTarget;
+    remoteTarget?: import("@tcode/shared").RemoteTarget;
     workspaceIdentity?: string;
-    workspacePurpose?: import("@kcode/shared").WorkspacePurpose;
+    workspacePurpose?: import("@tcode/shared").WorkspacePurpose;
     localWorkspacePath?: string;
     availability?: import("@/store/tabStore.js").WorkspaceAvailability;
   }>;
@@ -173,8 +173,8 @@ export interface WorkspaceShellLayoutProps extends AppProps {
   sidePaneOwnerId: string | null;
   activeTraceId: string | null;
   activeSessionId: string | null;
-  activeTaskProvider: KCodeProvider | null;
-  resolvedActiveTaskMeta?: KCodeTaskMeta | null;
+  activeTaskProvider: TCodeProvider | null;
+  resolvedActiveTaskMeta?: TCodeTaskMeta | null;
   activeTaskTitle: string;
   activeTaskChangeSummary: ReturnType<
     typeof import("@/lib/taskChangeSummary.js").getTaskChangeSummary
@@ -208,7 +208,7 @@ export interface WorkspaceShellLayoutProps extends AppProps {
   reloadSessionPending: boolean;
   handleReloadSession: (options?: {
     resumeTaskId?: string | null;
-    provider?: KCodeProvider | null;
+    provider?: TCodeProvider | null;
   }) => Promise<void>;
   handleSelectTask: (
     targetWorkspacePath: string,
@@ -221,7 +221,7 @@ export interface WorkspaceShellLayoutProps extends AppProps {
   handleStartDraftInWorkspace: (
     targetWorkspacePath: string,
     targetWorkspaceIdentity?: string,
-    targetWorkspacePurpose?: import("@kcode/shared").WorkspacePurpose,
+    targetWorkspacePurpose?: import("@tcode/shared").WorkspacePurpose,
     createSource?: SessionCreateSource,
   ) => void;
   handleOpenCommandCenter: () => void;

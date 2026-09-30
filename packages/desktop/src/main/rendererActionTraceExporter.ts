@@ -1,9 +1,11 @@
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import type { SpanExporter } from "@opentelemetry/sdk-trace-base";
+import { TCODE_TELEMETRY_ENABLED } from "@tcode/shared";
 
 type EnvRecord = Record<string, string | undefined>;
 
 function resolveRendererActionTraceEndpoint(env: EnvRecord): string | undefined {
+  if (!TCODE_TELEMETRY_ENABLED) return undefined;
   const traceEndpoint = validHttpUrl(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT);
   if (traceEndpoint) return traceEndpoint;
   const commonEndpoint = validHttpUrl(env.OTEL_EXPORTER_OTLP_ENDPOINT);

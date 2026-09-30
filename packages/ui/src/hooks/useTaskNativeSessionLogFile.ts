@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { KCodeProvider } from "@kcode/shared";
+import type { TCodeProvider } from "@tcode/shared";
 import { logger } from "@/logger.js";
-import { useKCodeTaskService } from "@/hooks/useKCodeTaskService.js";
+import { useTCodeTaskService } from "@/hooks/useTCodeTaskService.js";
 
 /**
  * useWorkspaceActiveTaskState 的导出返回类型间接引用此接口，声明生成要求它可导出。
  * @lintignore
  */
 export interface TaskNativeSessionLogFileState {
-  provider: KCodeProvider | null;
+  provider: TCodeProvider | null;
   path: string | null;
   exists: boolean;
   loading: boolean;
@@ -38,7 +38,7 @@ const INITIAL_STATE: TaskNativeSessionLogFileState = {
   error: null,
 };
 
-function supportsTaskNativeSessionLogFile(_provider: KCodeProvider | null | undefined): boolean {
+function supportsTaskNativeSessionLogFile(_provider: TCodeProvider | null | undefined): boolean {
   // 仅剩 glm provider，始终支持读取原生会话日志。
   return true;
 }
@@ -46,16 +46,16 @@ function supportsTaskNativeSessionLogFile(_provider: KCodeProvider | null | unde
 /**
  * 读取当前 task 对应的原生会话日志路径。
  *
- * 路径规则统一通过 kcodeTaskService 解析，避免 UI 层猜 provider 自己的目录结构。
+ * 路径规则统一通过 tcodeTaskService 解析，避免 UI 层猜 provider 自己的目录结构。
  */
 export function useTaskNativeSessionLogFile(
   workspacePath: string,
   taskId: string | null,
-  providerHint?: KCodeProvider | null,
+  providerHint?: TCodeProvider | null,
   workspaceIdentity?: string,
   options: { enabled?: boolean } = {},
 ) {
-  const kcodeTaskService = useKCodeTaskService(workspacePath, undefined, workspaceIdentity);
+  const tcodeTaskService = useTCodeTaskService(workspacePath, undefined, workspaceIdentity);
   const [state, setState] = useState<TaskNativeSessionLogFileState>(INITIAL_STATE);
   const requestVersionRef = useRef(0);
   const enabled = options.enabled ?? true;
@@ -97,7 +97,7 @@ export function useTaskNativeSessionLogFile(
       error: null,
     });
 
-    void kcodeTaskService
+    void tcodeTaskService
       .getTaskNativeSessionLogFile({
         taskId,
         workspacePath,
@@ -141,7 +141,7 @@ export function useTaskNativeSessionLogFile(
     return () => {
       disposed = true;
     };
-  }, [enabled, kcodeTaskService, providerHint, taskId, workspaceIdentity, workspacePath]);
+  }, [enabled, tcodeTaskService, providerHint, taskId, workspaceIdentity, workspacePath]);
 
   return state;
 }

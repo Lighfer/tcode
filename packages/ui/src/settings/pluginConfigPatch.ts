@@ -1,4 +1,4 @@
-import type { KCodePluginInfo, KCodePluginUserConfigOption } from "@kcode/shared";
+import type { TCodePluginInfo, TCodePluginUserConfigOption } from "@tcode/shared";
 
 export type PluginOptionDraftValue = string | number | boolean | null;
 
@@ -15,7 +15,7 @@ interface PluginConfigPatch {
  * Workspace override。只有明确产生 draft 的字段才属于本次写入。
  */
 export function buildPluginConfigPatch(
-  plugin: Pick<KCodePluginInfo, "userConfig">,
+  plugin: Pick<TCodePluginInfo, "userConfig">,
   drafts: Record<string, PluginOptionDraftValue | undefined>,
 ): PluginConfigPatch {
   const options: Record<string, string | number | boolean> = {};
@@ -23,7 +23,7 @@ export function buildPluginConfigPatch(
 
   for (const [key, option] of Object.entries(plugin.userConfig ?? {}) as [
     string,
-    KCodePluginUserConfigOption,
+    TCodePluginUserConfigOption,
   ][]) {
     const draft = drafts[key];
     if (draft === undefined) continue;

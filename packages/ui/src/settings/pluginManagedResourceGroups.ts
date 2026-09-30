@@ -3,14 +3,14 @@ import type {
   McpServerStatus,
   SkillSummary,
   UserCommand,
-  KCodeCommand,
-  KCodeMcpServer,
-  KCodeMcpServerStatusSnapshot,
-  KCodePluginInfo,
-  KCodePluginComponentKind,
-  KCodePluginsDescribeResult,
-} from "@kcode/shared";
-import { isPluginCommand, isUserCommand, KCODE_COMMAND_AGENT_SOURCE } from "@kcode/shared";
+  TCodeCommand,
+  TCodeMcpServer,
+  TCodeMcpServerStatusSnapshot,
+  TCodePluginInfo,
+  TCodePluginComponentKind,
+  TCodePluginsDescribeResult,
+} from "@tcode/shared";
+import { isPluginCommand, isUserCommand, TCODE_COMMAND_AGENT_SOURCE } from "@tcode/shared";
 import type { PluginComponentDisplayGroup } from "@/settings/PluginComponentGroups.js";
 
 interface ResourceGroups<TLocal, TPlugin> {
@@ -19,7 +19,7 @@ interface ResourceGroups<TLocal, TPlugin> {
 }
 
 /** 详情分组的展示顺序，与 describeResultToDisplayGroups / buildInstalledPluginDisplayGroups 一致。 */
-const COMPONENT_KIND_ORDER: KCodePluginComponentKind[] = [
+const COMPONENT_KIND_ORDER: TCodePluginComponentKind[] = [
   "agent",
   "command",
   "skill",
@@ -32,9 +32,9 @@ const COMPONENT_KIND_ORDER: KCodePluginComponentKind[] = [
  * 省略空分组。数量取 items.length（describe 已是权威枚举）。
  */
 export function describeResultToDisplayGroups(
-  result: KCodePluginsDescribeResult,
+  result: TCodePluginsDescribeResult,
 ): PluginComponentDisplayGroup[] {
-  const byKind = new Map<KCodePluginComponentKind, PluginComponentDisplayGroup>();
+  const byKind = new Map<TCodePluginComponentKind, PluginComponentDisplayGroup>();
   for (const group of result.components) {
     if (group.items.length === 0) continue;
     byKind.set(group.kind, {
@@ -61,9 +61,9 @@ export function describeResultToDisplayGroups(
  * 这里直接用它，彻底去掉脆弱的 join。
  */
 export function buildInstalledPluginDisplayGroups(
-  plugin: KCodePluginInfo,
+  plugin: TCodePluginInfo,
 ): PluginComponentDisplayGroup[] {
-  const byKind = new Map<KCodePluginComponentKind, PluginComponentDisplayGroup>();
+  const byKind = new Map<TCodePluginComponentKind, PluginComponentDisplayGroup>();
   for (const group of plugin.components ?? []) {
     if (group.items.length === 0) continue;
     byKind.set(group.kind, {
@@ -82,9 +82,9 @@ export function buildInstalledPluginDisplayGroups(
 
 export interface PluginMcpServerItem {
   active: boolean;
-  authorization?: KCodeMcpServerStatusSnapshot["authorization"];
+  authorization?: TCodeMcpServerStatusSnapshot["authorization"];
   error?: string;
-  failureKind?: KCodeMcpServerStatusSnapshot["failureKind"];
+  failureKind?: TCodeMcpServerStatusSnapshot["failureKind"];
   id: string;
   hostProvided?: boolean;
   name: string;
@@ -174,7 +174,7 @@ export function groupSkillsByPlugin(
 }
 
 export function groupCommandsByPlugin(
-  commands: KCodeCommand[],
+  commands: TCodeCommand[],
   query: string,
 ): ResourceGroups<UserCommand, PluginCommand> {
   const local: UserCommand[] = [];
@@ -182,7 +182,7 @@ export function groupCommandsByPlugin(
   for (const command of commands) {
     if (
       isUserCommand(command) &&
-      command.agentSource === KCODE_COMMAND_AGENT_SOURCE &&
+      command.agentSource === TCODE_COMMAND_AGENT_SOURCE &&
       normalizedQueryMatches(query, [command.name, command.description, command.prompt])
     ) {
       local.push(command);
@@ -203,9 +203,9 @@ export function groupCommandsByPlugin(
   return { local, plugin };
 }
 
-export function filterLocalMcpServers(servers: KCodeMcpServer[], query: string): KCodeMcpServer[] {
+export function filterLocalMcpServers(servers: TCodeMcpServer[], query: string): TCodeMcpServer[] {
   return servers.filter((server) => {
-    if (server.source !== "kcodeagentmcp") {
+    if (server.source !== "tcodeagentmcp") {
       return false;
     }
     return normalizedQueryMatches(query, [server.name, server.config.url, server.config.command]);
@@ -213,9 +213,9 @@ export function filterLocalMcpServers(servers: KCodeMcpServer[], query: string):
 }
 
 export function buildPluginMcpServerItems(
-  plugins: KCodePluginInfo[],
+  plugins: TCodePluginInfo[],
   query: string,
-  statusSnapshots: Record<string, KCodeMcpServerStatusSnapshot> = {},
+  statusSnapshots: Record<string, TCodeMcpServerStatusSnapshot> = {},
 ): PluginMcpServerItem[] {
   return plugins.flatMap((plugin) => {
     const hostNames = new Set(plugin.hostMcpServerNames ?? []);
@@ -268,14 +268,14 @@ export function buildPluginMcpServerItems(
   });
 }
 
-function toPluginMcpServerDisplayName(plugin: KCodePluginInfo, serverName: string): string {
+function toPluginMcpServerDisplayName(plugin: TCodePluginInfo, serverName: string): string {
   const namespacePrefix = `plugin:${plugin.name}:`;
   return serverName.startsWith(namespacePrefix)
     ? serverName.slice(namespacePrefix.length)
     : serverName;
 }
 
-function resolvePluginMcpRuntimeServerName(plugin: KCodePluginInfo, displayName: string): string {
+function resolvePluginMcpRuntimeServerName(plugin: TCodePluginInfo, displayName: string): string {
   const activeName = plugin.mcpServerNames.find(
     (serverName) =>
       serverName === displayName ||
@@ -285,7 +285,7 @@ function resolvePluginMcpRuntimeServerName(plugin: KCodePluginInfo, displayName:
 }
 
 function mapPluginRuntimeStatus(
-  snapshot: KCodeMcpServerStatusSnapshot | undefined,
+  snapshot: TCodeMcpServerStatusSnapshot | undefined,
 ): Pick<
   PluginMcpServerItem,
   "authorization" | "error" | "failureKind" | "serverRequestId" | "status" | "toolCount"

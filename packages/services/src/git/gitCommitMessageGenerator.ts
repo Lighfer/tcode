@@ -3,8 +3,8 @@ import type {
   GitDiffResult,
   GitFileChange,
   Locale,
-  KCodeWorkspaceGenerateTextParams,
-} from "@kcode/shared";
+  TCodeWorkspaceGenerateTextParams,
+} from "@tcode/shared";
 import type { ServiceLogger } from "#src/logger/serviceLogger.js";
 
 const MAX_PROMPT_FILES = 20;
@@ -24,17 +24,17 @@ interface GitCommitMessageCurrentModelProvider {
   readCurrentModel(params: {
     workspacePath: string;
     workspaceIdentity?: string;
-  }): Promise<KCodeWorkspaceGenerateTextParams["selection"] | null>;
+  }): Promise<TCodeWorkspaceGenerateTextParams["selection"] | null>;
 }
 
 interface GitCommitMessageTextGenerator {
   generateText(params: {
     workspacePath: string;
     workspaceIdentity?: string;
-    selection: KCodeWorkspaceGenerateTextParams["selection"];
+    selection: TCodeWorkspaceGenerateTextParams["selection"];
     prompt: string;
     querySource: string;
-  }): Promise<{ text: string; selection: KCodeWorkspaceGenerateTextParams["selection"] }>;
+  }): Promise<{ text: string; selection: TCodeWorkspaceGenerateTextParams["selection"] }>;
 }
 
 interface GitCommitMessageGeneratorOptions {
@@ -120,7 +120,7 @@ export class GitCommitMessageGenerator {
   private async resolveCurrentModel(params: {
     workspacePath: string;
     workspaceIdentity?: string;
-  }): Promise<KCodeWorkspaceGenerateTextParams["selection"]> {
+  }): Promise<TCodeWorkspaceGenerateTextParams["selection"]> {
     const currentModel = await this.options.currentModelProvider.readCurrentModel({
       workspacePath: params.workspacePath,
       workspaceIdentity: params.workspaceIdentity,
@@ -147,7 +147,7 @@ export class GitCommitMessageGenerator {
   private async complete(params: {
     workspacePath: string;
     workspaceIdentity?: string;
-    selection: KCodeWorkspaceGenerateTextParams["selection"];
+    selection: TCodeWorkspaceGenerateTextParams["selection"];
     prompt: string;
   }): Promise<string> {
     try {

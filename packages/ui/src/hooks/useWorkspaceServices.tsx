@@ -1,5 +1,5 @@
-import type { IServiceAccessor } from "@kcode/services";
-import { Event, ProxyChannel, type IChannel } from "@kcode/rpc";
+import type { IServiceAccessor } from "@tcode/services";
+import { Event, ProxyChannel, type IChannel } from "@tcode/rpc";
 import { useMemo } from "react";
 import { useOptionalServices, useServices } from "@/hooks/useServices.js";
 import {

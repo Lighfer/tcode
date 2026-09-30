@@ -20,7 +20,7 @@ import type {
   SettingsSyncSourceScope,
   SettingsSyncSourceRootSummary,
   SettingsSyncTaskImportResult,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   copyFile,
   cp,
@@ -411,7 +411,7 @@ const SUPPORTED_MCP_AGENT_SOURCES: ExternalAgentMcpPathSource[] = [
   },
 ];
 
-const KCODE_PLUGIN_MANIFEST_PATH = [".kcode-plugin", "plugin.json"] as const;
+const TCODE_PLUGIN_MANIFEST_PATH = [".tcode-plugin", "plugin.json"] as const;
 const CLAUDE_PLUGIN_MANIFEST_PATH = [".claude-plugin", "plugin.json"] as const;
 const CODEX_PLUGIN_MANIFEST_PATH = [".codex-plugin", "plugin.json"] as const;
 const INLINE_PLUGIN_MARKETPLACE = "inline";
@@ -422,35 +422,35 @@ function resolveUserHomeDir(): string {
 }
 
 function getWorkspaceZcodeSkillRoot(workspacePath: string): string {
-  return join(workspacePath, ".kcode", "skills");
+  return join(workspacePath, ".tcode", "skills");
 }
 
 function getUserZcodeSkillRoot(): string {
-  return join(resolveUserHomeDir(), ".kcode", "skills");
+  return join(resolveUserHomeDir(), ".tcode", "skills");
 }
 
 function getWorkspaceZcodeCommandRoot(workspacePath: string): string {
-  return join(workspacePath, ".kcode", "commands");
+  return join(workspacePath, ".tcode", "commands");
 }
 
 function getUserZcodeCommandRoot(): string {
-  return join(resolveUserHomeDir(), ".kcode", "commands");
+  return join(resolveUserHomeDir(), ".tcode", "commands");
 }
 
 function getWorkspaceZcodePluginRoot(workspacePath: string): string {
-  return join(workspacePath, ".kcode", "plugins");
+  return join(workspacePath, ".tcode", "plugins");
 }
 
 function getUserZcodePluginRoot(): string {
-  return join(resolveUserHomeDir(), ".kcode", "plugins");
+  return join(resolveUserHomeDir(), ".tcode", "plugins");
 }
 
 function getUserZcodeCliConfigPath(): string {
-  return join(resolveUserHomeDir(), ".kcode", "cli", "config.json");
+  return join(resolveUserHomeDir(), ".tcode", "cli", "config.json");
 }
 
 function getWorkspaceZcodeConfigPath(workspacePath: string): string {
-  return join(workspacePath, ".kcode", "config.json");
+  return join(workspacePath, ".tcode", "config.json");
 }
 
 function getClaudeUserAgentsFileSourcePath(): string {
@@ -458,7 +458,7 @@ function getClaudeUserAgentsFileSourcePath(): string {
 }
 
 function getUserZcodeAgentsFilePath(): string {
-  return join(resolveUserHomeDir(), ".kcode", "AGENTS.md");
+  return join(resolveUserHomeDir(), ".tcode", "AGENTS.md");
 }
 
 function resolveTargetRootForScope(
@@ -778,9 +778,9 @@ async function collectCommandMarkdownPaths(rootPath: string): Promise<string[]> 
 }
 
 async function findPluginManifestPath(pluginPath: string): Promise<string | null> {
-  const kcodeManifestPath = join(pluginPath, ...KCODE_PLUGIN_MANIFEST_PATH);
-  if (await pathExists(kcodeManifestPath)) {
-    return kcodeManifestPath;
+  const tcodeManifestPath = join(pluginPath, ...TCODE_PLUGIN_MANIFEST_PATH);
+  if (await pathExists(tcodeManifestPath)) {
+    return tcodeManifestPath;
   }
   const claudeManifestPath = join(pluginPath, ...CLAUDE_PLUGIN_MANIFEST_PATH);
   if (await pathExists(claudeManifestPath)) {

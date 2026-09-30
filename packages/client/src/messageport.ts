@@ -1,5 +1,5 @@
-import { MessagePortProtocol, ChannelClient } from "@kcode/rpc";
-import type { IServiceAccessor } from "@kcode/services";
+import { MessagePortProtocol, ChannelClient } from "@tcode/rpc";
+import type { IServiceAccessor } from "@tcode/services";
 import { RemoteServiceAccess } from "./remoteServiceAccess.js";
 import { isRendererProductionBuild } from "./rendererLoggingEnv.js";
 

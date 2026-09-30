@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ChartLineIcon, FileIcon, GaugeIcon, SquareKanbanIcon, TableIcon } from "lucide-react";
-import type { WorkflowRunArtifactKind } from "@kcode/shared/kcode-protocol-v4";
+import type { WorkflowRunArtifactKind } from "@tcode/shared/tcode-protocol-v4";
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@/lib/fileDisplay.js";
 import type {
   ArtifactPresetKind,

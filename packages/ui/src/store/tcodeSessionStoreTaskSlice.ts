@@ -1,0 +1,587 @@
+/* oxlint-disable eslint(max-lines) -- 当前文件承接 task 级状态切片，先保持最小改动修复草稿逻辑，后续再统一拆分 */
+import {
+  normalizeAgentProviderToTCodeAgent,
+  type TCodeApiRetryStatus,
+  type TCodeConfigOption,
+  type TCodeProvider,
+  type TCodeTaskRuntimeStatus,
+  type TCodeTaskMeta,
+} from "@tcode/shared";
+import type { TCodeUiError } from "@/lib/tcodeUiError.js";
+import { removeTaskFromHistory } from "@/lib/taskNavigationHistory.js";
+import { mergeTaskWithOptimisticMeta } from "@/lib/tcodeTaskMetaMerge.js";
+import type {
+  ConfigOptionsStatus,
+  ElicitationFormDraft,
+  TCodeSessionStoreState,
+  TaskUsageState,
+} from "@/store/tcodeSessionStoreTypes.js";
+import { getDefaultWorkspaceState } from "@/store/tcodeSessionStoreTypes.js";
+import { clearPersistedComposerDraft } from "@/lib/chatComposerDraftStorage.js";
+import { areConfigOptionsEquivalent } from "@/lib/configOptionsEquality.js";
+import {
+  getTaskRuntimeState,
+  getTaskUiState,
+  getWorkspaceState,
+  resolveWorkspaceStateKey,
+  updateWorkspaceState,
+} from "@/store/tcodeSessionStoreSelectors.js";
+
+type SetFn = (
+  partial:
+    | TCodeSessionStoreState
+    | Partial<TCodeSessionStoreState>
+    | ((state: TCodeSessionStoreState) => TCodeSessionStoreState | Partial<TCodeSessionStoreState>),
+) => void;
+
+function sortTasksByUpdatedAt(tasks: readonly TCodeTaskMeta[]): TCodeTaskMeta[] {
+  return [...tasks].sort((left, right) => {
+    if (right.updatedAt !== left.updatedAt) {
+      return right.updatedAt - left.updatedAt;
+    }
+    if (right.createdAt !== left.createdAt) {
+      return right.createdAt - left.createdAt;
+    }
+    return right.taskId.localeCompare(left.taskId);
+  });
+}
+
+function areTaskUsageCostsEqual(
+  left: TaskUsageState["cost"] | undefined,
+  right: TaskUsageState["cost"] | undefined,
+): boolean {
+  const normalizedLeft = left ?? null;
+  const normalizedRight = right ?? null;
+  if (normalizedLeft === null || normalizedRight === null) {
+    return normalizedLeft === normalizedRight;
+  }
+  return (
+    normalizedLeft.amount === normalizedRight.amount &&
+    normalizedLeft.currency === normalizedRight.currency
+  );
+}
+
+function areTaskUsageCachesEqual(
+  left: TaskUsageState["cache"] | undefined,
+  right: TaskUsageState["cache"] | undefined,
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!left || !right) {
+    return false;
+  }
+  return (
+    left.inputTokens === right.inputTokens &&
+    left.cacheReadTokens === right.cacheReadTokens &&
+    left.cacheWriteTokens === right.cacheWriteTokens &&
+    left.latestHitRate === right.latestHitRate &&
+    left.hitRate === right.hitRate &&
+    left.hitRateRequestCount === right.hitRateRequestCount &&
+    left.totalInputTokens === right.totalInputTokens &&
+    left.totalCacheReadTokens === right.totalCacheReadTokens &&
+    left.totalCacheWriteTokens === right.totalCacheWriteTokens
+  );
+}
+
+function areTaskUsageBreakdownsEqual(
+  left: TaskUsageState["breakdown"] | undefined,
+  right: TaskUsageState["breakdown"] | undefined,
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!left || !right || left.length !== right.length) {
+    return false;
+  }
+  return left.every(
+    (item, index) => item.source === right[index]?.source && item.chars === right[index]?.chars,
+  );
+}
+
+function areTaskUsageStatesEqual(
+  left: TaskUsageState | null,
+  right: TaskUsageState | null,
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!left || !right) {
+    return false;
+  }
+  return (
+    left.size === right.size &&
+    left.used === right.used &&
+    areTaskUsageCostsEqual(left.cost, right.cost) &&
+    areTaskUsageCachesEqual(left.cache, right.cache) &&
+    areTaskUsageBreakdownsEqual(left.breakdown, right.breakdown)
+  );
+}
+
+function normalizeTaskContextWindow(contextWindow: number | null): number | null {
+  if (contextWindow === null) {
+    return null;
+  }
+  if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
+    return null;
+  }
+  return Math.floor(contextWindow);
+}
+
+function updateWorkspaceStateForIdentityScopedTaskState(
+  state: TCodeSessionStoreState,
+  workspacePath: string,
+  workspaceIdentity: string | undefined,
+  updater: (
+    current: ReturnType<typeof getDefaultWorkspaceState>,
+  ) => ReturnType<typeof getDefaultWorkspaceState>,
+): Pick<TCodeSessionStoreState, "workspaces"> {
+  const workspaceKey = resolveWorkspaceStateKey(workspacePath, workspaceIdentity);
+  if (workspaceKey === workspacePath) {
+    return updateWorkspaceState(state, workspacePath, updater);
+  }
+  const current = state.workspaces[workspaceKey] ?? getDefaultWorkspaceState();
+  return {
+    workspaces: {
+      ...state.workspaces,
+      [workspaceKey]: updater(current),
+    },
+  };
+}
+
+export function createTaskSlice(set: SetFn) {
+  return {
+    setTaskRuntimeState: (
+      workspacePath: string,
+      taskId: string,
+      status: TCodeTaskRuntimeStatus,
+      error?: string | null,
+      workspaceIdentity?: string,
+      provider?: TCodeProvider,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            const currentTaskRuntime = getTaskRuntimeState(current, taskId);
+            const isRunningStatus =
+              status === "creating" || status === "restoring" || status === "streaming";
+            const nextTaskRuntime = {
+              ...currentTaskRuntime,
+              status,
+              error: error ?? null,
+              provider: provider ?? currentTaskRuntime.provider,
+              // activeInputId 是当前生成轮次的命令路由标识。
+              // 终态/非运行态如果继续保留旧 inputId，移动端只靠快照补齐时会把已结束任务误判成仍在 loading。
+              // activeTurnKind 同样是 session 运行态；compact 完成后必须清掉，
+              // 否则 app 层会继续把同一 task 的发送误判为“压缩中”并吞掉。
+              activeTurnKind: isRunningStatus ? currentTaskRuntime.activeTurnKind : undefined,
+              activeInputId: isRunningStatus ? currentTaskRuntime.activeInputId : undefined,
+              activeInputOwnerClientId: isRunningStatus
+                ? currentTaskRuntime.activeInputOwnerClientId
+                : undefined,
+            };
+            return {
+              ...current,
+              taskRuntimeByTaskId: {
+                ...current.taskRuntimeByTaskId,
+                [taskId]: nextTaskRuntime,
+              },
+            };
+          },
+          workspaceIdentity,
+        ),
+      );
+    },
+
+    setTaskUsage: (
+      workspacePath: string,
+      taskId: string,
+      usage: TaskUsageState | null,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) => {
+        const current = getWorkspaceState(state, workspacePath, workspaceIdentity);
+        const currentRuntime = getTaskRuntimeState(current, taskId);
+        if (areTaskUsageStatesEqual(currentRuntime.usage, usage)) {
+          // usage_update 在流式期间可能以相同数值重复到达。
+          // 如果继续创建新的 workspace/taskRuntime 对象，React 会被无意义唤醒并造成掉帧。
+          return state;
+        }
+        return updateWorkspaceStateForIdentityScopedTaskState(
+          state,
+          workspacePath,
+          workspaceIdentity,
+          (current) => ({
+            ...current,
+            taskRuntimeByTaskId: {
+              ...current.taskRuntimeByTaskId,
+              [taskId]: {
+                ...getTaskRuntimeState(current, taskId),
+                usage,
+              },
+            },
+          }),
+        );
+      });
+    },
+
+    setTaskContextWindow: (
+      workspacePath: string,
+      taskId: string,
+      contextWindow: number | null,
+      workspaceIdentity?: string,
+    ) => {
+      const normalizedContextWindow = normalizeTaskContextWindow(contextWindow);
+      set((state) => {
+        const current = getWorkspaceState(state, workspacePath, workspaceIdentity);
+        const currentRuntime = getTaskRuntimeState(current, taskId);
+        if (currentRuntime.contextWindow === normalizedContextWindow) {
+          return state;
+        }
+        return updateWorkspaceStateForIdentityScopedTaskState(
+          state,
+          workspacePath,
+          workspaceIdentity,
+          (current) => ({
+            ...current,
+            taskRuntimeByTaskId: {
+              ...current.taskRuntimeByTaskId,
+              [taskId]: {
+                ...getTaskRuntimeState(current, taskId),
+                // contextWindow 来自模型状态，usage.used 来自运行时 token 统计。
+                // 两者流式到达顺序不同，窗口刷新不能重建 usage 对象，否则会把正数 used 覆盖成 0。
+                contextWindow: normalizedContextWindow,
+              },
+            },
+          }),
+        );
+      });
+    },
+
+    setTaskApiRetryStatus: (
+      workspacePath: string,
+      taskId: string,
+      apiRetry: TCodeApiRetryStatus | null,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => ({
+            ...current,
+            taskRuntimeByTaskId: {
+              ...current.taskRuntimeByTaskId,
+              [taskId]: {
+                ...getTaskRuntimeState(current, taskId),
+                apiRetry,
+              },
+            },
+          }),
+          workspaceIdentity,
+        ),
+      );
+    },
+
+    setTaskConfigOptions: (
+      workspacePath: string,
+      taskId: string,
+      options: TCodeConfigOption[],
+      workspaceIdentity?: string,
+      status: ConfigOptionsStatus = "ready",
+    ) => {
+      const normalizedOptions = [...options];
+      set((state) => {
+        const current = getWorkspaceState(state, workspacePath, workspaceIdentity);
+        const currentOptions = current.taskConfigOptionsByTaskId[taskId] ?? [];
+        const currentStatus = current.taskConfigOptionsStatusByTaskId[taskId] ?? "ready";
+        if (
+          currentStatus === status &&
+          areConfigOptionsEquivalent(currentOptions, normalizedOptions)
+        ) {
+          // 历史 task 恢复旧模型或无 API key 自动清空模型时，多个恢复路径可能反复提交
+          // 内容相同但引用不同的 configOptions。这里直接跳过等价写入，避免 Zustand 通知触发 React effect 循环。
+          return state;
+        }
+
+        return updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            return {
+              ...current,
+              taskConfigOptionsByTaskId: {
+                ...current.taskConfigOptionsByTaskId,
+                [taskId]: normalizedOptions,
+              },
+              taskConfigOptionsStatusByTaskId: {
+                ...current.taskConfigOptionsStatusByTaskId,
+                [taskId]: status,
+              },
+            };
+          },
+          workspaceIdentity,
+        );
+      });
+    },
+
+    setTaskElicitationFormDraft: (
+      workspacePath: string,
+      taskId: string,
+      requestId: string,
+      draft: ElicitationFormDraft,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            const taskUiState = getTaskUiState(current, taskId);
+            return {
+              ...current,
+              taskUiByTaskId: {
+                ...current.taskUiByTaskId,
+                [taskId]: {
+                  ...taskUiState,
+                  // 问答进度原本只存在弹窗 useState，切换 task 后组件卸载，
+                  // 再挂载只能从原始 request 初始化。按 task/request 提升到 renderer store，
+                  // 既能恢复本地草稿，也不会把分题状态误写入 runtime/replayable snapshot。
+                  elicitationFormDraftsByRequestId: {
+                    ...taskUiState.elicitationFormDraftsByRequestId,
+                    [requestId]: draft,
+                  },
+                },
+              },
+            };
+          },
+          workspaceIdentity,
+        ),
+      );
+    },
+
+    removeTaskElicitationFormDraft: (
+      workspacePath: string,
+      taskId: string,
+      requestId: string,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            const taskUiState = getTaskUiState(current, taskId);
+            if (!(requestId in taskUiState.elicitationFormDraftsByRequestId)) {
+              return current;
+            }
+            const nextDrafts = { ...taskUiState.elicitationFormDraftsByRequestId };
+            delete nextDrafts[requestId];
+            return {
+              ...current,
+              taskUiByTaskId: {
+                ...current.taskUiByTaskId,
+                [taskId]: {
+                  ...taskUiState,
+                  elicitationFormDraftsByRequestId: nextDrafts,
+                },
+              },
+            };
+          },
+          workspaceIdentity,
+        ),
+      );
+    },
+
+    setTaskError: (
+      workspacePath: string,
+      taskId: string,
+      error: TCodeUiError | null,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => ({
+            ...current,
+            taskUiByTaskId: {
+              ...current.taskUiByTaskId,
+              [taskId]: {
+                ...getTaskUiState(current, taskId),
+                // 完整错误对象之前只放在 ChatView/useTCodeChat 的本地 state。
+                // 一旦切换页面或任务，组件卸载后 traceId/code 就会一起丢失，只剩 taskRuntime.error 的纯文本。
+                // 这里改成按 task 写进 store，让错误提示能跟 plan/permission 一样跨页面恢复。
+                error,
+              },
+            },
+          }),
+          workspaceIdentity,
+        ),
+      );
+    },
+
+    initializeBackgroundTaskRuntime: (
+      workspacePath: string,
+      params: {
+        task: TCodeTaskMeta;
+        provider: TCodeProvider;
+        activeInputId: string;
+        workspaceIdentity?: string;
+      },
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            const existingTask = current.optimisticTaskListByTaskId[params.task.taskId];
+            const nextTask = existingTask
+              ? mergeTaskWithOptimisticMeta(params.task, existingTask)
+              : params.task;
+            const currentTaskRuntime = getTaskRuntimeState(current, params.task.taskId);
+            const cachedTasks = current.taskListCache ?? [];
+            const nextTaskListCache =
+              current.taskListCache === null
+                ? current.taskListCache
+                : sortTasksByUpdatedAt([
+                    nextTask,
+                    ...cachedTasks.filter((cachedTask) => cachedTask.taskId !== params.task.taskId),
+                  ]);
+
+            return {
+              ...current,
+              selectedProvider: normalizeAgentProviderToTCodeAgent(params.provider),
+              // 性能优化：后台首发不需要先经历 optimistic -> cache -> runtime 多轮 set。
+              // 合到一次写入可以削掉并发压测创建任务时的 renderer 订阅风暴。
+              optimisticTaskListByTaskId: {
+                ...current.optimisticTaskListByTaskId,
+                [params.task.taskId]: nextTask,
+              },
+              taskListCache: nextTaskListCache,
+              taskRuntimeByTaskId: {
+                ...current.taskRuntimeByTaskId,
+                [params.task.taskId]: {
+                  ...currentTaskRuntime,
+                  status: "streaming",
+                  error: null,
+                  provider: params.provider,
+                  activeInputId: params.activeInputId,
+                },
+              },
+            };
+          },
+          params.workspaceIdentity ?? params.task.workspaceIdentity,
+        ),
+      );
+    },
+
+    upsertOptimisticTaskListItem: (
+      workspacePath: string,
+      task: TCodeTaskMeta,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            const existingTask = current.optimisticTaskListByTaskId[task.taskId];
+            const nextTask = existingTask ? mergeTaskWithOptimisticMeta(task, existingTask) : task;
+
+            return {
+              ...current,
+              optimisticTaskListByTaskId: {
+                ...current.optimisticTaskListByTaskId,
+                // desktop-continuous 的 readSession 快照可能旧于首发 optimistic Date.now()。
+                // 这里按 updatedAt 单调合并，避免旧快照把新 task 压回列表下面。
+                [task.taskId]: nextTask,
+              },
+            };
+          },
+          workspaceIdentity ?? task.workspaceIdentity,
+        ),
+      );
+    },
+
+    removeOptimisticTaskListItem: (
+      workspacePath: string,
+      taskId: string,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            const { [taskId]: _removedTaskMeta, ...restOptimisticTaskListByTaskId } =
+              current.optimisticTaskListByTaskId;
+            return {
+              ...current,
+              optimisticTaskListByTaskId: restOptimisticTaskListByTaskId,
+            };
+          },
+          workspaceIdentity,
+        ),
+      );
+    },
+
+    removeTaskState: (workspacePath: string, taskId: string, workspaceIdentity?: string) => {
+      // task 删除会清内存 task state，但 composer 草稿还有桌面端 localStorage 桶。
+      // 如果不在统一删除 action 里同步清理，重启后已删除 task 的草稿会继续残留。
+      clearPersistedComposerDraft(workspacePath, taskId, workspaceIdentity);
+      set((state) => {
+        const workspaceUpdate = updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            const { [taskId]: _removedTaskRuntime, ...restTaskRuntimeByTaskId } =
+              current.taskRuntimeByTaskId;
+            const { [taskId]: _removedTaskUi, ...restTaskUiByTaskId } = current.taskUiByTaskId;
+            const { [taskId]: _removedTaskConfigOptions, ...restTaskConfigOptionsByTaskId } =
+              current.taskConfigOptionsByTaskId;
+            const {
+              [taskId]: _removedTaskConfigOptionsStatus,
+              ...restTaskConfigOptionsStatusByTaskId
+            } = current.taskConfigOptionsStatusByTaskId;
+            const { [taskId]: _removedTaskUnread, ...restTaskUnreadByTaskId } =
+              current.taskUnreadByTaskId;
+            const { [taskId]: _removedTaskMeta, ...restOptimisticTaskListByTaskId } =
+              current.optimisticTaskListByTaskId;
+            const {
+              [taskId]: _removedPromotedGroupedDraftTask,
+              ...restPromotedGroupedDraftTaskByTaskId
+            } = current.promotedGroupedDraftTaskByTaskId;
+            const shouldCloseDeletedTask = current.activeTaskId === taskId;
+
+            // 删除左侧当前正在查看的任务时，之前只更新了任务列表数据，
+            // workspace 里的 activeTaskId 仍指向已删除 task，右侧主区就会继续按旧 taskId 渲染详情。
+            // 这里在删除成功后统一回收选中态和运行态，让主区域立即退出这条已删除任务。
+            return {
+              ...current,
+              activeTaskId: shouldCloseDeletedTask ? null : current.activeTaskId,
+              draftRuntime: shouldCloseDeletedTask
+                ? { status: "idle", error: null }
+                : current.draftRuntime,
+              taskRuntimeByTaskId: restTaskRuntimeByTaskId,
+              taskUiByTaskId: restTaskUiByTaskId,
+              taskConfigOptionsByTaskId: restTaskConfigOptionsByTaskId,
+              taskConfigOptionsStatusByTaskId: restTaskConfigOptionsStatusByTaskId,
+              taskUnreadByTaskId: restTaskUnreadByTaskId,
+              optimisticTaskListByTaskId: restOptimisticTaskListByTaskId,
+              promotedGroupedDraftTaskByTaskId: restPromotedGroupedDraftTaskByTaskId,
+            };
+          },
+          workspaceIdentity,
+        );
+
+        return {
+          ...workspaceUpdate,
+          taskNavHistory: removeTaskFromHistory(state.taskNavHistory, taskId),
+        };
+      });
+    },
+  };
+}

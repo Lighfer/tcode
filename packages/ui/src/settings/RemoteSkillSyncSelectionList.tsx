@@ -1,8 +1,8 @@
 import { useState, type MouseEvent } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { SkillSyncCandidate } from "@kcode/shared";
+import type { SkillSyncCandidate } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 export interface RemoteSkillSyncRow {
   candidate: SkillSyncCandidate;
@@ -39,7 +39,7 @@ export function RemoteSkillSyncSelectionList({
   emptyMessageId?: string;
   onToggle: (skillId: string, checked: boolean) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [expandedDescriptionIds, setExpandedDescriptionIds] = useState<Set<string>>(new Set());
 
   const toggleDescription = (skillId: string) => {

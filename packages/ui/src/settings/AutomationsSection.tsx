@@ -20,9 +20,9 @@ import {
   TID_OFFPEAK_TAB,
   isAutomationCreateLimitError,
   resolveWorkspaceKey,
-  type KCodeAutomation,
-  type KCodeOffPeakTask,
-} from "@kcode/shared";
+  type TCodeAutomation,
+  type TCodeOffPeakTask,
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   DropdownMenu,
@@ -36,7 +36,7 @@ import { toast as showToast, type ToastOptions } from "@/components/ui/toast.js"
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { AutomationScheduledTemplateIcon } from "@/settings/AutomationScheduledTemplateIcon.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
@@ -181,7 +181,7 @@ function OffPeakCreateButton({
   greyTooltip?: string;
   onCreate: () => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   // disabled 按钮 pointer-events-none，tooltip 必须挂在外层可指针元素上。
   const button = (
     <Button
@@ -221,9 +221,9 @@ interface AutomationDraft {
 type AutomationsView =
   | { mode: "list" }
   | { mode: "create"; draft: AutomationDraft | null }
-  | { mode: "edit"; automation: KCodeAutomation }
+  | { mode: "edit"; automation: TCodeAutomation }
   | { mode: "offpeak-create"; draft?: OffPeakCreateDraft }
-  | { mode: "offpeak-edit"; task: KCodeOffPeakTask };
+  | { mode: "offpeak-edit"; task: TCodeOffPeakTask };
 
 /** 主视图标签页：Scheduled 常驻，Idle-time 受灰度控制；不设 All 混排视图。 */
 type AutomationsTab = "scheduled" | "idle";
@@ -302,11 +302,11 @@ function automationPromptSummary(prompt: string): string {
   return normalized.length > 0 ? normalized : " ";
 }
 
-function canRestartAutomation(automation: Pick<KCodeAutomation, "lifecycleStatus">): boolean {
+function canRestartAutomation(automation: Pick<TCodeAutomation, "lifecycleStatus">): boolean {
   return automation.lifecycleStatus === "failed";
 }
 
-function canToggleAutomation(automation: Pick<KCodeAutomation, "lifecycleStatus">): boolean {
+function canToggleAutomation(automation: Pick<TCodeAutomation, "lifecycleStatus">): boolean {
   return automation.lifecycleStatus !== "completed" && automation.lifecycleStatus !== "failed";
 }
 
@@ -332,19 +332,19 @@ function getAutomationCreateErrorToastId(error: unknown): string {
 }
 
 function resolveAutomationDetailTarget(
-  automations: readonly KCodeAutomation[],
+  automations: readonly TCodeAutomation[],
   automationId?: string | null,
-): KCodeAutomation | null {
+): TCodeAutomation | null {
   const targetId = automationId?.trim();
   if (!targetId) return null;
   return automations.find((automation) => automation.automationId === targetId) ?? null;
 }
 
 function resolveAutomationDetailNavigation(
-  automations: readonly KCodeAutomation[],
+  automations: readonly TCodeAutomation[],
   automationId: string | null | undefined,
   listReady: boolean,
-): { status: "pending" } | { status: "missing" } | { status: "found"; target: KCodeAutomation } {
+): { status: "pending" } | { status: "missing" } | { status: "found"; target: TCodeAutomation } {
   if (!automationId?.trim() || !listReady) return { status: "pending" };
   const target = resolveAutomationDetailTarget(automations, automationId);
   return target ? { status: "found", target } : { status: "missing" };
@@ -357,7 +357,7 @@ function isOffPeakDetailNavigationId(automationId: string | null | undefined): b
 
 /** 闲时轮尾卡跳转的并行解析路径；与 cron 的 resolveAutomationDetailNavigation 对称。 */
 function resolveOffPeakDetailNavigation(
-  tasks: readonly KCodeOffPeakTask[],
+  tasks: readonly TCodeOffPeakTask[],
   offPeakTaskId: string | null | undefined,
   listReady: boolean,
   listError: string | null = null,
@@ -365,7 +365,7 @@ function resolveOffPeakDetailNavigation(
   | { status: "pending" }
   | { status: "unavailable" }
   | { status: "missing" }
-  | { status: "found"; target: KCodeOffPeakTask } {
+  | { status: "found"; target: TCodeOffPeakTask } {
   const targetId = offPeakTaskId?.trim();
   if (!targetId || !listReady) return { status: "pending" };
   // review：store.refresh 吞错保留旧列表；列表不可信时不能做 found/missing 终审。
@@ -375,15 +375,15 @@ function resolveOffPeakDetailNavigation(
 }
 
 interface AutomationActionsMenuProps {
-  automation: KCodeAutomation;
+  automation: TCodeAutomation;
   busy: boolean;
   canRestart: boolean;
   canToggle: boolean;
-  onRunNow: (automation: KCodeAutomation) => void;
-  onEdit: (automation: KCodeAutomation) => void;
-  onToggle: (automation: KCodeAutomation, enabled: boolean) => void;
-  onRestart: (automation: KCodeAutomation) => void;
-  onDelete: (automation: KCodeAutomation) => void;
+  onRunNow: (automation: TCodeAutomation) => void;
+  onEdit: (automation: TCodeAutomation) => void;
+  onToggle: (automation: TCodeAutomation, enabled: boolean) => void;
+  onRestart: (automation: TCodeAutomation) => void;
+  onDelete: (automation: TCodeAutomation) => void;
 }
 
 function AutomationActionsMenu({
@@ -397,7 +397,7 @@ function AutomationActionsMenu({
   onRestart,
   onDelete,
 }: AutomationActionsMenuProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -494,7 +494,7 @@ function AutomationActionsMenu({
 
 /** 状态筛选命中 0 条时的占位；复用闲时空态卡的描边样式，文案与「还没有任务」区分开。 */
 function AutomationStatusFilterEmpty() {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <div className="rounded-[10px] border border-card-border px-3 py-3 text-ui-base text-foreground-subtle">
       {intl.formatMessage({ id: "automations.statusFilter.empty" })}
@@ -516,9 +516,9 @@ export function AutomationsSection({
   onOpenWorkflowConsumed,
   onOpenSession,
 }: AutomationsSectionProps) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const platform = usePlatform();
-  const { clientScenesService, offPeakTaskService, kcodeAgentService } = useServices();
+  const { clientScenesService, offPeakTaskService, tcodeAgentService } = useServices();
   const confirmDialog = useConfirmDialog();
   const providerSettingsRead = useProviderSettingsView();
   const providerSettingsView =
@@ -677,14 +677,14 @@ export function AutomationsSection({
     void initialize({
       workspacePath,
       workspaceIdentity,
-      agentService: kcodeAgentService,
+      agentService: tcodeAgentService,
     }).then(() => {
       if (!disposed) setLoadedWorkspaceKey(workspaceKey);
     });
     return () => {
       disposed = true;
     };
-  }, [workspacePath, workspaceIdentity, kcodeAgentService, initialize]);
+  }, [workspacePath, workspaceIdentity, tcodeAgentService, initialize]);
 
   useEffect(() => {
     const nextTab = resolveAutomationTabAfterOffPeakChange(tab, offPeakVisible);
@@ -782,14 +782,14 @@ export function AutomationsSection({
     setRefreshing(true);
     try {
       await Promise.all([
-        refresh(kcodeAgentService),
+        refresh(tcodeAgentService),
         ...(offPeakTaskService ? [offPeakRefresh(offPeakTaskService)] : []),
       ]);
       setNow(Date.now());
     } finally {
       setRefreshing(false);
     }
-  }, [offPeakRefresh, offPeakTaskService, refresh, kcodeAgentService]);
+  }, [offPeakRefresh, offPeakTaskService, refresh, tcodeAgentService]);
 
   // New task 页模板卡跳转过来：消费预填草稿 → 切 idle tab + 打开创建表单预填。
   useEffect(() => {
@@ -949,7 +949,7 @@ export function AutomationsSection({
       workspaceIdentity: targetIdentity,
     }: AutomationEditSubmit) => {
       if (view.mode === "edit") {
-        const ok = await updateAutomation(view.automation.automationId, input, kcodeAgentService);
+        const ok = await updateAutomation(view.automation.automationId, input, tcodeAgentService);
         if (!ok) {
           toast(
             intl.formatMessage({
@@ -971,7 +971,7 @@ export function AutomationsSection({
           workspacePath: targetPath,
           workspaceIdentity: targetIdentity,
         },
-        kcodeAgentService,
+        tcodeAgentService,
       );
       void reportAutomationCreateResult(platform, {
         automationId: created?.automationId,
@@ -1005,13 +1005,13 @@ export function AutomationsSection({
       showAutomationCreateLimitToast,
       updateAutomation,
       view,
-      kcodeAgentService,
+      tcodeAgentService,
     ],
   );
 
   const handleToggle = useCallback(
-    async (automation: KCodeAutomation, enabled: boolean) => {
-      await setEnabled(automation.automationId, enabled, kcodeAgentService);
+    async (automation: TCodeAutomation, enabled: boolean) => {
+      await setEnabled(automation.automationId, enabled, tcodeAgentService);
       const message = useAutomationManagementStore.getState().error;
       if (message) toast(intl.formatMessage({ id: getAutomationActionErrorToastId("toggle") }));
       else {
@@ -1032,12 +1032,12 @@ export function AutomationsSection({
         setNow(Date.now());
       }
     },
-    [intl, setEnabled, kcodeAgentService],
+    [intl, setEnabled, tcodeAgentService],
   );
 
   const handleRestart = useCallback(
-    async (automation: KCodeAutomation) => {
-      await restartAutomation(automation.automationId, kcodeAgentService);
+    async (automation: TCodeAutomation) => {
+      await restartAutomation(automation.automationId, tcodeAgentService);
       const message = useAutomationManagementStore.getState().error;
       if (message)
         toast(
@@ -1047,11 +1047,11 @@ export function AutomationsSection({
         );
       else setNow(Date.now());
     },
-    [intl, restartAutomation, kcodeAgentService],
+    [intl, restartAutomation, tcodeAgentService],
   );
 
   const handleRunNow = useCallback(
-    async (automation: KCodeAutomation, source: "list" | "editor" = "list") => {
+    async (automation: TCodeAutomation, source: "list" | "editor" = "list") => {
       logger.debug("[automations] 立即运行交互开始", {
         automationId: automation.automationId,
         source,
@@ -1062,14 +1062,14 @@ export function AutomationsSection({
         automation,
         providerSettingsView,
       });
-      const result = await runAutomationNow(automation.automationId, kcodeAgentService);
+      const result = await runAutomationNow(automation.automationId, tcodeAgentService);
       logger.debug("[automations] 立即运行交互结束", {
         automationId: automation.automationId,
         source,
         result,
       });
       if (result === "queued") {
-        await loadRuns(automation.automationId, kcodeAgentService, true);
+        await loadRuns(automation.automationId, tcodeAgentService, true);
         const latestSessionId = useAutomationManagementStore
           .getState()
           .runsCache[automation.automationId]?.runs?.find(
@@ -1114,12 +1114,12 @@ export function AutomationsSection({
       platform,
       providerSettingsView,
       runAutomationNow,
-      kcodeAgentService,
+      tcodeAgentService,
     ],
   );
 
   const handleDelete = useCallback(
-    async (automation: KCodeAutomation, source: "list" | "editor" = "list") => {
+    async (automation: TCodeAutomation, source: "list" | "editor" = "list") => {
       const confirmed = await confirmDialog({
         presentation: "automation-confirmation",
         title: intl.formatMessage({ id: "automations.delete.title" }),
@@ -1140,7 +1140,7 @@ export function AutomationsSection({
         automation,
         providerSettingsView,
       });
-      await deleteAutomation(automation.automationId, kcodeAgentService);
+      await deleteAutomation(automation.automationId, tcodeAgentService);
       const message = useAutomationManagementStore.getState().error;
       if (message) toast(intl.formatMessage({ id: getAutomationActionErrorToastId("delete") }));
       // 若在编辑该任务的整页,删除后回列表。
@@ -1150,11 +1150,11 @@ export function AutomationsSection({
           : prev,
       );
     },
-    [confirmDialog, deleteAutomation, intl, platform, providerSettingsView, kcodeAgentService],
+    [confirmDialog, deleteAutomation, intl, platform, providerSettingsView, tcodeAgentService],
   );
 
   const handleOffPeakOpenSession = useCallback(
-    (task: KCodeOffPeakTask) => {
+    (task: TCodeOffPeakTask) => {
       if (!task.sessionId || !onOpenSession) return;
       onOpenSession({
         sessionId: task.sessionId,
@@ -1165,14 +1165,14 @@ export function AutomationsSection({
     [onOpenSession],
   );
 
-  const handleOffPeakOpen = useCallback((task: KCodeOffPeakTask) => {
+  const handleOffPeakOpen = useCallback((task: TCodeOffPeakTask) => {
     // 有 session 的卡片主点击不能直接跳会话：会使 Settings/History
     // 无法稳定到达。卡片主路径始终进入任务详情，会话只保留为显式次级动作。
     setView({ mode: "offpeak-edit", task });
   }, []);
 
   const handleOffPeakCancel = useCallback(
-    async (task: KCodeOffPeakTask) => {
+    async (task: TCodeOffPeakTask) => {
       const confirmed = await confirmDialog({
         title: intl.formatMessage({ id: "offPeak.cancel.title" }),
         description: intl.formatMessage(
@@ -1190,7 +1190,7 @@ export function AutomationsSection({
   );
 
   const handleOffPeakDelete = useCallback(
-    async (task: KCodeOffPeakTask) => {
+    async (task: TCodeOffPeakTask) => {
       const confirmed = await confirmDialog({
         title: intl.formatMessage({ id: "offPeak.delete.title" }),
         description: intl.formatMessage({ id: "offPeak.delete.description" }),
@@ -1210,7 +1210,7 @@ export function AutomationsSection({
   );
 
   const handleOffPeakDeleteHistory = useCallback(
-    async (task: KCodeOffPeakTask) => {
+    async (task: TCodeOffPeakTask) => {
       if (!offPeakTaskService) return;
       await offPeakDeleteHistory(task.offPeakTaskId, offPeakTaskService);
       const message = useOffPeakTaskStore.getState().error;
@@ -1363,11 +1363,11 @@ export function AutomationsSection({
           runsEntry={view.mode === "edit" ? runsCache[view.automation.automationId] : undefined}
           onLoadRuns={() => {
             if (view.mode === "edit")
-              void loadRuns(view.automation.automationId, kcodeAgentService, true);
+              void loadRuns(view.automation.automationId, tcodeAgentService, true);
           }}
           onDeleteRun={(runId) => {
             if (view.mode === "edit") {
-              void deleteRun(view.automation.automationId, runId, kcodeAgentService);
+              void deleteRun(view.automation.automationId, runId, tcodeAgentService);
             }
           }}
           onOpenSession={

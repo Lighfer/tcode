@@ -8,17 +8,17 @@
 
 - 资源管理器
 - 检查更新（更新器可见时）
-- 关于 KCode
+- 关于 TCode
 
 Web 端没有资源管理器和关于窗口，帮助按钮不渲染。命令面板也不再提供文档、社群、问题上报和登录命令。
 
-运行时仍保留 feedback / community / docs 的平台能力，错误页等内部入口可继续复用。
+运行时仍保留 community 的平台能力。反馈入口只提示「同讯反馈」渠道，平台层没有打开官网反馈页或产品文档的能力，见 `lib/tcodeFeedback.spec.md`。
 
 ## 所有者
 
 - 产品是否展示：`WorkspaceHelpMenuButton` 与 `createQuickPickCommands`
 - 桌面原生帮助菜单：`buildApplicationMenuTemplate`
-- 反馈提交与外部链接：仍由 Feedback store / `IPlatformService` 拥有
+- 反馈入口提示：`showTCodeFeedbackTip`（不外链）；社群等外部链接：`IPlatformService`
 
 ## 验收
 

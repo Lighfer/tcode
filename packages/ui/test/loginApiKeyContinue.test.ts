@@ -33,7 +33,7 @@ function createDeps(
       deleted.push(providerId);
     },
     readModelId: async () => "gpt-test",
-    ensureConversationWorkspace: async () => ({ path: "/tmp/kcode-conversation" }),
+    ensureConversationWorkspace: async () => ({ path: "/tmp/tcode-conversation" }),
     testModelConnectivity: async () => ({ success: true }),
     ...overrides,
   };

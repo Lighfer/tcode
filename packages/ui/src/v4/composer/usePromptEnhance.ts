@@ -10,13 +10,13 @@
  *   Renderer 传不了 AbortSignal，跨 RPC 会被 JSON 序列化吃掉（详见 operationId.ts）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ModelSelection, PromptEnhanceSettings } from "@kcode/shared";
-import type { ConversationRow } from "@kcode/shared/kcode-protocol-v4";
-import type { ModelSelectionView } from "@kcode/services";
+import type { ModelSelection, PromptEnhanceSettings } from "@tcode/shared";
+import type { ConversationRow } from "@tcode/shared/tcode-protocol-v4";
+import type { ModelSelectionView } from "@tcode/services";
 import { toast } from "@/components/ui/toast.js";
-import { useKCodeAgentService } from "@/hooks/useKCodeAgentService.js";
+import { useTCodeAgentService } from "@/hooks/useTCodeAgentService.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
 import { logger } from "@/logger.js";
 import {
@@ -149,9 +149,9 @@ export function usePromptEnhance(params: UsePromptEnhanceParams): PromptEnhanceC
     writeDraftText,
   } = params;
 
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const { settings } = useSettings();
-  const kcodeAgentService = useKCodeAgentService(workspacePath, remoteSessionId, workspaceIdentity);
+  const tcodeAgentService = useTCodeAgentService(workspacePath, remoteSessionId, workspaceIdentity);
 
   const enhanceSettings: PromptEnhanceSettings = useMemo(
     () => resolvePromptEnhanceSettings(settings?.promptEnhance),
@@ -219,7 +219,7 @@ export function usePromptEnhance(params: UsePromptEnhanceParams): PromptEnhanceC
         remoteSessionId,
       });
       return () => {
-        void kcodeAgentService
+        void tcodeAgentService
           .cancelWorkspaceGenerateText({ ...target, operationId })
           .then((result) => {
             // 进程已回收 / 请求已结束都会走到这里：界面已经按「已取消」收尾，
@@ -236,7 +236,7 @@ export function usePromptEnhance(params: UsePromptEnhanceParams): PromptEnhanceC
           });
       };
     },
-    [kcodeAgentService, remoteSessionId, workspaceIdentity, workspacePath],
+    [tcodeAgentService, remoteSessionId, workspaceIdentity, workspacePath],
   );
 
   const invalidateRun = useCallback((): PromptEnhanceRun | null => {
@@ -368,7 +368,7 @@ export function usePromptEnhance(params: UsePromptEnhanceParams): PromptEnhanceC
 
     void (async () => {
       try {
-        const result = await kcodeAgentService.generateWorkspaceText(
+        const result = await tcodeAgentService.generateWorkspaceText(
           buildPromptEnhanceRequestParams({
             workspacePath,
             workspaceIdentity,
@@ -448,7 +448,7 @@ export function usePromptEnhance(params: UsePromptEnhanceParams): PromptEnhanceC
     currentModelSelection,
     enhanceSettings,
     finishRun,
-    kcodeAgentService,
+    tcodeAgentService,
     modelSelectionView,
     readContextRows,
     readDraftText,

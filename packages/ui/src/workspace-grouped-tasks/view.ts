@@ -1,10 +1,10 @@
 /* eslint-disable max-lines -- grouped task 的纯 view helper 暂时集中维护 task/group 重排、菜单移动和乐观合并，后续按拖拽域继续拆分。 */
-import type { KCodeGroupedTaskView, KCodeGroupedTaskViewNode } from "@kcode/services";
-import type { KCodeTaskMeta } from "@kcode/shared";
-import type { GroupedDraftTaskPlacement } from "@/store/kcodeSessionStoreTypes.js";
+import type { TCodeGroupedTaskView, TCodeGroupedTaskViewNode } from "@tcode/services";
+import type { TCodeTaskMeta } from "@tcode/shared";
+import type { GroupedDraftTaskPlacement } from "@/store/tcodeSessionStoreTypes.js";
 import { taskKey } from "@/workspace-grouped-tasks/ids.js";
 
-function cloneView(view: KCodeGroupedTaskView): KCodeGroupedTaskView {
+function cloneView(view: TCodeGroupedTaskView): TCodeGroupedTaskView {
   return {
     nodes: view.nodes.map((node) =>
       node.type === "task" ? { ...node } : { ...node, tasks: [...node.tasks] },
@@ -12,22 +12,22 @@ function cloneView(view: KCodeGroupedTaskView): KCodeGroupedTaskView {
   };
 }
 
-function cloneNodes(view: KCodeGroupedTaskView): KCodeGroupedTaskViewNode[] {
+function cloneNodes(view: TCodeGroupedTaskView): TCodeGroupedTaskViewNode[] {
   return [...view.nodes];
 }
 
 function cloneGroupNode(
-  node: Extract<KCodeGroupedTaskViewNode, { type: "group" }>,
-): Extract<KCodeGroupedTaskViewNode, { type: "group" }> {
+  node: Extract<TCodeGroupedTaskViewNode, { type: "group" }>,
+): Extract<TCodeGroupedTaskViewNode, { type: "group" }> {
   return { ...node, tasks: [...node.tasks] };
 }
 
 function removeTaskFromView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   targetTaskKey: string,
 ): {
-  nextView: KCodeGroupedTaskView;
-  task: KCodeTaskMeta | null;
+  nextView: TCodeGroupedTaskView;
+  task: TCodeTaskMeta | null;
 } {
   const nodes = cloneNodes(view);
   for (let index = 0; index < nodes.length; index += 1) {
@@ -53,11 +53,11 @@ function removeTaskFromView(
 }
 
 function insertTaskIntoGroup(
-  view: KCodeGroupedTaskView,
-  task: KCodeTaskMeta,
+  view: TCodeGroupedTaskView,
+  task: TCodeTaskMeta,
   groupId: string,
   beforeTaskKey: string | null,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const nodes = cloneNodes(view);
   const groupIndex = nodes.findIndex((node) => node.type === "group" && node.group.id === groupId);
   const groupNode = nodes[groupIndex];
@@ -75,9 +75,9 @@ function insertTaskIntoGroup(
 }
 
 function removeTaskFromGroupedView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   targetTaskKey: string,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const nextView = cloneView(view);
   for (const node of nextView.nodes) {
     if (node.type !== "group") {
@@ -100,15 +100,15 @@ function removeTaskFromGroupedView(
 }
 
 function filterGroupedViewByTaskKeys(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   hiddenTaskKeys: ReadonlySet<string>,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   if (hiddenTaskKeys.size === 0) {
     return view;
   }
 
   let changed = false;
-  const nodes: KCodeGroupedTaskView["nodes"] = [];
+  const nodes: TCodeGroupedTaskView["nodes"] = [];
   for (const node of view.nodes) {
     if (node.type === "task") {
       if (!hiddenTaskKeys.has(taskKey(node.task))) {
@@ -132,9 +132,9 @@ function filterGroupedViewByTaskKeys(
 }
 
 function findTaskInGroupedView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   targetTaskKey: string,
-): KCodeTaskMeta | null {
+): TCodeTaskMeta | null {
   for (const node of view.nodes) {
     if (node.type === "task" && taskKey(node.task) === targetTaskKey) {
       return node.task;
@@ -150,9 +150,9 @@ function findTaskInGroupedView(
 }
 
 function replaceTaskInGroupedView(
-  view: KCodeGroupedTaskView,
-  nextTask: KCodeTaskMeta,
-): KCodeGroupedTaskView {
+  view: TCodeGroupedTaskView,
+  nextTask: TCodeTaskMeta,
+): TCodeGroupedTaskView {
   const targetTaskKey = taskKey(nextTask);
   return {
     nodes: view.nodes.map((node) => {
@@ -167,7 +167,7 @@ function replaceTaskInGroupedView(
   };
 }
 
-function getGroupedTaskGroupIds(view: KCodeGroupedTaskView): string[] {
+function getGroupedTaskGroupIds(view: TCodeGroupedTaskView): string[] {
   return view.nodes.flatMap((node) => (node.type === "group" ? [node.group.id] : []));
 }
 
@@ -186,7 +186,7 @@ function pruneCollapsedGroupedTaskGroupIds(
   return new Set([...collapsedGroupIds].filter((groupId) => knownGroupIds.has(groupId)));
 }
 
-function getTaskGroupIdInView(view: KCodeGroupedTaskView, targetTaskKey: string): string | null {
+function getTaskGroupIdInView(view: TCodeGroupedTaskView, targetTaskKey: string): string | null {
   for (const node of view.nodes) {
     if (node.type !== "group") {
       continue;
@@ -202,29 +202,29 @@ type GroupedTaskLocation =
   | {
       parent: "root";
       nodeIndex: number;
-      task: KCodeTaskMeta;
+      task: TCodeTaskMeta;
     }
   | {
       parent: "group";
       groupId: string;
       nodeIndex: number;
       taskIndex: number;
-      task: KCodeTaskMeta;
+      task: TCodeTaskMeta;
     };
 
 type GroupedTaskInsertPosition = "before" | "after";
 
-function findTopLevelTaskIndex(view: KCodeGroupedTaskView, targetTaskKey: string): number {
+function findTopLevelTaskIndex(view: TCodeGroupedTaskView, targetTaskKey: string): number {
   return view.nodes.findIndex(
     (node) => node.type === "task" && taskKey(node.task) === targetTaskKey,
   );
 }
 
-function findGroupIndex(view: KCodeGroupedTaskView, groupId: string): number {
+function findGroupIndex(view: TCodeGroupedTaskView, groupId: string): number {
   return view.nodes.findIndex((node) => node.type === "group" && node.group.id === groupId);
 }
 
-function findGroupIdByTaskKey(view: KCodeGroupedTaskView, targetTaskKey: string): string | null {
+function findGroupIdByTaskKey(view: TCodeGroupedTaskView, targetTaskKey: string): string | null {
   for (const node of view.nodes) {
     if (node.type !== "group") {
       continue;
@@ -237,7 +237,7 @@ function findGroupIdByTaskKey(view: KCodeGroupedTaskView, targetTaskKey: string)
 }
 
 function findTaskLocation(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   targetTaskKey: string,
 ): GroupedTaskLocation | null {
   for (let nodeIndex = 0; nodeIndex < view.nodes.length; nodeIndex += 1) {
@@ -269,7 +269,7 @@ function findTaskLocation(
 }
 
 function resolveGroupedDraftTaskPlacementForTask(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   targetTaskKey: string | null | undefined,
 ): GroupedDraftTaskPlacement {
   if (!targetTaskKey) {
@@ -282,11 +282,11 @@ function resolveGroupedDraftTaskPlacementForTask(
 }
 
 function insertTaskNearTask(
-  view: KCodeGroupedTaskView,
-  task: KCodeTaskMeta,
+  view: TCodeGroupedTaskView,
+  task: TCodeTaskMeta,
   overTaskKey: string,
   position: GroupedTaskInsertPosition,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const nodes = cloneNodes(view);
   const overLocation = findTaskLocation({ nodes }, overTaskKey);
   if (!overLocation) {
@@ -311,13 +311,13 @@ function insertTaskNearTask(
 }
 
 function moveTaskOverTask(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   params: {
     activeTaskKey: string;
     overTaskKey: string;
     position: GroupedTaskInsertPosition;
   },
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   if (params.activeTaskKey === params.overTaskKey) {
     return view;
   }
@@ -338,11 +338,11 @@ function moveTaskOverTask(
 }
 
 function insertTaskAroundGroup(
-  view: KCodeGroupedTaskView,
-  task: KCodeTaskMeta,
+  view: TCodeGroupedTaskView,
+  task: TCodeTaskMeta,
   groupId: string,
   position: GroupedTaskInsertPosition,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const nodes = cloneNodes(view);
   const groupIndex = nodes.findIndex((node) => node.type === "group" && node.group.id === groupId);
   if (groupIndex < 0) {
@@ -353,13 +353,13 @@ function insertTaskAroundGroup(
 }
 
 function moveTaskToRootAroundGroup(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   params: {
     activeTaskKey: string;
     groupId: string;
     position: GroupedTaskInsertPosition;
   },
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const groupNode = view.nodes.find(
     (node) => node.type === "group" && node.group.id === params.groupId,
   );
@@ -376,12 +376,12 @@ function moveTaskToRootAroundGroup(
 }
 
 function moveTaskToGroupStart(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   params: {
     activeTaskKey: string;
     groupId: string;
   },
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const { nextView, task } = removeTaskFromView(view, params.activeTaskKey);
   if (!task) {
     return view;
@@ -397,12 +397,12 @@ function moveTaskToGroupStart(
 }
 
 function moveTaskToGroupEnd(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   params: {
     activeTaskKey: string;
     groupId: string;
   },
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const { nextView, task } = removeTaskFromView(view, params.activeTaskKey);
   if (!task) {
     return view;
@@ -420,7 +420,7 @@ function moveTaskToGroupEnd(
 }
 
 function moveGroupAroundTopLevelNode(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   params: {
     activeGroupId: string;
     over:
@@ -434,7 +434,7 @@ function moveGroupAroundTopLevelNode(
         };
     position: GroupedTaskInsertPosition;
   },
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   if (params.over.type === "group" && params.activeGroupId === params.over.groupId) {
     return view;
   }
@@ -471,9 +471,9 @@ function moveGroupAroundTopLevelNode(
 }
 
 function getNodeIdAfterGroup(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   groupId: string,
-): KCodeGroupedTaskViewNode | null {
+): TCodeGroupedTaskViewNode | null {
   const groupIndex = view.nodes.findIndex(
     (node) => node.type === "group" && node.group.id === groupId,
   );
@@ -481,10 +481,10 @@ function getNodeIdAfterGroup(
 }
 
 function insertTaskBeforeTopLevelNode(
-  view: KCodeGroupedTaskView,
-  task: KCodeTaskMeta,
-  beforeNode: KCodeGroupedTaskViewNode | null,
-): KCodeGroupedTaskView {
+  view: TCodeGroupedTaskView,
+  task: TCodeTaskMeta,
+  beforeNode: TCodeGroupedTaskViewNode | null,
+): TCodeGroupedTaskView {
   const nodes = cloneNodes(view);
   const insertIndex =
     beforeNode === null
@@ -502,10 +502,10 @@ function insertTaskBeforeTopLevelNode(
 }
 
 function moveTaskByMenu(
-  view: KCodeGroupedTaskView,
-  targetTask: KCodeTaskMeta,
+  view: TCodeGroupedTaskView,
+  targetTask: TCodeTaskMeta,
   targetGroupId: string | null,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const targetTaskKey = taskKey(targetTask);
   const currentGroupId = getTaskGroupIdInView(view, targetTaskKey);
   if (currentGroupId === targetGroupId) {
@@ -526,9 +526,9 @@ function moveTaskByMenu(
 }
 
 function moveTaskToTopByMenu(
-  view: KCodeGroupedTaskView,
-  targetTask: KCodeTaskMeta,
-): KCodeGroupedTaskView {
+  view: TCodeGroupedTaskView,
+  targetTask: TCodeTaskMeta,
+): TCodeGroupedTaskView {
   const targetTaskKey = taskKey(targetTask);
   const location = findTaskLocation(view, targetTaskKey);
   if (

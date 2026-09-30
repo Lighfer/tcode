@@ -4,11 +4,11 @@
  * `ISettingService.update` 只对外层字段做浅合并（` ...current, ...patch }`，嵌套对象是整体替换。
  * 因此写回必须提交完整对象：只交单个字段会让 schema 默认值把用户已选的其它字段重置。
  *
- * 纯函数模块，对 `@kcode/shared` 只用 type-only 导入，保证 `tsx --test` 直接加载；
+ * 纯函数模块，对 `@tcode/shared` 只用 type-only 导入，保证 `tsx --test` 直接加载；
  * 默认值在本模块内联（与 shared 的 `PROMPT_ENHANCE_SETTINGS_DEFAULTS` 逐字一致，
  * 由 `promptEnhance.test.ts` 的漂移断言锁定，改动默认值须两处同改）。
  */
-import type { PromptEnhanceSettings } from "@kcode/shared";
+import type { PromptEnhanceSettings } from "@tcode/shared";
 
 /** 与 shared 常量逐字一致的本地副本；两份不同步会被测试当场抓红。 */
 const PROMPT_ENHANCE_SETTINGS_LOCAL_DEFAULTS: PromptEnhanceSettings = {

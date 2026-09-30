@@ -1,4 +1,4 @@
-import { resolveModelProviderFamilyIdByProviderId } from "@kcode/shared";
+import { resolveModelProviderFamilyIdByProviderId } from "@tcode/shared";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 import type { ModelSelectGroup } from "@/ModelConfigSelect.js";
 

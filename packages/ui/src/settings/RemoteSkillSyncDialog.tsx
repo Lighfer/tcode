@@ -9,11 +9,11 @@ import {
   type SkillSyncImportResult,
   type SkillSyncRemoteStatus,
   type SkillSyncSizeLimitErrorData,
-} from "@kcode/shared";
-import type { ISkillSyncService } from "@kcode/services";
+} from "@tcode/shared";
+import type { ISkillSyncService } from "@tcode/services";
 import { Button } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog.js";
-import { useKCodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
 import {
   RemoteSkillSyncSelectionList,
   type RemoteSkillSyncRow,
@@ -156,7 +156,7 @@ function RemoteSkillSyncExistingFilterCheckbox({
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   return (
     <label className="inline-flex h-6 cursor-pointer items-center gap-2 rounded-md px-1 text-ui-base text-foreground-subtle hover:text-foreground">
@@ -182,7 +182,7 @@ function RemoteSkillSyncTargetRow({
   showExistingFilter: boolean;
   onShowExistingRemoteSkillsChange: (checked: boolean) => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   return (
     <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -212,7 +212,7 @@ function RemoteSkillSyncBulkSelectionCheckbox({
   onSelectAll: () => void;
   onClearAll: () => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const inputRef = useRef<HTMLInputElement>(null);
   const selectionState = getRemoteSkillSyncBulkSelectionState({
     selectedCount,
@@ -254,7 +254,7 @@ function RemoteSkillSyncBulkSelectionCheckbox({
 }
 
 export function RemoteSkillSyncDialog(props: RemoteSkillSyncDialogProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const {
     open,
     onOpenChange,

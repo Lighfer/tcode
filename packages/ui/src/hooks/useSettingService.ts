@@ -2,8 +2,8 @@
  * useSettingService —— 设置服务 hooks
  */
 import { useState, useEffect, useCallback } from "react";
-import { APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL, type AppSettings } from "@kcode/shared";
-import type { ISettingService } from "@kcode/services";
+import { APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL, type AppSettings } from "@tcode/shared";
+import type { ISettingService } from "@tcode/services";
 import { useServices } from "./useServices.js";
 import { usePlatform } from "./usePlatform.js";
 
@@ -106,7 +106,7 @@ async function refreshSettingsStore(settingService: ISettingService | undefined)
 
 /** 获取和更新应用设置 */
 export function useSettings() {
-  const { botsService, broadcastService, settingService, kcodeAgentService } = useServices();
+  const { broadcastService, settingService, tcodeAgentService } = useServices();
   const platform = usePlatform();
   const settingsStore = getSettingsStore(settingService);
   const [snapshot, setSnapshot] = useState<SettingsSnapshot>(settingsStore.snapshot);
@@ -154,13 +154,10 @@ export function useSettings() {
             patch.modelIoFullRetentionEnabled ??
             settingsStore.snapshot.settings?.modelIoFullRetentionEnabled === true,
         };
-        const syncResults = await Promise.allSettled([
-          kcodeAgentService.syncAppRuntimePreferences(preferences),
-          botsService.syncAppRuntimePreferences(preferences),
-        ]);
-        const syncError = syncResults.find(
-          (result): result is PromiseRejectedResult => result.status === "rejected",
-        )?.reason;
+        const syncError = await tcodeAgentService.syncAppRuntimePreferences(preferences).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
         await broadcastService.send({
           channel: APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL,
           payload: preferences,
@@ -170,15 +167,7 @@ export function useSettings() {
         }
       }
     },
-    [
-      botsService,
-      broadcastService,
-      settingService,
-      settingsStore,
-      kcodeAgentService,
-      platform,
-      refresh,
-    ],
+    [broadcastService, settingService, settingsStore, tcodeAgentService, platform, refresh],
   );
 
   return {

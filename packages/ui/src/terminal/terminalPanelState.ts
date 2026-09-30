@@ -1,5 +1,5 @@
-import type { IServiceAccessor } from "@kcode/services";
-import { createUuid } from "@kcode/shared";
+import type { IServiceAccessor } from "@tcode/services";
+import { createUuid } from "@tcode/shared";
 
 export interface TerminalSessionDescriptor {
   id: string;

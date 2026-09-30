@@ -1,4 +1,4 @@
-import type { OfficialMcpAuthFailureReason } from "@kcode/shared";
+import type { OfficialMcpAuthFailureReason } from "@tcode/shared";
 
 export type OfficialMcpCredentialOutcome = {
   ok: false;

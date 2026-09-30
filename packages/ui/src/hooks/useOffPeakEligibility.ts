@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { AppSettings } from "@kcode/shared";
+import type { AppSettings } from "@tcode/shared";
 import { useServices } from "@/hooks/useServices.js";
 import { useOffPeakTaskStore } from "@/store/offPeakTaskStore.js";
 

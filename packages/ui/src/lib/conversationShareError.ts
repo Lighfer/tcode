@@ -1,4 +1,4 @@
-import type { ConversationShareFailureIssue } from "@kcode/services";
+import type { ConversationShareFailureIssue } from "@tcode/services";
 
 interface ConversationShareErrorDetails {
   name: string;
@@ -256,6 +256,7 @@ const ISSUE_MESSAGE_IDS: Readonly<Record<ConversationShareFailureIssue["code"], 
   artifact_manifest: "conversationShare.issue.artifactManifest",
   no_shareable_content: "conversationShare.issue.noShareableContent",
   upload_incomplete: "conversationShare.issue.uploadIncomplete",
+  service_unreachable: "conversationShare.issue.serviceUnreachable",
   unknown: "conversationShare.issue.unknown",
 };
 
@@ -353,6 +354,7 @@ export function resolveConversationShareFallbackIssueCode(
   if (details.kind === "artifact_not_allowed") return "artifact_type_not_allowed";
   if (details.kind === "limit_exceeded") return "payload_limit";
   if (details.kind === "upload_incomplete") return "upload_incomplete";
+  if (details.kind === "network") return "service_unreachable";
   return "unknown";
 }
 

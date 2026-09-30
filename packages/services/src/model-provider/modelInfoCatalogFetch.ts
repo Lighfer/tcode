@@ -1,3 +1,4 @@
+import { resolveRuntimeTCodeEndpointOrigin } from "@tcode/shared";
 import type { CatalogModelInfo } from "./modelInfoCatalog.js";
 import {
   findLiteLlmInfo,
@@ -6,13 +7,23 @@ import {
   mergeCatalogModelInfo,
 } from "./modelInfoCatalog.js";
 
-const MODELS_DEV_URL = "https://models.dev/api.json";
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/models";
-const LITELLM_URL =
-  "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const CATALOG_TIMEOUT_MS = 8_000;
 
 type CatalogKind = "models-dev" | "openrouter" | "litellm";
+
+/**
+ * 公开模型目录（models.dev、OpenRouter、LiteLLM）的 JSON 由内网 Hub 静态托管，
+ * 客户端不会直连公网；管理员把三份文件放到 Hub 的 static/catalog 下即可启用，缺失时按目录不可用处理。
+ */
+const CATALOG_PATHS: Readonly<Record<CatalogKind, string>> = {
+  "models-dev": "/catalog/models-dev.json",
+  openrouter: "/catalog/openrouter-models.json",
+  litellm: "/catalog/litellm-prices.json",
+};
+
+function catalogUrl(kind: CatalogKind): string {
+  return `${resolveRuntimeTCodeEndpointOrigin()}${CATALOG_PATHS[kind]}`;
+}
 
 const catalogCache = new Map<CatalogKind, unknown>();
 const catalogMisses = new Set<CatalogKind>();
@@ -40,9 +51,9 @@ export async function warmupPublicModelCatalogs(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<void> {
   await Promise.all([
-    loadCatalog("models-dev", MODELS_DEV_URL, fetchImpl),
-    loadCatalog("openrouter", OPENROUTER_URL, fetchImpl),
-    loadCatalog("litellm", LITELLM_URL, fetchImpl),
+    loadCatalog("models-dev", fetchImpl),
+    loadCatalog("openrouter", fetchImpl),
+    loadCatalog("litellm", fetchImpl),
   ]);
 }
 
@@ -52,9 +63,9 @@ export async function lookupPublicModelInfo(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<CatalogModelInfo | undefined> {
   const [modelsDev, openRouter, liteLlm] = await Promise.all([
-    loadCatalog("models-dev", MODELS_DEV_URL, fetchImpl),
-    loadCatalog("openrouter", OPENROUTER_URL, fetchImpl),
-    loadCatalog("litellm", LITELLM_URL, fetchImpl),
+    loadCatalog("models-dev", fetchImpl),
+    loadCatalog("openrouter", fetchImpl),
+    loadCatalog("litellm", fetchImpl),
   ]);
   let info: CatalogModelInfo | undefined;
   const modelsDevInfo = modelsDev ? findModelsDevInfo(modelsDev, modelId) : undefined;
@@ -84,16 +95,12 @@ export async function enrichProviderModelInfo(
   return result;
 }
 
-async function loadCatalog(
-  kind: CatalogKind,
-  url: string,
-  fetchImpl: typeof fetch,
-): Promise<unknown> {
+async function loadCatalog(kind: CatalogKind, fetchImpl: typeof fetch): Promise<unknown> {
   if (catalogCache.has(kind)) return catalogCache.get(kind);
   if (catalogMisses.has(kind)) return undefined;
   const pending = catalogInflight.get(kind);
   if (pending) return pending;
-  const request = fetchCatalog(url, fetchImpl).then((result) => {
+  const request = fetchCatalog(catalogUrl(kind), fetchImpl).then((result) => {
     if (result.kind === "hit") {
       catalogCache.set(kind, result.payload);
       return result.payload;

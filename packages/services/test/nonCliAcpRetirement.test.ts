@@ -6,15 +6,15 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  KCODE_PROTOCOL_NAME,
-  KCODE_PROTOCOL_VERSION,
-  kcodeSessionStateSnapshotSchema,
-} from "@kcode/shared";
+  TCODE_PROTOCOL_NAME,
+  TCODE_PROTOCOL_VERSION,
+  tcodeSessionStateSnapshotSchema,
+} from "@tcode/shared";
 import { TaskIndexRepo } from "../src/session/taskIndexRepo.js";
-import { createKCodeTaskServiceAdapter } from "../src/kcode-agent/kcodeTaskServiceAdapter.js";
+import { createTCodeTaskServiceAdapter } from "../src/tcode-agent/tcodeTaskServiceAdapter.js";
 import {
   getLegacyTaskSessionSnapshotPath,
-  getKCodeDataRootDir,
+  getTCodeDataRootDir,
   setDataBaseDir,
 } from "../src/paths.js";
 import { createMemoryService } from "../src/memory/memoryService.js";
@@ -33,12 +33,12 @@ const meta = {
 };
 
 test("current Project Memory catalog and files remain readable", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "kcode-current-memory-"));
+  const dir = await mkdtemp(join(tmpdir(), "tcode-current-memory-"));
   setDataBaseDir(dir);
   try {
     const workspaceId = "example-0123456789abcdef";
     const memoryRoot = join(
-      getKCodeDataRootDir(),
+      getTCodeDataRootDir(),
       "cli",
       "memories",
       "projects",
@@ -65,7 +65,7 @@ test("current Project Memory catalog and files remain readable", async () => {
 });
 
 test("opening the task index leaves retired ACP IDs and user rows untouched", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "kcode-acp-index-"));
+  const dir = await mkdtemp(join(tmpdir(), "tcode-acp-index-"));
   const path = join(dir, "tasks.sqlite");
   const repo = new TaskIndexRepo(path);
   try {
@@ -97,7 +97,7 @@ test("opening the task index leaves retired ACP IDs and user rows untouched", as
 });
 
 test("missing sessions report the owner error even when a valid ACP snapshot exists", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "kcode-acp-snapshot-"));
+  const dir = await mkdtemp(join(tmpdir(), "tcode-acp-snapshot-"));
   setDataBaseDir(dir);
   const path = getLegacyTaskSessionSnapshotPath(meta.workspacePath, meta.taskId);
   const snapshot = parseLegacyTaskSessionFile({ meta, messages: [], toolCalls: [] });
@@ -106,14 +106,14 @@ test("missing sessions report the owner error even when a valid ACP snapshot exi
   await writeFile(path, content);
   const ownerError = new Error(`Session not found: ${meta.taskId}`);
   const disposable = () => ({ dispose() {} });
-  type Options = Parameters<typeof createKCodeTaskServiceAdapter>[0];
-  const service = createKCodeTaskServiceAdapter({
-    kcodeAgentService: {
+  type Options = Parameters<typeof createTCodeTaskServiceAdapter>[0];
+  const service = createTCodeTaskServiceAdapter({
+    tcodeAgentService: {
       async resumeSession() {
         throw ownerError;
       },
       disposeAll() {},
-    } as unknown as Options["kcodeAgentService"],
+    } as unknown as Options["tcodeAgentService"],
     taskIndexRepo: {
       async getTaskMeta() {
         return meta;
@@ -142,8 +142,8 @@ test("missing sessions report the owner error even when a valid ACP snapshot exi
 });
 
 test("current session recovery preserves Desktop and replayable projections", async () => {
-  const snapshot = kcodeSessionStateSnapshotSchema.parse({
-    protocol: { name: KCODE_PROTOCOL_NAME, version: KCODE_PROTOCOL_VERSION },
+  const snapshot = tcodeSessionStateSnapshotSchema.parse({
+    protocol: { name: TCODE_PROTOCOL_NAME, version: TCODE_PROTOCOL_VERSION },
     session: {
       sessionId: meta.taskId,
       workspace: { workspacePath: meta.workspacePath, workspaceKey: meta.workspacePath },
@@ -175,18 +175,18 @@ test("current session recovery preserves Desktop and replayable projections", as
     messages: [],
     slashCommands: [{ name: "compact", description: "Compact" }],
   });
-  type Options = Parameters<typeof createKCodeTaskServiceAdapter>[0];
+  type Options = Parameters<typeof createTCodeTaskServiceAdapter>[0];
   const disposable = () => ({ dispose() {} });
   const resumed: unknown[] = [];
   const indexed: unknown[] = [];
-  const service = createKCodeTaskServiceAdapter({
-    kcodeAgentService: {
+  const service = createTCodeTaskServiceAdapter({
+    tcodeAgentService: {
       async resumeSession(params: unknown) {
         resumed.push(params);
         return snapshot;
       },
       disposeAll() {},
-    } as unknown as Options["kcodeAgentService"],
+    } as unknown as Options["tcodeAgentService"],
     taskIndexRepo: {
       async getTaskMeta() {
         return meta;
@@ -224,10 +224,10 @@ test("current session recovery preserves Desktop and replayable projections", as
 });
 
 test("current Provider configuration starts without an old config migration callback", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "kcode-provider-current-"));
+  const dir = await mkdtemp(join(tmpdir(), "tcode-provider-current-"));
   const runtime = createProviderConfigRuntime({
-    kcodeBuiltinFilePath: fileURLToPath(
-      new URL("../../../config/provider/kcode-builtin.json", import.meta.url),
+    tcodeBuiltinFilePath: fileURLToPath(
+      new URL("../../../config/provider/tcode-builtin.json", import.meta.url),
     ),
     personalFilePath: join(dir, "personal.json"),
     personalPollingIntervalMs: false,
@@ -236,7 +236,7 @@ test("current Provider configuration starts without an old config migration call
   try {
     await runtime.start();
     const config = await runtime.configService.read();
-    assert.ok(config.kcodeBuiltinRevision);
+    assert.ok(config.tcodeBuiltinRevision);
     assert.deepEqual(config.personalProviderOrder, []);
     assert.deepEqual(config.personalProviders.toJSON(), []);
   } finally {

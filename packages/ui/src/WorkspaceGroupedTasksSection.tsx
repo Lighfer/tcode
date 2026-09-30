@@ -18,11 +18,11 @@ import type {
   DragStartEvent,
   DropAnimation,
 } from "@dnd-kit/core";
-import type { KCodeGroupedTaskView, KCodeTaskGroupColor } from "@kcode/services";
-import { OFF_PEAK_DEFAULT_GROUP_ID, type KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeGroupedTaskView, TCodeTaskGroupColor } from "@tcode/services";
+import { OFF_PEAK_DEFAULT_GROUP_ID, type TCodeTaskMeta } from "@tcode/shared";
 import { createPortal } from "react-dom";
 import { cn } from "@/components/lib/utils.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { TaskRenameDialog } from "@/TaskRenameDialog.js";
 import { shouldHideGroupedTaskContent, useGroupedTaskView } from "@/hooks/useGroupedTaskView.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
@@ -31,7 +31,7 @@ import { getPathLeaf } from "@/lib/path.js";
 import { resolveTaskFileTreeTargetFromTabs } from "@/lib/taskFileTreeTarget.js";
 import { toast } from "@/components/ui/toast.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
-import { selectWorkspaceKCodeState, useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import { selectWorkspaceTCodeState, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import { buildWorkspaceServiceLookup } from "@/lib/workspaceServiceResolver.js";
 import { applyTaskQueryCacheMutation } from "@/store/taskQueryCacheStore.js";
@@ -198,10 +198,10 @@ const groupedTaskCollisionDetection: CollisionDetection = (args) => {
 };
 
 function getGroupedTaskOverTaskPreviewView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   event: DragOverEvent,
   position: GroupedTaskDragDirectionPosition,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const activeTaskKey = getGroupedTaskDragTaskKey(event.active.data.current);
   const overTaskKey = getGroupedTaskDragTaskKey(event.over?.data.current);
   if (!activeTaskKey || !overTaskKey || activeTaskKey === overTaskKey) {
@@ -215,10 +215,10 @@ function getGroupedTaskOverTaskPreviewView(
 }
 
 function getGroupedTaskOverCollapsedGroupPreviewView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   event: DragOverEvent,
   position: GroupedTaskDragDirectionPosition,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const activeTaskKey = getGroupedTaskDragTaskKey(event.active.data.current);
   const overGroupId = getGroupedTaskCollapsedOverGroupId(event.over?.data.current);
   if (!activeTaskKey || !overGroupId) {
@@ -232,10 +232,10 @@ function getGroupedTaskOverCollapsedGroupPreviewView(
 }
 
 function getGroupedTaskOverGroupHeaderPreviewView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   event: DragOverEvent,
   position: GroupedTaskDragDirectionPosition,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const activeTaskKey = getGroupedTaskDragTaskKey(event.active.data.current);
   const overGroupId = getGroupedTaskHeaderOverGroupId(event.over?.data.current);
   if (!activeTaskKey || !overGroupId) {
@@ -255,10 +255,10 @@ function getGroupedTaskOverGroupHeaderPreviewView(
 }
 
 function getGroupedTaskOverGroupFooterPreviewView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   event: DragOverEvent,
   position: GroupedTaskDragDirectionPosition,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const activeTaskKey = getGroupedTaskDragTaskKey(event.active.data.current);
   const overGroupId = getGroupedTaskFooterOverGroupId(event.over?.data.current);
   if (!activeTaskKey || !overGroupId) {
@@ -278,9 +278,9 @@ function getGroupedTaskOverGroupFooterPreviewView(
 }
 
 function getGroupedTaskOverEmptyDropZonePreviewView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   event: DragOverEvent,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const activeTaskKey = getGroupedTaskDragTaskKey(event.active.data.current);
   const overGroupId = getGroupedTaskEmptyOverGroupId(event.over?.data.current);
   if (!activeTaskKey || !overGroupId) {
@@ -293,10 +293,10 @@ function getGroupedTaskOverEmptyDropZonePreviewView(
 }
 
 function getGroupedGroupOverGroupPreviewView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   event: DragOverEvent,
   position: GroupedTaskDragDirectionPosition,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const activeGroupId = getGroupedTaskDragGroupId(event.active.data.current);
   const overGroupId = getGroupedGroupOverGroupId(event.over?.data.current);
   if (!activeGroupId || !overGroupId || activeGroupId === overGroupId) {
@@ -310,10 +310,10 @@ function getGroupedGroupOverGroupPreviewView(
 }
 
 function getGroupedGroupOverTaskPreviewView(
-  view: KCodeGroupedTaskView,
+  view: TCodeGroupedTaskView,
   event: DragOverEvent,
   position: GroupedTaskDragDirectionPosition,
-): KCodeGroupedTaskView {
+): TCodeGroupedTaskView {
   const activeGroupId = getGroupedTaskDragGroupId(event.active.data.current);
   const overTaskKey = getGroupedTaskDragTaskKey(event.over?.data.current);
   if (!activeGroupId || !overTaskKey) {
@@ -326,7 +326,7 @@ function getGroupedGroupOverTaskPreviewView(
   });
 }
 
-function getGroupedTaskViewSignature(view: KCodeGroupedTaskView): string {
+function getGroupedTaskViewSignature(view: TCodeGroupedTaskView): string {
   return view.nodes
     .map((node) =>
       node.type === "task"
@@ -555,7 +555,7 @@ export function WorkspaceGroupedTasksSection({
   /** 闲时系统分组的「+」/右键新建路由到 Automations 主视图。 */
   onOpenAutomations?: () => void;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const baseServices = useBaseWorkspaceServices();
   const sessionsById = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
   const sessionIdByWorkspaceIdentity = useRemoteWorkspaceSessionStore(
@@ -576,22 +576,22 @@ export function WorkspaceGroupedTasksSection({
     () => buildWorkspaceServiceLookup(workspaceTabs, baseServices, serviceResolverState),
     [baseServices, serviceResolverState, workspaceTabs],
   );
-  const removeTaskState = useKCodeSessionStore((state) => state.removeTaskState);
-  const upsertOptimisticTaskListItem = useKCodeSessionStore(
+  const removeTaskState = useTCodeSessionStore((state) => state.removeTaskState);
+  const upsertOptimisticTaskListItem = useTCodeSessionStore(
     (state) => state.upsertOptimisticTaskListItem,
   );
-  const setTaskUnreadIndicator = useKCodeSessionStore((state) => state.setTaskUnreadIndicator);
-  const groupedDraftTask = useKCodeSessionStore(
+  const setTaskUnreadIndicator = useTCodeSessionStore((state) => state.setTaskUnreadIndicator);
+  const groupedDraftTask = useTCodeSessionStore(
     (state) =>
-      selectWorkspaceKCodeState(state, activeWorkspacePath, activeWorkspaceIdentity)
+      selectWorkspaceTCodeState(state, activeWorkspacePath, activeWorkspaceIdentity)
         .groupedDraftTask,
   );
-  const groupedDraftFocusVersion = useKCodeSessionStore(
+  const groupedDraftFocusVersion = useTCodeSessionStore(
     (state) =>
-      selectWorkspaceKCodeState(state, activeWorkspacePath, activeWorkspaceIdentity)
+      selectWorkspaceTCodeState(state, activeWorkspacePath, activeWorkspaceIdentity)
         .draftFocusVersion,
   );
-  const clearGroupedDraftTask = useKCodeSessionStore((state) => state.clearGroupedDraftTask);
+  const clearGroupedDraftTask = useTCodeSessionStore((state) => state.clearGroupedDraftTask);
   const {
     view: authoritativeView,
     setView,
@@ -631,8 +631,8 @@ export function WorkspaceGroupedTasksSection({
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const groupMenuItemsRef = useRef<TaskGroupMenuItem[]>([]);
   const groupIdsRef = useRef<string[]>([]);
-  const dragOriginViewRef = useRef<KCodeGroupedTaskView | null>(null);
-  const dragPreviewViewRef = useRef<KCodeGroupedTaskView | null>(null);
+  const dragOriginViewRef = useRef<TCodeGroupedTaskView | null>(null);
+  const dragPreviewViewRef = useRef<TCodeGroupedTaskView | null>(null);
   const lastDragOverEventRef = useRef<DragOverEvent | null>(null);
   const createDraftContextRef = useRef({
     activeTaskId,
@@ -857,7 +857,7 @@ export function WorkspaceGroupedTasksSection({
   );
 
   const getTaskWorkspaceLabel = useCallback(
-    (task: KCodeTaskMeta) => {
+    (task: TCodeTaskMeta) => {
       const tab = workspaceTabByKey.get(
         buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity),
       );
@@ -883,14 +883,14 @@ export function WorkspaceGroupedTasksSection({
   }, [activeWorkspaceIdentity, activeWorkspacePath, intl, workspaceTabByKey]);
 
   const getTaskRemoteSessionId = useCallback(
-    (task: KCodeTaskMeta) =>
+    (task: TCodeTaskMeta) =>
       workspaceServiceLookup.get(buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity))
         ?.remoteSessionId,
     [workspaceServiceLookup],
   );
 
   const handleOpenTaskFileTree = useCallback(
-    (task: KCodeTaskMeta) => {
+    (task: TCodeTaskMeta) => {
       const target = resolveTaskFileTreeTargetFromTabs(task, workspaceTabs);
       if (!onOpenFileTree || !target) {
         return;
@@ -943,13 +943,13 @@ export function WorkspaceGroupedTasksSection({
     setRenameDraft("");
   }, []);
 
-  const handleStartRenameTask = useCallback((task: KCodeTaskMeta) => {
+  const handleStartRenameTask = useCallback((task: TCodeTaskMeta) => {
     setRenamingTaskKey(taskKey(task));
     setRenameDraft(task.title ?? "");
   }, []);
 
   const handleMoveTaskToGroup = useCallback(
-    (task: KCodeTaskMeta, groupId: string | null) => {
+    (task: TCodeTaskMeta, groupId: string | null) => {
       // archivingTaskKeys 过滤后的 view 只用于渲染；若拿它计算并持久化排序，
       // 归档请求失败前的任意结构变更都会把被隐藏任务从权威分组中永久删除。
       const nextView = moveTaskByMenu(authoritativeView, task, groupId);
@@ -964,7 +964,7 @@ export function WorkspaceGroupedTasksSection({
   );
 
   const handleMoveTaskToTop = useCallback(
-    (task: KCodeTaskMeta) => {
+    (task: TCodeTaskMeta) => {
       const nextView = moveTaskToTopByMenu(authoritativeView, task);
       if (nextView === authoritativeView) {
         return;
@@ -1001,7 +1001,7 @@ export function WorkspaceGroupedTasksSection({
     }
 
     try {
-      const meta = await workspaceServices.services.kcodeTaskService.renameTask({
+      const meta = await workspaceServices.services.tcodeTaskService.renameTask({
         taskId: task.taskId,
         workspacePath: task.workspacePath,
         title: normalizedTitle,
@@ -1037,7 +1037,7 @@ export function WorkspaceGroupedTasksSection({
   ]);
 
   const handleMarkTaskAsUnread = useCallback(
-    (task: KCodeTaskMeta) => {
+    (task: TCodeTaskMeta) => {
       const workspaceServices = workspaceServiceLookup.get(
         buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity),
       );
@@ -1045,7 +1045,7 @@ export function WorkspaceGroupedTasksSection({
         return;
       }
 
-      void workspaceServices.services.kcodeTaskService
+      void workspaceServices.services.tcodeTaskService
         .setTaskUnread({
           taskId: task.taskId,
           workspacePath: task.workspacePath,
@@ -1071,7 +1071,7 @@ export function WorkspaceGroupedTasksSection({
   );
 
   const handleCloseTask = useCallback(
-    (task: KCodeTaskMeta) => {
+    (task: TCodeTaskMeta) => {
       const workspaceServices = workspaceServiceLookup.get(
         buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity),
       );
@@ -1087,7 +1087,7 @@ export function WorkspaceGroupedTasksSection({
         return new Set(current).add(closingTaskKey);
       });
 
-      void workspaceServices.services.kcodeTaskService
+      void workspaceServices.services.tcodeTaskService
         .archiveTask({
           taskId: task.taskId,
           workspacePath: task.workspacePath,
@@ -1138,7 +1138,7 @@ export function WorkspaceGroupedTasksSection({
   );
 
   const handleUpdateGroupColor = useCallback(
-    (groupId: string, color: KCodeTaskGroupColor) => {
+    (groupId: string, color: TCodeTaskGroupColor) => {
       void updateGroupColor(groupId, color).catch(() => {
         toast(intl.formatMessage({ id: "taskGroup.colorFailed" }));
       });
@@ -1164,7 +1164,7 @@ export function WorkspaceGroupedTasksSection({
   }, []);
 
   const setViewWithGroupedTaskAnimation = useCallback(
-    (nextView: KCodeGroupedTaskView) => {
+    (nextView: TCodeGroupedTaskView) => {
       const previousRects = collectGroupedTaskLayoutRects(groupedSectionRootRef.current);
       setView(nextView);
       if (layoutAnimationFrameRef.current !== null) {
@@ -1239,7 +1239,7 @@ export function WorkspaceGroupedTasksSection({
       const activeTask = findTaskInGroupedView(view, nextActiveTaskKey);
       if (activeTask) {
         workbenchDragPayloadRef.current = {
-          kind: "kcode/session",
+          kind: "tcode/session",
           workspacePath: activeTask.workspacePath,
           workspaceIdentity: activeTask.workspaceIdentity,
           remoteSessionId: getTaskRemoteSessionId(activeTask),
@@ -1518,7 +1518,7 @@ export function WorkspaceGroupedTasksSection({
   ]);
 
   const renderTopLevelNode = useCallback(
-    (node: KCodeGroupedTaskView["nodes"][number]) =>
+    (node: TCodeGroupedTaskView["nodes"][number]) =>
       node.type === "group" ? (
         <div key={node.group.id} data-grouped-layout-key={`group:${node.group.id}`}>
           <GroupItem

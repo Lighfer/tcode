@@ -7,11 +7,11 @@ import {
   type CommandEnvelope,
   type CommandPayloadMap,
   type CommandType,
-} from "@kcode/shared/kcode-protocol-v4";
-import { uuidv7 } from "@kcode/shared";
-export { uuidv7 } from "@kcode/shared";
+} from "@tcode/shared/tcode-protocol-v4";
+import { uuidv7 } from "@tcode/shared";
+export { uuidv7 } from "@tcode/shared";
 
-const CLIENT_ID_STORAGE_KEY = "kcode-v4-client-id:v1";
+const CLIENT_ID_STORAGE_KEY = "tcode-v4-client-id:v1";
 let cachedClientId: string | null = null;
 
 /**

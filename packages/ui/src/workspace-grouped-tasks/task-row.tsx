@@ -3,11 +3,10 @@ import { memo, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import type { UniqueIdentifier } from "@dnd-kit/core";
-import { isCronTask, isOffPeakTask, type KCodeTaskMeta } from "@kcode/shared";
+import { isCronTask, isOffPeakTask, type TCodeTaskMeta } from "@tcode/shared";
 import { ArrowUpToLine, Clock, Cloud, Folder, ListTree, LoaderIcon, Moon, X } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
 import { Badge } from "@/components/ui/badge.js";
-import { toast } from "@/components/ui/toast.js";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu.js";
 import {
   Tooltip,
@@ -15,15 +14,14 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   deriveTaskLeadingIndicator,
   formatTaskRelativeTime,
 } from "@/lib/taskListItemPresentation.js";
 import { getTaskChangeSummary } from "@/lib/taskChangeSummary.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
-import { openKCodeGitHubIssue } from "@/lib/productIssues.js";
+import { showTCodeFeedbackTip } from "@/lib/tcodeFeedback.js";
 import { useTaskListItemContextActions } from "@/useTaskListItemContextActions.js";
 import { getTaskListAttention, getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 import { GroupedTaskContextMenuContent } from "@/workspace-grouped-tasks/task-context-menu-content.js";
@@ -63,7 +61,7 @@ function GroupedTaskRowComponent({
   dragOverlay,
   tooltipsDisabled,
 }: {
-  task: KCodeTaskMeta;
+  task: TCodeTaskMeta;
   currentGroupId?: string;
   groups: TaskGroupMenuItem[];
   remoteSessionId?: string;
@@ -72,19 +70,19 @@ function GroupedTaskRowComponent({
   activeTaskId: string | null;
   workspaceLabel: string;
   onSelectTask: (workspacePath: string, taskId: string, workspaceIdentity?: string) => void;
-  onCloseTask: (task: KCodeTaskMeta) => void;
-  onOpenFileTree?: (task: KCodeTaskMeta) => void;
-  onMoveTaskToGroup: (task: KCodeTaskMeta, groupId: string | null) => void;
-  onMoveTaskToTop: (task: KCodeTaskMeta) => void;
-  onStartRenameTask: (task: KCodeTaskMeta) => void;
-  onArchiveTask: (task: KCodeTaskMeta) => void;
-  onMarkTaskAsUnread: (task: KCodeTaskMeta) => void;
+  onCloseTask: (task: TCodeTaskMeta) => void;
+  onOpenFileTree?: (task: TCodeTaskMeta) => void;
+  onMoveTaskToGroup: (task: TCodeTaskMeta, groupId: string | null) => void;
+  onMoveTaskToTop: (task: TCodeTaskMeta) => void;
+  onStartRenameTask: (task: TCodeTaskMeta) => void;
+  onArchiveTask: (task: TCodeTaskMeta) => void;
+  onMarkTaskAsUnread: (task: TCodeTaskMeta) => void;
   dragId?: UniqueIdentifier;
   dragging?: boolean;
   dragOverlay?: boolean;
   tooltipsDisabled?: boolean;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const workspaceActionsDisabled = useOptionalTabStore((state) =>
     isWorkspaceReadOnly(state, task.workspacePath, task.workspaceIdentity),
   );
@@ -246,7 +244,6 @@ function GroupedTaskRowComponent({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(hover: none)").matches,
   );
-  const platform = usePlatform();
   const {
     taskSessionFile,
     taskNativeSessionLogFile,
@@ -288,10 +285,6 @@ function GroupedTaskRowComponent({
       return;
     }
     onMoveTaskToTop(task);
-  };
-  const handleOpenTaskFeedback = async () => {
-    await openKCodeGitHubIssue(platform);
-    toast(intl.formatMessage({ id: "taskList.feedbackOpened" }));
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) {
@@ -495,7 +488,7 @@ function GroupedTaskRowComponent({
           onMarkTaskAsUnread={onMarkTaskAsUnread}
           onOpenTaskPathInFileManager={() => void handleOpenTaskPathInFileManager()}
           onCopyText={(label, text) => void handleCopyText(label, text)}
-          onOpenTaskFeedback={() => void handleOpenTaskFeedback()}
+          onOpenTaskFeedback={() => showTCodeFeedbackTip(intl)}
           disabledReason={workspaceActionsDisabledReason}
         />
       ) : null}

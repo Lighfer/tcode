@@ -1,4 +1,4 @@
-import type { RendererActionTraceGroup } from "@kcode/shared";
+import type { RendererActionTraceGroup } from "@tcode/shared";
 
 export const CORE_USER_ACTION_FEATURES = {
   "workspace.local.lifecycle": ["open", "switch", "close"],

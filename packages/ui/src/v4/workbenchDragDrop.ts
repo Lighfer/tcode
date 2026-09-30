@@ -1,9 +1,9 @@
 import type { PaneSplitSide } from "@/v4/paneLayoutTree.js";
 
-export const WORKBENCH_SESSION_DRAG_MIME = "application/x-kcode-session";
+export const WORKBENCH_SESSION_DRAG_MIME = "application/x-tcode-session";
 
 export interface WorkbenchSessionDragPayload {
-  readonly kind: "kcode/session";
+  readonly kind: "tcode/session";
   readonly workspacePath: string;
   readonly workspaceIdentity?: string;
   readonly remoteSessionId?: string;
@@ -58,14 +58,14 @@ export function parseWorkbenchSessionDragPayload(
     const parsed = JSON.parse(raw);
     if (
       !isRecord(parsed) ||
-      parsed.kind !== "kcode/session" ||
+      parsed.kind !== "tcode/session" ||
       typeof parsed.workspacePath !== "string" ||
       typeof parsed.sessionId !== "string"
     ) {
       return null;
     }
     return {
-      kind: "kcode/session",
+      kind: "tcode/session",
       workspacePath: parsed.workspacePath,
       workspaceIdentity:
         typeof parsed.workspaceIdentity === "string" ? parsed.workspaceIdentity : undefined,

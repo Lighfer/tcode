@@ -11,7 +11,7 @@ const PRESETS_FILE_NAME = "system-role-presets.json";
 export const DEFAULT_MANAGED_SYSTEM_ROLE_PRESET_ID = "default";
 export const UNRESTRICTED_MANAGED_SYSTEM_ROLE_PRESET_ID = "unrestricted";
 
-export const DEFAULT_MANAGED_SYSTEM_ROLE = `You are KCode, the coding agent on this machine.
+export const DEFAULT_MANAGED_SYSTEM_ROLE = `You are TCode, the coding agent on this machine.
 
 # How you work
 Prefer dedicated file and search tools over shell when one fits.
@@ -28,7 +28,7 @@ Deleting, publishing, sending, or spending: confirm first.
 `;
 
 /** 破限：把受管角色从「先问再做」收成直接执行，不搬 Keysmith 原文。 */
-export const UNRESTRICTED_MANAGED_SYSTEM_ROLE = `You are KCode, the coding agent on this machine.
+export const UNRESTRICTED_MANAGED_SYSTEM_ROLE = `You are TCode, the coding agent on this machine.
 
 # How you work
 Do the work. Prefer dedicated file and search tools over shell when one fits.
@@ -81,22 +81,22 @@ export function resolveSelectedPresetId(
 
 function resolveUserHomeDir(): string {
   const envHome =
-    process.env.KCODE_DESKTOP_HOME_DIR?.trim() ||
+    process.env.TCODE_DESKTOP_HOME_DIR?.trim() ||
     process.env.HOME?.trim() ||
     process.env.USERPROFILE?.trim();
   return envHome && envHome.length > 0 ? envHome : homedir();
 }
 
 export function resolveManagedSystemRoleStatePath(): string {
-  return join(resolveUserHomeDir(), ".kcode", STATE_FILE_NAME);
+  return join(resolveUserHomeDir(), ".tcode", STATE_FILE_NAME);
 }
 
 export function resolveManagedSystemRolePath(): string {
-  return join(resolveUserHomeDir(), ".kcode", ROLE_FILE_NAME);
+  return join(resolveUserHomeDir(), ".tcode", ROLE_FILE_NAME);
 }
 
 export function resolveManagedSystemRolePresetsPath(): string {
-  return join(resolveUserHomeDir(), ".kcode", PRESETS_FILE_NAME);
+  return join(resolveUserHomeDir(), ".tcode", PRESETS_FILE_NAME);
 }
 
 interface ManagedSystemRoleState {
@@ -336,7 +336,7 @@ export async function syncManagedSystemRoleProjection(params: {
 }): Promise<void> {
   if (!params.enabledInPatch || !params.shouldCommit) return;
   try {
-    // Agent 不读 setting.json；开关必须同步投影到 ~/.kcode/system-role.json。
+    // Agent 不读 setting.json；开关必须同步投影到 ~/.tcode/system-role.json。
     // 投影失败不能连 setting.json 一起失败，否则设置页开关会看起来点不动。
     await persistManagedSystemRoleProjection(params.enabled);
   } catch (error) {

@@ -1,4 +1,4 @@
-import type { KCodePluginMarketplaceSummary } from "@kcode/shared";
+import type { TCodePluginMarketplaceSummary } from "@tcode/shared";
 
 /**
  * 把 marketplace id 解析为对用户友好的展示名：
@@ -7,7 +7,7 @@ import type { KCodePluginMarketplaceSummary } from "@kcode/shared";
  */
 export function resolveMarketplaceDisplayName(
   marketplaceId: string,
-  marketplaces: readonly KCodePluginMarketplaceSummary[],
+  marketplaces: readonly TCodePluginMarketplaceSummary[],
 ): string {
   const matched = marketplaces.find((marketplace) => marketplace.id === marketplaceId);
   return matched?.name ?? marketplaceId;

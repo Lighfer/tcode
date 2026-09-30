@@ -544,10 +544,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @reduxjs/toolkit@2.12.0 — MIT
 
-- @rive-app/react-webgl2@4.28.0 — MIT
-
-- @rive-app/webgl2@2.37.1 — MIT
-
 - @rrweb/types@2.1.6 — MIT
 
 - @rrweb/utils@2.1.6 — MIT
@@ -878,8 +874,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - callsites@3.1.0 — MIT
 
-- camelcase@5.3.1 — MIT
-
 - caniuse-lite@1.0.30001787 — CC-BY-4.0
 
 - ccount@2.0.1 — MIT
@@ -913,8 +907,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - cli-spinners@2.9.2 — MIT
 
 - cli-width@4.1.0 — ISC
-
-- cliui@6.0.0 — ISC
 
 - cliui@8.0.1 — ISC
 
@@ -1070,8 +1062,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - dayjs@1.11.20 — MIT
 
-- decamelize@1.2.0 — MIT
-
 - decimal.js-light@2.5.1 — MIT
 
 - decode-named-character-reference@1.3.0 — MIT
@@ -1115,8 +1105,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - diff@8.0.4 — BSD-3-Clause
 
 - diff@9.0.0 — BSD-3-Clause
-
-- dijkstrajs@1.0.3 — MIT
 
 - docx-preview@0.4.0 — Apache-2.0
 
@@ -1251,8 +1239,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - fill-range@7.1.1 — MIT
 
 - finalhandler@2.1.1 — MIT
-
-- find-up@4.1.0 — MIT
 
 - follow-redirects@1.16.0 — MIT
 
@@ -1534,8 +1520,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - linkify-it@3.0.3 — MIT
 
-- locate-path@5.0.0 — MIT
-
 - lodash-es@4.18.1 — MIT
 
 - lodash.escaperegexp@4.1.2 — MIT
@@ -1800,12 +1784,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - p-cancelable@2.1.1 — MIT
 
-- p-limit@2.3.0 — MIT
-
-- p-locate@4.1.0 — MIT
-
-- p-try@2.2.0 — MIT
-
 - pac-proxy-agent@9.0.1 — MIT
 
 - pac-resolver@9.0.1 — MIT
@@ -1840,8 +1818,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - path-data-parser@0.1.0 — MIT
 
-- path-exists@4.0.0 — MIT
-
 - path-key@3.1.1 — MIT
 
 - path-key@4.0.0 — MIT
@@ -1871,8 +1847,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - pkg-types@1.3.1 — MIT
 
 - playwright-core@1.59.1 — Apache-2.0
-
-- pngjs@5.0.0 — MIT
 
 - pngjs@6.0.0 — MIT
 
@@ -1913,8 +1887,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - proxy-from-env@2.1.0 — MIT
 
 - pump@3.0.4 — MIT
-
-- qrcode@1.5.4 — MIT
 
 - qs@6.15.1 — BSD-3-Clause
 
@@ -2004,8 +1976,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - require-from-string@2.0.2 — MIT
 
-- require-main-filename@2.0.0 — ISC
-
 - reselect@5.1.1 — MIT
 
 - resolve-alpn@1.2.1 — MIT
@@ -2063,8 +2033,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 - serialize-error@7.0.1 — MIT
 
 - serve-static@2.2.1 — MIT
-
-- set-blocking@2.0.0 — ISC
 
 - setimmediate@1.0.5 — MIT
 
@@ -2332,8 +2300,6 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - whatwg-mimetype@4.0.0 — MIT
 
-- which-module@2.0.1 — ISC
-
 - which@2.0.2 — ISC
 
 - which@4.0.0 — ISC
@@ -2362,19 +2328,13 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - xss@1.0.15 — MIT
 
-- y18n@4.0.3 — ISC
-
 - y18n@5.0.8 — ISC
 
 - yallist@3.1.1 — ISC
 
 - yaml@2.9.0 — ISC
 
-- yargs-parser@18.1.3 — ISC
-
 - yargs-parser@21.1.1 — ISC
-
-- yargs@15.4.1 — MIT
 
 - yargs@17.7.2 — MIT
 
@@ -2450,15 +2410,15 @@ The original import revisions of copied components are not recorded in the curre
 
 - ai-elements (Apache-2.0): packages/ui/src/components/ai-elements, .agents/skills/ai-elements. License reference: https://raw.githubusercontent.com/vercel/ai-elements/6a9d5b1822ffb10bba4bd97175f01edd7d8651cd/LICENSE. Original import revision: not recorded.
 
-- Fig autocomplete registry (MIT): apps/kcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.ts. License reference: https://raw.githubusercontent.com/withfig/autocomplete/aef52acff84c45edde61ae610cc2c964802b9a38/LICENSE. Original import revision: not recorded.
+- Fig autocomplete registry (MIT): apps/tcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.ts. License reference: https://raw.githubusercontent.com/withfig/autocomplete/aef52acff84c45edde61ae610cc2c964802b9a38/LICENSE. Original import revision: not recorded.
 
 - Material Icon Theme (MIT): packages/desktop/src/renderer/public/material-icons, packages/web/public/material-icons. License reference: https://raw.githubusercontent.com/material-extensions/vscode-material-icon-theme/cb1dfb6d9cb73b15681a93939983d75dbba7bf5b/LICENSE. Original import revision: not recorded.
 
 - agent-browser skills (including dogfood and electron) (Apache-2.0): .agents/skills/agent-browser, .agents/skills/dogfood, .agents/skills/electron. License reference: https://raw.githubusercontent.com/vercel-labs/agent-browser/99c732c18810494593ead9dd96ab6f5f0c78b729/LICENSE. Original import revision: not recorded.
 
-- Visual Studio Code IPC and common utilities (MIT): packages/rpc/src, packages/rpc/examples, packages/shared/src/kcode-protocol-v4/wire-codec.ts. License reference: https://raw.githubusercontent.com/microsoft/vscode/44825207bf4389c3bd17c92d3ec28cf784c324cc/LICENSE.txt. Original import revision: not recorded.
+- Visual Studio Code IPC and common utilities (MIT): packages/rpc/src, packages/rpc/examples, packages/shared/src/tcode-protocol-v4/wire-codec.ts. License reference: https://raw.githubusercontent.com/microsoft/vscode/44825207bf4389c3bd17c92d3ec28cf784c324cc/LICENSE.txt. Original import revision: not recorded.
 
-- Superpowers skill description adaptations (MIT): packages/ui/src/lib/builtinSkillI18n.ts, apps/kcode-cli/packages/superpowers-plugin/LICENSE. License reference: https://raw.githubusercontent.com/obra/superpowers/f2cbfbefebbfef77321e4c9abc9e949826bea9d7/LICENSE. Original import revision: not recorded.
+- Superpowers skill description adaptations (MIT): packages/ui/src/lib/builtinSkillI18n.ts, apps/tcode-cli/packages/superpowers-plugin/LICENSE. License reference: https://raw.githubusercontent.com/obra/superpowers/f2cbfbefebbfef77321e4c9abc9e949826bea9d7/LICENSE. Original import revision: not recorded.
 
 - React Best Practices skill (MIT): .agents/skills/react-best-practices. License reference: https://github.com/vercel-labs/agent-skills/tree/063bee94c3f4df8453406c830b0a7df0f2860278. Original import revision: not recorded. Review required: Pinned upstream README and skill declare MIT, but a complete original copyright/license notice has not been obtained.
 
@@ -2474,11 +2434,11 @@ Electron/Chromium target-specific notices are shipped separately under Resources
 
 ## Modified npm packages
 
-- @arms/rum-electron@0.0.3: modified by KCode; the changes are recorded in patches/@arms__rum-electron@0.0.3.patch in the source repository.
+- @arms/rum-electron@0.0.3: modified by TCode; the changes are recorded in patches/@arms__rum-electron@0.0.3.patch in the source repository.
 
-- @ai-sdk/openai-compatible@2.0.60: modified by KCode; the changes are recorded in patches/@ai-sdk__openai-compatible@2.0.60.patch in the source repository.
+- @ai-sdk/openai-compatible@2.0.60: modified by TCode; the changes are recorded in patches/@ai-sdk__openai-compatible@2.0.60.patch in the source repository.
 
-- @ai-sdk/anthropic@3.0.81: modified by KCode; the changes are recorded in patches/@ai-sdk__anthropic@3.0.81.patch in the source repository.
+- @ai-sdk/anthropic@3.0.81: modified by TCode; the changes are recorded in patches/@ai-sdk__anthropic@3.0.81.patch in the source repository.
 
 ## License and NOTICE texts
 
@@ -6047,68 +6007,6 @@ SOFTWARE.
 
 ````
 
-### Notice cf81859d85e99ff2fad83d51d9dfd85ca5189b23c4442aacf1890c54665d92f4
-
-- @rive-app/react-webgl2@4.28.0: https://raw.githubusercontent.com/rive-app/rive-react/4161dedae00abdda48353dfc2698abfec242f465/LICENSE
-
-
-
-````text
-MIT License
-
-Copyright (c) 2021 Rive
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
-### Notice 8a1efa755d19446b51a18e1c15f6308728da0b36283c4d38050698ad6954b69a
-
-- @rive-app/webgl2@2.37.1: https://raw.githubusercontent.com/rive-app/rive-wasm/f6a20c7a5cbdd00257cd147ab5be73f87c2388ac/LICENSE
-
-
-
-````text
-MIT License
-
-Copyright (c) 2020-2021 Rive
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
 ### Notice e49e62397b603438476e0d6b5ca3b6e6d4f23a80594e596aff29ac04fa3e1b1c
 
 - @rrweb/types@2.1.6: https://raw.githubusercontent.com/rrweb-io/rrweb/rrweb%402.1.6/LICENSE
@@ -7684,17 +7582,11 @@ SOFTWARE.
 
 - callsites@3.1.0: license
 
-- camelcase@5.3.1: license
-
 - env-paths@2.2.1: license
-
-- find-up@4.1.0: license
 
 - got@11.8.6: license
 
 - is-fullwidth-code-point@3.0.0: license
-
-- locate-path@5.0.0: license
 
 - lowercase-keys@2.0.0: license
 
@@ -7708,15 +7600,7 @@ SOFTWARE.
 
 - p-cancelable@2.1.1: license
 
-- p-limit@2.3.0: license
-
-- p-locate@4.1.0: license
-
-- p-try@2.2.0: license
-
 - parent-module@1.0.1: license
-
-- path-exists@4.0.0: license
 
 - path-key@3.1.1: license
 
@@ -9309,13 +9193,7 @@ SOFTWARE.
 
 - callsites@3.1.0: readme.md (license section)
 
-- camelcase@5.3.1: readme.md (license section)
-
-- decamelize@1.2.0: readme.md (license section)
-
 - is-fullwidth-code-point@3.0.0: readme.md (license section)
-
-- locate-path@5.0.0: readme.md (license section)
 
 - lowercase-keys@2.0.0: readme.md (license section)
 
@@ -9325,13 +9203,7 @@ SOFTWARE.
 
 - object-assign@4.1.1: readme.md (license section)
 
-- p-locate@4.1.0: readme.md (license section)
-
-- p-try@2.2.0: readme.md (license section)
-
 - parent-module@1.0.1: readme.md (license section)
-
-- path-exists@4.0.0: readme.md (license section)
 
 - resolve-from@4.0.0: readme.md (license section)
 
@@ -10393,8 +10265,6 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
 ### Notice 2dc0465729366c3a7890dfa9e972a1ba7048a26c02116fb8b419a6a1ac110149
-
-- cliui@6.0.0: LICENSE.txt
 
 - cliui@8.0.1: LICENSE.txt
 
@@ -12742,41 +12612,6 @@ Day.js is licensed under a [MIT License](./LICENSE).
 
 ````
 
-### Notice 6fb9754611c20f6649f68805e8c990e83261f29316e29de9e6cedae607b8634c
-
-- decamelize@1.2.0: license
-
-- object-assign@4.1.1: license
-
-- strip-bom@3.0.0: license
-
-
-
-````text
-The MIT License (MIT)
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-````
-
 ### Notice fc0397fbd5c128bec7edef4e8d3f45e15db5fd043cdd0a2edfc4f14d47fbc3e4
 
 - decimal.js-light@2.5.1: LICENCE.md
@@ -13408,35 +13243,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## License
 
 See [LICENSE](https://github.com/kpdecker/jsdiff/blob/master/LICENSE).
-
-````
-
-### Notice c46324e45a005413535a6fb7a97e9eacd3cc6bf30335b7d5c10b8ee3af9e60c2
-
-- dijkstrajs@1.0.3: LICENSE.md
-
-
-
-````text
-```
-Dijkstra path-finding functions. Adapted from the Dijkstar Python project.
-
-Copyright (C) 2008
-  Wyatt Baldwin <self@wyattbaldwin.com>
-  All rights reserved
-
-Licensed under the MIT license.
-
-  http://www.opensource.org/licenses/mit-license.php
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
 
 ````
 
@@ -28601,6 +28407,39 @@ THE SOFTWARE.
 
 ````
 
+### Notice 6fb9754611c20f6649f68805e8c990e83261f29316e29de9e6cedae607b8634c
+
+- object-assign@4.1.1: license
+
+- strip-bom@3.0.0: license
+
+
+
+````text
+The MIT License (MIT)
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+````
+
 ### Notice bd40cc437e28a3ad7bef2ad34e6b72e757b182e67bda1acadbab4ef0476f8232
 
 - object-inspect@1.13.4: LICENSE
@@ -30756,8 +30595,6 @@ available under the Apache 2.0 license (https://github.com/puppeteer/puppeteer/b
 
 ### Notice 176b07a18c0bb3836aaeb61088fd0bf11a38f66e6f15e3fbda85faa225250d6e
 
-- pngjs@5.0.0: LICENSE
-
 - pngjs@6.0.0: LICENSE
 
 
@@ -30787,8 +30624,6 @@ THE SOFTWARE.
 ````
 
 ### Notice 1ae36f168a61fd7d96c27418d27f1431943f47ceed4d2d019869639205c84039
-
-- pngjs@5.0.0: README.md (license section)
 
 - pngjs@6.0.0: README.md (license section)
 
@@ -31356,41 +31191,6 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-````
-
-### Notice 8df47c6ad9ac2c41eb9b2a72def9908959da0ede8dadd56c7b249c1bdb0c5ce6
-
-- qrcode@1.5.4: license
-
-
-
-````text
-The MIT License (MIT)
-
-Copyright (c) 2012 Ryan Day
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-
-````
-
-### Notice f71e27c438db7d5ef54db35eef8dd0126f1f3dc9d047949e2f250ff0838bfdc9
-
-- qrcode@1.5.4: README.md (license section)
-
-
-
-````text
-## License
-[MIT](https://github.com/soldair/node-qrcode/blob/master/license)
-
-The word "QR Code" is registered trademark of:<br>
-DENSO WAVE INCORPORATED
 
 ````
 
@@ -33115,57 +32915,6 @@ THE SOFTWARE.
 ## License
 
 MIT © [Vsevolod Strukchinsky](http://github.com/floatdrop)
-
-````
-
-### Notice 365496ca1f56da40b23c9815fc40fa9005847b2f8f8fd1c1a4929ef25ec8cd1d
-
-- require-main-filename@2.0.0: LICENSE.txt
-
-- set-blocking@2.0.0: LICENSE.txt
-
-- yargs-parser@18.1.3: LICENSE.txt
-
-- yargs-parser@21.1.1: LICENSE.txt
-
-
-
-````text
-Copyright (c) 2016, Contributors
-
-Permission to use, copy, modify, and/or distribute this software
-for any purpose with or without fee is hereby granted, provided
-that the above copyright notice and this permission notice
-appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES
-OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE
-LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES
-OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
-ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-````
-
-### Notice a0926e00c3e77e7a82b68b454bd35fb63ab965fd23ab646263cf27fd63c81200
-
-- require-main-filename@2.0.0: README.md (license section)
-
-- set-blocking@2.0.0: README.md (license section)
-
-- validate-npm-package-name@7.0.2: README.md (license section)
-
-- yargs-parser@18.1.3: README.md (license section)
-
-- yargs-parser@21.1.1: README.md (license section)
-
-
-
-````text
-## License
-
-ISC
 
 ````
 
@@ -37101,6 +36850,21 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ````
 
+### Notice a0926e00c3e77e7a82b68b454bd35fb63ab965fd23ab646263cf27fd63c81200
+
+- validate-npm-package-name@7.0.2: README.md (license section)
+
+- yargs-parser@21.1.1: README.md (license section)
+
+
+
+````text
+## License
+
+ISC
+
+````
+
 ### Notice 6afc8ec28a2c38f19a0f3e86f4a6630b76610a4347c3a9b86a56946446da55db
 
 - vary@1.1.2: README.md (license section)
@@ -38277,44 +38041,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ````
 
-### Notice 852bf81203aa93aa89afc9f881ebb035322dc7334aaceff435c557634c94a815
-
-- which-module@2.0.1: LICENSE
-
-
-
-````text
-Copyright (c) 2016, Contributors
-
-Permission to use, copy, modify, and/or distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright notice
-and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
-OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
-TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-
-````
-
-### Notice 772f48e5d6769a333efff80e90dde66d54c4fe452689c430148c8968605a6ed9
-
-- which-module@2.0.1: README.md (license section)
-
-
-
-````text
-## License
-
-ISC © Contributors
-
-[opensourceregistry_package_id]: # (458260416784685e5ef3091fee54001785dd4360406aa3000315ff256eef6878)
-
-````
-
 ### Notice 3de284c8e6fa7e8437eff6f53695471e0332129a5b42a79361e17b7637de94b3
 
 - ws@7.5.11: LICENSE
@@ -38578,8 +38304,6 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Notice 2034cce3b6fafcddd642c4175e01d3ddfc332a53b9f20fdc46b1466dc89ac469
 
-- y18n@4.0.3: LICENSE
-
 - y18n@5.0.8: LICENSE
 
 
@@ -38598,28 +38322,6 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
 OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
-
-````
-
-### Notice eaa7022082baf3afdf9abf7ed29dd20a76454e46d21b3ba1677355937ec0257f
-
-- y18n@4.0.3: README.md (license section)
-
-
-
-````text
-## License
-
-ISC
-
-[travis-url]: https://travis-ci.org/yargs/y18n
-[travis-image]: https://img.shields.io/travis/yargs/y18n.svg
-[coveralls-url]: https://coveralls.io/github/yargs/y18n
-[coveralls-image]: https://img.shields.io/coveralls/yargs/y18n.svg
-[npm-url]: https://npmjs.org/package/y18n
-[npm-image]: https://img.shields.io/npm/v/y18n.svg
-[standard-image]: https://img.shields.io/badge/code%20style-standard-brightgreen.svg
-[standard-url]: https://github.com/feross/standard
 
 ````
 
@@ -38664,9 +38366,31 @@ THIS SOFTWARE.
 
 ````
 
-### Notice 2f1a503bfab84b3ba7393627308b3274501e459e3b5185bbb56bbf16cb1602d4
+### Notice 365496ca1f56da40b23c9815fc40fa9005847b2f8f8fd1c1a4929ef25ec8cd1d
 
-- yargs@15.4.1: LICENSE
+- yargs-parser@21.1.1: LICENSE.txt
+
+
+
+````text
+Copyright (c) 2016, Contributors
+
+Permission to use, copy, modify, and/or distribute this software
+for any purpose with or without fee is hereby granted, provided
+that the above copyright notice and this permission notice
+appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE
+LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+````
+
+### Notice 2f1a503bfab84b3ba7393627308b3274501e459e3b5185bbb56bbf16cb1602d4
 
 - yargs@17.7.2: LICENSE
 

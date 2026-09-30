@@ -5,8 +5,8 @@ import type {
   RemoteTarget,
   SSHConfigAliasOption,
   WSLDistro,
-} from "@kcode/shared";
-import { DEFAULT_REMOTE_ASSET_INSTALL_MODE } from "@kcode/shared";
+} from "@tcode/shared";
+import { DEFAULT_REMOTE_ASSET_INSTALL_MODE } from "@tcode/shared";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import {
   loadRemoteConnectionDockerOptions,

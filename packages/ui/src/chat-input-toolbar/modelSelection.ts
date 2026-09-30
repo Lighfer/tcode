@@ -1,5 +1,5 @@
 import type { ModelSelectGroup } from "@/ModelConfigSelect.js";
-import { decodeCustomModelValue } from "@/lib/kcodeCustomModelValue.js";
+import { decodeCustomModelValue } from "@/lib/tcodeCustomModelValue.js";
 
 export function shouldShowManageModelsAction(onManageModels?: () => void): boolean {
   return typeof onManageModels === "function";

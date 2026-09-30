@@ -1,4 +1,4 @@
-import type { KCodeAutomationRunOutcome, KCodeAutomationTrigger } from "@kcode/shared";
+import type { TCodeAutomationRunOutcome, TCodeAutomationTrigger } from "@tcode/shared";
 
 interface CronRunLifecycleRepo {
   ensureRunClaimed(params: {
@@ -6,9 +6,9 @@ interface CronRunLifecycleRepo {
     automationId: string;
     workspaceKey: string;
     scheduledAt: number | null;
-    trigger: KCodeAutomationTrigger;
+    trigger: TCodeAutomationTrigger;
   }): Promise<void>;
-  markRunOutcome(runId: string, outcome: KCodeAutomationRunOutcome, error?: string): Promise<void>;
+  markRunOutcome(runId: string, outcome: TCodeAutomationRunOutcome, error?: string): Promise<void>;
   markRunDispatch(params: {
     runId: string;
     dispatchStatus: "failed_to_dispatch";
@@ -23,7 +23,7 @@ interface CronRunLifecycleIdentity {
   automationId: string;
   workspaceKey: string;
   scheduledAt: number | null;
-  trigger: KCodeAutomationTrigger;
+  trigger: TCodeAutomationTrigger;
 }
 
 type LogWarn = (message: string, error: unknown) => void;
@@ -53,7 +53,7 @@ export function startManualClaimHeartbeat(
 export async function recordCronRunOutcomeBestEffort(
   params: CronRunLifecycleIdentity & {
     repo: CronRunLifecycleRepo;
-    outcome: KCodeAutomationRunOutcome;
+    outcome: TCodeAutomationRunOutcome;
     error?: string;
     logWarn: LogWarn;
   },
@@ -116,7 +116,7 @@ export async function settleManualDispatchFailureBestEffort(
 export async function settleCronRunTerminalOutcome(
   params: CronRunLifecycleIdentity & {
     repo: CronRunLifecycleRepo;
-    outcome: Exclude<KCodeAutomationRunOutcome, "running">;
+    outcome: Exclude<TCodeAutomationRunOutcome, "running">;
     error?: string;
     logWarn: LogWarn;
   },

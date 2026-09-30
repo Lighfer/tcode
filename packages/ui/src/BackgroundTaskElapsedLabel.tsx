@@ -1,14 +1,14 @@
 import { useRef } from "react";
 import {
-  getKCodeBackgroundTaskControlItemElapsedMs,
-  type KCodeBackgroundTaskControlItem,
-} from "@kcode/shared";
+  getTCodeBackgroundTaskControlItemElapsedMs,
+  type TCodeBackgroundTaskControlItem,
+} from "@tcode/shared";
 import { cn } from "@/components/lib/utils.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function formatBackgroundTaskElapsedLabel(
   elapsedMs: number,
-  formatMessage: ReturnType<typeof useKCodeIntl>["intl"]["formatMessage"],
+  formatMessage: ReturnType<typeof useTCodeIntl>["intl"]["formatMessage"],
 ) {
   const totalSeconds = Math.max(1, Math.floor(elapsedMs / 1000));
   const minutes = Math.floor(totalSeconds / 60);
@@ -27,10 +27,10 @@ export function formatBackgroundTaskElapsedLabel(
   );
 }
 
-function createElapsedBaseline(job: KCodeBackgroundTaskControlItem) {
+function createElapsedBaseline(job: TCodeBackgroundTaskControlItem) {
   const mountedAt = Date.now();
   return {
-    elapsedMs: getKCodeBackgroundTaskControlItemElapsedMs(job, mountedAt),
+    elapsedMs: getTCodeBackgroundTaskControlItemElapsedMs(job, mountedAt),
     key: `${job.jobId}:${job.startedAt ?? "no-start"}:${job.elapsedMs ?? "no-elapsed"}`,
     mountedAt,
   };
@@ -38,10 +38,10 @@ function createElapsedBaseline(job: KCodeBackgroundTaskControlItem) {
 
 function elapsedMsForClock(input: {
   baseline: ReturnType<typeof createElapsedBaseline>;
-  job: KCodeBackgroundTaskControlItem;
+  job: TCodeBackgroundTaskControlItem;
   now: number;
 }) {
-  const elapsedFromJob = getKCodeBackgroundTaskControlItemElapsedMs(input.job, input.now);
+  const elapsedFromJob = getTCodeBackgroundTaskControlItemElapsedMs(input.job, input.now);
   const elapsedFromBaseline =
     input.baseline.elapsedMs + Math.max(0, input.now - input.baseline.mountedAt);
   return Math.max(elapsedFromJob, elapsedFromBaseline);
@@ -53,10 +53,10 @@ export function BackgroundTaskElapsedLabel({
   now = Date.now(),
 }: {
   className?: string;
-  job: KCodeBackgroundTaskControlItem;
+  job: TCodeBackgroundTaskControlItem;
   now?: number;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const baselineRef = useRef<ReturnType<typeof createElapsedBaseline> | null>(null);
   const baselineKey = `${job.jobId}:${job.startedAt ?? "no-start"}:${job.elapsedMs ?? "no-elapsed"}`;
   if (!baselineRef.current || baselineRef.current.key !== baselineKey) {

@@ -6,7 +6,7 @@
 import { lstat, opendir } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import type { StorageScanEntry } from "../domain/usageAggregate.js";
-import type { StoragePathError } from "@kcode/shared";
+import type { StoragePathError } from "@tcode/shared";
 
 interface WalkStorageRootOptions {
   rootPath: string;

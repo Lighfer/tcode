@@ -1,9 +1,9 @@
-import { Event as RpcEvent } from "@kcode/rpc";
-import type { IConversationShareService, IKCodeAgentService } from "@kcode/services";
-import { conversationShareConnectionScopeFactory } from "@kcode/services/node";
+import { Event as RpcEvent } from "@tcode/rpc";
+import type { IConversationShareService, ITCodeAgentService } from "@tcode/services";
+import { conversationShareConnectionScopeFactory } from "@tcode/services/node";
 
 type ConversationShareAgentService = Pick<
-  IKCodeAgentService,
+  ITCodeAgentService,
   | "conversationRowsRangeV4"
   | "conversationFileChangesV4"
   | "conversationAttachmentReadV4"

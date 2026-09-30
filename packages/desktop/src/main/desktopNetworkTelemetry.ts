@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- 网络指标采集/聚合/ARMS 上报 */
 import armsRum from "@arms/rum-electron";
-import { mapKCodeEnvToArmsRumEnv } from "@kcode/shared";
-import type { NetworkObservation } from "@kcode/rpc";
+import { mapTCodeEnvToArmsRumEnv } from "@tcode/shared";
+import type { NetworkObservation } from "@tcode/rpc";
 import {
   flushInterfaceNetworkStats,
   ingestArmsApiEvent,
@@ -23,7 +23,7 @@ interface NetworkGlobalContext {
   deviceMid: string;
   platform: NodeJS.Platform;
   appVersion: string;
-  armsEnv: ReturnType<typeof mapKCodeEnvToArmsRumEnv>;
+  armsEnv: ReturnType<typeof mapTCodeEnvToArmsRumEnv>;
 }
 
 let globalContext: NetworkGlobalContext | null = null;

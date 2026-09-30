@@ -2,7 +2,7 @@
 
 ## 行为
 
-KCode 不再提供智谱 / Z.ai / BigModel 官方账号、OAuth、编程套餐或内置模板。用户只能添加自定义或第三方模板（OpenAI、Anthropic、Kimi 等），用自己的 API Key 连接。
+TCode 不再提供智谱 / Z.ai / BigModel 官方账号、OAuth、编程套餐或内置模板。用户只能添加自定义或第三方模板（OpenAI、Anthropic、Kimi 等），用自己的 API Key 连接。
 
 删除范围（界面与运行时一并移除）：
 

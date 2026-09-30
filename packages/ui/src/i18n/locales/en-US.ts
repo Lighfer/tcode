@@ -2,7 +2,7 @@
 const enUS: Record<string, string> = {
   "occupationOnboarding.stepMode": "UI mode",
   "occupationOnboarding.modeTitle": "Choose your UI mode",
-  "occupationOnboarding.modeDescription": "How would you like KCode to show its work?",
+  "occupationOnboarding.modeDescription": "How would you like TCode to show its work?",
   "occupationOnboarding.coding": "Coding mode",
   "occupationOnboarding.codingDescription":
     "I want to see code, command output, and change details throughout the development process.",
@@ -51,27 +51,27 @@ const enUS: Record<string, string> = {
   "occupationOnboarding.migration": "Migrate conversations",
   "occupationOnboarding.migrationDescription": "Migrate conversation history from Claude Code",
   "occupationOnboarding.memory": "Enable Workspace Memory",
-  "occupationOnboarding.memoryDescription": "Let KCode remember your preferences and work context.",
+  "occupationOnboarding.memoryDescription": "Let TCode remember your preferences and work context.",
   "occupationOnboarding.suggestions": "Enable proactive task suggestions",
   "occupationOnboarding.suggestionsDescription":
     "Show suggestions in new conversations. Click to fill the composer.",
   "occupationOnboarding.close": "Exit onboarding",
-  "startup.global.silent": "Starting KCode",
+  "startup.global.silent": "Starting TCode",
   "startup.global.upgrading": "Upgrading local data",
   "startup.global.initializing": "Initializing local data",
   "startup.global.waiting": "Waiting for database preparation",
   "startup.global.saving": "Saving updates",
   "startup.global.finishing": "Finishing startup",
   "startup.global.servicesFailed":
-    "Local data is ready, but app services failed to start. Copy the diagnostics, then exit and reopen KCode.",
+    "Local data is ready, but app services failed to start. Copy the diagnostics, then exit and reopen TCode.",
   "startup.global.starting": "Preparing local data",
   "startup.global.preparing_host_storage": "Preparing task index",
   "startup.global.preparing_session_storage": "Preparing chat history",
-  "startup.global.starting_services": "Starting KCode",
+  "startup.global.starting_services": "Starting TCode",
   "startup.global.ready": "Local data is ready",
   "startup.global.failed": "Startup preparation failed",
   "startup.global.help":
-    "KCode will open when preparation finishes. Large histories may take longer. Please keep the app running.",
+    "TCode will open when preparation finishes. Large histories may take longer. Please keep the app running.",
   "startup.global.diagnostic": "Diagnostic ID",
   "startup.global.copy": "Copy diagnostics",
   "startup.global.exit": "Exit",
@@ -92,15 +92,15 @@ const enUS: Record<string, string> = {
   "startup.global.error.open_failed":
     "The database could not be opened. Check that the data directory exists and is accessible, then retry.",
   "startup.global.error.lock_timeout":
-    "Waiting for the database write lock timed out. Another KCode or CLI process may be updating data. Retry after it finishes.",
+    "Waiting for the database write lock timed out. Another TCode or CLI process may be updating data. Retry after it finishes.",
   "startup.global.error.sql_failed":
     "Preparation did not finish. Copy the diagnostics and check the logs. Resolve the issue, then retry manually. The app will not retry automatically.",
   "startup.global.error.startup_status_timeout":
-    "No startup status was received. Exit and reopen KCode. If it fails again, provide the diagnostics to support.",
+    "No startup status was received. Exit and reopen TCode. If it fails again, provide the diagnostics to support.",
   "startup.global.error.transport_closed":
-    "The preparation process exited or disconnected. Exit and reopen KCode to check the migration records again.",
+    "The preparation process exited or disconnected. Exit and reopen TCode to check the migration records again.",
   "startup.global.error.unsupported_runtime":
-    "The configured Agent does not support storage preparation. Restore the bundled Agent, then reopen KCode.",
+    "The configured Agent does not support storage preparation. Restore the bundled Agent, then reopen TCode.",
 
   "startup.database.checking": "Checking history",
   "startup.database.waiting_for_lock": "Waiting for another window to prepare data",
@@ -126,9 +126,6 @@ const enUS: Record<string, string> = {
 
   "purchase.entry.loading": "Loading plans…",
   "purchase.entry.retry": "Could not load plans. Retry",
-  "bots.runtime.deliveryFailed": "Bot reply delivery failed",
-  "bots.runtime.deliveryFailedDescription":
-    "The message could not be delivered. Share the details below for troubleshooting. This notice clears after the next successful send.",
   "chat.selections.previewSideBlocked":
     "Resolve pending requests in the main task or side conversation first.",
   "chat.selections.previewSideUnavailable":
@@ -150,7 +147,7 @@ const enUS: Record<string, string> = {
   "offPeak.chatCreated.queuedAt": "#{position} in queue",
   "offPeak.chatCreated.open": "Go to idle-time tasks",
   "settings.computerUse.disabledToast":
-    "Computer Use is disabled. Existing conversations require a KCode restart to take effect.",
+    "Computer Use is disabled. Existing conversations require a TCode restart to take effect.",
   "settings.modelProvider.connectionUnavailableNotice": "The current plan is unavailable.",
   "settings.modelProvider.switchConnection": "Switch to “{connection}”",
   "settings.modelProvider.connectionSuggestionStale":
@@ -187,7 +184,7 @@ const enUS: Record<string, string> = {
   "conversationShare.permission.linkViewerHint": "Cannot import and continue",
   "conversationShare.permission.linkViewerSummary": "Link holders can view",
   "conversationShare.permission.linkEditor": "Anyone with the link can import and continue",
-  "conversationShare.permission.linkEditorHint": "Import into KCode",
+  "conversationShare.permission.linkEditorHint": "Import into TCode",
   "conversationShare.permission.linkEditorSummary": "Link holders can import and continue",
   "conversationShare.permission.privateSummary": "Only me",
   "conversationShare.openLink": "Open share page",
@@ -203,7 +200,7 @@ const enUS: Record<string, string> = {
   "conversationShare.copyFailed": "Could not copy share link",
   "conversationShare.publishFailed": "Could not generate the share link. Try again.",
   "conversationShare.error.authenticationRequired":
-    "Sharing is available only when you are signed in. Your sign-in has expired; sign in again, then retry.",
+    "The sharing service requires a device token, but this request did not carry a valid one. Try again; if the problem persists, check that the local credential store is available.",
   "conversationShare.error.featureDisabled":
     "Sharing is not available for this workspace or connection type.",
   "conversationShare.error.artifactNotAllowed":
@@ -315,6 +312,8 @@ const enUS: Record<string, string> = {
     "The preview artifact manifest is duplicated or incomplete. Regenerate files and refresh the share panel.",
   "conversationShare.issue.uploadIncomplete":
     "The upload acknowledgement for {artifactDisplayName} does not match the file. Ensure it did not change and try again.",
+  "conversationShare.issue.serviceUnreachable":
+    "Could not reach the sharing service. Check your network, or ask your administrator to confirm the TCode Hub service is running, then try again.",
   "conversationShare.issue.unknown":
     "Share failed during {phase}; the server returned no actionable details. Try again later.",
   "conversationShare.issue.details": "Error details",
@@ -414,7 +413,7 @@ const enUS: Record<string, string> = {
   "conversationShare.import.committing": "Creating the shared conversation",
   "conversationShare.import.complete": "Share import complete",
   "conversationShare.import.loginRequired":
-    "This share cannot be imported anonymously. Sign in to KCode and try again",
+    "This is a private share and can only be imported on the device that published it",
   "conversationShare.import.notFound": "The share is unavailable for this account",
   "conversationShare.import.expired": "The share expired. Ask the author to create a new one",
   "conversationShare.import.integrityFailed": "Share file verification failed; import stopped",
@@ -488,10 +487,8 @@ const enUS: Record<string, string> = {
   "quickPick.command.toggleSidePane": "Toggle panel",
   "quickPick.command.toggleBrowserPanel": "Show/hide browser panel",
   "quickPick.command.toggleDiffPanel": "Switch to diff panel",
-  "quickPick.command.feedback": "Report on GitHub",
   "quickPick.command.myTickets": "My feedback",
   "quickPick.command.community": "Community",
-  "quickPick.command.productDocs": "Product docs",
   "quickPick.command.login": "Connect",
   "quickPick.command.logout": "Disconnect",
   "commandCenter.placeholder": "Search actions, tasks, or files",
@@ -537,361 +534,17 @@ const enUS: Record<string, string> = {
   "confirmDialog.projectRemoveTitle": "Remove this project?",
   "confirmDialog.projectRemoveDescription":
     "Project “{projectName}” will be removed from the sidebar, but files on disk will remain untouched.",
-  "bots.title": "Bots",
-  "bots.description": "Connect external chats and webhooks to KCode bots.",
-  "bots.listTitle": "Bots",
-  "bots.addBot": "New bot",
-  "bots.addBinding": "Add binding",
-  "bots.setup.chooseBot": "Choose bot",
-  "bots.setup.createBot": "Create bot",
-  "bots.setup.createAndTest": "Test and continue",
-  "bots.setup.bindBot": "Bind bot",
-  "bots.setup.setBot": "Set bot",
-  "bots.setup.next": "Next",
-  "bots.setup.finish": "Finish",
-  "bots.setup.bindDescription":
-    "Create a bind code, then send the bind command in the bot private chat.",
-  "bots.setup.bindCodeCreating": "Creating bind code...",
-  "bots.setup.bindExpiresIn": "Bind code expires in {time}",
-  "bots.setup.bindRegenerating": "Bind code expired. Creating a new one...",
-  "bots.setup.refreshBindCode": "Refresh code",
-  "bots.setup.bound": "{count} user(s) bound. Continue to configure this bot.",
-  "bots.setup.bindAdvanceIn": "Continuing in {seconds}s.",
-  "bots.setup.allowedWorkspaces": "Allowed workspaces",
-  "bots.setup.allowedAll": "Allow all workspaces (*)",
-  "bots.setup.allowedSelected": "Allow selected workspaces only",
-  "bots.setup.allowedAllShort": "All",
-  "bots.setup.allowedSelectedShort": "Selected",
-  "bots.setup.allowedAllDescription": "This bot can use every configured workspace.",
-  "bots.setupDescription.chooseBot": "Choose the third-party chat bot to connect.",
-  "bots.setupDescription.createBot":
-    "Enter bot or webhook credentials. The next step tests connectivity first.",
-  "bots.setupDescription.bindBot":
-    "Create a bind code and bind the account in the bot private chat.",
-  "bots.setupDescription.setBot":
-    "Set the default context, allowed workspaces, and third-party reply detail.",
-  "bots.setup.guide.createTitle": "Preparation guide",
-  "bots.setup.guide.bindTitle": "Binding guide",
-  "bots.setup.guide.createNote":
-    "Prepare the third-party side first, then come back and click Test and continue.",
-  "bots.setup.callbackUrlTitle": "Callback URL",
-  "bots.setup.callbackUrlDescription.webhook":
-    "Your external system should send inbound message callbacks to this address. Asynchronous outbound replies still use the Webhook URL entered on the left.",
-  "bots.setup.callbackUrlDescription.webhookBind":
-    "Webhook binding uses the same endpoint: send a private callback request here with text = /bind <code>.",
-  "bots.setup.guide.telegram.create.1": "Open @BotFather in Telegram and create a new bot.",
-  "bots.setup.guide.telegram.create.2":
-    "Copy the HTTP API token returned by BotFather and paste it into this form.",
-  "bots.setup.guide.telegram.create.3":
-    "It helps to open the bot's private chat now because the bind command must be sent there.",
-  "bots.setup.guide.telegram.bind.1":
-    "Return to Telegram and open the private chat with the bot you created.",
-  "bots.setup.guide.telegram.bind.2":
-    "If the chat has never started, press Start or send any message first, then send {command}.",
-  "bots.setup.guide.telegram.bind.3": "Come back here after Telegram confirms the bind succeeded.",
-  "bots.setup.guide.weixin.create.1":
-    "Start Weixin QR login, scan the QR code with Weixin, then confirm on your phone.",
-  "bots.setup.guide.weixin.create.2":
-    "KCode saves the bot_token returned by iLink automatically; after scanning, send any message to the bot in Weixin to activate the chat.",
-  "bots.setup.guide.weixin.create.3":
-    "KCode uses a built-in iLink client: `/ilink/bot/getupdates` for long polling and `/ilink/bot/sendmessage` for replies.",
-  "bots.setup.guide.weixin.bind.1": "Open the Weixin direct chat you want to bind.",
-  "bots.setup.guide.weixin.bind.2": "Send {command}.",
-  "bots.setup.guide.weixin.bind.3":
-    "Come back here after the bind succeeds to finish the workspace and CLI defaults.",
-  "bots.setup.guide.feishu.create.1":
-    "Create a self-built app in the Feishu/Lark developer console and enable bot capability.",
-  "bots.setup.guide.feishu.create.2":
-    "Copy the App ID and App Secret, then enable persistent connection events for `im.message.receive_v1` and card actions.",
-  "bots.setup.guide.feishu.create.3":
-    "Choose the matching Feishu or Lark domain here, then paste the credentials into the form.",
-  "bots.setup.guide.feishu.bind.1":
-    "Install the app into your tenant and open a direct chat with the bot.",
-  "bots.setup.guide.feishu.bind.2": "Send {command} in that direct chat.",
-  "bots.setup.guide.feishu.bind.3":
-    "Return here after the bind succeeds to finish the workspace and CLI defaults.",
-  "bots.setup.guide.webhook.create.1":
-    "Webhook mode does not require a native bot in the third-party product; your integration only needs to POST messages to KCode.",
-  "bots.setup.guide.webhook.create.2":
-    "Set a shared secret first; add an outbound webhook URL as well if you want asynchronous replies pushed back.",
-  "bots.setup.guide.webhook.create.3":
-    "Keep one stable userId per external user so binding and future context resolve to the same person.",
-  "bots.setup.guide.webhook.bind.1":
-    "POST a private-message callback to KCode's `/api/bots/webhook` endpoint.",
-  "bots.setup.guide.webhook.bind.2":
-    'The payload should at least include this botId, a stable userId, `chatType: "private"`, and set text to {command}.',
-  "bots.setup.guide.webhook.bind.3":
-    "If the bot uses a secret, also send `x-kcode-bot-secret`; then return here after the bind succeeds.",
-  "bots.setup.footer.choose": "Choose a supported bot to continue.",
-  "bots.setup.footer.create": "Connectivity must pass before binding.",
-  "bots.setup.testSuccess": "Connectivity test passed",
-  "bots.setup.testFailed": "Connectivity test failed",
-  "bots.setup.footer.bind":
-    "The bind code initially allows all workspaces; the final scope is saved next.",
-  "bots.setup.footer.set": "Finish enables the bot and returns it to the added list.",
-  "bots.setup.discardTitle": "Discard this bot?",
-  "bots.setup.discardDescription":
-    "This setup flow is not finished. The temporary bot will be deleted.",
-  "bots.setup.discardConfirm": "Discard setup",
-  "bots.refresh": "Refresh bots",
-  "bots.namePlaceholder": "Bot name",
-  "bots.credentialPlaceholder": "Link bot",
-  "bots.weixinBotTokenPlaceholder": "Saved after QR login; you can also paste bot_token manually",
-  "bots.webhookSecretPlaceholder": "Webhook secret",
-  "bots.webhookUrlPlaceholder": "Outbound webhook URL",
-  "bots.feishuAppIdPlaceholder": "Feishu App ID",
-  "bots.feishuAppSecretPlaceholder": "Feishu App Secret",
-  "bots.callbackSecretPlaceholder": "Callback secret",
-  "bots.feishuRegistrationTitle": "Scan to create app",
-  "bots.feishuRegistrationDescription": "Scan to create an app and save credentials.",
-  "bots.feishuRegistrationButton": "Scan",
-  "bots.feishuRegistrationQrAlt": "Feishu app registration QR code",
-  "bots.feishuRegistrationScanHint": "Scan with Feishu/Lark and confirm app creation.",
-  "bots.feishuRegistrationScanHint.feishu": "Scan with Feishu and confirm app creation.",
-  "bots.feishuRegistrationScanHint.lark": "Scan with Lark and confirm app creation.",
-  "bots.feishuRegistrationStarted": "Feishu registration started",
-  "bots.feishuRegistrationSuccess": "Feishu app credentials filled",
-  "bots.feishuRegistrationFailed": "Failed to start Feishu registration: {error}",
-  "bots.feishuRegistrationExpired": "The QR code expired. Start again.",
-  "bots.feishuRegistration.access_denied": "Registration was denied.",
-  "bots.feishuRegistration.expired": "The QR code expired. Start again.",
-  "bots.feishuRegistration.error": "Registration failed.",
-  "bots.enabledToggle": "Enable {name}",
-  "bots.replyGranularity": "Bot reply granularity",
-  "bots.replyGranularity.description": "Message detail level.",
-  "bots.replyGranularity.assistantChanges": "Standard reply",
-  "bots.replyGranularity.assistantChanges.description":
-    "Send assistant text and file changes, without tool-call progress.",
-  "bots.replyGranularity.assistantToolcallsChanges": "Full reply",
-  "bots.replyGranularity.assistantToolcallsChanges.description":
-    "Send assistant text, tool-call progress, and file changes.",
-  "bots.replyGranularity.summaryChanges": "Summary reply",
-  "bots.replyGranularity.summaryChanges.description":
-    "Send only the final result and change summary for quieter notifications.",
-  "bots.replyGranularity.streamingCard": "Streaming card",
-  "bots.replyGranularity.streamingCard.description":
-    "Feishu/Lark only support Card JSON 2.0 streaming cards, with tool calls shown only as collapsed summaries.",
-  "bots.add": "Add",
-  "bots.channel.telegram": "Telegram",
-  "bots.channel.weixin": "Weixin",
-  "bots.channel.feishu": "Feishu",
-  "bots.channel.lark": "Lark",
-  "bots.channel.dingding": "DingTalk",
-  "bots.channel.discord": "Discord",
-  "bots.channel.wecom": "WeCom",
-  "bots.channel.webhook": "Webhook",
-  "bots.channel.region.cn": "China",
-  "bots.channel.region.international": "International",
-  "bots.newBot.title": "New bot",
-  "bots.newBot.chooseChannel": "Choose channel",
-  "bots.newBot.description":
-    "Choose where this bot will receive messages. After selecting a channel, configure credentials, binding, allowed workspaces, and defaults.",
-  "bots.newBot.selectProviderHint": "Choose a channel on the right to create a bot.",
-  "bots.newBot.fallbackName": "New bot",
-  "bots.newBot.comingSoon": "Coming soon",
-  "bots.newBot.providerDescription.telegram": "Create a bot, then bind by message.",
-  "bots.newBot.providerDescription.weixin": "Scan to log in; first message activates.",
-  "bots.newBot.providerDescription.feishu": "Scan to create an app, then bind by message.",
-  "bots.newBot.providerDescription.lark": "Scan to create an app, then bind by message.",
-  "bots.newBot.providerDescription.dingding": "Configure an internal app and receive messages over Stream.",
-  "bots.newBot.providerDescription.webhook":
-    "Receive callbacks from your own system and optionally push replies back.",
-  "bots.newBot.providerDescription.discord": "Save a bot token and receive messages over Gateway.",
-  "bots.newBot.providerDescription.wecom": "Configure a self-built app, then bind by message.",
-  "bots.empty": "No bots configured.",
-  "bots.name": "Bot name",
-  "bots.provider": "Channel",
-  "bots.enabled": "Enabled",
-  "bots.enabled.description": "Turn this bot on or off and clear its runtime state.",
-  "bots.credential": "Credential",
-  "bots.webhookSecret": "Webhook secret",
-  "bots.webhookUrl": "Webhook URL",
-  "bots.providerSettings": "Channel settings",
-  "bots.providerSettings.telegram": "Save the BotFather token.",
-  "bots.providerSettings.weixin":
-    "Credentials are saved after scan; the first Weixin message activates the chat.",
-  "bots.providerSettings.feishu": "Scan to get app credentials.",
-  "bots.providerSettings.lark": "Scan to get app credentials.",
-  "bots.providerSettings.webhook":
-    "Webhook uses a callback secret for inbound requests and an optional outbound URL for replies.",
-  "bots.providerSettings.discord": "Save a Discord bot token and enable the Message Content Intent.",
-  "bots.providerSettings.dingding":
-    "Enter the internal app AppKey and AppSecret, and enable robot Stream mode in the open platform.",
-  "bots.providerSettings.wecom":
-    "Enter the self-built app credentials and set the callback URL in WeCom admin.",
-  "bots.telegramBotToken": "Link bot",
-  "bots.weixinRegistrationTitle": "Weixin QR login",
-  "bots.weixinRegistrationDescription":
-    "Scan to log in, then send any message in Weixin to activate the chat.",
-  "bots.weixinRegistrationButton": "Scan",
-  "bots.weixinRegistrationQrAlt": "Weixin login QR code",
-  "bots.weixinRegistrationScanHint": "Scan with Weixin and confirm login.",
-  "bots.weixinRegistrationStarted": "Weixin QR login started",
-  "bots.weixinRegistrationSuccess": "Weixin bot linked. Send any message in Weixin to activate it.",
-  "bots.weixinActivationHint":
-    "Send any message to the bot in Weixin; the first message will receive a welcome and command guide.",
-  "bots.weixinRegistrationFailed": "Failed to start Weixin QR login: {error}",
-  "bots.weixinRegistration.pending": "Waiting for scan",
-  "bots.weixinRegistration.scanned": "Scanned, waiting for confirmation",
-  "bots.weixinRegistration.success": "Login succeeded",
-  "bots.weixinRegistration.expired": "The QR code expired. Start again.",
-  "bots.weixinRegistration.error": "Login failed.",
-  "bots.weixinBotToken": "Weixin bot_token",
-  "bots.feishuAppSecret": "Feishu App Secret",
-  "bots.callbackSecret": "Callback secret",
-  "bots.webhookOutboundUrl": "Outbound Webhook URL",
-  "bots.webhookAuthHeaderName": "Auth header name",
-  "bots.feishuAppId": "Feishu App ID",
-  "bots.saveSecrets": "Save secrets",
-  "bots.saveSecret": "Save",
-  "bots.removeSecret": "Remove secret",
-  "bots.removeSecretFailed": "Failed to remove secret: {error}",
-  "bots.botToken": "Link bot",
-  "bots.botTokenDescription.telegram": "Save the BotFather token.",
-  "bots.botTokenDescription.feishu": "Scan to get app credentials.",
-  "bots.botTokenDescription.lark": "Scan to get app credentials.",
-  "bots.botTokenDescription.weixin": "Credentials are saved after scan.",
-  "bots.botTokenDescription.webhook": "Used to connect this webhook bot.",
-  "bots.botTokenDescription.wecom": "Enter the WeCom self-built app credentials.",
-  "bots.botTokenDescription.discord": "Save the Discord bot token.",
-  "bots.botTokenDescription.dingding": "Enter the DingTalk internal app credentials.",
-  "bots.dingding.setupHint":
-    "Create an internal app with a robot in the DingTalk open platform, enable Stream mode, then paste the AppKey and AppSecret here.",
-  "bots.dingdingAppKeyPlaceholder": "AppKey",
-  "bots.dingdingAppSecretPlaceholder": "AppSecret",
-  "bots.openDingdingPortal": "Open DingTalk open platform",
-  "bots.runtime.dingdingStreamRunning": "DingTalk stream is connected.",
-  "bots.runtime.dingdingStreamStarting": "DingTalk stream is starting.",
-  "bots.runtime.dingdingStreamStopped": "DingTalk stream is stopped.",
-  "bots.runtime.dingdingStreamHandledElsewhere":
-    "DingTalk stream is handled by another KCode window.",
-  "bots.runtime.dingdingTokenMissing": "DingTalk AppKey or AppSecret is missing.",
-  "bots.runtime.dingdingStreamFailedRetrying": "DingTalk stream failed; retrying.",
-  "bots.discordTokenHint":
-    "Create a bot in the Discord developer portal, enable Message Content Intent, then paste the token here.",
-  "bots.discordTokenPlaceholder": "Bot token",
-  "bots.openDiscordPortal": "Open Discord developer portal",
-  "bots.runtime.discordGatewayRunning": "Discord gateway is connected.",
-  "bots.runtime.discordGatewayStarting": "Discord gateway is starting.",
-  "bots.runtime.discordGatewayStopped": "Discord gateway is stopped.",
-  "bots.runtime.discordGatewayHandledElsewhere":
-    "Discord gateway is handled by another KCode window.",
-  "bots.runtime.discordTokenMissing": "Discord bot token is missing.",
-  "bots.runtime.discordGatewayFailedRetrying": "Discord gateway failed; retrying.",
-  "bots.wecom.setupHint":
-    "Create a self-built app in WeCom admin, enable inbound messages, and set the callback URL below to a public HTTPS address.",
-  "bots.wecomCorpIdPlaceholder": "Corp ID",
-  "bots.wecomAgentIdPlaceholder": "Agent ID",
-  "bots.wecomSecretPlaceholder": "Secret",
-  "bots.wecomTokenPlaceholder": "Callback token",
-  "bots.wecomEncodingAesKeyPlaceholder": "EncodingAESKey",
-  "bots.wecomCallbackCopied": "Callback URL copied",
-  "bots.telegramBotFatherQrAlt": "Telegram BotFather QR code",
-  "bots.telegramBotFatherScanHint": "Scan to open BotFather, create a bot, and paste the token.",
-  "bots.openBotFather": "Open BotFather",
-  "bots.connected": "Connected",
-  "bots.notConnected": "Not connected",
-  "bots.runtime.telegramLongPollingRunning": "Telegram long polling is running.",
-  "bots.runtime.telegramLongPollingStarting": "Telegram long polling is starting.",
-  "bots.runtime.telegramLongPollingStopped": "Telegram long polling is stopped.",
-  "bots.runtime.telegramLongPollingHandledElsewhere":
-    "Telegram long polling is handled by another KCode window.",
-  "bots.runtime.telegramTokenMissing": "Telegram bot credential is missing.",
-  "bots.runtime.telegramPollingFailedRetrying": "Telegram polling failed; retrying.",
-  "bots.runtime.feishuWebSocketStarting": "Feishu WebSocket is starting.",
-  "bots.runtime.feishuWebSocketConnecting": "Feishu WebSocket is connecting.",
-  "bots.runtime.feishuWebSocketRunning": "Feishu WebSocket is running.",
-  "bots.runtime.feishuWebSocketStopped": "Feishu WebSocket is stopped.",
-  "bots.runtime.connectionFailed": "Bot connection failed",
-  "bots.runtime.feishuConnectionFailed": "Feishu connection failed",
-  "bots.runtime.larkConnectionFailed": "Lark connection failed",
-  "bots.runtime.cannotConnectFeishu": "Unable to connect to Feishu",
-  "bots.runtime.cannotConnectLark": "Unable to connect to Lark",
-  "bots.runtime.feishuConnectionInterrupted": "Feishu connection interrupted",
-  "bots.runtime.larkConnectionInterrupted": "Lark connection interrupted",
-  "bots.runtime.boundConnectionInterrupted": "Disconnected",
-  "bots.runtime.boundConnectionInterruptedDescription":
-    "The bot is bound, but its persistent connection is interrupted.",
-  "bots.runtime.credentialsSavedConnectionFailedDescription":
-    "App credentials are saved, but the persistent connection failed.",
-  "bots.runtime.connectionBlocksBinding":
-    "The bot cannot receive messages, so binding is temporarily unavailable.",
-  "bots.runtime.feishuConnectionRecoverySuggestion":
-    "The long-connection limit may have been reached, or Feishu may be busy. Try again later; if the problem persists, bind a new bot.",
-  "bots.runtime.larkConnectionRecoverySuggestion":
-    "The long-connection limit may have been reached, or Lark may be busy. Try again later; if the problem persists, bind a new bot.",
-  "bots.runtime.errorCode": "Error code",
-  "bots.runtime.errorDetail": "Details",
-  "bots.runtime.unknownError": "Unknown connection error",
-  "bots.runtime.weixinLongPollingRunning": "Weixin long polling is running.",
-  "bots.runtime.weixinLongPollingStarting": "Weixin long polling is starting.",
-  "bots.runtime.weixinLongPollingStopped": "Weixin long polling is stopped.",
-  "bots.runtime.botDisabled": "Bot is disabled.",
-  "bots.scanQrCode": "Scan QR code",
-  "bots.authorizationQr": "Authorization QR",
-  "bots.bindCommand": "Bind command",
-  "bots.binding": "Binding",
-  "bots.allowedCommands": "Allowed commands",
-  "bots.unbound": "Not bound",
-  "bots.generateBindCode": "Generate bind code",
-  "bots.resetState": "Reset state",
-  "bots.allowedWorkspaces": "Workspace access",
-  "bots.allowedWorkspaces.all": "All",
-  "bots.allowedWorkspaces.mode.all": "All workspaces",
-  "bots.allowedWorkspaces.mode.selected": "Selected workspaces",
-  "bots.allowedWorkspaces.allDescription": "This bot can use any configured workspace.",
-  "bots.allowedWorkspaces.selectedDescription": "This bot can use {count} selected workspaces.",
-  "bots.botMeta": "{users} bound users · workspace {workspace}",
-  "bots.botSummary": "{users} users · {workspaces} workspaces · {workspace}",
-  "bots.userCount": "{count} users",
-  "bots.editDescription": "Review runtime state, default context, reply detail, and bound users.",
-  "bots.edit.basicSettings": "Basic settings",
-  "bots.edit.binding": "Bound users",
-  "bots.edit.emptyUsers":
-    "No users bound yet. Create a bind code, then send the bind command in the bot private chat.",
-  "bots.edit.userWorkspaces": "{count} workspace(s) allowed",
-  "bots.test": "Test",
-  "bots.bind": "Bind",
-  "bots.unbind": "Unbind",
-  "bots.delete": "Delete bot",
-  "bots.delete.description": "Remove this bot.",
-  "bots.deleteConfirmTitle": 'Delete bot "{name}"?',
-  "bots.deleteConfirmDescription":
-    "This removes the bot configuration, credentials, and binding state. This cannot be undone.",
-  "bots.bindCode": "Binding code",
-  "bots.bindHint": "Send {command} in a private bot chat.",
-  "bots.bindCodeExpires": "Bind code expires in {time}",
-  "bots.bindCodeExpired": "Bind code expired. Generate a new code.",
-  "bots.bindSuccess": "Bound successfully",
-  "bots.copyBindCommand": "Copy bind command",
-  "bots.bindCommandGuide":
-    "Copy the bind command below, then send it to the bot in a private chat.",
-  "bots.bindCommandStep.copy": "Copy the bind command",
-  "bots.bindCommandStep.openChat": "Open the private chat with the bot",
-  "bots.bindCommandStep.send": "Paste and send it to bind the current workspace",
-  "bots.bindCommandCopied":
-    "Bind command copied. Open the private bot chat, then paste and send it.",
-  "bots.bindCommandCopyFailed": "Failed to copy bind command: {error}",
-  "bots.loadFailed": "Failed to load bots: {error}",
-  "bots.saveSuccess": "Bot saved",
-  "bots.saveFailed": "Failed to save bot: {error}",
-  "bots.testFailed": "Bot test failed: {error}",
-  "bots.bindCodeCreated": "Binding code created",
-  "bots.bindCodeFailed": "Failed to create binding code: {error}",
-  "bots.unbindSuccess": "Bot unbound",
-  "bots.unbindFailed": "Failed to unbind bot: {error}",
-  "bots.deleteFailed": "Failed to delete bot: {error}",
 
   // Welcome / Login
-  "welcome.title": "Welcome to KCode",
+  "welcome.title": "Welcome to TCode",
   "welcome.username": "Username",
   "welcome.password": "Password",
   "welcome.login": "Login",
   "welcome.loggingIn": "Logging in...",
   "welcome.loginFailed": "Login failed",
-  "login.title": "Welcome to KCode",
+  "login.title": "Welcome to TCode",
   "login.description":
-    "Choose a provider and API key. KCode checks the connection before opening a workspace.",
+    "Choose a provider and API key. TCode checks the connection before opening a workspace.",
   "login.expired.title": "Your session has expired",
   "login.expired.description": "To keep your account secure, please sign in again.",
   "login.expired.action": "Sign in again",
@@ -928,7 +581,7 @@ const enUS: Record<string, string> = {
   "app.currentTheme": "Current: {theme}",
   "app.login": "Connect",
   "app.logout": "Disconnect",
-  "logout.confirm.title": "Disconnect and restart KCode?",
+  "logout.confirm.title": "Disconnect and restart TCode?",
   "logout.confirm.descriptionWithRunningSessions":
     "{count} session(s) are currently running. Disconnecting will interrupt them and restart the app.",
   "logout.confirm.descriptionDefault":
@@ -1074,7 +727,7 @@ const enUS: Record<string, string> = {
   "modelTrajectory.refresh": "Refresh",
   "modelTrajectory.close": "Close",
   "modelTrajectory.loading": "Loading trajectory…",
-  "modelTrajectory.empty": "No model calls recorded (only KCode Agent writes model-io)",
+  "modelTrajectory.empty": "No model calls recorded (only TCode Agent writes model-io)",
   "modelTrajectory.error": "Failed to load trajectory",
   "modelTrajectory.truncatedNotice": "Too many records, showing the most recent calls",
   "modelTrajectory.summaryCalls": "{count} calls",
@@ -1518,11 +1171,9 @@ const enUS: Record<string, string> = {
   "appHeader.workspaceSessionActionLoading": "Applying session changes...",
   "appHeader.copyLogPath": "Copy log path",
   "workspaceHeader.help.menu": "Help",
-  "workspaceHeader.help.issueReport": "Report on GitHub",
   "workspaceHeader.help.productRequest": "Request a feature",
   "workspaceHeader.help.productRequestDraft": "I would like to suggest: ",
   "workspaceHeader.help.community": "User community",
-  "workspaceHeader.help.docs": "Product docs",
   "titleBar.menu.file": "File",
   "titleBar.menu.view": "View",
   "titleBar.menu.help": "Help",
@@ -1536,14 +1187,13 @@ const enUS: Record<string, string> = {
   "titleBar.menu.view.actualSize": "Actual size",
   "titleBar.menu.view.zoomIn": "Zoom in",
   "titleBar.menu.view.zoomOut": "Zoom out",
-  "titleBar.menu.help.about": "About KCode",
+  "titleBar.menu.help.about": "About TCode",
   "titleBar.menu.help.checkForUpdates": "Check for updates",
-  "titleBar.menu.help.feedback": "Report on GitHub",
   "sidebar.menu.community": "Community",
   "titleBar.menu.help.exportLogs": "Export logs",
   "titleBar.menu.help.toggleDevTools": "Toggle developer tools",
   "titleBar.menu.help.resourceManager": "Resource manager",
-  "titleBar.menu.help.toggleKCodeStdioTap": "Capture agent stdio traffic",
+  "titleBar.menu.help.toggleTCodeStdioTap": "Capture agent stdio traffic",
   "titleBar.menu.help.clearAllData": "Clear all data",
 
   // Directory browser
@@ -1589,7 +1239,7 @@ const enUS: Record<string, string> = {
   "update.toast.ready": "v{version} downloaded, restart to install",
   "update.toast.devSkipped": "Updates are disabled in dev builds",
   "update.toast.error": "Update check failed: {error}",
-  "forceUpdate.title": "Update KCode to continue",
+  "forceUpdate.title": "Update TCode to continue",
   "forceUpdate.description":
     "Your current version v{currentVersion} is below the minimum supported version v{minimalVersion}. Update first before continuing with this client.",
   "forceUpdate.currentVersion": "Current version",
@@ -1671,7 +1321,7 @@ const enUS: Record<string, string> = {
   "workspaceSidebar.notConnected": "Not connected",
   "workspaceSidebar.empty": "No workspaces yet. Open a workspace to get started.",
   "workspaceSidebar.unavailableLocalDirectory":
-    "The workspace directory does not exist or cannot be accessed. You can only view history for now. Restore the directory and restart KCode to continue.",
+    "The workspace directory does not exist or cannot be accessed. You can only view history for now. Restore the directory and restart TCode to continue.",
   "workspaceSidebar.showSidebar": "Toggle sidebar",
   "workspaceSidebar.hideSidebar": "Toggle sidebar",
   "workspaceSidebar.toggleSidebar": "Toggle sidebar",
@@ -1714,7 +1364,7 @@ const enUS: Record<string, string> = {
   "ssh.assetInstallMode.local-download-upload": "Download locally, then upload",
   "ssh.assetInstallMode.remote-download": "Download on remote server",
   "ssh.assetInstallModeDescription":
-    "Remote server download reduces upload waiting, but the server must reach the KCode CDN and have download, extract, and checksum tools.",
+    "Remote server download reduces upload waiting, but the server must reach the TCode CDN and have download, extract, and checksum tools.",
   "ssh.password": "Password",
   "ssh.passwordPlaceholder": "Enter your SSH password",
   "ssh.privateKey": "Private key",
@@ -1740,7 +1390,7 @@ const enUS: Record<string, string> = {
   "common.next": "Next",
   "remote.trigger": "Remote connection",
   "remote.wizard": "Remote connect",
-  "remoteConnection.feedback": "Report on GitHub",
+  "remoteConnection.feedback": "Tongxun feedback",
   "remote.step.kind": "Choose method",
   "remote.step.settings": "Fill settings",
   "remote.step.connecting": "Connecting",
@@ -1755,27 +1405,6 @@ const enUS: Record<string, string> = {
   "remote.connectingStepTitle": "Connecting",
   "remote.connectingStepDescription":
     "We are establishing the {method} connection. You can follow the live setup progress here.",
-  "webRemoteControl.trigger": "Mobile remote control",
-  "webRemoteControl.title": "Mobile remote control",
-  "webRemoteControl.description": "Control KCode workspaces through chat bots.",
-  "webRemoteControl.botChannel.title": "Use a bot channel",
-  "webRemoteControl.botChannel.description": "Connect a chat bot for longer-running mobile access.",
-  "webRemoteControl.botChannel.weixin.title": "Weixin",
-  "webRemoteControl.botChannel.weixin.description": "Open this workspace from Weixin chat.",
-  "webRemoteControl.botChannel.feishu.title": "Feishu",
-  "webRemoteControl.botChannel.feishu.description": "Open this workspace from Feishu.",
-  "webRemoteControl.botChannel.lark.title": "Lark",
-  "webRemoteControl.botChannel.lark.description": "Open this workspace from Lark.",
-  "webRemoteControl.botChannel.telegram.title": "Telegram",
-  "webRemoteControl.botChannel.telegram.description": "Open this workspace from Telegram.",
-  "webRemoteControl.botChannel.wecom.title": "WeCom",
-  "webRemoteControl.botChannel.wecom.description": "Open this workspace from WeCom.",
-  "webRemoteControl.botChannel.discord.title": "Discord",
-  "webRemoteControl.botChannel.discord.description": "Open this workspace from Discord.",
-  "webRemoteControl.botChannel.dingding.title": "DingTalk",
-  "webRemoteControl.botChannel.dingding.description": "Open this workspace from DingTalk.",
-  "webRemoteControl.botChannel.configure": "Configure in bot channels",
-  "webRemoteControl.botChannel.manageBots": "Manage bots",
   "remote.title": "Connect remote environment",
   "remote.description":
     "Connect to a remote workspace over SSH, Server, WSL, or Docker, then choose a directory in the current window.",
@@ -1913,9 +1542,8 @@ const enUS: Record<string, string> = {
   "v4Pane.closePaneTitle": "Close pane (session keeps running)",
   "v4Pane.remote": "Remote",
   "taskList.markAsUnreadFailed": "Could not mark task as unread",
-  "taskList.feedback": "Report on GitHub",
+  "taskList.feedback": "Tongxun feedback",
   "taskList.viewModelTrajectory": "View model trajectory",
-  "taskList.feedbackOpened": "Opened GitHub Issues",
   "taskList.resume": "Resume",
   "taskList.untitled": "New task",
   "taskList.justNow": "now",
@@ -1987,7 +1615,7 @@ const enUS: Record<string, string> = {
   "chat.changeSummary.reverted": "Undone",
   "chat.changeSummary.rewindDialog.title": "Undo file changes",
   "chat.changeSummary.rewindDialog.description":
-    "KCode checks current file content again before writing. If another process changed a file, no files will be written.",
+    "TCode checks current file content again before writing. If another process changed a file, no files will be written.",
   "chat.changeSummary.rewindDialog.loading": "Checking reversible files…",
   "chat.changeSummary.rewindDialog.safeTitle": "Safe to undo {count}",
   "chat.changeSummary.rewindDialog.unsafeTitle": "Unsafe to undo {count}",
@@ -2159,7 +1787,7 @@ const enUS: Record<string, string> = {
     "When launching the built-in terminal, inherit login shell environment, proxy, Kubernetes variables, and local terminal font when possible.",
   "settings.terminalFontFamily": "Terminal font",
   "settings.terminalFontFamilyDescription":
-    "Leave blank to auto-detect system terminal settings; set a value to override the KCode terminal font.",
+    "Leave blank to auto-detect system terminal settings; set a value to override the TCode terminal font.",
   "settings.terminalFontFamilyPlaceholder": "Leave blank to inherit, e.g. MesloLGS NF, monospace",
   "settings.integratedTerminalShell": "Integrated terminal shell",
   "settings.integratedTerminalShellDescription":
@@ -2168,6 +1796,13 @@ const enUS: Record<string, string> = {
   "settings.nativeSearchEnhancements": "Enhanced Find and Grep",
   "settings.nativeSearchEnhancementsDescription":
     "Use enhanced Find and Grep in new sessions and sessions restored after an app restart. Active sessions keep their current setting; Find remains unchanged on Windows.",
+  "settings.webFetch": "Web fetch (WebFetch)",
+  "settings.webFetchDescription":
+    "Let the agent read the content of a given URL. Fetched content may be sent to the model together with the processing prompt. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
+  "settings.webSearch": "Web search (WebSearch)",
+  "settings.webSearchDescription":
+    "Let the agent search the web through a model provider with native search support. Search queries are sent to that provider. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
+  "settings.webTools.saveError": "Settings were not saved",
   "settings.memory": "Memory",
   "settings.memory.workspaceMemory": "Workspace Memory",
   "settings.memoryDescription":
@@ -2181,7 +1816,7 @@ const enUS: Record<string, string> = {
   "settings.managedSystemRole.restore": "Restore default",
   "settings.managedSystemRole.editorLabel": "Custom system role text",
   "settings.managedSystemRole.editorHint":
-    "This edits ~/.kcode/system-role.md. Preview shows the current draft; a new conversation picks up the saved text. Long text scrolls inside the box.",
+    "This edits ~/.tcode/system-role.md. Preview shows the current draft; a new conversation picks up the saved text. Long text scrolls inside the box.",
   "settings.managedSystemRole.preset.label": "Presets",
   "settings.managedSystemRole.preset.default": "Default",
   "settings.managedSystemRole.preset.unrestricted": "Unrestricted",
@@ -2313,11 +1948,11 @@ const enUS: Record<string, string> = {
   "settings.toolGroupingChanges": "Group file changes",
   "settings.toolGroupingChangesDescription":
     "Group consecutive Write, Edit, and ApplyPatch calls into a Changes section.",
-  "settings.kcodeInteractionBehavior": "Interaction behavior",
-  "settings.kcodeInteractionBehaviorDescription":
-    "While KCode is running, add follow-up actions to the queue or guide them to run after the next tool call.",
-  "settings.kcodeInteractionBehavior.option.queue": "Queue",
-  "settings.kcodeInteractionBehavior.option.guide": "Guide",
+  "settings.tcodeInteractionBehavior": "Interaction behavior",
+  "settings.tcodeInteractionBehaviorDescription":
+    "While TCode is running, add follow-up actions to the queue or guide them to run after the next tool call.",
+  "settings.tcodeInteractionBehavior.option.queue": "Queue",
+  "settings.tcodeInteractionBehavior.option.guide": "Guide",
   "settings.askUserQuestionAutoResolution": "Automatically continue questions",
   "settings.askUserQuestionAutoResolutionDescription":
     "When enabled, Agent questions automatically continue after 5 minutes without an answer. When disabled, current and future questions wait for your response.",
@@ -2338,14 +1973,14 @@ const enUS: Record<string, string> = {
   "settings.taskAutoArchiveDays.option.30": "Archive after 30 days",
   "settings.dataBaseDir": "Data storage path",
   "settings.dataBaseDirDescription":
-    "Root directory for app data (defaults to user home directory). Existing data will be copied to the new location. The .kcode/v2 suffix cannot be changed.",
+    "Root directory for app data (defaults to user home directory). Existing data will be copied to the new location. The .tcode/v2 suffix cannot be changed.",
   "settings.dataBaseDirPlaceholder": "Default: user home directory",
   "settings.dataBaseDirBrowse": "Choose folder",
   "settings.dataBaseDirSave": "Save",
   "settings.dataBaseDirCopying": "Copying data, please do not close the app...",
   "settings.dataBaseDirCopyFailed": "Data copy failed. Path was not changed.",
   "settings.dataBaseDirForbiddenInstallDir":
-    "The data directory cannot be the KCode installation folder on Windows. Choose a folder outside the app install location.",
+    "The data directory cannot be the TCode installation folder on Windows. Choose a folder outside the app install location.",
   "settings.dataBaseDirRestartRequired": "Data saved. Please restart the app to take effect.",
   "settings.locale.system": "System default",
   "settings.locale.zh-CN": "中文简体",
@@ -2361,7 +1996,7 @@ const enUS: Record<string, string> = {
   "settings.migration.title": "Migration",
   "settings.migration.sectionTitle": "Claude History Migration",
   "settings.migration.sectionDescription":
-    "Scan native Claude Code history on this machine, optionally filter by workspace and activity window, then import the selected sessions into their matching KCode task lists.",
+    "Scan native Claude Code history on this machine, optionally filter by workspace and activity window, then import the selected sessions into their matching TCode task lists.",
   "settings.migration.badge.localOnly": "Local Claude records",
   "settings.migration.badge.manualOnly": "Manual only",
   "settings.migration.currentWorkspace": "Current workspace",
@@ -2456,14 +2091,14 @@ const enUS: Record<string, string> = {
   "settings.usageTitle": "Usage stats",
   "settings.usageDescription":
     "Review rough activity and model usage aggregated from local sessions.",
-  "resourceManager.storage.summaryTotal": "Total used by KCode",
+  "resourceManager.storage.summaryTotal": "Total used by TCode",
   "resourceManager.storage.scanning": "Calculating…",
   "resourceManager.storage.lastScanned": "Last calculated {time}",
   "resourceManager.storage.idle": "Not calculated yet",
   "resourceManager.storage.failed": "Calculation failed",
   "resourceManager.storage.rescan": "Recalculate",
   "resourceManager.storage.disk": "Disk",
-  "resourceManager.storage.diskUsage": "KCode uses {used}",
+  "resourceManager.storage.diskUsage": "TCode uses {used}",
   "resourceManager.storage.diskFree": "{free} free of {total}",
   "resourceManager.storage.diskUnknown": "Disk capacity unavailable",
   "resourceManager.storage.roots": "Data directories",
@@ -2531,7 +2166,7 @@ const enUS: Record<string, string> = {
   "settings.embeddedBrowserAllowInsecureCertificatesSavedHint":
     "Certificate setting saved. Restart the app to take effect.",
   "settings.browser.data.section": "Browser data",
-  "settings.browser.desktopOnly": "Browser data can only be managed in the KCode desktop app.",
+  "settings.browser.desktopOnly": "Browser data can only be managed in the TCode desktop app.",
   "settings.browser.import.title": "Import Chrome sign-in state",
   "settings.browser.import.description":
     "Bring your Chrome sign-in state into the built-in browser once, so the AI can open sites you are already signed in to and work more smoothly.",
@@ -2549,13 +2184,13 @@ const enUS: Record<string, string> = {
   "settings.browser.import.elevationCancelled":
     "Windows administrator access was canceled. No cookies were imported.",
   "settings.browser.import.helperVerificationFailed":
-    "KCode could not verify its Windows secure import component. Reinstall or update KCode before importing cookies.",
+    "TCode could not verify its Windows secure import component. Reinstall or update TCode before importing cookies.",
   "settings.browser.import.appBoundFailed":
     "Windows could not unlock Chrome's App-Bound cookies. No cookies were imported.",
   "settings.browser.import.adminConfirmTitle":
     "Allow administrator access to import Chrome cookies?",
   "settings.browser.import.adminConfirmDescription":
-    "Chrome protects cookies with App-Bound encryption on Windows. For this import only, KCode will request administrator access, start a temporary system service, and delete it immediately afterward. Chrome passwords are never read or imported.",
+    "Chrome protects cookies with App-Bound encryption on Windows. For this import only, TCode will request administrator access, start a temporary system service, and delete it immediately afterward. Chrome passwords are never read or imported.",
   "settings.browser.import.adminConsent":
     "I confirm administrator access for this cookie import only",
   "settings.browser.import.adminConfirmAction": "Continue and request access",
@@ -2614,7 +2249,7 @@ const enUS: Record<string, string> = {
   "settings.previewBadge.dark": "Dark",
   "settings.modelProviderTitle": "Model settings",
   "settings.mcpTitle": "MCP Servers",
-  "settings.mcp.description": "Manage MCP server configurations used by KCode Agent.",
+  "settings.mcp.description": "Manage MCP server configurations used by TCode Agent.",
   "settings.mcp.create.open": "Add MCP server",
   "settings.mcp.import.open": "Import MCP servers from external agents",
   "settings.mcp.import.action": "Import",
@@ -2691,7 +2326,7 @@ const enUS: Record<string, string> = {
     "This plugin MCP server is loaded but not currently connected.",
   "settings.mcp.host.active": "Host built-in",
   "settings.mcp.host.activeDescription":
-    "KCode provides this MCP server for the {pluginName} plugin. Its runtime identity is managed by the host.",
+    "TCode provides this MCP server for the {pluginName} plugin. Its runtime identity is managed by the host.",
   "settings.mcp.plugin.disabled": "Plugin disabled",
   "settings.mcp.plugin.disabledDescription":
     "This MCP server is built into a plugin. Enable the plugin to load it.",
@@ -2703,7 +2338,7 @@ const enUS: Record<string, string> = {
     "Open authorization to finish connecting this plugin MCP server.",
   "settings.mcp.oauth.openAuthorization": "Open authorization",
   "settings.mcp.statusOnlyUnsupported":
-    "This KCode Agent cannot refresh OAuth status. Upgrade or restart KCode, then reopen MCP settings to run a full refresh.",
+    "This TCode Agent cannot refresh OAuth status. Upgrade or restart TCode, then reopen MCP settings to run a full refresh.",
   "settings.mcp.refreshFailed": "Failed to refresh MCP status: {error}",
   "settings.mcp.status.toolCount": "{count} tools",
   "settings.mcp.status.connectedReason": "Connected and available.",
@@ -2730,7 +2365,7 @@ const enUS: Record<string, string> = {
   "settings.mcp.failure.official_origin_untrusted":
     "The MCP server URL failed the security check. The connection was blocked.",
   "settings.mcp.failure.not_authenticated":
-    "You are not signed in. Sign in to KCode to use this MCP server.",
+    "You are not signed in. Sign in to TCode to use this MCP server.",
   "settings.mcp.failure.coding_plan_required":
     "This account has no Coding Plan. Purchase or configure a Coding Plan to use this MCP server.",
   "settings.mcp.failure.server_not_found":
@@ -2800,7 +2435,7 @@ const enUS: Record<string, string> = {
   "settings.mcpServers.import.targetLabel": "Import target",
   "settings.mcpServers.import.target.global": "Import to Global",
   "settings.mcpServers.import.target.project": "Import to Project",
-  "settings.mcpServers.import.importing": "Importing MCP servers into KCode",
+  "settings.mcpServers.import.importing": "Importing MCP servers into TCode",
   "settings.mcpServers.import.imported": "Imported",
   "settings.mcpServers.import.skipped": "Skipped",
   "settings.mcpServers.import.failed": "Failed",
@@ -2913,7 +2548,7 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.resetForm": "Reset form",
   "settings.modelProvider.fieldHelp": "About {field}",
   "settings.modelProvider.help.contextWindow":
-    "The context capacity the model can process at once, in tokens. KCode uses this to manage context.\nDo not exceed the model's actual limit.",
+    "The context capacity the model can process at once, in tokens. TCode uses this to manage context.\nDo not exceed the model's actual limit.",
   "settings.modelProvider.help.maxOutputTokens":
     "The maximum number of tokens a single model request may generate.\nDo not exceed the model's actual limit.",
   "settings.modelProvider.help.inputModalities":
@@ -2929,7 +2564,7 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.help.advanced":
     "**MFJS tool schema**: Enables Moonshot Flavored JSON Schema compatibility, commonly used by Moonshot's Kimi model API. Enable only when the model API requires this format.",
   "settings.modelProvider.help.followRecommendedConfig":
-    "Matches recommended configuration using the model ID, Base URL, and API format. KCode continually updates recommendations and automatically syncs them to you.\nWhen you manually change a setting, that setting becomes manually managed and stops following recommendation updates; other settings remain managed by smart configuration.",
+    "Matches recommended configuration using the model ID, Base URL, and API format. TCode continually updates recommendations and automatically syncs them to you.\nWhen you manually change a setting, that setting becomes manually managed and stops following recommendation updates; other settings remain managed by smart configuration.",
   "settings.modelProvider.modelDefaultsLoaded": "Smart configuration matched for this model",
   "settings.modelProvider.modelConfigIncomplete": "Model configuration is incomplete",
   "settings.modelProvider.models": "Model list",
@@ -3032,7 +2667,7 @@ const enUS: Record<string, string> = {
   "settings.usage.sourceProvider": "Source: {provider}",
   "settings.usage.billingBanner.title": "{provider} Coding Plan",
   "settings.usage.billingBanner.description":
-    "Connect your {provider} account to query Coding Plan entitlement, then keep coding in KCode after purchase or setup.",
+    "Connect your {provider} account to query Coding Plan entitlement, then keep coding in TCode after purchase or setup.",
   "settings.usage.billingBanner.compactDescription":
     "Connect your {provider} account to sync usage.",
   "settings.usage.billingBanner.buy": "Buy Coding Plan",
@@ -3091,7 +2726,7 @@ const enUS: Record<string, string> = {
   "settings.usage.entitlementFiveHourUsage": "5-hour remaining",
   "settings.usage.entitlementWeeklyUsage": "Weekly remaining",
   "settings.usage.entitlementMonthlyMcpUsage": "Tool calls",
-  "settings.usage.entitlementServerMcpUsage": "KCode MCP",
+  "settings.usage.entitlementServerMcpUsage": "TCode MCP",
   "settings.usage.entitlementResetAt": "Resets {time}",
   "settings.usage.entitlementUsageDetails": "Tool usage detail",
   "settings.usage.entitlementPromptCap": "5-hour prompt pool",
@@ -3319,10 +2954,10 @@ const enUS: Record<string, string> = {
   "settings.skills.import.mode.copy": "Copy",
   "settings.skills.import.mode.symlink": "Symlink",
   "settings.skills.import.mode.copy.description":
-    "Copy the full skill directory into KCode. Later changes in the external agent directory will not sync automatically.",
+    "Copy the full skill directory into TCode. Later changes in the external agent directory will not sync automatically.",
   "settings.skills.import.mode.symlink.description":
-    "Create a directory link to the external agent skill. KCode follows later source changes, but the skill depends on that source path remaining available.",
-  "settings.skills.import.importing": "Importing skills into KCode",
+    "Create a directory link to the external agent skill. TCode follows later source changes, but the skill depends on that source path remaining available.",
+  "settings.skills.import.importing": "Importing skills into TCode",
   "settings.skills.import.imported": "Imported",
   "settings.skills.import.skipped": "Skipped",
   "settings.skills.import.failed": "Failed",
@@ -3398,7 +3033,7 @@ const enUS: Record<string, string> = {
   "settings.skills.diagnostics.code.skill_not_found": "Skill not found",
   "settings.subagents.title": "Subagents",
   "settings.subagents.description":
-    "Manage user-level subagent Markdown files consumed by KCode Agent.",
+    "Manage user-level subagent Markdown files consumed by TCode Agent.",
   "settings.subagents.workspaceScopeUnsupported":
     "Workspace-level creation or editing is unsupported",
   "settings.subagents.searchPlaceholder": "Search subagents...",
@@ -3540,7 +3175,7 @@ const enUS: Record<string, string> = {
   "settings.plugins.description":
     "Enable or disable installed plugins. Plugins bundle skills, commands, hooks, and MCP servers.",
   "settings.plugins.store.subtitle":
-    "Extend KCode with skills, commands, and MCP servers from plugins",
+    "Extend TCode with skills, commands, and MCP servers from plugins",
   "settings.plugins.store.searchPlaceholder": "Search plugins",
   "settings.plugins.store.searchResults": "Search results ({count})",
   "settings.plugins.store.searchEmpty": "No plugins match your search",
@@ -3747,10 +3382,10 @@ const enUS: Record<string, string> = {
   "settings.plugins.import.mode.copy": "Copy",
   "settings.plugins.import.mode.symlink": "Symlink",
   "settings.plugins.import.mode.copy.description":
-    "Copy the full plugin directory into KCode and register it in plugins.dirs. Later changes in the external agent directory will not sync automatically.",
+    "Copy the full plugin directory into TCode and register it in plugins.dirs. Later changes in the external agent directory will not sync automatically.",
   "settings.plugins.import.mode.symlink.description":
-    "Create a directory link to the external agent plugin and register it in plugins.dirs. KCode follows later source changes, but the plugin depends on that source path remaining available.",
-  "settings.plugins.import.importing": "Importing plugins into KCode",
+    "Create a directory link to the external agent plugin and register it in plugins.dirs. TCode follows later source changes, but the plugin depends on that source path remaining available.",
+  "settings.plugins.import.importing": "Importing plugins into TCode",
   "settings.plugins.import.imported": "Imported",
   "settings.plugins.import.skipped": "Skipped",
   "settings.plugins.import.failed": "Failed",
@@ -3759,9 +3394,9 @@ const enUS: Record<string, string> = {
   "settings.plugins.import.finish": "Done",
   "settings.commands.title": "Commands",
   "settings.commands.description":
-    "Manage KCode Agent .md command files. Commands can be invoked with /command-name in chat.",
+    "Manage TCode Agent .md command files. Commands can be invoked with /command-name in chat.",
   "settings.commands.sourceFilterLabel": "Source filter",
-  "settings.commands.source.kcodeAgent": "KCode Agent",
+  "settings.commands.source.tcodeAgent": "TCode Agent",
   "settings.commands.add": "New",
   "settings.commands.addNew": "New command",
   "settings.commands.addDescription":
@@ -3821,10 +3456,10 @@ const enUS: Record<string, string> = {
   "settings.commands.import.mode.copy": "Copy",
   "settings.commands.import.mode.symlink": "Symlink",
   "settings.commands.import.mode.copy.description":
-    "Copy the command file into KCode. Later changes in the external agent file will not sync automatically.",
+    "Copy the command file into TCode. Later changes in the external agent file will not sync automatically.",
   "settings.commands.import.mode.symlink.description":
-    "Create a file link to the external agent command. KCode follows later source changes, but the command depends on that source path remaining available.",
-  "settings.commands.import.importing": "Importing commands into KCode",
+    "Create a file link to the external agent command. TCode follows later source changes, but the command depends on that source path remaining available.",
+  "settings.commands.import.importing": "Importing commands into TCode",
   "settings.commands.import.imported": "Imported",
   "settings.commands.import.skipped": "Skipped",
   "settings.commands.import.failed": "Failed",
@@ -3851,9 +3486,9 @@ const enUS: Record<string, string> = {
   "settings.hooks.title": "Hooks",
   "settings.workspaceFileSearch.title": "Workspace Search Scope",
   "settings.workspaceFileSearch.description":
-    "Edit .kcodeignore rules (gitignore syntax) that scope workspace file search. Takes effect on the next search after saving.",
+    "Edit .tcodeignore rules (gitignore syntax) that scope workspace file search. Takes effect on the next search after saving.",
   "settings.workspaceFileSearch.templateHint":
-    ".kcodeignore does not exist yet: the content below is the initial preview (.gitignore copy + default exclusions); it is written to the workspace only after saving.",
+    ".tcodeignore does not exist yet: the content below is the initial preview (.gitignore copy + default exclusions); it is written to the workspace only after saving.",
   "settings.workspaceFileSearch.editorLabel": "Workspace search ignore rules editor",
   "settings.workspaceFileSearch.save": "Save",
   "settings.workspaceFileSearch.saved": "Saved; effective on the next search",
@@ -3864,7 +3499,7 @@ const enUS: Record<string, string> = {
   "settings.workspaceFileSearch.transformFailed":
     "Failed to apply the section operation; check the logs",
   "settings.workspaceFileSearch.reveal": "Reveal file location",
-  "settings.workspaceFileSearch.revealHint": "Save first; .kcodeignore lives at the workspace root",
+  "settings.workspaceFileSearch.revealHint": "Save first; .tcodeignore lives at the workspace root",
   "settings.workspaceFileSearch.unsaved": "Unsaved changes",
   "settings.workspaceFileSearch.noWorkspace":
     "No workspace is open, so search ignore rules cannot be configured.",
@@ -3920,8 +3555,8 @@ const enUS: Record<string, string> = {
   "settingsSync.action.rescanning": "Scanning...",
   "settingsSync.action.importSelected": "Import selected",
   "settingsSync.action.importing": "Importing...",
-  "settingsSync.action.finish": "Start using KCode",
-  "settingsSync.agent.kcode": "KCode Agent",
+  "settingsSync.action.finish": "Start using TCode",
+  "settingsSync.agent.tcode": "TCode Agent",
   "settingsSync.agent.claudeCode": "Claude Code",
   "settingsSync.agent.codexCli": "Codex CLI",
   "settingsSync.agent.openCode": "OpenCode",
@@ -3970,17 +3605,17 @@ const enUS: Record<string, string> = {
   "settingsSync.discovery.description":
     "Importable agent settings are no longer scanned automatically.",
   "settingsSync.discovery.helper":
-    "Only missing items will be imported and your current KCode settings will not be overwritten.",
+    "Only missing items will be imported and your current TCode settings will not be overwritten.",
   "settingsSync.discovery.agentCount": "Agents found: {count}",
   "settingsSync.discovery.categoryCount": "Categories found: {count}",
   "settingsSync.discovery.error": "Scan failed: {error}",
   "settingsSync.discovery.continue": "Continue",
-  "onboarding.dialog.title": "Welcome to KCode",
+  "onboarding.dialog.title": "Welcome to TCode",
   "onboarding.dialog.description": "Choose how to start your first session.",
   "onboarding.wizard.label": "Migration guide",
   "onboarding.welcome.eyebrow": "First run setup",
-  "onboarding.welcome.title": "Welcome to KCode",
-  "onboarding.welcome.start": "Start KCode",
+  "onboarding.welcome.title": "Welcome to TCode",
+  "onboarding.welcome.start": "Start TCode",
   "onboarding.welcome.migrate": "Migration Guide",
   "onboarding.welcome.helper":
     "Import existing tool settings now, or skip and continue later from Settings.",
@@ -4002,7 +3637,7 @@ const enUS: Record<string, string> = {
   "onboarding.stepDescription.commandsImport":
     "Import selected commands from external agents before the final migration.",
   "onboarding.stepDescription.migration":
-    "Start migration and wait while KCode imports your selections.",
+    "Start migration and wait while TCode imports your selections.",
   "onboarding.sessions.empty":
     "No workspaces yet. Scan local history, then pick workspaces to migrate.",
   "onboarding.sessions.count": "{count} sessions",
@@ -4020,7 +3655,7 @@ const enUS: Record<string, string> = {
   "onboarding.agentsFile.error": "Could not check AGENTS.md migration status: {error}",
   "onboarding.agentsFile.confirmTitle": "Overwrite default AGENTS.md?",
   "onboarding.agentsFile.confirmDescription":
-    "KCode will copy {source} to {target}.\nIf the target file already exists, the KCode default AGENTS configuration will be overwritten.",
+    "TCode will copy {source} to {target}.\nIf the target file already exists, the TCode default AGENTS configuration will be overwritten.",
   "onboarding.agentsFile.confirmAction": "Overwrite and migrate",
   "onboarding.finish.summary.label.imported": "Imported",
   "onboarding.finish.summary.label.skipped": "Skipped",
@@ -4101,8 +3736,8 @@ const enUS: Record<string, string> = {
   "chat.emptyResult.description":
     "This task finished without any chat content. It may have been stopped before the model produced a response.",
   "chat.placeholder.newTask":
-    "Ask KCode anything, @ to add context, / for commands or capabilities",
-  "chat.placeholder.newTaskMobile": "Ask KCode anything…",
+    "Ask TCode anything, @ to add context, / for commands or capabilities",
+  "chat.placeholder.newTaskMobile": "Ask TCode anything…",
   "chat.placeholder.followUpAsk": "Ask for follow-up changes",
   "chat.placeholder.followUpQueue": "Keep typing to queue follow-up changes",
   "chat.placeholder.loading": "Initializing task...",
@@ -4429,29 +4064,29 @@ const enUS: Record<string, string> = {
   "chat.compact.duplicateBlocked": "A compaction is already running or queued.",
   "chat.modelSwitch.contextWindowGuard.title": "Compress context before switching models",
   "chat.modelSwitch.contextWindowGuard.description":
-    "This conversation has used {used} tokens, which exceeds {modelName}'s available context of {target} tokens after reserving maximum output.\nCompress the current conversation with the current model first. If the compressed context fits, KCode will continue switching models.",
+    "This conversation has used {used} tokens, which exceeds {modelName}'s available context of {target} tokens after reserving maximum output.\nCompress the current conversation with the current model first. If the compressed context fits, TCode will continue switching models.",
   "chat.modelSwitch.contextWindowGuard.compress": "Compress",
   "chat.modelSwitch.contextWindowGuard.runningBlocked":
     "This conversation has used more context than the target model's available context after reserving maximum output. The conversation must be compressed before switching models, but the current task is still running and context compression cannot run now. Wait for the task to finish, then switch models again.",
   "chat.modelSwitch.contextWindowGuard.stillTooLarge":
     "After compression, the context used by this conversation is still larger than the target model's available context after reserving maximum output. Model switching was canceled.",
   "chat.toolbar.mode.label": "Switch mode",
-  "chat.toolbar.mode.approvalTitle": "How should KCode actions be approved?",
+  "chat.toolbar.mode.approvalTitle": "How should TCode actions be approved?",
   // CUA composer entry button
   "chat.toolbar.computerUse.label": "Computer Use",
   "chat.toolbar.computerUse.tooltip.idle":
     "Computer Use is idle — it will start automatically on first use",
   "chat.toolbar.computerUse.tooltip.starting": "Enabling Computer Use plugin…",
   "chat.toolbar.computerUse.tooltip.ready":
-    "Computer Use ready — just describe what you want KCode to do",
+    "Computer Use ready — just describe what you want TCode to do",
   "chat.toolbar.computerUse.tooltip.permissionRequired":
     "Missing macOS permissions — click to grant",
   "chat.toolbar.computerUse.tooltip.error":
-    "Computer Use enablement failed. Please restart KCode app and retry, or ask KCode to investigate the logs",
+    "Computer Use enablement failed. Please restart TCode app and retry, or ask TCode to investigate the logs",
   "chat.toolbar.computerUse.tooltip.sessionBusy":
     "A conversation is running. Computer Use can't be toggled right now — try again after it finishes.",
   "chat.toolbar.mode.description":
-    "Choose how KCode should ask before editing files or using the internet.",
+    "Choose how TCode should ask before editing files or using the internet.",
   "chat.toolbar.thoughtLevel.label": "Reasoning effort",
   "chat.toolbar.thoughtLevel.tooltip": "Thought level",
   "chat.toolbar.thoughtLevel.placeholder": "Select reasoning level",
@@ -4751,7 +4386,7 @@ const enUS: Record<string, string> = {
     "Could not reach the local agent; global workflows are unavailable.",
   "workflows.hub.empty.title": "No saved workflows in your open projects yet",
   "workflows.hub.empty.hint":
-    "Design a workflow with KCode in chat, then have it save the workflow to a project once it works. Projects that aren't open don't appear here.",
+    "Design a workflow with TCode in chat, then have it save the workflow to a project once it works. Projects that aren't open don't appear here.",
   "workflows.hub.noWorkspace": "Open a workspace to see its workflows.",
   "workflows.hub.loadError": "Could not read workflows: {error}",
   "workflows.hub.invalid": "{count} files could not be read",
@@ -4814,7 +4449,7 @@ const enUS: Record<string, string> = {
   "workflows.hub.detail.description": "Description",
   "workflows.hub.detail.whenToUse": "When to use",
   "workflows.hub.detail.whenToUse.help":
-    "A routing hint for KCode: when this workflow is the right pick.",
+    "A routing hint for TCode: when this workflow is the right pick.",
   "workflows.hub.detail.args": "Arguments",
   "workflows.hub.detail.args.name": "Name",
   "workflows.hub.detail.args.type": "Type",
@@ -4835,7 +4470,7 @@ const enUS: Record<string, string> = {
   "workflows.hub.detail.meta.descriptionRequired": "Description is required",
   "workflows.hub.detail.script": "Script",
   "workflows.hub.detail.script.note":
-    "The script is read-only. To change it, revise it with KCode in chat and save a new version.",
+    "The script is read-only. To change it, revise it with TCode in chat and save a new version.",
   "workflows.hub.detail.script.copy": "Copy script",
   "workflows.hub.detail.loadError": "Could not read this workflow: {reason}",
   "workflows.hub.detail.notFound": "This workflow is no longer in the project.",
@@ -5345,7 +4980,7 @@ const enUS: Record<string, string> = {
   "chat.slash.subagents.title": "Agents",
   "chat.slash.subagents.empty": "No matching agents",
   "chat.slash.emptyUnavailable":
-    "No slash commands have been broadcast for the current KCode Agent session",
+    "No slash commands have been broadcast for the current TCode Agent session",
   "chat.slash.emptyResults": "No matching slash commands",
   // Errors
   "chat.error.connectionLost": "Connection to agent lost",
@@ -5363,8 +4998,8 @@ const enUS: Record<string, string> = {
   "chat.error.copyFailed": "Failed to copy error details: {error}",
   "chat.error.expandDetails": "Show details",
   "chat.error.collapseDetails": "Hide details",
-  "chat.error.feedback": "Report on GitHub",
-  "chat.error.feedbackOpened": "Opened GitHub Issues",
+  "chat.error.feedback": "Tongxun feedback",
+  "feedback.channelTip": "Please send your feedback through the Tongxun feedback channel",
   "chat.error.noAvailableModel": "No model available. Configure a provider and model first.",
   "chat.error.sendFailed": "Failed to send. Try again later.",
   "chat.error.modelSettings": "Model settings",
@@ -5388,9 +5023,9 @@ const enUS: Record<string, string> = {
   "chat.quota.startPlan.concurrentLimit.switchModel":
     "The current model request concurrency limit has been reached. Switch models to continue your current task.",
   "chat.quota.mcp.quotaExhausted":
-    'KCode MCP "{server}" has used up today\'s quota. It resets tomorrow.',
+    'TCode MCP "{server}" has used up today\'s quota. It resets tomorrow.',
   "chat.quota.mcp.codingPlanRequired":
-    'No KCode MCP "{server}" quota. Sign in or get a Coding Plan to use it.',
+    'No TCode MCP "{server}" quota. Sign in or get a Coding Plan to use it.',
   "chat.quota.providerLimited":
     "The current account quota or plan limit has been reached. Upgrade or adjust the plan to continue.",
   "chat.quota.action.upgrade": "Upgrade",
@@ -5533,47 +5168,47 @@ const enUS: Record<string, string> = {
   "planTool.guidance.enterMode": "Entered plan mode",
   "chat.permission.switchMode.placeholder": "Implementation plan",
 
-  // KCode Agent
-  "kcode.unavailable": "AI agent not available",
-  "kcode.initFailed": "Failed to start AI agent",
-  "kcode.error.TASK_OWNED_BY_OTHER_HOST": "This task is already running in another connected view.",
-  "kcode.error.STALE_TASK_OWNER_COMMAND": "This action belongs to an older run and was ignored.",
-  "kcode.error.NO_ACTIVE_TASK_OWNER": "No active task owner is available for this action.",
-  "kcode.error.OWNER_COMMAND_FAILED": "The task owner could not complete this action.",
-  "kcode.error.MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE":
+  // TCode Agent
+  "tcode.unavailable": "AI agent not available",
+  "tcode.initFailed": "Failed to start AI agent",
+  "tcode.error.TASK_OWNED_BY_OTHER_HOST": "This task is already running in another connected view.",
+  "tcode.error.STALE_TASK_OWNER_COMMAND": "This action belongs to an older run and was ignored.",
+  "tcode.error.NO_ACTIVE_TASK_OWNER": "No active task owner is available for this action.",
+  "tcode.error.OWNER_COMMAND_FAILED": "The task owner could not complete this action.",
+  "tcode.error.MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE":
     "Current attachments are too large for one request. Remove or compress attachments and try again.",
-  "kcode.error.MEDIA_BUDGET_CURRENT_IMAGE_TOO_LARGE":
+  "tcode.error.MEDIA_BUDGET_CURRENT_IMAGE_TOO_LARGE":
     "Current image attachments are too large. Remove or compress images and try again.",
-  "kcode.error.MEDIA_BUDGET_CURRENT_VIDEO_TOO_LARGE":
+  "tcode.error.MEDIA_BUDGET_CURRENT_VIDEO_TOO_LARGE":
     "Current video attachments are too large. Remove or compress videos and try again.",
-  "kcode.error.KCODE_RUNTIME_MODEL_UNAVAILABLE":
+  "tcode.error.TCODE_RUNTIME_MODEL_UNAVAILABLE":
     "The current model is no longer available. Select an available model from the current model list to continue.",
-  "kcode.error.KCODE_BIGMODEL_TEAM_PLAN_MEMBER_REQUIRED":
+  "tcode.error.TCODE_BIGMODEL_TEAM_PLAN_MEMBER_REQUIRED":
     "The current model is unavailable. Check whether the current account has been added to the project member list.",
-  "kcode.error.providerBusiness.1006": "Your login session has expired. Please sign in again.",
-  "kcode.error.providerBusiness.1005":
+  "tcode.error.providerBusiness.1006": "Your login session has expired. Please sign in again.",
+  "tcode.error.providerBusiness.1005":
     "Today's free plan quota has been used up. Upgrade to continue now, or wait for the quota to reset.",
-  "kcode.error.providerBusiness.3006":
+  "tcode.error.providerBusiness.3006":
     "The current model is not included in this plan. Switch to an allowed model and try again.",
-  "kcode.error.providerBusiness.3002":
+  "tcode.error.providerBusiness.3002":
     "You're sending requests too quickly. Please try again later.",
-  "kcode.error.providerBusiness.3001":
+  "tcode.error.providerBusiness.3001":
     "The request parameters are invalid. Check the input and try again.",
-  "kcode.error.providerBusiness.3007":
+  "tcode.error.providerBusiness.3007":
     "The request was rejected by the gateway security check. Please try again later or contact support.",
-  "kcode.error.providerBusiness.3008":
+  "tcode.error.providerBusiness.3008":
     "The system is busy. Please switch models, upgrade your account, or try again later.",
-  "kcode.error.providerBusiness.3009":
+  "tcode.error.providerBusiness.3009":
     "The system is busy. Please switch models, upgrade your account, or try again later.",
-  "kcode.error.providerBusiness.3010":
+  "tcode.error.providerBusiness.3010":
     "The system is busy. Please switch models, upgrade your account, or try again later.",
-  "kcode.error.providerBusiness.3102":
+  "tcode.error.providerBusiness.3102":
     "This run exceeded the maximum single-run time. Create a new off-peak task to continue.",
-  "kcode.error.modelSuspiciousEmpty":
+  "tcode.error.modelSuspiciousEmpty":
     "The model returned no content (often caused by an expired token or plan issues). Please send again.",
-  "kcode.error.providerBusiness.2007":
+  "tcode.error.providerBusiness.2007":
     "The upstream service is temporarily unavailable. Please try again later.",
-  "kcode.error.providerBusiness.429":
+  "tcode.error.providerBusiness.429":
     "You're sending requests too quickly. Please try again later.",
 
   // Debug info bar
@@ -5591,7 +5226,7 @@ const enUS: Record<string, string> = {
   "resourceManager.cpu": "CPU",
   "resourceManager.memory": "Memory",
   "resourceManager.storage": "Storage",
-  "resourceManager.appUsage": "KCode",
+  "resourceManager.appUsage": "TCode",
   "resourceManager.systemUsage": "System",
   "resourceManager.category.base": "Base services",
   "resourceManager.category.builtinPlugin": "Built-in plugins",
@@ -5835,7 +5470,7 @@ const enUS: Record<string, string> = {
   "feedback.submit.template.section.errorSummaryLine": "Error Summary: {message}",
   "feedback.submit.template.section.errorDetail": "Error Details",
   "feedback.submit.template.section.errorTraceId": "TraceID: {traceId}",
-  "feedback.submit.template.section.copyErrorHeading": "KCode Error Info",
+  "feedback.submit.template.section.copyErrorHeading": "TCode Error Info",
   "feedback.submit.template.section.notProvided": "Not provided",
   "feedback.submit.template.section.remoteLogEmpty": "No connection logs captured",
   "feedback.submit.template.section.taskFeedbackTitle": "Feedback about task: {title}",
@@ -5963,8 +5598,7 @@ const enUS: Record<string, string> = {
   "settings.automations.betaBadge": "Beta",
   "automations.noWorkspace": "Open a workspace to manage its scheduled tasks.",
   "automations.workspace.label": "Project",
-  "automations.description":
-    "Schedule recurring tasks or queue background work that runs during idle time.",
+  "automations.description": "Schedule recurring tasks that TCode runs in the background.",
   "automations.description.populated": "Run tasks on a schedule or whenever you need them.",
   "automations.refresh": "Refresh",
   "automations.refreshing": "Refreshing…",
@@ -5995,7 +5629,7 @@ const enUS: Record<string, string> = {
   "automations.statusFilter.completed": "Completed",
   "automations.statusFilter.failed": "Failed",
   "automations.statusFilter.empty": "No tasks match this filter",
-  "offPeak.keepAwakeBanner": "Keep your computer awake while KCode is running a chat.",
+  "offPeak.keepAwakeBanner": "Keep your computer awake while TCode is running a chat.",
   "offPeak.sectionTitle": "Idle-time tasks",
   "offPeak.createButton": "Create idle-time task",
   "offPeak.templates.sectionTitle": "Idle-time task template",
@@ -6052,7 +5686,7 @@ const enUS: Record<string, string> = {
   "offPeak.form.titlePlaceholder": "e.g. Nightly refactor",
   "offPeak.form.instructionsLabel": "Instructions",
   "offPeak.form.instructionsPlaceholder":
-    "Describe a task KCode can work on in the background, including the expected result and any constraints…",
+    "Describe a task TCode can work on in the background, including the expected result and any constraints…",
   "offPeak.form.permissionWarning":
     "Idle-time runs are unattended. Actions that need confirmation will pause the task until you respond.",
   "offPeak.form.modelLabel": "Model",
@@ -6244,9 +5878,9 @@ const enUS: Record<string, string> = {
   "automations.runs.nextPage": "Next",
   // CUA (Computer Use)
   "chat.cuaReadiness.toolsNotLoaded":
-    "KCode Computer Use is still preparing — its tools aren't loaded yet ({count} loaded). Grant the permissions below; tools appear once the helper is ready.",
+    "TCode Computer Use is still preparing — its tools aren't loaded yet ({count} loaded). Grant the permissions below; tools appear once the helper is ready.",
   "chat.cuaReadiness.toolsPreparing":
-    "KCode Computer Use is still preparing — its tools aren't loaded yet. Grant the permissions below; tools appear once the helper is ready.",
+    "TCode Computer Use is still preparing — its tools aren't loaded yet. Grant the permissions below; tools appear once the helper is ready.",
   "chat.toolCall.cua.requestAccess": "Check Computer Use access",
   "chat.toolCall.cua.appName": "Computer Use",
   "chat.toolCall.cua.group.completedLabel": "Computer Use",
@@ -6374,9 +6008,9 @@ const enUS: Record<string, string> = {
   "cuaPermission.modal.restartButton": "Restart Helper",
   "cuaPermission.modal.restarting": "Restarting Helper…",
   "cuaPermission.modal.restartFailed": "Couldn't restart Helper: {error}",
-  "cuaPermission.modal.relaunchAppButton": "Restart KCode",
+  "cuaPermission.modal.relaunchAppButton": "Restart TCode",
   "cuaPermission.modal.relaunchAppHint":
-    "Still not working after restarting Helper? Restart KCode to fully reload the Helper process.",
+    "Still not working after restarting Helper? Restart TCode to fully reload the Helper process.",
   "cuaPermission.status.granted": "Granted",
   "cuaPermission.status.missing": "Missing",
   "cuaPermission.status.unknown": "Unknown",
@@ -6390,7 +6024,7 @@ const enUS: Record<string, string> = {
   "cuaPermission.tools.agentUpdateRequired":
     "The connected Agent is too old for a safe readiness check. Update or restart it, then check again.",
   "cuaPermission.tools.untrustedRuntime":
-    "Computer Use tools were found, but they did not come from the verified KCode plugin. Review the plugin installation, then check again.",
+    "Computer Use tools were found, but they did not come from the verified TCode plugin. Review the plugin installation, then check again.",
   "cuaPermission.perm.accessibility": "Accessibility",
   "cuaPermission.perm.accessibility.purpose": "Read/drive UI elements + synthesize input",
   "cuaPermission.perm.screenRecording": "Screen Recording",
@@ -6401,7 +6035,7 @@ const enUS: Record<string, string> = {
     "Please upgrade macOS before using it. Permission setup cannot be completed on older versions.",
   "cuaPermission.ready": "Permissions ready",
   "cuaPermission.ready.sessionValidationHint":
-    "KCode will verify the Computer Use tools against the exact session when your first session starts.",
+    "TCode will verify the Computer Use tools against the exact session when your first session starts.",
   "settings.computerUse.title": "Computer Use",
   "settings.computerUse.toggleLabel": "Enable Computer Use",
   "settings.computerUse.toggleDescription":

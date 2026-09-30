@@ -4,19 +4,19 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import {
-  KCODE_PROTOCOL_NAME,
-  KCODE_PROTOCOL_VERSION,
-  kcodeSessionStateSnapshotSchema,
-  type KCodeSessionStateSnapshot,
-} from "@kcode/shared";
+  TCODE_PROTOCOL_NAME,
+  TCODE_PROTOCOL_VERSION,
+  tcodeSessionStateSnapshotSchema,
+  type TCodeSessionStateSnapshot,
+} from "@tcode/shared";
 import { getLegacyTaskSessionSnapshotPath, setDataBaseDir } from "../src/paths.js";
 import { parseLegacyTaskSessionFile } from "../src/session/legacyTaskSessionFile.js";
 import { TaskIndexRepo } from "../src/session/taskIndexRepo.js";
-import { createKCodeTaskServiceAdapter } from "../src/kcode-agent/kcodeTaskServiceAdapter.js";
+import { createTCodeTaskServiceAdapter } from "../src/tcode-agent/tcodeTaskServiceAdapter.js";
 
 for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as const) {
   test(`previously imported Claude history becomes a real session for ${clientMode}`, async () => {
-    const dir = await mkdtemp(join(tmpdir(), "kcode-import-recovery-"));
+    const dir = await mkdtemp(join(tmpdir(), "tcode-import-recovery-"));
     setDataBaseDir(dir);
     const meta = {
       taskId: "claude-import-example",
@@ -48,22 +48,22 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
     await writeFile(path, content);
     const taskIndexRepo = new TaskIndexRepo(join(dir, "tasks.sqlite"));
     await taskIndexRepo.syncTaskMeta({ meta });
-    type Options = Parameters<typeof createKCodeTaskServiceAdapter>[0];
-    type CreateInput = Parameters<Options["kcodeAgentService"]["createSession"]>[0];
+    type Options = Parameters<typeof createTCodeTaskServiceAdapter>[0];
+    type CreateInput = Parameters<Options["tcodeAgentService"]["createSession"]>[0];
     const created: CreateInput[] = [];
-    let session: KCodeSessionStateSnapshot | undefined;
+    let session: TCodeSessionStateSnapshot | undefined;
     const disposable = () => ({ dispose() {} });
-    const service = createKCodeTaskServiceAdapter({
+    const service = createTCodeTaskServiceAdapter({
       taskIndexRepo,
-      kcodeAgentService: {
+      tcodeAgentService: {
         async resumeSession() {
           if (!session) throw new Error(`Session not found: ${meta.taskId}`);
           return session;
         },
         async createSession(input: CreateInput) {
           created.push(input);
-          session = kcodeSessionStateSnapshotSchema.parse({
-            protocol: { name: KCODE_PROTOCOL_NAME, version: KCODE_PROTOCOL_VERSION },
+          session = tcodeSessionStateSnapshotSchema.parse({
+            protocol: { name: TCODE_PROTOCOL_NAME, version: TCODE_PROTOCOL_VERSION },
             session: {
               sessionId: input.sessionId,
               workspace: {
@@ -101,7 +101,7 @@ for (const clientMode of ["desktop-continuous", "web-remote-replayable"] as cons
           return session;
         },
         disposeAll() {},
-      } as unknown as Options["kcodeAgentService"],
+      } as unknown as Options["tcodeAgentService"],
       taskIndexSyncer: {
         onSessionTerminalEvent: disposable,
         onSessionReadyEvent: disposable,

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
-import type { KCodeImportSessionsResult, KCodeImportableSessionCandidate } from "@kcode/shared";
+import type { TCodeImportSessionsResult, TCodeImportableSessionCandidate } from "@tcode/shared";
 import { logger } from "@/logger.js";
-import { useKCodeTaskService } from "@/hooks/useKCodeTaskService.js";
+import { useTCodeTaskService } from "@/hooks/useTCodeTaskService.js";
 import { useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { invalidateTaskQueryCacheByScopes } from "@/store/taskQueryCacheStore.js";
 
@@ -60,7 +60,7 @@ export function useClaudeSessionMigration(params: {
   workspaceIdentity?: string;
   isDesktop?: boolean;
 }) {
-  const kcodeTaskService = useKCodeTaskService(
+  const tcodeTaskService = useTCodeTaskService(
     params.workspacePath ?? undefined,
     undefined,
     params.workspaceIdentity,
@@ -70,11 +70,11 @@ export function useClaudeSessionMigration(params: {
     useState<ClaudeMigrationWorkspaceFilterMode>("all");
   const [range, setRange] = useState<ClaudeMigrationRange>("30d");
   const [limitInput, setLimitInput] = useState(String(DEFAULT_LIMIT));
-  const [candidates, setCandidates] = useState<KCodeImportableSessionCandidate[]>([]);
+  const [candidates, setCandidates] = useState<TCodeImportableSessionCandidate[]>([]);
   const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([]);
   const [scanError, setScanError] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const [lastImportResult, setLastImportResult] = useState<KCodeImportSessionsResult | null>(null);
+  const [lastImportResult, setLastImportResult] = useState<TCodeImportSessionsResult | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
 
@@ -147,7 +147,7 @@ export function useClaudeSessionMigration(params: {
       logger.info(
         `[Migration] 开始扫描 Claude 原生历史 workspaceFilter=${effectiveWorkspacePath ?? "all"} range=${range} limit=${scanLimit ?? "unlimited"}`,
       );
-      const nextCandidates = await kcodeTaskService.scanImportableClaudeSessions({
+      const nextCandidates = await tcodeTaskService.scanImportableClaudeSessions({
         workspacePath: effectiveWorkspacePath,
         ...(effectiveWorkspaceIdentity ? { workspaceIdentity: effectiveWorkspaceIdentity } : {}),
         modifiedSince: resolveModifiedSince(range),
@@ -172,7 +172,7 @@ export function useClaudeSessionMigration(params: {
       setIsScanning(false);
     }
   }, [
-    kcodeTaskService,
+    tcodeTaskService,
     effectiveWorkspaceIdentity,
     effectiveWorkspacePath,
     range,
@@ -193,7 +193,7 @@ export function useClaudeSessionMigration(params: {
         logger.info(
           `[Migration] 开始导入 Claude 原生历史 workspaceFilter=${effectiveWorkspacePath ?? "all"} selected=${sessionIds.length}`,
         );
-        const result = await kcodeTaskService.importClaudeSessions({
+        const result = await tcodeTaskService.importClaudeSessions({
           workspacePath: effectiveWorkspacePath,
           ...(effectiveWorkspaceIdentity ? { workspaceIdentity: effectiveWorkspaceIdentity } : {}),
           sessionIds,
@@ -234,7 +234,7 @@ export function useClaudeSessionMigration(params: {
       }
     },
     [
-      kcodeTaskService,
+      tcodeTaskService,
       effectiveWorkspaceIdentity,
       effectiveWorkspacePath,
       supportState.supported,

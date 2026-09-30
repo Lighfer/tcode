@@ -4,33 +4,33 @@
  * 拆出原因：useWorkspacePrepare.ts 只保留可单测的轻量判定入口；
  * 这里只读取 workspace presentation（mode/slash commands）；模型选择事实由目标 Host View 提供。
  */
-import type { IKCodeSessionService } from "@kcode/services";
-import { type KCodeProvider, type KCodeWorkspacePrepareResult } from "@kcode/shared";
+import type { ITCodeSessionService } from "@tcode/services";
+import { type TCodeProvider, type TCodeWorkspacePrepareResult } from "@tcode/shared";
 import { getChatErrorMessage } from "@/lib/chatPrepareError.js";
 import { logger } from "@/logger.js";
-import { kcodeWorkspacePresentationToConfigOptions } from "@/lib/kcodeSessionProjection.js";
+import { tcodeWorkspacePresentationToConfigOptions } from "@/lib/tcodeSessionProjection.js";
 
-export async function prepareWorkspaceWithKCodeSessionService(params: {
+export async function prepareWorkspaceWithTCodeSessionService(params: {
   workspacePath: string;
   workspaceIdentity?: string;
-  provider: KCodeProvider;
-  kcodeSessionService: Pick<IKCodeSessionService, "readWorkspacePresentation">;
-}): Promise<KCodeWorkspacePrepareResult> {
+  provider: TCodeProvider;
+  tcodeSessionService: Pick<ITCodeSessionService, "readWorkspacePresentation">;
+}): Promise<TCodeWorkspacePrepareResult> {
   const startedAt = Date.now();
-  logger.info("[kcode-workspace-presentation] workspace prepare start", {
+  logger.info("[tcode-workspace-presentation] workspace prepare start", {
     workspacePath: params.workspacePath,
     workspaceIdentity: params.workspaceIdentity ?? null,
     provider: params.provider,
   });
 
-  let presentation: Awaited<ReturnType<IKCodeSessionService["readWorkspacePresentation"]>>;
+  let presentation: Awaited<ReturnType<ITCodeSessionService["readWorkspacePresentation"]>>;
   try {
-    presentation = await params.kcodeSessionService.readWorkspacePresentation({
+    presentation = await params.tcodeSessionService.readWorkspacePresentation({
       workspacePath: params.workspacePath,
       workspaceIdentity: params.workspaceIdentity,
     });
   } catch (error) {
-    logger.warn("[kcode-workspace-presentation] readWorkspacePresentation failed", {
+    logger.warn("[tcode-workspace-presentation] readWorkspacePresentation failed", {
       workspacePath: params.workspacePath,
       workspaceIdentity: params.workspaceIdentity ?? null,
       provider: params.provider,
@@ -41,9 +41,9 @@ export async function prepareWorkspaceWithKCodeSessionService(params: {
   }
 
   const readPresentationDurationMs = Date.now() - startedAt;
-  const configOptions = kcodeWorkspacePresentationToConfigOptions(presentation.mode);
+  const configOptions = tcodeWorkspacePresentationToConfigOptions(presentation.mode);
   const totalDurationMs = Date.now() - startedAt;
-  logger.info("[kcode-workspace-presentation] readWorkspacePresentation done", {
+  logger.info("[tcode-workspace-presentation] readWorkspacePresentation done", {
     workspacePath: params.workspacePath,
     workspaceIdentity: params.workspaceIdentity ?? null,
     provider: params.provider,
@@ -56,7 +56,7 @@ export async function prepareWorkspaceWithKCodeSessionService(params: {
   return {
     workspacePath: params.workspacePath,
     preparedSessionId: "",
-    version: "KCode Protocol/1",
+    version: "TCode Protocol/1",
     provider: params.provider,
     configOptions,
     slashCommands: presentation.slashCommands,

@@ -1,4 +1,4 @@
-import { ModelConfig, type ModelConfigObject } from "@kcode/provider";
+import { ModelConfig, type ModelConfigObject } from "@tcode/provider";
 
 import {
   arrayOfStrings,

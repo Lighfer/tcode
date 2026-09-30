@@ -1,4 +1,4 @@
-import { databaseMigrationIdSchema, type DatabaseMigrationFacts } from "@kcode/shared";
+import { databaseMigrationIdSchema, type DatabaseMigrationFacts } from "@tcode/shared";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {

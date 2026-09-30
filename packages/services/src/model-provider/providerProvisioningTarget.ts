@@ -1,22 +1,22 @@
 /* eslint-disable max-lines -- Provisioning target keeps transaction and rollback invariants together. */
 import { readFile } from "node:fs/promises";
-import { atomicWritePrivateTextFile, withFileLock } from "@kcode/shared/node";
+import { atomicWritePrivateTextFile, withFileLock } from "@tcode/shared/node";
 import {
   type PersonalProviderConfigRepository,
   type ProviderConfigLayerUpdate,
-} from "@kcode/provider";
-import { decodeProviderConfigFile, encodeProviderConfigFile } from "@kcode/provider-node";
+} from "@tcode/provider";
+import { decodeProviderConfigFile, encodeProviderConfigFile } from "@tcode/provider-node";
 import {
   providerProvisioningEnvelopeSchema,
   providerProvisioningResultSchema,
   isProviderProvisioningAccountCredentialKey,
   type ProviderProvisioningEnvelope,
   type ProviderProvisioningResult,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import type { ICredentialService } from "../credential/credential.js";
 import type { ISettingService } from "../setting/setting.js";
 import type { ProviderRuntime } from "./providerRuntime.js";
-import type { AccountProviderService } from "@kcode/provider";
+import type { AccountProviderService } from "@tcode/provider";
 import type { IProviderProvisioningTargetService } from "./providerProvisioning.js";
 import {
   PROVIDER_PROVISIONING_OAUTH_CREDENTIAL_KEYS,
@@ -307,7 +307,7 @@ function isLeftoverOfficialProvisioningCredential(entry: {
     entry.scope === "oauth-session" ||
     entry.scope === "account-provider" ||
     entry.key.startsWith("oauth:") ||
-    entry.key === "kcodejwttoken" ||
+    entry.key === "tcodejwttoken" ||
     isProviderProvisioningAccountCredentialKey(entry.key)
   );
 }

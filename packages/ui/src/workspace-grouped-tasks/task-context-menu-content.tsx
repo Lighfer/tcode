@@ -1,4 +1,4 @@
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -28,7 +28,7 @@ export function GroupedTaskContextMenuContent({
   onOpenTaskFeedback,
   disabledReason,
 }: {
-  task: KCodeTaskMeta;
+  task: TCodeTaskMeta;
   currentGroupId?: string;
   groups: TaskGroupMenuItem[];
   intl: {
@@ -37,11 +37,11 @@ export function GroupedTaskContextMenuContent({
   fileManagerLabel: string;
   taskSessionFile: { loading: boolean; path: string | null };
   taskNativeSessionLogFile: { loading: boolean; path: string | null };
-  onMoveTaskToGroup: (task: KCodeTaskMeta, groupId: string | null) => void;
-  onMoveTaskToTop: (task: KCodeTaskMeta) => void;
-  onStartRenameTask: (task: KCodeTaskMeta) => void;
-  onArchiveTask: (task: KCodeTaskMeta) => void;
-  onMarkTaskAsUnread: (task: KCodeTaskMeta) => void;
+  onMoveTaskToGroup: (task: TCodeTaskMeta, groupId: string | null) => void;
+  onMoveTaskToTop: (task: TCodeTaskMeta) => void;
+  onStartRenameTask: (task: TCodeTaskMeta) => void;
+  onArchiveTask: (task: TCodeTaskMeta) => void;
+  onMarkTaskAsUnread: (task: TCodeTaskMeta) => void;
   onOpenTaskPathInFileManager: () => void;
   onCopyText: (label: string, text: string | null) => void;
   onOpenTaskFeedback: () => void;

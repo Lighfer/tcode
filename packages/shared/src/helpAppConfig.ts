@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { buildKCodeEndpointUrls } from "./kcodeEndpoint.js";
+import { buildTCodeEndpointUrls } from "./tcodeEndpoint.js";
 import { getCommunityUrlFromConfigs } from "./remoteAppConfig.js";
 
 const helpConfigSchema = z.object({
@@ -22,7 +22,7 @@ export function buildHelpAppConfigUrl(
   version: string,
   platform?: string,
 ): string {
-  const url = new URL("/api/v1/client/configs", buildKCodeEndpointUrls(endpoint).origin);
+  const url = new URL("/api/v1/client/configs", buildTCodeEndpointUrls(endpoint).origin);
   url.searchParams.set("app_version", version);
   if (platform) url.searchParams.set("platform", platform);
   return url.toString();

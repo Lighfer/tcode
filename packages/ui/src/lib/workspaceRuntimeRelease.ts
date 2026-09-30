@@ -1,16 +1,16 @@
-import type { IKCodeTaskService } from "@kcode/services";
+import type { ITCodeTaskService } from "@tcode/services";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { logger } from "@/logger.js";
 
 export function releaseWorkspaceRuntimeAfterProjectRemoval({
   tab,
-  kcodeTaskService,
+  tcodeTaskService,
 }: {
   tab: Pick<WorkspaceTabState, "workspacePath" | "workspaceIdentity">;
-  kcodeTaskService: Pick<IKCodeTaskService, "releaseWorkspacePreparation">;
+  tcodeTaskService: Pick<ITCodeTaskService, "releaseWorkspacePreparation">;
 }): void {
   const workspaceIdentity = tab.workspaceIdentity?.trim() || undefined;
-  void kcodeTaskService
+  void tcodeTaskService
     .releaseWorkspacePreparation({
       workspacePath: tab.workspacePath,
       ...(workspaceIdentity ? { workspaceIdentity } : {}),

@@ -1,9 +1,9 @@
-import type { IDisposable } from "@kcode/rpc";
+import type { IDisposable } from "@tcode/rpc";
 import {
   createMemoryDiagnosticsRegistry,
   type MemoryDiagnosticsProvider,
   type MemoryDiagnosticsRegistry,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 /**
  * services 进程级内存诊断计数器注册表。

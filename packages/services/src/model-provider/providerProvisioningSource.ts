@@ -5,12 +5,12 @@ import {
   providerProvisioningEnvelopeSchema,
   type ProviderProvisioningCredentialEntry,
   type ProviderProvisioningEnvelope,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import type {
   PersonalProviderConfigRepository,
   ProviderConfigLayerSnapshot,
-} from "@kcode/provider";
-import { decodeProviderConfigFile, encodeProviderConfigFile } from "@kcode/provider-node";
+} from "@tcode/provider";
+import { decodeProviderConfigFile, encodeProviderConfigFile } from "@tcode/provider-node";
 import {
   createCredentialCipherProvider,
   type CredentialCipherProvider,

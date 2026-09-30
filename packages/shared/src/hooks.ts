@@ -1,5 +1,5 @@
 import type { SettingsDirectoryLocation } from "./settings-source.js";
-import type { WorkspaceHookReviewTrustState } from "./kcode-protocol-v4/workspace-hook-review.js";
+import type { WorkspaceHookReviewTrustState } from "./tcode-protocol-v4/workspace-hook-review.js";
 
 export type HookEvent =
   | "SessionStart"
@@ -81,7 +81,7 @@ export interface ToolCallHookMeta {
   hookFeedback?: string;
   hookStderr?: string;
   /** Skill-related metadata */
-  "kcode/isSkill"?: boolean;
-  "kcode/skillName"?: string;
+  "tcode/isSkill"?: boolean;
+  "tcode/skillName"?: string;
   [key: string]: unknown;
 }

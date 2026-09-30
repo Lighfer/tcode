@@ -5,27 +5,27 @@
 // task-realtime.ts 保留旧协议兼容接口；本文件集中定义对应的运行时 schema。
 
 import { z } from "zod";
-import type { KCodeTaskMigrationSource, KCodeTaskMode } from "./kcode-task-types-core.js";
-import { kcodeAgentProviderSchema } from "./kcode-agent-policy.js";
-import { kcodePermissionResponseSchema } from "./kcode-protocol-legacy-types.js";
+import type { TCodeTaskMigrationSource, TCodeTaskMode } from "./tcode-task-types-core.js";
+import { tcodeAgentProviderSchema } from "./tcode-agent-policy.js";
+import { tcodePermissionResponseSchema } from "./tcode-protocol-legacy-types.js";
 // merge 冲突解决：两侧分别在相邻行新增独立 import（本分支 hook trust review
 // 决策 schema、staging telemetry error attribution schema），二者无语义交集，均保留。
-import { workspaceHookReviewDecisionSchema } from "./kcode-protocol-v4/workspace-hook-review.js";
-import { errorAttributionSchema } from "./kcode-protocol-v4/snapshot.js";
+import { workspaceHookReviewDecisionSchema } from "./tcode-protocol-v4/workspace-hook-review.js";
+import { errorAttributionSchema } from "./tcode-protocol-v4/snapshot.js";
 
 const nonEmptyString = z.string().trim().min(1);
-const kcodeTaskModeRealtimeValues = [
+const tcodeTaskModeRealtimeValues = [
   "yolo",
   "plan",
   "edit",
   "auto",
   "autoEdit",
   "build",
-] as const satisfies readonly KCodeTaskMode[];
-const kcodeTaskMigrationSourceRealtimeValues = [
+] as const satisfies readonly TCodeTaskMode[];
+const tcodeTaskMigrationSourceRealtimeValues = [
   "claudeCode",
-] as const satisfies readonly KCodeTaskMigrationSource[];
-const kcodeTaskChangeSummaryRealtimeSchema = z
+] as const satisfies readonly TCodeTaskMigrationSource[];
+const tcodeTaskChangeSummaryRealtimeSchema = z
   .object({
     fileCount: z.number().int().nonnegative(),
     added: z.number().int().nonnegative(),
@@ -53,12 +53,12 @@ const taskMetaRealtimeSchema = z.object({
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
   // realtime deliver 的运行时 schema 之前把 mode 放宽成 string，
-  // schema 推导类型因此无法回到 KCodeTaskMeta，host typecheck 也就无法覆盖这条链路。
-  mode: z.enum(kcodeTaskModeRealtimeValues),
+  // schema 推导类型因此无法回到 TCodeTaskMeta，host typecheck 也就无法覆盖这条链路。
+  mode: z.enum(tcodeTaskModeRealtimeValues),
   model: z.string().optional(),
   runtimeEpoch: z.number().int().nonnegative().optional(),
-  provider: kcodeAgentProviderSchema.optional(),
-  migrationSource: z.enum(kcodeTaskMigrationSourceRealtimeValues).optional(),
+  provider: tcodeAgentProviderSchema.optional(),
+  migrationSource: z.enum(tcodeTaskMigrationSourceRealtimeValues).optional(),
   forkedFromTaskId: nonEmptyString.optional(),
   unreadAt: z.number().int().nonnegative().optional(),
   status: z.enum(["running", "completed", "error"]).optional(),
@@ -73,7 +73,7 @@ const taskMetaRealtimeSchema = z.object({
       attribution: errorAttributionSchema.optional(),
     })
     .optional(),
-  changeSummary: kcodeTaskChangeSummaryRealtimeSchema.optional(),
+  changeSummary: tcodeTaskChangeSummaryRealtimeSchema.optional(),
 });
 export function resolveWorkspaceKey(params: {
   workspacePath: string;
@@ -158,7 +158,7 @@ export const workspaceTaskListInvalidatedEventSchema = taskRealtimeInvalidationB
     taskMeta: taskMetaRealtimeSchema.optional(),
   })
   .strict();
-const kcodePromptAttachmentSchema = z.discriminatedUnion("kind", [
+const tcodePromptAttachmentSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("image"),
@@ -223,7 +223,7 @@ const taskStreamMirrorUserMessagePublishOpSchema = z
     kind: z.literal("user_message"),
     messageId: nonEmptyString,
     content: z.string(),
-    attachments: z.array(kcodePromptAttachmentSchema).optional(),
+    attachments: z.array(tcodePromptAttachmentSchema).optional(),
     timestamp: z.number().finite(),
   })
   .strict();
@@ -328,7 +328,7 @@ const taskRespondPermissionOwnerCommandRequestSchema = taskOwnerCommandBaseSchem
     type: z.literal("respond_permission"),
     permissionRequestId: nonEmptyString,
     optionId: nonEmptyString,
-    response: kcodePermissionResponseSchema,
+    response: tcodePermissionResponseSchema,
   })
   .strict();
 const taskRespondElicitationOwnerCommandRequestSchema = taskOwnerCommandBaseSchema
@@ -360,7 +360,7 @@ const taskRespondWorkspaceHookReviewOwnerCommandRequestSchema = taskOwnerCommand
       });
     }
   });
-const kcodeTaskRuntimeCommandBaseSchema = z
+const tcodeTaskRuntimeCommandBaseSchema = z
   .object({
     commandId: nonEmptyString,
     taskId: nonEmptyString,
@@ -376,12 +376,12 @@ const kcodeTaskRuntimeCommandBaseSchema = z
     error: z.string().optional(),
   })
   .strict();
-const kcodeTaskRuntimeCommandSchema = z.discriminatedUnion("type", [
-  kcodeTaskRuntimeCommandBaseSchema
+const tcodeTaskRuntimeCommandSchema = z.discriminatedUnion("type", [
+  tcodeTaskRuntimeCommandBaseSchema
     .extend({
       type: z.literal("send_prompt"),
       content: z.string(),
-      attachments: z.array(kcodePromptAttachmentSchema).optional(),
+      attachments: z.array(tcodePromptAttachmentSchema).optional(),
       automationId: nonEmptyString.optional(),
     })
     .strict(),
@@ -389,7 +389,7 @@ const kcodeTaskRuntimeCommandSchema = z.discriminatedUnion("type", [
 const taskEnqueueCommandOwnerCommandRequestSchema = taskOwnerCommandBaseSchema
   .extend({
     type: z.literal("enqueue_task_command"),
-    taskCommand: kcodeTaskRuntimeCommandSchema,
+    taskCommand: tcodeTaskRuntimeCommandSchema,
   })
   .strict();
 const taskPromoteCommandOwnerCommandRequestSchema = taskOwnerCommandBaseSchema
@@ -470,7 +470,7 @@ export const taskOwnerCommandResultSchema = z.discriminatedUnion("success", [
     .object({
       commandRequestId: nonEmptyString,
       success: z.literal(true),
-      taskCommand: kcodeTaskRuntimeCommandSchema.optional(),
+      taskCommand: tcodeTaskRuntimeCommandSchema.optional(),
     })
     .strict(),
   z

@@ -1,11 +1,11 @@
-import type { KCodeProvider } from "@kcode/shared";
-import type { WorkspaceKCodeUIState } from "@/store/kcodeSessionStore.js";
+import type { TCodeProvider } from "@tcode/shared";
+import type { WorkspaceTCodeUIState } from "@/store/tcodeSessionStore.js";
 
 interface ResolveWorkspaceSwitchDraftProviderOptions {
-  currentSelectedProvider: KCodeProvider;
+  currentSelectedProvider: TCodeProvider;
   targetWorkspacePath: string;
   targetWorkspaceIdentity?: string;
-  workspaces: Record<string, WorkspaceKCodeUIState | undefined>;
+  workspaces: Record<string, WorkspaceTCodeUIState | undefined>;
 }
 
 export function resolveWorkspaceSwitchDraftProvider({
@@ -13,7 +13,7 @@ export function resolveWorkspaceSwitchDraftProvider({
   targetWorkspacePath,
   targetWorkspaceIdentity,
   workspaces,
-}: ResolveWorkspaceSwitchDraftProviderOptions): KCodeProvider {
+}: ResolveWorkspaceSwitchDraftProviderOptions): TCodeProvider {
   const workspaceKey = targetWorkspaceIdentity?.trim() || targetWorkspacePath;
   const targetWorkspaceState = workspaces[workspaceKey] ?? workspaces[targetWorkspacePath];
 

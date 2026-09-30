@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import type { KCodeSavedWorkflowRun } from "@kcode/shared";
+import type { TCodeSavedWorkflowRun } from "@tcode/shared";
 import type {
   SavedWorkflowsOpenArtifactParams,
   SavedWorkflowsOpenRunParams,
@@ -31,17 +31,17 @@ interface SavedWorkflowRunOpenTarget {
  */
 export function useSavedWorkflowRunOpeners(options: {
   /** 该行归属的项目；返回 null 即两个入口都关闭（全局档里 cwd 对应的项目没打开）。 */
-  resolveTarget: (run: KCodeSavedWorkflowRun) => SavedWorkflowRunOpenTarget | null;
+  resolveTarget: (run: TCodeSavedWorkflowRun) => SavedWorkflowRunOpenTarget | null;
   onOpenWorkflowRun?: (params: SavedWorkflowsOpenRunParams) => void;
   onOpenWorkflowArtifact?: (params: SavedWorkflowsOpenArtifactParams) => void;
 }): {
-  handleOpenRun: (run: KCodeSavedWorkflowRun, workflowName: string) => void;
-  handleOpenArtifact: (run: KCodeSavedWorkflowRun, artifactId: string) => void;
+  handleOpenRun: (run: TCodeSavedWorkflowRun, workflowName: string) => void;
+  handleOpenArtifact: (run: TCodeSavedWorkflowRun, artifactId: string) => void;
 } {
   const { onOpenWorkflowArtifact, onOpenWorkflowRun, resolveTarget } = options;
 
   const handleOpenRun = useCallback(
-    (run: KCodeSavedWorkflowRun, workflowName: string) => {
+    (run: TCodeSavedWorkflowRun, workflowName: string) => {
       if (!run.parentSessionId || !run.toolCallId) return;
       const target = resolveTarget(run);
       if (!target) return;
@@ -58,11 +58,11 @@ export function useSavedWorkflowRunOpeners(options: {
   );
 
   const handleOpenArtifact = useCallback(
-    (run: KCodeSavedWorkflowRun, artifactId: string) => {
+    (run: TCodeSavedWorkflowRun, artifactId: string) => {
       if (!run.parentSessionId) return;
       const target = resolveTarget(run);
       if (!target) return;
-      // 行上的 chip 载荷（`KCodeSavedWorkflowRun.artifacts`）带最新版的 `contentType`：
+      // 行上的 chip 载荷（`TCodeSavedWorkflowRun.artifacts`）带最新版的 `contentType`：
       // 终点据它把 html 产物直接开成浏览器 tab。老行整个 `artifacts` 缺席，少一个键是退化不是错误。
       const artifact = run.artifacts?.find((candidate) => candidate.id === artifactId);
       onOpenWorkflowArtifact?.({

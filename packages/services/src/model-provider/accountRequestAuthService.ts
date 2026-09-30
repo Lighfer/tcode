@@ -1,4 +1,4 @@
-import type { KCodeAccountAccess, KCodeProviderAccountAccess } from "@kcode/shared";
+import type { TCodeAccountAccess, TCodeProviderAccountAccess } from "@tcode/shared";
 
 export interface AccountRequestAuthMaterial {
   apiKey?: string;
@@ -8,13 +8,13 @@ export interface AccountRequestAuthMaterial {
 export interface AccountRequestAuthInput {
   providerId: string;
   modelId?: string;
-  accountAccess: KCodeProviderAccountAccess | KCodeAccountAccess;
+  accountAccess: TCodeProviderAccountAccess | TCodeAccountAccess;
   reason: "model-request" | "off-peak" | "usage";
 }
 
 export interface AccountAccessIdentityInput {
   providerId: string;
-  accountAccess: KCodeProviderAccountAccess | KCodeAccountAccess;
+  accountAccess: TCodeProviderAccountAccess | TCodeAccountAccess;
 }
 
 export class AccountRequestCredentialUnavailableError extends Error {
@@ -25,7 +25,7 @@ export class AccountRequestCredentialUnavailableError extends Error {
 }
 
 export interface AccountRequestAuthResolver {
-  resolveAccessCurrent(access: KCodeProviderAccountAccess): Promise<KCodeAccountAccess | null>;
+  resolveAccessCurrent(access: TCodeProviderAccountAccess): Promise<TCodeAccountAccess | null>;
   resolveCurrent(input: AccountRequestAuthInput): Promise<AccountRequestAuthMaterial>;
   assertCurrent(input: AccountAccessIdentityInput): Promise<void>;
 }
@@ -35,7 +35,7 @@ export interface AccountRequestAuthResolver {
  * Host 不再装配官方智谱 / Z.ai / BigModel 解析器。
  */
 export interface IAccountRequestAuthService {
-  resolveAccessCurrent(access: KCodeProviderAccountAccess): Promise<KCodeAccountAccess | null>;
+  resolveAccessCurrent(access: TCodeProviderAccountAccess): Promise<TCodeAccountAccess | null>;
   resolveCurrent(input: AccountRequestAuthInput): Promise<AccountRequestAuthMaterial>;
   assertCurrent(input: AccountAccessIdentityInput): Promise<void>;
 }

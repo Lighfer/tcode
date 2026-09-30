@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import type {
-  KCodeAgentMcpServer,
-  KCodeSessionImportHistory,
-  KCodeSessionImportMessage,
-  KCodeSessionStateSnapshot,
-} from "@kcode/shared";
+  TCodeAgentMcpServer,
+  TCodeSessionImportHistory,
+  TCodeSessionImportMessage,
+  TCodeSessionStateSnapshot,
+} from "@tcode/shared";
 import {
   getLegacyDeletedTaskSessionSnapshotPath,
   getLegacyTaskSessionSnapshotPath,
@@ -25,29 +25,29 @@ interface ImportedClaudeHistoryRepairResult {
   title?: string;
   createdAt?: number;
   updatedAt?: number;
-  messages: KCodeSessionImportMessage[];
+  messages: TCodeSessionImportMessage[];
   source: "legacySnapshot" | "nativeJsonl";
 }
 
 interface ImportedClaudeSessionRepairTarget extends ImportedClaudeHistoryRepairTarget {
-  mcpServers?: KCodeAgentMcpServer[];
+  mcpServers?: TCodeAgentMcpServer[];
 }
 
 interface ImportedClaudeSessionRepairCreateParams {
   workspacePath: string;
   workspaceIdentity?: string;
   sessionId: string;
-  mode: KCodeSessionStateSnapshot["session"]["mode"];
-  model: KCodeSessionStateSnapshot["settings"]["model"]["current"];
+  mode: TCodeSessionStateSnapshot["session"]["mode"];
+  model: TCodeSessionStateSnapshot["settings"]["model"]["current"];
   thoughtLevel?: string;
   persistence: "immediate";
-  mcpServers?: KCodeAgentMcpServer[];
-  importedHistory: KCodeSessionImportHistory;
+  mcpServers?: TCodeAgentMcpServer[];
+  importedHistory: TCodeSessionImportHistory;
 }
 
 function toImportMessages(
   messages: readonly { role: string; content: string; timestamp?: number }[],
-): KCodeSessionImportMessage[] {
+): TCodeSessionImportMessage[] {
   return messages
     .filter((message) => message.role === "user" || message.role === "assistant")
     .map((message) => ({
@@ -57,12 +57,12 @@ function toImportMessages(
     }));
 }
 
-function countAssistantMessages(messages: readonly KCodeSessionImportMessage[]): number {
+function countAssistantMessages(messages: readonly TCodeSessionImportMessage[]): number {
   return messages.filter((message) => message.role === "assistant").length;
 }
 
 function shouldRepairImportedClaudeSnapshot(
-  snapshot: Pick<KCodeSessionStateSnapshot, "messages" | "runtime" | "session">,
+  snapshot: Pick<TCodeSessionStateSnapshot, "messages" | "runtime" | "session">,
 ): boolean {
   if (snapshot.session.status === "running" || snapshot.runtime.activeTurnId) {
     return false;
@@ -73,7 +73,7 @@ function shouldRepairImportedClaudeSnapshot(
   if (!snapshot.session.sessionId.startsWith("claude-import-") && !hasLegacyFixedMessageIds) {
     // user-only / assistant-first 只是异常形态，不等于 Claude 导入。
     // 只有稳定导入 taskId 或旧版全局 msg_import_* 污染能证明它属于迁移修复边界，
-    // 避免普通 KCode session 被同名 legacy 备份误回填成 Claude 历史。
+    // 避免普通 TCode session 被同名 legacy 备份误回填成 Claude 历史。
     return false;
   }
   const hasAssistant = snapshot.messages.some((message) => message.info.role === "assistant");
@@ -184,7 +184,7 @@ async function resolveImportedClaudeHistoryForRepair(
 }
 
 export async function repairImportedClaudeSessionSnapshot<T>(params: {
-  snapshot: KCodeSessionStateSnapshot;
+  snapshot: TCodeSessionStateSnapshot;
   target: ImportedClaudeSessionRepairTarget;
   createSession(input: ImportedClaudeSessionRepairCreateParams): Promise<T>;
   onRepair?(history: ImportedClaudeHistoryRepairResult): void;
@@ -198,8 +198,8 @@ export async function repairImportedClaudeSessionSnapshot<T>(params: {
   }
 
   params.onRepair?.(history);
-  // 早期导入可能已经创建了真实 KCode session，但没有把 Claude 历史写入
-  // kcode-cli sessionStore，或用了全局 msg_import_* 导致串会话。这里统一用同名 sessionId
+  // 早期导入可能已经创建了真实 TCode session，但没有把 Claude 历史写入
+  // tcode-cli sessionStore，或用了全局 msg_import_* 导致串会话。这里统一用同名 sessionId
   // 幂等回填 importedHistory，让 session/read、task snapshot 和远控恢复路径走同一套修复。
   return params.createSession({
     workspacePath: params.target.workspacePath,

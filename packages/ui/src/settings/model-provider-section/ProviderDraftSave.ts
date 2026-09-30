@@ -1,4 +1,4 @@
-import { isApiKeyAccess, type ProviderApiType } from "@kcode/provider";
+import { isApiKeyAccess, type ProviderApiType } from "@tcode/provider";
 import {
   getProviderFormLabel,
   type ProviderSettingsFormProvider,

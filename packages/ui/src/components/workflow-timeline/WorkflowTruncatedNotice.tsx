@@ -1,6 +1,6 @@
-import { workflowRunStepCounts, type WorkflowRunState } from "@kcode/shared/kcode-protocol-v4";
+import { workflowRunStepCounts, type WorkflowRunState } from "@tcode/shared/tcode-protocol-v4";
 import { cn } from "@/components/lib/utils.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * 「仅展示 {shown}/{total} 步的详情」：run 撞过 `WORKFLOW_RUNS_LIMITS.maxNodes` 之后，实例表停在界上，而它
@@ -22,7 +22,7 @@ export function WorkflowTruncatedNotice({
   run: WorkflowRunState | undefined;
   testId: string;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   if (run?.truncated !== true) return null;
   const shown = run.nodes.length;
   const { total } = workflowRunStepCounts(run);

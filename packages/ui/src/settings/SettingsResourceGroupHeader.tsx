@@ -1,4 +1,4 @@
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 interface SettingsResourceGroupHeaderProps {
   count: number;
@@ -11,7 +11,7 @@ export function SettingsResourceGroupHeader({
   hint,
   title,
 }: SettingsResourceGroupHeaderProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const itemCountLabel = intl.formatMessage(
     {
       id: count === 1 ? "settings.resourceGroup.item.one" : "settings.resourceGroup.item.other",

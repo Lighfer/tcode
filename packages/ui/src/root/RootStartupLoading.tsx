@@ -18,22 +18,22 @@ export function RootStartupLoading({ label, children, busy = true }: RootStartup
       aria-label={label}
       data-testid="root-startup-loading"
     >
-      <KCodeStartupLogoBadge />
+      <TCodeStartupLogoBadge />
       {children}
     </div>
   );
 }
 
 /** 初始化与引导共用品牌图标，保持底色、描边、圆角和标志比例一致。 */
-export function KCodeStartupLogoBadge({ animated = true }: { animated?: boolean }) {
+export function TCodeStartupLogoBadge({ animated = true }: { animated?: boolean }) {
   return (
     <div className="relative flex size-24 items-center justify-center rounded-3xl bg-[linear-gradient(180deg,#000000_0%,#151718_100%)] text-[#ffffff] shadow-xl/20 before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:border before:border-[rgba(255,255,255,0.1)] before:content-['']">
-      <KCodeStartupLogo className="h-auto w-14" animated={animated} />
+      <TCodeStartupLogo className="h-auto w-14" animated={animated} />
     </div>
   );
 }
 
-function KCodeStartupLogo({
+function TCodeStartupLogo({
   className,
   animated = true,
 }: {
@@ -67,9 +67,8 @@ function KCodeStartupLogo({
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        <path d="M64 24 V194" />
-        <path d="M80 109 L208 24" />
-        <path d="M80 109 L208 194" />
+        <path d="M56 24 H200" />
+        <path d="M128 24 V194" />
       </g>
     </svg>
   );

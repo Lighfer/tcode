@@ -1,14 +1,14 @@
 import {
   normalizeUnknownError,
-  KCODE_AGENT_PROVIDER_NOT_READY_CODE,
-  type KCodeProvider,
-  type KCodeError,
-} from "@kcode/shared";
-import { normalizeKCodeUiError } from "@/lib/kcodeUiError.js";
+  TCODE_AGENT_PROVIDER_NOT_READY_CODE,
+  type TCodeProvider,
+  type TCodeError,
+} from "@tcode/shared";
+import { normalizeTCodeUiError } from "@/lib/tcodeUiError.js";
 
 export const MODEL_CONFIG_MISSING_UI_ERROR_CODE = "model_config_missing";
 
-export type ModelConfigMissingUiError = KCodeError & {
+export type ModelConfigMissingUiError = TCodeError & {
   code: typeof MODEL_CONFIG_MISSING_UI_ERROR_CODE;
 };
 
@@ -22,12 +22,12 @@ export function buildModelConfigMissingUiError(): ModelConfigMissingUiError {
 }
 
 export function isProviderNotReadyError(error: unknown): boolean {
-  return normalizeUnknownError(error).code === KCODE_AGENT_PROVIDER_NOT_READY_CODE;
+  return normalizeUnknownError(error).code === TCODE_AGENT_PROVIDER_NOT_READY_CODE;
 }
 
 interface WorkspacePrepareErrorContext {
   workspacePath: string;
-  provider: KCodeProvider;
+  provider: TCodeProvider;
   reason:
     | "mount"
     | "retry"
@@ -128,8 +128,8 @@ function buildDisplayErrorInput(err: unknown, displayMessage: string | undefined
 export function buildWorkspacePrepareUiError(
   err: unknown,
   context: WorkspacePrepareErrorContext,
-): KCodeError & { detail?: string } {
-  const normalizedError = normalizeKCodeUiError(
+): TCodeError & { detail?: string } {
+  const normalizedError = normalizeTCodeUiError(
     buildDisplayErrorInput(err, context.displayMessage),
     {
       fallbackCode: "WORKSPACE_PREPARE_FAILED",

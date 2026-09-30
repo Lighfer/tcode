@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { KCodeElicitationRequest, KCodePermissionOption, KCodeProvider } from "@kcode/shared";
-import type { ConversationSnapshot } from "@kcode/shared/kcode-protocol-v4";
+import type { TCodeElicitationRequest, TCodePermissionOption, TCodeProvider } from "@tcode/shared";
+import type { ConversationSnapshot } from "@tcode/shared/tcode-protocol-v4";
 import { ElicitationDialog } from "@/ElicitationDialog.js";
 import { PermissionDialog } from "@/PermissionDialog.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { usePendingInteractionTaskNotifications } from "@/hooks/useTaskNotifications.js";
 import { logger } from "@/logger.js";
-import { useKCodeStoreWithDefault } from "@/store/StoreProvider.js";
+import { useTCodeStoreWithDefault } from "@/store/StoreProvider.js";
 import { useWorkspaceHookReviewStore } from "@/store/workspaceHookReviewStore.js";
 import {
   getTaskUiState,
   getWorkspaceState,
-  useKCodeSessionStore,
-} from "@/store/kcodeSessionStore.js";
-import type { ElicitationFormDraft } from "@/store/kcodeSessionStoreTypes.js";
+  useTCodeSessionStore,
+} from "@/store/tcodeSessionStore.js";
+import type { ElicitationFormDraft } from "@/store/tcodeSessionStoreTypes.js";
 import { createCommandEnvelope } from "@/v4/commandFactory.js";
 import { pendingCommandRegistry } from "@/v4/pendingCommandRegistry.js";
 import { sendInteractionAutoResolutionSnooze } from "@/v4/interactionAutoResolutionCommand.js";
@@ -31,7 +31,7 @@ interface V4InteractionDialogsProps {
   workspacePath: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;
-  provider?: KCodeProvider;
+  provider?: TCodeProvider;
   snapshot: ConversationSnapshot | null;
   onCommandSettled?: (commandId: string) => void;
   onPlanInteractionAccepted?: (interactionId: string) => void;
@@ -44,18 +44,7 @@ function getCurrentSessionInteractionSnapshot(
   return snapshot?.sessionId === sessionId ? snapshot : null;
 }
 
-function resolveV4ElicitationRequest(
-  projected: KCodeElicitationRequest | null,
-  botProgress: KCodeElicitationRequest | null,
-): KCodeElicitationRequest | null {
-  // Bugfix：V4 snapshot 只保留原始阻塞请求，Bot 代答后的逐题进度必须覆盖同一 request 的投影。
-  if (projected && botProgress?.requestId === projected.requestId) {
-    return botProgress;
-  }
-  return projected;
-}
-
-function buildV4ElicitationProgressKey(request: KCodeElicitationRequest): string {
+function buildV4ElicitationProgressKey(request: TCodeElicitationRequest): string {
   return `${request.requestId}:${request.currentQuestionIndex ?? 0}:${JSON.stringify(request.answerDrafts ?? {})}`;
 }
 
@@ -105,7 +94,7 @@ export function V4InteractionDialogs({
   const upsertWorkspaceHookReview = useWorkspaceHookReviewStore((state) => state.upsert);
   const clearWorkspaceHookReview = useWorkspaceHookReviewStore((state) => state.clear);
   const platform = useOptionalPlatform();
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   // task 切换时 sessionId 会先更新，旧 task snapshot 可能再保留一帧。
   // 若直接使用旧 snapshot，会把当前 task 的 renderer-local 问答草稿误判为过期并清理。
   const currentSnapshot = getCurrentSessionInteractionSnapshot(sessionId, snapshot);
@@ -120,13 +109,8 @@ export function V4InteractionDialogs({
   const workspaceHookReview = currentSnapshot?.pendingInteractions.find(
     (interaction) => interaction.payload.kind === "workspaceHookReview",
   );
-  const notificationEnabled = useKCodeStoreWithDefault((state) => state.notificationEnabled, true);
-  const botElicitationProgress = useKCodeSessionStore(
-    (state) =>
-      getTaskUiState(getWorkspaceState(state, workspacePath, workspaceIdentity), sessionId)
-        .elicitationRequest,
-  );
-  const localElicitationDraft = useKCodeSessionStore((state) => {
+  const notificationEnabled = useTCodeStoreWithDefault((state) => state.notificationEnabled, true);
+  const localElicitationDraft = useTCodeSessionStore((state) => {
     if (!pending || pending.payload.kind !== "userInput") return undefined;
     return getTaskUiState(getWorkspaceState(state, workspacePath, workspaceIdentity), sessionId)
       .elicitationFormDraftsByRequestId[pending.interactionId];
@@ -243,7 +227,7 @@ export function V4InteractionDialogs({
 
   const persistElicitationDraft = useCallback(
     (requestId: string, draft: ElicitationFormDraft) => {
-      useKCodeSessionStore
+      useTCodeSessionStore
         .getState()
         .setTaskElicitationFormDraft(workspacePath, sessionId, requestId, draft, workspaceIdentity);
     },
@@ -252,7 +236,7 @@ export function V4InteractionDialogs({
 
   const removeElicitationDraft = useCallback(
     (requestId: string) => {
-      useKCodeSessionStore
+      useTCodeSessionStore
         .getState()
         .removeTaskElicitationFormDraft(workspacePath, sessionId, requestId, workspaceIdentity);
     },
@@ -267,7 +251,7 @@ export function V4InteractionDialogs({
         .map((interaction) => interaction.interactionId),
     );
     const taskUiState = getTaskUiState(
-      getWorkspaceState(useKCodeSessionStore.getState(), workspacePath, workspaceIdentity),
+      getWorkspaceState(useTCodeSessionStore.getState(), workspacePath, workspaceIdentity),
       sessionId,
     );
     for (const requestId of Object.keys(taskUiState.elicitationFormDraftsByRequestId)) {
@@ -336,7 +320,7 @@ export function V4InteractionDialogs({
             ? intl.formatMessage({ id: "chat.permission.responseFailed" })
             : undefined
         }
-        onRespond={(_requestId, option: KCodePermissionOption, feedback?: string) => {
+        onRespond={(_requestId, option: TCodePermissionOption, feedback?: string) => {
           if (permissionResponseFlight.current === pending.interactionId) return;
           const interactionId = pending.interactionId;
           permissionResponseFlight.current = interactionId;
@@ -354,14 +338,10 @@ export function V4InteractionDialogs({
     );
   }
 
-  const projectedElicitationRequest = pendingUserInputToElicitationRequest(sessionId, {
+  const elicitationRequest = pendingUserInputToElicitationRequest(sessionId, {
     ...pending,
     payload: pending.payload,
   });
-  const elicitationRequest = resolveV4ElicitationRequest(
-    projectedElicitationRequest,
-    botElicitationProgress,
-  );
   if (elicitationRequest) {
     const isExitPlanMode = pending.payload.toolName?.trim().toLowerCase() === "exitplanmode";
     const isAskUserQuestion =
@@ -371,11 +351,7 @@ export function V4InteractionDialogs({
       <ElicitationDialog
         key={buildV4ElicitationProgressKey(elicitationRequest)}
         request={elicitationRequest}
-        initialFormDraft={
-          botElicitationProgress?.requestId === elicitationRequest.requestId
-            ? undefined
-            : localElicitationDraft
-        }
+        initialFormDraft={localElicitationDraft}
         onFormDraftChange={persistElicitationDraft}
         autoResolution={isAskUserQuestion ? pending.autoResolution : undefined}
         onFirstInteraction={

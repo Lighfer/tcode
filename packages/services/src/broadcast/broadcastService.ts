@@ -1,11 +1,11 @@
-import { Emitter } from "@kcode/rpc";
+import { Emitter } from "@tcode/rpc";
 import {
   HostResponseTypes,
   HostMessageTypes,
   broadcastMessageSchema,
   hostBroadcastClaimResultMessageSchema,
   hostBroadcastEnvelopeSchema,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import type {
   BroadcastClaimAcquireResult,
   BroadcastClaimLease,

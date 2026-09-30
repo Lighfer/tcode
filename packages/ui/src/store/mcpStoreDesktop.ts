@@ -5,8 +5,8 @@ import type {
   MigrateLegacyCommonMcpResult,
   NativeMcpServerRecord,
   SaveCliMcpToUserDirectoryRequest,
-} from "@kcode/shared";
-import type { IMcpSyncService } from "@kcode/services";
+} from "@tcode/shared";
+import type { IMcpSyncService } from "@tcode/services";
 import { logger } from "@/logger.js";
 
 export type McpPlatformService = Pick<

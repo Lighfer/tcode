@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
-import type { QueueItem, UserInputRow } from "@kcode/shared/kcode-protocol-v4";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { QueueItem, UserInputRow } from "@tcode/shared/tcode-protocol-v4";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { ConversationTurnRow } from "@/v4/ConversationTurnRow.js";
 import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
 
@@ -32,7 +32,7 @@ function ConversationPendingGuideListImpl({
   items,
   turnId,
 }: ConversationPendingGuideListProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const rows = useMemo(() => items.map((item) => pendingGuideRow(item, turnId)), [items, turnId]);
   const status = intl.formatMessage({ id: "chat.message.turnSteer.pending" });
 

@@ -1,8 +1,8 @@
 import { findTrajectoryTextMatches, type TrajectorySearchMatch } from "@/ModelTrajectorySearch.js";
 
-const HIGHLIGHT_NAME = "kcode-model-trajectory-find";
-const ACTIVE_HIGHLIGHT_NAME = "kcode-model-trajectory-find-active";
-const STYLE_ID = "kcode-model-trajectory-find-highlight-style";
+const HIGHLIGHT_NAME = "tcode-model-trajectory-find";
+const ACTIVE_HIGHLIGHT_NAME = "tcode-model-trajectory-find-active";
+const STYLE_ID = "tcode-model-trajectory-find-highlight-style";
 const HIGHLIGHT_STYLE = `
 ::highlight(${HIGHLIGHT_NAME}) {
   background-color: var(--color-find-highlight, #fde68a);

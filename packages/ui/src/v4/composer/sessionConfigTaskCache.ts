@@ -1,9 +1,9 @@
-import type { KCodeConfigOption } from "@kcode/shared";
-import type { SessionConfigState } from "@kcode/shared/kcode-protocol-v4";
-import { parseModelPickerValue } from "@/lib/kcodeSessionProjection.js";
+import type { TCodeConfigOption } from "@tcode/shared";
+import type { SessionConfigState } from "@tcode/shared/tcode-protocol-v4";
+import { parseModelPickerValue } from "@/lib/tcodeSessionProjection.js";
 
 function resolveModelDisplayValue(
-  options: readonly KCodeConfigOption[],
+  options: readonly TCodeConfigOption[],
   config: Pick<SessionConfigState, "provider" | "model">,
 ): string {
   const provider = config.provider.trim();
@@ -31,9 +31,9 @@ function resolveModelDisplayValue(
  * 目录项和候选列表保持原引用语义，仅替换 model/mode/thought 的 currentValue。
  */
 export function projectSessionConfigToTaskConfigOptions(
-  options: readonly KCodeConfigOption[],
+  options: readonly TCodeConfigOption[],
   config: Pick<SessionConfigState, "provider" | "model" | "mode" | "thought">,
-): KCodeConfigOption[] {
+): TCodeConfigOption[] {
   const modelValue = resolveModelDisplayValue(options, config);
   return options.map((option) => {
     if (option.type !== "select") {

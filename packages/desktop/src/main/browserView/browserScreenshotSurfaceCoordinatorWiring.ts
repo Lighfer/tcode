@@ -1,4 +1,4 @@
-import { PlatformChannels } from "@kcode/shared";
+import { PlatformChannels } from "@tcode/shared";
 import { DesktopBrowserScreenshotActivityController } from "./browserScreenshotActivityController.js";
 import { DesktopBrowserScreenshotSurfaceCoordinator } from "./browserScreenshotSurfaceCoordinator.js";
 

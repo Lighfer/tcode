@@ -1,4 +1,4 @@
-import type { AppSettings } from "@kcode/shared";
+import type { AppSettings } from "@tcode/shared";
 import type { ISettingService } from "./setting.js";
 
 interface SettingServiceUpdatedEvent {

@@ -1,14 +1,14 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { PlatformChannels, formatKCodeRendererProcessName } from "@kcode/shared";
+import { PlatformChannels, formatTCodeRendererProcessName } from "@tcode/shared";
 import type {
   ResourceUsageSnapshot,
   StorageCleanRequest,
   StorageCleanResult,
   StorageManagementBridge,
   StorageUsageSnapshot,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
-process.title = formatKCodeRendererProcessName("Resource Manager");
+process.title = formatTCodeRendererProcessName("Resource Manager");
 
 const storage: StorageManagementBridge = {
   startScan: (): Promise<{ jobId: string }> =>

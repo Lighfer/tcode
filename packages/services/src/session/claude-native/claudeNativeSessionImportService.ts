@@ -1,7 +1,7 @@
 import { access, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { normalize, resolve } from "node:path";
-import type { KCodeImportSessionsResult, KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeImportSessionsResult, TCodeTaskMeta } from "@tcode/shared";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import { buildImportedClaudeTaskFile } from "#src/session/claude-native/buildImportedClaudeTaskFile.js";
 import type { ClaudeNativeImportedSessionSource } from "#src/session/claude-native/claudeNativeImportedSessionTypes.js";
@@ -45,13 +45,13 @@ export async function importClaudeNativeSessions(params: {
   workspacePath?: string;
   workspaceIdentity?: string;
   sessionIds: string[];
-  createImportedSession?: (source: ClaudeNativeImportedSessionSource) => Promise<KCodeTaskMeta>;
-  onTaskImported: (meta: KCodeTaskMeta) => void;
-}): Promise<KCodeImportSessionsResult> {
+  createImportedSession?: (source: ClaudeNativeImportedSessionSource) => Promise<TCodeTaskMeta>;
+  onTaskImported: (meta: TCodeTaskMeta) => void;
+}): Promise<TCodeImportSessionsResult> {
   const normalizedSessionIds = [
     ...new Set(params.sessionIds.map((item) => item.trim()).filter(Boolean)),
   ];
-  const result: KCodeImportSessionsResult = {
+  const result: TCodeImportSessionsResult = {
     imported: [],
     skipped: [],
     failed: [],
@@ -122,7 +122,7 @@ export async function importClaudeNativeSessions(params: {
       });
 
       const targetWorkspaceIdentity = params.workspacePath ? params.workspaceIdentity : undefined;
-      let meta: KCodeTaskMeta;
+      let meta: TCodeTaskMeta;
       if (params.createImportedSession) {
         meta = await params.createImportedSession(importedSource);
         const sessionFile = buildImportedClaudeTaskFile(importedSource, undefined, meta.taskId);

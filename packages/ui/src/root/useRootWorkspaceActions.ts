@@ -5,9 +5,9 @@ import {
   type AppSettings,
   type IPlatformService,
   type RemoteTarget,
-  type KCodeTaskClientMode,
-} from "@kcode/shared";
-import type { IServiceAccessor } from "@kcode/services";
+  type TCodeTaskClientMode,
+} from "@tcode/shared";
+import type { IServiceAccessor } from "@tcode/services";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import type { UserInfo } from "@/lib/userInfo.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
@@ -17,7 +17,7 @@ import { parseWslUncWorkspacePath } from "@/lib/wslUncWorkspace.js";
 import { logger } from "@/logger.js";
 import { openFolderFromWorkspaceEntry } from "@/root/openWorkspaceFolderEntry.js";
 import { useConversationWorkspaceActions } from "@/root/useConversationWorkspaceActions.js";
-import { useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { isWorkspaceReadOnly, type TabStore, type TabStoreState } from "@/store/tabStore.js";
 import type { RootProps } from "@/root/types.js";
 import {
@@ -87,7 +87,7 @@ export function useRootWorkspaceActions({
   onOpenRemoteConnection,
   workbenchGroupClientMode = "desktop-continuous",
 }: {
-  intl: ReturnType<typeof import("@/i18n/IntlProvider.js").useKCodeIntl>["intl"];
+  intl: ReturnType<typeof import("@/i18n/IntlProvider.js").useTCodeIntl>["intl"];
   platform: IPlatformService;
   services: IServiceAccessor;
   tabStoreApi: TabStore;
@@ -104,7 +104,7 @@ export function useRootWorkspaceActions({
   onLoggedOut?: () => void;
   userId?: string;
   onOpenRemoteConnection?: (preference?: OpenRemoteConnectionPreference) => void;
-  workbenchGroupClientMode?: KCodeTaskClientMode;
+  workbenchGroupClientMode?: TCodeTaskClientMode;
 }) {
   const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
   const requestConfirmation = useConfirmDialog();
@@ -150,7 +150,7 @@ export function useRootWorkspaceActions({
         useWorkbenchGroupStore.getState().deactivateActiveGroup();
         usePaneLayoutStore.getState().resetToPrimaryPane();
       }
-      useKCodeSessionStore.getState().startDraft(workspacePath, undefined, workspaceIdentity);
+      useTCodeSessionStore.getState().startDraft(workspacePath, undefined, workspaceIdentity);
     },
     [workbenchGroupClientMode],
   );
@@ -242,7 +242,7 @@ export function useRootWorkspaceActions({
       // group / paneLayout 中继续拆一个 draft；目标 workspace 取 focused pane。
       useWorkbenchGroupStore.getState().deactivateActiveGroup();
       usePaneLayoutStore.getState().resetToPrimaryPane();
-      useKCodeSessionStore
+      useTCodeSessionStore
         .getState()
         .startDraft(
           newTaskTarget.workspacePath,
@@ -266,7 +266,7 @@ export function useRootWorkspaceActions({
             ...(initialPromptMention ? { mention: initialPromptMention } : {}),
           },
         );
-        useKCodeSessionStore
+        useTCodeSessionStore
           .getState()
           .requestComposerTextInsert(
             newTaskTarget.workspacePath,

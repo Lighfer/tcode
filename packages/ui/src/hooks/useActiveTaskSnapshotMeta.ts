@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import type { KCodeTaskMeta } from "@kcode/shared";
-import { useKCodeSessionService } from "@/hooks/useKCodeSessionService.js";
-import { kcodeSessionSnapshotToTaskMeta } from "@/lib/kcodeSessionProjection.js";
+import type { TCodeTaskMeta } from "@tcode/shared";
+import { useTCodeSessionService } from "@/hooks/useTCodeSessionService.js";
+import { tcodeSessionSnapshotToTaskMeta } from "@/lib/tcodeSessionProjection.js";
 
 function resolveImmediateActiveTaskSnapshotMeta(
-  previousSnapshotMeta: KCodeTaskMeta | null,
+  previousSnapshotMeta: TCodeTaskMeta | null,
   taskId: string | null,
-  taskMetaFromLists?: KCodeTaskMeta | null,
+  taskMetaFromLists?: TCodeTaskMeta | null,
 ) {
   if (!taskId || taskMetaFromLists) {
     return null;
@@ -32,14 +32,14 @@ export function useActiveTaskSnapshotMeta(
   taskId: string | null,
   preferredRemoteSessionId?: string | null,
   workspaceIdentity?: string,
-  taskMetaFromLists?: KCodeTaskMeta | null,
+  taskMetaFromLists?: TCodeTaskMeta | null,
 ) {
-  const kcodeSessionService = useKCodeSessionService(
+  const tcodeSessionService = useTCodeSessionService(
     workspacePath,
     preferredRemoteSessionId,
     workspaceIdentity,
   );
-  const [snapshotMeta, setSnapshotMeta] = useState<KCodeTaskMeta | null>(null);
+  const [snapshotMeta, setSnapshotMeta] = useState<TCodeTaskMeta | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,8 +60,8 @@ export function useActiveTaskSnapshotMeta(
       };
     }
 
-    void kcodeSessionService
-      // active header 只需要 session meta/标题兜底，走 KCode Protocol 的轻量读取，
+    void tcodeSessionService
+      // active header 只需要 session meta/标题兜底，走 TCode Protocol 的轻量读取，
       // 避免继续经 legacy snapshot 把大任务消息整包拉回 UI。
       .readSession({
         workspacePath,
@@ -73,7 +73,7 @@ export function useActiveTaskSnapshotMeta(
         if (cancelled) {
           return;
         }
-        setSnapshotMeta(kcodeSessionSnapshotToTaskMeta(snapshot));
+        setSnapshotMeta(tcodeSessionSnapshotToTaskMeta(snapshot));
       })
       .catch(() => {
         if (cancelled) {
@@ -85,7 +85,7 @@ export function useActiveTaskSnapshotMeta(
     return () => {
       cancelled = true;
     };
-  }, [kcodeSessionService, taskId, taskMetaFromLists, workspaceIdentity, workspacePath]);
+  }, [tcodeSessionService, taskId, taskMetaFromLists, workspaceIdentity, workspacePath]);
 
   return snapshotMeta;
 }

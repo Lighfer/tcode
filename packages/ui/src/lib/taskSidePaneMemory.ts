@@ -1,4 +1,4 @@
-import type { GitChangeSourceId } from "@kcode/shared";
+import type { GitChangeSourceId } from "@tcode/shared";
 import {
   normalizeWorkspaceSidePaneState,
   type WorkspaceSidePaneState,

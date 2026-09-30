@@ -9,11 +9,10 @@ import {
   ISettingService,
   ICredentialService,
   IBroadcastService,
-  IKCodeTaskService,
-  IKCodeAgentService,
-  IKCodeSessionService,
+  ITCodeTaskService,
+  ITCodeAgentService,
+  ITCodeSessionService,
   IConversationShareService,
-  IBotsService,
   IFileWatcherService,
   IModelSelectionService,
   IProviderSettingsService,
@@ -34,10 +33,11 @@ import {
   IConfigBackupService,
   IPromptAttachmentTransferService,
   type IServiceAccessor,
-} from "@kcode/services";
+} from "@tcode/services";
 import {
   ConversationShareHttpClient,
   ConversationShareService,
+  createConversationShareDeviceTokenProvider,
   createSettingService,
   createCredentialService,
   createBroadcastService,
@@ -46,19 +46,18 @@ import {
   registerHostApiNetworkTransportForDispose,
   createSettingsSyncService,
   createUnsupportedConfigBackupService,
-  createBotsService,
   createUsageStatsService,
   createClientScenesService,
   createServiceLogger,
   createSubagentsService,
   createMemoryService,
   createRemoteConversationShareArtifactSource,
-} from "@kcode/services/node";
+} from "@tcode/services/node";
 import {
-  buildRuntimeKCodeApiUrl,
-  DEFAULT_KCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
-  type KCodeSessionRuntimePreferencesResult,
-} from "@kcode/shared";
+  buildRuntimeTCodeApiUrl,
+  DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
+  type TCodeSessionRuntimePreferencesResult,
+} from "@tcode/shared";
 import { assertLegacyRemoteWorkspaceRpcContract } from "./legacyRemoteWorkspaceRpcContract.js";
 import {
   createRemoteProviderProvisioningExecutorFromWorkspace,
@@ -66,14 +65,13 @@ import {
 } from "./remoteProviderProvisioningService.js";
 
 const runtimePreferencesLogger = createServiceLogger("remote-runtime-preferences");
-const KCODE_JWT_TOKEN_KEY = "kcodejwttoken";
 
 export function createRemoteWorkspaceServiceCollection(params: {
   clientConfigService: IClientConfigService;
   connectionServices: IServiceAccessor;
   sourceServices?: ServiceCollection;
   parentPort: Parameters<typeof createBroadcastService>[0];
-  createReportingRemoteKCodeTaskService: <T extends object>(service: T) => T;
+  createReportingRemoteTCodeTaskService: <T extends object>(service: T) => T;
   createRemotePromptAttachmentTaskService: <T extends object>(service: T) => T;
   createRemotePromptAttachmentSessionService: <T extends object>(service: T) => T;
   promptAttachmentTransferService: IPromptAttachmentTransferService;
@@ -99,27 +97,26 @@ export function createRemoteWorkspaceServiceCollection(params: {
   const conversationShareClient = new ConversationShareHttpClient({
     // 远端 workspace 的分享也必须使用真实 API；本地 Mock 仅用于单测，不生成无法跨进程访问的链接。
     apiClient: localApiClient,
-    baseUrl: buildRuntimeKCodeApiUrl(process.env, "/api/v1"),
-    tokenProvider: async () =>
-      (await localCredentialService.load(KCODE_JWT_TOKEN_KEY))?.trim() || null,
+    baseUrl: buildRuntimeTCodeApiUrl(process.env, "/api/v1"),
+    tokenProvider: createConversationShareDeviceTokenProvider(localCredentialService),
   });
   const conversationShareService = new ConversationShareService({
-    kcodeAgentService: params.connectionServices.kcodeAgentService,
+    tcodeAgentService: params.connectionServices.tcodeAgentService,
     client: conversationShareClient,
     artifactSource: createRemoteConversationShareArtifactSource(
       params.connectionServices.fileService,
     ),
   });
-  const reportingRemoteKCodeTaskService = params.createReportingRemoteKCodeTaskService(
-    params.connectionServices.kcodeTaskService,
+  const reportingRemoteTCodeTaskService = params.createReportingRemoteTCodeTaskService(
+    params.connectionServices.tcodeTaskService,
   );
   // 手机 remote 的 replayable mirror 在 reporting wrapper 中发布用户消息；
   // 附件物化必须包在 reporting 外层，确保 mirror 和真正发给远端 agent 的 prompt 使用同一份远端路径。
-  const remoteKCodeTaskService = params.createRemotePromptAttachmentTaskService(
-    reportingRemoteKCodeTaskService,
+  const remoteTCodeTaskService = params.createRemotePromptAttachmentTaskService(
+    reportingRemoteTCodeTaskService,
   );
-  const remoteKCodeSessionService = params.createRemotePromptAttachmentSessionService(
-    params.connectionServices.kcodeSessionService,
+  const remoteTCodeSessionService = params.createRemotePromptAttachmentSessionService(
+    params.connectionServices.tcodeSessionService,
   );
   const remoteProviderProvisioningService =
     createRemoteProviderProvisioningExecutorFromWorkspace(params);
@@ -127,11 +124,11 @@ export function createRemoteWorkspaceServiceCollection(params: {
   // desktop-attached remote 的 Agent 运行在远端，但 app-global 设置权威仍在
   // desktop shared Host。通过窄化的 runtime-preferences 请求原路返回，避免远端读取自己的 setting。
   const { onError } = params.runtimePreferencesBridge;
-  params.connectionServices.kcodeAgentService.onDynamicSessionRuntimePreferencesRequest()(
+  params.connectionServices.tcodeAgentService.onDynamicSessionRuntimePreferencesRequest()(
     (request) => {
       const startedAt = Date.now();
       const requestContext = {
-        event: "kcode_protocol.runtime_preferences.host_request_received",
+        event: "tcode_protocol.runtime_preferences.host_request_received",
         module: "desktop.host.remote_workspace",
         requestId: request.requestId,
         scope: request.scope,
@@ -172,18 +169,20 @@ export function createRemoteWorkspaceServiceCollection(params: {
           );
         };
         let resolution:
-          | { status: "resolved"; preferences: KCodeSessionRuntimePreferencesResult }
+          | { status: "resolved"; preferences: TCodeSessionRuntimePreferencesResult }
           | { status: "failed"; message: string };
         try {
           // 与本地 Host 同源：固定预算不依赖配置网关，远程/手机偏好响应不再串行等待网络。
           const settings = await trackStage("settings", localSettingService.get());
-          const modelContextBudgetStrategy = DEFAULT_KCODE_MODEL_CONTEXT_BUDGET_STRATEGY;
+          const modelContextBudgetStrategy = DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY;
           resolution = {
             status: "resolved",
             preferences: {
               askUserQuestionAutoResolutionEnabled:
                 settings.askUserQuestionAutoResolutionEnabled !== false,
               nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
+              webFetchEnabled: settings.webFetchEnabled === true,
+              webSearchEnabled: settings.webSearchEnabled === true,
               memoryEnabled: settings.memoryEnabled === true,
               modelContextBudgetStrategy,
               // remote workspace 与本地 Host 保持同一 scope 边界，首次执行不得再次等待 client config。
@@ -204,7 +203,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
           });
         }
         // 只把设置读取失败编码为 -32603；发送失败交给最终 onError 记录，不能重试同一请求。
-        await params.connectionServices.kcodeAgentService.respondSessionRuntimePreferences({
+        await params.connectionServices.tcodeAgentService.respondSessionRuntimePreferences({
           requestId: request.requestId,
           resolution,
         });
@@ -226,7 +225,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
 
   // Web 手机远控进入 SSH task 时只连到 remote workspace host，
   // 没有桌面 renderer 那层 `baseServices + remoteServices` 合并。
-  // 因此这里为 remote workspace host 补齐本地全局 channel；文件、终端、KCode Agent 仍来自远端，
+  // 因此这里为 remote workspace host 补齐本地全局 channel；文件、终端、TCode Agent 仍来自远端，
   // 设置、凭据、模型供应商和 settings-sync 继续读写本机配置。
   const services = new ServiceCollection()
     .register(IFileService, params.connectionServices.fileService)
@@ -237,23 +236,10 @@ export function createRemoteWorkspaceServiceCollection(params: {
     .register(ISettingService, localSettingService)
     .register(ICredentialService, localCredentialService)
     .register(IBroadcastService, localBroadcastService)
-    .register(IKCodeTaskService, remoteKCodeTaskService)
-    .register(IKCodeAgentService, params.connectionServices.kcodeAgentService)
-    .register(IKCodeSessionService, remoteKCodeSessionService)
+    .register(ITCodeTaskService, remoteTCodeTaskService)
+    .register(ITCodeAgentService, params.connectionServices.tcodeAgentService)
+    .register(ITCodeSessionService, remoteTCodeSessionService)
     .register(IConversationShareService, conversationShareService)
-    .register(
-      IBotsService,
-      createBotsService({
-        credentialService: localCredentialService,
-        kcodeTaskService: remoteKCodeTaskService,
-        broadcastService: localBroadcastService,
-        settingService: localSettingService,
-        modelSelectionService: params.connectionServices.modelSelectionService,
-        // 修复原因：remote workspace host 首屏只需要远端文件/agent 能力；
-        // bot 启动后台任务如果立即轮询或 getAll，会重复拉本机 preset 并放大 SSH/Docker 连接耗时。
-        runStartupBackgroundTasks: false,
-      }),
-    )
     .register(IFileWatcherService, params.connectionServices.fileWatcherService)
     // Provider/Model 事实属于目标 Environment。远端 workspace 的选择和设置视图
     // 必须直接读取远端 Registry，不能继续显示 Desktop 本地 Provider。
@@ -262,7 +248,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
     .register(
       IUsageStatsService,
       createUsageStatsService({
-        kcodeAgentService: params.connectionServices.kcodeAgentService,
+        tcodeAgentService: params.connectionServices.tcodeAgentService,
       }),
     )
     .register(IClientConfigService, params.clientConfigService)

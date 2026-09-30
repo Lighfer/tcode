@@ -1,9 +1,9 @@
 import { cn } from "../lib/utils.js";
 import { LoaderIcon } from "lucide-react";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <LoaderIcon
       role="status"

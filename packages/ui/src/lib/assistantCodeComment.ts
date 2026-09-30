@@ -130,12 +130,12 @@ export function projectAssistantCodeComments(
     } else {
       const prefixStart = findAssistantDirectivePrefixStart(
         content,
-        [CODE_COMMENT_DIRECTIVE_NAME, "kcode-file-citation"],
+        [CODE_COMMENT_DIRECTIVE_NAME, "tcode-file-citation"],
         protectedRanges,
         {
-          minimumSingleColonPrefixLength: ":kcode".length,
-          singleColonDirectiveNames: ["kcode-file-citation"],
-          tripleColonDirectiveNames: ["kcode-file-citation"],
+          minimumSingleColonPrefixLength: ":tcode".length,
+          singleColonDirectiveNames: ["tcode-file-citation"],
+          tripleColonDirectiveNames: ["tcode-file-citation"],
         },
       );
       if (prefixStart !== null) {

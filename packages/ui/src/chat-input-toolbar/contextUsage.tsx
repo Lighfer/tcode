@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState, type CSSProperties } from "react";
 import {
   TID_CHAT_CONTEXT_USAGE_TRIGGER,
-  type KCodeContextUsageBreakdownItem,
-  type KCodeProvider,
-} from "@kcode/shared";
+  type TCodeContextUsageBreakdownItem,
+  type TCodeProvider,
+} from "@tcode/shared";
 import {
   Context,
   ContextContentBody,
@@ -12,10 +12,10 @@ import {
 } from "@/components/ai-elements/context.js";
 import { cn } from "@/components/lib/utils.js";
 import { Progress } from "@/components/ui/progress.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
 
-type ContextUsageBreakdownSource = KCodeContextUsageBreakdownItem["source"];
+type ContextUsageBreakdownSource = TCodeContextUsageBreakdownItem["source"];
 
 interface ContextUsageBreakdownSegment {
   chars: number;
@@ -111,7 +111,7 @@ const BREAKDOWN_SOURCE_ORDER: Record<ContextUsageBreakdownSource, number> = {
 };
 
 function buildContextUsageBreakdownSegments(
-  breakdown: readonly KCodeContextUsageBreakdownItem[] | undefined,
+  breakdown: readonly TCodeContextUsageBreakdownItem[] | undefined,
 ): ContextUsageBreakdownSegment[] {
   const charsBySource = new Map<ContextUsageBreakdownSource, number>();
   for (const item of breakdown ?? []) {
@@ -164,7 +164,7 @@ export function getRenderableTaskUsage<T extends { used: number; size: number }>
   return taskUsage;
 }
 
-export function getContextCompressionCommand(_provider: KCodeProvider): string {
+export function getContextCompressionCommand(_provider: TCodeProvider): string {
   return "/compact";
 }
 
@@ -177,10 +177,10 @@ export function ChatContextUsage({
     used: number;
     size: number;
     cache?: { hitRate: number | null };
-    breakdown?: KCodeContextUsageBreakdownItem[];
+    breakdown?: TCodeContextUsageBreakdownItem[];
   } | null;
-  selectedProvider: KCodeProvider;
-  intl: ReturnType<typeof useKCodeIntl>["intl"];
+  selectedProvider: TCodeProvider;
+  intl: ReturnType<typeof useTCodeIntl>["intl"];
   locale: string;
   onSendCompressionCommand?: (command: string) => void;
   compressionDisabled?: boolean;

@@ -1,17 +1,17 @@
 import { create } from "zustand";
-import type { ISubagentsService } from "@kcode/services";
+import type { ISubagentsService } from "@tcode/services";
 import {
-  normalizeAgentProviderToKCodeAgent,
+  normalizeAgentProviderToTCodeAgent,
   type AgentSummary,
   type AgentsCapability,
-  type KCodeProvider,
-} from "@kcode/shared";
+  type TCodeProvider,
+} from "@tcode/shared";
 import { logger } from "@/logger.js";
 
 interface SubagentsContextSnapshot {
   workspacePath: string;
   workspaceIdentity: string | null;
-  provider: KCodeProvider;
+  provider: TCodeProvider;
   agents: AgentSummary[];
   capability: AgentsCapability | null;
   loading: boolean;
@@ -23,19 +23,19 @@ interface SubagentsContextStoreState {
   contexts: Record<string, SubagentsContextSnapshot>;
   initialize: (
     workspacePath: string,
-    provider: KCodeProvider,
+    provider: TCodeProvider,
     subagentsService: ISubagentsService,
     workspaceIdentity?: string,
   ) => Promise<void>;
   refresh: (
     workspacePath: string,
-    provider: KCodeProvider,
+    provider: TCodeProvider,
     subagentsService: ISubagentsService,
     workspaceIdentity?: string,
   ) => Promise<void>;
   setEnabled: (
     workspacePath: string,
-    provider: KCodeProvider,
+    provider: TCodeProvider,
     agentId: string,
     enabled: boolean,
     subagentsService: ISubagentsService,
@@ -49,10 +49,10 @@ let nextRequestId = 0;
 
 export function getSubagentsContextKey(
   workspacePath: string,
-  provider: KCodeProvider,
+  provider: TCodeProvider,
   workspaceIdentity?: string | null,
 ): string {
-  return `${workspaceIdentity?.trim() || workspacePath}::${normalizeAgentProviderToKCodeAgent(provider)}`;
+  return `${workspaceIdentity?.trim() || workspacePath}::${normalizeAgentProviderToTCodeAgent(provider)}`;
 }
 
 function updateContext(
@@ -66,7 +66,7 @@ function updateContext(
 function loadAgents(
   key: string,
   workspacePath: string,
-  provider: KCodeProvider,
+  provider: TCodeProvider,
   subagentsService: ISubagentsService,
   workspaceIdentity?: string,
   bypassCache = false,
@@ -87,7 +87,7 @@ function loadAgents(
 async function loadContext(
   params: {
     workspacePath: string;
-    provider: KCodeProvider;
+    provider: TCodeProvider;
     subagentsService: ISubagentsService;
     workspaceIdentity?: string;
     bypassCache: boolean;
@@ -97,7 +97,7 @@ async function loadContext(
   ) => void,
   get: () => SubagentsContextStoreState,
 ): Promise<void> {
-  const provider = normalizeAgentProviderToKCodeAgent(params.provider);
+  const provider = normalizeAgentProviderToTCodeAgent(params.provider);
   const workspaceIdentity = params.workspaceIdentity?.trim() || undefined;
   const key = getSubagentsContextKey(params.workspacePath, provider, workspaceIdentity);
   const existing = get().contexts[key];

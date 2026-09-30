@@ -1,6 +1,6 @@
-export const CONFIG_BACKUP_FORMAT = "kcode.config-backup.v1" as const;
-export const CONFIG_BACKUP_PAYLOAD_KIND = "kcode.config-backup.payload.v1" as const;
-export const CONFIG_BACKUP_DEFAULT_FILENAME = "kcode-config-backup.kcb";
+export const CONFIG_BACKUP_FORMAT = "tcode.config-backup.v1" as const;
+export const CONFIG_BACKUP_PAYLOAD_KIND = "tcode.config-backup.payload.v1" as const;
+export const CONFIG_BACKUP_DEFAULT_FILENAME = "tcode-config-backup.kcb";
 export const CONFIG_BACKUP_MIN_PASSPHRASE_LENGTH = 8;
 export const CONFIG_BACKUP_WEBDAV_PASSWORD_CREDENTIAL_KEY = "config-backup.webdav.password";
 export const CONFIG_BACKUP_LOCAL_ONLY_ERROR_CODE = "CONFIG_BACKUP_LOCAL_ONLY";
@@ -33,13 +33,15 @@ export const CONFIG_BACKUP_PORTABLE_SETTING_KEYS = [
   "toolGroupingExploreEnabled",
   "toolGroupingTerminalEnabled",
   "toolGroupingChangesEnabled",
-  "kcodeInteractionBehavior",
+  "tcodeInteractionBehavior",
   "modelFallbackByWorkspace",
   "askUserQuestionAutoResolutionEnabled",
   "modelIoFullRetentionEnabled",
   "providerFamilyConnectionSelections",
   "providerFamilyDomain",
   "nativeSearchEnhancementsEnabled",
+  "webFetchEnabled",
+  "webSearchEnabled",
   "memoryEnabled",
   "managedSystemRoleEnabled",
   "onboardingOccupation",
@@ -48,7 +50,7 @@ export const CONFIG_BACKUP_PORTABLE_SETTING_KEYS = [
   "receivePreviewUpdates",
   "autoDownloadAndInstallUpdates",
   "settingsSyncFirstRunPromptHandled",
-  "kcodeEndpointOrigin",
+  "tcodeEndpointOrigin",
   "startPlanRecommendationDismissed",
   "configBackupWebdav",
 ] as const;

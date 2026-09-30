@@ -10,8 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
-import { TID_MODEL_PROVIDER_FETCH_MODELS_DIALOG } from "@kcode/shared";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { TID_MODEL_PROVIDER_FETCH_MODELS_DIALOG } from "@tcode/shared";
 
 export function ProviderRemoteModelsDialog({
   open,
@@ -28,7 +28,7 @@ export function ProviderRemoteModelsDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: (modelIds: readonly string[]) => void | Promise<void>;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const existingRemoteCount = useMemo(

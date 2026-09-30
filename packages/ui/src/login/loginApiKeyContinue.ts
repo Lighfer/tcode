@@ -1,4 +1,4 @@
-import { isApiKeyAccess } from "@kcode/provider";
+import { isApiKeyAccess } from "@tcode/provider";
 import {
   classifyModelConnectivityFailure,
   type ModelConnectivityFailureKind,

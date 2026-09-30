@@ -18,8 +18,8 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { join, win32 as pathWin32 } from "node:path";
 import { app, nativeImage } from "electron";
-import type { EditorInfo } from "@kcode/shared";
-import { getKCodeDataRootDir } from "@kcode/services/node";
+import type { EditorInfo } from "@tcode/shared";
+import { getTCodeDataRootDir } from "@tcode/services/node";
 import { logger } from "./logger.js";
 
 const require = createRequire(import.meta.url);
@@ -526,7 +526,7 @@ function loadNativeImageFromIcnsViaSips(
   appPath: string,
   icnsPath: string,
 ): Electron.NativeImage | null {
-  const tempRootDir = join(getKCodeDataRootDir(), "editor-icon");
+  const tempRootDir = join(getTCodeDataRootDir(), "editor-icon");
   mkdirSync(tempRootDir, { recursive: true });
   const tempDirPath = mkdtempSync(join(tempRootDir, "icon-"));
   const tempPngPath = join(tempDirPath, "icon.png");

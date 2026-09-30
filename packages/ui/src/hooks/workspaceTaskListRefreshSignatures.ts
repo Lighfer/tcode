@@ -1,4 +1,4 @@
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 
 type WorkspaceTaskListVersionEntry = readonly [workspaceKey: string, version: number];
 
@@ -26,7 +26,7 @@ export function buildWorkspaceRemoteSessionSignature(
     .join("|");
 }
 
-export function areTaskListItemsEquivalent(left: KCodeTaskMeta[], right: KCodeTaskMeta[]): boolean {
+export function areTaskListItemsEquivalent(left: TCodeTaskMeta[], right: TCodeTaskMeta[]): boolean {
   if (left.length !== right.length) {
     return false;
   }

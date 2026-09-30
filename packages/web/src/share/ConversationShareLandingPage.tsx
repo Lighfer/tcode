@@ -9,9 +9,9 @@ import {
   type MouseEvent,
 } from "react";
 import { ArrowUpRightIcon, MoonIcon, SunIcon } from "lucide-react";
-import type { ConversationSharePreview } from "@kcode/shared";
-import { ConversationShareReadonlyTimeline } from "@kcode/ui/conversation-share-readonly";
-import { applyTheme, resolveTheme, type Theme } from "@kcode/ui/useTheme";
+import type { ConversationSharePreview } from "@tcode/shared";
+import { ConversationShareReadonlyTimeline } from "@tcode/ui/conversation-share-readonly";
+import { applyTheme, resolveTheme, type Theme } from "@tcode/ui/useTheme";
 import "./conversationShareLandingPage.css";
 import {
   buildShareImportDeepLink,
@@ -54,7 +54,6 @@ interface Copy {
   notFoundTitle: string;
   notFoundDescription: string;
   notFoundAccountHint: string;
-  backToHome: string;
   networkTitle: string;
   networkDescription: string;
   invalidTitle: string;
@@ -64,59 +63,53 @@ interface Copy {
   unavailableTitle: string;
   unavailableDescription: string;
   retry: string;
-  continueInKCode: string;
+  continueInTCode: string;
   switchToDarkTheme: string;
   switchToLightTheme: string;
   continueHelp: string;
-  downloadKCode: string;
   retryOpen: string;
   /** 结果物计数；{count} 占位。中文无复数，英文分单复数。 */
   artifactCountOne: string;
   artifactCountOther: string;
 }
 
-// 站点首页本身就是下载入口，没有 /download 这个 path（单独的下载链接会 404）。
-const KCODE_DOWNLOAD_URL = "https://zcode.z.ai";
-
 const COPY: Record<ConversationShareLandingLocale, Copy> = {
   "zh-CN": {
-    brand: "KCode 会话分享",
+    brand: "TCode 会话分享",
     loading: "正在加载分享内容",
     loadingDescription: "请稍候，我们正在验证分享链接。",
     loginTitle: "无法在网页中登录查看",
-    loginDescription: "KCode 不再提供网页官方账号登录。请在桌面端打开此分享，或使用公开链接。",
+    loginDescription: "TCode 不再提供网页官方账号登录。请在桌面端打开此分享，或使用公开链接。",
     login: "登录",
     expiredTitle: "分享已过期",
     expiredDescription: "这个分享链接已经过期，请让分享者重新生成链接。",
     notFoundTitle: "找不到分享内容",
     notFoundDescription: "链接可能无效、分享已被移除，或当前访问者无法查看。",
-    notFoundAccountHint: "如果这是私有分享，请让分享者重新生成链接，或在 KCode 客户端中打开。",
-    backToHome: "回到首页",
+    notFoundAccountHint: "如果这是私有分享，请让分享者重新生成链接，或在 TCode 客户端中打开。",
     networkTitle: "暂时无法加载分享",
     networkDescription: "请检查网络后重试。",
     invalidTitle: "分享格式无效",
     invalidDescription: "服务返回的分享内容无法通过安全校验。",
-    outdatedTitle: "需要更新 KCode",
-    outdatedDescription: "这个分享由更新版本的 KCode 创建，请升级后再查看。",
+    outdatedTitle: "需要更新 TCode",
+    outdatedDescription: "这个分享由更新版本的 TCode 创建，请升级后再查看。",
     unavailableTitle: "分享不可访问",
     unavailableDescription: "当前账号没有权限，或者分享内容已不存在。",
     retry: "重试",
-    continueInKCode: "去 KCode 继续",
+    continueInTCode: "去 TCode 继续",
     switchToDarkTheme: "切换到深色主题",
     switchToLightTheme: "切换到浅色主题",
-    continueHelp: "如果没有自动打开 KCode，请先下载客户端，或再次尝试打开。",
-    downloadKCode: "下载 KCode",
+    continueHelp: "如果没有自动打开 TCode，请再次尝试打开。",
     artifactCountOne: "{count} 个结果物",
     artifactCountOther: "{count} 个结果物",
     retryOpen: "再次打开",
   },
   "en-US": {
-    brand: "KCode Conversation Share",
+    brand: "TCode Conversation Share",
     loading: "Loading shared conversation",
     loadingDescription: "Please wait while we verify this share link.",
     loginTitle: "Sign-in is not available in the browser",
     loginDescription:
-      "KCode no longer offers official account sign-in on the web. Open this share in the desktop app, or use a public link.",
+      "TCode no longer offers official account sign-in on the web. Open this share in the desktop app, or use a public link.",
     login: "Sign in",
     expiredTitle: "Share expired",
     expiredDescription: "This share link has expired. Ask the author to create a new one.",
@@ -124,24 +117,22 @@ const COPY: Record<ConversationShareLandingLocale, Copy> = {
     notFoundDescription:
       "The link may be invalid, the share may have been removed, or this visitor may not have access.",
     notFoundAccountHint:
-      "If this is a private share, ask the author to create a new link or open it in the KCode app.",
-    backToHome: "Back to home",
+      "If this is a private share, ask the author to create a new link or open it in the TCode app.",
     networkTitle: "Unable to load share",
     networkDescription: "Check your network connection and try again.",
     invalidTitle: "Invalid share content",
     invalidDescription: "The shared content failed the public safety contract.",
-    outdatedTitle: "Update KCode to continue",
+    outdatedTitle: "Update TCode to continue",
     outdatedDescription:
-      "This share was created by a newer version of KCode. Please update to view it.",
+      "This share was created by a newer version of TCode. Please update to view it.",
     unavailableTitle: "Share unavailable",
     unavailableDescription:
       "This account is not allowed to view the share, or it no longer exists.",
     retry: "Try again",
-    continueInKCode: "Continue in KCode",
+    continueInTCode: "Continue in TCode",
     switchToDarkTheme: "Switch to dark theme",
     switchToLightTheme: "Switch to light theme",
-    continueHelp: "If KCode did not open, download the app or try opening it again.",
-    downloadKCode: "Download KCode",
+    continueHelp: "If TCode did not open, try opening it again.",
     artifactCountOne: "{count} artifact",
     artifactCountOther: "{count} artifacts",
     retryOpen: "Try again",
@@ -386,9 +377,9 @@ export function ConversationShareLandingPage({
                   ref={brandRef}
                   data-share-brand="true"
                   className="shrink-0 text-ui-lg font-semibold text-foreground"
-                  aria-label="KCode"
+                  aria-label="TCode"
                 >
-                  KCode
+                  TCode
                 </div>
                 <h1
                   ref={titleRef}
@@ -429,12 +420,12 @@ export function ConversationShareLandingPage({
                             : SHARE_CONTINUE_LINK_CLASS
                         }
                         href={importLink}
-                        aria-label={copy.continueInKCode}
-                        title={copy.continueInKCode}
+                        aria-label={copy.continueInTCode}
+                        title={copy.continueInTCode}
                         onClick={handleContinue}
                       >
                         <span className={headerView.continueCompact ? "sr-only" : "truncate"}>
-                          {copy.continueInKCode}
+                          {copy.continueInTCode}
                         </span>
                         <ArrowUpRightIcon
                           className={
@@ -459,7 +450,7 @@ export function ConversationShareLandingPage({
                     </span>
                     {importLink ? (
                       <span className={SHARE_CONTINUE_MEASURE_CLASS}>
-                        <span>{copy.continueInKCode}</span>
+                        <span>{copy.continueInTCode}</span>
                         <ArrowUpRightIcon
                           className="size-4 shrink-0 sm:size-5"
                           aria-hidden="true"
@@ -520,9 +511,6 @@ export function ConversationShareLandingPage({
               >
                 {copy.retryOpen}
               </a>
-              <a className="text-brand underline underline-offset-2" href={KCODE_DOWNLOAD_URL}>
-                {copy.downloadKCode}
-              </a>
             </div>
           </ShareContentInset>
         ) : null}
@@ -546,7 +534,7 @@ export function ConversationShareLandingPage({
                 href={importLink}
                 onClick={handleContinue}
               >
-                <span className="truncate">{copy.continueInKCode}</span>
+                <span className="truncate">{copy.continueInTCode}</span>
                 <ArrowUpRightIcon className="size-4 shrink-0 sm:size-5" aria-hidden="true" />
               </a>
             </div>
@@ -613,25 +601,15 @@ export function ConversationShareLandingStatus({
             {copy.notFoundAccountHint}
           </p>
         ) : null}
-        {canRetry || isNotFound || showLogin ? (
+        {canRetry ? (
           <div className="mt-5 flex flex-wrap gap-2">
-            {canRetry ? (
-              <button
-                type="button"
-                className="rounded-md border border-border px-4 py-2 text-ui-base text-foreground"
-                onClick={onRetry}
-              >
-                {copy.retry}
-              </button>
-            ) : null}
-            {isNotFound || showLogin ? (
-              <a
-                className="rounded-md bg-primary px-4 py-2 text-ui-base text-primary-foreground"
-                href={KCODE_DOWNLOAD_URL}
-              >
-                {copy.backToHome}
-              </a>
-            ) : null}
+            <button
+              type="button"
+              className="rounded-md border border-border px-4 py-2 text-ui-base text-foreground"
+              onClick={onRetry}
+            >
+              {copy.retry}
+            </button>
           </div>
         ) : null}
       </section>
@@ -659,7 +637,7 @@ export function ConversationShareLandingLoader({
   const [state, setState] = useState<ConversationShareLandingState>({ kind: "loading" });
   const [activeTheme, setActiveTheme] = useState<Theme>(theme ?? "zai-light");
   const handleThemeChange = useCallback((nextTheme: Theme) => {
-    localStorage.setItem("kcode-theme", nextTheme);
+    localStorage.setItem("tcode-theme", nextTheme);
     setActiveTheme(nextTheme);
     applyTheme(nextTheme);
   }, []);

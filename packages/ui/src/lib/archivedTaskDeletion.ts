@@ -1,4 +1,4 @@
-import type { IKCodeTaskService } from "@kcode/services";
+import type { ITCodeTaskService } from "@tcode/services";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { logger } from "@/logger.js";
 
@@ -12,7 +12,7 @@ export interface ArchivedTaskDeletionWorkspace {
   workspacePath: string;
   workspaceIdentity?: string;
   label: string;
-  service?: Pick<IKCodeTaskService, "listArchivedTasks" | "deleteArchivedTasks">;
+  service?: Pick<ITCodeTaskService, "listArchivedTasks" | "deleteArchivedTasks">;
 }
 
 export async function collectArchivedTaskDeletion(workspaces: ArchivedTaskDeletionWorkspace[]) {
@@ -66,7 +66,7 @@ export async function deleteArchivedTaskSelection(
   await Promise.all(
     selection.groups.map(async ({ workspace, targets }) => {
       if (!targets?.length) return;
-      let result: Awaited<ReturnType<IKCodeTaskService["deleteArchivedTasks"]>>;
+      let result: Awaited<ReturnType<ITCodeTaskService["deleteArchivedTasks"]>>;
       try {
         result = await workspace.service!.deleteArchivedTasks({
           workspacePath: workspace.workspacePath,

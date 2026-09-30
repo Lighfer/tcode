@@ -1,9 +1,9 @@
 packages:
   - packages/*
-  - apps/kcode-cli
-  - apps/kcode-cli/packages/*
-  - apps/kcode-cli/tools/*
-  - apps/website
+  - apps/tcode-cli
+  - apps/tcode-cli/packages/*
+  - apps/tcode-hub
+  - apps/tcode-cli/tools/*
 supportedArchitectures:
   os:
     - current

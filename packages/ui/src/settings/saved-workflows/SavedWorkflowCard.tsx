@@ -7,9 +7,9 @@ import {
   TID_WORKFLOW_ACTION_DELETE,
   TID_WORKFLOW_ACTION_MOVE,
   testId,
-  type KCodeSavedWorkflowEntry,
-  type KCodeSavedWorkflowRun,
-} from "@kcode/shared";
+  type TCodeSavedWorkflowEntry,
+  type TCodeSavedWorkflowRun,
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   DropdownMenu,
@@ -19,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
 import { cn } from "@/components/lib/utils.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   AutomationMoreHorizontalIcon,
   AutomationRunNowIcon,
@@ -35,10 +35,10 @@ function SavedWorkflowLastRunBadge({
   run,
   now,
 }: {
-  run: KCodeSavedWorkflowRun | undefined;
+  run: TCodeSavedWorkflowRun | undefined;
   now: number;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const kind = savedWorkflowRunBadgeKind(run?.status);
   if (kind === "never" || !run) {
     return (
@@ -86,17 +86,17 @@ function SavedWorkflowLastRunBadge({
 }
 
 interface SavedWorkflowCardProps {
-  entry: KCodeSavedWorkflowEntry;
-  lastRun: KCodeSavedWorkflowRun | undefined;
+  entry: TCodeSavedWorkflowEntry;
+  lastRun: TCodeSavedWorkflowRun | undefined;
   now: number;
   busy?: boolean;
-  onOpen: (entry: KCodeSavedWorkflowEntry) => void;
-  onRun: (entry: KCodeSavedWorkflowEntry) => void;
-  onRevise: (entry: KCodeSavedWorkflowEntry) => void;
-  onCopyPath: (entry: KCodeSavedWorkflowEntry) => void;
+  onOpen: (entry: TCodeSavedWorkflowEntry) => void;
+  onRun: (entry: TCodeSavedWorkflowEntry) => void;
+  onRevise: (entry: TCodeSavedWorkflowEntry) => void;
+  onCopyPath: (entry: TCodeSavedWorkflowEntry) => void;
   /** 作用域动作：项目档「提升为全局」（AI 概括）/ 全局档「移到项目…」；仅在传入时出现。 */
-  onMove?: (entry: KCodeSavedWorkflowEntry) => void;
-  onDelete: (entry: KCodeSavedWorkflowEntry) => void;
+  onMove?: (entry: TCodeSavedWorkflowEntry) => void;
+  onDelete: (entry: TCodeSavedWorkflowEntry) => void;
 }
 
 /**
@@ -115,7 +115,7 @@ export const SavedWorkflowCard = memo(function SavedWorkflowCard({
   onMove,
   onDelete,
 }: SavedWorkflowCardProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const argNames = Object.keys(entry.args ?? {});
   const visibleArgs = argNames.slice(0, MAX_ARG_CHIPS);
   const hiddenArgCount = argNames.length - visibleArgs.length;

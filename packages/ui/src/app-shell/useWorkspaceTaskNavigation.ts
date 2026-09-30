@@ -11,7 +11,7 @@ import {
 import { shouldBlockTaskSelectionDuringModelRestart } from "@/lib/taskSwitchGuard.js";
 import { logger } from "@/logger.js";
 import { toast } from "@/components/ui/toast.js";
-import { getVisibleTaskMetas, useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
+import { getVisibleTaskMetas, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { buildTaskEntityKey, buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import {
   markTaskQueryCacheScopesStale,
@@ -55,13 +55,13 @@ export function useWorkspaceTaskNavigation({
   // 发起，再由 Host Controller 路由，不能把本地路径送进旧 remote scope。
   const baseServices = useBaseWorkspaceServices();
   const tabStoreApi = useTabStoreApi();
-  const setActiveTaskId = useKCodeSessionStore((s) => s.setActiveTaskId);
-  const taskNavHistory = useKCodeSessionStore((s) => s.taskNavHistory);
-  const taskNavPushAutomations = useKCodeSessionStore((s) => s.taskNavPushAutomations);
-  const taskNavPushPluginStore = useKCodeSessionStore((s) => s.taskNavPushPluginStore);
-  const taskNavGoBack = useKCodeSessionStore((s) => s.taskNavGoBack);
-  const taskNavGoForward = useKCodeSessionStore((s) => s.taskNavGoForward);
-  const removeTaskFromNavHistory = useKCodeSessionStore((s) => s.removeTaskFromNavHistory);
+  const setActiveTaskId = useTCodeSessionStore((s) => s.setActiveTaskId);
+  const taskNavHistory = useTCodeSessionStore((s) => s.taskNavHistory);
+  const taskNavPushAutomations = useTCodeSessionStore((s) => s.taskNavPushAutomations);
+  const taskNavPushPluginStore = useTCodeSessionStore((s) => s.taskNavPushPluginStore);
+  const taskNavGoBack = useTCodeSessionStore((s) => s.taskNavGoBack);
+  const taskNavGoForward = useTCodeSessionStore((s) => s.taskNavGoForward);
+  const removeTaskFromNavHistory = useTCodeSessionStore((s) => s.removeTaskFromNavHistory);
 
   const handleSelectTask = useCallback(
     (
@@ -70,7 +70,7 @@ export function useWorkspaceTaskNavigation({
       targetWorkspaceIdentityHint?: string,
       selectedRowUnreadAt?: number,
     ) => {
-      const targetWorkspaceState = useKCodeSessionStore
+      const targetWorkspaceState = useTCodeSessionStore
         .getState()
         .getWorkspaceState(targetWorkspacePath, targetWorkspaceIdentityHint);
       if (
@@ -165,7 +165,7 @@ export function useWorkspaceTaskNavigation({
             `[App] 选择 task 时跳过未读持久化，远程 workspace 未连接 workspace=${targetWorkspacePath} taskId=${taskId}`,
           );
         } else {
-          void targetServices.kcodeTaskService
+          void targetServices.tcodeTaskService
             .setTaskUnread({
               ...targetTask,
               unread: false,
@@ -225,7 +225,7 @@ export function useWorkspaceTaskNavigation({
   }, [onNavigateToPluginStore, taskNavPushPluginStore, workspaceAbsPath, workspaceIdentity]);
 
   const handleTaskNavBack = useCallback(() => {
-    const currentWorkspaceState = useKCodeSessionStore
+    const currentWorkspaceState = useTCodeSessionStore
       .getState()
       .getWorkspaceState(workspaceAbsPath);
     if (
@@ -277,7 +277,7 @@ export function useWorkspaceTaskNavigation({
         onNavigateToPluginStore?.(currentEntry);
         return;
       }
-      const navWorkspaceState = useKCodeSessionStore
+      const navWorkspaceState = useTCodeSessionStore
         .getState()
         .getWorkspaceState(currentEntry.workspacePath, currentEntry.workspaceIdentity);
       const exists = taskNavigationTargetExists({
@@ -312,7 +312,7 @@ export function useWorkspaceTaskNavigation({
   ]);
 
   const handleTaskNavForward = useCallback(() => {
-    const currentWorkspaceState = useKCodeSessionStore
+    const currentWorkspaceState = useTCodeSessionStore
       .getState()
       .getWorkspaceState(workspaceAbsPath);
     if (
@@ -363,7 +363,7 @@ export function useWorkspaceTaskNavigation({
         onNavigateToPluginStore?.(currentEntry);
         return;
       }
-      const navWorkspaceState = useKCodeSessionStore
+      const navWorkspaceState = useTCodeSessionStore
         .getState()
         .getWorkspaceState(currentEntry.workspacePath, currentEntry.workspaceIdentity);
       const exists = taskNavigationTargetExists({
@@ -398,7 +398,7 @@ export function useWorkspaceTaskNavigation({
 
   const canGoBack = navCanGoBack(taskNavHistory);
   const canGoForward = navCanGoForward(taskNavHistory);
-  const currentWorkspaceState = useKCodeSessionStore.getState().getWorkspaceState(workspaceAbsPath);
+  const currentWorkspaceState = useTCodeSessionStore.getState().getWorkspaceState(workspaceAbsPath);
   const isTaskSwitchLockedByModelRestart = shouldBlockTaskSelectionDuringModelRestart(
     currentWorkspaceState.modelSwitchPending,
     currentWorkspaceState.modelSwitchStage,

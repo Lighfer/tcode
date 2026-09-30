@@ -1,8 +1,8 @@
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 
 function taskKey(
-  task: Pick<KCodeTaskMeta, "workspacePath" | "workspaceIdentity" | "taskId">,
+  task: Pick<TCodeTaskMeta, "workspacePath" | "workspaceIdentity" | "taskId">,
 ): string {
   return `${buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity)}\u0000${task.taskId}`;
 }

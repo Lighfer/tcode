@@ -4,8 +4,8 @@ import {
   sanitizeTelemetryModelValue,
   type ArmsCustomEventPayload,
   type IPlatformService,
-  type KCodeTaskNetworkDebugStatus,
-} from "@kcode/shared";
+  type TCodeTaskNetworkDebugStatus,
+} from "@tcode/shared";
 import { logger } from "@/logger.js";
 
 const PLAN_USAGE_ARMS_GROUP = "plan_usage";
@@ -57,7 +57,7 @@ function nonNegativeInteger(value: number | undefined): number | undefined {
 }
 
 function networkRequestStatus(
-  statusType: KCodeTaskNetworkDebugStatus["statusType"],
+  statusType: TCodeTaskNetworkDebugStatus["statusType"],
 ): PlanUsageRequestStatus {
   switch (statusType) {
     case "model_request_started":
@@ -120,7 +120,7 @@ function providerTelemetryProjection(
 
 export function reportPlanUsageModelRequestStartedToArms(
   reporter: ArmsReporter | null | undefined,
-  event: KCodeTaskNetworkDebugStatus,
+  event: TCodeTaskNetworkDebugStatus,
 ): void {
   if (!reporter) {
     return;

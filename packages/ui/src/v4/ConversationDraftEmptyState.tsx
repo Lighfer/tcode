@@ -1,13 +1,13 @@
 /**
- * 草稿态空态问候：时间问候语 + KCode Logo。
+ * 草稿态空态问候：时间问候语 + TCode Logo。
  * 自旧版 ChatView/ChatViewEmptyState.tsx 恢复（该组件随旧 ChatView 删除，
  * i18n key `chat.empty.greeting.*` 一直保留）；边界时刻自动换档逻辑保真。
  * 手机远控复用同一组件，但继续保留 20px 紧凑标题；桌面草稿首页才按标题自身宽度适配。
  */
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
-import darkEmptyStateLogoUrl from "@/assets/K.svg";
+import darkEmptyStateLogoUrl from "@/assets/T.svg";
 import { cn } from "@/components/lib/utils.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { logger } from "@/logger.js";
 
@@ -78,7 +78,7 @@ function resolveGreetingFontSizePx({
 }
 
 export function ConversationDraftEmptyState({ className }: { className?: string }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const isOfficeMode = useIsOfficeMode();
   const [greetingDate, setGreetingDate] = useState(() => new Date());
   const [greetingFontSizePx, setGreetingFontSizePx] = useState(GREETING_MAX_FONT_SIZE_PX);
@@ -181,7 +181,7 @@ export function ConversationDraftEmptyState({ className }: { className?: string 
           "-translate-x-1/2 -translate-y-1/2 text-foreground-subtlest",
         )}
       >
-        <KCodeEmptyStateLogo className="h-full w-full" />
+        <TCodeEmptyStateLogo className="h-full w-full" />
       </div>
       <p
         ref={greetingContainerRef}
@@ -209,7 +209,7 @@ export function ConversationDraftEmptyState({ className }: { className?: string 
   );
 }
 
-function KCodeEmptyStateLogo({ className }: { className?: string }) {
+function TCodeEmptyStateLogo({ className }: { className?: string }) {
   return (
     <>
       {/* 夜间资源已自带渐变和透明度，公共容器叠加遮罩会让它重复变淡；渐隐效果只属于浅色线框。*/}
@@ -229,9 +229,9 @@ function KCodeEmptyStateLogo({ className }: { className?: string }) {
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* 三根圆线在大面积空态上会显得像草稿；改用词标 K 的勾边字形，字重接近原来的空态 Z。 */}
+        {/* 两根圆线在大面积空态上会显得像草稿；改用词标 T 的勾边字形（水平居中平移），字重接近原来的空态 Z。 */}
         <path
-          d="M2 1.16H14.2V22.4L33.6 1.16H46.2L21.2 26.57L46.2 51.97H33.6L14.2 31.1V51.97H2V1.16Z"
+          d="M4 1.16H46V11.25H31.1V51.97H18.9V11.25H4V1.16Z"
           stroke="currentColor"
           strokeWidth="1.15"
           strokeLinejoin="miter"

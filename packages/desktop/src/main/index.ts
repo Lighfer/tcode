@@ -58,29 +58,29 @@ import {
   captureLoginShellEnvSnapshot,
   getConversationWorkspaceDir,
   getDataBaseDir,
-  getKCodeDataRootDir,
+  getTCodeDataRootDir,
   normalizeRuntimeProcessEnv,
   setDataBaseDir,
-} from "@kcode/services/node";
+} from "@tcode/services/node";
 import {
   desktopMenuMessageIds,
   type Locale,
   type AppSettings,
   PlatformChannels,
-  KCODE_ENV,
-  KCODE_PRODUCT_FLAVOR,
-  DEFAULT_KCODE_ENDPOINT_ORIGIN,
+  TCODE_ENV,
+  TCODE_PRODUCT_FLAVOR,
+  DEFAULT_TCODE_ENDPOINT_ORIGIN,
   DEFAULT_LOCALE,
-  KCODE_VERSION,
-  KCODE_TELEMETRY_ENABLED,
-  KCODE_ARMS_RUM_ENDPOINT,
-  buildKCodeEndpointUrls,
-  resolveKCodeEndpointOrigin,
+  TCODE_VERSION,
+  TCODE_TELEMETRY_ENABLED,
+  TCODE_ARMS_RUM_ENDPOINT,
+  buildTCodeEndpointUrls,
+  resolveTCodeEndpointOrigin,
   shouldEnableE2ETestBridge,
   type UpdateStatePayload,
   type TelemetryEventPayload,
   HostMessageTypes,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { logger } from "./logger.js";
 import { markMainLaunchAppReady } from "./desktopLaunchMarks.js";
 import { createCuaPipFocusRouter, resolveCuaPipWindowKey } from "./cuaPipFocusRouter.js";
@@ -126,7 +126,7 @@ import {
   getDesktopMenuLabel as getDesktopMenuLabelByLocale,
   rebuildApplicationMenu,
   resolveSystemApplicationLocale,
-  updateKCodeStdioTapDevMenuState,
+  updateTCodeStdioTapDevMenuState,
 } from "./desktopApplicationMenu.js";
 import { applyAppIcon } from "./desktopWindowChrome.js";
 import { resolveWindowsAppUserModelIdForFlavor } from "../../scripts/desktop-product-identity.mjs";
@@ -143,7 +143,7 @@ import {
   syncApplicationUnreadBadge,
   handleDesktopWindowCloseRequest,
 } from "./desktopWindowLifecycle.js";
-import { resolveKCodeBuiltinProviderConfigFilePath } from "./desktopProviderConfig.js";
+import { resolveTCodeBuiltinProviderConfigFilePath } from "./desktopProviderConfig.js";
 import {
   getCredentialsDir,
   isDockerDaemonAvailable,
@@ -153,7 +153,7 @@ import {
   loadHostProcessEnvFromLocalFiles,
   resolveBundledGlmBinaryPath,
   resolveRemoteAssetDirs,
-  resolveKCodeEndpointEnvBaseOrigin,
+  resolveTCodeEndpointEnvBaseOrigin,
   desktopRuntimeEnv,
   runtimeApplicationName,
   runtimeHomePath,
@@ -227,9 +227,9 @@ import {
 } from "./desktopResourceTelemetry.js";
 import { registerRendererHeapSampleIpc } from "./processResourceRendererHeapSource.js";
 import {
-  registerDesktopKCodeDataSizeTelemetry,
-  stopDesktopKCodeDataSizeTelemetry,
-} from "./desktopKCodeDataSizeTelemetry.js";
+  registerDesktopTCodeDataSizeTelemetry,
+  stopDesktopTCodeDataSizeTelemetry,
+} from "./desktopTCodeDataSizeTelemetry.js";
 import { configureDesktopMcpTelemetry, reportMcpTelemetryToArms } from "./desktopMcpTelemetry.js";
 import {
   configureDesktopNetworkTelemetry,
@@ -237,7 +237,8 @@ import {
   stopDesktopNetworkTelemetry,
 } from "./desktopNetworkTelemetry.js";
 import { applyDesktopChromiumNetworkPolicies } from "./desktopNetworkPolicy.js";
-import { mapKCodeEnvToArmsRumEnv } from "@kcode/shared";
+import { disableSpellcheckOnSessionCreated } from "./desktopSpellcheckPolicy.js";
+import { mapTCodeEnvToArmsRumEnv } from "@tcode/shared";
 import {
   findWindowsProcessesReferencingResourceMarkers,
   probeWindowsPackagedResourceWritable,
@@ -251,10 +252,13 @@ import { mainMemoryDiagnosticsRegistry } from "./mainMemoryDiagnostics.js";
 registerLocalMediaPreviewScheme(protocol);
 const localMediaPreviewPathRegistry = createLocalMediaPreviewPathRegistry();
 
+// 必须早于任何 Session 的创建：词典下载在 Session 创建之后立即发起，事后补设来不及。
+disableSpellcheckOnSessionCreated(app);
+
 // e2e 由 Chromedriver 管理远程调试端口；如果这里继续固定到 9229，
-// 会和开发态已打开的 KCode Dev 抢端口，导致 WebDriver session 创建前白屏超时。
+// 会和开发态已打开的 TCode Dev 抢端口，导致 WebDriver session 创建前白屏超时。
 // 仅本地开发运行默认开启远程调试端口，并允许 e2e 通过环境变量交给 Chromedriver 接管。
-if (!app.isPackaged && process.env.KCODE_DISABLE_FIXED_REMOTE_DEBUGGING_PORT !== "1") {
+if (!app.isPackaged && process.env.TCODE_DISABLE_FIXED_REMOTE_DEBUGGING_PORT !== "1") {
   app.commandLine.appendSwitch("remote-debugging-port", "9229");
 }
 
@@ -529,7 +533,7 @@ async function runBrowserCommandOnView(params: {
 let currentDesktopZoomLevel = 0;
 let currentDesktopWindowSize: DesktopWindowSize | undefined;
 const preloadPath = join(import.meta.dirname, "../preload/index.cjs");
-const settingsFile = join(homedir(), ".kcode", "v2", "setting.json");
+const settingsFile = join(homedir(), ".tcode", "v2", "setting.json");
 let activeAppShutdownPolicy = resolveAppShutdownPolicy("normal", process.platform);
 let activeAppShutdownKind: AppShutdownKind | null = null;
 const WINDOWS_AGENT_FORCE_KILL_TIMEOUT_MS = 2_000;
@@ -672,11 +676,11 @@ const mainSettingService = createSettingService();
 const appLaunchGate = createAppLaunchGate();
 const appLaunchCoordinator = createAppLaunchCoordinator(appLaunchGate);
 const appTelemetryCredentialService = createCredentialService();
-async function resolveCurrentKCodeEndpointOrigin() {
-  return resolveKCodeEndpointOrigin({
-    env: KCODE_ENV,
-    envBaseOrigin: resolveKCodeEndpointEnvBaseOrigin(hostProcessLocalEnv),
-    overrideOrigin: (await mainSettingService.get()).kcodeEndpointOrigin,
+async function resolveCurrentTCodeEndpointOrigin() {
+  return resolveTCodeEndpointOrigin({
+    env: TCODE_ENV,
+    envBaseOrigin: resolveTCodeEndpointEnvBaseOrigin(hostProcessLocalEnv),
+    overrideOrigin: (await mainSettingService.get()).tcodeEndpointOrigin,
   });
 }
 let desktopContextPromptRollout: ReturnType<typeof createDesktopContextPromptRollout> | undefined;
@@ -729,7 +733,7 @@ const appTelemetryCore = createTelemetryCore({
   loadUserId: createTelemetryUserIdLoader(appTelemetryCredentialService),
   loadAuthorization: createTelemetryAuthorizationLoader(appTelemetryCredentialService),
   loadMarketingParams: createTelemetryMarketingParamsLoader(appTelemetryCredentialService),
-  resolveKCodeEndpointOrigin: resolveCurrentKCodeEndpointOrigin,
+  resolveTCodeEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
   fetchImpl: createDesktopTelemetryFetch(net),
 });
 const appTelemetryRuntime = createAppTelemetryRuntime({
@@ -765,7 +769,7 @@ function syncAppTelemetryInteractiveState(): void {
 app.on("browser-window-focus", (_event, win) => {
   syncAppTelemetryInteractiveState();
   rebuildMenu();
-  // 设置/更新等无 Host 的 KCode 窗口也算前台：router 会先把旧 workspace Host 清成 null，
+  // 设置/更新等无 Host 的 TCode 窗口也算前台：router 会先把旧 workspace Host 清成 null，
   // 再把无 Host 的新窗口事实静默丢弃，避免旧会话 PiP 继续显示。
   cuaPipFocusRouter.focusWindow(resolveCuaPipWindowKey(win));
 });
@@ -791,16 +795,16 @@ const remoteSessionManager = createRemoteWorkspaceSessionManager({
 const deviceMid = ensureDesktopDeviceMidSync();
 // 帮助配置是公开读取，不能复用下面附带账号鉴权的灰度响应缓存。
 const readHelpConfig = createDesktopHelpConfigReader({
-  appVersion: KCODE_VERSION || app.getVersion(),
+  appVersion: TCODE_VERSION || app.getVersion(),
   deviceMid,
-  resolveEndpointOrigin: resolveCurrentKCodeEndpointOrigin,
+  resolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
 });
 // 同一个 /api/v1/client/configs fetcher 供两个灰度 rollout 共用（请求参数与鉴权完全一致，
 // 各自独立缓存/去重，服务端按 data.configs.<key> 区分功能）。
 const electronClientConfigsFetcher = createElectronDesktopContextPromptConfigFetcher({
-  appVersion: KCODE_VERSION || app.getVersion(),
+  appVersion: TCODE_VERSION || app.getVersion(),
   deviceMid,
-  resolveEndpointOrigin: resolveCurrentKCodeEndpointOrigin,
+  resolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
 });
 desktopContextPromptRollout = createDesktopContextPromptRollout({
   fetchConfig: electronClientConfigsFetcher,
@@ -812,7 +816,7 @@ const rendererActionTraceRollout = createRendererActionTraceRollout({
 });
 const localTtftExporter = createLocalTtftExporter({
   env: { ...hostProcessLocalEnv, ...process.env },
-  version: KCODE_VERSION || app.getVersion(),
+  version: TCODE_VERSION || app.getVersion(),
   logger,
 });
 ipcMain.on(PlatformChannels.ReportLocalTtftBatch, (_event, batch: unknown) =>
@@ -830,7 +834,7 @@ const armsUserIdentitySync = createArmsUserIdentitySync({
   deviceMid,
   // 采集停用时 SDK 未初始化，setConfig 会抛错。
   setUser:
-    KCODE_TELEMETRY_ENABLED && KCODE_ARMS_RUM_ENDPOINT
+    TCODE_TELEMETRY_ENABLED && TCODE_ARMS_RUM_ENDPOINT
       ? (user) => armsRum.setConfig("user", user)
       : () => {},
 });
@@ -1021,7 +1025,7 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   // Bug 根因：资源样本改为 5 分钟窗口后，退出仍直接 stop 会清空未满窗口的数据。
   // 退出时只排空已存在的角色 / Agent 内存窗口，不启动新采样、目录扫描或外部探针。
   stopDesktopResourceTelemetry({ flushPendingWindows: true });
-  stopDesktopKCodeDataSizeTelemetry();
+  stopDesktopTCodeDataSizeTelemetry();
   stopDesktopNetworkTelemetry();
   stopRemoteUsageArmsPeriodicSampling();
   disposeRendererActionTraceIpc?.();
@@ -1085,7 +1089,7 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
     })
     .finally(() => {
       // before-quit 是同步事件。只发 Dispose 就继续退出 main 的话，
-      // host 还没等到 agent 进程树的 SIGTERM/SIGKILL 兜底完成就被带走，kcode-cli 会被 init 接管成残留进程。
+      // host 还没等到 agent 进程树的 SIGTERM/SIGKILL 兜底完成就被带走，tcode-cli 会被 init 接管成残留进程。
       // 这里先拦截第一次退出，等待 host 清理完成后再放行第二次 app.quit。
       hasPreparedAppQuit = true;
       appQuitPreparationInFlight = null;
@@ -1096,7 +1100,7 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
 
 function exitPreparedApp(reason: string): never | void {
   logger.info(`[app-quit] exiting prepared app (${reason})`);
-  if (process.env.KCODE_E2E_RUN_ID?.trim()) {
+  if (process.env.TCODE_E2E_RUN_ID?.trim()) {
     flushMainE2ECoverage((error) => {
       logger.warn("[e2e-coverage] main coverage flush failed", error);
     });
@@ -1305,12 +1309,12 @@ async function prepareWindowsProcessesForUpdateInstall() {
 
 function shouldConfirmAppQuit() {
   // 开发环境里的普通会话经常需要重启 Electron，只在 production 下拦截，避免打断调试。
-  return KCODE_ENV === "production" && getRunningAgentSessionCount() > 0;
+  return TCODE_ENV === "production" && getRunningAgentSessionCount() > 0;
 }
 
 function confirmAppQuit(originWindow?: BrowserWindow | null) {
   if (!shouldConfirmAppQuit()) {
-    logger.info(`[app-quit] quit confirmation skipped in ${KCODE_ENV}`);
+    logger.info(`[app-quit] quit confirmation skipped in ${TCODE_ENV}`);
     return true;
   }
 
@@ -1335,7 +1339,7 @@ function confirmAppQuit(originWindow?: BrowserWindow | null) {
     defaultId: 1,
     cancelId: 1,
     title: isZh ? "退出确认" : "Confirm Quit",
-    message: isZh ? "确认退出 Z Code?" : "Quit Z Code?",
+    message: isZh ? "确认退出 TCode?" : "Quit TCode?",
     detail: detailLines.join("\n"),
     icon: nativeImage.createFromPath(iconPath),
   };
@@ -1355,14 +1359,14 @@ async function executeDesktopCommandForApp(
     command,
     senderWindow,
     logger,
-    updateKCodeStdioTapDevMenuState,
+    updateTCodeStdioTapDevMenuState,
     onDesktopZoomChanged: (zoomLevel) => {
       currentDesktopZoomLevel = clampDesktopZoomLevel(zoomLevel);
       rebuildMenu();
     },
     settingService: mainSettingService,
-    onKCodeEndpointChanged: handleKCodeEndpointChanged,
-    kcodeEndpointEnvBaseOrigin: resolveKCodeEndpointEnvBaseOrigin(hostProcessLocalEnv),
+    onTCodeEndpointChanged: handleTCodeEndpointChanged,
+    tcodeEndpointEnvBaseOrigin: resolveTCodeEndpointEnvBaseOrigin(hostProcessLocalEnv),
     onRelaunchApp: async () => {
       await prepareAppQuit("desktop-command-relaunch");
       app.relaunch();
@@ -1373,18 +1377,18 @@ async function executeDesktopCommandForApp(
   });
 }
 
-async function resolveKCodeEndpointSelection(): Promise<"production" | "test" | "custom"> {
-  if (KCODE_ENV === "production") {
+async function resolveTCodeEndpointSelection(): Promise<"production" | "test" | "custom"> {
+  if (TCODE_ENV === "production") {
     return "production";
   }
-  const origin = await resolveCurrentKCodeEndpointOrigin();
-  if (origin === DEFAULT_KCODE_ENDPOINT_ORIGIN) {
+  const origin = await resolveCurrentTCodeEndpointOrigin();
+  if (origin === DEFAULT_TCODE_ENDPOINT_ORIGIN) {
     return "production";
   }
   return "custom";
 }
 
-async function handleKCodeEndpointChanged() {
+async function handleTCodeEndpointChanged() {
   rebuildMenu();
 }
 
@@ -1423,11 +1427,11 @@ function resetShortcutRecordingForWebContents(webContentsId: number) {
 }
 
 function rebuildMenu() {
-  void Promise.all([resolveKCodeEndpointSelection(), mainSettingService.get()]).then(
-    ([kcodeEndpointSelection, settings]) => {
+  void Promise.all([resolveTCodeEndpointSelection(), mainSettingService.get()]).then(
+    ([tcodeEndpointSelection, settings]) => {
       rebuildApplicationMenu({
         currentApplicationLocale,
-        kcodeEndpointSelection,
+        tcodeEndpointSelection,
         executeDesktopCommand: executeDesktopCommandForApp,
         currentZoomLevel: resolveFocusedDesktopZoomLevel(),
         // 菜单 accelerator 跟随用户快捷键设置（shortcutBindings 用户覆盖）
@@ -1702,7 +1706,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
         label,
         {
           ...initMessage,
-          kcodeBuiltinProviderConfigFilePath: resolveKCodeBuiltinProviderConfigFilePath({
+          tcodeBuiltinProviderConfigFilePath: resolveTCodeBuiltinProviderConfigFilePath({
             env: { ...hostProcessLocalEnv, ...process.env },
           }),
         },
@@ -1733,76 +1737,6 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
           onCronSchedulerWakeRequested: wakeCronScheduler,
           onOffPeakSchedulerWakeRequested: wakeOffPeakScheduler,
           authorizeLocalMediaPreviewPath: localMediaPreviewPathRegistry.authorize,
-          // Bugfix: bot service 运行在本地窗口 host 内，/reconnect 必须能从本地 host 请求 main 创建远端 session。
-          handleBotRemoteWorkspaceReconnectRequest: async ({
-            win,
-            requestId,
-            workspacePath,
-            workspaceIdentity,
-            target,
-          }) => {
-            try {
-              const sessionId = await remoteSessionManager.reconnectBotRemoteWorkspaceSession(win, {
-                target,
-                workspacePath,
-                workspaceIdentity,
-                requestId,
-              });
-              if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
-                win.webContents.send(PlatformChannels.BotRemoteWorkspaceReconnected, {
-                  sessionId,
-                  workspacePath,
-                  workspaceIdentity,
-                  target,
-                });
-              }
-              return { ok: true, sessionId };
-            } catch (error) {
-              return {
-                ok: false,
-                error: error instanceof Error ? error.message : String(error),
-              };
-            }
-          },
-          handleBotRemoteWorkspaceConnectionStatusRequest: async ({
-            win,
-            target,
-            workspacePath,
-            workspaceIdentity,
-          }) => ({
-            ok: true,
-            // Bugfix: Bot 远端连接状态必须按 workspaceIdentity/workspacePath 精确隔离。
-            // 只按 SSH target 判断会把同一台机器上的其他目录误判为当前 workspace 已连接。
-            connected: remoteSessionManager.hasRemoteWorkspaceSessionForTarget(win, target, {
-              workspacePath,
-              workspaceIdentity,
-            }),
-          }),
-          handleBotRemoteWorkspaceRuntimePortRequest: async ({
-            win,
-            requestId,
-            workspacePath,
-            workspaceIdentity,
-            target,
-          }) => {
-            try {
-              const port = await remoteSessionManager.createBotRemoteWorkspaceRuntimePort(
-                win,
-                {
-                  target,
-                  workspacePath,
-                  workspaceIdentity,
-                },
-                requestId,
-              );
-              return { ok: true, port };
-            } catch (error) {
-              return {
-                ok: false,
-                error: error instanceof Error ? error.message : String(error),
-              };
-            }
-          },
           // browser-use：main 用 WebContentsView+CDP 执行命令。
           handleBrowserExecuteRequest: ({ win: browserWin, ...request }) =>
             runBrowserCommandOnView({ win: browserWin, ...request }),
@@ -1978,7 +1912,7 @@ app.whenReady().then(async () => {
     // 打包态必须与 NSIS 快捷方式使用同一 AUMID，否则 Shell 把它们当成不同应用。
     // 使用构建期产品身份，不依赖用户机器环境；开发态继续保持独立身份。
     app.setAppUserModelId(
-      resolveWindowsAppUserModelIdForFlavor(KCODE_PRODUCT_FLAVOR, { isPackaged: app.isPackaged }),
+      resolveWindowsAppUserModelIdForFlavor(TCODE_PRODUCT_FLAVOR, { isPackaged: app.isPackaged }),
     );
   }
 
@@ -2010,10 +1944,10 @@ app.whenReady().then(async () => {
   logWindowsBundledRuntimeIntegrityDiagnostic();
 
   // 启动自动更新检查（后台执行，不阻塞主界面）
-  // Preview 身份无论连接哪个后端都不自动更新：stable feed 上只分发正式 KCode 安装包，
+  // Preview 身份无论连接哪个后端都不自动更新：stable feed 上只分发正式 TCode 安装包，
   // 不向 Preview 渠道提供更新。
   void initAutoUpdater({
-    enabled: KCODE_PRODUCT_FLAVOR === "production",
+    enabled: TCODE_PRODUCT_FLAVOR === "production",
     onBeforeQuitAndInstall: async () => {
       notifyStabilityLifecycle("update_install");
       await prepareAppQuit("auto-update quitAndInstall", "update-install");
@@ -2171,8 +2105,8 @@ app.whenReady().then(async () => {
     armsCustomContext: {
       deviceMid,
       platform: process.platform,
-      appVersion: KCODE_VERSION,
-      armsEnv: mapKCodeEnvToArmsRumEnv(desktopRuntimeEnv),
+      appVersion: TCODE_VERSION,
+      armsEnv: mapTCodeEnvToArmsRumEnv(desktopRuntimeEnv),
     },
     finalArmsCustomEventE2EEnabled: shouldEnableE2ETestBridge(process.env),
     createRemoteWorkspaceSession: remoteSessionManager.createRemoteWorkspaceSession,
@@ -2195,40 +2129,40 @@ app.whenReady().then(async () => {
   void armsUserIdentitySync.refresh();
 
   // 未配置 ARMS 端点时不初始化上报 context，避免把空转误当成已启用。
-  if (KCODE_TELEMETRY_ENABLED && KCODE_ARMS_RUM_ENDPOINT) {
+  if (TCODE_TELEMETRY_ENABLED && TCODE_ARMS_RUM_ENDPOINT) {
     configureDesktopStabilityTelemetry({
       deviceMid,
       platform: process.platform,
-      appVersion: KCODE_VERSION,
-      armsEnv: mapKCodeEnvToArmsRumEnv(desktopRuntimeEnv),
+      appVersion: TCODE_VERSION,
+      armsEnv: mapTCodeEnvToArmsRumEnv(desktopRuntimeEnv),
     });
     configureDesktopResourceTelemetry({
       deviceMid,
       platform: process.platform,
-      appVersion: KCODE_VERSION,
-      armsEnv: mapKCodeEnvToArmsRumEnv(desktopRuntimeEnv),
+      appVersion: TCODE_VERSION,
+      armsEnv: mapTCodeEnvToArmsRumEnv(desktopRuntimeEnv),
     });
     configureDesktopNetworkTelemetry({
       deviceMid,
       platform: process.platform,
-      appVersion: KCODE_VERSION,
-      armsEnv: mapKCodeEnvToArmsRumEnv(desktopRuntimeEnv),
+      appVersion: TCODE_VERSION,
+      armsEnv: mapTCodeEnvToArmsRumEnv(desktopRuntimeEnv),
     });
   }
   configureDesktopMcpTelemetry({
     deviceMid,
-    appVersion: KCODE_VERSION,
-    armsEnv: mapKCodeEnvToArmsRumEnv(desktopRuntimeEnv),
+    appVersion: TCODE_VERSION,
+    armsEnv: mapTCodeEnvToArmsRumEnv(desktopRuntimeEnv),
   });
   registerDesktopStabilityMonitors(logger, crashCapturePaths);
   registerDesktopResourceTelemetry(logger);
   // 主窗口 renderer 的 60 秒 heap 样本入口；随 App 生命周期常驻，只注册一次。
   registerRendererHeapSampleIpc();
   const defaultDataBaseDir = process.env.HOME?.trim() || homedir();
-  registerDesktopKCodeDataSizeTelemetry({
+  registerDesktopTCodeDataSizeTelemetry({
     context: {
-      appVersion: KCODE_VERSION,
-      armsEnv: mapKCodeEnvToArmsRumEnv(desktopRuntimeEnv),
+      appVersion: TCODE_VERSION,
+      armsEnv: mapTCodeEnvToArmsRumEnv(desktopRuntimeEnv),
       dataRootKind:
         resolve(getDataBaseDir()) === resolve(defaultDataBaseDir) ? "default" : "custom",
       deviceMid,
@@ -2236,32 +2170,32 @@ app.whenReady().then(async () => {
     },
     getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
     isAppBackground: () => resolveResourceUsageScene() === "background",
-    isKCodeBusy: () => getRunningAgentSessionCount() > 0,
+    isTCodeBusy: () => getRunningAgentSessionCount() > 0,
     logger,
-    rootPath: getKCodeDataRootDir(),
-    stateFile: join(app.getPath("userData"), "kcode-data-size-telemetry.json"),
+    rootPath: getTCodeDataRootDir(),
+    stateFile: join(app.getPath("userData"), "tcode-data-size-telemetry.json"),
   });
   registerDesktopNetworkTelemetry(logger);
 
   // 本地未打包 dev 构建（app.isPackaged === false）必须跳过远端强制升级 gate。
-  // 原因：force-update gate 只看 KCODE_ENV === "production"，但 dev 构建（如 dev:desktop:cua
+  // 原因：force-update gate 只看 TCODE_ENV === "production"，但 dev 构建（如 dev:desktop:cua
   // 连真实后端测 computer use）虽指向 production 后端，版本号却滞后于线上 release（feature
   // 分支不 bump 版本），会被 release minimalVersion 误判为"需强制升级"而启动秒退。force-update
   // 是面向打包发布客户端的安全门，对未打包 dev 运行时无意义。打包版 app.isPackaged === true，
   // gate 照常生效，对真实用户零影响。
   const skipForceUpdateForLocalDevRuntime = !app.isPackaged;
   const forceUpdateGuardResult =
-    KCODE_PRODUCT_FLAVOR === "production" && !skipForceUpdateForLocalDevRuntime
+    TCODE_PRODUCT_FLAVOR === "production" && !skipForceUpdateForLocalDevRuntime
       ? await maybeBlockStartupForForceUpdate({
           locale: currentApplicationLocale,
           logger,
-          endpointOrigin: await resolveCurrentKCodeEndpointOrigin(),
+          endpointOrigin: await resolveCurrentTCodeEndpointOrigin(),
           onBlocked: () => {
             forceUpdateMainWindowCreationBlocked = true;
           },
         })
       : { blocked: false };
-  if (KCODE_PRODUCT_FLAVOR !== "production") {
+  if (TCODE_PRODUCT_FLAVOR !== "production") {
     logger.info("[force-update] Preview 跳过远端强制升级检查");
   } else if (skipForceUpdateForLocalDevRuntime) {
     logger.info("[force-update] 本地 dev 构建（未打包）跳过远端强制升级检查");

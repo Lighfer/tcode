@@ -15,18 +15,18 @@ import type {
   IntegratedTerminalShellOption,
   IntegratedTerminalShellSelection,
   Locale,
-  KCodeInteractionBehavior,
-} from "@kcode/shared";
+  TCodeInteractionBehavior,
+} from "@tcode/shared";
 import {
   TID_SETTINGS_BACK_BUTTON,
   TID_SETTINGS_PAGE,
   TID_SETTINGS_SECTION_NAV,
   testId,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import type { UserInfo } from "@/lib/userInfo.js";
 import { getPathLeaf } from "@/lib/path.js";
@@ -63,7 +63,7 @@ import {
   SettingsHeaderBreadcrumb,
   type SettingsBreadcrumbItem,
 } from "@/settings/SettingsHeaderBreadcrumb.js";
-import { useKCodeStore } from "@/store/StoreProvider.js";
+import { useTCodeStore } from "@/store/StoreProvider.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab } from "@/store/tabStore.js";
 import type { Theme } from "@/useTheme.js";
@@ -184,7 +184,7 @@ export function SettingsPage({
   onLogout?: () => void;
   user?: UserInfo | null;
 }) {
-  const { intl, localePreference, setLocalePreference } = useKCodeIntl();
+  const { intl, localePreference, setLocalePreference } = useTCodeIntl();
   const { settingsSectionGroups, settingsSections } = useMemo(
     () =>
       createSettingsPageConfig({
@@ -225,18 +225,18 @@ export function SettingsPage({
   const [settingsBreadcrumbItems, setSettingsBreadcrumbItems] = useState<
     readonly SettingsBreadcrumbItem[]
   >([]);
-  const interfaceMode = useKCodeStore((state) => state.interfaceMode);
-  const setInterfaceMode = useKCodeStore((state) => state.setInterfaceMode);
-  const theme = useKCodeStore((state) => state.theme);
-  const setTheme = useKCodeStore((state) => state.setTheme);
-  const codePreviewSettings = useKCodeStore((state) => state.codePreviewSettings);
-  const setCodePreviewSettings = useKCodeStore((state) => state.setCodePreviewSettings);
-  const uiFontSizePx = useKCodeStore((state) => state.uiFontSizePx);
-  const setUiFontSizePx = useKCodeStore((state) => state.setUiFontSizePx);
-  const notificationEnabled = useKCodeStore((state) => state.notificationEnabled);
-  const setNotificationEnabled = useKCodeStore((state) => state.setNotificationEnabled);
-  const notificationSoundEnabled = useKCodeStore((state) => state.notificationSoundEnabled);
-  const setNotificationSoundEnabled = useKCodeStore((state) => state.setNotificationSoundEnabled);
+  const interfaceMode = useTCodeStore((state) => state.interfaceMode);
+  const setInterfaceMode = useTCodeStore((state) => state.setInterfaceMode);
+  const theme = useTCodeStore((state) => state.theme);
+  const setTheme = useTCodeStore((state) => state.setTheme);
+  const codePreviewSettings = useTCodeStore((state) => state.codePreviewSettings);
+  const setCodePreviewSettings = useTCodeStore((state) => state.setCodePreviewSettings);
+  const uiFontSizePx = useTCodeStore((state) => state.uiFontSizePx);
+  const setUiFontSizePx = useTCodeStore((state) => state.setUiFontSizePx);
+  const notificationEnabled = useTCodeStore((state) => state.notificationEnabled);
+  const setNotificationEnabled = useTCodeStore((state) => state.setNotificationEnabled);
+  const notificationSoundEnabled = useTCodeStore((state) => state.notificationSoundEnabled);
+  const setNotificationSoundEnabled = useTCodeStore((state) => state.setNotificationSoundEnabled);
   const [initialModelProviderTarget] = useState(() => {
     consumePendingSettingsUsageTab();
     return consumePendingSettingsModelProviderTarget();
@@ -244,7 +244,7 @@ export function SettingsPage({
   const [pendingModelProviderTarget, setPendingModelProviderTarget] = useState<
     SettingsModelProviderTarget | undefined
   >(() => initialModelProviderTarget);
-  const setNewUserOnboardingOpen = useKCodeStore((state) => state.setNewUserOnboardingOpen);
+  const setNewUserOnboardingOpen = useTCodeStore((state) => state.setNewUserOnboardingOpen);
   const requestOnboardingDialog = () => setNewUserOnboardingOpen(true);
   const setActiveSettingsSection = useCallback(
     (section: SettingsSectionId, fallbackSection: SettingsSectionId = activeSection) => {
@@ -354,8 +354,8 @@ export function SettingsPage({
   const [toolGroupingExploreEnabled, setToolGroupingExploreEnabled] = useState(true);
   const [toolGroupingTerminalEnabled, setToolGroupingTerminalEnabled] = useState(true);
   const [toolGroupingChangesEnabled, setToolGroupingChangesEnabled] = useState(false);
-  const [kcodeInteractionBehavior, setKCodeInteractionBehavior] =
-    useState<KCodeInteractionBehavior>("queue");
+  const [tcodeInteractionBehavior, setTCodeInteractionBehavior] =
+    useState<TCodeInteractionBehavior>("queue");
   const [defaultHomeDir, setDefaultHomeDir] = useState("");
   const [hostPlatform, setHostPlatform] = useState("");
 
@@ -411,7 +411,7 @@ export function SettingsPage({
         setToolGroupingExploreEnabled(settings.toolGroupingExploreEnabled ?? true);
         setToolGroupingTerminalEnabled(settings.toolGroupingTerminalEnabled ?? true);
         setToolGroupingChangesEnabled(settings.toolGroupingChangesEnabled ?? false);
-        setKCodeInteractionBehavior(settings.kcodeInteractionBehavior ?? "queue");
+        setTCodeInteractionBehavior(settings.tcodeInteractionBehavior ?? "queue");
       })
       .catch(() => {});
     // 这里配置的是本地全局设置。远端 workspace 激活时 useServices()
@@ -444,7 +444,7 @@ export function SettingsPage({
     setToolGroupingExploreEnabled(sharedSettings.toolGroupingExploreEnabled ?? true);
     setToolGroupingTerminalEnabled(sharedSettings.toolGroupingTerminalEnabled ?? true);
     setToolGroupingChangesEnabled(sharedSettings.toolGroupingChangesEnabled ?? false);
-    setKCodeInteractionBehavior(sharedSettings.kcodeInteractionBehavior ?? "queue");
+    setTCodeInteractionBehavior(sharedSettings.tcodeInteractionBehavior ?? "queue");
     setReceivePreviewUpdates(sharedSettings.receivePreviewUpdates ?? false);
     setAutoDownloadAndInstallUpdates(sharedSettings.autoDownloadAndInstallUpdates ?? false);
   }, [sharedSettings]);
@@ -890,16 +890,16 @@ export function SettingsPage({
     },
     [updateSharedSettings],
   );
-  const handleKCodeInteractionBehaviorChange = useCallback(
-    async (behavior: KCodeInteractionBehavior) => {
+  const handleTCodeInteractionBehaviorChange = useCallback(
+    async (behavior: TCodeInteractionBehavior) => {
       await runSettingsActionAsync({
         featureId: "settings.conversation",
         action: "change_interaction_behavior",
         trigger: "select",
-        operation: () => updateSharedSettings({ kcodeInteractionBehavior: behavior }),
+        operation: () => updateSharedSettings({ tcodeInteractionBehavior: behavior }),
         completed: { resultSource: "shared_settings", valueAfter: behavior },
       });
-      setKCodeInteractionBehavior(behavior);
+      setTCodeInteractionBehavior(behavior);
     },
     [updateSharedSettings],
   );
@@ -1360,7 +1360,7 @@ export function SettingsPage({
                             toolGroupingExploreEnabled={toolGroupingExploreEnabled}
                             toolGroupingTerminalEnabled={toolGroupingTerminalEnabled}
                             toolGroupingChangesEnabled={toolGroupingChangesEnabled}
-                            kcodeInteractionBehavior={kcodeInteractionBehavior}
+                            tcodeInteractionBehavior={tcodeInteractionBehavior}
                             askUserQuestionAutoResolutionEnabled={
                               askUserQuestionAutoResolutionEnabled
                             }
@@ -1407,7 +1407,7 @@ export function SettingsPage({
                             onToolGroupingChangesEnabledChange={
                               handleToolGroupingChangesEnabledChange
                             }
-                            onKCodeInteractionBehaviorChange={handleKCodeInteractionBehaviorChange}
+                            onTCodeInteractionBehaviorChange={handleTCodeInteractionBehaviorChange}
                             onAskUserQuestionAutoResolutionEnabledChange={
                               handleAskUserQuestionAutoResolutionEnabledChange
                             }

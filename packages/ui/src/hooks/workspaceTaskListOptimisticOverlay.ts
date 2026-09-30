@@ -1,16 +1,16 @@
 import { useMemo } from "react";
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { buildTaskEntityKey, buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
-import { compareKCodeTaskListItems } from "@/lib/taskListOrdering.js";
-import { mergeTaskWithOptimisticMeta } from "@/lib/kcodeTaskMetaMerge.js";
-import { selectWorkspaceKCodeState, useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
-import type { GroupedDraftTaskState } from "@/store/kcodeSessionStoreTypes.js";
+import { compareTCodeTaskListItems } from "@/lib/taskListOrdering.js";
+import { mergeTaskWithOptimisticMeta } from "@/lib/tcodeTaskMetaMerge.js";
+import { selectWorkspaceTCodeState, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
+import type { GroupedDraftTaskState } from "@/store/tcodeSessionStoreTypes.js";
 import { mergeTaskListMembershipFields } from "@/v4/taskListRowActivity.js";
 
 export interface WorkspaceOptimisticTaskOverlay {
   activeTaskId: string | null;
-  tasks: KCodeTaskMeta[];
+  tasks: TCodeTaskMeta[];
   promotedGroupedDraftTaskByTaskId: Record<string, GroupedDraftTaskState>;
 }
 
@@ -23,12 +23,12 @@ interface WorkspaceOptimisticScope {
 }
 
 export function mergeWorkspaceTaskListItemsWithOptimistic(params: {
-  items: readonly KCodeTaskMeta[];
-  optimisticTasks: readonly KCodeTaskMeta[];
+  items: readonly TCodeTaskMeta[];
+  optimisticTasks: readonly TCodeTaskMeta[];
   activeTaskId: string | null;
   sortBy: WorkspaceTaskListSortBy;
   visibleLimit: number | null;
-}): KCodeTaskMeta[] {
+}): TCodeTaskMeta[] {
   const taskByKey = new Map(params.items.map((task) => [buildTaskEntityKey(task), task] as const));
 
   for (const optimisticTask of params.optimisticTasks) {
@@ -56,7 +56,7 @@ export function mergeWorkspaceTaskListItemsWithOptimistic(params: {
   }
 
   const sortedItems = [...taskByKey.values()].sort((left, right) =>
-    compareKCodeTaskListItems(left, right, params.sortBy),
+    compareTCodeTaskListItems(left, right, params.sortBy),
   );
   return params.visibleLimit === null ? sortedItems : sortedItems.slice(0, params.visibleLimit);
 }
@@ -77,10 +77,10 @@ export function useWorkspaceTaskOptimisticOverlayByWorkspaceKey(
     () => JSON.parse(workspaceScopeSignature) as WorkspaceOptimisticScope[],
     [workspaceScopeSignature],
   );
-  const optimisticTaskListSignature = useKCodeSessionStore((state) =>
+  const optimisticTaskListSignature = useTCodeSessionStore((state) =>
     JSON.stringify(
       workspaceScopes.map((scope) => {
-        const workspaceState = selectWorkspaceKCodeState(
+        const workspaceState = selectWorkspaceTCodeState(
           state,
           scope.workspacePath,
           scope.workspaceIdentity,
@@ -114,10 +114,10 @@ export function useWorkspaceTaskOptimisticOverlayByWorkspaceKey(
   );
 
   return useMemo(() => {
-    const state = useKCodeSessionStore.getState();
+    const state = useTCodeSessionStore.getState();
     return new Map<string, WorkspaceOptimisticTaskOverlay>(
       workspaceScopes.map((scope) => {
-        const workspaceState = selectWorkspaceKCodeState(
+        const workspaceState = selectWorkspaceTCodeState(
           state,
           scope.workspacePath,
           scope.workspaceIdentity,

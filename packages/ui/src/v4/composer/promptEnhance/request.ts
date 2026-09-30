@@ -1,9 +1,9 @@
-import type { ModelSelection } from "@kcode/shared";
-import type { IKCodeAgentService, KCodeAgentWorkspaceTarget } from "@kcode/services";
+import type { ModelSelection } from "@tcode/shared";
+import type { ITCodeAgentService, TCodeAgentWorkspaceTarget } from "@tcode/services";
 import type { PromptEnhanceRequestMessage } from "./compose.js";
 
 /** 直接复用服务接口的入参类型：参数形状漂移会在编译期暴露。 */
-type GenerateWorkspaceTextParams = Parameters<IKCodeAgentService["generateWorkspaceText"]>[0];
+type GenerateWorkspaceTextParams = Parameters<ITCodeAgentService["generateWorkspaceText"]>[0];
 
 /**
  * 请求级超时：协议 client 缺省 3 分钟会把一次改写拖到「像卡死」。
@@ -25,7 +25,7 @@ export interface PromptEnhanceWorkspaceTargetInput {
  */
 export function buildPromptEnhanceWorkspaceTarget(
   input: PromptEnhanceWorkspaceTargetInput,
-): KCodeAgentWorkspaceTarget {
+): TCodeAgentWorkspaceTarget {
   return {
     workspacePath: input.workspacePath,
     ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),

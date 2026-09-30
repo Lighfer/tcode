@@ -17,7 +17,7 @@ export const WORKSPACE_HOOK_EVENT_NAMES = [
 ] as const;
 
 export type WorkspaceHookEventName = (typeof WORKSPACE_HOOK_EVENT_NAMES)[number];
-export type WorkspaceHookConfigFileKind = "kcode.json" | ".kcode/config.json" | "explicit";
+export type WorkspaceHookConfigFileKind = "tcode.json" | ".tcode/config.json" | "explicit";
 
 const positiveNumberSchema = z.number().finite().positive();
 
@@ -173,8 +173,8 @@ export function resolveWorkspaceHookConfiguredGates(input: {
  */
 function buildWorkspaceHookCandidatePaths(directories: readonly string[]): string[] {
   return directories.flatMap((directory) => [
-    join(directory, "kcode.json"),
-    join(directory, ".kcode", "config.json"),
+    join(directory, "tcode.json"),
+    join(directory, ".tcode", "config.json"),
   ]);
 }
 
@@ -232,17 +232,17 @@ export function createWorkspaceHookSourceInput(input: {
   const configDirectory = dirname(canonicalPath);
   return {
     canonicalPath,
-    baseDir: basename(configDirectory) === ".kcode" ? dirname(configDirectory) : configDirectory,
+    baseDir: basename(configDirectory) === ".tcode" ? dirname(configDirectory) : configDirectory,
     discoveryOrder: input.discoveryOrder,
     configFileKind: explicitProjectConfig
       ? "explicit"
-      : basename(canonicalPath) === "kcode.json"
-        ? "kcode.json"
-        : ".kcode/config.json",
+      : basename(canonicalPath) === "tcode.json"
+        ? "tcode.json"
+        : ".tcode/config.json",
     explicitProjectConfig,
     editable:
       !explicitProjectConfig &&
-      canonicalPath === resolve(input.workingDirectory, ".kcode", "config.json"),
+      canonicalPath === resolve(input.workingDirectory, ".tcode", "config.json"),
     hooks: input.hooks,
   };
 }

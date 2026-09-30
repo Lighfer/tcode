@@ -1,15 +1,15 @@
 /* eslint-disable max-lines -- 已安装插件列表与详情弹窗共享组件分组/Hook 明细渲染，集中维护更利于与参考图保持一致。 */
 import { AlertTriangle } from "lucide-react";
-import type { KCodePluginDiagnostic, KCodePluginInfo } from "@kcode/shared";
+import type { TCodePluginDiagnostic, TCodePluginInfo } from "@tcode/shared";
 import { Badge } from "@/components/ui/badge.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * 插件 warning 诊断列表。CLI 对「声明的技能路径扫描为空」等异常
  * 只写 diagnostics 的话 UI 无渲染位置，用户无从排查。message 由 CLI 下发并包含
  * 具体路径（协议 wire 不携带 path 字段），因此正文直出 message 即可。
  */
-export function PluginWarningList({ warnings }: { warnings: KCodePluginDiagnostic[] }) {
+export function PluginWarningList({ warnings }: { warnings: TCodePluginDiagnostic[] }) {
   return (
     <ul className="space-y-2">
       {warnings.map((diagnostic, index) => (
@@ -28,9 +28,9 @@ export function PluginWarningList({ warnings }: { warnings: KCodePluginDiagnosti
 export function PluginHookDetails({
   hooks,
 }: {
-  hooks: NonNullable<KCodePluginInfo["hookDetails"]>;
+  hooks: NonNullable<TCodePluginInfo["hookDetails"]>;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   return (
     <div>
       <div className="mb-2 text-ui-xs font-medium text-foreground">
@@ -138,7 +138,7 @@ function PluginDetailInlineValue({ label, value }: { label: string; value: strin
   );
 }
 
-function formatHookCommand(hook: NonNullable<KCodePluginInfo["hookDetails"]>[number]): string {
+function formatHookCommand(hook: NonNullable<TCodePluginInfo["hookDetails"]>[number]): string {
   if (!hook.args || hook.args.length === 0) return hook.command;
   return `${hook.command} ${hook.args.join(" ")}`;
 }

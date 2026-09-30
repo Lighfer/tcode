@@ -1,11 +1,11 @@
 import type {
   PluginStoreModeOrder,
-  KCodeAvailablePluginSummary,
-  KCodeInstalledPluginSummary,
-  KCodePluginInfo,
-  KCodePluginMarketplaceSummary,
-  KCodePluginStoreListing,
-} from "@kcode/shared";
+  TCodeAvailablePluginSummary,
+  TCodeInstalledPluginSummary,
+  TCodePluginInfo,
+  TCodePluginMarketplaceSummary,
+  TCodePluginStoreListing,
+} from "@tcode/shared";
 import {
   sortPluginStoreEntries,
   compareDocumentPluginPriority,
@@ -14,15 +14,15 @@ import {
   isPublicStoreMarketplaceId,
   resolveLocalizedText,
   resolvePluginDisplayName,
-  KCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
-} from "@kcode/shared";
+  TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
+} from "@tcode/shared";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
 
 export {
   formatCanonicalPluginName,
   resolveLocalizedText,
   resolvePluginDisplayName,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 export { isTrustedImageUrl } from "@/lib/trustedImageUrl.js";
 export { isPublicStoreMarketplaceId };
@@ -33,11 +33,11 @@ export { isPublicStoreMarketplaceId };
  * 会把第三方条目的品牌和图标误挂到另一个 marketplace，安全降级为 slug 更可靠。
  */
 export function resolveUniquePluginListingByName(
-  plugins: readonly Pick<KCodeAvailablePluginSummary, "name" | "listing">[],
+  plugins: readonly Pick<TCodeAvailablePluginSummary, "name" | "listing">[],
   name: string,
-): KCodePluginStoreListing | undefined {
+): TCodePluginStoreListing | undefined {
   const normalizedName = name.trim().toLocaleLowerCase();
-  let match: KCodePluginStoreListing | undefined;
+  let match: TCodePluginStoreListing | undefined;
   let count = 0;
   for (const plugin of plugins) {
     if (plugin.name.trim().toLocaleLowerCase() !== normalizedName) continue;
@@ -60,14 +60,14 @@ export interface StorePluginItem {
   restorable: boolean;
   /** 已安装但原 marketplace 已移除；仍可运行和管理，但不能更新。 */
   orphaned: boolean;
-  listing?: KCodePluginStoreListing;
-  summary?: KCodeAvailablePluginSummary;
+  listing?: TCodePluginStoreListing;
+  summary?: TCodeAvailablePluginSummary;
   /** 运行时信息（仅已发现的已安装插件有）：启用态、组件、manifest 回退字段。 */
-  info?: KCodePluginInfo;
-  installedMeta?: KCodeInstalledPluginSummary;
+  info?: TCodePluginInfo;
+  installedMeta?: TCodeInstalledPluginSummary;
 }
 
-export type PluginUpdateStatus = NonNullable<KCodeInstalledPluginSummary["updateStatus"]>;
+export type PluginUpdateStatus = NonNullable<TCodeInstalledPluginSummary["updateStatus"]>;
 
 export function isPluginUpdatePending(
   updateStatus: PluginUpdateStatus | undefined,
@@ -114,7 +114,7 @@ export function resolveItemDescription(item: StorePluginItem, locale: string): s
 
 /** 管理列表与商店复用完整 ID 关联的展示信息，避免英文 manifest 绕过本地化。 */
 export function resolveManagedPluginDisplay(
-  plugin: KCodePluginInfo,
+  plugin: TCodePluginInfo,
   item: StorePluginItem | undefined,
   locale: string,
 ): { name: string; description: string | undefined } {
@@ -140,7 +140,7 @@ export {
   FALLBACK_PLUGIN_STORE_CATEGORY as FALLBACK_CATEGORY,
   PLUGIN_STORE_CATEGORY_ORDER as KNOWN_CATEGORY_ORDER,
   resolvePluginStoreCategory as resolveStoreCategory,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 interface StoreCategoryGroup {
   category: string;
@@ -154,16 +154,16 @@ export interface PersonalMarketplaceGroup {
   items: StorePluginItem[];
 }
 
-const OFFICIAL_MARKETPLACE_ORDER: readonly string[] = [KCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID];
+const OFFICIAL_MARKETPLACE_ORDER: readonly string[] = [TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID];
 
 /**
  * 市场源管理排序：官方源固定置顶；自定义源按最近刷新时间倒序，未刷新过的沉底。
  * 同一时间使用本地化名称稳定兜底，避免市场源顺序随持久化数组历史漂移。
  */
 export function sortMarketplaceSources(
-  marketplaces: readonly KCodePluginMarketplaceSummary[],
+  marketplaces: readonly TCodePluginMarketplaceSummary[],
   locale: string,
-): KCodePluginMarketplaceSummary[] {
+): TCodePluginMarketplaceSummary[] {
   const officialRank = new Map(OFFICIAL_MARKETPLACE_ORDER.map((id, index) => [id, index]));
   return marketplaces.toSorted((left, right) => {
     const leftRank = officialRank.get(left.id);
@@ -189,7 +189,7 @@ export function sortMarketplaceSources(
  */
 export function sortPersonalMarketplaceGroups(
   groups: PersonalMarketplaceGroup[],
-  marketplaces: readonly KCodePluginMarketplaceSummary[],
+  marketplaces: readonly TCodePluginMarketplaceSummary[],
   locale: string,
 ): PersonalMarketplaceGroup[] {
   const lastUpdatedById = new Map(
@@ -211,12 +211,12 @@ export function sortPersonalMarketplaceGroups(
  * 条目宇宙 = availablePlugins ∪ restorableBuiltins ∪ 实际发现的插件包（覆盖 inline/孤儿插件）。
  */
 export function buildStoreItems(input: {
-  marketplaces: KCodePluginMarketplaceSummary[];
+  marketplaces: TCodePluginMarketplaceSummary[];
   marketplaceAvailabilityKnown: boolean;
-  availablePlugins: KCodeAvailablePluginSummary[];
-  installedPlugins: KCodeInstalledPluginSummary[];
-  plugins: KCodePluginInfo[];
-  restorableBuiltins: KCodeAvailablePluginSummary[];
+  availablePlugins: TCodeAvailablePluginSummary[];
+  installedPlugins: TCodeInstalledPluginSummary[];
+  plugins: TCodePluginInfo[];
+  restorableBuiltins: TCodeAvailablePluginSummary[];
 }): StorePluginItem[] {
   const infoById = new Map(input.plugins.map((plugin) => [plugin.id, plugin]));
   const metaById = new Map(input.installedPlugins.map((item) => [item.id, item]));
@@ -298,7 +298,7 @@ export function buildStoreItems(input: {
 /** 公开分段：Featured（bundled featured 名单按序）+ 分类聚合（无分类归 other，排最后）。 */
 export function selectFeaturedItems(
   publicItems: StorePluginItem[],
-  marketplaces: KCodePluginMarketplaceSummary[],
+  marketplaces: TCodePluginMarketplaceSummary[],
 ): StorePluginItem[] {
   const byName = new Map<string, StorePluginItem>();
   for (const item of publicItems) {

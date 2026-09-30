@@ -1,0 +1,32 @@
+{
+  "name": "@tcode/hub",
+  "private": true,
+  "bin": {
+    "tcode-hub": "./dist/hub.mjs"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsup",
+    "build:web": "node scripts/build-web.mjs",
+    "bundle": "pnpm run build && pnpm run build:web",
+    "start": "node dist/hub.mjs serve",
+    "package:image": "node scripts/build-image-package.mjs",
+    "smoke:image": "node scripts/smoke-image.mjs",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "lint": "oxlint"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.11",
+    "hono": "^4.12.9",
+    "yauzl": "^3.3.0",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@tcode/provider-node": "workspace:*",
+    "@types/node": "^25.5.0",
+    "@types/yauzl": "^2.10.3",
+    "tsup": "^8.4.0",
+    "tsx": "^4.19.4",
+    "typescript": "^6.0.2"
+  }
+}

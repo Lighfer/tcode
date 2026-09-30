@@ -10,8 +10,8 @@ import {
   Pin,
   Smartphone,
 } from "lucide-react";
-import { isCronTask, isOffPeakTask, type KCodeTaskMeta } from "@kcode/shared";
-import { TID_TASK_ARCHIVE, TID_TASK_ITEM, testId } from "@kcode/shared";
+import { isCronTask, isOffPeakTask, type TCodeTaskMeta } from "@tcode/shared";
+import { TID_TASK_ARCHIVE, TID_TASK_ITEM, testId } from "@tcode/shared";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
@@ -26,10 +26,8 @@ import { getTaskListAttention, getTaskListRowActivity } from "@/v4/taskListRowAc
 import { TaskListItemContextMenu } from "@/TaskListItemContextMenu.js";
 import { TaskInteractionBadge } from "@/TaskInteractionBadge.js";
 import { useTaskListItemContextActions } from "@/useTaskListItemContextActions.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
-import { openKCodeGitHubIssue } from "@/lib/productIssues.js";
+import { showTCodeFeedbackTip } from "@/lib/tcodeFeedback.js";
 import { useModelTrajectoryStore } from "@/store/modelTrajectoryStore.js";
-import { toast } from "@/components/ui/toast.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { useV4SplitPaneEntry } from "@/v4/splitPaneEntryContext.js";
 import { buildWorkbenchSessionKey, useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
@@ -55,7 +53,7 @@ type TaskListItemIntl = {
 interface TaskListItemProps {
   workspacePath: string;
   remoteSessionId?: string;
-  task: KCodeTaskMeta;
+  task: TCodeTaskMeta;
   isPinned: boolean;
   isActive: boolean;
   isMobileActive?: boolean;
@@ -68,7 +66,7 @@ interface TaskListItemProps {
   onArchiveTask: (taskId: string) => void;
   onMarkTaskAsUnread: (taskId: string) => void;
   onOpenTaskContextMenu?: (taskId: string) => void;
-  onOpenFileTree?: (task: KCodeTaskMeta) => void;
+  onOpenFileTree?: (task: TCodeTaskMeta) => void;
   variant?: "default" | "timeline";
   showPinAction?: boolean;
   intl: TaskListItemIntl;
@@ -80,11 +78,11 @@ function areJsonFieldsEqual(left: unknown, right: unknown) {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 }
 
-function getTaskAutomationIdentity(task: KCodeTaskMeta): string | undefined {
-  return task.cronAutomationId ?? (task as KCodeTaskMeta & { automationId?: string }).automationId;
+function getTaskAutomationIdentity(task: TCodeTaskMeta): string | undefined {
+  return task.cronAutomationId ?? (task as TCodeTaskMeta & { automationId?: string }).automationId;
 }
 
-function areTaskListItemTaskFieldsEqual(left: KCodeTaskMeta, right: KCodeTaskMeta) {
+function areTaskListItemTaskFieldsEqual(left: TCodeTaskMeta, right: TCodeTaskMeta) {
   if (left === right) {
     return true;
   }
@@ -263,7 +261,7 @@ export const MemoTaskItem = memo(function TaskListItem({
       }
       event.dataTransfer.effectAllowed = "copy";
       const payload = {
-        kind: "kcode/session" as const,
+        kind: "tcode/session" as const,
         workspacePath,
         ...(task.workspaceIdentity?.trim() ? { workspaceIdentity: task.workspaceIdentity } : {}),
         ...(remoteSessionId ? { remoteSessionId } : {}),
@@ -798,7 +796,7 @@ export function TaskListItemContextMenuContent({
 }: {
   workspacePath: string;
   remoteSessionId?: string;
-  task: KCodeTaskMeta;
+  task: TCodeTaskMeta;
   isPinned: boolean;
   intl: TaskListItemIntl;
   onTogglePinTask: (taskId: string, pinned: boolean) => void;
@@ -830,7 +828,6 @@ export function TaskListItemContextMenuContent({
   );
   // 当前 focused session、已有 group 与 pane 上限统一由 shell owner 裁决；row 不再直接写 layout store。
   const canOpenInSplitPane = splitPaneEntry.canOpenSession(splitPaneTarget);
-  const platform = usePlatform();
   const {
     taskSessionFile,
     taskNativeSessionLogFile,
@@ -853,11 +850,6 @@ export function TaskListItemContextMenuContent({
     intl.formatMessage({
       id: task.forkedFromTaskId ? "taskList.forkedUntitled" : "taskList.untitled",
     });
-
-  const handleOpenTaskFeedback = useCallback(async () => {
-    await openKCodeGitHubIssue(platform);
-    toast(intl.formatMessage({ id: "taskList.feedbackOpened" }));
-  }, [intl, platform]);
 
   return (
     <TaskListItemContextMenu
@@ -891,9 +883,7 @@ export function TaskListItemContextMenuContent({
           : undefined
       }
       openInSplitPaneDisabled={workspaceActionsDisabled || !canOpenInSplitPane}
-      onOpenTaskFeedback={() => {
-        void handleOpenTaskFeedback();
-      }}
+      onOpenTaskFeedback={() => showTCodeFeedbackTip(intl)}
       onOpenTaskPathInFileManager={() => {
         void handleOpenTaskPathInFileManager();
       }}

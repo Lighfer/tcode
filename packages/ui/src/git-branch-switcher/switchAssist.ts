@@ -1,5 +1,5 @@
-import type { IGitService } from "@kcode/services";
-import type { GitBranchMutationIssue, GitBranchMutationResult, GitIdentity } from "@kcode/shared";
+import type { IGitService } from "@tcode/services";
+import type { GitBranchMutationIssue, GitBranchMutationResult, GitIdentity } from "@tcode/shared";
 import {
   buildGitBranchCommitPreviewFiles,
   getPrimaryGitBranchIssue,

@@ -4,7 +4,7 @@ import type {
   WorkflowRunArtifactKind,
   WorkflowRunArtifactSummary,
   WorkflowRunArtifactVersion,
-} from "@kcode/shared/kcode-protocol-v4";
+} from "@tcode/shared/tcode-protocol-v4";
 import { orderArtifactsPrimaryFirst } from "@/app-shell/workflow-artifacts/artifactPresentation.js";
 import { logger } from "@/logger.js";
 import { useV4Conversation } from "@/v4/V4ConversationContext.js";

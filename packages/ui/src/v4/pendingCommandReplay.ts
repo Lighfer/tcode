@@ -1,4 +1,4 @@
-import type { CommandEnvelope } from "@kcode/shared/kcode-protocol-v4";
+import type { CommandEnvelope } from "@tcode/shared/tcode-protocol-v4";
 
 export type PendingCommandReplay =
   | {

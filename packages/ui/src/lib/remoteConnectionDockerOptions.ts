@@ -1,4 +1,4 @@
-import type { DockerContainerInfo, IPlatformService } from "@kcode/shared";
+import type { DockerContainerInfo, IPlatformService } from "@tcode/shared";
 
 type DockerOptionsPlatform = Pick<IPlatformService, "isDockerAvailable" | "listDockerContainers">;
 

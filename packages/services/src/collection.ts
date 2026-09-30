@@ -1,4 +1,4 @@
-import { ProxyChannel, type IChannelServer } from "@kcode/rpc";
+import { ProxyChannel, type IChannelServer } from "@tcode/rpc";
 import type { ServiceDescriptor } from "./descriptors.js";
 
 /**

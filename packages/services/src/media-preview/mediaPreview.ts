@@ -1,4 +1,4 @@
-import { getMediaPreviewFormat, ServiceChannels, type MediaPreviewKind } from "@kcode/shared";
+import { getMediaPreviewFormat, ServiceChannels, type MediaPreviewKind } from "@tcode/shared";
 import type { IFileService } from "../file/file.js";
 import { createServiceDescriptor } from "../descriptors.js";
 

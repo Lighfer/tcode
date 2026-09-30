@@ -1,15 +1,15 @@
 import { useState } from "react";
-import { TID_SETTINGS_COMPOSER_TURN_METRICS_SWITCH } from "@kcode/shared";
+import { TID_SETTINGS_COMPOSER_TURN_METRICS_SWITCH } from "@tcode/shared";
 import { Switch } from "@/components/ui/switch.js";
 import { toast } from "@/components/ui/toast.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { SettingsRow } from "@/settings/SettingsPageParts.js";
 import { isComposerTurnMetricsVisible } from "@/chat-input-toolbar/turnMetrics.js";
 
 export function ComposerTurnMetricsSetting() {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const { settings, update } = useSettings();
   const [saving, setSaving] = useState(false);
   const setVisible = async (visible: boolean) => {

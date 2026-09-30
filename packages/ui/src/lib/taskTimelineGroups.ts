@@ -1,4 +1,4 @@
-import type { Locale, KCodeTaskMeta } from "@kcode/shared";
+import type { Locale, TCodeTaskMeta } from "@tcode/shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -103,7 +103,7 @@ function serializeTaskTimelineGroupKey(groupKey: TaskTimelineGroupKey): string {
 }
 
 export function groupTaskTimelineItems<
-  TTask extends Pick<KCodeTaskMeta, "createdAt" | "updatedAt">,
+  TTask extends Pick<TCodeTaskMeta, "createdAt" | "updatedAt">,
 >(
   items: TTask[],
   options: {

@@ -4,12 +4,12 @@ import {
   desktopMenuMessageIds,
   getDesktopMenuMessage,
   isValidShortcutBinding,
-  KCODE_ENV,
-  KCODE_PRODUCT_FLAVOR,
+  TCODE_ENV,
+  TCODE_PRODUCT_FLAVOR,
   type DesktopCommandId,
   type Locale,
-} from "@kcode/shared";
-import { readKCodeStdioTapDevState } from "@kcode/services/node";
+} from "@tcode/shared";
+import { readTCodeStdioTapDevState } from "@tcode/services/node";
 import { CHECK_FOR_UPDATE_MENU_ID, setAutoUpdaterMenuLocale } from "./autoUpdater.js";
 import {
   DESKTOP_ZOOM_MAX_LEVEL,
@@ -17,11 +17,11 @@ import {
   clampDesktopZoomLevel,
 } from "./desktopZoom.js";
 import {
-  HELP_TOGGLE_KCODE_STDIO_TAP_MENU_ID,
+  HELP_TOGGLE_TCODE_STDIO_TAP_MENU_ID,
   HELP_TOGGLE_DEV_TOOLS_MENU_ID,
 } from "./desktopCommandHandlers.js";
 
-const HELP_KCODE_ENDPOINT_PRODUCTION_MENU_ID = "help.kcode-endpoint.production";
+const HELP_TCODE_ENDPOINT_PRODUCTION_MENU_ID = "help.tcode-endpoint.production";
 
 export function getDesktopMenuLabel(
   locale: Locale,
@@ -37,13 +37,13 @@ export function resolveSystemApplicationLocale(): Locale {
   return systemLocale.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US";
 }
 
-export function updateKCodeStdioTapDevMenuState() {
+export function updateTCodeStdioTapDevMenuState() {
   const menu = Menu.getApplicationMenu();
-  const item = menu?.getMenuItemById(HELP_TOGGLE_KCODE_STDIO_TAP_MENU_ID);
+  const item = menu?.getMenuItemById(HELP_TOGGLE_TCODE_STDIO_TAP_MENU_ID);
   if (!item) {
     return;
   }
-  const state = readKCodeStdioTapDevState();
+  const state = readTCodeStdioTapDevState();
   item.checked = state.enabled;
   item.visible = state.visible;
 }
@@ -82,7 +82,7 @@ function resolveMenuAccelerator(
 
 function buildApplicationMenuTemplate(options: {
   currentApplicationLocale: Locale;
-  kcodeEndpointSelection?: "production" | "test" | "custom";
+  tcodeEndpointSelection?: "production" | "test" | "custom";
   executeDesktopCommand: (
     command: DesktopCommandId,
     senderWindow?: BrowserWindow | null,
@@ -96,7 +96,7 @@ function buildApplicationMenuTemplate(options: {
     getDesktopMenuLabel(options.currentApplicationLocale, id);
   const getAppLabel = (id: (typeof desktopMenuMessageIds)[keyof typeof desktopMenuMessageIds]) =>
     getLabel(id).replaceAll("{appName}", app.name);
-  const stdioTapState = readKCodeStdioTapDevState();
+  const stdioTapState = readTCodeStdioTapDevState();
   const isLocalDevelopmentRuntime = !app.isPackaged;
   const currentZoomLevel = clampDesktopZoomLevel(options.currentZoomLevel ?? 0);
   const canResetZoom = currentZoomLevel !== 0;
@@ -118,7 +118,7 @@ function buildApplicationMenuTemplate(options: {
                 click: () => void options.executeDesktopCommand(DesktopCommandIds.ShowAbout),
               },
               // 更新入口跟随产品身份：Preview 禁用更新器，生产后端的 Preview 也不例外。
-              ...(KCODE_PRODUCT_FLAVOR === "production"
+              ...(TCODE_PRODUCT_FLAVOR === "production"
                 ? [
                     {
                       id: CHECK_FOR_UPDATE_MENU_ID,
@@ -259,7 +259,7 @@ function buildApplicationMenuTemplate(options: {
                 label: getLabel(desktopMenuMessageIds.helpAbout),
                 click: () => void options.executeDesktopCommand(DesktopCommandIds.ShowAbout),
               },
-              ...(KCODE_PRODUCT_FLAVOR === "production"
+              ...(TCODE_PRODUCT_FLAVOR === "production"
                 ? [
                     {
                       id: CHECK_FOR_UPDATE_MENU_ID,
@@ -272,49 +272,44 @@ function buildApplicationMenuTemplate(options: {
               { type: "separator" as const },
             ]
           : []),
-        {
-          label: getLabel(desktopMenuMessageIds.helpWhatsNew),
-          click: () => void options.executeDesktopCommand(DesktopCommandIds.OpenChangelog),
-        },
-        { type: "separator" as const },
         ...(isLocalDevelopmentRuntime && stdioTapState.visible
           ? [
               {
-                id: HELP_TOGGLE_KCODE_STDIO_TAP_MENU_ID,
-                label: getLabel(desktopMenuMessageIds.helpToggleKCodeStdioTap),
+                id: HELP_TOGGLE_TCODE_STDIO_TAP_MENU_ID,
+                label: getLabel(desktopMenuMessageIds.helpToggleTCodeStdioTap),
                 type: "checkbox" as const,
                 checked: stdioTapState.enabled,
                 click: () =>
-                  void options.executeDesktopCommand(DesktopCommandIds.ToggleKCodeStdioTapDevProxy),
+                  void options.executeDesktopCommand(DesktopCommandIds.ToggleTCodeStdioTapDevProxy),
               },
               { type: "separator" as const },
             ]
           : []),
-        ...(KCODE_ENV === "test"
+        ...(TCODE_ENV === "test"
           ? [
               {
-                label: getLabel(desktopMenuMessageIds.helpKCodeEndpoint),
+                label: getLabel(desktopMenuMessageIds.helpTCodeEndpoint),
                 submenu: [
                   {
-                    id: HELP_KCODE_ENDPOINT_PRODUCTION_MENU_ID,
-                    label: getLabel(desktopMenuMessageIds.helpKCodeEndpointProduction),
+                    id: HELP_TCODE_ENDPOINT_PRODUCTION_MENU_ID,
+                    label: getLabel(desktopMenuMessageIds.helpTCodeEndpointProduction),
                     type: "radio" as const,
-                    checked: (options.kcodeEndpointSelection ?? "production") === "production",
+                    checked: (options.tcodeEndpointSelection ?? "production") === "production",
                     click: () =>
                       void options.executeDesktopCommand(
-                        DesktopCommandIds.SetKCodeEndpointProduction,
+                        DesktopCommandIds.SetTCodeEndpointProduction,
                       ),
                   },
                   { type: "separator" as const },
                   {
-                    label: getLabel(desktopMenuMessageIds.helpKCodeEndpointCustom),
+                    label: getLabel(desktopMenuMessageIds.helpTCodeEndpointCustom),
                     click: () =>
-                      void options.executeDesktopCommand(DesktopCommandIds.SetKCodeEndpointCustom),
+                      void options.executeDesktopCommand(DesktopCommandIds.SetTCodeEndpointCustom),
                   },
                   {
-                    label: getLabel(desktopMenuMessageIds.helpKCodeEndpointReset),
+                    label: getLabel(desktopMenuMessageIds.helpTCodeEndpointReset),
                     click: () =>
-                      void options.executeDesktopCommand(DesktopCommandIds.ResetKCodeEndpoint),
+                      void options.executeDesktopCommand(DesktopCommandIds.ResetTCodeEndpoint),
                   },
                 ],
               },
@@ -349,7 +344,7 @@ function buildApplicationMenuTemplate(options: {
 
 export function rebuildApplicationMenu(options: {
   currentApplicationLocale: Locale;
-  kcodeEndpointSelection?: "production" | "test" | "custom";
+  tcodeEndpointSelection?: "production" | "test" | "custom";
   executeDesktopCommand: (
     command: DesktopCommandId,
     senderWindow?: BrowserWindow | null,
@@ -363,7 +358,7 @@ export function rebuildApplicationMenu(options: {
     Menu.buildFromTemplate(
       buildApplicationMenuTemplate({
         currentApplicationLocale: options.currentApplicationLocale,
-        kcodeEndpointSelection: options.kcodeEndpointSelection,
+        tcodeEndpointSelection: options.tcodeEndpointSelection,
         executeDesktopCommand: options.executeDesktopCommand,
         currentZoomLevel: options.currentZoomLevel,
         shortcutBindings: options.shortcutBindings,
@@ -373,6 +368,6 @@ export function rebuildApplicationMenu(options: {
   );
   setAutoUpdaterMenuLocale(options.currentApplicationLocale);
   if (!app.isPackaged) {
-    updateKCodeStdioTapDevMenuState();
+    updateTCodeStdioTapDevMenuState();
   }
 }

@@ -1,8 +1,8 @@
 import { PanelLeftOpen } from "lucide-react";
-import appLogoUrl from "@/assets/provider-icons/logo-kcode.svg";
+import appLogoUrl from "@/assets/provider-icons/logo-tcode.svg";
 import { Button } from "@/components/ui/button.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function WorkspaceSidebarCollapsedRail({
   onToggleSidebar,
@@ -11,7 +11,7 @@ export function WorkspaceSidebarCollapsedRail({
   onToggleSidebar: () => void;
   toggleSidebarShortcutLabel?: string;
 }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
 
   return (
     <aside className="flex h-full flex-col overflow-hidden border-r border-border bg-background-alt">
@@ -34,7 +34,7 @@ export function WorkspaceSidebarCollapsedRail({
             >
               <img
                 src={appLogoUrl}
-                alt="KCode"
+                alt="TCode"
                 className="size-5 transition-opacity group-hover:opacity-0"
                 draggable={false}
               />

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 /**
  * 用户消息里的引擎附加文本。
@@ -31,7 +31,7 @@ function trimEpilogueLead(text: string): string {
 }
 
 export function ConversationUserInputEpilogue({ text }: { text: string }) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const [open, setOpen] = useState(false);
   const label = intl.formatMessage({ id: "chat.userInput.epilogue.label" });
   return (

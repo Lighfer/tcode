@@ -1,4 +1,4 @@
-import type { ModelId, ProviderApiType } from "@kcode/provider";
+import type { ModelId, ProviderApiType } from "@tcode/provider";
 import { normalizeApiKeyForHeader } from "../providers/api/apiKeyHeaders.js";
 import { parseProviderModelCatalog, type CatalogModelInfo } from "./modelInfoCatalog.js";
 

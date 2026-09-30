@@ -1,6 +1,6 @@
 export const DEVELOPER_TOOLS_STORAGE_KEYS = [
-  "kcode:developer-tools:enabled",
-  "kcode:token-debug:enabled",
+  "tcode:developer-tools:enabled",
+  "tcode:token-debug:enabled",
 ] as const;
 
 const DISABLED_VALUES = new Set(["0", "false", "off", "no"]);

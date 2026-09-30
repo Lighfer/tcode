@@ -1,9 +1,9 @@
-import type { ChromeBrowserDataImportResult } from "@kcode/shared";
-import type { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { ChromeBrowserDataImportResult } from "@tcode/shared";
+import type { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
 export function formatImportSummary(
   result: ChromeBrowserDataImportResult,
-  formatMessage: ReturnType<typeof useKCodeIntl>["intl"]["formatMessage"],
+  formatMessage: ReturnType<typeof useTCodeIntl>["intl"]["formatMessage"],
 ): string {
   if (!result.success) {
     const errorMessageId =

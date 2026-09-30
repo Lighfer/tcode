@@ -3,7 +3,7 @@ import {
   rendererActionTraceConfigSchema,
   rendererActionTraceGroupSchema,
   type RendererActionTraceConfigV1,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import {
   createSingleFeatureRollout,
   type SingleFeatureRollout,

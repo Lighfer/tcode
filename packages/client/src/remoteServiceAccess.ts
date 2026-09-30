@@ -1,4 +1,4 @@
-import { ProxyChannel, type IChannelClient } from "@kcode/rpc";
+import { ProxyChannel, type IChannelClient } from "@tcode/rpc";
 import {
   IFileService,
   IMediaPreviewService,
@@ -10,12 +10,11 @@ import {
   IOnboardingRecordService,
   ICredentialService,
   IBroadcastService,
-  IKCodeTaskService,
-  IKCodeAgentService,
-  IKCodeSessionService,
+  ITCodeTaskService,
+  ITCodeAgentService,
+  ITCodeSessionService,
   ICuaPermissionService,
   IConversationShareService,
-  IBotsService,
   IFileWatcherService,
   IModelSelectionService,
   IProviderSettingsService,
@@ -39,7 +38,7 @@ import {
   IPromptAttachmentTransferService,
   IWindowControllerService,
   type IServiceAccessor,
-} from "@kcode/services";
+} from "@tcode/services";
 
 /**
  * RemoteServiceAccess — 通过 ChannelClient 自动创建类型安全的服务代理
@@ -57,15 +56,14 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly onboardingRecordService: IOnboardingRecordService;
   readonly credentialService: ICredentialService;
   readonly broadcastService: IBroadcastService;
-  readonly kcodeTaskService: IKCodeTaskService;
+  readonly tcodeTaskService: ITCodeTaskService;
   readonly windowControllerService: IWindowControllerService;
-  readonly kcodeAgentService: IKCodeAgentService;
-  readonly kcodeSessionService: IKCodeSessionService;
-  // cuaPermissionService 在 IServiceAccessor 上是可选（远端/bots host 不提供），但桌面 renderer
+  readonly tcodeAgentService: ITCodeAgentService;
+  readonly tcodeSessionService: ITCodeSessionService;
+  // cuaPermissionService 在 IServiceAccessor 上是可选（远端 host 不提供），但桌面 renderer
   // 经 RPC 一定能拿到（main host 始终注册此 descriptor；非 macOS / 未启用时方法返回 available:false）。
   readonly cuaPermissionService: ICuaPermissionService;
   readonly conversationShareService: IConversationShareService;
-  readonly botsService: IBotsService;
   readonly fileWatcherService: IFileWatcherService;
   readonly providerSettingsService: IProviderSettingsService;
   readonly modelSelectionService: IModelSelectionService;
@@ -122,26 +120,23 @@ export class RemoteServiceAccess implements IServiceAccessor {
     this.broadcastService = ProxyChannel.toService<IBroadcastService>(
       channelClient.getChannel(IBroadcastService.channelName),
     );
-    this.kcodeTaskService = ProxyChannel.toService<IKCodeTaskService>(
-      channelClient.getChannel(IKCodeTaskService.channelName),
+    this.tcodeTaskService = ProxyChannel.toService<ITCodeTaskService>(
+      channelClient.getChannel(ITCodeTaskService.channelName),
     );
     this.windowControllerService = ProxyChannel.toService<IWindowControllerService>(
       channelClient.getChannel(IWindowControllerService.channelName),
     );
-    this.kcodeAgentService = ProxyChannel.toService<IKCodeAgentService>(
-      channelClient.getChannel(IKCodeAgentService.channelName),
+    this.tcodeAgentService = ProxyChannel.toService<ITCodeAgentService>(
+      channelClient.getChannel(ITCodeAgentService.channelName),
     );
-    this.kcodeSessionService = ProxyChannel.toService<IKCodeSessionService>(
-      channelClient.getChannel(IKCodeSessionService.channelName),
+    this.tcodeSessionService = ProxyChannel.toService<ITCodeSessionService>(
+      channelClient.getChannel(ITCodeSessionService.channelName),
     );
     this.cuaPermissionService = ProxyChannel.toService<ICuaPermissionService>(
       channelClient.getChannel(ICuaPermissionService.channelName),
     );
     this.conversationShareService = ProxyChannel.toService<IConversationShareService>(
       channelClient.getChannel(IConversationShareService.channelName),
-    );
-    this.botsService = ProxyChannel.toService<IBotsService>(
-      channelClient.getChannel(IBotsService.channelName),
     );
     this.fileWatcherService = ProxyChannel.toService<IFileWatcherService>(
       channelClient.getChannel(IFileWatcherService.channelName),

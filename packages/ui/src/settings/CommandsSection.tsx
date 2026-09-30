@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
-import type { CommandConfig, UserCommand, KCodeCommand } from "@kcode/shared";
-import { isPluginCommand, isUserCommand, KCODE_COMMAND_AGENT_SOURCE } from "@kcode/shared";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import type { CommandConfig, UserCommand, TCodeCommand } from "@tcode/shared";
+import { isPluginCommand, isUserCommand, TCODE_COMMAND_AGENT_SOURCE } from "@tcode/shared";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { toast } from "@/components/ui/toast.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useCommands } from "@/hooks/useCommands.js";
@@ -61,7 +61,7 @@ export function CommandsSection({
   onEditorOpenChange,
   onFormScopeKeyChange,
 }: CommandsSectionProps) {
-  const { intl, locale } = useKCodeIntl();
+  const { intl, locale } = useTCodeIntl();
   const confirmDialog = useConfirmDialog();
 
   const currentWorkspaceKey = workspaceIdentity?.trim() || workspacePath || "";
@@ -180,7 +180,7 @@ export function CommandsSection({
         } else {
           await formServices.commandsService.writeCommandFile({
             config,
-            agentSource: KCODE_COMMAND_AGENT_SOURCE,
+            agentSource: TCODE_COMMAND_AGENT_SOURCE,
             storageLevel,
             workspacePath: targetWorkspacePath,
           });
@@ -218,7 +218,7 @@ export function CommandsSection({
   );
 
   const handleDelete = useCallback(
-    async (command: KCodeCommand) => {
+    async (command: TCodeCommand) => {
       if (!isEditableUserCommand(command)) {
         return;
       }
@@ -250,7 +250,7 @@ export function CommandsSection({
   );
 
   const handleToggle = useCallback(
-    async (command: KCodeCommand, enabled: boolean) => {
+    async (command: TCodeCommand, enabled: boolean) => {
       if (!isUserCommand(command)) {
         return;
       }
@@ -270,7 +270,7 @@ export function CommandsSection({
   );
 
   const handleEdit = useCallback(
-    (command: KCodeCommand) => {
+    (command: TCodeCommand) => {
       if (!isEditableUserCommand(command)) {
         return;
       }
@@ -341,7 +341,7 @@ export function CommandsSection({
   const directInstalledCommandCount = scopedCommands.filter(isUserCommand).length;
   const hideInstalledGroup = Boolean(searchQuery.trim()) && groupedCommands.local.length === 0;
 
-  const renderCommandList = (items: KCodeCommand[]) => (
+  const renderCommandList = (items: TCodeCommand[]) => (
     <SettingsResourceList
       items={items}
       getKey={(command) => command.id}
@@ -406,7 +406,7 @@ export function CommandsSection({
 
           <CommandForm
             initial={editingCommand ?? undefined}
-            agentSource={editingCommand?.agentSource ?? KCODE_COMMAND_AGENT_SOURCE}
+            agentSource={editingCommand?.agentSource ?? TCODE_COMMAND_AGENT_SOURCE}
             scopeKey={formScopeKey}
             workspaceTabs={workspaceTabs}
             onScopeKeyChange={handleFormScopeKeyChange}

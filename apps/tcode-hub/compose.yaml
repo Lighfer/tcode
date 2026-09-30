@@ -1,0 +1,15 @@
+services:
+  tcode-hub:
+    # 只引用镜像：离线镜像包 `docker load` 后即可使用；从源码构建见 compose.build.yaml。
+    image: ${TCODE_HUB_IMAGE:-tcode-hub:latest}
+    container_name: tcode-hub
+    restart: unless-stopped
+    ports:
+      - "51234:51234"
+    environment:
+      # 仅在反向代理或域名访问时设置，且必须与客户端配置的服务端点同源；
+      # 客户端直接访问 IP:端口 时留空，Hub 按请求的 Host 推导对外地址。
+      HUB_PUBLIC_URL: "${HUB_PUBLIC_URL:-}"
+    volumes:
+      # 更新源文件放在 ./data/static，见 README；请先手工创建该目录，保证目录属于当前管理员。
+      - ./data:/data

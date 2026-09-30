@@ -1,16 +1,16 @@
-import type { KCodeProvider } from "@kcode/shared";
-import { selectWorkspaceKCodeState, useKCodeSessionStore } from "@/store/kcodeSessionStore.js";
-import type { WorkspaceKCodeUIState } from "@/store/kcodeSessionStoreTypes.js";
+import type { TCodeProvider } from "@tcode/shared";
+import { selectWorkspaceTCodeState, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
+import type { WorkspaceTCodeUIState } from "@/store/tcodeSessionStoreTypes.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab } from "@/store/tabStore.js";
 
 function resolveChatViewActiveTaskProvider(
   taskId: string | null,
   workspaceState: Pick<
-    WorkspaceKCodeUIState,
+    WorkspaceTCodeUIState,
     "selectedProvider" | "taskListCache" | "optimisticTaskListByTaskId"
   >,
-): KCodeProvider {
+): TCodeProvider {
   if (!taskId) {
     return workspaceState.selectedProvider;
   }
@@ -47,8 +47,8 @@ export function useChatViewActiveTaskProvider(
   });
   const resolvedWorkspaceIdentity = workspaceIdentity ?? activeTabWorkspaceIdentity;
 
-  return useKCodeSessionStore((state) => {
-    const workspaceState = selectWorkspaceKCodeState(
+  return useTCodeSessionStore((state) => {
+    const workspaceState = selectWorkspaceTCodeState(
       state,
       workspacePath,
       resolvedWorkspaceIdentity,

@@ -15,7 +15,7 @@ import { useNowTicker } from "@/components/workflow-graph/use-now-ticker.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { resolvePromptEnhanceSettings } from "./promptEnhance/settings.js";
@@ -36,7 +36,7 @@ function PromptEnhanceActionsGated(props: PromptEnhanceActionsProps) {
 }
 
 function PromptEnhanceActionsMounted(props: PromptEnhanceActionsProps) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
   const { canRestore, disabled, enhance, restore, runningStartedAt } = usePromptEnhance(props);
 

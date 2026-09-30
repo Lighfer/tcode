@@ -1,10 +1,9 @@
 /* eslint-disable max-lines -- task query cache 的 descriptor、membership 与 mutation 必须在同一 Zustand 事务里维护，拆散会增加缓存一致性风险。 */
 import { create } from "zustand";
-import type { KCodeTaskListItem } from "@kcode/services";
-import type { KCodeTaskMeta } from "@kcode/shared";
-import { matchesTaskListMembershipKind } from "@kcode/shared/kcode-protocol-v4";
-import { mergeTaskMetaCandidates } from "@/lib/kcodeTaskMetaMerge.js";
-import { compareKCodeTaskListItems } from "@/lib/taskListOrdering.js";
+import type { TCodeTaskListItem } from "@tcode/services";
+import type { TCodeTaskMeta } from "@tcode/shared";
+import { matchesTaskListMembershipKind } from "@tcode/shared/tcode-protocol-v4";
+import { compareTCodeTaskListItems } from "@/lib/taskListOrdering.js";
 import { getTaskListRowActivity, mergeTaskListMembershipFields } from "@/v4/taskListRowActivity.js";
 import {
   buildTaskEntityKey,
@@ -53,35 +52,33 @@ interface TaskQueryCacheState {
       expectedInvalidationVersion?: number;
     }>,
   ) => void;
-  upsertTaskMeta: (task: KCodeTaskMeta) => void;
-  updateTaskMetaPreservingMembership: (task: KCodeTaskMeta) => void;
   applyTaskMutation: (params: {
-    previousTask: KCodeTaskMeta;
-    nextTask: KCodeTaskMeta;
+    previousTask: TCodeTaskMeta;
+    nextTask: TCodeTaskMeta;
     previousState: TaskListMembershipState;
     nextState: TaskListMembershipState;
   }) => void;
   setTaskUnreadOverlay: (
-    task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+    task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
     unreadAt: number | undefined,
   ) => void;
   reconcileTaskUnread: (
-    task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+    task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
     unreadAt: number | undefined,
   ) => void;
   rollbackTaskUnread: (
-    task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+    task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
     unreadAt: number | undefined,
   ) => void;
   removeTask: (
-    task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+    task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
   ) => boolean;
   markWorkspaceKeysStale: (workspaceKeys: string[]) => void;
   invalidateWorkspaceKeys: (workspaceKeys: string[]) => void;
   clearAll: () => void;
 }
 
-type CachedTaskListItem = KCodeTaskListItem & { searchSnippets?: string[] };
+type CachedTaskListItem = TCodeTaskListItem & { searchSnippets?: string[] };
 
 function buildCachedTaskListResult(params: {
   descriptor: TaskListCacheDescriptor;
@@ -121,7 +118,7 @@ function matchesTaskMembership(
   return matchesTaskListMembershipKind(membership, kind);
 }
 
-function matchesTaskSearch(descriptor: TaskListCacheDescriptor, task: KCodeTaskMeta): boolean {
+function matchesTaskSearch(descriptor: TaskListCacheDescriptor, task: TCodeTaskMeta): boolean {
   if (!descriptor.search) {
     return true;
   }
@@ -131,7 +128,7 @@ function matchesTaskSearch(descriptor: TaskListCacheDescriptor, task: KCodeTaskM
 
 function matchesTaskDescriptor(
   descriptor: TaskListCacheDescriptor,
-  task: KCodeTaskMeta,
+  task: TCodeTaskMeta,
   membership: TaskListMembershipState,
 ): boolean {
   const workspaceKey = buildTaskWorkspaceKey(task.workspacePath, task.workspaceIdentity);
@@ -144,7 +141,7 @@ function matchesTaskDescriptor(
 
 function sortTaskKeysByDescriptor(params: {
   taskKeys: TaskEntityKey[];
-  taskMetaByEntityKey: Record<TaskEntityKey, KCodeTaskListItem>;
+  taskMetaByEntityKey: Record<TaskEntityKey, TCodeTaskListItem>;
   descriptor: TaskListCacheDescriptor;
 }): TaskEntityKey[] {
   const uniqueTaskKeys = [...new Set(params.taskKeys)];
@@ -160,7 +157,7 @@ function sortTaskKeysByDescriptor(params: {
     if (!rightTask) {
       return -1;
     }
-    return compareKCodeTaskListItems(leftTask, rightTask, params.descriptor.sortBy);
+    return compareTCodeTaskListItems(leftTask, rightTask, params.descriptor.sortBy);
   });
 }
 
@@ -598,67 +595,6 @@ export const useTaskQueryCacheStore = create<TaskQueryCacheState>()((set) => ({
           : state.taskUnreadOverlayByEntityKey,
       };
     }),
-  upsertTaskMeta: (task) =>
-    set((state) => {
-      const entityKey = buildTaskEntityKey(task);
-      const existingTask = state.taskMetaByEntityKey[entityKey];
-      // 重启恢复时 raw session snapshot 可能先于列表刷新写入 query cache。
-      // 这里必须和已有 indexed meta 合并，避免缺少 titleOverridden 的 snapshot 把用户手动标题覆盖掉。
-      const mergedTask = mergeTaskMetaCandidates(task, existingTask) ?? task;
-      const nextTask = getTaskListRowActivity(task)
-        ? mergeTaskListMembershipFields(task, mergedTask)
-        : existingTask
-          ? mergeTaskListMembershipFields(existingTask, mergedTask)
-          : mergedTask;
-      return {
-        ...state,
-        taskMetaByEntityKey: {
-          ...state.taskMetaByEntityKey,
-          [entityKey]: nextTask,
-        },
-      };
-    }),
-  updateTaskMetaPreservingMembership: (task) =>
-    set((state) => {
-      const entityKey = buildTaskEntityKey(task);
-      const existingTask = state.taskMetaByEntityKey[entityKey];
-      // workspace_task_list_changed 可能携带 runtime snapshot 投影标题。
-      // 保留 query cache 里已存在的手动重命名事实源，只用新 meta 补 status/updatedAt 等运行态字段。
-      const mergedTask = mergeTaskMetaCandidates(task, existingTask) ?? task;
-      // workspace_task_list_changed 带来的 tasks-index updatedAt
-      // 只是 metadata 更新，不是用户真实会话活动。已有 sessions-index sidecar 时
-      // 只合并 membership/meta 字段，否则 rename/unread 会让任务错误跳到顶部。
-      const nextTask = existingTask
-        ? mergeTaskListMembershipFields(existingTask, mergedTask)
-        : mergedTask;
-      const nextTaskMetaByEntityKey = {
-        ...state.taskMetaByEntityKey,
-        [entityKey]: nextTask,
-      };
-      const nextResultsByQueryKey = { ...state.resultsByQueryKey };
-
-      for (const [queryKey, result] of Object.entries(state.resultsByQueryKey)) {
-        if (!result.taskKeys.includes(entityKey)) {
-          continue;
-        }
-
-        // workspace_task_list_changed 的 meta 增量只说明任务内容/状态变化，
-        // 不代表 pinned/archived 成员关系变化；因此只重排已经包含该任务的列表，不能把它从 pinned 区移走。
-        nextResultsByQueryKey[queryKey] = {
-          ...result,
-          taskKeys: sortTaskKeysByDescriptor({
-            taskKeys: result.taskKeys,
-            taskMetaByEntityKey: nextTaskMetaByEntityKey,
-            descriptor: result.descriptor,
-          }),
-        };
-      }
-
-      return {
-        resultsByQueryKey: nextResultsByQueryKey,
-        taskMetaByEntityKey: nextTaskMetaByEntityKey,
-      };
-    }),
   applyTaskMutation: ({ previousTask, nextTask, previousState, nextState }) =>
     set((state) => {
       const previousEntityKey = buildTaskEntityKey(previousTask);
@@ -950,17 +886,9 @@ export function markTaskQueryCacheScopesStale(
   useTaskQueryCacheStore.getState().markWorkspaceKeysStale(workspaceKeys);
 }
 
-export function upsertTaskQueryCacheTaskMeta(task: KCodeTaskMeta): void {
-  useTaskQueryCacheStore.getState().upsertTaskMeta(task);
-}
-
-export function updateTaskQueryCacheTaskMetaPreservingMembership(task: KCodeTaskMeta): void {
-  useTaskQueryCacheStore.getState().updateTaskMetaPreservingMembership(task);
-}
-
 export function applyTaskQueryCacheMutation(params: {
-  previousTask: KCodeTaskMeta;
-  nextTask: KCodeTaskMeta;
+  previousTask: TCodeTaskMeta;
+  nextTask: TCodeTaskMeta;
   previousState: TaskListMembershipState;
   nextState: TaskListMembershipState;
 }): void {
@@ -978,28 +906,28 @@ export function applyTaskQueryCacheMutation(params: {
 }
 
 export function setTaskQueryCacheUnreadOverlay(
-  task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+  task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
   unreadAt: number | undefined,
 ): void {
   useTaskQueryCacheStore.getState().setTaskUnreadOverlay(task, unreadAt);
 }
 
 export function reconcileTaskQueryCacheUnread(
-  task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+  task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
   unreadAt: number | undefined,
 ): void {
   useTaskQueryCacheStore.getState().reconcileTaskUnread(task, unreadAt);
 }
 
 export function rollbackTaskQueryCacheUnread(
-  task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+  task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
   unreadAt: number | undefined,
 ): void {
   useTaskQueryCacheStore.getState().rollbackTaskUnread(task, unreadAt);
 }
 
 export function removeTaskFromTaskQueryCaches(
-  task: Pick<KCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
+  task: Pick<TCodeTaskMeta, "taskId" | "workspacePath" | "workspaceIdentity">,
 ): boolean {
   const removed = useTaskQueryCacheStore.getState().removeTask(task);
   notifyTaskLifecycle({

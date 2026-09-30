@@ -1,0 +1,39 @@
+import { CLIENT_CONFIGS_SETTING_KEY } from "../http/clientRoutes.js";
+import { CliUsageError, requireArg, type CliCommand } from "./command.js";
+
+function parseJsonValue(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new CliUsageError(`值必须是合法 JSON（字符串请带双引号）: ${text}`);
+  }
+}
+
+/** 管理 /api/v1/client/configs 下发给客户端的配置项，覆盖 Hub 内置默认值。 */
+export const configCommand: CliCommand = {
+  name: "config",
+  usage: [
+    "config get [键]           查看下发给客户端的配置覆盖项",
+    "config set <键> <JSON值>  设置配置项，例如 config set desktopContextPrompt '{\"enabled\":false}'",
+    "config unset <键>         移除覆盖项，恢复 Hub 默认值",
+  ],
+  run(args, hub) {
+    const action = requireArg(args, 0, "get | set | unset");
+    const overrides = hub.settings.getJson<Record<string, unknown>>(CLIENT_CONFIGS_SETTING_KEY, {});
+    if (action === "get") {
+      const key = args[1];
+      console.log(JSON.stringify(key ? overrides[key] : overrides, null, 2));
+      return;
+    }
+    const key = requireArg(args, 1, "配置键");
+    if (action === "set") {
+      overrides[key] = parseJsonValue(requireArg(args, 2, "JSON 值"));
+    } else if (action === "unset") {
+      delete overrides[key];
+    } else {
+      throw new CliUsageError(`未知子命令: ${action}`);
+    }
+    hub.settings.setJson(CLIENT_CONFIGS_SETTING_KEY, overrides);
+    console.log(`已更新配置项: ${key}`);
+  },
+};

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import { createSessionTraceId } from "@kcode/shared";
-import type { ConversationOpenTiming, ConversationSnapshot } from "@kcode/shared/kcode-protocol-v4";
+import { createSessionTraceId } from "@tcode/shared";
+import type { ConversationOpenTiming, ConversationSnapshot } from "@tcode/shared/tcode-protocol-v4";
 import {
   reportSessionOpenResult,
   reportSessionOpenStart,

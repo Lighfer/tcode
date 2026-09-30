@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
 import { AlertTriangleIcon, LoaderIcon } from "lucide-react";
-import { TID_SSH_ERROR, type RemoteTarget } from "@kcode/shared";
+import { TID_SSH_ERROR, type RemoteTarget } from "@tcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
-import { openKCodeGitHubIssue } from "@/lib/productIssues.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { showTCodeFeedbackTip } from "@/lib/tcodeFeedback.js";
 import {
   isRemoteConnectionLogScrolledToLatest,
   scrollRemoteConnectionLogsToLatestIfFollowing,
@@ -26,8 +25,7 @@ export function RemoteConnectionConnectingStep({
   onBack: () => void;
   onRetry: () => void;
 }) {
-  const { intl } = useKCodeIntl();
-  const platform = usePlatform();
+  const { intl } = useTCodeIntl();
   const logContainerRef = useRef<HTMLDivElement | null>(null);
   const shouldFollowLatestLogRef = useRef(true);
   const latestLogId = logs.at(-1)?.id;
@@ -56,10 +54,6 @@ export function RemoteConnectionConnectingStep({
       shouldFollowLatestLogRef.current = true;
     }
   }, [logs.length, latestLogId, latestLogTimestamp]);
-
-  const handleOpenFeedback = async () => {
-    await openKCodeGitHubIssue(platform);
-  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6 h-full">
@@ -121,9 +115,7 @@ export function RemoteConnectionConnectingStep({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => {
-                void handleOpenFeedback();
-              }}
+              onClick={() => showTCodeFeedbackTip(intl)}
               className="h-7 shrink-0 border-warning/30 text-warning hover:bg-warning/10"
             >
               {intl.formatMessage({ id: "remoteConnection.feedback" })}

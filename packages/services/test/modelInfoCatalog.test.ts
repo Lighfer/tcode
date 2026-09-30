@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ModelConfig } from "@kcode/provider";
+import { ModelConfig } from "@tcode/provider";
 import {
   findModelsDevInfo,
   mergeCatalogModelInfo,

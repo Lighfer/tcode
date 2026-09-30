@@ -1,21 +1,21 @@
-import { createLocalServices, getAppConfigDir } from "@kcode/services/node";
+import { createLocalServices, getAppConfigDir } from "@tcode/services/node";
 import {
-  materializeBundledKCodeBuiltinProviderConfig,
-  readBundledKCodeBuiltinProviderConfig,
-} from "./bundledKCodeBuiltinProviderConfig.js";
+  materializeBundledTCodeBuiltinProviderConfig,
+  readBundledTCodeBuiltinProviderConfig,
+} from "./bundledTCodeBuiltinProviderConfig.js";
 import { createHttpServer } from "./http.js";
 
 async function main(): Promise<void> {
-  const kcodeBuiltinProviderConfigFilePath = await materializeBundledKCodeBuiltinProviderConfig({
+  const tcodeBuiltinProviderConfigFilePath = await materializeBundledTCodeBuiltinProviderConfig({
     environmentConfigRoot: getAppConfigDir(),
-    content: readBundledKCodeBuiltinProviderConfig(),
+    content: readBundledTCodeBuiltinProviderConfig(),
   });
   const port = Number(process.env["PORT"]) || 3030;
-  const host = process.env["KCODE_SERVER_HOST"]?.trim() || process.env["HOST"]?.trim() || undefined;
-  const staticRoot = process.env["KCODE_WEB_STATIC_ROOT"]?.trim() || undefined;
-  const authToken = process.env["KCODE_SERVER_AUTH_TOKEN"]?.trim() || undefined;
+  const host = process.env["TCODE_SERVER_HOST"]?.trim() || process.env["HOST"]?.trim() || undefined;
+  const staticRoot = process.env["TCODE_WEB_STATIC_ROOT"]?.trim() || undefined;
+  const authToken = process.env["TCODE_SERVER_AUTH_TOKEN"]?.trim() || undefined;
   const services = createLocalServices({
-    kcodeBuiltinProviderConfigFilePath,
+    tcodeBuiltinProviderConfigFilePath,
     providerProvisioningTargetEnabled: Boolean(authToken),
   });
 
@@ -27,6 +27,6 @@ async function main(): Promise<void> {
 }
 
 void main().catch((error: unknown) => {
-  console.error("[kcode-server:http] startup failed", error);
+  console.error("[tcode-server:http] startup failed", error);
   process.exitCode = 1;
 });

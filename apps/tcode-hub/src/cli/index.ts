@@ -1,0 +1,37 @@
+import type { HubContext } from "../context.js";
+import { catalogCommand } from "./catalogCommand.js";
+import { CliUsageError, type CliCommand } from "./command.js";
+import { configCommand } from "./configCommand.js";
+import { doctorCommand } from "./doctorCommand.js";
+import { pluginCommand } from "./pluginCommand.js";
+import { scenesCommand } from "./scenesCommand.js";
+import { shareCommand } from "./shareCommand.js";
+
+const COMMANDS: readonly CliCommand[] = [
+  configCommand,
+  scenesCommand,
+  catalogCommand,
+  pluginCommand,
+  shareCommand,
+  doctorCommand,
+];
+
+export function printHelp(): void {
+  const lines = [
+    "TCode Hub 内网服务",
+    "",
+    "用法: tcode-hub <命令> [参数]",
+    "",
+    "  serve                  启动 HTTP 服务（默认命令）",
+    ...COMMANDS.flatMap((command) => command.usage.map((line) => `  ${line}`)),
+    "",
+    "环境变量: HUB_HOST HUB_PORT HUB_DATA_DIR HUB_PUBLIC_URL HUB_WEB_DIR 与 HUB_SHARE_* 系列上限",
+  ];
+  console.log(lines.join("\n"));
+}
+
+export async function runCliCommand(name: string, args: string[], hub: HubContext): Promise<void> {
+  const command = COMMANDS.find((candidate) => candidate.name === name);
+  if (!command) throw new CliUsageError(`未知命令: ${name}`);
+  await command.run(args, hub);
+}

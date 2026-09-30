@@ -19,17 +19,17 @@
         "src/renderer/src/resource-manager.tsx"
       ]
     },
-    "apps/website": {
-      "entry": ["src/main.tsx", "src/releaseDownloads.mjs", "src/theme.mjs", "src/siteRoute.mjs", "src/seo.mjs"]
-    },
     "packages/server": {
       "entry": ["src/index.ts", "src/entry-stdio.ts", "build-remote.ts"]
     },
     "packages/services": {
       "entry": ["src/index.ts", "src/storage/module.ts"]
     },
-    "apps/kcode-cli/packages/browser-use-plugin": {
+    "apps/tcode-cli/packages/browser-use-plugin": {
       "entry": ["src/browser-client.ts"]
+    },
+    "apps/tcode-hub": {
+      "entry": ["src/module.ts", "src/contract.ts", "test/**/*.test.ts"]
     }
   },
   "ignore": [".agents/**", "docs/**", "packages/ui/src/components/**"]

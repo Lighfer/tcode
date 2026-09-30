@@ -1,7 +1,7 @@
-import { isKCodeAgentProvider, type KCodeProvider } from "@kcode/shared";
-import type { ModelSelectionView } from "@kcode/services";
+import { isTCodeAgentProvider, type TCodeProvider } from "@tcode/shared";
+import type { ModelSelectionView } from "@tcode/services";
 import type { ModelSelectGroup } from "@/ModelConfigSelect.js";
-import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/kcodeCustomModelValue.js";
+import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/tcodeCustomModelValue.js";
 import { shouldShowModelVisionBadge } from "@/lib/modelVisionBadge.js";
 import { isLeftoverOfficialAccountProvider } from "@/lib/leftoverOfficialAccountProvider.js";
 
@@ -11,15 +11,15 @@ export interface ModelProviderGroupLabelOptions {
 }
 
 function supportsRegistryApiFormat(
-  selectedProvider: KCodeProvider,
+  selectedProvider: TCodeProvider,
   apiFormat: string | null | undefined,
 ): boolean {
   if (!apiFormat) return false;
-  return isKCodeAgentProvider(selectedProvider);
+  return isTCodeAgentProvider(selectedProvider);
 }
 
 export function buildRegistryModelSelectGroups(
-  selectedProvider: KCodeProvider,
+  selectedProvider: TCodeProvider,
   view: ModelSelectionView,
   _labels: ModelProviderGroupLabelOptions = {},
 ): ModelSelectGroup[] {

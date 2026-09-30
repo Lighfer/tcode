@@ -1,4 +1,4 @@
-import type { BrowserPageState } from "@kcode/shared";
+import type { BrowserPageState } from "@tcode/shared";
 import type { ControlledViewWebContents } from "./browserCommandTypes.js";
 
 /**

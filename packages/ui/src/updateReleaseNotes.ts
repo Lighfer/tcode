@@ -1,4 +1,4 @@
-import type { Locale, PostUpdateReleaseNotesPayload } from "@kcode/shared";
+import type { Locale, PostUpdateReleaseNotesPayload } from "@tcode/shared";
 
 export type LocalizedUpdateReleaseNotes = {
   title: string;

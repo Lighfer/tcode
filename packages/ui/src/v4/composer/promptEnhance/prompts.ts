@@ -6,7 +6,7 @@
  *
  * 纯常量模块，不依赖 React 与运行时服务，供拼装纯函数与设置页只读展示共用。
  */
-import type { PromptEnhanceMode } from "@kcode/shared";
+import type { PromptEnhanceMode } from "@tcode/shared";
 
 export interface PromptEnhanceTemplate {
   /** 系统提示词正文。 */

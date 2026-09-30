@@ -5,7 +5,7 @@ import {
   type ConfigBackupWebdavConnection,
   type ConfigBackupWebdavTestResult,
   type ConfigBackupWebdavUploadResult,
-} from "@kcode/shared";
+} from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IConfigBackupService {

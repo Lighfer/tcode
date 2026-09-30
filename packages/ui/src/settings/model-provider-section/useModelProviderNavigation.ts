@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import { getProviderFormLabel } from "@/lib/providerSettingsFormTypes.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import type { ModelProviderNavGroup, ModelProviderNavItem } from "@/settings/model-provider-section/constants.js";
 import { createCustomProviderNodeKey } from "@/settings/model-provider-section/utils.js";
 import {
@@ -15,7 +15,7 @@ interface UseModelProviderNavigationOptions {
   displayOrder?: ProviderOrderView;
   selectedNodeKey: string | null;
   setSelectedNodeKey: (key: string | null) => void;
-  intl: ReturnType<typeof useKCodeIntl>["intl"];
+  intl: ReturnType<typeof useTCodeIntl>["intl"];
 }
 
 export function useModelProviderNavigation({

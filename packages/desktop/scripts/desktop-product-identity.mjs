@@ -1,25 +1,25 @@
 /**
- * 构建期开关：为真时安装包使用 Preview 身份，而后端环境仍由 `KCODE_ENV` 单独决定。
- * 典型用法是 `KCODE_ENV=production KCODE_PREVIEW_IDENTITY=1`，得到一个连接生产后端、
- * 可与正式版并排安装的 `KCode Preview`。
+ * 构建期开关：为真时安装包使用 Preview 身份，而后端环境仍由 `TCODE_ENV` 单独决定。
+ * 典型用法是 `TCODE_ENV=production TCODE_PREVIEW_IDENTITY=1`，得到一个连接生产后端、
+ * 可与正式版并排安装的 `TCode Preview`。
  */
-export const KCODE_PREVIEW_IDENTITY_ENV = "KCODE_PREVIEW_IDENTITY";
+export const TCODE_PREVIEW_IDENTITY_ENV = "TCODE_PREVIEW_IDENTITY";
 
 const PRODUCTION_IDENTITY = Object.freeze({
   flavor: "production",
-  appId: "dev.kcode.app",
-  productName: "KCode",
-  linuxExecutableName: "kcode",
-  linuxPackageName: "kcode",
+  appId: "dev.tcode.app",
+  productName: "TCode",
+  linuxExecutableName: "tcode",
+  linuxPackageName: "tcode",
   cuaHelperInstallVariant: null,
 });
 
 const PREVIEW_IDENTITY = Object.freeze({
   flavor: "preview",
-  appId: "dev.kcode.app.preview",
-  productName: "KCode Preview",
-  linuxExecutableName: "kcode-preview",
-  linuxPackageName: "kcode-preview",
+  appId: "dev.tcode.app.preview",
+  productName: "TCode Preview",
+  linuxExecutableName: "tcode-preview",
+  linuxPackageName: "tcode-preview",
   cuaHelperInstallVariant: "preview",
 });
 
@@ -28,17 +28,17 @@ export const desktopProductIdentities = Object.freeze({
   preview: PREVIEW_IDENTITY,
 });
 
-function normalizeDesktopKCodeEnv(env) {
-  return env.KCODE_ENV?.trim().toLowerCase() === "production" ? "production" : "test";
+function normalizeDesktopTCodeEnv(env) {
+  return env.TCODE_ENV?.trim().toLowerCase() === "production" ? "production" : "test";
 }
 
 /**
  * 开关只有一种开启拼写 `1`（`0` / 空 = 关闭），与 CI workflow 规则和 release 门的
- * `$KCODE_PREVIEW_IDENTITY == "1"` 精确比较保持同一套语义。其它拼写在构建期直接失败，
+ * `$TCODE_PREVIEW_IDENTITY == "1"` 精确比较保持同一套语义。其它拼写在构建期直接失败，
  * 避免 `true` 之类在 YAML 路由层漏匹配、却在脚本层被当成开启，把 Preview 包打进生产验收目录。
  */
 export function isPreviewIdentityRequested(env = process.env) {
-  const value = env[KCODE_PREVIEW_IDENTITY_ENV]?.trim() ?? "";
+  const value = env[TCODE_PREVIEW_IDENTITY_ENV]?.trim() ?? "";
   if (value === "1") {
     return true;
   }
@@ -46,21 +46,21 @@ export function isPreviewIdentityRequested(env = process.env) {
     return false;
   }
   throw new Error(
-    `invalid ${KCODE_PREVIEW_IDENTITY_ENV}=${env[KCODE_PREVIEW_IDENTITY_ENV]}; expected 1 or 0`,
+    `invalid ${TCODE_PREVIEW_IDENTITY_ENV}=${env[TCODE_PREVIEW_IDENTITY_ENV]}; expected 1 or 0`,
   );
 }
 
 /**
- * 产品身份（flavor）与后端环境（`KCODE_ENV`）是两个轴：
- * - `KCODE_ENV=test` 一律是 Preview，测试后端不能顶着正式 `KCode` 身份覆盖用户的正式安装；
- * - `KCODE_ENV=production` 默认是正式身份，显式 `KCODE_PREVIEW_IDENTITY=1` 时改用 Preview 身份。
- * 未知 `KCODE_ENV` 继续按 test 处理，和共享层 normalizeKCodeEnv 的 fail-safe 默认值一致。
+ * 产品身份（flavor）与后端环境（`TCODE_ENV`）是两个轴：
+ * - `TCODE_ENV=test` 一律是 Preview，测试后端不能顶着正式 `TCode` 身份覆盖用户的正式安装；
+ * - `TCODE_ENV=production` 默认是正式身份，显式 `TCODE_PREVIEW_IDENTITY=1` 时改用 Preview 身份。
+ * 未知 `TCODE_ENV` 继续按 test 处理，和共享层 normalizeTCodeEnv 的 fail-safe 默认值一致。
  */
 export function resolveDesktopProductFlavor(env = process.env) {
   if (isPreviewIdentityRequested(env)) {
     return "preview";
   }
-  return normalizeDesktopKCodeEnv(env) === "production" ? "production" : "preview";
+  return normalizeDesktopTCodeEnv(env) === "production" ? "production" : "preview";
 }
 
 export function resolveDesktopProductIdentity(env = process.env) {
@@ -69,10 +69,10 @@ export function resolveDesktopProductIdentity(env = process.env) {
 
 /**
  * 产物文件名后缀标记的是后端环境而不是身份：`_TEST` 只出现在测试后端的安装包上。
- * 生产后端的 Preview 包靠 productName（`KCode Preview-<version>-...`）与正式包区分。
+ * 生产后端的 Preview 包靠 productName（`TCode Preview-<version>-...`）与正式包区分。
  */
 export function resolveDesktopArtifactSuffix(env = process.env) {
-  return normalizeDesktopKCodeEnv(env) === "test" ? "_TEST" : "";
+  return normalizeDesktopTCodeEnv(env) === "test" ? "_TEST" : "";
 }
 
 /**
@@ -84,7 +84,7 @@ export function resolveDesktopArtifactSuffix(env = process.env) {
  */
 export function resolveWindowsAppUserModelIdForFlavor(flavor, runtime = { isPackaged: true }) {
   if (runtime.isPackaged === false) {
-    return "cn.aminer.kcode";
+    return "cn.aminer.tcode";
   }
   return desktopProductIdentities[flavor === "preview" ? "preview" : "production"].appId;
 }

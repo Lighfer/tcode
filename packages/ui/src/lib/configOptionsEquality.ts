@@ -1,12 +1,12 @@
-import type { KCodeConfigOption } from "@kcode/shared";
+import type { TCodeConfigOption } from "@tcode/shared";
 
 function areJsonEquivalent(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
 export function areConfigOptionsEquivalent(
-  left: readonly KCodeConfigOption[] | null | undefined,
-  right: readonly KCodeConfigOption[] | null | undefined,
+  left: readonly TCodeConfigOption[] | null | undefined,
+  right: readonly TCodeConfigOption[] | null | undefined,
 ): boolean {
   if (left === right) {
     return true;

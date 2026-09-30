@@ -1,12 +1,12 @@
-import type { KCodeTaskMeta } from "@kcode/shared";
+import type { TCodeTaskMeta } from "@tcode/shared";
 import type { TaskNavEntry } from "@/lib/taskNavigationHistory.js";
 import type { TaskEntityKey } from "@/lib/taskQueryCache.js";
 import { buildTaskEntityKey } from "@/lib/taskQueryCache.js";
 
 export function taskNavigationTargetExists(params: {
   entry: TaskNavEntry;
-  visibleTasks: readonly Pick<KCodeTaskMeta, "taskId">[];
-  taskMetaByEntityKey: Record<TaskEntityKey, KCodeTaskMeta>;
+  visibleTasks: readonly Pick<TCodeTaskMeta, "taskId">[];
+  taskMetaByEntityKey: Record<TaskEntityKey, TCodeTaskMeta>;
 }): boolean {
   if (params.visibleTasks.some((task) => task.taskId === params.entry.taskId)) {
     return true;

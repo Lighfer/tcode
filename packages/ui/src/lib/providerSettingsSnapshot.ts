@@ -1,4 +1,4 @@
-import type { IProviderSettingsService, ProviderSettingsView } from "@kcode/services";
+import type { IProviderSettingsService, ProviderSettingsView } from "@tcode/services";
 
 type ProviderSettingsSnapshotListener = () => void;
 

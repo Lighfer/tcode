@@ -13,15 +13,15 @@ import type {
   UsageEntitlementSnapshot,
   UsageStatsRequest,
   UsageStatsSnapshot,
-} from "@kcode/shared";
-import type { IKCodeAgentService } from "../kcode-agent/kcodeAgent.js";
+} from "@tcode/shared";
+import type { ITCodeAgentService } from "../tcode-agent/tcodeAgent.js";
 import type { IUsageStatsService } from "./usageStats.js";
 
 const OFFICIAL_CODING_PLAN_UNSUPPORTED = "official_coding_plan_unsupported";
 
 interface UsageStatsServiceDependencies {
-  /** App Usage 经 KCode Protocol 读取 agent 数据库真实统计。 */
-  kcodeAgentService: Pick<IKCodeAgentService, "getAppUsageStats">;
+  /** App Usage 经 TCode Protocol 读取 agent 数据库真实统计。 */
+  tcodeAgentService: Pick<ITCodeAgentService, "getAppUsageStats">;
 }
 
 function unsupportedCodingPlan(): never {
@@ -33,7 +33,7 @@ export function createUsageStatsService(
 ): IUsageStatsService {
   return {
     async getAppUsageSnapshot(request: AppUsageRequest): Promise<AppUsageSnapshot> {
-      return dependencies.kcodeAgentService.getAppUsageStats({
+      return dependencies.tcodeAgentService.getAppUsageStats({
         range: request.range,
         timeZone: request.timeZone,
       });

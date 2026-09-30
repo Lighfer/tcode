@@ -3,7 +3,7 @@ import type { RemoteResourcePackageSelection } from "./remoteResourcePackages.js
 import type { ProviderFamilyDomain } from "./model-provider-family.js";
 import type { ProviderFamilyConnectionSelectionSettings } from "./provider-family-connection-selection.js";
 import type { PromptEnhanceSettings } from "./prompt-enhance.js";
-import type { KCodeProvider } from "./kcode-task-types-core.js";
+import type { TCodeProvider } from "./tcode-task-types-core.js";
 import type { WorkspacePurpose } from "./workspacePurpose.js";
 import type { EmbeddedBrowserViewportPreference } from "./browser-use/command-metadata.js";
 
@@ -78,8 +78,8 @@ export type Locale = "zh-CN" | "en-US";
 /** 界面语言偏好；system 表示跟随当前运行端系统语言。 */
 export type LocalePreference = "system" | Locale;
 
-/** KCode 运行中继续输入时的交互行为 */
-export type KCodeInteractionBehavior = "queue" | "guide";
+/** TCode 运行中继续输入时的交互行为 */
+export type TCodeInteractionBehavior = "queue" | "guide";
 
 /** 桌面端 Electron 自动更新发布通道。 */
 export type ElectronReleaseChannel = "stable" | "preview";
@@ -205,7 +205,7 @@ export type ResourceUsageBaseGroupKey = "main" | "gpu" | "renderer" | "host" | "
 /** 资源管理器中的一个进程行（CPU 为整机归一化百分比，内存为字节） */
 export interface ResourceUsageProcess {
   pid: number;
-  /** 进程显示名，如 kcode-main / kcode-agent-kcode-demo / node_repl */
+  /** 进程显示名，如 tcode-main / tcode-agent-tcode-demo / node_repl */
   name: string;
   category: ResourceUsageCategory;
   groupKey: string;
@@ -262,7 +262,7 @@ export interface AppSettings {
   httpProxyCaCertPath?: string;
   /**
    * 内置浏览器忽略 HTTPS 证书校验错误（自签名、过期、域名不匹配等），用于访问内网测试站点。
-   * 只影响内置浏览器出口，不影响 KCode 自身对后端与模型 API 的请求。默认关闭，重启后生效。
+   * 只影响内置浏览器出口，不影响 TCode 自身对后端与模型 API 的请求。默认关闭，重启后生效。
    */
   embeddedBrowserAllowInsecureCertificates?: boolean;
   /** 人类用户主动打开 Browser tab 时的一次性显示偏好；Agent Browser Use 不读写。 */
@@ -311,8 +311,8 @@ export interface AppSettings {
   toolGroupingTerminalEnabled?: boolean;
   /** 是否把连续的 Write/Edit/ApplyPatch 工具调用聚合成 Changes。 */
   toolGroupingChangesEnabled?: boolean;
-  /** KCode 运行中继续输入时，是排队到下一轮，还是引导到下一次工具调用后运行 */
-  kcodeInteractionBehavior?: KCodeInteractionBehavior;
+  /** TCode 运行中继续输入时，是排队到下一轮，还是引导到下一次工具调用后运行 */
+  tcodeInteractionBehavior?: TCodeInteractionBehavior;
   /**
    * 每个工作区的备用模型顺序。键是 workspaceIdentity?.trim() || workspacePath。
    * 当前模型超时、限流或 5xx 时按此继续同一回合。
@@ -332,9 +332,13 @@ export interface AppSettings {
   providerFamilyDomainMigrated?: boolean;
   /** 新建或冷恢复 Session 是否为 Bash 注入 bfs/ugrep 增强；默认启用。 */
   nativeSearchEnhancementsEnabled?: boolean;
+  /** 新建或冷恢复 Session 是否向模型提供 WebFetch 工具；默认关闭。 */
+  webFetchEnabled?: boolean;
+  /** 新建或冷恢复 Session 是否向模型提供 WebSearch 工具；默认关闭。 */
+  webSearchEnabled?: boolean;
   /** 新建或冷恢复 Session 是否启用 Memory；默认关闭。 */
   memoryEnabled?: boolean;
-  /** 是否启用 ~/.kcode/system-role.md 作为自定义 system 段；默认关闭。 */
+  /** 是否启用 ~/.tcode/system-role.md 作为自定义 system 段；默认关闭。 */
   managedSystemRoleEnabled?: boolean;
   onboardingOccupation?:
     | "office"
@@ -364,7 +368,7 @@ export interface AppSettings {
   lastActiveTabIndex?: number;
   /** 每个 workspace 的最后活跃 taskId，下次打开自动恢复 */
   lastActiveTaskByWorkspace?: Record<string, string>;
-  /** 数据目录的根路径（替代 homedir），默认为 os.homedir()；.kcode/v2 后缀不变 */
+  /** 数据目录的根路径（替代 homedir），默认为 os.homedir()；.tcode/v2 后缀不变 */
   dataBaseDir?: string;
   /** 自动更新安装完成后，等待首次启动展示的版本说明 */
   pendingPostUpdateReleaseNotes?: {
@@ -382,8 +386,8 @@ export interface AppSettings {
   skippedElectronUpdateVersions?: Partial<Record<ElectronReleaseChannel, string>>;
   /** 首次启动设置同步提示是否已消费；只表示弹窗不再出现，不代表导入成功。 */
   settingsSyncFirstRunPromptHandled?: boolean;
-  /** 设置页里的临时 endpoint override；正式/测试默认 base url 由 KCODE_BASE_URL env 管理。 */
-  kcodeEndpointOrigin?: string;
+  /** 设置页里的临时 endpoint override；正式/测试默认 base url 由 TCODE_BASE_URL env 管理。 */
+  tcodeEndpointOrigin?: string;
   /** 配置备份 WebDAV 目的地；密码不落盘，只走凭据服务。 */
   configBackupWebdav?: {
     url: string;

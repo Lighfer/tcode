@@ -12,7 +12,7 @@ import {
   type StorageRootSpec,
   type StorageRootUsage,
   type StorageVolume,
-} from "@kcode/shared";
+} from "@tcode/shared";
 
 export interface StorageScanEntry {
   relativePath: string;

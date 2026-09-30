@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { collectRuntimeModuleClosureEntries } from "./runtime-dependency-closure.mjs";
 import { resolveDesktopProductIdentity } from "./desktop-product-identity.mjs";
-import { resolveElectronUpdateManifestName } from "./github-release-feed.mjs";
+import { resolveElectronUpdateManifestName } from "./update-feed.mjs";
 import {
   findDesktopNativePackageViolations,
   parseAsarListWithPackState,
@@ -42,7 +42,7 @@ const runtimeModuleLookupRoots = [
 const pnpmCommand = "pnpm";
 const DEFAULT_TARGET_OS = "mac";
 const DEFAULT_TARGET_ARCH = "arm64";
-const desktopDistDir = process.env.KCODE_DESKTOP_DIST_DIR || "dist";
+const desktopDistDir = process.env.TCODE_DESKTOP_DIST_DIR || "dist";
 const desktopDistRoot = resolve(desktopRoot, desktopDistDir);
 const desktopProductIdentity = resolveDesktopProductIdentity(process.env);
 
@@ -109,9 +109,6 @@ const requiredRuntimeModules = [
   "node-forge",
   // 与 tsup external 对齐，保留 ZIP 解包器的 CommonJS 运行时边界。
   "yauzl",
-  // Bugfix: 飞书 SDK 为了避开 Electron ESM 动态 require 崩溃会作为外部依赖保留，
-  // 生产包必须显式校验 app.asar 中存在该 scoped 包。
-  "@larksuiteoapi/node-sdk",
   // ssh2 的关键依赖链（asn1/bcrypt-pbkdf/tweetnacl）若缺失，
   // 连接远程 workspace 时会在 keyParser 阶段直接抛 MODULE_NOT_FOUND。
   // 这里把 ssh2 关键依赖链纳入机械校验，避免坏包流出。
@@ -151,7 +148,7 @@ export function resolveElectronMirror(env = process.env) {
 
 export function createElectronRuntimeMirrorEnv(mirror) {
   return {
-    KCODE_ELECTRON_RUNTIME_MIRROR: mirror,
+    TCODE_ELECTRON_RUNTIME_MIRROR: mirror,
     // @electron/get 的 Electron runtime 环境变量是全局读取的。
     // 如果传给 electron-builder 主进程，会覆盖 dmg-builder 等 generic artifact 的 mirrorOptions。
     ELECTRON_MIRROR: "",
@@ -162,7 +159,7 @@ export function createElectronRuntimeMirrorEnv(mirror) {
 }
 
 function resolveDefaultElectronBuilderBinariesMirror(env = process.env) {
-  return env.KCODE_DEPS_BASE_URL?.trim() || env.INTRANET_MACHINE_HOST?.trim()
+  return env.TCODE_DEPS_BASE_URL?.trim() || env.INTRANET_MACHINE_HOST?.trim()
     ? `${resolveIntranetDepsBaseUrl(env)}/electron-builder-binaries/`
     : NPMMIRROR_ELECTRON_BUILDER_BINARIES_MIRROR;
 }
@@ -261,8 +258,8 @@ function printHelp() {
   -h, --help                   查看帮助
 
 环境变量:
-  KCODE_TARGET_OS              与 --os 等价
-  KCODE_TARGET_ARCH            与 --arch 等价
+  TCODE_TARGET_OS              与 --os 等价
+  TCODE_TARGET_ARCH            与 --arch 等价
 `);
 }
 
@@ -284,10 +281,10 @@ function normalizeArch(rawArch) {
 
 function parseArgs(argv) {
   const options = {
-    os: process.env.KCODE_TARGET_OS ?? null,
-    arch: process.env.KCODE_TARGET_ARCH ?? null,
-    skipPrepare: process.env.KCODE_SKIP_PREPARE === "1",
-    skipBuild: process.env.KCODE_SKIP_BUILD === "1",
+    os: process.env.TCODE_TARGET_OS ?? null,
+    arch: process.env.TCODE_TARGET_ARCH ?? null,
+    skipPrepare: process.env.TCODE_SKIP_PREPARE === "1",
+    skipBuild: process.env.TCODE_SKIP_BUILD === "1",
     dryRun: false,
     positionals: [],
   };
@@ -423,7 +420,7 @@ function verifyGeneratedUpdateManifest(os, arch) {
   }
   const manifestPath = join(desktopDistRoot, manifestName);
   if (!existsSync(manifestPath)) {
-    throw new Error(`未生成 ${manifestName}，GitHub 在线更新缺少 manifest`);
+    throw new Error(`未生成 ${manifestName}，在线更新缺少 manifest`);
   }
   if (os !== "mac") {
     return;
@@ -439,7 +436,7 @@ function verifyGeneratedUpdateManifest(os, arch) {
     );
   });
   if (!hasZip) {
-    throw new Error(`未生成 ${os}/${arch} zip，GitHub 在线更新缺少 macOS 更新包`);
+    throw new Error(`未生成 ${os}/${arch} zip，在线更新缺少 macOS 更新包`);
   }
 }
 function runAndReadStdout(command, args) {
@@ -738,8 +735,8 @@ async function main() {
     "electron-builder.config.js",
     osBuilderFlagMap[os],
     archBuilderFlagMap[arch],
-    // 配置里的 GitHub publish 只用来生成 latest*.yml / app-update.yml。
-    // 矩阵 job 不能各自 --publish always，否则会抢写同一个 Release。
+    // 配置里的 generic publish 只用来生成 latest*.yml / app-update.yml。
+    // 打包不上传：多平台产物由 collect-release-assets.mjs 汇总后再复制到更新服务器，避免各自覆盖同名 manifest。
     "--publish",
     "never",
   ];
@@ -748,8 +745,8 @@ async function main() {
   console.log(`[bundle] skipPrepare=${skipPrepare} skipBuild=${skipBuild}`);
 
   const buildEnv = {
-    KCODE_TARGET_OS: os,
-    KCODE_TARGET_ARCH: arch,
+    TCODE_TARGET_OS: os,
+    TCODE_TARGET_ARCH: arch,
     ...createElectronRuntimeMirrorEnv(resolveElectronMirror()),
     ...createElectronBuilderBinariesMirrorEnv(resolveElectronBuilderBinariesMirror()),
   };

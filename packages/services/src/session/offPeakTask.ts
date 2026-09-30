@@ -2,12 +2,12 @@ import type {
   OffPeakCodingPlanSupport,
   OffPeakTaskCreateResult,
   OffPeakTakeNumberAvailability,
-  KCodeOffPeakTask,
-  KCodeOffPeakTaskCreateParams,
+  TCodeOffPeakTask,
+  TCodeOffPeakTaskCreateParams,
   ModelSelection,
-} from "@kcode/shared";
-import type { ModelSelectionView } from "@kcode/provider";
-import { ServiceChannels } from "@kcode/shared";
+} from "@tcode/shared";
+import type { ModelSelectionView } from "@tcode/provider";
+import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 /** 闲时灰度快照。官方套餐下线后只作本地关闭门；不再向 Z.ai 取号。 */
@@ -35,19 +35,19 @@ export interface IOffPeakTaskService {
   /** 服务端取号额度即时快照；仅控制新建入口，POST /ticket 仍是最终准入权威。 */
   getTakeNumberAvailability(): Promise<OffPeakTakeNumberAvailability>;
   /** 创建即取号（成功才落库）；失败返回稳定分类，不跨 RPC 传 raw error。 */
-  createTask(params: KCodeOffPeakTaskCreateParams): Promise<OffPeakTaskCreateResult>;
-  cancelTask(offPeakTaskId: string): Promise<KCodeOffPeakTask | null>;
-  pauseTask(offPeakTaskId: string): Promise<KCodeOffPeakTask | null>;
-  continueTask(offPeakTaskId: string): Promise<KCodeOffPeakTask | null>;
+  createTask(params: TCodeOffPeakTaskCreateParams): Promise<OffPeakTaskCreateResult>;
+  cancelTask(offPeakTaskId: string): Promise<TCodeOffPeakTask | null>;
+  pauseTask(offPeakTaskId: string): Promise<TCodeOffPeakTask | null>;
+  continueTask(offPeakTaskId: string): Promise<TCodeOffPeakTask | null>;
   deleteTask(offPeakTaskId: string): Promise<void>;
   /** 仅隐藏本地 History 行；不删除 task/session/执行字段。 */
-  deleteHistory(offPeakTaskId: string): Promise<KCodeOffPeakTask | null>;
+  deleteHistory(offPeakTaskId: string): Promise<TCodeOffPeakTask | null>;
   updateTask(
     offPeakTaskId: string,
     params: OffPeakUpdateTaskParams,
-  ): Promise<KCodeOffPeakTask | null>;
-  list(): Promise<KCodeOffPeakTask[]>;
-  get(offPeakTaskId: string): Promise<KCodeOffPeakTask | null>;
+  ): Promise<TCodeOffPeakTask | null>;
+  list(): Promise<TCodeOffPeakTask[]>;
+  get(offPeakTaskId: string): Promise<TCodeOffPeakTask | null>;
 }
 
 export const IOffPeakTaskService = createServiceDescriptor<IOffPeakTaskService>(

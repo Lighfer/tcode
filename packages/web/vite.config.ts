@@ -6,32 +6,32 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { pdfJsCMapsPlugin } from "../ui/vite/pdfJsCMapsPlugin.js";
 import { thirdPartyNoticesVitePlugin } from "../../scripts/third-party-notices.mjs";
-// Vite 配置在 Node 加载期执行，不能导入 @kcode/shared 根入口。
+// Vite 配置在 Node 加载期执行，不能导入 @tcode/shared 根入口。
 // 根入口包含 NodeNext 风格的源码 re-export，Node 会按真实文件查找 .js 并在 bootstrap 阶段失败。
 import {
-  resolveRuntimeKCodeEndpointOrigin,
+  resolveRuntimeTCodeEndpointOrigin,
   pickProductEndpointEnv,
-} from "@kcode/shared/kcodeEndpoint";
+} from "@tcode/shared/tcodeEndpoint";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const REPO_ROOT = resolve(HERE, "../..");
 const { version } = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8"));
 
-function resolveKCodeEnv(value: string | undefined): "test" | "production" {
+function resolveTCodeEnv(value: string | undefined): "test" | "production" {
   return value?.trim().toLowerCase() === "production" ? "production" : "test";
 }
 
 export default defineConfig(({ mode }) => {
-  // `.env*` 只提供链接常量；当前产品环境由启动脚本或 CI 注入 KCODE_ENV。
+  // `.env*` 只提供链接常量；当前产品环境由启动脚本或 CI 注入 TCODE_ENV。
   // 启动脚本通过 process.env 显式选择 test/production；它必须优先于 .env 文件，
   // 否则 share:test 可能被 mode 的旧配置误解析到错误 endpoint。
   const env = { ...loadEnv(mode, REPO_ROOT, ""), ...process.env };
-  const kcodeEnv = resolveKCodeEnv(env.KCODE_ENV);
+  const tcodeEnv = resolveTCodeEnv(env.TCODE_ENV);
   const endpointEnv = {
     ...env,
-    KCODE_ENV: kcodeEnv,
+    TCODE_ENV: tcodeEnv,
   };
-  const kcodeEndpointOrigin = resolveRuntimeKCodeEndpointOrigin(endpointEnv);
+  const tcodeEndpointOrigin = resolveRuntimeTCodeEndpointOrigin(endpointEnv);
 
   return {
     plugins: [pdfJsCMapsPlugin(), react(), tailwindcss(), thirdPartyNoticesVitePlugin()],
@@ -70,13 +70,13 @@ export default defineConfig(({ mode }) => {
       },
     },
     define: {
-      __KCODE_ENDPOINT_ENV__: JSON.stringify(pickProductEndpointEnv(env)),
-      __KCODE_VERSION__: JSON.stringify(version),
-      __KCODE_COMMIT__: JSON.stringify(env.KCODE_COMMIT || "unknown"),
-      __KCODE_ENV__: JSON.stringify(kcodeEnv),
-      "import.meta.env.VITE_KCODE_BASE_URL": JSON.stringify(kcodeEndpointOrigin),
-      // 兼容旧 Web runtime 读取名；新代码统一读 VITE_KCODE_BASE_URL。
-      "import.meta.env.VITE_KCODE_ENDPOINT_ORIGIN": JSON.stringify(kcodeEndpointOrigin),
+      __TCODE_ENDPOINT_ENV__: JSON.stringify(pickProductEndpointEnv(env)),
+      __TCODE_VERSION__: JSON.stringify(version),
+      __TCODE_COMMIT__: JSON.stringify(env.TCODE_COMMIT || "unknown"),
+      __TCODE_ENV__: JSON.stringify(tcodeEnv),
+      "import.meta.env.VITE_TCODE_BASE_URL": JSON.stringify(tcodeEndpointOrigin),
+      // 兼容旧 Web runtime 读取名；新代码统一读 VITE_TCODE_BASE_URL。
+      "import.meta.env.VITE_TCODE_ENDPOINT_ORIGIN": JSON.stringify(tcodeEndpointOrigin),
     },
     build: {
       // 生产不在浏览器产物暴露 sourceMappingURL，避免客户端侧还原业务源码。

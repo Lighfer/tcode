@@ -1,5 +1,5 @@
-const TASK_NOTIFICATION_ENABLED_STORAGE_KEY = "kcode-notification-enabled";
-const TASK_NOTIFICATION_SOUND_ENABLED_STORAGE_KEY = "kcode-notification-sound-enabled";
+const TASK_NOTIFICATION_ENABLED_STORAGE_KEY = "tcode-notification-enabled";
+const TASK_NOTIFICATION_SOUND_ENABLED_STORAGE_KEY = "tcode-notification-sound-enabled";
 
 function readStoredBoolean(key: string, defaultValue: boolean): boolean {
   try {

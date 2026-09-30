@@ -1,10 +1,10 @@
-import type { IDisposable } from "@kcode/rpc";
-import type { IKCodeAgentService } from "@kcode/services";
-import type { ProcessResourceRuntimeSurface } from "@kcode/shared";
-import { HostResponseTypes } from "@kcode/shared";
+import type { IDisposable } from "@tcode/rpc";
+import type { ITCodeAgentService } from "@tcode/services";
+import type { ProcessResourceRuntimeSurface } from "@tcode/shared";
+import { HostResponseTypes } from "@tcode/shared";
 
 interface RegisterHostMcpTelemetryOptions {
-  agentService: Pick<IKCodeAgentService, "onDynamicMcpTelemetry">;
+  agentService: Pick<ITCodeAgentService, "onDynamicMcpTelemetry">;
   postMessage(message: unknown): void;
   runtimeSurface: ProcessResourceRuntimeSurface;
 }

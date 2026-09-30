@@ -1,4 +1,4 @@
-export const KCODE_KNOWN_TOOL_NAMES = [
+export const TCODE_KNOWN_TOOL_NAMES = [
   "Read",
   "Write",
   "Edit",
@@ -36,9 +36,9 @@ export const KCODE_KNOWN_TOOL_NAMES = [
   "submit_result",
 ] as const;
 
-export type KCodeKnownToolName = (typeof KCODE_KNOWN_TOOL_NAMES)[number];
+export type TCodeKnownToolName = (typeof TCODE_KNOWN_TOOL_NAMES)[number];
 
-export type KCodeToolFamily =
+export type TCodeToolFamily =
   | "file-read"
   | "file-write"
   | "shell"
@@ -54,7 +54,7 @@ export type KCodeToolFamily =
   | "node-repl"
   | "workflow";
 
-const TOOL_FAMILY_BY_NAME: Record<KCodeKnownToolName, KCodeToolFamily> = {
+const TOOL_FAMILY_BY_NAME: Record<TCodeKnownToolName, TCodeToolFamily> = {
   Read: "file-read",
   Write: "file-write",
   Edit: "file-write",
@@ -91,13 +91,13 @@ const TOOL_FAMILY_BY_NAME: Record<KCodeKnownToolName, KCodeToolFamily> = {
   submit_result: "workflow",
 };
 
-const TOOL_NAME_BY_LOWER = new Map<string, KCodeKnownToolName>(
-  KCODE_KNOWN_TOOL_NAMES.map((toolName) => [toolName.toLowerCase(), toolName]),
+const TOOL_NAME_BY_LOWER = new Map<string, TCodeKnownToolName>(
+  TCODE_KNOWN_TOOL_NAMES.map((toolName) => [toolName.toLowerCase(), toolName]),
 );
 
-export function normalizeKCodeToolName(
+export function normalizeTCodeToolName(
   value: string | null | undefined,
-): KCodeKnownToolName | null {
+): TCodeKnownToolName | null {
   const normalized = value?.trim();
   if (!normalized) {
     return null;
@@ -106,20 +106,20 @@ export function normalizeKCodeToolName(
   return TOOL_NAME_BY_LOWER.get(normalized.toLowerCase()) ?? null;
 }
 
-export function getKCodeToolFamilyForName(
+export function getTCodeToolFamilyForName(
   value: string | null | undefined,
-): KCodeToolFamily | null {
-  const toolName = normalizeKCodeToolName(value);
+): TCodeToolFamily | null {
+  const toolName = normalizeTCodeToolName(value);
   return toolName ? TOOL_FAMILY_BY_NAME[toolName] : null;
 }
 
-export function isKCodeToolFamily(
+export function isTCodeToolFamily(
   value: string | null | undefined,
-  family: KCodeToolFamily,
+  family: TCodeToolFamily,
 ): boolean {
-  return getKCodeToolFamilyForName(value) === family;
+  return getTCodeToolFamilyForName(value) === family;
 }
 
-export function isKCodeFileContentWriteToolName(value: string | null | undefined): boolean {
-  return normalizeKCodeToolName(value) === "Write";
+export function isTCodeFileContentWriteToolName(value: string | null | undefined): boolean {
+  return normalizeTCodeToolName(value) === "Write";
 }

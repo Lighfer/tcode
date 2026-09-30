@@ -1,5 +1,5 @@
-import type { Event } from "@kcode/rpc";
-import { ServiceChannels } from "@kcode/shared";
+import type { Event } from "@tcode/rpc";
+import { ServiceChannels } from "@tcode/shared";
 import {
   ModelConfig,
   type ModelConfigObject,
@@ -17,7 +17,7 @@ import {
   type ResolveModelConfigInput,
   type SavePersonalModelDraftInput,
   isApiKeyAccess,
-} from "@kcode/provider";
+} from "@tcode/provider";
 import {
   fetchProviderRemoteModels,
   ProviderRemoteModelsError,
@@ -30,7 +30,7 @@ import {
   warmupPublicModelCatalogs,
 } from "./modelInfoCatalogFetch.js";
 import { createServiceDescriptor } from "../descriptors.js";
-import type { ModelConnectivityResult } from "@kcode/shared";
+import type { ModelConnectivityResult } from "@tcode/shared";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 
 export type {
@@ -38,7 +38,7 @@ export type {
   ModelSelectionView,
   ModelSelectionViewInput,
   ProviderSettingsView,
-} from "@kcode/provider";
+} from "@tcode/provider";
 
 export interface ProviderSettingsRemoteModelsResult {
   readonly view: ProviderSettingsView;
@@ -240,7 +240,12 @@ export function createProviderSettingsService(
     },
     savePersonalModelDraft: async (input) => {
       await ensureReady();
-      const patch = await catalogPatchForModel(facade, input.providerId, input.nextModelId);
+      // 手动配置是完整的固定值，且规则只允许保存产品开放的叶子；
+      // 目录补丁里的系统叶子（如 supportsToolCall）会被手动规则的严格校验拒绝，因此手动模式不叠加补丁。
+      const patch =
+        input.useRecommendedConfig === false
+          ? undefined
+          : await catalogPatchForModel(facade, input.providerId, input.nextModelId);
       const personalConfig = patch
         ? patch.overlay(ModelConfig.fromData(input.personalConfig)).toJSON()
         : input.personalConfig;

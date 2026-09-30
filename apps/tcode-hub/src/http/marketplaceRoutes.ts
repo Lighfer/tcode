@@ -1,0 +1,43 @@
+import type { Hono } from "hono";
+import type { HubContext } from "../context.js";
+import { logError } from "../logger.js";
+import {
+  buildMarketplaceManifest,
+  MARKETPLACE_ARCHIVE_URL_PREFIX,
+  MARKETPLACE_MANIFEST_URL_PATH,
+} from "../marketplace/marketplaceManifest.js";
+import { PLUGIN_NAME_PATTERN } from "../marketplace/pluginArchive.js";
+import { createFileResponse, lookupFileInRoot } from "./staticFiles.js";
+import { resolvePublicOrigin } from "./publicUrl.js";
+
+const ARCHIVE_FILE_PATTERN = /^([a-f0-9]{64})\.zip$/;
+const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
+/** 插件市场：清单每次请求即时生成，包文件只提供数据库里登记的当前版本。 */
+export function registerMarketplaceRoutes(app: Hono, hub: HubContext): void {
+  app.get(MARKETPLACE_MANIFEST_URL_PATH, (c) => {
+    const origin = resolvePublicOrigin(c, hub.config.publicUrl);
+    return c.json(buildMarketplaceManifest(hub.plugins.list(), origin), 200, {
+      "Cache-Control": "no-cache",
+    });
+  });
+
+  app.on(["GET", "HEAD"], `${MARKETPLACE_ARCHIVE_URL_PREFIX}/:name/:file`, async (c) => {
+    const name = c.req.param("name");
+    const sha256 = ARCHIVE_FILE_PATTERN.exec(c.req.param("file"))?.[1];
+    if (!PLUGIN_NAME_PATTERN.test(name) || !sha256) return c.text("Bad Request", 400);
+
+    const record = hub.plugins.get(name);
+    if (record?.sha256 !== sha256) return c.text("Not Found", 404);
+
+    const lookup = await lookupFileInRoot(hub.paths.pluginsDir, `/${name}/${sha256}.zip`);
+    if (lookup.kind !== "file") {
+      logError(`插件 ${name} 已登记但包文件缺失或无法访问，请重新发布该插件`);
+      return c.text("Not Found", 404);
+    }
+    return createFileResponse(lookup, {
+      method: c.req.method,
+      cacheControl: IMMUTABLE_CACHE_CONTROL,
+    });
+  });
+}

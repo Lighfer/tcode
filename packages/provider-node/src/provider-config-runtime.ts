@@ -2,49 +2,49 @@ import {
   ProviderConfigService,
   type ProviderConfigLayerSnapshot,
   type ProviderConfigLayerUpdate,
-} from "@kcode/provider";
-import { NodeKCodeBuiltinProviderConfigSource } from "./kcode-builtin-provider-config-source.js";
+} from "@tcode/provider";
+import { NodeTCodeBuiltinProviderConfigSource } from "./tcode-builtin-provider-config-source.js";
 import {
-  EndpointScopedKCodeBuiltinSource,
-  type EndpointScopedKCodeBuiltinSourceOptions,
-} from "./endpoint-scoped-kcode-builtin-source.js";
+  EndpointScopedTCodeBuiltinSource,
+  type EndpointScopedTCodeBuiltinSourceOptions,
+} from "./endpoint-scoped-tcode-builtin-source.js";
 import {
-  KCodeBuiltinRemoteSynchronizer,
-  type KCodeBuiltinRemoteSynchronizerOptions,
-  type KCodeBuiltinRefreshResult,
-} from "./kcode-builtin-remote-synchronizer.js";
+  TCodeBuiltinRemoteSynchronizer,
+  type TCodeBuiltinRemoteSynchronizerOptions,
+  type TCodeBuiltinRefreshResult,
+} from "./tcode-builtin-remote-synchronizer.js";
 import {
   NodePersonalProviderConfigRepository,
   type PersonalProviderConfigRecoveryEvent,
 } from "./personal-provider-config-repository.js";
 
 export interface NodeProviderConfigRuntimeOptions {
-  readonly kcodeBuiltinFilePath: string;
-  readonly kcodeBuiltinActiveFilePath?: string;
-  readonly kcodeBuiltinRemote?: Omit<KCodeBuiltinRemoteSynchronizerOptions, "source">;
-  readonly kcodeBuiltinEnvironment?: Omit<
-    EndpointScopedKCodeBuiltinSourceOptions,
+  readonly tcodeBuiltinFilePath: string;
+  readonly tcodeBuiltinActiveFilePath?: string;
+  readonly tcodeBuiltinRemote?: Omit<TCodeBuiltinRemoteSynchronizerOptions, "source">;
+  readonly tcodeBuiltinEnvironment?: Omit<
+    EndpointScopedTCodeBuiltinSourceOptions,
     "bundledFilePath"
   >;
-  readonly onKCodeBuiltinRefreshError?: (error: unknown) => void;
+  readonly onTCodeBuiltinRefreshError?: (error: unknown) => void;
   readonly onPersonalConfigRecovery?: (event: PersonalProviderConfigRecoveryEvent) => void;
   readonly onPersonalConfigPollingError?: (error: unknown) => void;
   readonly personalFilePath: string;
   readonly personalPollingIntervalMs?: number | false;
   readonly importLegacy?: (
-    kcodeBuiltin: ProviderConfigLayerSnapshot,
+    tcodeBuiltin: ProviderConfigLayerSnapshot,
   ) => Promise<ProviderConfigLayerUpdate | null>;
   readonly watch?: boolean;
 }
 
-/** 组装一个 Node.js 进程内共享的 KCode Built-in/Personal Config 运行边界。 */
+/** 组装一个 Node.js 进程内共享的 TCode Built-in/Personal Config 运行边界。 */
 export class NodeProviderConfigRuntime {
   readonly configService: ProviderConfigService;
-  readonly #kcodeBuiltinSource:
-    | NodeKCodeBuiltinProviderConfigSource
-    | EndpointScopedKCodeBuiltinSource;
+  readonly #tcodeBuiltinSource:
+    | NodeTCodeBuiltinProviderConfigSource
+    | EndpointScopedTCodeBuiltinSource;
   readonly #personalRepository: NodePersonalProviderConfigRepository;
-  readonly #remoteSynchronizer?: KCodeBuiltinRemoteSynchronizer;
+  readonly #remoteSynchronizer?: TCodeBuiltinRemoteSynchronizer;
   readonly #onRemoteRefreshError?: (error: unknown) => void;
   #startPromise: Promise<void> | null = null;
   #disposed = false;
@@ -53,25 +53,25 @@ export class NodeProviderConfigRuntime {
   #checkInFlight: Promise<void> | null = null;
 
   constructor(options: NodeProviderConfigRuntimeOptions) {
-    this.#kcodeBuiltinSource = options.kcodeBuiltinEnvironment
-      ? new EndpointScopedKCodeBuiltinSource({
-          bundledFilePath: options.kcodeBuiltinFilePath,
-          ...options.kcodeBuiltinEnvironment,
+    this.#tcodeBuiltinSource = options.tcodeBuiltinEnvironment
+      ? new EndpointScopedTCodeBuiltinSource({
+          bundledFilePath: options.tcodeBuiltinFilePath,
+          ...options.tcodeBuiltinEnvironment,
         })
-      : new NodeKCodeBuiltinProviderConfigSource({
-          bundledFilePath: options.kcodeBuiltinFilePath,
-          activeFilePath: options.kcodeBuiltinActiveFilePath,
+      : new NodeTCodeBuiltinProviderConfigSource({
+          bundledFilePath: options.tcodeBuiltinFilePath,
+          activeFilePath: options.tcodeBuiltinActiveFilePath,
           watch: options.watch,
         });
     this.#remoteSynchronizer =
-      options.kcodeBuiltinRemote &&
-      this.#kcodeBuiltinSource instanceof NodeKCodeBuiltinProviderConfigSource
-        ? new KCodeBuiltinRemoteSynchronizer({
-            source: this.#kcodeBuiltinSource,
-            ...options.kcodeBuiltinRemote,
+      options.tcodeBuiltinRemote &&
+      this.#tcodeBuiltinSource instanceof NodeTCodeBuiltinProviderConfigSource
+        ? new TCodeBuiltinRemoteSynchronizer({
+            source: this.#tcodeBuiltinSource,
+            ...options.tcodeBuiltinRemote,
           })
         : undefined;
-    this.#onRemoteRefreshError = options.onKCodeBuiltinRefreshError;
+    this.#onRemoteRefreshError = options.onTCodeBuiltinRefreshError;
     this.#personalRepository = new NodePersonalProviderConfigRepository({
       filePath: options.personalFilePath,
       onRecovery: options.onPersonalConfigRecovery,
@@ -79,28 +79,28 @@ export class NodeProviderConfigRuntime {
       pollingIntervalMs: options.personalPollingIntervalMs,
       ...(options.importLegacy
         ? {
-            importLegacy: async () => options.importLegacy!(await this.#kcodeBuiltinSource.read()),
+            importLegacy: async () => options.importLegacy!(await this.#tcodeBuiltinSource.read()),
           }
         : {}),
     });
     this.configService = new ProviderConfigService({
-      kcodeBuiltinSource: this.#kcodeBuiltinSource,
+      tcodeBuiltinSource: this.#tcodeBuiltinSource,
       personalRepository: this.#personalRepository,
     });
   }
 
-  resolveKCodeBuiltinActiveFilePath(): Promise<string> {
-    return this.#kcodeBuiltinSource instanceof NodeKCodeBuiltinProviderConfigSource
-      ? Promise.resolve(this.#kcodeBuiltinSource.activeFilePath)
-      : this.#kcodeBuiltinSource.resolveActiveFilePath();
+  resolveTCodeBuiltinActiveFilePath(): Promise<string> {
+    return this.#tcodeBuiltinSource instanceof NodeTCodeBuiltinProviderConfigSource
+      ? Promise.resolve(this.#tcodeBuiltinSource.activeFilePath)
+      : this.#tcodeBuiltinSource.resolveActiveFilePath();
   }
 
-  get personalRepository(): import("@kcode/provider").PersonalProviderConfigRepository {
+  get personalRepository(): import("@tcode/provider").PersonalProviderConfigRepository {
     return this.#personalRepository;
   }
 
   /** Environment 同一周期检查中恢复未对齐依赖，不被下载 TTL 或失败挡住。 */
-  onDidCheckKCodeBuiltin(listener: () => Promise<void>): () => void {
+  onDidCheckTCodeBuiltin(listener: () => Promise<void>): () => void {
     this.#checkListeners.add(listener);
     return () => this.#checkListeners.delete(listener);
   }
@@ -114,7 +114,7 @@ export class NodeProviderConfigRuntime {
       // Managed Worker 无下载配置也无恢复 owner，不建立周期任务。
       if (
         this.#remoteSynchronizer ||
-        this.#kcodeBuiltinSource instanceof EndpointScopedKCodeBuiltinSource ||
+        this.#tcodeBuiltinSource instanceof EndpointScopedTCodeBuiltinSource ||
         this.#checkListeners.size > 0
       ) {
         this.#checkTimer = setInterval(() => {
@@ -130,10 +130,10 @@ export class NodeProviderConfigRuntime {
     return startPromise;
   }
 
-  refreshKCodeBuiltin(options?: { readonly force?: boolean }): Promise<KCodeBuiltinRefreshResult> {
+  refreshTCodeBuiltin(options?: { readonly force?: boolean }): Promise<TCodeBuiltinRefreshResult> {
     if (this.#disposed) return Promise.resolve("disposed");
-    if (this.#kcodeBuiltinSource instanceof EndpointScopedKCodeBuiltinSource) {
-      return this.#kcodeBuiltinSource.refresh(options);
+    if (this.#tcodeBuiltinSource instanceof EndpointScopedTCodeBuiltinSource) {
+      return this.#tcodeBuiltinSource.refresh(options);
     }
     return this.#remoteSynchronizer?.refresh(options) ?? Promise.resolve("skipped");
   }
@@ -142,7 +142,7 @@ export class NodeProviderConfigRuntime {
     if (this.#disposed) return Promise.resolve();
     if (this.#checkInFlight) return this.#checkInFlight;
     const check = Promise.allSettled([
-      this.refreshKCodeBuiltin(),
+      this.refreshTCodeBuiltin(),
       ...[...this.#checkListeners].map((listener) => Promise.resolve().then(listener)),
     ])
       .then((results) => {
@@ -166,7 +166,7 @@ export class NodeProviderConfigRuntime {
     this.#remoteSynchronizer?.dispose();
     this.configService.dispose();
     this.#personalRepository.dispose();
-    this.#kcodeBuiltinSource.dispose();
+    this.#tcodeBuiltinSource.dispose();
   }
 }
 

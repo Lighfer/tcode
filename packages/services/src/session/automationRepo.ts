@@ -12,21 +12,19 @@ import {
   AUTOMATION_CREATE_LIMIT,
   AUTOMATION_CREATE_LIMIT_ERROR_CODE,
   resolveWorkspaceKey,
-  kcodeAutomationBotDeliveryTargetSchema,
   modelSelectionSchema,
-  kcodeTaskModeSchema,
-  type KCodeAutomation,
-  type KCodeAutomationBotDeliveryTarget,
-  type KCodeAutomationCreateParams,
-  type KCodeAutomationDispatchStatus,
-  type KCodeAutomationLifecycleStatus,
+  tcodeTaskModeSchema,
+  type TCodeAutomation,
+  type TCodeAutomationCreateParams,
+  type TCodeAutomationDispatchStatus,
+  type TCodeAutomationLifecycleStatus,
   type ModelSelection,
-  type KCodeAutomationRun,
-  type KCodeAutomationRunDispatchStatus,
-  type KCodeAutomationRunOutcome,
-  type KCodeAutomationTrigger,
-  type KCodeAutomationUpdateParams,
-} from "@kcode/shared";
+  type TCodeAutomationRun,
+  type TCodeAutomationRunDispatchStatus,
+  type TCodeAutomationRunOutcome,
+  type TCodeAutomationTrigger,
+  type TCodeAutomationUpdateParams,
+} from "@tcode/shared";
 import { getTasksIndexDatabasePath } from "#src/paths.js";
 import { runTasksDatabaseMigrations } from "#src/session/tasksDatabase/migrations.js";
 
@@ -67,7 +65,6 @@ interface AutomationRow {
   workspace_path: string;
   workspace_identity: string | null;
   target_task_id: string | null;
-  bot_delivery_target: string | null;
   location_kind: string;
   recurring: number;
   max_runs: number | null;
@@ -107,11 +104,11 @@ interface AutomationRunRow {
 }
 
 interface ClaimedManualAutomationRun {
-  automation: KCodeAutomation;
-  run: KCodeAutomationRun;
+  automation: TCodeAutomation;
+  run: TCodeAutomationRun;
 }
 
-function rowToAutomation(row: AutomationRow): KCodeAutomation {
+function rowToAutomation(row: AutomationRow): TCodeAutomation {
   const modelSelection = readAutomationModelSelection(row);
   return {
     automationId: row.automation_id,
@@ -131,15 +128,15 @@ function rowToAutomation(row: AutomationRow): KCodeAutomation {
     maxRuns: row.max_runs ?? undefined,
     endAt: row.end_at ?? undefined,
     scheduleRule: row.schedule_rule
-      ? (JSON.parse(row.schedule_rule) as KCodeAutomation["scheduleRule"])
+      ? (JSON.parse(row.schedule_rule) as TCodeAutomation["scheduleRule"])
       : undefined,
     ...(row.schedule_edited_by_user === 1 ? { scheduleEditedByUser: true } : {}),
     runCount: row.run_count,
     enabled: row.enabled === 1,
-    lifecycleStatus: row.lifecycle_status as KCodeAutomationLifecycleStatus,
+    lifecycleStatus: row.lifecycle_status as TCodeAutomationLifecycleStatus,
     nextRunAt: row.next_run_at ?? undefined,
     lastRunAt: row.last_run_at ?? undefined,
-    dispatchStatus: row.dispatch_status as KCodeAutomationDispatchStatus,
+    dispatchStatus: row.dispatch_status as TCodeAutomationDispatchStatus,
     dispatchAttempts: row.dispatch_attempts,
     retryAt: row.retry_at ?? undefined,
     lastError: row.last_error ?? undefined,
@@ -148,13 +145,13 @@ function rowToAutomation(row: AutomationRow): KCodeAutomation {
   };
 }
 
-function readAutomationModelSelection(row: AutomationRow): KCodeAutomation["modelSelection"] {
+function readAutomationModelSelection(row: AutomationRow): TCodeAutomation["modelSelection"] {
   // 旧字段只能经过独立 importer；新字段损坏或明确清空时不能复活旧选择。
   return readSerializedModelSelection(row.model_selection);
 }
 
 function serializeAutomationModelSelection(
-  selection: KCodeAutomation["modelSelection"],
+  selection: TCodeAutomation["modelSelection"],
 ): string | null {
   if (!selection) return null;
   const options = selection.options;
@@ -166,30 +163,30 @@ function serializeAutomationModelSelection(
   return JSON.stringify(parsed);
 }
 
-function normalizeAutomationMode(mode: string | null): KCodeAutomation["mode"] | undefined {
-  const parsed = kcodeTaskModeSchema.safeParse(mode);
+function normalizeAutomationMode(mode: string | null): TCodeAutomation["mode"] | undefined {
+  const parsed = tcodeTaskModeSchema.safeParse(mode);
   return parsed.success ? parsed.data : undefined;
 }
 
 function assertValidAutomationMode(mode: unknown): void {
   if (mode === undefined || mode === null) return;
-  if (!kcodeTaskModeSchema.safeParse(mode).success) {
+  if (!tcodeTaskModeSchema.safeParse(mode).success) {
     // 读取兼容历史脏数据不代表允许继续写脏数据；Repo 是绕过 RPC 时的最终持久化边界。
     throw new Error(`Invalid automation mode: ${String(mode)}`);
   }
 }
 
-function rowToRun(row: AutomationRunRow): KCodeAutomationRun {
+function rowToRun(row: AutomationRunRow): TCodeAutomationRun {
   const modelSelection = readSerializedModelSelection(row.model_selection);
   return {
     runId: row.run_id,
     automationId: row.automation_id,
     workspaceKey: row.workspace_key,
     scheduledAt: row.scheduled_at ?? undefined,
-    trigger: row.trigger as KCodeAutomationTrigger,
+    trigger: row.trigger as TCodeAutomationTrigger,
     ...(modelSelection ? { modelSelection } : {}),
-    dispatchStatus: row.dispatch_status as KCodeAutomationRunDispatchStatus,
-    outcome: (row.outcome as KCodeAutomationRunOutcome | null) ?? undefined,
+    dispatchStatus: row.dispatch_status as TCodeAutomationRunDispatchStatus,
+    outcome: (row.outcome as TCodeAutomationRunOutcome | null) ?? undefined,
     sessionId: row.session_id ?? undefined,
     error: row.error ?? undefined,
     attempts: row.attempts,
@@ -230,7 +227,7 @@ export class AutomationRepo {
   private initializePromise: Promise<void> | null = null;
   // db 路径不能从进程级全局 _dataBaseDir（getTasksIndexDatabasePath）解析：
   // vitest threads 池会在同一进程并发跑多个测试文件，各文件的 setDataBaseDir(tempDir)
-  // 互相覆盖全局值，导致 repo 与裸 SQL 操作在并发窗口内写进真实库 ~/.kcode/v2（历史脏数据
+  // 互相覆盖全局值，导致 repo 与裸 SQL 操作在并发窗口内写进真实库 ~/.tcode/v2（历史脏数据
   // /tmp/ws 系列即因此污染）。改为构造期固定一份 dbPath，测试通过依赖注入传入临时库路径，
   // 生产路径不传则回退 getTasksIndexDatabasePath，向后兼容。
   private readonly resolvedDbPath: string | null;
@@ -311,9 +308,9 @@ export class AutomationRepo {
   // ---- 管理 CRUD ----
 
   async create(
-    params: KCodeAutomationCreateParams,
-    options: { nextRunAt: number | null; lifecycleStatus?: KCodeAutomationLifecycleStatus },
-  ): Promise<KCodeAutomation> {
+    params: TCodeAutomationCreateParams,
+    options: { nextRunAt: number | null; lifecycleStatus?: TCodeAutomationLifecycleStatus },
+  ): Promise<TCodeAutomation> {
     assertValidAutomationMode(params.mode);
     await this.ensureReady();
     const now = Date.now();
@@ -336,7 +333,7 @@ export class AutomationRepo {
       db.prepare(
         `INSERT INTO automations (
           automation_id, title, cron_expr, prompt, model, provider, model_selection,
-          workspace_key, workspace_path, workspace_identity, target_task_id, bot_delivery_target, location_kind,
+          workspace_key, workspace_path, workspace_identity, target_task_id, location_kind,
           recurring, max_runs, end_at, schedule_rule, schedule_edited_by_user,
           run_count, enabled, lifecycle_status,
           next_run_at, last_run_at, running, claimed_at,
@@ -345,7 +342,7 @@ export class AutomationRepo {
           created_at, updated_at
         ) VALUES (
           @automation_id, @title, @cron_expr, @prompt, @model, @provider, @model_selection,
-          @workspace_key, @workspace_path, @workspace_identity, @target_task_id, @bot_delivery_target, 'local',
+          @workspace_key, @workspace_path, @workspace_identity, @target_task_id, 'local',
           @recurring, @max_runs, @end_at, @schedule_rule, 0,
           0, @enabled, @lifecycle_status,
           @next_run_at, NULL, 0, NULL,
@@ -368,9 +365,6 @@ export class AutomationRepo {
         workspace_path: params.workspacePath,
         workspace_identity: params.workspaceIdentity ?? null,
         target_task_id: params.targetTaskId ?? null,
-        bot_delivery_target: params.botDeliveryTarget
-          ? JSON.stringify(params.botDeliveryTarget)
-          : null,
         recurring: params.recurring ? 1 : 0,
         max_runs: params.maxRuns ?? null,
         end_at: params.endAt ?? null,
@@ -392,7 +386,7 @@ export class AutomationRepo {
   async list(scope?: {
     workspacePath?: string;
     workspaceIdentity?: string;
-  }): Promise<KCodeAutomation[]> {
+  }): Promise<TCodeAutomation[]> {
     await this.ensureReady();
     const workspaceKey = scope?.workspacePath
       ? resolveWorkspaceKey({
@@ -426,25 +420,6 @@ export class AutomationRepo {
     return undefined;
   }
 
-  /**
-   * 仅供后台派发读取 Bot 回推目标；该内部来源信息不进入 automation 展示模型。
-   */
-  async getBotDeliveryTarget(
-    automationId: string,
-    workspaceKey?: string,
-  ): Promise<KCodeAutomationBotDeliveryTarget | undefined> {
-    await this.ensureReady();
-    const raw = this.getRow(automationId, workspaceKey)?.bot_delivery_target;
-    if (!raw) return undefined;
-    try {
-      const parsed = kcodeAutomationBotDeliveryTargetSchema.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data : undefined;
-    } catch {
-      // Bug 原因：历史/外部写入的脏 JSON 不能拖垮任务列表或 scheduler；无效来源按未配置处理。
-      return undefined;
-    }
-  }
-
   async hasTaskBinding(scope: {
     workspacePath: string;
     workspaceIdentity?: string;
@@ -466,7 +441,7 @@ export class AutomationRepo {
     return row !== undefined;
   }
 
-  async get(automationId: string, workspaceKey?: string): Promise<KCodeAutomation | null> {
+  async get(automationId: string, workspaceKey?: string): Promise<TCodeAutomation | null> {
     await this.ensureReady();
     const row = this.getRow(automationId, workspaceKey);
     return row ? rowToAutomation(row) : null;
@@ -485,14 +460,14 @@ export class AutomationRepo {
    */
   async update(
     automationId: string,
-    params: KCodeAutomationUpdateParams,
+    params: TCodeAutomationUpdateParams,
     options?: {
       nextRunAt?: number | null;
-      lifecycleStatus?: KCodeAutomationLifecycleStatus;
+      lifecycleStatus?: TCodeAutomationLifecycleStatus;
       resetRetry?: boolean;
     },
     workspaceKey?: string,
-  ): Promise<KCodeAutomation | null> {
+  ): Promise<TCodeAutomation | null> {
     assertValidAutomationMode(params.mode);
     await this.ensureReady();
     const existing = this.getRow(automationId, workspaceKey);
@@ -711,7 +686,7 @@ export class AutomationRepo {
    * single-flight 认领到期项：原子 running=0→1。同时回收认领超时（claimed_at 过期）的僵尸项。
    * due 判定同时看 next_run_at 与 retry_at，任一到期即 due。
    */
-  async claimDue(now: number): Promise<KCodeAutomation[]> {
+  async claimDue(now: number): Promise<TCodeAutomation[]> {
     await this.ensureReady();
     const db = this.getDatabase();
     db.exec("BEGIN IMMEDIATE");
@@ -744,7 +719,7 @@ export class AutomationRepo {
             )`,
         )
         .all({ now }) as unknown as AutomationRow[];
-      const claimed: KCodeAutomation[] = [];
+      const claimed: TCodeAutomation[] = [];
       const claim = db.prepare(
         `UPDATE automations
         SET running = 1, claimed_at = @now, dispatch_status = 'claimed', updated_at = @now
@@ -821,7 +796,6 @@ export class AutomationRepo {
             a.dispatch_attempts AS a_dispatch_attempts,
             a.retry_at AS a_retry_at,
             a.last_error AS a_last_error,
-            a.bot_delivery_target AS a_bot_delivery_target,
             a.created_at AS a_created_at,
             a.updated_at AS a_updated_at,
             r.run_id AS r_run_id,
@@ -898,7 +872,6 @@ export class AutomationRepo {
             dispatch_attempts: row["a_dispatch_attempts"] as number,
             retry_at: (row["a_retry_at"] as number | null) ?? null,
             last_error: (row["a_last_error"] as string | null) ?? null,
-            bot_delivery_target: (row["a_bot_delivery_target"] as string | null) ?? null,
             created_at: row["a_created_at"] as number,
             updated_at: now,
           }),
@@ -1156,7 +1129,7 @@ export class AutomationRepo {
     automationId: string;
     workspaceKey: string;
     scheduledAt: number | null;
-    trigger: KCodeAutomationTrigger;
+    trigger: TCodeAutomationTrigger;
   }): Promise<void> {
     await this.ensureReady();
     const now = Date.now();
@@ -1184,7 +1157,7 @@ export class AutomationRepo {
     automationId: string;
     workspaceKey: string;
     scheduledAt: number | null;
-    trigger: KCodeAutomationTrigger;
+    trigger: TCodeAutomationTrigger;
     modelSelection?: ModelSelection;
   }): Promise<void> {
     await this.ensureReady();
@@ -1241,7 +1214,7 @@ export class AutomationRepo {
   /** 派发结果回写 run（dispatched 回填 session_id / failed_to_dispatch 记 error）。 */
   async markRunDispatch(params: {
     runId: string;
-    dispatchStatus: KCodeAutomationRunDispatchStatus;
+    dispatchStatus: TCodeAutomationRunDispatchStatus;
     sessionId?: string | null;
     error?: string | null;
   }): Promise<void> {
@@ -1331,7 +1304,7 @@ export class AutomationRepo {
   /** session runtime 回写运行结果（running / succeeded / failed / stopped）。 */
   async markRunOutcome(
     runId: string,
-    outcome: KCodeAutomationRunOutcome,
+    outcome: TCodeAutomationRunOutcome,
     error?: string,
   ): Promise<void> {
     await this.ensureReady();
@@ -1358,7 +1331,7 @@ export class AutomationRepo {
     automationId: string;
     workspaceKey: string;
     scheduledAt: number | null;
-    trigger: KCodeAutomationTrigger;
+    trigger: TCodeAutomationTrigger;
     reason: string;
   }): Promise<void> {
     await this.ensureReady();
@@ -1383,7 +1356,7 @@ export class AutomationRepo {
       });
   }
 
-  async listRuns(automationId: string, workspaceKey?: string): Promise<KCodeAutomationRun[]> {
+  async listRuns(automationId: string, workspaceKey?: string): Promise<TCodeAutomationRun[]> {
     await this.ensureReady();
     const rows = this.getDatabase()
       .prepare(
@@ -1399,7 +1372,7 @@ export class AutomationRepo {
     return rows.map(rowToRun);
   }
 
-  async getRun(runId: string): Promise<KCodeAutomationRun | null> {
+  async getRun(runId: string): Promise<TCodeAutomationRun | null> {
     await this.ensureReady();
     const row = this.getDatabase()
       .prepare(`SELECT * FROM automation_runs WHERE run_id = @run_id`)

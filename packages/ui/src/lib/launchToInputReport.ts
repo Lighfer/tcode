@@ -1,4 +1,4 @@
-import type { LaunchMarks } from "@kcode/shared";
+import type { LaunchMarks } from "@tcode/shared";
 
 export function shouldReportLaunchToInput(state: {
   isStartupRenderBlocked: boolean;
@@ -15,14 +15,14 @@ export function readRendererLaunchTimings(): {
   reactCommit: number;
 } | null {
   const w = window as Window & {
-    __KCODE_LAUNCH_MARKS__?: LaunchMarks | null;
-    __KCODE_RENDERER_START__?: number;
-    __KCODE_REACT_COMMIT_AT__?: number;
+    __TCODE_LAUNCH_MARKS__?: LaunchMarks | null;
+    __TCODE_RENDERER_START__?: number;
+    __TCODE_REACT_COMMIT_AT__?: number;
   };
-  const rendererStart = w.__KCODE_RENDERER_START__;
-  const reactCommit = w.__KCODE_REACT_COMMIT_AT__;
+  const rendererStart = w.__TCODE_RENDERER_START__;
+  const reactCommit = w.__TCODE_REACT_COMMIT_AT__;
   if (typeof rendererStart !== "number" || typeof reactCommit !== "number") {
     return null;
   }
-  return { marks: w.__KCODE_LAUNCH_MARKS__ ?? null, rendererStart, reactCommit };
+  return { marks: w.__TCODE_LAUNCH_MARKS__ ?? null, rendererStart, reactCommit };
 }

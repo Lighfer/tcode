@@ -1,12 +1,12 @@
 import { mkdirSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { formatTimestamp } from "@kcode/shared";
+import { formatTimestamp } from "@tcode/shared";
 import { cleanupExpiredLogFiles, LOG_RETENTION_DAYS } from "./logRetention.js";
-import { getAppConfigDir, maybeThrowInjectedFsFault } from "@kcode/services/node";
+import { getAppConfigDir, maybeThrowInjectedFsFault } from "@tcode/services/node";
 
 function getLogDir() {
   const e2eLogDir =
-    process.env.KCODE_ENV === "test" ? process.env.KCODE_E2E_RUNTIME_LOG_DIR?.trim() : undefined;
+    process.env.TCODE_ENV === "test" ? process.env.TCODE_E2E_RUNTIME_LOG_DIR?.trim() : undefined;
   if (e2eLogDir) {
     return e2eLogDir;
   }
@@ -92,7 +92,7 @@ function write(level: LogLevel, source: string, ...args: unknown[]) {
 }
 
 /**
- * main 进程日志，默认写入 ~/.kcode/v2/logs/YYYY-MM-DD.log；E2E 测试使用 worker 专属目录。
+ * main 进程日志，默认写入 ~/.tcode/v2/logs/YYYY-MM-DD.log；E2E 测试使用 worker 专属目录。
  * 同时保留 console 输出方便开发调试
  */
 export const logger = {

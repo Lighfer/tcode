@@ -1,4 +1,4 @@
-import type { TelemetryRendererContext } from "@kcode/shared";
+import type { TelemetryRendererContext } from "@tcode/shared";
 
 interface StartupCoordinatorLike {
   onRendererReady(input: { rendererId: number }): boolean;

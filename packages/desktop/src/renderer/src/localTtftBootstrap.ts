@@ -1,5 +1,5 @@
-import type { IPlatformService, LocalTtftRecord } from "@kcode/shared";
-import { LocalTtftObserver, setLocalTtftObserver } from "@kcode/ui";
+import type { IPlatformService, LocalTtftRecord } from "@tcode/shared";
+import { LocalTtftObserver, setLocalTtftObserver } from "@tcode/ui";
 
 /** 单窗口批量出口；关闭采集只影响新输入，已启用的发送保留原决定。 */
 export function initializeDesktopLocalTtft(platform: IPlatformService): () => void {

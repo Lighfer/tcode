@@ -1,4 +1,4 @@
-import type { RemoteWorkspaceSessionEntry } from "@kcode/shared";
+import type { RemoteWorkspaceSessionEntry } from "@tcode/shared";
 
 interface SshConnectionHistorySuggestions {
   hosts: string[];

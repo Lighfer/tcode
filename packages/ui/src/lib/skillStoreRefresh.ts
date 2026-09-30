@@ -1,16 +1,16 @@
-import type { ISkillsService } from "@kcode/services";
+import type { ISkillsService } from "@tcode/services";
 import {
-  normalizeAgentProviderToKCodeAgent,
-  KCODE_AGENT_PROVIDER,
-  type KCodeProvider,
-} from "@kcode/shared";
+  normalizeAgentProviderToTCodeAgent,
+  TCODE_AGENT_PROVIDER,
+  type TCodeProvider,
+} from "@tcode/shared";
 import { useSkillStore } from "@/store/skillStore.js";
 
 export async function refreshSharedSkillStoreForWorkspace(params: {
   workspacePath: string | null | undefined;
   workspaceIdentity?: string | null;
   skillsService: ISkillsService;
-  provider?: KCodeProvider;
+  provider?: TCodeProvider;
 }): Promise<void> {
   const workspacePath = params.workspacePath;
   if (!workspacePath) {
@@ -18,8 +18,8 @@ export async function refreshSharedSkillStoreForWorkspace(params: {
   }
   const skillStore = useSkillStore.getState();
   const normalizedWorkspaceIdentity = params.workspaceIdentity?.trim() || null;
-  const normalizedProvider = normalizeAgentProviderToKCodeAgent(
-    params.provider ?? KCODE_AGENT_PROVIDER,
+  const normalizedProvider = normalizeAgentProviderToTCodeAgent(
+    params.provider ?? TCODE_AGENT_PROVIDER,
   );
   const refreshes: Promise<void>[] = [];
 
@@ -28,7 +28,7 @@ export async function refreshSharedSkillStoreForWorkspace(params: {
     skillStore.workspaceIdentity === normalizedWorkspaceIdentity &&
     skillStore.loadedWorkspacePath === workspacePath &&
     skillStore.loadedWorkspaceIdentity === normalizedWorkspaceIdentity &&
-    normalizeAgentProviderToKCodeAgent(skillStore.provider) === normalizedProvider &&
+    normalizeAgentProviderToTCodeAgent(skillStore.provider) === normalizedProvider &&
     skillStore.loadedProvider === normalizedProvider
   ) {
     refreshes.push(

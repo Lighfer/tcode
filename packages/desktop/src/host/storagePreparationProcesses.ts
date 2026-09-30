@@ -8,10 +8,10 @@ import {
   databaseMigrationFactsSchema,
   type DatabaseMigrationFacts,
   databaseStartupErrorDetailsSchema,
-  kcodeStoragePreparationFrameSchema,
+  tcodeStoragePreparationFrameSchema,
   type DatabaseStartupState,
-} from "@kcode/shared";
-import { resolveDefaultKCodeAgentCommand } from "@kcode/services/storage-startup";
+} from "@tcode/shared";
+import { resolveDefaultTCodeAgentCommand } from "@tcode/services/storage-startup";
 
 type Phase = NonNullable<DatabaseStartupState["databasePhase"]>;
 const workerMessageSchema = z.discriminatedUnion("type", [
@@ -118,7 +118,7 @@ export async function prepareSessionStorage(options: {
   preparedPaths?: Set<string>;
   observePath: (path: string) => Promise<void>;
 }): Promise<void> {
-  const command = resolveDefaultKCodeAgentCommand({
+  const command = resolveDefaultTCodeAgentCommand({
     workspacePath: options.cwd,
     workspaceKey: options.cwd,
     presentationSurface: "desktop",
@@ -162,7 +162,7 @@ export async function prepareSessionStorage(options: {
     lines.on("line", (line) => {
       try {
         if (line.length > 65536) throw statusError("transport_closed");
-        const frame = kcodeStoragePreparationFrameSchema.parse(JSON.parse(line));
+        const frame = tcodeStoragePreparationFrameSchema.parse(JSON.parse(line));
         clearTimeout(firstStateTimer);
         if (frame.method === "startup/storagePath") {
           if (pathReceived) throw statusError("transport_closed");

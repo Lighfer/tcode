@@ -4,21 +4,21 @@ import {
   AUTOMATION_CREATE_LIMIT,
   AUTOMATION_CREATE_LIMIT_ERROR_CODE,
   isAutomationCreateLimitError,
-  type KCodeAutomation,
-  type KCodeAutomationRun,
-  type KCodeAutomationScheduleRule,
+  type TCodeAutomation,
+  type TCodeAutomationRun,
+  type TCodeAutomationScheduleRule,
   type ModelSelection,
-} from "@kcode/shared";
-import type { IKCodeAgentService } from "@kcode/services";
+} from "@tcode/shared";
+import type { ITCodeAgentService } from "@tcode/services";
 import { logger } from "@/logger.js";
 
-// 定时任务(automation)管理 store：走 kcode-agent RPC（列表 / 创建 / 编辑 / 启停 / 重跑 / 删除 + 运行历史）。
+// 定时任务(automation)管理 store：走 tcode-agent RPC（列表 / 创建 / 编辑 / 启停 / 重跑 / 删除 + 运行历史）。
 // 与 pluginManagementStore 同一范式：按 workspace 缓存，切换时后台刷新避免闪烁。
 
 /** 单条 automation 的运行历史缓存（按 automationId 记 loading/data/error）。 */
 export interface AutomationRunsEntry {
   status: "loading" | "loaded" | "error";
-  runs?: KCodeAutomationRun[];
+  runs?: TCodeAutomationRun[];
   error?: string;
 }
 
@@ -33,7 +33,7 @@ export interface CreateAutomationInput {
   recurring?: boolean;
   maxRuns?: number;
   endAt?: number;
-  scheduleRule?: KCodeAutomationScheduleRule;
+  scheduleRule?: TCodeAutomationScheduleRule;
   // 目标项目;缺省用 store 当前列表所在项目。创建整页可在项目下拉里改。
   workspacePath?: string;
   workspaceIdentity?: string;
@@ -48,14 +48,14 @@ export interface UpdateAutomationInput {
   recurring?: boolean;
   maxRuns?: number | null;
   endAt?: number | null;
-  scheduleRule?: KCodeAutomationScheduleRule | null;
+  scheduleRule?: TCodeAutomationScheduleRule | null;
   scheduleEditedByUser?: boolean;
 }
 
 interface AutomationManagementState {
   workspacePath: string | null;
   workspaceIdentity: string | null;
-  automations: KCodeAutomation[];
+  automations: TCodeAutomation[];
   loading: boolean;
   error: string | null;
   // 正在进行的写操作标记，用于禁用对应按钮（如 `automation:delete:<id>`）。
@@ -64,39 +64,39 @@ interface AutomationManagementState {
   initialize: (params: {
     workspacePath: string;
     workspaceIdentity?: string;
-    agentService: IKCodeAgentService;
+    agentService: ITCodeAgentService;
   }) => Promise<void>;
-  refresh: (agentService: IKCodeAgentService) => Promise<void>;
+  refresh: (agentService: ITCodeAgentService) => Promise<void>;
   createAutomation: (
     input: CreateAutomationInput,
-    agentService: IKCodeAgentService,
-  ) => Promise<KCodeAutomation | null>;
+    agentService: ITCodeAgentService,
+  ) => Promise<TCodeAutomation | null>;
   updateAutomation: (
     automationId: string,
     input: UpdateAutomationInput,
-    agentService: IKCodeAgentService,
+    agentService: ITCodeAgentService,
   ) => Promise<boolean>;
-  deleteAutomation: (automationId: string, agentService: IKCodeAgentService) => Promise<void>;
+  deleteAutomation: (automationId: string, agentService: ITCodeAgentService) => Promise<void>;
   setEnabled: (
     automationId: string,
     enabled: boolean,
-    agentService: IKCodeAgentService,
+    agentService: ITCodeAgentService,
   ) => Promise<void>;
-  restartAutomation: (automationId: string, agentService: IKCodeAgentService) => Promise<void>;
+  restartAutomation: (automationId: string, agentService: ITCodeAgentService) => Promise<void>;
   /** 立即运行一次；queued / duplicate / failed 均由调用方 toast。 */
   runAutomationNow: (
     automationId: string,
-    agentService: IKCodeAgentService,
+    agentService: ITCodeAgentService,
   ) => Promise<AutomationRunNowResult>;
   loadRuns: (
     automationId: string,
-    agentService: IKCodeAgentService,
+    agentService: ITCodeAgentService,
     force?: boolean,
   ) => Promise<void>;
   deleteRun: (
     automationId: string,
     runId: string,
-    agentService: IKCodeAgentService,
+    agentService: ITCodeAgentService,
   ) => Promise<void>;
 }
 
@@ -134,7 +134,7 @@ async function loadInto(
   params: {
     workspacePath: string;
     workspaceIdentity: string | null;
-    agentService: IKCodeAgentService;
+    agentService: ITCodeAgentService;
     requestId: number;
   },
 ): Promise<void> {

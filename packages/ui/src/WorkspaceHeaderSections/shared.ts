@@ -1,22 +1,21 @@
 import type {
-  KCodeTaskMeta,
-  KCodeProvider,
-  KCodeTaskChangeSummary,
+  TCodeTaskMeta,
+  TCodeProvider,
+  TCodeTaskChangeSummary,
   EditorInfo,
   GitRepositorySummary,
   RemoteTarget,
-} from "@kcode/shared";
-import type { UserInfo } from "@/lib/userInfo.js";
+} from "@tcode/shared";
 
 export interface WorkspaceHeaderState {
-  selectedProvider: KCodeProvider;
+  selectedProvider: TCodeProvider;
 }
 
 export type WorkspaceHeaderVariant = "task" | "draft";
 
 export interface WorkspaceHeaderReloadSessionOptions {
   resumeTaskId?: string | null;
-  provider?: KCodeProvider | null;
+  provider?: TCodeProvider | null;
 }
 
 export interface WorkspaceHeaderTitleSectionProps {
@@ -29,16 +28,16 @@ export interface WorkspaceHeaderTitleSectionProps {
   localWorkspacePath?: string;
   projectName: string;
   activeTaskTitle: string;
-  activeTaskChangeSummary?: KCodeTaskChangeSummary | null;
+  activeTaskChangeSummary?: TCodeTaskChangeSummary | null;
   activeTaskId: string | null;
   activeTraceId: string | null;
   activeSessionId: string | null;
-  activeTaskProvider: KCodeProvider | null;
-  resolvedActiveTaskMeta?: KCodeTaskMeta | null;
+  activeTaskProvider: TCodeProvider | null;
+  resolvedActiveTaskMeta?: TCodeTaskMeta | null;
   gitSummary: GitRepositorySummary;
   gitDirtyFileCount: number;
   sessionLogPath: string | null;
-  nativeSessionLogProvider: KCodeProvider | null;
+  nativeSessionLogProvider: TCodeProvider | null;
   nativeSessionLogPath: string | null;
   nativeSessionLogExists: boolean;
   nativeSessionLogLoading: boolean;
@@ -58,7 +57,6 @@ export interface WorkspaceHeaderTitleSectionProps {
 export interface WorkspaceHeaderActionSectionProps {
   variant?: WorkspaceHeaderVariant;
   activeTaskId?: string | null;
-  user?: UserInfo | null;
   readOnlyReason?: string;
   workspaceAbsPath: string;
   workspaceIdentity?: string;

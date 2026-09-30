@@ -1,4 +1,4 @@
-import type { SubagentRow, ToolCallRow } from "@kcode/shared/kcode-protocol-v4";
+import type { SubagentRow, ToolCallRow } from "@tcode/shared/tcode-protocol-v4";
 import {
   isExecuteToolCall,
   isExploreToolCall,

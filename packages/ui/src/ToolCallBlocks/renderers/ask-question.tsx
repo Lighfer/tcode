@@ -6,7 +6,7 @@ import {
   readAskUserQuestionAnswers,
   readAskUserQuestionInput,
 } from "@/lib/askUserQuestion.js";
-import { useKCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import { readToolResultDisplay } from "@/ToolCallBlocks/toolResultDisplay.js";
 import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
@@ -16,7 +16,7 @@ const ASK_QUESTION_TOOL_ICON = (
 );
 
 export function AskQuestionToolCallBlock(context: ToolCallBlockRenderContext) {
-  const { intl } = useKCodeIntl();
+  const { intl } = useTCodeIntl();
   const { toolCallNode, isRunning, statusLabel, errorText } = context;
   const { toolCall } = toolCallNode;
   const input = readAskUserQuestionInput(toolCall);

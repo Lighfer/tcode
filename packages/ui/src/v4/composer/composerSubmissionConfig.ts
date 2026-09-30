@@ -1,7 +1,7 @@
-import { resolveExecutionState, type ModelSelection } from "@kcode/shared";
-import { submissionModeSchema, type SubmissionMode } from "@kcode/shared/kcode-protocol-v4";
-import type { ModelSelectionView } from "@kcode/services";
-import { validateModelSelectionOptions } from "@kcode/provider";
+import { resolveExecutionState, type ModelSelection } from "@tcode/shared";
+import { submissionModeSchema, type SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
+import type { ModelSelectionView } from "@tcode/services";
+import { validateModelSelectionOptions } from "@tcode/provider";
 
 export interface ComposerSubmissionConfig {
   modelSelection: ModelSelection;

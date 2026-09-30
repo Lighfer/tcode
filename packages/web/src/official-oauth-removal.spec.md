@@ -2,7 +2,7 @@
 
 ## 行为
 
-KCode Web 不再提供官方 Z.ai / BigModel 登录、OAuth callback 页或分享页官方登录按钮。
+TCode Web 不再提供官方 Z.ai / BigModel 登录、OAuth callback 页或分享页官方登录按钮。
 
 - 不渲染 `/share/callback` 官方 OAuth 回调页
 - 分享落地页不再展示 Z.ai / BigModel 登录入口
@@ -13,7 +13,7 @@ KCode Web 不再提供官方 Z.ai / BigModel 登录、OAuth callback 页或分�
 ## 所有者
 
 - Web 启动入口：`main.tsx` 只引导 workspace / 分享预览
-- 分享页：只负责预览、主题与「在 KCode 中继续」，不拥有账号登录态
+- 分享页：只负责预览、主题与「在 TCode 中继续」，不拥有账号登录态
 
 ## 验收
 

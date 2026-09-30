@@ -1,5 +1,5 @@
 {
-  "name": "@kcode/model-option-map",
+  "name": "@tcode/model-option-map",
   "private": true,
   "type": "module",
   "exports": {
