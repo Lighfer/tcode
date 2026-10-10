@@ -42,13 +42,13 @@ async function refreshHubMarketplace(pluginStorageRoot: string, logger?: Logger)
         storageRoot: pluginStorageRoot,
       }),
     );
-    // updateMarketplace 把失败记录为刷新失败并返回空列表，此时进入退避。
+    // 可选 Hub 失败返回空列表，此时进入静默退避，不持久化健康告警。
     if (updated.length > 0) {
       retryNotBefore.delete(pluginStorageRoot);
       return;
     }
   } catch (error) {
-    logger?.warn("Hub 插件市场刷新失败", {
+    logger?.debug("Hub 插件市场暂不可用，沿用缓存", {
       error: error instanceof Error ? error.message : String(error),
     });
   }

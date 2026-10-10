@@ -411,6 +411,7 @@ export function ProviderModelsSection({
     | "id"
     | "contextWindow"
     | "maxOutputTokens"
+    | "maxImages"
     | "inputFormat"
     | "reasoningLevelValues"
     | "reasoningLevelMap"

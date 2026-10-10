@@ -109,11 +109,11 @@ export const featureSuggestedPrompts: FeatureRecommendedPrompt[] = [
       en: "Create a presentation I can share",
     },
     prompt: {
-      cn: "请使用 [@演示文档](plugin://presentations@tcode-plugins-official) 帮我围绕 [主题] 做一份可以直接分享的演示文稿。先用公开资料补齐背景，形成清晰的核心观点和叙事结构，再生成带标题、关键结论和来源的幻灯片。不要编造事实，未确定的内容请标注。",
-      en: "Use [@Presentations](plugin://presentations@tcode-plugins-official) to create a shareable presentation about [topic]. Research public background, develop a clear argument and narrative, and produce slides with titles, conclusions, and sources. Label uncertain claims instead of inventing facts.",
+      cn: "请使用 [@演示文档](plugin://document-skills@tcode-plugins-official) 帮我围绕 [主题] 做一份可以直接分享的演示文稿。先用公开资料补齐背景，形成清晰的核心观点和叙事结构，再生成带标题、关键结论和来源的幻灯片。不要编造事实，未确定的内容请标注。",
+      en: "Use [@Presentations](plugin://document-skills@tcode-plugins-official) to create a shareable presentation about [topic]. Research public background, develop a clear argument and narrative, and produce slides with titles, conclusions, and sources. Label uncertain claims instead of inventing facts.",
     },
     plugin: {
-      stableId: "presentations@tcode-plugins-official",
+      stableId: "document-skills@tcode-plugins-official",
       label: { cn: "演示文档", en: "Presentations" },
     },
   },
@@ -175,11 +175,11 @@ export const featureSuggestedPrompts: FeatureRecommendedPrompt[] = [
       en: "Create a sourced PDF research report on a topic",
     },
     prompt: {
-      cn: "请使用 [@PDF](plugin://pdf@tcode-plugins-official)，围绕 [调研主题] 生成一份可以分享的 PDF 研究报告。先查找近期公开可信的资料，再整理背景、关键事实、不同观点和仍待验证的问题；重要数字标明时间与来源，文末附参考链接。缺少可靠依据的内容请明确标注，不要编造。",
-      en: "Use [@PDF](plugin://pdf@tcode-plugins-official) to create a shareable PDF research report on [research topic]. Find recent credible public sources, then cover the background, key facts, differing views, and open questions. Date and source important figures and include references. Mark claims without reliable evidence instead of inventing them.",
+      cn: "请使用 [@PDF](plugin://document-skills@tcode-plugins-official)，围绕 [调研主题] 生成一份可以分享的 PDF 研究报告。先查找近期公开可信的资料，再整理背景、关键事实、不同观点和仍待验证的问题；重要数字标明时间与来源，文末附参考链接。缺少可靠依据的内容请明确标注，不要编造。",
+      en: "Use [@PDF](plugin://document-skills@tcode-plugins-official) to create a shareable PDF research report on [research topic]. Find recent credible public sources, then cover the background, key facts, differing views, and open questions. Date and source important figures and include references. Mark claims without reliable evidence instead of inventing them.",
     },
     plugin: {
-      stableId: "pdf@tcode-plugins-official",
+      stableId: "document-skills@tcode-plugins-official",
       label: { cn: "PDF", en: "PDF" },
     },
   },
@@ -210,11 +210,11 @@ export const featureSuggestedPrompts: FeatureRecommendedPrompt[] = [
       en: "Create an editable project proposal",
     },
     prompt: {
-      cn: "请使用 [@Word文档](plugin://documents@tcode-plugins-official)，围绕 [项目主题] 生成一份可编辑的 Word 项目方案。写清目标用户与问题、方案选择、主要工作、里程碑、风险和待确认事项。缺少业务背景时先采用明确标注的合理假设，并在文末列出最需要我补充的三项信息；不要编造内部数据。",
-      en: "Use [@Documents](plugin://documents@tcode-plugins-official) to create an editable Word proposal for [project topic]. Cover users and their problem, options, work plan, milestones, risks, and open decisions. When business context is missing, label reasonable assumptions and list the three most useful details for me to add. Do not invent internal data.",
+      cn: "请使用 [@Word文档](plugin://document-skills@tcode-plugins-official)，围绕 [项目主题] 生成一份可编辑的 Word 项目方案。写清目标用户与问题、方案选择、主要工作、里程碑、风险和待确认事项。缺少业务背景时先采用明确标注的合理假设，并在文末列出最需要我补充的三项信息；不要编造内部数据。",
+      en: "Use [@Documents](plugin://document-skills@tcode-plugins-official) to create an editable Word proposal for [project topic]. Cover users and their problem, options, work plan, milestones, risks, and open decisions. When business context is missing, label reasonable assumptions and list the three most useful details for me to add. Do not invent internal data.",
     },
     plugin: {
-      stableId: "documents@tcode-plugins-official",
+      stableId: "document-skills@tcode-plugins-official",
       label: { cn: "Word文档", en: "Documents" },
     },
   },
@@ -228,11 +228,11 @@ export const featureSuggestedPrompts: FeatureRecommendedPrompt[] = [
       en: "Create a ready-to-use monthly income and expense tracker",
     },
     prompt: {
-      cn: "请使用 [@电子表格](plugin://spreadsheets@tcode-plugins-official) 生成一份可以直接开始记账的 Excel 月度收支表。每条记录能填写日期、收支类型、分类、金额和备注；提供常用分类、按月和分类自动汇总，以及收入、支出和结余。放几条明确标为示例的数据让我看懂怎么填，正式汇总不要把示例计入真实收支。无需先问我收入或消费明细。",
-      en: "Use [@Spreadsheets](plugin://spreadsheets@tcode-plugins-official) to create an editable Excel monthly income and expense tracker I can start using right away. Let each entry capture its date, income or expense type, category, amount, and note. Include common categories and automatic monthly and category totals, including income, expenses, and balance. Add a few clearly marked example entries to show how it works, but exclude them from real totals. Do not ask for my financial details before creating the template.",
+      cn: "请使用 [@电子表格](plugin://document-skills@tcode-plugins-official) 生成一份可以直接开始记账的 Excel 月度收支表。每条记录能填写日期、收支类型、分类、金额和备注；提供常用分类、按月和分类自动汇总，以及收入、支出和结余。放几条明确标为示例的数据让我看懂怎么填，正式汇总不要把示例计入真实收支。无需先问我收入或消费明细。",
+      en: "Use [@Spreadsheets](plugin://document-skills@tcode-plugins-official) to create an editable Excel monthly income and expense tracker I can start using right away. Let each entry capture its date, income or expense type, category, amount, and note. Include common categories and automatic monthly and category totals, including income, expenses, and balance. Add a few clearly marked example entries to show how it works, but exclude them from real totals. Do not ask for my financial details before creating the template.",
     },
     plugin: {
-      stableId: "spreadsheets@tcode-plugins-official",
+      stableId: "document-skills@tcode-plugins-official",
       label: { cn: "电子表格", en: "Spreadsheets" },
     },
   },

@@ -58,7 +58,7 @@ modules:
   - id: tcode-hub
     roots: [apps/tcode-hub/src]
     managed: true
-    requires: []
+    requires: [shared]
     publicEntrypoints: [apps/tcode-hub/src/contract.ts]
     owner: intranet-hub
 

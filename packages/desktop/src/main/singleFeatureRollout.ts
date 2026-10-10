@@ -31,6 +31,7 @@ export interface SingleFeatureRollout<T extends SingleFeatureRolloutConfig> {
 }
 
 export interface SingleFeatureRolloutLogger {
+  debug?: (...args: unknown[]) => void;
   info?: (...args: unknown[]) => void;
   warn: (...args: unknown[]) => void;
 }
@@ -95,7 +96,7 @@ export function createSingleFeatureRollout<T extends SingleFeatureRolloutConfig>
         return snapshot;
       } catch (error) {
         // 灰度配置是旁路能力：服务端异常或超时不能阻塞客户端；有成功结果时沿用，首次失败回退默认。
-        options.logger.warn(`[${options.logTag}] config unavailable, using cached decision`, {
+        options.logger.debug?.(`[${options.logTag}] Hub 配置暂不可用，沿用缓存`, {
           error,
           enabled: snapshot.enabled,
         });

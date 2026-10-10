@@ -1,7 +1,5 @@
 import { MoonIcon } from "lucide-react";
-import { TID_OFFPEAK_CREATE_CARD, TID_OFFPEAK_CREATE_OPEN } from "@tcode/shared";
-import { Button } from "@/components/ui/button.js";
-import { cn } from "@/components/lib/utils.js";
+import { TID_OFFPEAK_CREATE_CARD } from "@tcode/shared";
 import { useTCodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
 import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
 
@@ -118,7 +116,6 @@ function describeOffPeakCardStatus(task: OffPeakCreateTaskSummary, intl: IntlIns
 
 export function OffPeakCreateTaskCard({
   task,
-  onOpenAutomationsMain,
 }: {
   task: OffPeakCreateTaskSummary;
   onOpenAutomationsMain?: (automationId?: string, automationTab?: "scheduled" | "idle") => void;
@@ -129,7 +126,7 @@ export function OffPeakCreateTaskCard({
   const statusLine = `${describeOffPeakCardStatus(task, intl)} · ${intl.formatMessage({
     id: "offPeak.chatCreated.boundHint",
   })}`;
-  const canOpenAutomations = Boolean(onOpenAutomationsMain);
+  // 历史创建结果只读展示；已移除的管理页不再提供跳转。
 
   return (
     <div
@@ -144,20 +141,6 @@ export function OffPeakCreateTaskCard({
           <div className="truncate text-ui-base font-medium text-foreground">{title}</div>
           <div className="mt-0.5 truncate text-ui-base text-foreground-subtle">{statusLine}</div>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-testid={TID_OFFPEAK_CREATE_OPEN}
-          className={cn(
-            "h-auto rounded-lg border-border/70 bg-transparent px-3 py-1.5 text-ui-base text-foreground hover:bg-hover hover:text-foreground",
-            !canOpenAutomations && "opacity-50",
-          )}
-          disabled={!canOpenAutomations}
-          onClick={() => onOpenAutomationsMain?.(task.offPeakTaskId, "idle")}
-        >
-          <span>{intl.formatMessage({ id: "offPeak.chatCreated.open" })}</span>
-        </Button>
       </div>
     </div>
   );

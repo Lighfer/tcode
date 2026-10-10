@@ -52,6 +52,8 @@ export const completeModelInputFormatDataSchema = z
   .object({
     supportsText: z.boolean(),
     supportsImage: z.boolean(),
+    /** 可选请求图片上限；null取消继承的限制，旧配置省略时保持原行为。 */
+    maxImages: z.number().int().positive().max(1000).nullable().optional(),
     supportsVideo: z.boolean(),
     supportsAudio: z.boolean(),
     supportsPdf: z.boolean(),

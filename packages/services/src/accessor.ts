@@ -1,4 +1,3 @@
-import type { IOffPeakTaskService } from "./session/offPeakTask.js";
 import type { IFileService } from "./file/file.js";
 import type { IMediaPreviewService } from "./media-preview/mediaPreview.js";
 import type { IGitService } from "./git/git.js";
@@ -19,6 +18,7 @@ import type {
 } from "./model-provider/providerFacadeServices.js";
 import type { IUsageStatsService } from "./usage-stats/usageStats.js";
 import type { IClientConfigService } from "./client-config/clientConfig.js";
+import type { IHubMessagesService } from "./hub-control/hubMessages.js";
 import type { IClientScenesService } from "./client-scenes/clientScenes.js";
 import type { ISkillsService } from "./skills/skills.js";
 import type { ISkillSyncService } from "./skill-sync/skillSync.js";
@@ -65,9 +65,8 @@ export interface IServiceAccessor {
   readonly modelSelectionService: IModelSelectionService;
   readonly usageStatsService: IUsageStatsService;
   readonly clientConfigService: IClientConfigService;
+  readonly hubMessagesService?: IHubMessagesService;
   readonly clientScenesService: IClientScenesService;
-  /** 闲时任务管理已下线官方取号；未注册时调用方不得假定存在。 */
-  readonly offPeakTaskService?: IOffPeakTaskService;
   readonly skillsService: ISkillsService;
   readonly skillSyncService: ISkillSyncService;
   readonly mcpSyncService: IMcpSyncService;

@@ -7,6 +7,7 @@ import spreadsheetsIconUrl from "@/assets/plugin-icons/spreadsheets.png";
 import { isTrustedImageUrl } from "@/lib/trustedImageUrl.js";
 
 const OFFICIAL_PLUGIN_ICON_BY_ID: Readonly<Record<string, string>> = {
+  "document-skills@tcode-plugins-official": documentsIconUrl,
   "documents@tcode-plugins-official": documentsIconUrl,
   "image-search@tcode-plugins-official": imageSearchIconUrl,
   "pdf@tcode-plugins-official": pdfIconUrl,
@@ -21,12 +22,13 @@ const TRUSTED_BUNDLED_PLUGIN_ICONS = new Set(Object.values(OFFICIAL_PLUGIN_ICON_
 export function resolvePluginIconSource(
   pluginId: string | undefined,
   icon?: string,
+  hubOrigin?: string,
 ): string | undefined {
   if (pluginId) {
     const bundledIcon = OFFICIAL_PLUGIN_ICON_BY_ID[pluginId];
     if (bundledIcon) return bundledIcon;
   }
-  return isTrustedImageUrl(icon) ? icon : undefined;
+  return isTrustedImageUrl(icon, hubOrigin) ? icon : undefined;
 }
 
 /** Session 投影已完成身份匹配；仅放行固定打包资源，不放宽任意本地 URL。 */

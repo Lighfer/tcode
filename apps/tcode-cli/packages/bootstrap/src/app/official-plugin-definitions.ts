@@ -150,34 +150,26 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     // package、manifest、definition 三处版本应保持一致，避免发布内容和安装版本再次分叉。
     version: "0.5.1",
   },
-  ...(
-    [
-      ["documents", "docx", "Documents", "Word文档"],
-      ["pdf", "pdf", "PDF", "PDF"],
-      ["presentations", "pptx", "Presentations", "演示文档"],
-      ["spreadsheets", "xlsx", "Spreadsheets", "电子表格"],
-    ] as const
-  ).map(
-    ([name, skill, displayName, chineseName]): OfficialPluginDefinition => ({
-      defaultEnabled: true,
-      listing: {
-        author: TCODE_AUTHOR,
-        category: "productivity",
-        displayName,
-        displayName_i18n: { "zh-CN": chineseName },
-        description_i18n: { "zh-CN": `创建、编辑与审阅${chineseName}（${skill.toUpperCase()}）。` },
-      },
-      name,
-      requiredSeedPaths: ["agents/visual-judge.md", `skills/${skill}/SKILL.md`],
-      rootCandidates: [
-        `packages/${name}-plugin`,
-        `../${name}-plugin`,
-        `../../${name}-plugin`,
-        `../../../${name}-plugin`,
-      ],
-      version: "0.1.7",
-    }),
-  ),
+  {
+    defaultEnabled: true,
+    listing: {
+      author: TCODE_AUTHOR, category: "productivity", displayName: "Document Skills",
+      displayName_i18n: { "zh-CN": "文档技能" },
+      description_i18n: { "zh-CN": "原版 Word、PDF、演示文档和电子表格技能，支持创建、编辑、读取与检查。" },
+    },
+    name: "document-skills",
+    requiredSeedPaths: [
+      "agents/visual-judge.md", "commands/document-skills.md", "skills/document-skills/SKILL.md",
+      "scripts/check-offline-env.mjs", "references/upstream-source.json",
+      "package.json", "skills/pdf/scripts/offline-render-policy.cjs",
+      ...["docx", "pdf", "pptx", "xlsx"].flatMap((skill) => [`skills/${skill}/SKILL.md`, `skills/${skill}/LICENSE.txt`]),
+      "skills/docx/scripts/document.py", "skills/docx/scripts/postcheck.py",
+      "skills/pdf/scripts/pdf.py", "skills/xlsx/xlsx.py",
+    ],
+    runtimeTopLevelPaths: ["references", "package.json"],
+    rootCandidates: ["packages/document-skills-plugin", "../document-skills-plugin", "../../document-skills-plugin", "../../../document-skills-plugin"],
+    version: "0.1.7",
+  },
   {
     // 沿用原聚合文档插件的官方搜图能力，仅拆出独立开关；认证仍由官方 MCP adapter 注入。
     defaultEnabled: true,
@@ -277,6 +269,8 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       description_i18n: { "zh-CN": "创建、编辑和验证可复用的 TCode 技能。" },
     },
     name: "skill-creator",
+    requiredSeedPaths: ["skills/skill-creator/SKILL.md", "references/upstream-source.json"],
+    runtimeTopLevelPaths: ["references"],
     rootCandidates: [
       "packages/skill-creator-plugin",
       "../skill-creator-plugin",

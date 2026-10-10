@@ -15,7 +15,7 @@ _Avoid_: "官方"泛指一切受信市场
 _Avoid_: 预装插件、bundled plugin（口语可用，文档统一"内置"）
 
 **CDN Plugin（CDN 插件）**:
-已退役的官方远端目录条目。旧版曾从 Z.ai CDN 合并进官方市场；当前官方市场不再收录，ensure 时删除 leftover `cdn-marketplace.json`。用户自行添加的 Personal Source 仍可按 URL/git 分发 zip。
+上游公开 CDN 的目录条目。客户端不登记或拉取该官方互联网来源；管理员可以在 Hub 显式开启镜像、刷新并缓存，随后作为 `tcode-hub` 市场条目分发。TCode 的 `tcode-plugins-official` 仍只包含内置插件，旧 `cdn-marketplace.json` 分区保持退役。用户自行添加的 Personal Source 仍按其显式配置分发。
 _Avoid_: 网络插件、在线插件
 
 **Personal Source（个人来源）**:
@@ -23,7 +23,7 @@ _Avoid_: 网络插件、在线插件
 _Avoid_: 无
 
 **Catalog Auto-Refresh（目录自动刷新）**:
-已关闭。官方市场改为本地内置目录后，进入商店页不再对官方市场做后台网络刷新。
+客户端官方内置市场不做网络刷新。进入商店时可按需刷新内网 Hub 的目录；Hub 失联保留缓存并静默退避。上游官方镜像仅由 Hub 管理员显式刷新，镜像开关默认关闭。
 _Avoid_: 与 Manual Refresh 混用；把它称作"检查更新"（更新角标只是刷新的副产物）
 
 **Manual Refresh（手动刷新）**:
@@ -33,7 +33,7 @@ _Avoid_: 刷新、检查更新（口语可用，文档统一"手动刷新"）
 ### 商店页结构
 
 **Public Segment（公开）**:
-商店列表页的分段之一，展示且仅展示官方市场的目录（Featured + 分类区块）。
+商店列表页的分段之一，展示官方内置市场与内网 Hub 市场的目录。Hub 本地同名插件优先于镜像，镜像隐藏或关闭后不继续列出；已缓存、已安装插件保留。
 _Avoid_: 官方 tab、商店 tab
 
 **Personal Segment（个人）**:
@@ -51,6 +51,10 @@ _Avoid_: 已安装列表（那是 Manage Installed 视图的事）
 **Manage Installed View（管理已安装视图）**:
 已安装条右侧齿轮进入的管理界面，承载插件级启停开关、更新、卸载、启用状态筛选。
 _Avoid_: Installed tab（旧 IA 术语，已废弃）
+
+**Internal Runtime Plugin（内部运行插件）**:
+`node-repl-host@tcode-plugins-official` 只承载浏览器等插件的运行依赖。商店、已安装条、管理已安装、设置用户列表、搜索和计数统一隐藏；完整运行清单与默认启用状态保留。判断使用完整 id，个人来源中同名插件仍可正常管理。
+_Avoid_: 把内部宿主作为可安装、启停或卸载的用户插件
 
 ### 元数据
 

@@ -5,6 +5,7 @@ import {
 } from "./sessionCreateTelemetry.js";
 /* eslint-disable max-lines -- 运行时 schema 当前集中在共享包入口，外部 relay payload 校验加入后先保持单一导出面。 */
 import { z } from "zod";
+import { hubMessageInboxEntrySchema } from "./hub-message.js";
 import { tcodeProcessDiagnosticSchema } from "./process-diagnostic.js";
 import { browserCommandSchema } from "./browser-use/commands.js";
 import { browserCommandResultSchema } from "./browser-use/result.js";
@@ -400,6 +401,20 @@ export const hostLocalMediaPreviewPathAuthorizeResultMessageSchema = z
   })
   .strict();
 
+export const hostHubMessageInboxResultSchema = z
+  .object({
+    type: z.literal("hub-message-inbox-result"),
+    requestId: z.uuid(),
+    messages: z.array(hubMessageInboxEntrySchema).max(10000),
+    endpointOrigin: z.url().optional(),
+  })
+  .strict();
+export const hostHubMessageInboxChangedSchema = z
+  .object({
+    type: z.literal("hub-message-inbox-changed"),
+  })
+  .strict();
+
 export const hostCuaPipFocusChangedMessageSchema = z
   .object({
     type: z.literal("cua-pip-focus-changed"),
@@ -462,6 +477,8 @@ export const hostIncomingMessageSchema = z.discriminatedUnion("type", [
   hostOffPeakRunMessageSchema,
   hostBrowserExecuteResultMessageSchema,
   hostLocalMediaPreviewPathAuthorizeResultMessageSchema,
+  hostHubMessageInboxResultSchema,
+  hostHubMessageInboxChangedSchema,
   hostCuaPipFocusChangedMessageSchema,
   hostProviderProvisioningExecuteMessageSchema,
 ]);
@@ -854,6 +871,16 @@ export const hostLocalMediaPreviewPathAuthorizeRequestResponseSchema = z
   })
   .strict();
 
+export const hostHubMessageInboxRequestSchema = z
+  .object({
+    type: z.literal("hub-message-inbox-request"),
+    requestId: z.uuid(),
+    action: z.enum(["get", "mark-read"]),
+    id: z.uuid().optional(),
+  })
+  .strict()
+  .refine((value) => (value.action === "get" ? value.id === undefined : value.id !== undefined));
+
 export const networkObservationSchema = z.object({
   transport: z.enum(["http", "websocket", "rpc"]),
   interface: z.string(),
@@ -954,6 +981,7 @@ export const hostResponseMessageSchema = z.discriminatedUnion("type", [
   hostSessionMessageDeliverResultResponseSchema,
   hostBrowserExecuteRequestResponseSchema,
   hostLocalMediaPreviewPathAuthorizeRequestResponseSchema,
+  hostHubMessageInboxRequestSchema,
   hostNetworkTelemetryBatchResponseSchema,
   hostProviderProvisioningSourceChangedResponseSchema,
   hostProviderProvisioningExecutionResultResponseSchema,

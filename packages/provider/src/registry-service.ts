@@ -225,6 +225,7 @@ export class ProviderRegistryService {
           personalProviders: config.personalProviders,
           tcodeBuiltinModelRules: config.tcodeBuiltinModelRules,
           personalModels: config.personalModels,
+          hubManaged: config.hubManaged,
           accountProviders: account.providers,
           accountStates: account.states,
           personalProviderOrder: config.personalProviderOrder,

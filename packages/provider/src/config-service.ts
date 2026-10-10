@@ -24,7 +24,16 @@ import {
   type RemoteModelImportPlan,
 } from "./personal-model-membership.js";
 import type { ModelSelection } from "@tcode/shared/model-selection";
-import type { ProviderConfigSnapshot, ProviderSource } from "./sources.js";
+import type {
+  HubManagedProviderConfigSnapshot,
+  ProviderConfigSnapshot,
+  ProviderSource,
+} from "./sources.js";
+import {
+  assertPersonalConfigWritable,
+  assertPersonalProviderWritable,
+  omitHubManagedPersonalProviders,
+} from "./hub-managed-config.js";
 import {
   omitRetiredOfficialProviders,
   omitRetiredOfficialTemplates,
@@ -56,6 +65,7 @@ export interface PersonalProviderConfigRepository extends ProviderSource<Provide
 export interface ProviderConfigServiceDependencies {
   readonly tcodeBuiltinSource: ProviderSource<ProviderConfigLayerSnapshot>;
   readonly personalRepository: PersonalProviderConfigRepository;
+  readonly hubManagedSource?: ProviderSource<HubManagedProviderConfigSnapshot>;
 }
 
 export interface PersonalProviderCreation {
@@ -106,6 +116,7 @@ function writableProviderOverlay(
 export class ProviderConfigService implements ProviderSource<ProviderConfigSnapshot> {
   readonly #tcodeBuiltinSource: ProviderSource<ProviderConfigLayerSnapshot>;
   readonly #personalRepository: PersonalProviderConfigRepository;
+  readonly #hubManagedSource?: ProviderSource<HubManagedProviderConfigSnapshot>;
   readonly #listeners = new Set<(reason: string) => void>();
   readonly #sourceDisposers: Array<() => void>;
   #disposed = false;
@@ -113,30 +124,43 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
   constructor(dependencies: ProviderConfigServiceDependencies) {
     this.#tcodeBuiltinSource = dependencies.tcodeBuiltinSource;
     this.#personalRepository = dependencies.personalRepository;
+    this.#hubManagedSource = dependencies.hubManagedSource;
     this.#sourceDisposers = [
       this.#tcodeBuiltinSource.onDidChange((reason) => this.#emit(`tcodeBuiltin:${reason}`)),
       this.#personalRepository.onDidChange((reason) => this.#emit(`personal:${reason}`)),
     ];
+    if (this.#hubManagedSource)
+      this.#sourceDisposers.push(
+        this.#hubManagedSource.onDidChange((reason) => this.#emit(`hubManaged:${reason}`)),
+      );
   }
 
   async read(): Promise<ProviderConfigSnapshot> {
     this.#assertNotDisposed();
-    const [tcodeBuiltin, personal] = await Promise.all([
+    const [tcodeBuiltin, personal, hubManaged] = await Promise.all([
       this.#tcodeBuiltinSource.read(),
       this.#personalRepository.read(),
+      this.#hubManagedSource?.read(),
     ]);
     return Object.freeze({
-      revision: JSON.stringify([tcodeBuiltin.revision, personal.revision]),
+      revision: JSON.stringify([
+        tcodeBuiltin.revision,
+        personal.revision,
+        ...(hubManaged ? [hubManaged.revision] : []),
+      ]),
       tcodeBuiltinRevision: tcodeBuiltin.revision,
       personalRevision: personal.revision,
       tcodeBuiltinProviders: omitRetiredOfficialProviders(tcodeBuiltin.providers),
       tcodeBuiltinProviderTemplates: omitRetiredOfficialTemplates(
         tcodeBuiltin.providerTemplates ?? ProviderTemplateMap.empty(),
       ),
-      personalProviders: omitRetiredOfficialProviders(personal.providers),
+      personalProviders: omitHubManagedPersonalProviders(
+        omitRetiredOfficialProviders(personal.providers),
+      ),
       tcodeBuiltinModelRules: tcodeBuiltin.models,
       personalModels: personal.models,
       personalProviderOrder: personal.providerOrder ?? [],
+      ...(hubManaged ? { hubManaged } : {}),
     });
   }
 
@@ -149,6 +173,7 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
   /** 仅供版本迁移或事实源 cutover 原子替换完整 Personal Overlay。 */
   replacePersonalConfig(config: ProviderConfigLayerUpdate): Promise<ProviderConfigLayerSnapshot> {
     this.#assertNotDisposed();
+    assertPersonalConfigWritable(config);
     // 全量导入/分发与字段编辑不同；新信封未带默认选择时必须清除，不能继承接收端旧值。
     return this.#personalRepository.update(() => config);
   }
@@ -297,6 +322,7 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
   async reorderPersonalProviders(
     providerIds: readonly ProviderId[],
   ): Promise<ProviderConfigLayerSnapshot> {
+    for (const providerId of providerIds) assertPersonalProviderWritable(providerId);
     const tcodeBuiltin = await this.#tcodeBuiltinSource.read();
     return this.#updatePersonal((current) => ({
       providers: current.providers,
@@ -616,15 +642,11 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
             .withPersonalModelIds(plan.nextPersonalModelIds)
             .withHiddenInheritedModelIds(plan.nextHiddenInheritedModelIds)
             .withModelOrder(
-              normalizeModelOrder(
-                inherited,
-                plan.nextPersonalModelIds,
-                [
-                  ...(provider.modelOrder ?? []),
-                  ...plan.addedModelIds,
-                  ...plan.restoredInheritedModelIds,
-                ],
-              ),
+              normalizeModelOrder(inherited, plan.nextPersonalModelIds, [
+                ...(provider.modelOrder ?? []),
+                ...plan.addedModelIds,
+                ...plan.restoredInheritedModelIds,
+              ]),
             ),
         ),
         models,
@@ -656,9 +678,7 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
           normalizedProviderId,
           provider
             .withPersonalModelIds([])
-            .withHiddenInheritedModelIds(
-              normalizeHiddenInheritedModelIds(inherited, inherited),
-            )
+            .withHiddenInheritedModelIds(normalizeHiddenInheritedModelIds(inherited, inherited))
             .withModelOrder([]),
         ),
         models,
@@ -678,11 +698,12 @@ export class ProviderConfigService implements ProviderSource<ProviderConfigSnaps
     transform: (current: ProviderConfigLayerSnapshot) => ProviderConfigLayerUpdate,
   ): Promise<ProviderConfigLayerSnapshot> {
     this.#assertNotDisposed();
-    return this.#personalRepository.update((current) => ({
+    return this.#personalRepository.update((current) => {
       // Provider/Model/排序只修改自己的成员，不能因共用文件清掉默认选择。
-      defaultModelSelection: current.defaultModelSelection,
-      ...transform(current),
-    }));
+      const next = { defaultModelSelection: current.defaultModelSelection, ...transform(current) };
+      assertPersonalConfigWritable(next);
+      return next;
+    });
   }
 
   #emit(reason: string): void {
@@ -747,11 +768,13 @@ function normalizePersonalProviderMembership(
 
 function assertNonEmptyId(label: string, value: string): void {
   if (!value.trim()) throw new Error(`${label} 不能为空`);
+  if (label === "providerId") assertPersonalProviderWritable(value);
 }
 
 function normalizeId(label: string, value: string): string {
   const normalized = value.trim();
   if (!normalized) throw new Error(`${label} 不能为空`);
+  if (label === "providerId") assertPersonalProviderWritable(normalized);
   return normalized;
 }
 

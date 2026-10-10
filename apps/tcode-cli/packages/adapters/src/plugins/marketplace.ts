@@ -25,7 +25,7 @@ import {
   resolveInside,
   sanitizePluginId,
 } from "./helpers.js";
-import { reconcileHubMarketplaceRecord } from "./hub-marketplace.js";
+import { reconcileHubMarketplaceRecord, isRuntimeHubMarketplaceRecord, isRuntimeHubMarketplaceUrl } from "./hub-marketplace.js";
 import { enumeratePluginComponents, type PluginComponentGroup } from "./plugin-components.js";
 import { applyNetworkEgressEnv } from "../network/subprocess-env.js";
 import { createNodeWebFetchHttpClientAdapter } from "../http/index.js";
@@ -64,6 +64,7 @@ const MARKETPLACE_JSON_MAX_REDIRECTS = 5;
 const MARKETPLACE_JSON_TIMEOUT_MS = 180_000;
 const CLAUDE_MARKETPLACE_FILE = join(".claude-plugin", "marketplace.json");
 const TCODE_MANIFEST_PATH = join(".tcode-plugin", "plugin.json");
+const ZCODE_SOURCE_MANIFEST_PATH = join(".zcode-plugin", "plugin.json");
 const CLAUDE_MANIFEST_PATH = join(".claude-plugin", "plugin.json");
 const CODEX_MANIFEST_PATH = join(".codex-plugin", "plugin.json");
 const DEFAULT_VERSION = "0.0.0";
@@ -372,12 +373,17 @@ export async function ensureMarketplaceManifestAvailable(input: {
   }
   // 受信任的内部懒加载：用 known record 的规范 source 拉取，并以 record.id 作为 trustedId，
   // 使官方 id 只能由本来就是该官方 id 的记录刷新得到。
-  return await addMarketplace({
-    signal: input.signal,
-    source: record.source,
-    storageRoot: input.storageRoot,
-    trustedId: record.id,
-  });
+  try {
+    return await addMarketplace({
+      signal: input.signal,
+      source: record.source,
+      storageRoot: input.storageRoot,
+      trustedId: record.id,
+    });
+  } catch (error) {
+    if (isRuntimeHubMarketplaceRecord(record) && !input.signal?.aborted) return record;
+    throw error;
+  }
 }
 
 export async function addMarketplace(input: {
@@ -501,7 +507,7 @@ async function requestMarketplaceJson(
   const client = createNodeWebFetchHttpClientAdapter({
     env: process.env,
     maxResponseBytes: MARKETPLACE_JSON_MAX_BYTES,
-    timeoutMs,
+    timeoutMs: isRuntimeHubMarketplaceUrl(url) ? Math.min(timeoutMs, 3000) : timeoutMs,
   });
   let currentHeaders = headers;
   let currentUrl = url;
@@ -521,6 +527,7 @@ async function requestMarketplaceJson(
         throw new Error(`Marketplace redirect is missing Location header: ${currentUrl}`);
       }
       const redirectUrl = new URL(location, currentUrl);
+      if (isRuntimeHubMarketplaceUrl(url)) throw new Error("Hub 插件目录不接受重定向");
       // 代理/自定义 CA 分支的 http.request 不会执行 redirect:follow；
       // 这里统一有界跟随，并在跨 origin 时清理市场自定义 header，避免凭据泄露给 CDN。
       if (redirectUrl.origin !== new URL(currentUrl).origin) {
@@ -577,6 +584,8 @@ export async function updateMarketplace(input: {
       // 取消是当前 operation 的控制流，不是 Marketplace 健康状态；不得把 AbortError
       // 持久化成 refresh failure，避免后续普通商店页面误报官方源故障。
       if (input.signal?.aborted) throw error;
+      // 自动登记的 Hub 是可选旁路，失败保留最后成功清单，不能污染商店健康状态。
+      if (isRuntimeHubMarketplaceRecord(record)) continue;
       const diagnostic = toValidationDiagnostic(error, record.id);
       await persistMarketplaceRefreshFailure(input.storageRoot, record.id, {
         code: diagnostic.code,
@@ -602,6 +611,9 @@ export function loadMarketplaceManifestSync(
   storageRoot: string,
   marketplace: string,
 ): PluginMarketplaceManifest | null {
+  const record = loadKnownMarketplacesSync(storageRoot).find((item) => item.id === marketplace);
+  // Hub 端点改写会清除更新时间；旧目录里的制品地址属于旧端点，不能继续作为新 Hub 展示。
+  if (record && isRuntimeHubMarketplaceRecord(record) && !record.lastUpdated) return null;
   const manifestPath = getMarketplaceManifestPath(storageRoot, marketplace);
   // 崩溃残留先恢复；若 writer 仍活跃，则在权威 known state 落盘前读 backup，
   // 落盘后读新 target，避免 overview 看见跨代 manifest/summary。
@@ -2209,7 +2221,7 @@ function findMarketplaceManifestPath(rootPath: string, explicitPath?: string): s
 }
 
 function findPluginManifestPath(rootPath: string): string | null {
-  for (const candidate of [TCODE_MANIFEST_PATH, CLAUDE_MANIFEST_PATH, CODEX_MANIFEST_PATH]) {
+  for (const candidate of [TCODE_MANIFEST_PATH, ZCODE_SOURCE_MANIFEST_PATH, CLAUDE_MANIFEST_PATH, CODEX_MANIFEST_PATH]) {
     const path = join(rootPath, candidate);
     if (fileExists(path)) return path;
   }

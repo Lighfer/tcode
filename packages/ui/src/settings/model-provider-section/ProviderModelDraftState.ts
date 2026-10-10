@@ -58,6 +58,11 @@ export function updateModelDraft(
         projected.contextWindowValue || String(inherited.properties?.contextWindow ?? ""),
       maxOutputTokensValue:
         projected.maxOutputTokensValue || String(inherited.optionSpecs?.maxOutputTokens?.max ?? ""),
+      maxImagesValue:
+        projected.maxImagesValue ||
+        (inherited.properties?.inputFormat?.maxImages == null
+          ? "unlimited"
+          : String(inherited.properties.inputFormat.maxImages)),
       reasoningLevelMapValue:
         projected.reasoningLevelMapValue || inherited.optionSpecs?.reasoningLevel?.map || "",
       useRecommendedConfigValue: false,
@@ -65,6 +70,10 @@ export function updateModelDraft(
   }
   const explicit = new Set(draft.overriddenFieldsValue ?? []);
   for (const field of CONFIG_VALUE_FIELDS) if (field in patch) explicit.add(field);
+  if ("maxImagesValue" in patch) {
+    if (patch.maxImagesValue?.trim()) explicit.add("maxImagesValue");
+    else explicit.delete("maxImagesValue");
+  }
   if (patch.inputFormatValue) {
     for (const field of Object.keys(
       patch.inputFormatValue,
@@ -97,6 +106,8 @@ export function restoreModelDraft(
 export function modelDraftOverrides(draft: ProviderModelDraftValues): ReadonlySet<string> {
   if (draft.useRecommendedConfigValue === false) return new Set();
   const result = new Set(draft.overriddenFieldsValue ?? []);
+  if (draft.maxImagesValue?.trim()) result.add("maxImagesValue");
+  else result.delete("maxImagesValue");
   for (const field of [
     "contextWindowValue",
     "maxOutputTokensValue",

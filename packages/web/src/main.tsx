@@ -137,8 +137,21 @@ async function renderConversationSharePage(): Promise<void> {
   );
 }
 
-function createWebPlatform(): IPlatformService {
+function createWebPlatform(
+  services: Awaited<ReturnType<typeof connectViaWebSocket>>,
+): IPlatformService {
   return {
+    ...(services.hubMessagesService
+      ? {
+          getHubMessageInbox: () => services.hubMessagesService!.getInbox(),
+          getHubEndpointOrigin: () => services.hubMessagesService!.getEndpointOrigin(),
+          markHubMessageRead: (id: string) => services.hubMessagesService!.markRead(id),
+          onHubMessageInboxChanged: (listener: () => void) => {
+            const disposable = services.hubMessagesService!.onDidChange(listener);
+            return () => disposable.dispose();
+          },
+        }
+      : {}),
     canSelectFilePath: false,
     // Web 端无法打开系统目录选择框
     selectDirectory: () => Promise.resolve(null),
@@ -379,7 +392,7 @@ async function bootstrapWebApp() {
     const services = await connectViaWebSocket(bootstrap.wsUrl, {
       onClose: () => {},
     });
-    const platform = createWebPlatform();
+    const platform = createWebPlatform(services);
     document.title = "TCode - Web + Server";
 
     root.render(

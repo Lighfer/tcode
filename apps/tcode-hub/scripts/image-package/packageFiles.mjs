@@ -101,7 +101,7 @@ export function renderReadme({ version, platform }) {
   - 查看日志：docker compose logs -f tcode-hub
   - 发布自动更新：把安装包与 .blockmap 放进 data/static/，最后放 latest.yml。
   - 管理命令：docker compose exec tcode-hub node hub.mjs <命令>
-    常用命令：plugin add、catalog publish、scenes import、config set、share list、doctor。
+    常用命令：plugin add、skill build、skill import、scenes import、config set、share list、doctor。
     需要传入文件的命令，先把文件放进 data/incoming/，再使用容器内路径 /data/incoming/<文件>。
   - 反向代理或域名访问：设置 HUB_PUBLIC_URL（必须与客户端服务端点同源），可写入
     compose.yaml 同目录的 .env 文件：HUB_PUBLIC_URL=http://hub.internal:8080

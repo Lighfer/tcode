@@ -446,6 +446,8 @@ importers:
         specifier: ^7.2.6
         version: 7.3.3(@types/node@24.12.2)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)(yaml@2.9.0)
 
+  apps/tcode-cli/packages/document-skills-plugin: {}
+
   apps/tcode-cli/packages/dynamic-workflow:
     dependencies:
       typescript:
@@ -511,6 +513,8 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.12.2
+
+  apps/tcode-cli/packages/skill-creator-plugin: {}
 
   apps/tcode-cli/packages/swift-bridge:
     dependencies:
@@ -608,6 +612,9 @@ importers:
 
   apps/tcode-hub:
     dependencies:
+      '@tcode/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@hono/node-server':
         specifier: ^1.19.11
         version: 1.19.14(hono@4.12.12)
@@ -646,10 +653,10 @@ importers:
         specifier: ^1.17.0
         version: 1.17.0(react@19.2.7)
       react:
-        specifier: ^19.2.7
+        specifier: 19.2.7
         version: 19.2.7
       react-dom:
-        specifier: ^19.2.7
+        specifier: 19.2.7
         version: 19.2.7(react@19.2.7)
       tsup:
         specifier: ^8.4.0

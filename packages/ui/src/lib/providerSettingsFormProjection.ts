@@ -14,6 +14,7 @@ function projectProviderSettingsProviders(
 ): ProviderSettingsFormProvider[] {
   return providers.map((provider) => ({
     providerId: provider.providerId,
+    managedBy: provider.managedBy,
     providerName: provider.providerName,
     templateId: provider.templateId,
     executable: provider.executable,
@@ -47,7 +48,9 @@ export function resolveProviderSettingsFormProviders(params: {
 
 function resolvePersonalProviderIds(view: ProviderSettingsView): string[] {
   return view.providers
-    .filter((provider) => provider.effectiveConfig.group === "standard-personal")
+    .filter(
+      (provider) => provider.effectiveConfig.group === "standard-personal" && !provider.managedBy,
+    )
     .map((provider) => provider.providerId);
 }
 

@@ -29,19 +29,19 @@ describe("页面路由", () => {
   });
 });
 
-describe("主题选择", () => {
-  it("只接受明确保存的明暗选择，其余跟随系统", () => {
+describe("固定亮色", () => {
+  it("旧偏好不再改变管理台主题", () => {
     assert.equal(resolveThemeMode("light"), "light");
-    assert.equal(resolveThemeMode("dark"), "dark");
-    assert.equal(resolveThemeMode(null), "system");
-    assert.equal(resolveThemeMode("sepia"), "system");
+    assert.equal(resolveThemeMode("dark"), "light");
+    assert.equal(resolveThemeMode(null), "light");
+    assert.equal(resolveThemeMode("sepia"), "light");
   });
 
-  it("跟随系统时取决于系统偏好，显式选择不受系统影响", () => {
-    assert.equal(resolveAppliedTheme("system", true), "dark");
+  it("系统深色和旧深色模式均不能启用暗色", () => {
+    assert.equal(resolveAppliedTheme("system", true), "light");
     assert.equal(resolveAppliedTheme("system", false), "light");
     assert.equal(resolveAppliedTheme("light", true), "light");
-    assert.equal(resolveAppliedTheme("dark", false), "dark");
+    assert.equal(resolveAppliedTheme("dark", false), "light");
   });
 });
 

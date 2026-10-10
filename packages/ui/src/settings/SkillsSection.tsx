@@ -1,3 +1,4 @@
+import { HubSkillsMarket } from "@/settings/HubSkillsMarket.js";
 /* eslint-disable max-lines -- 技能管理面板需共享筛选、安装与开关交互状态，集中维护更便于一致性 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -680,6 +681,9 @@ export function SkillsSection({
 
   return (
     <div className="space-y-4">
+      {scopeFilter === "user" && targetServiceResolution.rpcReady ? (
+        <HubSkillsMarket service={skillsService} onChanged={() => void loadSkills(false)} />
+      ) : null}
       {/* 独立 Skills 分区的详情是弹窗，不属于页面级导航；只有插件容器需要上报详情层级。 */}
       {reportDetailBreadcrumb && detailSkill ? (
         <SettingsBreadcrumbReporter

@@ -2,6 +2,7 @@ import {
   ProviderRegistryService,
   MutableAccountProviderConfigSource,
   createFailClosedAccountProviderConfigSnapshot,
+  FailClosedAccountProviderConfigSource,
   type AccountProviderConfigSnapshot,
   type ProviderSource,
 } from "@tcode/provider";
@@ -31,7 +32,7 @@ export class NodeProviderRegistryRuntime {
     this.#accountSource =
       options.createAccountSource?.(this.configService) ??
       options.accountSource ??
-      new MutableAccountProviderConfigSource();
+      new FailClosedAccountProviderConfigSource(this.configService);
     this.registryService = new ProviderRegistryService({
       configSource: this.configService,
       accountSource: this.#accountSource,

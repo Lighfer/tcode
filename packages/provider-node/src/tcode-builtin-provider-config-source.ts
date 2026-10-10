@@ -2,7 +2,11 @@ import { watch, type FSWatcher } from "node:fs";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import type { ProviderConfigLayerSnapshot, ProviderSource } from "@tcode/provider";
+import {
+  ModelConfigRules,
+  type ProviderConfigLayerSnapshot,
+  type ProviderSource,
+} from "@tcode/provider";
 import { atomicWritePrivateTextFile, withFileLock } from "@tcode/shared/node";
 import {
   decodeTCodeBuiltinRelease,
@@ -15,6 +19,7 @@ export interface NodeTCodeBuiltinProviderConfigSourceOptions {
   readonly bundledFilePath: string;
   readonly activeFilePath?: string;
   readonly watch?: boolean;
+  readonly bundledOnly?: boolean;
 }
 
 export type ApplyTCodeBuiltinReleaseResult = "updated" | "unchanged" | "stale";
@@ -25,6 +30,7 @@ export class NodeTCodeBuiltinProviderConfigSource implements ProviderSource<Prov
   readonly #activeFilePath: string;
   readonly #sourceKey: string;
   readonly #watchEnabled: boolean;
+  readonly #bundledOnly: boolean;
   readonly #listeners = new Set<(reason: string) => void>();
   #watcher: FSWatcher | null = null;
   #observedSignature: string | null = null;
@@ -32,6 +38,7 @@ export class NodeTCodeBuiltinProviderConfigSource implements ProviderSource<Prov
   #disposed = false;
 
   constructor(options: NodeTCodeBuiltinProviderConfigSourceOptions) {
+    this.#bundledOnly = options.bundledOnly === true;
     const bundledFilePath = options.bundledFilePath.trim();
     if (!bundledFilePath) throw new Error("TCode Built-in bundledFilePath 不能为空");
     this.#bundledFilePath = bundledFilePath;
@@ -48,25 +55,39 @@ export class NodeTCodeBuiltinProviderConfigSource implements ProviderSource<Prov
 
   async read(): Promise<ProviderConfigLayerSnapshot> {
     this.#assertNotDisposed();
-    let release: TCodeBuiltinRelease;
+    if (this.#bundledOnly) {
+      // 安装包资源只读；目录退役后不再对随包基础规则创建锁或活动缓存。
+      const release = selectReleaseCandidate(
+        await readReleaseCandidate(this.#bundledFilePath),
+        null,
+      );
+      return snapshotFromRelease({ release }, this.#sourceKey);
+    }
+    let projection: ReleaseProjection;
     try {
       await this.#ensureWatcher();
-      release = await withFileLock(this.#activeFilePath, () => this.#readAndMaterializeLocked());
+      projection = await withFileLock(this.#activeFilePath, () => this.#readAndMaterializeLocked());
     } catch {
       // Active 只是可丢弃缓存，目录锁、监听或原子物化失败不能阻断
       // Bundled 基线。缓存边界不可用时绕过 Active；Bundled 自身无效仍会在这里抛错。
-      release = selectReleaseCandidate(await readReleaseCandidate(this.#bundledFilePath), null);
+      const bundled = selectReleaseCandidate(
+        await readReleaseCandidate(this.#bundledFilePath),
+        null,
+      );
+      projection = { release: bundled, bundled };
     }
-    this.#observedSignature ??= signatureOf(release);
-    return snapshotFromRelease(release, this.#sourceKey);
+    this.#observedSignature ??= projectionSignature(projection);
+    return snapshotFromRelease(projection, this.#sourceKey);
   }
 
   async applyRemoteRelease(release: TCodeBuiltinRelease): Promise<ApplyTCodeBuiltinReleaseResult> {
     this.#assertNotDisposed();
+    if (this.#bundledOnly) throw new Error("随包基础规则不接受远端发布");
     await this.#ensureWatcher();
     const result = await withFileLock(this.#activeFilePath, async () => {
       this.#assertNotDisposed();
-      const current = await this.#readAndMaterializeLocked();
+      const projection = await this.#readAndMaterializeLocked();
+      const current = projection.release;
       this.#assertNotDisposed();
       if (release.revision < current.revision) return "stale" as const;
       if (release.revision === current.revision) {
@@ -76,7 +97,7 @@ export class NodeTCodeBuiltinProviderConfigSource implements ProviderSource<Prov
         throw new Error(`TCode Built-in 相同 revision ${release.revision} 对应不同内容`);
       }
       await this.#writeActiveLocked(release);
-      this.#observedSignature = signatureOf(release);
+      this.#observedSignature = projectionSignature({ ...projection, release });
       return "updated" as const;
     });
     if (result === "updated" && !this.#disposed) this.#emit("remote-updated");
@@ -97,7 +118,7 @@ export class NodeTCodeBuiltinProviderConfigSource implements ProviderSource<Prov
     this.#listeners.clear();
   }
 
-  async #readAndMaterializeLocked(): Promise<TCodeBuiltinRelease> {
+  async #readAndMaterializeLocked(): Promise<ReleaseProjection> {
     const [bundled, active] = await Promise.all([
       readReleaseCandidate(this.#bundledFilePath),
       this.#activeFilePath === this.#bundledFilePath
@@ -109,7 +130,7 @@ export class NodeTCodeBuiltinProviderConfigSource implements ProviderSource<Prov
       const activeSignature = active?.release ? signatureOf(active.release) : null;
       if (activeSignature !== signatureOf(selected)) await this.#writeActiveLocked(selected);
     }
-    return selected;
+    return { release: selected, bundled: bundled?.release };
   }
 
   async #writeActiveLocked(release: TCodeBuiltinRelease): Promise<void> {
@@ -134,10 +155,10 @@ export class NodeTCodeBuiltinProviderConfigSource implements ProviderSource<Prov
     this.#watchRefresh = this.#watchRefresh.then(async () => {
       if (this.#disposed) return;
       try {
-        const release = await withFileLock(this.#activeFilePath, () =>
+        const projection = await withFileLock(this.#activeFilePath, () =>
           this.#readAndMaterializeLocked(),
         );
-        const signature = signatureOf(release);
+        const signature = projectionSignature(projection);
         if (this.#disposed || signature === this.#observedSignature) return;
         this.#observedSignature = signature;
         this.#emit("file-changed");
@@ -166,6 +187,11 @@ export function createNodeTCodeBuiltinProviderConfigSource(
 interface ReleaseCandidate {
   readonly release?: TCodeBuiltinRelease;
   readonly error?: unknown;
+}
+
+interface ReleaseProjection {
+  readonly release: TCodeBuiltinRelease;
+  readonly bundled?: TCodeBuiltinRelease;
 }
 
 async function readReleaseCandidate(filePath: string): Promise<ReleaseCandidate | null> {
@@ -206,15 +232,31 @@ function selectReleaseCandidate(
 }
 
 function snapshotFromRelease(
-  release: TCodeBuiltinRelease,
+  { release, bundled }: ReleaseProjection,
   sourceKey: string,
 ): ProviderConfigLayerSnapshot {
+  // 可视化目录只保存管理员填写的字段，直接替换会丢失协议必需的默认值和参数映射。
+  // 仅在读取时按基础、远端顺序合成模型规则；原始缓存和供应商列表保持原有所有权。
+  const models =
+    bundled && bundled !== release
+      ? new ModelConfigRules([
+          ...bundled.config.modelConfigRules.rules(),
+          ...release.config.modelConfigRules.rules(),
+        ])
+      : release.config.modelConfigRules;
+  const baselineKey = bundled
+    ? createHash("sha256").update(serializeTCodeBuiltinRelease(bundled)).digest("hex")
+    : "unavailable";
   return Object.freeze({
-    revision: `tcode-builtin:${release.revision}:${sourceKey}`,
+    revision: `tcode-builtin:${release.revision}:${sourceKey}:${baselineKey}`,
     providers: release.config.providers,
     providerTemplates: release.config.providerTemplates,
-    models: release.config.modelConfigRules,
+    models,
   });
+}
+
+function projectionSignature({ release, bundled }: ReleaseProjection): string {
+  return `${signatureOf(release)}:${bundled ? signatureOf(bundled) : "unavailable"}`;
 }
 
 function signatureOf(release: TCodeBuiltinRelease): string {

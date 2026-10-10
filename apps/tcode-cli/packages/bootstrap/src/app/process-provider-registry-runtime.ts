@@ -1,6 +1,6 @@
 import {
   AccountProviderService,
-  MutableAccountProviderConfigSource,
+  FailClosedAccountProviderConfigSource,
   parseAccountProviderConfigMap,
   type AccountProviderConfigSnapshot,
   type AccountProviderStates,
@@ -11,14 +11,14 @@ import {
   TCODE_VERSION,
 } from "@tcode/shared";
 import { dirname, join } from "node:path";
+import { release } from "node:os";
 import {
   NodeModelSelectionConfigRepository,
   NodeProviderRegistryRuntime,
   resolveNodeProviderRuntimePaths,
-  downloadTCodeBuiltinRelease,
-  resolveTCodeBuiltinClientPlatform,
-  TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV,
-  type TCodeBuiltinRefreshEvent,
+  TCODE_HUB_MANAGED_PROVIDER_CONFIG_FILE_ENV,
+  HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME,
+  HubClientControlSupervisor,
 } from "@tcode/provider-node";
 import {
   createSharedTCodeCredentialStore,
@@ -37,8 +37,6 @@ export interface ProcessProviderRegistryRuntimeOptions {
     readonly legacyCliUserConfigFilePath?: string;
     readonly onAccountInitializationError?: (error: unknown) => void;
     readonly request?: typeof fetch;
-    readonly onBuiltinRefreshError?: (error: unknown) => void;
-    readonly onBuiltinRefreshResult?: (event: TCodeBuiltinRefreshEvent) => void;
   };
 }
 
@@ -51,40 +49,39 @@ export async function startProcessProviderRegistryRuntime(
     throw new Error("缺少进程 Provider Registry 的 TCode Built-in / Personal Config 路径");
   }
 
-  const accountSource = new MutableAccountProviderConfigSource();
+  let managedAccount: FailClosedAccountProviderConfigSource | undefined;
   const credentialStore = options.standalone
     ? (options.standalone.credentialStore ?? createSharedTCodeCredentialStore({ env: { ...env } }))
     : undefined;
   let standaloneAccount: AccountProviderService | undefined;
-  const bundledFile = options.standalone
-    ? env[TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]?.trim()
-    : undefined;
+  const bundledFile = paths.tcodeBuiltinBundledFilePath;
+  const hubManagedFilePath = paths.hubManagedFilePath ?? join(dirname(paths.personalFilePath), HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME);
+  // 继承 Host 路径的 Agent 仅消费文件；独立 CLI 通过同一个 Node 适配器持有控制所有者。
+  const hubControl = options.standalone && !env[TCODE_HUB_MANAGED_PROVIDER_CONFIG_FILE_ENV]?.trim()
+    ? new HubClientControlSupervisor({
+      configRoot: dirname(paths.personalFilePath), managedFilePath: hubManagedFilePath,
+      resolveEndpointOrigin: () => resolveRuntimeTCodeEndpointOrigin(env),
+      request: options.standalone.request ?? globalThis.fetch,
+      metadata: {
+        platform: process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux",
+        osVersion: release().slice(0, 64), architecture: process.arch,
+        appVersion: (env["TCODE_APP_VERSION"] ?? TCODE_VERSION).slice(0, 64),
+      },
+      presentMessage: (message) => { process.stderr.write(`Hub 消息：${message.title}\n${message.body}\n`); },
+    }) : undefined;
   const runtime = new NodeProviderRegistryRuntime({
     ...paths,
+    hubManagedFilePath,
     ...(bundledFile
       ? {
           tcodeBuiltinFilePath: bundledFile,
-          tcodeBuiltinActiveFilePath: paths.tcodeBuiltinFilePath,
-          tcodeBuiltinRemote: {
-            controlFilePath: join(
-              dirname(paths.tcodeBuiltinFilePath),
-              "tcode-builtin-refresh.json",
-            ),
-            resolveEndpointKey: () => resolveRuntimeTCodeEndpointOrigin(env),
-            fetchRelease: (endpointOrigin, signal) =>
-              downloadTCodeBuiltinRelease({
-                endpointOrigin,
-                signal,
-                appVersion: TCODE_VERSION,
-                platform: resolveTCodeBuiltinClientPlatform(),
-                request: options.standalone?.request ?? globalThis.fetch,
-              }),
-            onRefreshResult: options.standalone?.onBuiltinRefreshResult,
-          },
         }
       : {}),
-    onTCodeBuiltinRefreshError: options.standalone?.onBuiltinRefreshError,
-    accountSource,
+    createAccountSource(configService) {
+      // 官方账号协议已下线，受管 Agent 的空投影只绑定本进程目录，不等待 Host 信封。
+      managedAccount = new FailClosedAccountProviderConfigSource(configService);
+      return managedAccount;
+    },
     ...(credentialStore
       ? {
           createAccountSource(configService) {
@@ -138,25 +135,33 @@ export async function startProcessProviderRegistryRuntime(
     await runtime.registryService.refresh("standalone-credentials-barrier");
   });
   try {
+    hubControl?.start();
     await runtime.start();
-    const snapshot = runtime.registryService.getSnapshot()!;
+    let snapshot = runtime.registryService.getSnapshot()!;
     const modelSelectionConfigRepository = new NodeModelSelectionConfigRepository({
       personalRepository: runtime.personalRepository,
     });
     try {
       const configuredDefaultModelSelection = await modelSelectionConfigRepository.read();
+      if (
+        hubControl &&
+        configuredDefaultModelSelection?.providerId.startsWith("hub:") &&
+        (!snapshot.config.hubManaged ||
+          snapshot.config.hubManaged.revision.startsWith("hub-empty:"))
+      ) {
+        // 冷启动时控制同步与 Registry 读取并行，过早绑定会丢失已保存的 Hub 模型选择。
+        // 只等待缺失快照的首轮同步；有缓存、个人模型和受 Host 管理的 Agent 不等待网络。
+        await hubControl.syncNow();
+        await runtime.registryService.refresh("standalone-initial-hub-model");
+        snapshot = runtime.registryService.getSnapshot()!;
+      }
       return Object.freeze({
-        accountSource: standaloneAccount ?? accountSource,
-        async syncAccountProviderConfig(next: AccountProviderConfigSnapshot): Promise<boolean> {
-          if (standaloneAccount)
-            throw new Error("Standalone Account 由本进程管理，不接收 Host 覆盖");
-          const changed = accountSource.replace(next, "host-account-config");
-          // Source 去重只证明收过，不证明上次刷新成功。重交时仍刷新；配套配置未到
-          // 则由 Registry 保留完整旧快照，不能把接收确认冒充应用确认。
-          await runtime.registryService.refresh("host-account-config");
-          return changed;
+        accountSource: standaloneAccount ?? managedAccount!,
+        async syncAccountProviderConfig(_next: AccountProviderConfigSnapshot): Promise<boolean> {
+          throw new Error("官方账号配置更新已下线");
         },
         dispose() {
+          hubControl?.dispose();
           disposeCredentialSubscription?.();
           disposeRecovery?.();
           standaloneAccount?.dispose();
@@ -182,6 +187,7 @@ export async function startProcessProviderRegistryRuntime(
       throw error;
     }
   } catch (error) {
+    hubControl?.dispose();
     disposeCredentialSubscription?.();
     disposeRecovery?.();
     standaloneAccount?.dispose();

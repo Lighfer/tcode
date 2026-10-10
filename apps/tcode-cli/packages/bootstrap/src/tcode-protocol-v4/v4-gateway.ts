@@ -2508,13 +2508,15 @@ export class ConversationV4Gateway {
         releaseDurableInput(final);
         return settleOnce(final);
       }
-      reportError("v4.command.execute", error);
+      const imageCountExceeded = (error as { code?: unknown } | null)?.code === "IMAGE_COUNT_LIMIT_EXCEEDED";
+      // 数量校验属于可恢复输入拒绝，不记录为会话执行故障。
+      if (!imageCountExceeded) reportError("v4.command.execute", error);
       // 携带 reasonCode 的领域错误（V4PromptRejectedError / heldQueueDispositionRequired 等）
       // 原样上行，客户端才能按 guard 错误码分流；否则归一 executionFailed。
       const domainReasonCode =
         typeof (error as { reasonCode?: unknown } | null)?.reasonCode === "string"
           ? String((error as { reasonCode: string }).reasonCode)
-          : null;
+          : imageCountExceeded ? "guard.imageCountLimitExceeded" : null;
       const final = {
         status: "failed" as const,
         reasonCode:

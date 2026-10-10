@@ -27,6 +27,8 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "@/components/lib/utils.js";
+import { countImageAttachments, getModelImageLimitIssue } from "@tcode/shared/model-image-limit";
+import { toast } from "@/components/ui/toast.js";
 import {
   TID_CHAT_ATTACHMENT_BUTTON,
   TID_CHAT_ATTACHMENT_MENU_ITEM,
@@ -1324,6 +1326,36 @@ function ConversationComposerImpl({
             reasonCode: "attachment_not_ready",
           });
           sendAction.fail({ failureStage: "attachment_not_ready" });
+          return;
+        }
+        const selectedModel = submission?.modelSelection ?? modelSelectionView?.effectiveSelection;
+        const inputFormat =
+          selectedModel &&
+          modelSelectionView?.providers
+            .find((item) => item.providerId === selectedModel.providerId)
+            ?.models.find((item) => item.modelId === selectedModel.modelId)?.config.properties
+            ?.inputFormat;
+        const imageIssue = getModelImageLimitIssue(
+          inputFormat,
+          countImageAttachments(readyAttachmentRefs),
+        );
+        if (imageIssue) {
+          // 按本次冻结选型预检；正常拒绝发生在草稿占用/历史记录前，用户移除图片后可直接重试。
+          toast(
+            intl.formatMessage(
+              { id: "chat.attachments.imageCountLimit" },
+              { count: imageIssue.imageCount, max: imageIssue.maxImages },
+            ),
+          );
+          if (telemetrySeed.localTtft)
+            getLocalTtftObserver()?.exclude(telemetrySeed.localTtft, "rejected");
+          conversationTelemetry?.settleSendResult({
+            seed: telemetrySeed,
+            sessionId: sessionId ?? null,
+            status: "fail",
+            reasonCode: "blocked",
+          });
+          sendAction.reject({ admissionResult: "rejected" });
           return;
         }
         // 外部上下文不走协议附件；按 selection -> code comment -> web -> PPTX 的固定尾块顺序

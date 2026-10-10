@@ -5,3 +5,22 @@
 export type { CliCommand } from "./cli/command.js";
 export type { HubConfig, HubPaths, ShareLimits } from "./config.js";
 export type { HubContext } from "./context.js";
+export type { HubModelConfigSnapshot } from "./store/providerPresets.js";
+export type { PresetModelSettings } from "./store/providerPresetInput.js";
+export type { ControlSyncInput } from "./control/controlInput.js";
+export type { ControlSyncReply, HubModelVersion } from "./control/hubControl.js";
+export type { HubMessage, HubMessageView, PublishHubMessageInput } from "./store/hubMessages.js";
+export type { HubTerminalInfo, TerminalSyncInput } from "./store/terminals.js";
+export type { OfficialMirrorStatus } from "./marketplace/officialMirrorCatalog.js";
+export type { SceneConfig, SaveSceneItemInput } from "./store/scenes.js";
+export {
+  isPersonalClientConfigKey,
+  isUnpublishedClientConfigKey,
+} from "./store/clientConfigInput.js";
+export { parseSharedHelpConfig, parseSharedMarketOrder } from "./store/sharedClientConfigInput.js";
+export type { SharedHelpConfig, SharedMarketOrder } from "./store/sharedClientConfigInput.js";
+export type {
+  HubSkillManifest,
+  HubSkillListing,
+  HubSkillMarketView,
+} from "@tcode/shared/hub-skills";

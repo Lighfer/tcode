@@ -54,7 +54,7 @@
 
 供应商配置只由 `providerSettingsService` 写入。探测 cwd 只来自 `fileService.ensureConversationWorkspace`。欢迎页不另存一份 Key。模板流程与自定义流程共用同一个「待定供应商」记录和同一套探测与完成逻辑（`loginProviderVerify.ts`）。
 
-表单挂载时若本机没有供应商，会先尝试使用 Hub 的推荐模型配置自动完成，失败才回到上面的手动流程，见 `loginHubPresets.spec.md`。
+表单只消费已应用的受管模型 View，没有有效个人连接且用户尚未开始手动配置时可自动完成；Hub 无可用缓存时静默保持手动流程，见 `loginHubPresets.spec.md`。
 
 ## 验收
 

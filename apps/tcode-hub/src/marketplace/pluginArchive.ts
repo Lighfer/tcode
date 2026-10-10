@@ -10,6 +10,8 @@ const MAX_MANIFEST_BYTES = 1024 * 1024;
 const DEFAULT_VERSION = "0.0.0";
 const MANIFEST_PATHS = [
   ".tcode-plugin/plugin.json",
+  // 官方 ZCode 制品保留原清单；只兼容本地内容，不接回官方运行时服务。
+  ".zcode-plugin/plugin.json",
   ".claude-plugin/plugin.json",
   ".codex-plugin/plugin.json",
 ] as const;

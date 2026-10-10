@@ -15,8 +15,7 @@ export interface TaskNavEntry extends WorkspaceNavEntryBase {
   taskId: string;
 }
 
-// "workflow" 是自动化页的顶级「工作流」标签；
-// scheduled / idle 仍是「自动化」标签内部的胶囊。
+// 当前自动化入口支持定时任务与工作流；idle 仅兼容已保存的历史导航。
 export type AutomationsNavigationTab = "scheduled" | "idle" | "workflow";
 
 export type OpenAutomationsMain = (

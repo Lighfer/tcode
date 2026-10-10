@@ -13,6 +13,8 @@ import { createRegistrySelectionProtocolError } from "./provider-registry-select
 export type RuntimeModelFactory = NonNullable<AgentRuntimeDeps["modelFactory"]>;
 
 export interface ProviderRegistryModelSource {
+  /** 有持久化配置源时，在用户执行边界等待最新快照；纯内存 Registry 无需实现。 */
+  refresh?(reason?: string): Promise<unknown>;
   getView(): ProviderRegistryView;
   getProvider(providerId: string): Provider | undefined;
   getModel(providerId: string, modelId: string): ProviderModel | undefined;

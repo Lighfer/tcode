@@ -28,6 +28,7 @@ function parseDeviceIdFromArgs(): string {
 contextBridge.exposeInMainWorld("__TCODE_DEVICE_ID__", parseDeviceIdFromArgs());
 
 import type {
+  HubMessageInboxEntry,
   AppSettings,
   ApplicationIconRequest,
   BrowserViewOperationPayload,
@@ -635,6 +636,24 @@ contextBridge.exposeInMainWorld("tcode", {
   /** 通过 main process 触发原生任务通知 */
   showTaskNotification: (payload: TaskNotificationPayload) =>
     ipcRenderer.send(PlatformChannels.ShowTaskNotification, payload),
+  getHubMessageInbox: (): Promise<readonly HubMessageInboxEntry[]> =>
+    ipcRenderer.invoke(PlatformChannels.GetHubMessageInbox),
+  getHubEndpointOrigin: (): Promise<string | undefined> =>
+    ipcRenderer.invoke(PlatformChannels.GetHubEndpointOrigin),
+  markHubMessageRead: (id: string): Promise<void> =>
+    ipcRenderer.invoke(PlatformChannels.MarkHubMessageRead, id),
+  onHubMessageInboxChanged: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on(PlatformChannels.HubMessageInboxChanged, listener);
+    return () => ipcRenderer.removeListener(PlatformChannels.HubMessageInboxChanged, listener);
+  },
+  onOpenHubMessageInbox: (callback: (id: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, id: unknown) => {
+      if (typeof id === "string" && /^[0-9a-f-]{36}$/u.test(id)) callback(id);
+    };
+    ipcRenderer.on(PlatformChannels.OpenHubMessageInbox, listener);
+    return () => ipcRenderer.removeListener(PlatformChannels.OpenHubMessageInbox, listener);
+  },
   /** 导出日志：打包 ~/.tcode/v2 及外部 agent 日志为 zip 并在 Finder 中显示 */
   exportLogs: (): Promise<{
     success: boolean;

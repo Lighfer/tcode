@@ -1,17 +1,27 @@
 import type { ClientConfigSnapshot } from "@tcode/shared";
 import type { IClientConfigService } from "./clientConfig.js";
+import {
+  createHubPublicConfigReader,
+  type HubPublicConfigDependencies,
+} from "./hubPublicConfigReader.js";
 
 const FAIL_CLOSED_SNAPSHOT: ClientConfigSnapshot = Object.freeze({
   pluginStoreOrder: null,
 });
 
 /**
- * 公开客户端配置不再向 zcode.z.ai 拉灰度 / 强制更新 / 动态工作流。
- * 缺省 fail-closed：动态工作流由调用方视为关闭。
+ * 公开配置由Host只读来源管理，页面不另起下载或接受缓存。
+ * 旧装配没有读取端口时继续保持空安全快照。
  */
-export function createClientConfigService(): IClientConfigService {
+export function createClientConfigService(
+  source?: Pick<IClientConfigService, "getSnapshot"> | HubPublicConfigDependencies,
+): IClientConfigService {
+  if (source && "apiClient" in source) return createHubPublicConfigReader(source);
   return {
-    async getSnapshot() {
+    async getSnapshot(options) {
+      // 原实现固定返回空排序，已有插件排序消费者无法看到 Hub 保存的配置。
+      // 快照事实和主动刷新仍由原所有者负责，服务只沿同一读取端口投影。
+      if (source) return source.getSnapshot(options);
       return { ...FAIL_CLOSED_SNAPSHOT };
     },
   };

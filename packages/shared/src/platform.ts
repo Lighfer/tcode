@@ -13,6 +13,7 @@ import type {
   SaveCliMcpToUserDirectoryRequest,
 } from "./mcp.js";
 import type { AppSettings, Locale } from "./protocol.js";
+import type { HubMessageInboxEntry } from "./hub-message.js";
 import type { ArmsCustomEventPayload, RendererTelemetryEventPayload } from "./telemetry.js";
 import type {
   RendererActionTraceBatchV1,
@@ -656,6 +657,12 @@ export interface IPlatformService {
 
   /** 触发任务状态对应的系统通知，由宿主环境决定是否真正展示 */
   showTaskNotification(payload: TaskNotificationPayload): void;
+  /** 安装级 Hub 纯文本收件箱；远控端由既有 attachment 提供，不另建控制循环。 */
+  getHubMessageInbox?(): Promise<readonly HubMessageInboxEntry[]>;
+  getHubEndpointOrigin?(): Promise<string | undefined>;
+  markHubMessageRead?(id: string): Promise<void>;
+  onHubMessageInboxChanged?(callback: () => void): () => void;
+  onOpenHubMessageInbox?(callback: (id: string) => void): () => void;
 
   /** 通过宿主环境统一上报 UI 侧 telemetry 事件 */
   reportTelemetryEvent(payload: RendererTelemetryEventPayload): Promise<void>;

@@ -3,6 +3,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "../../../scripts/spawn-command.mjs";
 import { assertNoExternalResources, walkFiles } from "./externalResources.mjs";
+import { unknownAdminScriptUrls } from "./adminScriptUrls.mjs";
 
 const HUB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TARGET = join(HUB_ROOT, "dist/admin");
@@ -24,16 +25,10 @@ const INLINE_CODE_PATTERNS = [
  * - React 生产包的错误说明链接，只出现在错误文案中。
  * 其余地址（字体 CDN、统计脚本等）一律视为外联，构建失败。
  */
-const ALLOWED_SCRIPT_URL_PREFIXES = ["http://www.w3.org/", "https://react.dev/errors/"];
-const SCRIPT_URL_PATTERN = /https?:\/\/[^\s"'`)\\]+/giu;
-
 async function assertScriptUrlsKnown(directory) {
   for await (const file of walkFiles(directory)) {
     if (extname(file).toLowerCase() !== ".js") continue;
-    const urls = (await readFile(file, "utf8")).match(SCRIPT_URL_PATTERN) ?? [];
-    const unknown = [...new Set(urls)].filter(
-      (url) => !ALLOWED_SCRIPT_URL_PREFIXES.some((prefix) => url.startsWith(prefix)),
-    );
+    const unknown = unknownAdminScriptUrls(await readFile(file, "utf8"));
     if (unknown.length > 0) {
       throw new Error(`管理页脚本含有未登记的外部地址: ${unknown.join("、")}（${file}）`);
     }

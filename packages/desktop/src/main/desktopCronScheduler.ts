@@ -153,42 +153,15 @@ export function spawnCronScheduler(deps: CronSchedulerDeps): CronSchedulerHandle
       return;
     }
 
+    // 兼容迟到的旧进程消息，明确拒绝已移除的派发能力。
     if (msg.type === "offpeak-dispatch-request") {
-      const host = deps.resolveDispatchHost();
-      if (!host) {
-        // 无可用 host：transient 回执，scheduler 按 off-peak 独立退避重试（顺延不丢弃）。
-        postToScheduler({
-          type: "offpeak-dispatch-result",
-          offPeakTaskId: msg.offPeakTaskId,
-          ok: false,
-          failureKind: "transient",
-          error: "no local host available",
-        });
-        return;
-      }
-      try {
-        host.postMessage({
-          type: HostMessageTypes.OffPeakRun,
-          offPeakTaskId: msg.offPeakTaskId,
-          prompt: msg.prompt,
-          permissionMode: msg.permissionMode,
-          modelSelection: msg.modelSelection,
-          conversationId: msg.conversationId,
-          sessionId: msg.sessionId,
-          serverTicketId: msg.serverTicketId,
-          workspacePath: msg.workspacePath,
-          workspaceIdentity: msg.workspaceIdentity,
-        });
-      } catch (error) {
-        deps.logger.warn("[cron-scheduler] forward OffPeakRun to host failed:", error);
-        postToScheduler({
-          type: "offpeak-dispatch-result",
-          offPeakTaskId: msg.offPeakTaskId,
-          ok: false,
-          failureKind: "transient",
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
+      postToScheduler({
+        type: "offpeak-dispatch-result",
+        offPeakTaskId: msg.offPeakTaskId,
+        ok: false,
+        failureKind: "permanent",
+        error: "闲时任务功能已移除",
+      });
     }
   });
 

@@ -144,6 +144,7 @@ import {
   handleDesktopWindowCloseRequest,
 } from "./desktopWindowLifecycle.js";
 import { resolveTCodeBuiltinProviderConfigFilePath } from "./desktopProviderConfig.js";
+import { createDesktopHubControl } from "./desktopHubControl.js";
 import {
   getCredentialsDir,
   isDockerDaemonAvailable,
@@ -673,6 +674,7 @@ const UPDATE_STATUS_WINDOW_PROGRESS_HEIGHT = 224;
 const UPDATE_STATUS_WINDOW_READY_HEIGHT = UPDATE_STATUS_WINDOW_PROGRESS_HEIGHT - 54;
 const UPDATE_STATUS_WINDOW_TRAFFIC_LIGHT_POSITION = { x: 10, y: 10 } as const;
 const mainSettingService = createSettingService();
+let desktopHubControl: ReturnType<typeof createDesktopHubControl> | undefined;
 const appLaunchGate = createAppLaunchGate();
 const appLaunchCoordinator = createAppLaunchCoordinator(appLaunchGate);
 const appTelemetryCredentialService = createCredentialService();
@@ -1016,6 +1018,8 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   }
 
   markForceQuit(reason);
+  await desktopHubControl?.dispose();
+  desktopHubControl = undefined;
   windowsCuaOperationIndicator.dispose();
   browserScreenshotSurfaceCoordinator.dispose();
   // Bug 根因：资源样本改为 5 分钟窗口后，退出仍直接 stop 会清空未满窗口的数据。
@@ -1932,6 +1936,11 @@ app.whenReady().then(async () => {
   }
 
   await hydratePendingPostUpdateReleaseNotes(mainSettingService);
+  desktopHubControl = createDesktopHubControl({
+    resolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
+    appVersion: TCODE_VERSION || app.getVersion(),
+    listWindows: getApplicationWindowsExcludingCuaIndicator,
+  });
   logWindowsBundledRuntimeIntegrityDiagnostic();
 
   // 启动自动更新检查（后台执行，不阻塞主界面）

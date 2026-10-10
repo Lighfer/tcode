@@ -1,4 +1,5 @@
-import { dirname, join, resolve } from "node:path";
+import { mkdir, realpath } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -24,6 +25,7 @@ const USAGE = `用法: node scripts/smoke-image.mjs [选项]
 
   --platform <平台>   必须与构建机 docker 的原生架构一致（默认取原生架构）
   --skip-bundle       跳过 pnpm bundle（仅在 dist 刚构建完时使用）
+  --data-dir <目录>   测试数据目录，必须位于仓库 .codex-runtime 内；默认 hub-smoke/<时间戳>
   -h, --help          显示本说明`;
 
 async function waitUntilHealthy(runner, container) {
@@ -50,11 +52,40 @@ function removeQuietly(runner, args) {
   }
 }
 
+async function resolveDataDir(input, id) {
+  const runtimeRoot = join(REPO_ROOT, ".codex-runtime");
+  const dataDir = resolve(input ?? join(runtimeRoot, "hub-smoke", id));
+  const inside = (root, target) => {
+    const suffix = relative(root, target);
+    return suffix && suffix.split(sep)[0] !== ".." && !isAbsolute(suffix);
+  };
+  if (!inside(runtimeRoot, dataDir))
+    throw new Error("数据目录必须位于仓库 .codex-runtime 内的隔离子目录");
+  await mkdir(runtimeRoot, { recursive: true });
+  const actualRoot = await realpath(runtimeRoot);
+  let existing = dataDir;
+  for (;;) {
+    try {
+      const actual = await realpath(existing);
+      const target = resolve(actual, relative(existing, dataDir));
+      if (!inside(actualRoot, target))
+        throw new Error("数据目录必须位于仓库 .codex-runtime 内，不能经符号链接越界");
+      break;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      existing = dirname(existing);
+    }
+  }
+  await mkdir(dataDir, { recursive: true });
+  return dataDir;
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
       platform: { type: "string" },
       "skip-bundle": { type: "boolean", default: false },
+      "data-dir": { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -63,6 +94,9 @@ async function main() {
     return;
   }
 
+  const id = Date.now().toString(36);
+  // 测试数据绑定到统一目录，避免命名卷留在 WSL 中而无法一键释放空间。
+  const dataDir = await resolveDataDir(values["data-dir"], id);
   const runner = resolveDockerRunner();
   const nativePlatform = platformOfDockerArch(
     readDocker(runner, ["info", "--format", "{{.Architecture}}"]).trim(),
@@ -77,16 +111,13 @@ async function main() {
     runCommand("pnpm", ["--dir", "apps/tcode-hub", "bundle"], { cwd: REPO_ROOT });
   }
 
-  const id = Date.now().toString(36);
   const image = `tcode-hub-smoke:${id}`;
   const container = `tcode-hub-smoke-${id}`;
-  const volume = `tcode-hub-smoke-${id}`;
   try {
     runDocker(
       runner,
       buildxLoadArgs({ platform, tag: image, contextDir: runner.toDockerPath(HUB_ROOT) }),
     );
-    runDocker(runner, ["volume", "create", volume]);
     runDocker(runner, [
       "run",
       "-d",
@@ -95,7 +126,7 @@ async function main() {
       "-e",
       `HUB_ADMIN_TOKEN=${SMOKE_ADMIN_TOKEN}`,
       "-v",
-      `${volume}:/data`,
+      `${runner.toDockerPath(dataDir)}:/data`,
       image,
     ]);
     runDocker(runner, [
@@ -111,8 +142,8 @@ async function main() {
     console.log(`冒烟全部通过（${platform}，镜像 ${image}）`);
   } finally {
     removeQuietly(runner, ["rm", "-f", container]);
-    removeQuietly(runner, ["volume", "rm", volume]);
     removeQuietly(runner, ["rmi", image]);
+    console.log(`测试数据保留在 ${dataDir}`);
   }
 }
 

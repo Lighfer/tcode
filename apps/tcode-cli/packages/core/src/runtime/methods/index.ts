@@ -126,6 +126,7 @@ import {
   shouldContinueAfterStopHooks,
 } from "./hooks.js";
 import { executeTurn, executeTurnCommand } from "./turn.js";
+import { validatePromptImageAttachments } from "./prompt-image-limit.js";
 import { admitPrompt } from "./prompt-admission.js";
 import { executeManualCompact } from "./compact.js";
 import { autoCompactIfNeeded } from "./compact.js";
@@ -206,6 +207,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.getMode = getMode;
   proto.getPlanEnabled = getPlanEnabled;
   proto.getSessionModelSelection = getSessionModelSelection;
+  proto.validatePromptImageAttachments = validatePromptImageAttachments;
   proto.setSessionModelSelection = setSessionModelSelection;
   proto.setModelFallbackChain = setModelFallbackChain;
   proto.getProjectId = getProjectId;

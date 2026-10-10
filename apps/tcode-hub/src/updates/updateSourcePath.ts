@@ -1,12 +1,9 @@
-import { BUILTIN_RELEASE_URL_PATH } from "../config.js";
-
 const MAX_SEGMENTS = 8;
 const MAX_SEGMENT_LENGTH = 200;
 const MAX_PATH_LENGTH = 512;
 const SEGMENT_PATTERN = /^[A-Za-z0-9._+@() -]+$/u;
 /** 首段为该名称的路径归管理台使用（页面与接口），放进更新源也无法被访问到。 */
 const ADMIN_RESERVED_SEGMENT = "admin";
-const CATALOG_MANAGED_PATH = BUILTIN_RELEASE_URL_PATH.slice(1);
 
 export type UpdateSourceErrorKind = "invalid-path" | "reserved" | "not-found" | "invalid-metadata";
 
@@ -58,18 +55,4 @@ export function parseUpdateSourcePath(rawPath: string): string[] {
     throw invalidPath("admin 目录保留给管理台");
   }
   return segments;
-}
-
-/** 内置模型目录发布文件由目录发布流程维护，直接上传或删除会绕过 revision 规则。 */
-export function assertNotCatalogManaged(segments: readonly string[]): void {
-  if (segments.join("/") === CATALOG_MANAGED_PATH) {
-    throw new UpdateSourceError(
-      "reserved",
-      "该文件由内置模型目录发布流程管理，请使用「模型目录」页面（或 catalog 命令）发布与取消发布",
-    );
-  }
-}
-
-export function isCatalogManagedPath(relativePath: string): boolean {
-  return relativePath === CATALOG_MANAGED_PATH;
 }

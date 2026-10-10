@@ -7,7 +7,6 @@ import {
   listUpdateSourceFiles,
 } from "../updates/updateSource.js";
 import {
-  assertNotCatalogManaged,
   parseUpdateSourcePath,
   UpdateSourceError,
   type UpdateSourceErrorKind,
@@ -40,7 +39,6 @@ function requestSegments(c: Context): string[] {
     const segments = parseUpdateSourcePath(
       new URL(c.req.url).pathname.slice(STATIC_API_PREFIX.length),
     );
-    assertNotCatalogManaged(segments);
     return segments;
   } catch (error) {
     throw translateUpdateSourceError(error);

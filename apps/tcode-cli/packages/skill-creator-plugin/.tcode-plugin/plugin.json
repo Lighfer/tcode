@@ -1,0 +1,10 @@
+{
+  "name": "skill-creator",
+  "version": "0.1.0",
+  "description": "Create, edit, and iterate local TCode skills. Source: ZCode.",
+  "author": {
+    "name": "TCode"
+  },
+  "license": "MIT",
+  "skills": "skills"
+}

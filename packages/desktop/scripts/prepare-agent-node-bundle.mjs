@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "./official-content-plugin-assets.mjs";
 
 // 桌面打包态的 agent 运行时资产：把 agent 的 JS bundle（tcode.cjs）放进 bundled-agents/<platform>/glm，
 // 由 app 内置的 Electron Node runtime（ELECTRON_RUN_AS_NODE）执行，替代以前随包内置的独立 Node 二进制。
@@ -112,24 +113,7 @@ const officialPluginPackages = [
     runtimeBuildScript: "scripts/build.mjs",
     stagedPath: "packages/node-repl-host",
   },
-  {
-    // 内容型插件：商店「创建插件」依赖 filesystem seed 出 plugin-creator 技能。
-    // 无 MCP runtime，但不能只写 definition 不带包，否则 skills.list 永远找不到它。
-    packageName: "plugin-creator-plugin",
-    relativePath: "apps/tcode-cli/packages/plugin-creator-plugin",
-    requiresRuntime: false,
-    requiredSeedPaths: [
-      "skills/plugin-creator/SKILL.md",
-      "skills/plugin-creator/scripts/create-basic-plugin.mjs",
-      "skills/plugin-creator/scripts/marketplace-files.mjs",
-      "skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
-      "skills/plugin-creator/scripts/scaffold-files.mjs",
-      "skills/plugin-creator/scripts/validate-plugin.mjs",
-      "skills/plugin-creator/references/plugin-json-spec.md",
-      "skills/plugin-creator/references/installing-and-updating.md",
-    ],
-    stagedPath: "packages/plugin-creator-plugin",
-  },
+  ...OFFICIAL_CONTENT_PLUGIN_ASSETS.map((plugin) => ({ ...plugin, requiresRuntime: false })),
 ];
 // 随 CLI 内置的技能包（不是插件）：bootstrap 的 resolveBundledSkillRoots 沿官方插件同款候选目录
 // 在 tcode.cjs 旁找 packages/bundled-skills 并原地读取。漏 stage 它，桌面包的 /workflow 会展开成
@@ -148,6 +132,7 @@ const includedOfficialPluginTopLevelPaths = new Set([
   ".mcp.json",
   ".tcode-plugin",
   "README.md",
+  "references",
   // Electron 生产资源复制有独立白名单，遗漏 agents 会让首启 filesystem seed 永久缺少子代理。
   "agents",
   "commands",
@@ -267,6 +252,8 @@ function stageOfficialPlugins() {
       if (!existsSync(sourcePath)) continue;
       cpSync(sourcePath, resolve(targetRoot, entryName), {
         recursive: true,
+        // dist 可映射到运行目录；安装包应包含运行文件本体而非构建机链接。
+        dereference: true,
         filter: shouldCopyOfficialPluginAsset,
       });
     }

@@ -12,6 +12,10 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isPrereleaseVersion, toChannelManifestName } from "./update-feed.mjs";
 
+const clientReleaseNotes = JSON.parse(
+  readFileSync(new URL("../src/main/clientReleaseNotes.json", import.meta.url), "utf8"),
+);
+
 const UPDATE_MANIFEST_NAMES = new Set([
   "latest.yml",
   "latest-mac.yml",
@@ -213,7 +217,7 @@ export function mergeElectronUpdateManifests(manifests) {
  * preview 用户因此不会落后于正式版。
  */
 export function collectReleaseAssets(sourceRoot, outputRoot, options = {}) {
-  const { releaseNotes = "" } = options;
+  const explicitNotes = options.releaseNotes;
   const resolvedSource = resolve(sourceRoot);
   const resolvedOutput = resolve(outputRoot);
 
@@ -268,6 +272,9 @@ export function collectReleaseAssets(sourceRoot, outputRoot, options = {}) {
 
   const mergedNames = [];
   for (const [name, manifest] of mergedByName) {
+    const releaseNotes =
+      explicitNotes ??
+      (manifest.version === clientReleaseNotes.version ? clientReleaseNotes.markdown : "");
     const content = stringifyElectronUpdateManifest({
       ...manifest,
       ...(releaseNotes ? { releaseNotes } : {}),
@@ -316,7 +323,9 @@ if (entryHref === import.meta.url) {
     }
 
     const result = collectReleaseAssets(sourceRoot, outputRoot, {
-      releaseNotes: readReleaseNotes(readFlag(argv, "--notes-file")),
+      ...(readFlag(argv, "--notes-file")
+        ? { releaseNotes: readReleaseNotes(readFlag(argv, "--notes-file")) }
+        : {}),
     });
 
     console.log(

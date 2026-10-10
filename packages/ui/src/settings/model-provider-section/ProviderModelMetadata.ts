@@ -8,12 +8,14 @@ import {
   type ModelConfigObject,
 } from "@tcode/provider";
 
-export type ProviderModelInputFormatDraft = ModelInputFormatData;
+export type ProviderModelInputFormatDraft = Omit<ModelInputFormatData, "maxImages">;
 
 export interface ProviderModelDraftValues {
   idValue: string;
   contextWindowValue: string;
   maxOutputTokensValue: string;
+  /** 空值继承，unlimited明确取消限制，其余是用户输入的整数草稿。 */
+  maxImagesValue?: string;
   inputFormatValue: ProviderModelInputFormatDraft;
   enabledValue?: boolean;
   useRecommendedConfigValue?: boolean;
@@ -36,6 +38,7 @@ export type ProviderModelDraftCommitResult =
         | "id"
         | "contextWindow"
         | "maxOutputTokens"
+        | "maxImages"
         | "inputFormat"
         | "reasoningLevelValues"
         | "reasoningLevelMap";
@@ -65,6 +68,12 @@ export function createProviderModelDraftValues(
       supportsAudio: inputFormat?.supportsAudio ?? false,
       supportsPdf: inputFormat?.supportsPdf ?? false,
     },
+    maxImagesValue:
+      model.personalConfig.properties?.inputFormat?.maxImages === null
+        ? "unlimited"
+        : model.personalConfig.properties?.inputFormat?.maxImages === undefined
+          ? ""
+          : String(model.personalConfig.properties.inputFormat.maxImages),
     enabledValue: model.config.enabled !== false,
     useRecommendedConfigValue: model.useRecommendedConfig !== false,
     clearPersonalConfigValue: false,
@@ -82,6 +91,7 @@ export function createProviderModelDraftValues(
 
 function personalDraftFieldKeys(config: ModelConfigObject): string[] {
   const result: string[] = [];
+  if (config.properties?.inputFormat?.maxImages !== undefined) result.push("maxImagesValue");
   for (const key of [
     "supportsJsonSchemaOutput",
     "supportsNativeWebSearch",
@@ -91,7 +101,7 @@ function personalDraftFieldKeys(config: ModelConfigObject): string[] {
   }
   if (config.optionSpecs?.reasoningLevel?.values != null) result.push("reasoningLevelValuesValue");
   for (const [key, value] of Object.entries(config.properties?.inputFormat ?? {})) {
-    if (value != null) result.push(`inputFormatValue.${key}`);
+    if (key !== "maxImages" && value != null) result.push(`inputFormatValue.${key}`);
   }
   return result;
 }
@@ -144,6 +154,18 @@ export function resolveProviderModelDraftCommit({
   if (!draft.inputFormatValue.supportsText) {
     return { status: "invalid", field: "inputFormat" };
   }
+  const maxImagesText = draft.maxImagesValue?.trim() ?? "";
+  const maxImages =
+    maxImagesText === "unlimited"
+      ? null
+      : maxImagesText
+        ? parsePositiveIntegerDraft(maxImagesText)
+        : undefined;
+  if (
+    (maxImagesText && maxImagesText !== "unlimited" && maxImages === null) ||
+    (typeof maxImages === "number" && maxImages > 1000)
+  )
+    return { status: "invalid", field: "maxImages" };
 
   const reasoningLevelValues = draft.reasoningLevelValuesValue.map((value) => value.trim());
   if (
@@ -176,6 +198,11 @@ export function resolveProviderModelDraftCommit({
       supportsImage: draft.inputFormatValue.supportsImage,
       supportsVideo: draft.inputFormatValue.supportsVideo,
       supportsPdf: draft.inputFormatValue.supportsPdf,
+      maxImages: maxImagesText
+        ? maxImages
+        : useRecommendedConfig
+          ? inherited?.properties?.inputFormat?.maxImages
+          : null,
     },
     outputFormat: currentModel.config.properties?.outputFormat,
     supportsToolCall: currentModel.config.properties?.supportsToolCall,
@@ -221,6 +248,14 @@ export function resolveProviderModelDraftCommit({
       });
     }
   }
+  // 先完成唯一Personal草稿，再判断是否需要properties；只修改上限时也必须实际保存。
+  const personalInput = { ...personalProperties.inputFormat };
+  if (maxImagesText) personalInput.maxImages = maxImages;
+  else if (!useRecommendedConfig) personalInput.maxImages = null;
+  else delete personalInput.maxImages;
+  if (Object.keys(personalInput).length)
+    assignMutable(personalProperties, "inputFormat", personalInput);
+  else deleteMutable(personalProperties, "inputFormat");
   const sparsePersonalConfig: ModelConfigObject = {
     ...currentModel.personalConfig,
     ...resolvePersonalBoolean(

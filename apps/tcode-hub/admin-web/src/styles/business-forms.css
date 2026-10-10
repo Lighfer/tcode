@@ -1,0 +1,179 @@
+.business-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.form-intro {
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-caption);
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-top: 1px solid var(--color-border);
+  padding-top: 20px;
+}
+.form-section__heading h3 {
+  font-size: var(--text-ui-base);
+  font-weight: 600;
+}
+.form-section__heading p {
+  font-size: var(--text-ui-caption);
+  color: var(--color-foreground-subtle);
+  margin-top: 4px;
+}
+.editor-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.editor-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-card);
+  min-width: 0;
+}
+.editor-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.icon-actions {
+  display: flex;
+  gap: 4px;
+}
+.choice-group {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.choice-group legend {
+  font-size: var(--text-ui-caption);
+  font-weight: 500;
+  margin-bottom: 8px;
+}
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.choice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-card);
+  cursor: pointer;
+}
+.choice-chip:has(input:checked) {
+  background: var(--color-info-surface);
+  border-color: var(--color-link);
+  color: var(--color-link);
+}
+.btn--dashed {
+  min-height: 40px;
+  width: 100%;
+  border-style: dashed;
+  background: transparent;
+}
+.business-form .dialog__actions {
+  position: sticky;
+  /* 原负偏移会把操作按钮压出原生弹窗的可视区域，滚动时保持在边界内。 */
+  bottom: 0;
+  z-index: 1;
+  padding-block: 16px;
+  margin-bottom: -20px;
+  background: var(--color-popover);
+  border-top: 1px solid var(--color-border);
+}
+.business-form textarea {
+  resize: vertical;
+  min-height: 110px;
+}
+.model-parameter-card {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.model-parameter-card > summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.model-parameter-body {
+  display: grid;
+  gap: 16px;
+  padding-top: 16px;
+  min-width: 0;
+}
+.model-parameter-advanced > summary {
+  cursor: pointer;
+  color: var(--color-link);
+  min-height: 32px;
+}
+.model-parameter-advanced > .field {
+  margin-top: 16px;
+}
+@media (max-width: 720px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editor-card {
+    padding: 16px;
+  }
+  .business-form .input {
+    font-size: var(--text-mobile-input-safe);
+  }
+  .choice-chip {
+    min-height: 44px;
+  }
+}
+.shared-order-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.shared-order-list li,
+.shared-order-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.shared-order-list__label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shared-order-list__actions {
+  display: flex;
+  gap: 4px;
+}
+.shared-order-add .input {
+  flex: 1;
+  min-width: 0;
+}

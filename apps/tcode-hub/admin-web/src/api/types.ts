@@ -1,19 +1,12 @@
 /** 管理接口的响应结构，与 Hub 的 `/admin/api/*` 保持一致。 */
+import type { PresetModelSettings } from "../../../src/contract.js";
 
-export type CatalogState =
-  | { kind: "missing" }
-  | { kind: "invalid"; reason: string }
-  | {
-      kind: "published";
-      catalog: {
-        revision: number;
-        templates: Array<{ id: string; name: string }>;
-        providerIds: string[];
-        modelRuleCount: number;
-        sizeBytes: number;
-        updatedAt: number;
-      };
-    };
+export type {
+  HubTerminalInfo as TerminalEntry,
+  HubMessageView as MessageEntry,
+  PublishHubMessageInput as MessagePayload,
+  HubModelVersion as ModelVersion,
+} from "../../../src/contract.js";
 
 export interface HubOverview {
   dataDir: string;
@@ -27,7 +20,6 @@ export interface HubOverview {
     shares: number;
     configOverrides: number;
   };
-  catalog: CatalogState;
   updateMetadataFiles: string[];
   landingPageDeployed: boolean;
   adminEnabled: boolean;
@@ -62,6 +54,7 @@ export interface ProviderPresetEntry {
   baseUrl: string;
   modelIds: string[];
   defaultModelId: string;
+  modelSettings?: Record<string, PresetModelSettings>;
   hasApiKey: boolean;
   apiKeyHint: string | null;
   createdAt: number;
@@ -76,6 +69,7 @@ export interface ProviderPresetPayload {
   modelIds: string[];
   defaultModelId: string;
   apiKey?: string | null;
+  modelSettings?: Record<string, PresetModelSettings>;
 }
 
 export interface PluginEntry {
@@ -105,7 +99,6 @@ export interface StaticFileEntry {
   path: string;
   size: number;
   modifiedAt: number;
-  managedBy?: "catalog";
 }
 
 export interface StaticListing {
@@ -113,14 +106,10 @@ export interface StaticListing {
   truncated: boolean;
 }
 
-export interface CatalogPublishResult {
-  outcome: "published" | "unchanged";
-  revision: number;
-  previousRevision: number | null;
-}
-
 export interface UploadedStaticFile {
   path: string;
   size: number;
   sha512: string;
 }
+export type { OfficialMirrorStatus } from "../../../src/contract.js";
+export type { SaveSceneItemInput } from "../../../src/contract.js";

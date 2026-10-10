@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Loader2Icon, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { ModelImageLimitControl } from "@/settings/model-provider-section/ModelImageLimitControl.js";
 import {
   Dialog,
   DialogContent,
@@ -315,10 +316,25 @@ export function ProviderModelMetadataDialog({
                   </div>
                   <ProviderModelInputModalityOptions
                     value={draft.inputFormatValue}
-                    onChange={(inputFormatValue) => onDraftChange({ inputFormatValue })}
+                    onChange={(inputFormatValue) =>
+                      onDraftChange({
+                        inputFormatValue,
+                        ...(!inputFormatValue.supportsImage ? { maxImagesValue: "" } : {}),
+                      })
+                    }
                     personalValue={personalConfig?.properties?.inputFormat}
                     overrideFields={activeOverrides}
                   />
+                  {draft.inputFormatValue.supportsImage ? (
+                    <div className="mt-3">
+                      <ModelImageLimitControl
+                        value={draft.maxImagesValue ?? ""}
+                        inherited={inheritedConfig?.properties?.inputFormat?.maxImages}
+                        allowInherit={draft.useRecommendedConfigValue !== false}
+                        onChange={(maxImagesValue) => onDraftChange({ maxImagesValue })}
+                      />
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </ModelSettingsGroup>

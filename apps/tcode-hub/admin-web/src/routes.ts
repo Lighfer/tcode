@@ -4,9 +4,11 @@ export const ROUTE_IDS = [
   "scenes",
   "presets",
   "plugins",
-  "catalog",
+  "skills",
   "shares",
   "updates",
+  "terminals",
+  "messages",
 ] as const;
 
 export type RouteId = (typeof ROUTE_IDS)[number];

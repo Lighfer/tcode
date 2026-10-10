@@ -1,5 +1,7 @@
 /** English translations */
+import { hubControlEn } from "./hub-control.js";
 const enUS: Record<string, string> = {
+  ...hubControlEn,
   "occupationOnboarding.stepMode": "UI mode",
   "occupationOnboarding.modeTitle": "Choose your UI mode",
   "occupationOnboarding.modeDescription": "How would you like TCode to show its work?",
@@ -4913,6 +4915,19 @@ const enUS: Record<string, string> = {
     "Add file attachments to the current message. You can also paste images directly.",
   "chat.attachments.remove": "Remove attachment",
   "chat.attachments.maxFiles": "You can attach up to {count} attachments",
+  "chat.attachments.imageCountLimit":
+    "You selected {count} images. This model allows up to {max}. Remove images before sending.",
+  "settings.modelProvider.maxImages": "Maximum images",
+  "tcode.error.IMAGE_COUNT_LIMIT_EXCEEDED":
+    "The image count exceeds this model's current limit. Remove some images and retry. Your draft and conversation are preserved.",
+  "settings.modelProvider.maxImagesFixedHint":
+    "For fixed configuration, clearing the count or choosing unlimited removes the limit. Each model request can include at most the specified number of images.",
+  "settings.modelProvider.maxImagesPreset": "Choose image limit",
+  "settings.modelProvider.maxImagesInherit": "Inherit default limit",
+  "settings.modelProvider.maxImagesUnlimited": "Unlimited images",
+  "settings.modelProvider.maxImagesCustom": "Custom count",
+  "settings.modelProvider.maxImagesHint":
+    "Leave blank to inherit the default limit, or choose unlimited to clear it. This limits images sent together in each model request.",
   "chat.attachments.maxFileSize": "Attachments must be {sizeMb} MB or smaller",
   "chat.attachments.readFailed": "Failed to read attachment: {message}",
   "chat.attachments.missingInlineImageContent":

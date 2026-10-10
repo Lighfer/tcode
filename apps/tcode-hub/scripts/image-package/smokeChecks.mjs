@@ -1,7 +1,7 @@
 // 在 Hub 容器内执行的冒烟检查（镜像自带 Node 24，只用内置模块）。
 // 用法：node smoke-checks.mjs before|after；重启容器前后各执行一次，任一检查失败则退出码为 1。
 import { execFile } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -16,6 +16,16 @@ const CONFIG_VALUE = "persisted";
 const ADMIN_TOKEN = process.env.HUB_ADMIN_TOKEN;
 const ADMIN_UPLOAD_NAME = "smoke-admin-upload.bin";
 const ADMIN_UPLOAD_CONTENT = "smoke-admin-upload\n";
+const PRESET_STATE_FILE = "/data/smoke-preset.json";
+const PRESET_KEY = "sk-smoke-only-0123456789";
+const PRESET = {
+  name: "冒烟模型",
+  apiType: "openai-chat-completions",
+  baseUrl: "http://127.0.0.1:9558/v1",
+  modelIds: ["smoke-secondary", "smoke-primary"],
+  defaultModelId: "smoke-primary",
+  apiKey: PRESET_KEY,
+};
 
 let failed = false;
 
@@ -111,6 +121,61 @@ async function checkAdminUploadRoundTrip() {
   assert(gone.status === 404, `删除后仍可取回，状态码 ${gone.status}`);
 }
 
+async function checkProviderPresetRoundTrip() {
+  const headers = { ...(await loginAdmin()), "content-type": "application/json" };
+  const created = await request("127.0.0.1", "/admin/api/provider-presets", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(PRESET),
+  });
+  assert(created.status === 200, `登记状态码 ${created.status}`);
+  const body = await created.json();
+  const id = body?.data?.preset?.id;
+  assert(id && body.data.preset.hasApiKey, "登记没有返回 ID 与 Key 状态");
+  assert(!JSON.stringify(body).includes(PRESET_KEY), "管理响应泄露 Key");
+  const target = `/admin/api/provider-presets/${id}`;
+  for (const [apiKey, expected] of [
+    [undefined, PRESET_KEY],
+    [null, null],
+    [PRESET_KEY, PRESET_KEY],
+  ]) {
+    const updated = await request("127.0.0.1", target, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ ...PRESET, name: "冒烟模型已修改", apiKey }),
+    });
+    assert(updated.status === 200, `修改状态码 ${updated.status}`);
+    assert(!(await updated.text()).includes(PRESET_KEY), "管理修改响应泄露 Key");
+    const client = await request("127.0.0.1", "/api/v1/client/provider-presets");
+    assert(client.headers.get("cache-control") === "no-store", "客户端推荐配置允许缓存");
+    const presets = (await client.json())?.data?.presets;
+    assert(presets?.length === 1 && presets[0].apiKey === expected, "Key 保留、清除或设置语义异常");
+    assert(presets[0].defaultModelId === PRESET.defaultModelId, "默认模型变化");
+  }
+  const listed = await request("127.0.0.1", "/admin/api/provider-presets", { headers });
+  assert(!(await listed.text()).includes(PRESET_KEY), "管理列表泄露 Key");
+  await writeFile(PRESET_STATE_FILE, JSON.stringify({ id, cookie: headers.cookie }));
+}
+
+async function checkProviderPresetAfterRestart() {
+  const { id, cookie } = JSON.parse(await readFile(PRESET_STATE_FILE, "utf8"));
+  const stale = await request("127.0.0.1", "/admin/api/provider-presets", { headers: { cookie } });
+  assert(stale.status === 401, `重启后旧会话状态码 ${stale.status}`);
+  const client = await request("127.0.0.1", "/api/v1/client/provider-presets");
+  const presets = (await client.json())?.data?.presets;
+  assert(
+    presets?.length === 1 && presets[0].id === id && presets[0].apiKey === PRESET_KEY,
+    "重启后推荐配置丢失",
+  );
+  const removed = await request("127.0.0.1", `/admin/api/provider-presets/${id}`, {
+    method: "DELETE",
+    headers: await loginAdmin(),
+  });
+  assert(removed.status === 200, `删除推荐配置状态码 ${removed.status}`);
+  const empty = await (await request("127.0.0.1", "/api/v1/client/provider-presets")).json();
+  assert(empty?.data?.presets?.length === 0, "删除后客户端仍返回推荐配置");
+}
+
 async function checksBeforeRestart() {
   await check("经容器非回环地址访问 /healthz（HUB_HOST=0.0.0.0 生效）", async () => {
     const address = nonLoopbackAddress();
@@ -127,8 +192,8 @@ async function checksBeforeRestart() {
   });
 
   await check("静态目录中的 latest.yml 可取回且内容一致", async () => {
-    mkdirSync(STATIC_DIR, { recursive: true });
-    writeFileSync(`${STATIC_DIR}/latest.yml`, STATIC_CONTENT);
+    await mkdir(STATIC_DIR, { recursive: true });
+    await writeFile(`${STATIC_DIR}/latest.yml`, STATIC_CONTENT);
     const response = await request("127.0.0.1", "/latest.yml");
     assert(response.status === 200, `状态码 ${response.status}`);
     assert((await response.text()) === STATIC_CONTENT, "内容不一致");
@@ -181,6 +246,7 @@ async function checksBeforeRestart() {
   });
 
   await check("经管理接口上传更新源文件后可取回，删除后消失", checkAdminUploadRoundTrip);
+  await check("推荐配置可登记，Key 保留/清除/设置且管理响应脱敏", checkProviderPresetRoundTrip);
 }
 
 async function checksAfterRestart() {
@@ -201,6 +267,7 @@ async function checksAfterRestart() {
     await checkAdminPageServed();
     await loginAdmin();
   });
+  await check("重启后推荐配置持久化，旧会话失效且新会话可删除", checkProviderPresetAfterRestart);
 }
 
 const phase = process.argv[2];

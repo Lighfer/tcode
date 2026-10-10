@@ -1,0 +1,88 @@
+.input-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.input-action .input {
+  min-width: 0;
+  flex: 1;
+}
+.model-choice-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-height: 240px;
+  overflow: auto;
+}
+.model-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  cursor: pointer;
+  min-width: 0;
+}
+.model-choice:has(input:checked) {
+  background: var(--color-info-surface);
+  border-color: var(--color-link);
+}
+.model-choice input {
+  margin-top: 5px;
+}
+.model-choice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-choice strong {
+  display: block;
+  font-size: var(--text-ui-caption);
+  font-weight: 500;
+}
+.model-choice small {
+  font-size: var(--text-ui-sm);
+  color: var(--color-foreground-subtle);
+}
+.empty-hint {
+  padding: 18px;
+  background: var(--color-surface);
+  border-radius: 10px;
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-caption);
+}
+.selection-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-caption);
+}
+.selected-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--color-info-surface);
+  color: var(--color-foreground);
+  overflow-wrap: anywhere;
+}
+.selected-tag button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  padding: 2px;
+  flex: none;
+}
+@media (max-width: 720px) {
+  .model-choice-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .input-action {
+    align-items: stretch;
+  }
+}

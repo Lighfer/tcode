@@ -40,6 +40,7 @@ export function createStdioServices(options: CreateStdioServicesOptions) {
     serviceAuthorityMode: authorityModeParseResult.mode,
     tcodeAgentCommandResolver: options.tcodeAgentCommandResolver,
     remoteAgentNetwork,
+    hubControlOwner: true,
   });
 
   return {

@@ -122,7 +122,18 @@ function setupChannelServer(
 }
 
 /** 存储 web 模式下的远程连接，key 为随机 ID */
-const remoteConnections = new Map<string, RemoteConnection>();
+type HttpServerHandle = ReturnType<typeof serve>;
+const httpLifecycles = new WeakMap<
+  HttpServerHandle,
+  { close: () => Promise<void>; closing?: Promise<void> }
+>();
+
+/** 只关闭此适配器拥有的连接，避免升级后的 WebSocket 留住监听和应用级控制锁。 */
+export function closeHttpServerAndWait(server: HttpServerHandle): Promise<void> {
+  const lifecycle = httpLifecycles.get(server);
+  if (!lifecycle) return Promise.resolve();
+  return (lifecycle.closing ??= lifecycle.close());
+}
 
 function generateId(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -298,8 +309,12 @@ export function createHttpServer(
   options: HttpServerOptions = {},
 ) {
   const app = new Hono();
-  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+  const { injectWebSocket, upgradeWebSocket, wss } = createNodeWebSocket({ app });
   const hostCapabilities = createHostCapabilityStore();
+  // 连接标识只属于创建它的 HTTP 实例；模块级 Map 会让不同服务端实例互相取走连接。
+  const remoteConnections = new Map<string, RemoteConnection>();
+  let closing = false;
+  app.use("*", async (c, next) => (closing ? c.text("服务端正在退出", 503) : next()));
 
   const authToken = options.authToken?.trim();
   if (authToken) {
@@ -354,6 +369,10 @@ export function createHttpServer(
     try {
       const backend = await createRemoteBackend(body);
       const connection = await connectRemote(backend);
+      if (closing) {
+        await connection.disposeAndWait();
+        return c.json({ error: "服务端正在退出" }, 503);
+      }
       const id = generateId();
       remoteConnections.set(id, connection);
 
@@ -421,6 +440,23 @@ export function createHttpServer(
   });
 
   injectWebSocket(server);
+
+  httpLifecycles.set(server, {
+    close: async () => {
+      closing = true;
+      const websocketClosed = new Promise<void>((resolve) => wss.close(() => resolve()));
+      for (const socket of wss.clients) socket.terminate();
+      const remoteDisposals = [...remoteConnections.values()].map((connection) =>
+        connection.disposeAndWait(),
+      );
+      remoteConnections.clear();
+      if ("closeAllConnections" in server) server.closeAllConnections();
+      const httpClosed = new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      await Promise.all([websocketClosed, httpClosed, ...remoteDisposals]);
+    },
+  });
 
   return server;
 }

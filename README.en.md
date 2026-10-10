@@ -68,6 +68,8 @@ Compared with the public [ZCode](https://github.com/zai-org/ZCode) source, TCode
 - A new intranet service, [TCode Hub](apps/tcode-hub/README.md), provides client configuration, the update feed, the plugin marketplace, and conversation sharing that used to depend on the cloud
 - IM bots (Bots) are removed; cloud features such as off-peak tasks, plans and quotas, and official MCP servers are disabled
 - Desktop installers are packaged offline; the repository ships no CI release pipeline
+- Fresh installs default to Chinese; onboarding supports custom OpenAI-compatible endpoints and automatic setup from Hub provider presets
+- An optional Hub admin page, protected by `HUB_ADMIN_TOKEN`, manages scenes, provider presets, plugins, configuration, the model catalog, shares, and update files
 - Plugin Creator is bundled; Settings can enable and edit a custom system role
 - Approval and Plan follow this repo's product rules
 

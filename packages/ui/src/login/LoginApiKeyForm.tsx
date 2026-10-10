@@ -22,7 +22,6 @@ import {
 } from "@/login/LoginApiKeyForm.helpers.js";
 import { LoginApiKeyField } from "@/login/LoginApiKeyField.js";
 import { LoginCustomProviderFields } from "@/login/LoginCustomProviderFields.js";
-import { LoginHubPresetsNotice, LoginHubPresetsProgress } from "@/login/LoginHubPresetsStatus.js";
 import { LoginProviderSelect } from "@/login/LoginProviderSelect.js";
 import { connectLoginApiKeyProvider } from "@/login/loginApiKeyContinue.js";
 import type {
@@ -62,7 +61,8 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
   const [skipping, setSkipping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const custom = useLoginCustomProvider();
-  const hubPresets = useLoginHubPresets(onSaved);
+  const [automaticHubLogin, setAutomaticHubLogin] = useState(true);
+  useLoginHubPresets(onSaved, automaticHubLogin);
   const providerSettingsRead = useProviderSettingsView();
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
@@ -248,11 +248,13 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
     ? custom.canSubmit
     : Boolean(apiKeyValue.trim()) && Boolean(selectedTemplateId);
 
-  if (hubPresets.phase !== "done") return <LoginHubPresetsProgress phase={hubPresets.phase} />;
-
   return (
-    <div className="space-y-4">
-      {hubPresets.reason ? <LoginHubPresetsNotice reason={hubPresets.reason} /> : null}
+    <div
+      className="space-y-4"
+      onInputCapture={() => setAutomaticHubLogin(false)}
+      onPointerDownCapture={() => setAutomaticHubLogin(false)}
+      onKeyDownCapture={() => setAutomaticHubLogin(false)}
+    >
       <div className="space-y-2">
         <h2 className="text-ui-base font-medium text-foreground">
           {intl.formatMessage({ id: "login.apiKey.title" })}

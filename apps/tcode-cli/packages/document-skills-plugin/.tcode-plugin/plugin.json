@@ -1,0 +1,15 @@
+{
+  "name": "document-skills",
+  "version": "0.1.7",
+  "description": "Original ZCode document skills adapted for the TCode offline environment.",
+  "description_i18n": {
+    "zh-CN": "原版文档技能：Word、PDF、演示文档和电子表格，支持创建、编辑、读取与检查。"
+  },
+  "author": {
+    "name": "TCode"
+  },
+  "license": "SEE LICENSE IN skills/*/LICENSE.txt",
+  "skills": "skills",
+  "agents": "agents",
+  "commands": "commands"
+}

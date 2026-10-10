@@ -1,1 +1,1 @@
-export { createHttpServer } from "./http.js";
+export { createHttpServer, closeHttpServerAndWait } from "./http.js";

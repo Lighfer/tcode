@@ -11,6 +11,7 @@ import type {
 } from "@tcode/shared";
 import { compareDocumentPluginPriority, isPluginCommand, isUserCommand } from "@tcode/shared";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
+import { isUserFacingPlugin } from "@/settings/internalPluginVisibility.js";
 
 function canonicalPluginName(value: string): string {
   return value.trim().toLocaleLowerCase();
@@ -21,7 +22,10 @@ export function selectBuiltInPlugins(
   installedPlugins: readonly TCodeInstalledPluginSummary[],
 ): TCodePluginInfo[] {
   const installedIds = new Set(installedPlugins.map((plugin) => plugin.id));
-  return plugins.filter((plugin) => plugin.source === "official" && !installedIds.has(plugin.id));
+  return plugins.filter(
+    (plugin) =>
+      isUserFacingPlugin(plugin) && plugin.source === "official" && !installedIds.has(plugin.id),
+  );
 }
 
 interface PluginSettingsGroups {
@@ -37,7 +41,9 @@ export function partitionPluginsForSettings(
   plugins: readonly TCodePluginInfo[],
   builtInPluginIds: ReadonlySet<string>,
 ): PluginSettingsGroups {
-  const materializedPlugins = plugins.filter((plugin) => plugin.packageStatus !== "missing");
+  const materializedPlugins = plugins.filter(
+    (plugin) => isUserFacingPlugin(plugin) && plugin.packageStatus !== "missing",
+  );
   return {
     installed: materializedPlugins.filter((plugin) => !builtInPluginIds.has(plugin.id)),
     builtIn: materializedPlugins
@@ -53,8 +59,9 @@ export function filterPluginsByQuery(
   locale = "en-US",
 ): TCodePluginInfo[] {
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  if (!normalizedQuery) return [...plugins];
-  return plugins.filter((plugin) => {
+  const userFacingPlugins = plugins.filter(isUserFacingPlugin);
+  if (!normalizedQuery) return userFacingPlugins;
+  return userFacingPlugins.filter((plugin) => {
     const candidate = itemsById?.get(plugin.id);
     const item = candidate?.id === plugin.id ? candidate : undefined;
     const display = resolveManagedPluginDisplay(plugin, item, locale);
@@ -78,7 +85,7 @@ export function selectPluginsForScope(
   // User / Workspace 已经由 plugins/list(configScope) 返回各自的配置投影。
   // 这里不能再按 enabledSource/rootSource 做“归属”过滤，否则 Workspace 会丢掉继承 User
   // 的 Host inventory，User 也会被当前 Workspace override 污染后的来源字段误删。
-  return [...plugins];
+  return plugins.filter(isUserFacingPlugin);
 }
 
 export function selectSkillsForScope(

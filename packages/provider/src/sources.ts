@@ -1,5 +1,6 @@
 import { ProviderConfigMap, ProviderTemplateMap, type ModelConfigRules } from "./config/index.js";
 import type { AccountProviderStates } from "./account-provider-state.js";
+import type { ModelSelection } from "@tcode/shared/model-selection";
 
 export interface ProviderSource<TSnapshot> {
   read(): Promise<TSnapshot>;
@@ -16,6 +17,16 @@ export interface ProviderConfigSnapshot {
   readonly tcodeBuiltinModelRules: ModelConfigRules;
   readonly personalModels: ModelConfigRules;
   readonly personalProviderOrder?: readonly string[];
+  readonly hubManaged?: HubManagedProviderConfigSnapshot;
+}
+
+/** 独立受管事实投影；不携带网络、磁盘或窗口对象。 */
+export interface HubManagedProviderConfigSnapshot {
+  readonly revision: string;
+  readonly providers: ProviderConfigMap;
+  readonly models: ModelConfigRules;
+  readonly providerOrder?: readonly string[];
+  readonly defaultModelSelection?: ModelSelection;
 }
 
 export interface AccountProviderConfigSnapshot {
@@ -29,7 +40,24 @@ export interface AccountProviderConfigSnapshot {
 export function createFailClosedAccountProviderConfigSnapshot(
   config: ProviderConfigSnapshot,
 ): AccountProviderConfigSnapshot {
-  return createAccountProviderConfigSnapshot(config.tcodeBuiltinRevision, ProviderConfigMap.empty());
+  return createAccountProviderConfigSnapshot(
+    config.tcodeBuiltinRevision,
+    ProviderConfigMap.empty(),
+  );
+}
+
+/** 官方账号已下线；空投影始终由当前配置派生，不保存另一份启动版本。 */
+export class FailClosedAccountProviderConfigSource implements ProviderSource<AccountProviderConfigSnapshot> {
+  constructor(readonly configSource: ProviderSource<ProviderConfigSnapshot>) {}
+
+  async read(): Promise<AccountProviderConfigSnapshot> {
+    return createFailClosedAccountProviderConfigSnapshot(await this.configSource.read());
+  }
+
+  onDidChange(listener: (reason: string) => void): () => void {
+    // 目录变化后必须重新派生版本，否则 Registry 的版本保护会一直保留旧模型集合。
+    return this.configSource.onDidChange(listener);
+  }
 }
 
 export function createAccountProviderConfigSnapshot(

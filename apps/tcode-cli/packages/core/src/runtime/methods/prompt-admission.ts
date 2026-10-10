@@ -4,6 +4,7 @@ import type { PromptRuntimeCommand } from "../command-queue.js";
 import { createRuntimeCommandId } from "../command-queue.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { enqueueCancellableRuntimeCommand } from "./runtime-command-submit.js";
+import { validatePromptImageAttachments } from "./prompt-image-limit.js";
 import type {
   ActiveTurnStartReservation,
   ExecuteTurnOptions,
@@ -23,6 +24,7 @@ export async function admitPrompt(
   attachments?: Parameters<AgentRuntimeInternal["executeTurn"]>[1],
   options?: PromptAdmissionOptions,
 ): Promise<PromptAdmissionReceipt> {
+  validatePromptImageAttachments.call(this, attachments, options?.intent?.modelSelection, options?.modelExecution?.requestDependencies);
   const promotionLeaseOnly =
     options?.requireIdle === true &&
     this.foregroundPromotionLease !== undefined &&

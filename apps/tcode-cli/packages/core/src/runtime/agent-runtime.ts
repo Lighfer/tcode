@@ -353,6 +353,8 @@ export interface AgentRuntime {
     traceContext?: TraceContext,
   ): Promise<void>;
   getSessionModelSelection(): ModelSelection | undefined;
+  /** 只读输入预检，不建立回合、队列项或持久化历史。 */
+  validatePromptImageAttachments(attachments?: TurnState["attachments"], selection?: ModelSelection, requestDependencies?: import("@tcode/contracts").ModelRequestDependencies): void;
   setSessionModelSelection(selection: ModelSelection | undefined): void;
   getProjectId(): ProjectId;
   ensureSessionPersistedForExternalActivity(

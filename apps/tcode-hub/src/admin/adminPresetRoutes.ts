@@ -35,7 +35,7 @@ export function registerAdminPresetRoutes(app: Hono, hub: HubContext): void {
     const body = await readJsonBody(c);
     try {
       const preset = hub.providerPresets.update(c.req.param("id"), parseProviderPresetInput(body));
-      if (!preset) throw new AdminHttpError(404, "推荐模型配置不存在");
+      if (!preset) throw new AdminHttpError(404, "模型配置不存在");
       return c.json(okEnvelope({ preset: toAdminPreset(preset) }));
     } catch (error) {
       throw toHttpError(error);
@@ -43,9 +43,13 @@ export function registerAdminPresetRoutes(app: Hono, hub: HubContext): void {
   });
 
   app.delete("/admin/api/provider-presets/:id", (c) => {
-    if (!hub.providerPresets.remove(c.req.param("id"))) {
-      throw new AdminHttpError(404, "推荐模型配置不存在");
+    try {
+      if (!hub.providerPresets.remove(c.req.param("id"))) {
+        throw new AdminHttpError(404, "模型配置不存在");
+      }
+      return c.json(okEnvelope({ removed: true }));
+    } catch (error) {
+      throw toHttpError(error);
     }
-    return c.json(okEnvelope({ removed: true }));
   });
 }

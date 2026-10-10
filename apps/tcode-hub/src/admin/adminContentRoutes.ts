@@ -1,18 +1,13 @@
 import type { Hono } from "hono";
-import {
-  CatalogError,
-  describePublishedRelease,
-  publishBuiltinRelease,
-  removePublishedRelease,
-} from "../catalog/builtinRelease.js";
 import type { HubContext } from "../context.js";
 import { okEnvelope } from "../http/envelope.js";
 import { collectHubOverview } from "../overview.js";
+import { resolvePublicOrigin } from "../http/publicUrl.js";
 import { discardShare, purgeExpiredShares } from "../share/shareLifecycle.js";
 import { ClientConfigError, DEFAULT_CLIENT_CONFIGS } from "../store/clientConfigs.js";
 import { parseSceneConfigs } from "../store/scenes.js";
 import { AdminHttpError } from "./adminError.js";
-import { readJsonBody, readTextBody } from "./adminBody.js";
+import { readJsonBody } from "./adminBody.js";
 
 const OWNER_PREFIX_LENGTH = 8;
 
@@ -20,13 +15,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** 概览、客户端配置、场景模板、模型目录与分享：均为对现有存储的薄封装，业务规则由存储层与发布模块承担。 */
+function publicPluginName(plugin: Record<string, unknown>): string {
+  const localized = plugin.displayName_i18n;
+  if (isRecord(localized) && typeof localized["zh-CN"] === "string") return localized["zh-CN"];
+  return typeof plugin.displayName === "string" ? plugin.displayName : String(plugin.name);
+}
+
+/** 概览、客户端配置、场景模板与分享：均为对现有存储的薄封装，业务规则由存储层与发布模块承担。 */
 export function registerAdminContentRoutes(app: Hono, hub: HubContext): void {
   app.get("/admin/api/overview", async (c) => c.json(okEnvelope(await collectHubOverview(hub))));
 
+  app.get("/admin/api/config/options", (c) => {
+    const local = hub.plugins.list();
+    const plugins = [
+      ...local.map((plugin) => ({
+        id: `${plugin.name}@tcode-hub`,
+        name: plugin.name,
+        category: plugin.category ?? "other",
+      })),
+      ...hub.mirror
+        .entries(resolvePublicOrigin(c, hub.config.publicUrl))
+        .filter((plugin) => !local.some((item) => item.name === plugin.name))
+        .map((plugin) => ({
+          id: `${plugin.name}@tcode-hub`,
+          name: publicPluginName(plugin),
+          category: typeof plugin.category === "string" ? plugin.category : "other",
+        })),
+    ];
+    return c.json(okEnvelope({ plugins }));
+  });
+
   app.get("/admin/api/config", (c) =>
     c.json(
-      okEnvelope({ defaults: DEFAULT_CLIENT_CONFIGS, overrides: hub.clientConfigs.overrides() }),
+      okEnvelope({
+        defaults: DEFAULT_CLIENT_CONFIGS,
+        overrides: hub.clientConfigs.overrides(),
+      }),
     ),
   );
   app.put("/admin/api/config/:key", async (c) => {
@@ -36,6 +60,19 @@ export function registerAdminContentRoutes(app: Hono, hub: HubContext): void {
     }
     try {
       hub.clientConfigs.set(c.req.param("key"), body.value);
+    } catch (error) {
+      if (error instanceof ClientConfigError) throw new AdminHttpError(400, error.message);
+      throw error;
+    }
+    return c.json(okEnvelope({ overrides: hub.clientConfigs.overrides() }));
+  });
+  app.put("/admin/api/config", async (c) => {
+    const body = await readJsonBody(c);
+    if (!isRecord(body) || Object.keys(body).length !== 1 || !isRecord(body.overrides)) {
+      throw new AdminHttpError(400, "请求体必须只包含 overrides 配置对象");
+    }
+    try {
+      hub.clientConfigs.merge(body.overrides);
     } catch (error) {
       if (error instanceof ClientConfigError) throw new AdminHttpError(400, error.message);
       throw error;
@@ -58,27 +95,6 @@ export function registerAdminContentRoutes(app: Hono, hub: HubContext): void {
     }
     hub.scenes.replaceAll(scenes);
     return c.json(okEnvelope({ count: scenes.length }));
-  });
-
-  app.get("/admin/api/catalog", async (c) =>
-    c.json(okEnvelope(await describePublishedRelease(hub.paths))),
-  );
-  app.put("/admin/api/catalog", async (c) => {
-    const text = await readTextBody(c);
-    try {
-      return c.json(okEnvelope(await publishBuiltinRelease(hub.paths, text)));
-    } catch (error) {
-      if (error instanceof CatalogError) {
-        throw new AdminHttpError(error.kind === "conflict" ? 409 : 400, error.message);
-      }
-      throw error;
-    }
-  });
-  app.delete("/admin/api/catalog", async (c) => {
-    if (!(await removePublishedRelease(hub.paths))) {
-      throw new AdminHttpError(404, "当前未发布内置模型目录");
-    }
-    return c.json(okEnvelope({ removed: true }));
   });
 
   app.get("/admin/api/shares", (c) =>

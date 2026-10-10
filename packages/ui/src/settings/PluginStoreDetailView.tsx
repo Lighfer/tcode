@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- 商店详情页把 hero/示例提示词/组件分区/信息区/高级折叠组织为一个连贯页面，与截图 1:1 对齐。 */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useHubEndpointOrigin } from "@/hooks/useHubEndpointOrigin.js";
 import {
   Anchor,
   ArrowRight,
@@ -104,6 +105,7 @@ export function PluginStoreDetailView({
   const displayName = resolveItemDisplayName(item, locale);
   const description = resolveItemDescription(item, locale);
   const heroImage = item.listing?.heroImage;
+  const hubOrigin = useHubEndpointOrigin();
   const examplePrompts =
     resolveLocalizedList(locale, item.listing?.examplePrompts, item.listing?.examplePromptsI18n) ??
     [];
@@ -191,7 +193,7 @@ export function PluginStoreDetailView({
       </div>
 
       {/* Hero 区：横幅图上垂直堆叠示例提示词胶囊；无图但有提示词 → 纯胶囊列表；两者皆无 → 不渲染。 */}
-      {isTrustedImageUrl(heroImage) || examplePrompts.length > 0 ? (
+      {isTrustedImageUrl(heroImage, hubOrigin) || examplePrompts.length > 0 ? (
         <HeroSection
           item={item}
           displayName={displayName}
@@ -255,7 +257,9 @@ function HeroSection({
   onUsePrompt: (item: StorePluginItem, prompt: string) => void;
 }) {
   const [heroFailed, setHeroFailed] = useState(false);
-  const showHeroImage = isTrustedImageUrl(heroImage) && !heroFailed;
+  const hubOrigin = useHubEndpointOrigin();
+  useEffect(() => setHeroFailed(false), [heroImage]);
+  const showHeroImage = isTrustedImageUrl(heroImage, hubOrigin) && !heroFailed;
   const prompts = examplePrompts.map((prompt) => {
     const documentIcon = resolveExamplePromptDocumentIcon(prompt);
     return (

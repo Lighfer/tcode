@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { HubDatabase } from "./database.js";
 import type { ProviderPresetApiType, ProviderPresetInput } from "./providerPresetInput.js";
+import type { PresetModelSettings } from "./providerPresetInput.js";
 
-/** 管理员登记的推荐模型配置；Key 以明文保存，下发范围与风险见 hub.spec.md「推荐模型配置」。 */
+/** 管理员登记的模型配置；Key 以明文保存，下发范围与风险见 hub.spec.md「模型配置」。 */
 interface ProviderPreset {
   id: string;
   name: string;
@@ -11,6 +12,7 @@ interface ProviderPreset {
   apiKey: string | null;
   modelIds: string[];
   defaultModelId: string;
+  modelSettings: Record<string, PresetModelSettings>;
   createdAt: number;
   updatedAt: number;
 }
@@ -23,8 +25,21 @@ interface PresetRow {
   api_key: string | null;
   model_ids: string;
   default_model_id: string;
+  model_settings: string;
   created_at: number;
   updated_at: number;
+}
+
+/** 持久 Hub 身份与单调版本一起标识配置事实，不能用时间戳判断多次快速保存的先后。 */
+interface ModelConfigStateRow {
+  instance_id: string;
+  model_revision: number;
+}
+
+export interface HubModelConfigSnapshot {
+  readonly instanceId: string;
+  readonly revision: number;
+  readonly presets: readonly ReturnType<typeof toClientPreset>[];
 }
 
 /** 名称（不区分英文字母大小写）与已有配置重复。 */
@@ -48,12 +63,13 @@ function toPreset(row: PresetRow): ProviderPreset {
     apiKey: row.api_key,
     modelIds: JSON.parse(row.model_ids) as string[],
     defaultModelId: row.default_model_id,
+    modelSettings: JSON.parse(row.model_settings) as Record<string, PresetModelSettings>,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-/** 客户端接口的输出：含 Key 明文，只有客户端首次自动配置需要。 */
+/** 客户端接口的输出：含共享Key，供现有安装级监督器持续同步。 */
 export function toClientPreset(preset: ProviderPreset) {
   return {
     id: preset.id,
@@ -63,7 +79,14 @@ export function toClientPreset(preset: ProviderPreset) {
     apiKey: preset.apiKey,
     modelIds: preset.modelIds,
     defaultModelId: preset.defaultModelId,
+    ...(Object.keys(preset.modelSettings).length ? { modelSettings: preset.modelSettings } : {}),
   };
+}
+
+/** 0.0.6严格解码器不接受新增字段；旧接口与未声明能力的控制请求保持原形状。 */
+export function toLegacyClientPreset(preset: ProviderPreset) {
+  const { modelSettings: _settings, ...legacy } = toClientPreset(preset);
+  return legacy;
 }
 
 function describeKeyHint(apiKey: string | null): string | null {
@@ -82,6 +105,7 @@ export function toAdminPreset(preset: ProviderPreset) {
     modelIds: preset.modelIds,
     defaultModelId: preset.defaultModelId,
     hasApiKey: preset.apiKey !== null,
+    ...(Object.keys(preset.modelSettings).length ? { modelSettings: preset.modelSettings } : {}),
     apiKeyHint: describeKeyHint(preset.apiKey),
     createdAt: preset.createdAt,
     updatedAt: preset.updatedAt,
@@ -89,9 +113,33 @@ export function toAdminPreset(preset: ProviderPreset) {
 }
 
 export class ProviderPresetStore {
-  constructor(private readonly db: HubDatabase) {}
+  readonly #listeners = new Set<() => void>();
 
-  /** 按创建先后排序：第一项是客户端首次自动配置时验证连通性的供应商。 */
+  constructor(private readonly db: HubDatabase) {
+    this.db
+      .prepare(
+        "INSERT OR IGNORE INTO hub_control_state (singleton, instance_id, model_revision) VALUES (1, ?, 0)",
+      )
+      .run(randomUUID());
+  }
+
+  getSnapshot(): HubModelConfigSnapshot {
+    const state = this.db
+      .prepare("SELECT instance_id, model_revision FROM hub_control_state WHERE singleton = 1")
+      .get() as unknown as ModelConfigStateRow;
+    return {
+      instanceId: state.instance_id,
+      revision: state.model_revision,
+      presets: this.list().map(toClientPreset),
+    };
+  }
+
+  onDidChange(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  /** 按创建先后排序，持续同步保留管理员维护的稳定配置ID。 */
   list(): ProviderPreset[] {
     const rows = this.db
       .prepare("SELECT * FROM provider_presets ORDER BY created_at, rowid")
@@ -117,26 +165,30 @@ export class ProviderPresetStore {
       apiKey: input.apiKey ?? null,
       modelIds: input.modelIds,
       defaultModelId: input.defaultModelId,
+      modelSettings: input.modelSettings ?? {},
       createdAt: now,
       updatedAt: now,
     };
-    this.db
-      .prepare(
-        `INSERT INTO provider_presets
-           (id, name, api_type, base_url, api_key, model_ids, default_model_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        preset.id,
-        preset.name,
-        preset.apiType,
-        preset.baseUrl,
-        preset.apiKey,
-        JSON.stringify(preset.modelIds),
-        preset.defaultModelId,
-        now,
-        now,
-      );
+    this.commitChange(() => {
+      this.db
+        .prepare(
+          `INSERT INTO provider_presets
+           (id, name, api_type, base_url, api_key, model_ids, default_model_id, created_at, updated_at, model_settings)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          preset.id,
+          preset.name,
+          preset.apiType,
+          preset.baseUrl,
+          preset.apiKey,
+          JSON.stringify(preset.modelIds),
+          preset.defaultModelId,
+          now,
+          now,
+          JSON.stringify(preset.modelSettings),
+        );
+    });
     return preset;
   }
 
@@ -153,30 +205,82 @@ export class ProviderPresetStore {
       apiKey: input.apiKey === undefined ? current.apiKey : input.apiKey,
       modelIds: input.modelIds,
       defaultModelId: input.defaultModelId,
+      modelSettings:
+        input.modelSettings ??
+        Object.fromEntries(
+          input.modelIds.flatMap((modelId) =>
+            Object.hasOwn(current.modelSettings, modelId)
+              ? [[modelId, current.modelSettings[modelId]!]]
+              : [],
+          ),
+        ),
       updatedAt: Date.now(),
     };
-    this.db
-      .prepare(
-        `UPDATE provider_presets
+    // 相同内容的重试不是新事实，不能反复唤醒全部在线终端。
+    if (
+      current.name === updated.name &&
+      current.apiType === updated.apiType &&
+      current.baseUrl === updated.baseUrl &&
+      current.apiKey === updated.apiKey &&
+      current.defaultModelId === updated.defaultModelId &&
+      JSON.stringify(current.modelIds) === JSON.stringify(updated.modelIds) &&
+      JSON.stringify(current.modelSettings) === JSON.stringify(updated.modelSettings)
+    ) {
+      return current;
+    }
+    this.commitChange(() => {
+      this.db
+        .prepare(
+          `UPDATE provider_presets
          SET name = ?, api_type = ?, base_url = ?, api_key = ?, model_ids = ?,
-             default_model_id = ?, updated_at = ?
+             default_model_id = ?, updated_at = ?, model_settings = ?
          WHERE id = ?`,
-      )
-      .run(
-        updated.name,
-        updated.apiType,
-        updated.baseUrl,
-        updated.apiKey,
-        JSON.stringify(updated.modelIds),
-        updated.defaultModelId,
-        updated.updatedAt,
-        id,
-      );
+        )
+        .run(
+          updated.name,
+          updated.apiType,
+          updated.baseUrl,
+          updated.apiKey,
+          JSON.stringify(updated.modelIds),
+          updated.defaultModelId,
+          updated.updatedAt,
+          JSON.stringify(updated.modelSettings),
+          id,
+        );
+    });
     return updated;
   }
 
   remove(id: string): boolean {
-    return Number(this.db.prepare("DELETE FROM provider_presets WHERE id = ?").run(id).changes) > 0;
+    if (!this.find(id)) return false;
+    this.commitChange(() => {
+      this.db.prepare("DELETE FROM provider_presets WHERE id = ?").run(id);
+    });
+    return true;
+  }
+
+  private commitChange(write: () => void): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      write();
+      this.db
+        .prepare(
+          "UPDATE hub_control_state SET model_revision = model_revision + 1 WHERE singleton = 1",
+        )
+        .run();
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    // 持久提交先于唤醒控制请求；观察者失败不能把已成功的保存变成写入失败。
+    for (const listener of this.#listeners) {
+      try {
+        listener();
+      } catch {
+        // 下一次有界同步仍会读取已提交的完整快照。
+      }
+    }
   }
 
   private find(id: string): ProviderPreset | undefined {

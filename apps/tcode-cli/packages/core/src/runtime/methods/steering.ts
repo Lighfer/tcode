@@ -31,6 +31,7 @@ import type {
 } from "../deps.js";
 import { cloneModelSelection } from "../model-selection.js";
 import { createRuntimeModel } from "./runtime-model.js";
+import { validatePromptImageAttachments } from "./prompt-image-limit.js";
 import {
   buildUserContentFromTurn,
   measureUtf8Bytes,
@@ -60,6 +61,7 @@ export async function steerTurn(
   input: string | TurnSteerInput,
 ): Promise<TurnSteerResult> {
   const request = typeof input === "string" ? { input } : input;
+  validatePromptImageAttachments.call(this, request.attachments, request.intent?.modelSelection);
   const activeTurn = this.activeTurn;
   const inputSize = measureUtf8Bytes(request.input);
   const inputPreview = previewInput(request.input);
@@ -204,6 +206,7 @@ export async function enqueueDeferredInput(
   input: string | TurnSteerInput,
 ): Promise<TurnSteerResult> {
   const request = typeof input === "string" ? { input } : input;
+  validatePromptImageAttachments.call(this, request.attachments, request.intent?.modelSelection);
   const inputSize = measureUtf8Bytes(request.input);
   const inputPreview = previewInput(request.input);
   const traceContext = request.traceContext ?? this.rootTraceContext;

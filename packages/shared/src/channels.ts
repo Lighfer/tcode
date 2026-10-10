@@ -8,6 +8,7 @@ import type {
   SaveCliMcpToUserDirectoryRequest,
 } from "./index.js";
 import type { AppSettings, Locale } from "./protocol.js";
+import type { HubMessageInboxEntry } from "./hub-message.js";
 import type { StorageCleanRequest, StorageCleanResult, StorageUsageSnapshot } from "./storage.js";
 import type {
   ArmsCustomEventPayload,
@@ -111,6 +112,8 @@ export const ServiceChannels = {
   ClientConfig: "client-config",
   /** TCode 客户端场景配置服务 */
   ClientScenes: "client-scenes",
+  /** 安装级 Hub 收件箱投影，不承载同步下载。 */
+  HubMessages: "hub-messages",
   /** Skills 管理服务 */
   Skills: "skills",
   /** SSH 远程 skills 同步服务 */
@@ -315,6 +318,11 @@ export const PlatformChannels = {
   ConfigureFinalArmsCustomEventsE2E: "tcode:e2e:configure-final-arms-custom-events",
   /** Renderer → Main：触发任务完成/失败的系统通知 */
   ShowTaskNotification: "tcode:show-task-notification",
+  GetHubMessageInbox: "tcode:get-hub-message-inbox",
+  GetHubEndpointOrigin: "tcode:get-hub-endpoint-origin",
+  MarkHubMessageRead: "tcode:mark-hub-message-read",
+  HubMessageInboxChanged: "tcode:hub-message-inbox-changed",
+  OpenHubMessageInbox: "tcode:open-hub-message-inbox",
   /** Main → Preload：通知 renderer 播放任务通知提示音 */
   TaskNotificationSound: "tcode:task-notification-sound",
   /** Main → Preload：用户点击了系统通知，携带 taskId 让 renderer 跳转到对应任务 */
@@ -492,6 +500,8 @@ export const HostMessageTypes = {
   BrowserExecuteResult: "browser-execute-result",
   /** main → host：本地视频 canonical path 授权结果 */
   LocalMediaPreviewPathAuthorizeResult: "local-media-preview-path-authorize-result",
+  HubMessageInboxResult: "hub-message-inbox-result",
+  HubMessageInboxChanged: "hub-message-inbox-changed",
   /** Main → Host：全局前台 TCode 窗口派生的 producer focus fact。 */
   CuaPipFocusChanged: "cua-pip-focus-changed",
   /** main → host：要求 Host 现读本地 Source，并同步指定 Remote Environment。 */
@@ -514,6 +524,7 @@ export const HostResponseTypes = {
   RemoteWorkspaceClosed: "remote-workspace-closed",
   /** host 进程日志上报 */
   Log: "log",
+  HubMessageInboxRequest: "hub-message-inbox-request",
   /** host 内拉起新的 agent 子进程 */
   AgentProcessSpawned: "agent-process-spawned",
   /** host 内 agent runtime 首次通过模型执行门禁 */
@@ -872,6 +883,14 @@ export interface PlatformChannelMap {
     request: TaskNotificationPayload;
     response: void;
   };
+  [PlatformChannels.GetHubMessageInbox]: {
+    request: void;
+    response: readonly HubMessageInboxEntry[];
+  };
+  [PlatformChannels.MarkHubMessageRead]: { request: string; response: void };
+  [PlatformChannels.GetHubEndpointOrigin]: { request: void; response: string | undefined };
+  [PlatformChannels.HubMessageInboxChanged]: { request: void; response: void };
+  [PlatformChannels.OpenHubMessageInbox]: { request: string; response: void };
   [PlatformChannels.TaskNotificationSound]: {
     request: void;
     response: void;

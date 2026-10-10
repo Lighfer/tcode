@@ -48,12 +48,12 @@ TCode 面向内网，运行时不得主动访问互联网。
 - `packages/shared/src/env.ts` 的 `TCODE_TELEMETRY_ENABLED` 固定为 `false`，环境变量无法打开。不得新增任何审计、统计、崩溃或使用数据的上报通道，`telemetryGuard.test.ts` 必须保持通过。
 - 新增联网能力默认关闭，并在设置里提供显式开关（参照 WebFetch / WebSearch），开关关闭时不得发出请求。
 - Chromium / Electron 自带的联网（拼写词典下载、组件更新等）同样算外联，参照 `desktopSpellcheckPolicy.ts`；升级 Electron 后重新验证。
-- 智谱 / Z.ai 账号、OAuth、套餐、闲时任务、官方 MCP 只保留惰性守卫（`officialMcpInert`、`offPeakInert` 等测试），不要恢复。
+- 智谱 / Z.ai 账号、OAuth、套餐、官方 MCP 保留惰性守卫；闲时任务已移除，仅保留历史读取兼容与防接线守卫（`officialMcpInert`、`offPeakInert` 等测试），不要恢复。
 
 ## Hub 优先
 
-- 原本依赖云端的服务端能力（客户端配置、场景模板、更新源、插件市场、会话分享、内置模型目录）统一由 `apps/tcode-hub` 提供，不在客户端里另起服务端。
-- Hub 是单进程、无登录鉴权的内网服务，不提供遥测、统计、审计接口。行为与接口先改 `hub.spec.md` 再实现，客户端与 Hub 的契约用 `apps/tcode-hub/test/*ClientContract.test.ts` 固定。
+- 原本依赖云端的服务端能力（客户端配置、场景模板、更新源、插件市场、会话分享、技能市场）统一由 `apps/tcode-hub` 提供，不在客户端里另起服务端。
+- Hub 是单进程内网服务，客户端接口与更新源无需登录，管理页由 `HUB_ADMIN_TOKEN` 保护；不提供遥测、统计、审计接口。行为与接口先改 `hub.spec.md` 再实现，客户端与 Hub 的契约用 `apps/tcode-hub/test/*ClientContract.test.ts` 固定。
 - 客户端优先只改端点指向，保留上游原有调用路径，便于同步上游。
 
 ## 离线发版

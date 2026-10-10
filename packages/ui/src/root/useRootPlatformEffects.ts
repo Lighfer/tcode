@@ -219,6 +219,10 @@ export function useRootPlatformEffects({
           useTCodeSessionStore
             .getState()
             .setActiveTaskId(targetWorkspacePath, taskId, targetWorkspaceIdentity);
+          // 通知和分享复用显式定位请求，使独立主视图也能回到目标会话。
+          useTCodeSessionStore
+            .getState()
+            .requestTimelineBottom(targetWorkspacePath, taskId, targetWorkspaceIdentity);
           return;
         }
       }
@@ -481,14 +485,7 @@ export function useRootPlatformEffects({
         importOperationRef.current = null;
         setShareImportRevision((revision) => revision + 1);
       });
-  }, [
-    activateTabByPath,
-    addTab,
-    baseServices,
-    intl,
-    locale,
-    shareImportRevision,
-  ]);
+  }, [activateTabByPath, addTab, baseServices, intl, locale, shareImportRevision]);
 
   useEffect(() => {
     if (!isDesktop || !shouldPublishCompleteWorkspaceSnapshot(hasCompletedFullTabRestore)) {

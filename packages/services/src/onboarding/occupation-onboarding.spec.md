@@ -1,39 +1,31 @@
-# 职业引导自动弹出
+# 初始化流程退役
 
 ## 行为
 
-职业引导（OccupationOnboarding）只对真正的首次使用自动弹出。关闭必须落盘，重启不再自动出现。设置里手动打开不受此限制。
+不再挂载模型初始化、工作方向选择及新手引导弹窗。全新用户直接进入主界面，默认编程模式和工作区记忆开启。保留已有明确的个人选择。缺少模型不阻止进入设置或工作区，通过模型设置完成连接。
 
-```text
-启动
-  → IOnboardingRecordService.shouldOnboard（唯一自动弹出判定）
-        │
-        ├─ 当前身份已有 onboarding-record 条目 → 不自动弹
-        ├─ settings.onboardingOccupation 已有值（老用户/已答过） → 不自动弹
-        └─ 否则自动弹
-关闭 / Esc
-  → dismissAutoOnboarding
-        │
-        ├─ 已有条目 → 空操作
-        └─ 否则写入跳过形态记录（各选项为 null）
-              不改 settings 的职业/模式/偏好
-设置「打开引导」
-  → 只走 UI requested，不经过 shouldOnboard
+设置侧栏的“引导”和常规页的“打开引导”随初始化流程一起移除，不能保留指向已退役页面的入口。旧引导记录仅保留读取兼容，不再触发页面。
+
+```mermaid
+sequenceDiagram
+  participant Root as 客户端启动
+  participant Settings as 个人设置
+  participant Main as 工作区界面
+  Root->>Settings: 读取已保存的偏好
+  Settings-->>Root: 已保存值或默认编程模式、记忆开启
+  Root->>Main: 直接展示主界面
+  Note over Main: 无模型时仍可打开模型设置
 ```
-
-- `shouldOnboard` 是自动弹出的唯一判定；UI 不另做第二套「是否老用户」写入
-- 完成或跳过整份向导仍走 `appendRecord` + 写 settings，语义不变
-- 关闭不是完成向导：不把职业写成 `other`，只记「这人已经看过并关掉了」
 
 ## 所有者
 
-`IOnboardingRecordService` 拥有自动弹出判定和关闭落盘。`OccupationOnboarding` 只发送关闭命令并隐藏本次界面。
+Root 决定主界面的启动入口；AppSettings 持有个人界面模式及记忆开关，沿用现有持久化通道。模型配置由模型设置页管理。历史 onboarding-record 不再参与启动导航。
 
 ## 验收
 
-- 全新安装、无记录且 settings 无职业：启动自动弹出
-- settings 已有 `onboardingOccupation`：启动不自动弹，即便还没有 record
-- 当前身份已有 record：启动不自动弹
-- 自动弹出后点关闭或 Esc：写入 record，重启不再自动弹；settings 职业不被改成 other
-- 设置里手动打开再关闭：不覆盖已有 record
-- 服务不可用时，UI 回退为「settings 没有职业才当需要引导」
+- 新安装且没有模型、职业或引导记录：直接进入主界面。
+- 新安装默认编程模式，工作区记忆开启。
+- 旧用户明确选择的界面模式及记忆开关不被覆盖。
+- 模型设置仍可正常新增个人模型及使用 Hub 受管模型。
+- 设置侧栏、常规页均不再显示初始化流程入口。
+- 重启、创建工作区和新建会话均不重新打开初始化流程。

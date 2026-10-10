@@ -1,3 +1,4 @@
+import { applyHubSkillRuntimeEnv } from "@tcode/shared/node";
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { applyBashSourcesToExecutionRequest } from "./bash-startup-script.js";
 import { createBashResourceTelemetry } from "./bash-resource-telemetry.js";
@@ -60,11 +61,11 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
   }
 
   protected async prepareChildSpawn(request: ExecutionRequest): Promise<PreparedChildSpawn> {
-    const env = buildExecutionEnv(request.env, {
+    const env = await applyHubSkillRuntimeEnv(buildExecutionEnv(request.env, {
       network: this.options.network,
       platform: this.platform,
       processEnv: this.processEnv,
-    });
+    }));
     const resolvedCommand = resolveExecutionCommand(request.command, {
       cwd: request.cwd,
       env,

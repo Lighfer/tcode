@@ -52,6 +52,12 @@ import { ingestHostNetworkObservations } from "./desktopNetworkTelemetry.js";
 import { ingestCliResourceSample } from "./processResourceCliSource.js";
 import { ingestHostSelfResourceSample } from "./processResourceSelfHeapSource.js";
 import { buildHostE2ECoverageEnv } from "./e2eCoverage.js";
+import {
+  readDesktopHubMessageInbox,
+  readDesktopHubEndpointOrigin,
+  markDesktopHubMessageRead,
+  onDesktopHubInboxChanged,
+} from "./desktopHubControl.js";
 
 export interface WindowBootstrapOptions {
   restoreSession?: boolean;
@@ -254,6 +260,14 @@ export function spawnHostProcess(
     },
   });
 
+  const unsubscribeInbox = onDesktopHubInboxChanged(() => {
+    try {
+      child.postMessage({ type: HostMessageTypes.HubMessageInboxChanged });
+    } catch {
+      /* 退出中的 attachment 不接收旁路消息。 */
+    }
+  });
+  child.once("exit", unsubscribeInbox);
   dependencies.logger.info(
     `[spawnHostProcess] forked host process for (${label}), pid=${child.pid}`,
   );
@@ -341,6 +355,33 @@ export function spawnHostProcess(
 
     if (result.data.type === HostResponseTypes.SessionCreateTelemetry) {
       dependencies.onSessionCreateTelemetry?.(result.data);
+      return;
+    }
+
+    if (result.data.type === HostResponseTypes.HubMessageInboxRequest) {
+      const request = result.data;
+      void (async () => {
+        if (request.action === "mark-read" && request.id)
+          await markDesktopHubMessageRead(request.id);
+        const messages = await readDesktopHubMessageInbox();
+        const endpointOrigin = await readDesktopHubEndpointOrigin();
+        child.postMessage({
+          type: HostMessageTypes.HubMessageInboxResult,
+          requestId: request.requestId,
+          messages,
+          ...(endpointOrigin ? { endpointOrigin } : {}),
+        });
+      })().catch(() => {
+        try {
+          child.postMessage({
+            type: HostMessageTypes.HubMessageInboxResult,
+            requestId: request.requestId,
+            messages: [],
+          });
+        } catch {
+          /* 已退出的 Host 不再接收回复。 */
+        }
+      });
       return;
     }
 

@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { describePublishedRelease, type PublishedState } from "./catalog/builtinRelease.js";
 import type { HubContext } from "./context.js";
 import { isUpdateMetadataName } from "./updates/updateMetadata.js";
 
@@ -17,7 +16,6 @@ interface HubOverview {
     shares: number;
     configOverrides: number;
   };
-  catalog: PublishedState;
   /** 更新源根目录下的更新元数据文件名（latest.yml 等）。 */
   updateMetadataFiles: string[];
   landingPageDeployed: boolean;
@@ -51,7 +49,6 @@ export async function collectHubOverview(hub: HubContext): Promise<HubOverview> 
       shares: hub.shares.listConfirmed().length,
       configOverrides: Object.keys(hub.clientConfigs.overrides()).length,
     },
-    catalog: await describePublishedRelease(hub.paths),
     updateMetadataFiles: await listUpdateMetadataFiles(hub.paths.staticDir),
     landingPageDeployed: existsSync(join(hub.config.webDir, "index.html")),
     adminEnabled: hub.config.admin.token !== null,

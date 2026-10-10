@@ -10,7 +10,7 @@ import type { HubContext } from "../context.js";
 import { AdminHttpError } from "./adminError.js";
 
 const MEGABYTE = 1024 * 1024;
-/** JSON 与文本请求体（场景、模型目录等）的上限，与客户端拉取目录的响应体上限一致。 */
+/** 管理接口 JSON 与文本请求体的上限。 */
 const MAX_TEXT_BODY_BYTES = 10 * MEGABYTE;
 
 function limitMessage(limitBytes: number): string {
@@ -42,8 +42,8 @@ export async function readTextBody(
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function readJsonBody(c: Context): Promise<unknown> {
-  const text = await readTextBody(c);
+export async function readJsonBody(c: Context, limitBytes?: number): Promise<unknown> {
+  const text = await readTextBody(c, limitBytes);
   try {
     return JSON.parse(text);
   } catch {

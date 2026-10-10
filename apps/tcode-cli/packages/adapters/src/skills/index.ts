@@ -1,3 +1,4 @@
+import { resolveHubSkillContent } from "@tcode/shared/node";
 // ============================================================
 // Node Skill Adapter
 // ============================================================
@@ -29,6 +30,7 @@ const DEFAULT_MAX_SKILL_BYTES = 100_000;
 const MAX_PLUGIN_MANIFEST_SEARCH_DEPTH = 5;
 const PLUGIN_MANIFEST_RELATIVE_PATHS = [
   ".tcode-plugin/plugin.json",
+  ".zcode-plugin/plugin.json",
   ".claude-plugin/plugin.json",
   ".codex-plugin/plugin.json",
   ".cursor-plugin/plugin.json",
@@ -117,7 +119,7 @@ export class NodeSkillAdapter implements SkillPort {
       ? await readFirstBytes(metadata.path, maxBytes)
       : await readFile(metadata.path);
     const rawContent = buffer.toString("utf8");
-    const content = stripFrontmatter(rawContent).trim();
+    const content = await resolveHubSkillContent(metadata.directory, stripFrontmatter(rawContent).trim());
 
     return {
       metadata,

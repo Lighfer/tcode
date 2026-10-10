@@ -10,17 +10,8 @@ import {
   type TraceContext,
 } from "@tcode/contracts";
 import type { ToolEntry, ToolHandler } from "../types.js";
-import { assertNotOffPeakTurn } from "./off-peak.js";
 
 const MAX_SEND_MESSAGE_MODEL_BYTES = 4096;
-/**
- * SendMessage 续跑已完成子 Agent 走
- * resumeTerminalAgentInBackground，不携带闲时轮的 subagentModelOverride，子 Agent 按父会话
- * 常驻选择重建模型，请求全部计入用户 Coding Plan。闲时轮内子 Agent 均为前台同步完成，
- * SendMessage 唯一有意义的用途就是这条泄漏路径，因此直接拒绝。
- */
-const OFF_PEAK_SEND_MESSAGE_HINT =
-  "Spawn a new foreground Agent with the full context instead of resuming a completed one.";
 
 const SEND_MESSAGE_PROVIDER_DESCRIPTION = [
   "# SendMessage",
@@ -47,10 +38,14 @@ const SEND_MESSAGE_TOOL_OUTPUT_SCHEMA = {
 
 const sendMessageHandler: ToolHandler = async (input, context) => {
   const parsed = SendMessageInputSchema.parse(input) as SendMessageInput;
-  assertNotOffPeakTurn(context, SEND_MESSAGE_TOOL_NAME, {
-    hint: OFF_PEAK_SEND_MESSAGE_HINT,
-    recoverable: true,
-  });
+  // 历史闲时运行上下文仍不能通过续跑子任务绕过执行边界。
+  if (context.offPeakTurn) {
+    throw createCoreError(CoreErrorType.PermissionDenied, "闲时任务功能已移除，不能续跑子任务", {
+      context: { toolCallId: context.toolCallId, toolName: SEND_MESSAGE_TOOL_NAME },
+      recoverable: false,
+      retryable: false,
+    });
+  }
 
   if (!context.subagentPort?.sendMessage) {
     throw createCoreError(

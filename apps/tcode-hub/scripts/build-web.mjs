@@ -17,6 +17,8 @@ runCommand("pnpm", ["--filter", "@tcode/web", "build"], {
 await rm(TARGET, { recursive: true, force: true });
 await cp(WEB_DIST, TARGET, {
   recursive: true,
+  // 开发输出可能位于目录链接中；镜像必须包含文件本体，不能保留开发机的路径。
+  dereference: true,
   filter: (source) => extname(source).toLowerCase() !== ".map",
 });
 

@@ -29,6 +29,7 @@ const DEFAULT_MODEL_REQUEST_MEDIA_BUDGET_BYTES = 40 * 1024 * 1024;
 
 interface MediaBlockRef {
   blockIndex: number;
+  isImage: boolean;
   requestBytes: number;
   messageIndex: number;
   protected: boolean;
@@ -58,6 +59,7 @@ export function projectMessagesForModelMediaPolicy(
   const capabilityProjection = projectMessagesForInputFormat(messages, inputFormat);
   const mediaBudgetProjection = projectMessagesForMediaBudget(capabilityProjection.messages, {
     latestRealUserMessageIndex: options.latestRealUserMessageIndex,
+    maxImages: inputFormat.supportsImage ? (inputFormat.maxImages ?? undefined) : undefined,
   });
   return {
     capabilityProjection,
@@ -68,6 +70,7 @@ export function projectMessagesForModelMediaPolicy(
 
 interface MediaBudgetProjectionOptions {
   latestRealUserMessageIndex?: number;
+  maxImages?: number;
   maxMediaBytes?: number;
   preserveLatestUserMedia?: boolean;
 }
@@ -77,6 +80,10 @@ export function projectMessagesForMediaBudget(
   options: MediaBudgetProjectionOptions = {},
 ): MediaBudgetProjection {
   const maxMediaBytes = options.maxMediaBytes ?? DEFAULT_MODEL_REQUEST_MEDIA_BUDGET_BYTES;
+  const maxImages = options.maxImages ?? Number.POSITIVE_INFINITY;
+  if (options.maxImages !== undefined && (!Number.isInteger(maxImages) || maxImages < 1 || maxImages > 1000)) {
+    throw createCoreError(CoreErrorType.ConfigurationError, "模型图片数量上限必须是1至1000的整数", { recoverable: true });
+  }
   if (!Number.isFinite(maxMediaBytes) || maxMediaBytes < 0) {
     throw createCoreError(CoreErrorType.ConfigurationError, "Invalid model request media budget", {
       context: { maxMediaBytes },
@@ -89,8 +96,9 @@ export function projectMessagesForMediaBudget(
       : resolveLatestRealUserMessageIndex(messages, options.latestRealUserMessageIndex);
   const mediaBlocks = collectMediaBlocks(messages, latestUserIndex);
   const totalMediaBytes = sumMediaBytes(mediaBlocks);
+  const totalImageCount = mediaBlocks.filter((block) => block.isImage).length;
 
-  if (totalMediaBytes <= maxMediaBytes) {
+  if (totalMediaBytes <= maxMediaBytes && totalImageCount <= maxImages) {
     return {
       messages,
       omittedMediaCount: 0,
@@ -101,6 +109,15 @@ export function projectMessagesForMediaBudget(
   }
 
   const protectedMedia = mediaBlocks.filter((block) => block.protected);
+  const protectedImageCount = protectedMedia.filter((block) => block.isImage).length;
+  if (protectedImageCount > maxImages) {
+    // 服务端拒绝发生在历史写入之后会让后续请求反复失败；原媒体投影先拒绝本次超限图片，旧历史只改请求副本。
+    const error = createCoreError(CoreErrorType.InvalidInput, `本次包含${protectedImageCount}张图片，模型最多允许${maxImages}张，请移除图片后重试。`, {
+      context: { maxImages, imageCount: protectedImageCount }, recoverable: true,
+    });
+    error.code = "IMAGE_COUNT_LIMIT_EXCEEDED";
+    throw error;
+  }
   const protectedMediaBytes = sumMediaBytes(protectedMedia);
   if (protectedMediaBytes > maxMediaBytes) {
     const errorCode = MEDIA_BUDGET_CURRENT_ATTACHMENT_TOO_LARGE_ERROR_CODE;
@@ -120,15 +137,18 @@ export function projectMessagesForMediaBudget(
 
   const retainedKeys = new Set(protectedMedia.map(mediaKey));
   let remainingBytes = maxMediaBytes - protectedMediaBytes;
+  let remainingImages = maxImages - protectedImageCount;
   const historicalMedia = mediaBlocks
     .filter((block) => !block.protected)
     .sort(
       (left, right) => right.messageIndex - left.messageIndex || right.blockIndex - left.blockIndex,
     );
   for (const media of historicalMedia) {
+    if (media.isImage && remainingImages <= 0) continue;
     if (media.requestBytes > remainingBytes) continue;
     retainedKeys.add(mediaKey(media));
     remainingBytes -= media.requestBytes;
+    if (media.isImage) remainingImages -= 1;
   }
 
   const messagesWithBudget = messages.map((message, messageIndex) => ({
@@ -198,6 +218,7 @@ function collectMediaBlocks(
       if (requestBytes === 0) return;
       mediaBlocks.push({
         blockIndex,
+        isImage: block.type === "image",
         requestBytes,
         messageIndex,
         protected: messageIndex === latestUserIndex,

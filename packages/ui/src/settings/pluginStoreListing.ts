@@ -17,6 +17,7 @@ import {
   TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
 } from "@tcode/shared";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
+import { isUserFacingPlugin } from "@/settings/internalPluginVisibility.js";
 
 export {
   formatCanonicalPluginName,
@@ -292,7 +293,7 @@ export function buildStoreItems(input: {
       ...(metaById.get(info.id) ? { installedMeta: metaById.get(info.id) } : {}),
     });
   }
-  return [...items.values()];
+  return [...items.values()].filter(isUserFacingPlugin);
 }
 
 /** 公开分段：Featured（bundled featured 名单按序）+ 分类聚合（无分类归 other，排最后）。 */

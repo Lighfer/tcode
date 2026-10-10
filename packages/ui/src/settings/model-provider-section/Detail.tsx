@@ -9,6 +9,7 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useProviderSettingsView } from "@/hooks/useProviderSettingsView.js";
 import type { ModelProviderNavItem } from "./constants.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
+import { HubManagedProviderCard } from "./HubManagedProviderCard.js";
 import { ModelProviderLoadingCard } from "./StatusCards.js";
 
 export function ModelProviderSectionDetail({
@@ -88,6 +89,14 @@ export function ModelProviderSectionDetail({
   }
 
   const customProvider = selectedNavItem.provider;
+  if (customProvider.managedBy === "hub")
+    return (
+      <HubManagedProviderCard
+        key={customProvider.providerId}
+        provider={customProvider}
+        onTestModel={onTestModel}
+      />
+    );
   const customApiKeyUrl = customProvider.templateId
     ? getProviderFormApiKeyManagementUrl(customProvider)
     : undefined;

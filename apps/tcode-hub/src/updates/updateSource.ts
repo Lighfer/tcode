@@ -15,11 +15,7 @@ import {
   MAX_UPDATE_METADATA_BYTES,
   validateUpdateMetadata,
 } from "./updateMetadata.js";
-import {
-  assertNotCatalogManaged,
-  isCatalogManagedPath,
-  UpdateSourceError,
-} from "./updateSourcePath.js";
+import { UpdateSourceError } from "./updateSourcePath.js";
 
 const MAX_LISTED_FILES = 2000;
 
@@ -28,7 +24,6 @@ interface UpdateSourceFile {
   size: number;
   modifiedAt: number;
   /** 由其它流程维护的文件，界面上不提供上传与删除。 */
-  managedBy?: "catalog";
 }
 
 interface UpdateSourceListing {
@@ -64,7 +59,6 @@ export async function listUpdateSourceFiles(staticDir: string): Promise<UpdateSo
           path: relative,
           size: info.size,
           modifiedAt: info.mtimeMs,
-          ...(isCatalogManagedPath(relative) ? { managedBy: "catalog" as const } : {}),
         });
       }
     }
@@ -134,7 +128,6 @@ export async function installUpdateSourceFile(
   stagedFile: string,
   segments: readonly string[],
 ): Promise<void> {
-  assertNotCatalogManaged(segments);
   const { root, target } = await resolveTarget(staticDir, segments);
   await assertWritableFile(target);
   if (isUpdateMetadataName(segments.at(-1)!)) {
@@ -156,7 +149,6 @@ export async function deleteUpdateSourceFile(
   staticDir: string,
   segments: readonly string[],
 ): Promise<void> {
-  assertNotCatalogManaged(segments);
   const { root, target } = await resolveTarget(staticDir, segments);
   const info = await lstat(target).catch(() => null);
   if (!info?.isFile()) throw new UpdateSourceError("not-found", "文件不存在");

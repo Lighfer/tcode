@@ -5,31 +5,23 @@ import {
 } from "@tcode/provider";
 import { NodeTCodeBuiltinProviderConfigSource } from "./tcode-builtin-provider-config-source.js";
 import {
-  EndpointScopedTCodeBuiltinSource,
-  type EndpointScopedTCodeBuiltinSourceOptions,
-} from "./endpoint-scoped-tcode-builtin-source.js";
-import {
-  TCodeBuiltinRemoteSynchronizer,
-  type TCodeBuiltinRemoteSynchronizerOptions,
-  type TCodeBuiltinRefreshResult,
-} from "./tcode-builtin-remote-synchronizer.js";
-import {
   NodePersonalProviderConfigRepository,
   type PersonalProviderConfigRecoveryEvent,
 } from "./personal-provider-config-repository.js";
+import {
+  NodeHubManagedProviderConfigSource,
+  type NodeHubManagedProviderConfigSourceOptions,
+} from "./hub-managed-provider-config-source.js";
 
 export interface NodeProviderConfigRuntimeOptions {
   readonly tcodeBuiltinFilePath: string;
-  readonly tcodeBuiltinActiveFilePath?: string;
-  readonly tcodeBuiltinRemote?: Omit<TCodeBuiltinRemoteSynchronizerOptions, "source">;
-  readonly tcodeBuiltinEnvironment?: Omit<
-    EndpointScopedTCodeBuiltinSourceOptions,
-    "bundledFilePath"
-  >;
   readonly onTCodeBuiltinRefreshError?: (error: unknown) => void;
   readonly onPersonalConfigRecovery?: (event: PersonalProviderConfigRecoveryEvent) => void;
   readonly onPersonalConfigPollingError?: (error: unknown) => void;
   readonly personalFilePath: string;
+  readonly hubManagedFilePath?: string;
+  readonly hubManagedResolveEndpointOrigin?: NodeHubManagedProviderConfigSourceOptions["resolveEndpointOrigin"];
+  readonly hubManagedPollingIntervalMs?: number | false;
   readonly personalPollingIntervalMs?: number | false;
   readonly importLegacy?: (
     tcodeBuiltin: ProviderConfigLayerSnapshot,
@@ -40,11 +32,9 @@ export interface NodeProviderConfigRuntimeOptions {
 /** 组装一个 Node.js 进程内共享的 TCode Built-in/Personal Config 运行边界。 */
 export class NodeProviderConfigRuntime {
   readonly configService: ProviderConfigService;
-  readonly #tcodeBuiltinSource:
-    | NodeTCodeBuiltinProviderConfigSource
-    | EndpointScopedTCodeBuiltinSource;
+  readonly #tcodeBuiltinSource: NodeTCodeBuiltinProviderConfigSource;
   readonly #personalRepository: NodePersonalProviderConfigRepository;
-  readonly #remoteSynchronizer?: TCodeBuiltinRemoteSynchronizer;
+  readonly #hubManagedSource?: NodeHubManagedProviderConfigSource;
   readonly #onRemoteRefreshError?: (error: unknown) => void;
   #startPromise: Promise<void> | null = null;
   #disposed = false;
@@ -53,24 +43,13 @@ export class NodeProviderConfigRuntime {
   #checkInFlight: Promise<void> | null = null;
 
   constructor(options: NodeProviderConfigRuntimeOptions) {
-    this.#tcodeBuiltinSource = options.tcodeBuiltinEnvironment
-      ? new EndpointScopedTCodeBuiltinSource({
-          bundledFilePath: options.tcodeBuiltinFilePath,
-          ...options.tcodeBuiltinEnvironment,
-        })
-      : new NodeTCodeBuiltinProviderConfigSource({
-          bundledFilePath: options.tcodeBuiltinFilePath,
-          activeFilePath: options.tcodeBuiltinActiveFilePath,
-          watch: options.watch,
-        });
-    this.#remoteSynchronizer =
-      options.tcodeBuiltinRemote &&
-      this.#tcodeBuiltinSource instanceof NodeTCodeBuiltinProviderConfigSource
-        ? new TCodeBuiltinRemoteSynchronizer({
-            source: this.#tcodeBuiltinSource,
-            ...options.tcodeBuiltinRemote,
-          })
-        : undefined;
+    // 模型目录已退役；只读随包基础规则，不再接受旧端点缓存或远端覆盖。
+    this.#tcodeBuiltinSource = new NodeTCodeBuiltinProviderConfigSource({
+      bundledFilePath: options.tcodeBuiltinFilePath,
+      activeFilePath: options.tcodeBuiltinFilePath,
+      bundledOnly: true,
+      watch: options.watch,
+    });
     this.#onRemoteRefreshError = options.onTCodeBuiltinRefreshError;
     this.#personalRepository = new NodePersonalProviderConfigRepository({
       filePath: options.personalFilePath,
@@ -83,16 +62,34 @@ export class NodeProviderConfigRuntime {
           }
         : {}),
     });
+    if (options.hubManagedFilePath)
+      this.#hubManagedSource = new NodeHubManagedProviderConfigSource({
+        filePath: options.hubManagedFilePath,
+        resolveEndpointOrigin: options.hubManagedResolveEndpointOrigin,
+        pollingIntervalMs: options.hubManagedPollingIntervalMs,
+      });
     this.configService = new ProviderConfigService({
       tcodeBuiltinSource: this.#tcodeBuiltinSource,
       personalRepository: this.#personalRepository,
+      hubManagedSource: this.#hubManagedSource,
     });
   }
 
   resolveTCodeBuiltinActiveFilePath(): Promise<string> {
-    return this.#tcodeBuiltinSource instanceof NodeTCodeBuiltinProviderConfigSource
-      ? Promise.resolve(this.#tcodeBuiltinSource.activeFilePath)
-      : this.#tcodeBuiltinSource.resolveActiveFilePath();
+    return Promise.resolve(this.#tcodeBuiltinSource.activeFilePath);
+  }
+
+  async getHubPersonalKeyStatus(providerId: string): Promise<{ configured: boolean }> {
+    const source = this.#hubManagedSource;
+    if (!source || !(await source.read()).providers.has(providerId))
+      throw new Error("受管模型不存在");
+    return { configured: Boolean((await source.personalKeys.read())[providerId]) };
+  }
+
+  async saveHubPersonalKey(providerId: string, key: string | null): Promise<void> {
+    await this.getHubPersonalKeyStatus(providerId);
+    await this.#hubManagedSource!.personalKeys.save(providerId, key);
+    await this.configService.read();
   }
 
   get personalRepository(): import("@tcode/provider").PersonalProviderConfigRepository {
@@ -112,11 +109,7 @@ export class NodeProviderConfigRuntime {
       if (this.#disposed) return;
       void this.#checkBackground();
       // Managed Worker 无下载配置也无恢复 owner，不建立周期任务。
-      if (
-        this.#remoteSynchronizer ||
-        this.#tcodeBuiltinSource instanceof EndpointScopedTCodeBuiltinSource ||
-        this.#checkListeners.size > 0
-      ) {
+      if (this.#checkListeners.size > 0) {
         this.#checkTimer = setInterval(() => {
           void this.#checkBackground();
         }, 60_000);
@@ -130,12 +123,8 @@ export class NodeProviderConfigRuntime {
     return startPromise;
   }
 
-  refreshTCodeBuiltin(options?: { readonly force?: boolean }): Promise<TCodeBuiltinRefreshResult> {
-    if (this.#disposed) return Promise.resolve("disposed");
-    if (this.#tcodeBuiltinSource instanceof EndpointScopedTCodeBuiltinSource) {
-      return this.#tcodeBuiltinSource.refresh(options);
-    }
-    return this.#remoteSynchronizer?.refresh(options) ?? Promise.resolve("skipped");
+  refreshTCodeBuiltin(_options?: { readonly force?: boolean }): Promise<"disposed" | "skipped"> {
+    return Promise.resolve(this.#disposed ? "disposed" : "skipped");
   }
 
   #checkBackground(): Promise<void> {
@@ -163,9 +152,9 @@ export class NodeProviderConfigRuntime {
     if (this.#checkTimer) clearInterval(this.#checkTimer);
     this.#checkTimer = null;
     this.#checkListeners.clear();
-    this.#remoteSynchronizer?.dispose();
     this.configService.dispose();
     this.#personalRepository.dispose();
+    this.#hubManagedSource?.dispose();
     this.#tcodeBuiltinSource.dispose();
   }
 }

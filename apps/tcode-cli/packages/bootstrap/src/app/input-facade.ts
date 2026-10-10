@@ -1,4 +1,5 @@
 import type { AgentRuntime, TurnAttachment, TurnResult } from "@tcode/core";
+import { countImageAttachments } from "@tcode/shared/model-image-limit";
 import {
   SessionEventType,
   traceContextToLogContext,
@@ -100,6 +101,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
     promptInput: ReturnType<typeof normalizePromptInput>,
     options?: SubmitPromptOptions,
   ): Promise<TurnResult> => {
+    if (countImageAttachments(promptInput.attachments)) deps.runtime.validatePromptImageAttachments(promptInput.attachments, options?.intent?.modelSelection, options?.modelExecution?.requestDependencies);
     const storedAttachments = await externalizePromptAttachments(promptInput.attachments, {
       artifactStore: deps.artifactStore,
       sessionId: deps.sessionId,
@@ -144,6 +146,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
     promptInput: ReturnType<typeof normalizePromptInput>,
     options?: SubmitPromptOptions,
   ): Promise<{ input: string; storedAttachments?: TurnAttachment[] }> => {
+    if (countImageAttachments(promptInput.attachments)) deps.runtime.validatePromptImageAttachments(promptInput.attachments, options?.intent?.modelSelection, options?.modelExecution?.requestDependencies);
     const storedAttachments = await externalizePromptAttachments(promptInput.attachments, {
       artifactStore: deps.artifactStore,
       sessionId: deps.sessionId,

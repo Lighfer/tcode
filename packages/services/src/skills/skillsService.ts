@@ -26,6 +26,8 @@ import type {
   SkillsCapability,
 } from "@tcode/shared";
 import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "@tcode/shared";
+import { HubSkillInstaller } from "./hubSkillInstaller.js";
+import { hubSkillIdentityPath } from "@tcode/shared/node";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
@@ -947,12 +949,13 @@ async function discoverSkills(params: {
 
       const body = parsed.body.trim();
       const metadata = await readSkillMetadata(skillPath);
+      const identityPath = hubSkillIdentityPath(skillPath, canonicalSkillPath);
       skills.push({
         id: buildSkillId({
           provider: params.provider,
           scope: root.scope,
           name: resolvedName,
-          path: canonicalSkillPath,
+          path: identityPath,
         }),
         name: resolvedName,
         description,
@@ -960,7 +963,7 @@ async function discoverSkills(params: {
         // SkillSummary.path 之前存的是技能目录，前端在生成 skill mention 链接时拿不到标准文件路径，
         // 最终只能得到 `[$skill](.../skill-dir)` 这种不完整引用。这里直接返回 `SKILL.md` 文件路径，
         // 让 UI、日志和后续技能跳转都能共享同一份标准定位信息。
-        path: canonicalSkillPath,
+        path: identityPath,
         // 原始扫描路径（未 realpath）。软链技能删除时用它定位链接本体，避免误删目标目录。
         sourcePath: skillPath,
         scope: root.scope,
@@ -1025,9 +1028,13 @@ function attachEnabledState(
 }
 
 export function createSkillsService(options?: SkillsServiceOptions): ISkillsService {
+  const hubInstaller = new HubSkillInstaller();
   let writeQueue = Promise.resolve();
 
   return {
+    listHubMarket: () => hubInstaller.list(),
+    installHubSkill: (id, sha256) => hubInstaller.install(id, sha256),
+    removeHubSkill: (id) => hubInstaller.remove(id),
     async list(params: {
       workspacePath: string;
       workspaceIdentity?: string;

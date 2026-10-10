@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
   NodeProviderConfigRuntime,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
+  HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME,
   type PersonalProviderConfigRecoveryEvent,
   type NodeProviderConfigRuntimeOptions,
 } from "@tcode/provider-node";
@@ -11,13 +12,12 @@ import { importLegacyPersonalProviderConfig } from "./legacyPersonalProviderConf
 
 export interface ProviderConfigRuntimeOptions {
   readonly tcodeBuiltinFilePath: string;
-  readonly tcodeBuiltinActiveFilePath?: string;
-  readonly tcodeBuiltinRemote?: NodeProviderConfigRuntimeOptions["tcodeBuiltinRemote"];
-  readonly tcodeBuiltinEnvironment?: NodeProviderConfigRuntimeOptions["tcodeBuiltinEnvironment"];
   readonly onTCodeBuiltinRefreshError?: (error: unknown) => void;
   readonly onPersonalConfigRecovery?: (event: PersonalProviderConfigRecoveryEvent) => void;
   readonly onPersonalConfigPollingError?: (error: unknown) => void;
   readonly personalFilePath?: string;
+  readonly hubManagedFilePath?: string;
+  readonly hubManagedResolveEndpointOrigin?: NodeProviderConfigRuntimeOptions["hubManagedResolveEndpointOrigin"];
   readonly personalPollingIntervalMs?: number | false;
   readonly readLegacyProviders?: () => Promise<readonly ModelProviderConfig[]>;
   readonly watch?: boolean;
@@ -34,14 +34,15 @@ export class ProviderConfigRuntime {
   constructor(options: ProviderConfigRuntimeOptions) {
     const runtimeOptions: NodeProviderConfigRuntimeOptions = {
       tcodeBuiltinFilePath: options.tcodeBuiltinFilePath,
-      tcodeBuiltinActiveFilePath: options.tcodeBuiltinActiveFilePath,
-      tcodeBuiltinRemote: options.tcodeBuiltinRemote,
-      tcodeBuiltinEnvironment: options.tcodeBuiltinEnvironment,
       onTCodeBuiltinRefreshError: options.onTCodeBuiltinRefreshError,
       onPersonalConfigRecovery: options.onPersonalConfigRecovery,
       onPersonalConfigPollingError: options.onPersonalConfigPollingError,
       personalFilePath:
         options.personalFilePath ?? join(getAppConfigDir(), PERSONAL_PROVIDER_CONFIG_FILE_NAME),
+      hubManagedFilePath:
+        options.hubManagedFilePath ??
+        join(getAppConfigDir(), HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME),
+      hubManagedResolveEndpointOrigin: options.hubManagedResolveEndpointOrigin,
       personalPollingIntervalMs: options.personalPollingIntervalMs,
       watch: options.watch,
       ...(options.readLegacyProviders
@@ -59,6 +60,14 @@ export class ProviderConfigRuntime {
 
   start(): Promise<void> {
     return this.#runtime.start();
+  }
+
+  getHubPersonalKeyStatus(providerId: string) {
+    return this.#runtime.getHubPersonalKeyStatus(providerId);
+  }
+
+  saveHubPersonalKey(providerId: string, key: string | null) {
+    return this.#runtime.saveHubPersonalKey(providerId, key);
   }
 
   get personalRepository(): NodeProviderConfigRuntime["personalRepository"] {

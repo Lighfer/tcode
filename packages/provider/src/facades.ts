@@ -1,6 +1,7 @@
 /* oxlint-disable eslint(max-lines) -- Settings/Selection Facade 共享同一套 Registry 投影与写入边界。 */
 import type { ConfigValidationIssue } from "./config-overlay.js";
 import type { ProviderModelMembership } from "./config-service.js";
+import { assertPersonalProviderWritable, resolveProviderModelRules } from "./hub-managed-config.js";
 import type { RemoteModelImportPlan } from "./personal-model-membership.js";
 import type {
   ModelConfig,
@@ -27,7 +28,10 @@ import {
   type ProviderConfigResolution,
   type RegistryModelConfigObject,
 } from "./resolver.js";
-import { resolveInitialModelSelection } from "./model-selection-config.js";
+import {
+  completeNewModelSelection,
+  resolveInitialModelSelection,
+} from "./model-selection-config.js";
 import {
   resolveEffectiveModelSelection,
   type EffectiveModelSelectionResult,
@@ -161,6 +165,7 @@ export interface ProviderSettingsProviderView extends Pick<
   ProviderConfigRule,
   "providerName" | "templateId"
 > {
+  readonly managedBy?: "hub";
   readonly enabled: boolean;
   readonly accountState?: import("./account-provider-state.js").AccountProviderState;
   readonly providerId: ProviderId;
@@ -257,11 +262,9 @@ export class ProviderSettingsFacade {
   resolveModelConfig(input: ResolveModelConfigInput): ModelConfigResolution {
     const snapshot = requireSnapshot(this.#source);
     const provider = requireEffectiveProvider(snapshot, input.providerId);
+    if ("personalConfig" in input) assertPersonalProviderWritable(input.providerId);
     if (!("personalConfig" in input)) {
-      const modelRules = ModelConfigRules.composeEffective(
-        snapshot.config.tcodeBuiltinModelRules,
-        snapshot.config.personalModels,
-      );
+      const modelRules = resolveProviderModelRules(snapshot.config, input.providerId);
       const config = modelRules.resolve({
         providerId: input.providerId,
         templateId: provider.templateId,
@@ -532,6 +535,11 @@ export class ProviderSettingsFacade {
     reason: string,
     operation: (target: ProviderSettingsMutationTarget) => Promise<unknown>,
   ): Promise<ProviderSettingsView> {
+    try {
+      assertPersonalProviderWritable(providerId);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     const previous = this.#providerMutationTails.get(providerId) ?? Promise.resolve();
     const waitForPrevious = previous.catch(() => undefined);
     const result = waitForPrevious.then(() => this.#mutate(reason, operation));
@@ -589,6 +597,12 @@ export class ModelSelectionFacade {
     // 账号事实与候选从同一已应用快照读取；不把最新 Settings 配给旧 Registry。
     const snapshot = input ? requireSnapshot(this.#source) : this.#source.getSnapshot();
     const registry = snapshot?.registry ?? this.#source.getView();
+    if (!configuredDefault && snapshot?.config.hubManaged?.defaultModelSelection) {
+      configuredDefault = completeNewModelSelection(
+        registry,
+        snapshot.config.hubManaged.defaultModelSelection,
+      );
+    }
     const resolveLegacyReasoningLevel =
       snapshot && this.#resolveLegacyReasoningLevel
         ? (selection: ModelSelection) => this.#resolveLegacyReasoningLevel!(snapshot, selection)
@@ -683,6 +697,7 @@ function createProviderSettingsView(input: {
     const personalConfig = input.personalProviders.get(provider.providerId);
     return Object.freeze({
       providerId: provider.providerId,
+      ...(provider.managedBy ? { managedBy: provider.managedBy } : {}),
       providerName: provider.providerName,
       templateId: provider.templateId,
       enabled: provider.enabled,
@@ -699,14 +714,12 @@ function createProviderSettingsView(input: {
       issues: provider.providerIssues,
       models: Object.freeze(
         provider.models.map((model) => {
-          const personalModelConfig = input.personalModels.getExact(
-            provider.providerId,
-            model.modelId,
-          );
-          const personalModelRule = input.personalModels.getExactRule(
-            provider.providerId,
-            model.modelId,
-          );
+          const personalModelConfig = provider.managedBy
+            ? undefined
+            : input.personalModels.getExact(provider.providerId, model.modelId);
+          const personalModelRule = provider.managedBy
+            ? undefined
+            : input.personalModels.getExactRule(provider.providerId, model.modelId);
           return Object.freeze({
             kind: model.kind,
             modelId: model.modelId,
@@ -745,7 +758,7 @@ function createProviderSettingsView(input: {
     ),
     providerOrder: Object.freeze(
       configuredProviders
-        .filter((provider) => provider.config.group === "standard-personal")
+        .filter((provider) => provider.config.group === "standard-personal" && !provider.managedBy)
         .map((provider) => provider.providerId),
     ),
     providers: Object.freeze(configuredProviders.map(projectProvider)),

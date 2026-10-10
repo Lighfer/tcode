@@ -1,9 +1,13 @@
-import { createLocalServices, getAppConfigDir } from "@tcode/services/node";
+import {
+  createLocalServices,
+  disposeServiceResourcesAndWait,
+  getAppConfigDir,
+} from "@tcode/services/node";
 import {
   materializeBundledTCodeBuiltinProviderConfig,
   readBundledTCodeBuiltinProviderConfig,
 } from "./bundledTCodeBuiltinProviderConfig.js";
-import { createHttpServer } from "./http.js";
+import { createHttpServer, closeHttpServerAndWait } from "./http.js";
 
 async function main(): Promise<void> {
   const tcodeBuiltinProviderConfigFilePath = await materializeBundledTCodeBuiltinProviderConfig({
@@ -17,13 +21,24 @@ async function main(): Promise<void> {
   const services = createLocalServices({
     tcodeBuiltinProviderConfigFilePath,
     providerProvisioningTargetEnabled: Boolean(authToken),
+    serviceAuthorityMode: "standalone-server",
   });
 
-  createHttpServer(services, port, {
+  const server = createHttpServer(services, port, {
     ...(host ? { host } : {}),
     ...(staticRoot ? { staticRoot, spaFallback: true } : {}),
     ...(authToken ? { authToken, authRequired: true } : {}),
   });
+  let stopping = false;
+  const stop = async () => {
+    if (stopping) return;
+    stopping = true;
+    // 先取消旁路和 Agent，再关闭 HTTP，避免长轮询或 WebSocket 留住进程。
+    await disposeServiceResourcesAndWait(services);
+    await closeHttpServerAndWait(server);
+  };
+  process.once("SIGTERM", () => void stop());
+  process.once("SIGINT", () => void stop());
 }
 
 void main().catch((error: unknown) => {

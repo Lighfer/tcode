@@ -8,8 +8,14 @@ import {
   createNodeProviderRuntimePathEnv,
   NodeModelSelectionConfigRepository,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
+  HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME,
 } from "@tcode/provider-node";
 import { getAppConfigDir as resolveAppConfigDir } from "./paths.js";
+export {
+  HubClientControlSupervisor,
+  type HubClientControlOptions,
+  type HubControlSyncResult,
+} from "./hub-control/hubClientControl.js";
 import { buildLocalMediaPreviewUrl, type ProviderProvisioningTrigger } from "@tcode/shared";
 
 export {
@@ -220,21 +226,6 @@ export { AutomationService, InvalidCronExprError } from "./session/automationSer
 export { OffPeakTaskRepo, OFF_PEAK_CLAIM_STALE_MS } from "./session/offPeakTaskRepo.js";
 // host 域终态回填 files_changed 复用现有 task diff 汇总。
 export { buildTaskChangeSummary } from "./session/taskChangeSummary.js";
-export { OffPeakTaskService } from "./session/offPeakTaskService.js";
-export { IOffPeakTaskService } from "./session/offPeakTask.js";
-export { createOffPeakServerClient, OffPeakServerError } from "./session/offPeakServerClient.js";
-export { isOffPeakMockEnabled, startOffPeakMockGateway } from "./session/offPeakMockGateway.js";
-export {
-  buildOffPeakRequestAuth,
-  createOffPeakOriginResolver,
-  resolveOffPeakCredentials,
-  resolveOffPeakCodingPlanSupport,
-  resolveOffPeakMockUpstream,
-  OffPeakCodingPlanUnavailableError,
-  OffPeakCredentialsUnavailableError,
-  OffPeakModelUnavailableError,
-  OffPeakPermanentDispatchError,
-} from "./session/offPeakRuntimeModel.js";
 export { createServiceLogger } from "./logger/serviceLogger.js";
 export {
   buildOfficialMcpAuthHeaders,
@@ -316,7 +307,6 @@ import type { SessionMessageSendRequested } from "#src/session/sessionMailbox.js
 import { createFileWatcherService } from "./fileWatcher/fileWatcherService.js";
 import { readLegacyTCodeConfigProviders } from "./model-provider/legacyTCodeConfigProviderReader.js";
 import { createProviderConfigRuntime } from "./model-provider/providerConfigRuntime.js";
-import { fetchTCodeBuiltinRemoteRelease } from "./model-provider/tcodeBuiltinRemoteConfig.js";
 import {
   createProviderRuntimeFromConfigRuntime,
   type ProviderRuntime,
@@ -334,10 +324,11 @@ import {
 } from "./model-provider/providerProvisioningSource.js";
 import { createProviderProvisioningTarget } from "./model-provider/providerProvisioningTarget.js";
 import { IProviderProvisioningTargetService } from "./model-provider/providerProvisioning.js";
-import { resolveClientConfigPlatform } from "./runtime-tools/clientPlatform.js";
 import type { IAccountRequestAuthService } from "./model-provider/accountRequestAuthService.js";
 import { createUsageStatsService } from "./usage-stats/usageStatsService.js";
 import { createClientConfigService } from "./client-config/clientConfigService.js";
+import { createHubServerControl } from "./hub-control/hubServerControl.js";
+import { IHubMessagesService } from "./hub-control/hubMessages.js";
 import { IClientConfigService } from "./client-config/clientConfig.js";
 import { createClientScenesService } from "./client-scenes/clientScenesService.js";
 import { createSkillsService } from "./skills/skillsService.js";
@@ -371,7 +362,6 @@ import {
 import { ensureAppCaCert } from "./runtime-tools/appCaCert.js";
 import { buildHelperOpenArgs, isCuaLocalDevelopmentRuntime } from "@tcode/tcode-cua/broker/server";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
-import { IOffPeakTaskService } from "./session/offPeakTask.js";
 import { createOfficialMcpAuthHeadersResolver } from "./official-mcp/officialMcpCredentials.js";
 import {
   BROKER_SOCKET_ENV,
@@ -431,7 +421,6 @@ import {
   type TCodeAutomationRun,
   getCapturedTCodeAgentTelemetryEnv,
   TCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
-  TCODE_VERSION,
   buildRuntimeTCodeApiUrl,
 } from "@tcode/shared";
 
@@ -550,6 +539,10 @@ interface ManagedCuaHelperHostDispose {
 // 的 WeakMap 侧表登记，dispose 时统一终止（best-effort，不阻断其它资源回收）。
 const managedCuaHelperHosts = new WeakMap<ServiceCollection, ManagedCuaHelperHostDispose>();
 const providerRuntimes = new WeakMap<ServiceCollection, ProviderRuntime>();
+const hubServerControls = new WeakMap<
+  ServiceCollection,
+  ReturnType<typeof createHubServerControl>
+>();
 const providerProvisioningSources = new WeakMap<ServiceCollection, ProviderProvisioningSource>();
 const providerProvisioningTriggerDisposers = new WeakMap<
   ServiceCollection,
@@ -560,10 +553,6 @@ const providerProvisioningTriggerDisposers = new WeakMap<
 // （stdioDesktopPresentationSurface 单测稳定复现），Linux 的 unlink-while-open 语义掩盖了泄漏。
 // 与其它侧表一样按 ServiceCollection 登记并在 dispose 时统一 close。
 const sharedSqliteRepos = new WeakMap<ServiceCollection, ReadonlyArray<{ close(): void }>>();
-export type OffPeakRequestAuthBuilder = (
-  ticketId: string,
-) => Promise<{ apiKey: string; headers: Record<string, string> }>;
-
 /** Local Host 进程内能力；官方账号鉴权已下线，始终为空。 */
 export function getAccountRequestAuthService(
   _services: ServiceCollection,
@@ -578,12 +567,6 @@ export function getProviderProvisioningSource(
   return providerProvisioningSources.get(services);
 }
 
-/** Local Host 私有的闲时请求鉴权装配；官方取号已下线，始终为空。 */
-export function getOffPeakRequestAuthBuilder(
-  _services: ServiceCollection,
-): OffPeakRequestAuthBuilder | undefined {
-  return undefined;
-}
 const managedHostApiNetworkTransports = new WeakMap<ServiceCollection, HostApiNetworkTransport>();
 
 export function registerManagedCuaHelperHostForDispose(
@@ -1213,8 +1196,6 @@ export function createLocalServices(options: {
     automation: TCodeAutomation;
     run: TCodeAutomationRun;
   }) => Promise<void>;
-  /** 闲时任务翻 schedulable 后请求宿主立即唤醒 scheduler（desktop host 注入 parentPort 转发）。 */
-  onOffPeakSchedulerWakeRequested?: () => void;
   // 注入点：默认 resolver 已能覆盖 dev/桌面/SSH 远端三类形态；
   // 测试或特殊宿主想强制走自定义 binary/参数时从这里注入。
   tcodeAgentCommandResolver?: TCodeAgentCommandResolver;
@@ -1237,6 +1218,9 @@ export function createLocalServices(options: {
   ) => void;
   serviceAuthorityMode?: ServiceAuthorityMode;
   cuaProductMcpServerResolver?: CuaProductMcpServerResolver;
+  /** 仅独立服务端装配控制所有者；Desktop Local Host 复用 Main 的收件箱端口。 */
+  hubControlOwner?: boolean;
+  hubMessageInboxPort?: IHubMessagesService;
   agentRuntimeContext?: {
     getDeviceMid?: () => string | undefined;
     runtimeSurface?: "desktop_local_host" | "remote_workspace_host";
@@ -1332,31 +1316,9 @@ export function createLocalServices(options: {
     },
   });
   const providerConfigLog = createServiceLogger("provider-config");
-  const clientConfigPlatform = resolveClientConfigPlatform();
   const providerConfigRuntime = createProviderConfigRuntime({
     tcodeBuiltinFilePath: options.tcodeBuiltinProviderConfigFilePath,
-    tcodeBuiltinEnvironment: {
-      environmentConfigRoot: resolveAppConfigDir(),
-      platform: clientConfigPlatform,
-      appVersion: TCODE_VERSION,
-      resolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
-      onRefreshResult: (event) => {
-        if (event.result === "updated")
-          providerConfigLog.info(undefined, "TCode Built-in CDN 配置已更新", event);
-        else providerConfigLog.debug(undefined, "TCode Built-in 刷新检查", event);
-      },
-      fetchRelease: (endpointOrigin, signal) =>
-        fetchTCodeBuiltinRemoteRelease({
-          apiClient,
-          endpointOrigin,
-          signal,
-          appVersion: TCODE_VERSION,
-          platform: clientConfigPlatform,
-        }),
-    },
-    onTCodeBuiltinRefreshError: (error) => {
-      providerConfigLog.warn(undefined, "TCode Built-in Config 远端刷新失败", { error });
-    },
+    hubManagedResolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
     onPersonalConfigRecovery: (event) => {
       providerConfigLog.warn(
         undefined,
@@ -1947,7 +1909,9 @@ export function createLocalServices(options: {
           // Built-in Active 路径按当前 Endpoint 隔离，不能通过同步的固定路径
           // getter 读取；Agent spawn 必须等待本轮 Endpoint Source 完成解析和物化。
           tcodeBuiltinFilePath: await providerConfigRuntime.resolveTCodeBuiltinActiveFilePath(),
+          tcodeBuiltinBundledFilePath: options.tcodeBuiltinProviderConfigFilePath,
           personalFilePath: join(resolveAppConfigDir(), PERSONAL_PROVIDER_CONFIG_FILE_NAME),
+          hubManagedFilePath: join(resolveAppConfigDir(), HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME),
         }),
       };
     },
@@ -2095,8 +2059,22 @@ export function createLocalServices(options: {
         tcodeAgentService,
       }),
     )
-    .register(IClientConfigService, createClientConfigService())
-    .register(IClientScenesService, createClientScenesService({ apiClient }))
+    .register(
+      IClientConfigService,
+      createClientConfigService({
+        apiClient,
+        cacheRoot: join(resolveAppConfigDir(), "client-config"),
+        resolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
+      }),
+    )
+    .register(
+      IClientScenesService,
+      createClientScenesService({
+        apiClient,
+        cacheRoot: join(resolveAppConfigDir(), "client-scenes"),
+        resolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
+      }),
+    )
     .register(ISkillsService, skillsService)
     .register(ISkillSyncService, createSkillSyncService())
     .register(IMcpSyncService, mcpSyncService)
@@ -2133,6 +2111,22 @@ export function createLocalServices(options: {
     },
   });
   registerHostApiNetworkTransportForDispose(services, hostApiNetworkTransport);
+  if (options.hubMessageInboxPort) {
+    services.register(IHubMessagesService, options.hubMessageInboxPort);
+  } else if (
+    options.hubControlOwner ||
+    options.serviceAuthorityMode === "standalone-server" ||
+    options.serviceAuthorityMode === "desktop-attached-remote"
+  ) {
+    const control = createHubServerControl({
+      configRoot: resolveAppConfigDir(),
+      resolveEndpointOrigin: resolveCurrentTCodeEndpointOrigin,
+      request: hostApiNetworkTransport.fetch,
+    });
+    services.register(IHubMessagesService, control.service);
+    hubServerControls.set(services, control);
+    control.start();
+  }
   // disposer 注册完成后才排预热。若 createLocalServices 中途抛错，不能留下一个无人持有、却会在当前
   // 调用栈结束后才创建的高权限 Helper；若返回后立即 dispose，terminal fence 会先于 acquire 生效。
   // Helper 懒启动：不预热——Helper 由 SDK 首次 CUA 调用拉起（spawn env 注入
@@ -2199,6 +2193,8 @@ export function createTelemetryMarketingParamsLoader(
 }
 
 export function disposeServiceResources(services: ServiceCollection): void {
+  hubServerControls.get(services)?.dispose();
+  hubServerControls.delete(services);
   // host process 退出前以前没有统一遍历本地服务做资源回收，
   // terminal/task wrapper 这类会拉起子进程的服务只能等宿主进程自己结束，时序上可能留下短暂残留。
   // 这里集中调用各服务的本地 disposeAll 钩子，把“退出 app = 回收所有托管资源”落成机械动作。
@@ -2208,7 +2204,6 @@ export function disposeServiceResources(services: ServiceCollection): void {
     services.getOptional(ITCodeAgentService),
     services.getOptional(ITCodeSessionService),
     services.getOptional(IFileWatcherService),
-    services.getOptional(IOffPeakTaskService),
   ].filter((service) => service !== undefined);
 
   for (const service of disposableServices) {
@@ -2233,6 +2228,8 @@ export function disposeServiceResources(services: ServiceCollection): void {
 }
 
 export async function disposeServiceResourcesAndWait(services: ServiceCollection): Promise<void> {
+  await hubServerControls.get(services)?.disposeAndWait();
+  hubServerControls.delete(services);
   // app 关闭时 host 需要等 agent 进程树完成 graceful + force 清理。
   // 旧的同步 dispose 会在 host 退出时丢掉强杀 timer，导致 tcode-cli/app-server 变成孤儿进程。
   const disposableServices = [
@@ -2241,7 +2238,6 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
     services.getOptional(ITCodeAgentService),
     services.getOptional(ITCodeSessionService),
     services.getOptional(IFileWatcherService),
-    services.getOptional(IOffPeakTaskService),
   ].filter((service) => service !== undefined);
 
   for (const service of disposableServices) {

@@ -12,6 +12,7 @@ WORKDIR /app
 COPY dist/hub.mjs ./hub.mjs
 COPY dist/web ./web
 COPY dist/admin ./admin
+COPY dist/skills ./skills
 
 VOLUME ["/data"]
 EXPOSE 51234

@@ -151,12 +151,17 @@ async function listFiles(directory, relativeTo = directory) {
   return found;
 }
 
-/** 镜像里应有的应用文件：`dist/hub.mjs`、`dist/web/**` 与 `dist/admin/**`，键为镜像内路径。 */
+/** 镜像应用文件及随包离线技能逐文件校验，键为镜像内路径。 */
 async function hashDistFiles(distDir) {
   try {
-    const [webFiles, adminFiles] = await Promise.all([
+    const [webFiles, adminFiles, skillFiles] = await Promise.all([
       listFiles(join(distDir, "web")),
       listFiles(join(distDir, "admin")),
+      // 旧版归档可以没有技能目录；当前打包入口已先强制准备两项技能及验证证明。
+      listFiles(join(distDir, "skills")).catch((error) => {
+        if (error?.code === "ENOENT") return [];
+        throw error;
+      }),
     ]);
     const files = [
       { fullPath: join(distDir, "hub.mjs"), imagePath: "app/hub.mjs" },
@@ -167,6 +172,10 @@ async function hashDistFiles(distDir) {
       ...adminFiles.map(({ fullPath, relativePath }) => ({
         fullPath,
         imagePath: `app/admin/${relativePath}`,
+      })),
+      ...skillFiles.map(({ fullPath, relativePath }) => ({
+        fullPath,
+        imagePath: `app/skills/${relativePath}`,
       })),
     ];
     const hashed = await mapWithConcurrency(files, 16, async ({ fullPath, imagePath }) => [

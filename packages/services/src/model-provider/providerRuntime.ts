@@ -5,9 +5,8 @@ import {
 import {
   ProviderRegistryService,
   ProviderSettingsFacade,
-  createFailClosedAccountProviderConfigSnapshot,
+  FailClosedAccountProviderConfigSource as EmptyAccountProviderConfigSource,
   type AccountProviderConfigSnapshot,
-  type ProviderConfigSnapshot,
   type ProviderSettingsMutationTarget,
   type ProviderSource,
 } from "@tcode/provider";
@@ -43,21 +42,7 @@ interface RefreshableProviderSource<TSnapshot> extends ProviderSource<TSnapshot>
   refresh?(reason: string): Promise<TSnapshot>;
 }
 
-/**
- * 普通 API Provider 可以在账号能力尚未装配时独立运行。
- * Account Provider 由当前 Built-in revision 对齐的 access.entitled=false Overlay 显式 fail-closed。
- */
-export class EmptyAccountProviderConfigSource implements ProviderSource<AccountProviderConfigSnapshot> {
-  constructor(readonly configSource: ProviderSource<ProviderConfigSnapshot>) {}
-
-  async read(): Promise<AccountProviderConfigSnapshot> {
-    return createFailClosedAccountProviderConfigSnapshot(await this.configSource.read());
-  }
-
-  onDidChange(): () => void {
-    return () => {};
-  }
-}
+export { FailClosedAccountProviderConfigSource as EmptyAccountProviderConfigSource } from "@tcode/provider";
 
 /** 组装一个进程内共享的 Provider Config、Registry 与 Facade。 */
 export class ProviderRuntime {
@@ -105,6 +90,7 @@ export class ProviderRuntime {
       settingsFacade,
       ensureReady,
       dependencies.testConnectivity,
+      this.#configRuntime,
     );
     this.#modelSelectionRuntime = createModelSelectionService(
       createNodeModelSelectionFacade(this.registryService),
@@ -188,10 +174,10 @@ function createSettingsMutationTarget(
         accountSource.refresh?.(reason) ?? Promise.resolve(),
       ]);
       const snapshot = await registryService.refresh(reason);
-      const failed = sourceResults.find(
-        (result): result is PromiseRejectedResult => result.status === "rejected",
-      );
-      if (failed) throw failed.reason;
+      // Hub 目录是可选缓存源；远端失败不能让已发布的本地 Registry 刷新变成错误。
+      // 本地账号源的真实读取错误仍交给既有边界处理，不混入 Hub 的静默回退语义。
+      const accountResult = sourceResults[1];
+      if (accountResult?.status === "rejected") throw accountResult.reason;
       return snapshot;
     },
   };

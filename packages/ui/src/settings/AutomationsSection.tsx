@@ -1,12 +1,5 @@
 /* eslint-disable max-lines -- 定时任务主视图集中维护列表、创建/编辑整页路由与启停/删除操作，集中更利于交互一致。 */
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ComponentType,
-  type SVGProps,
-} from "react";
+import { useCallback, useEffect, useState, type ComponentType, type SVGProps } from "react";
 import { CircleCheck, RotateCcw, TriangleAlert } from "lucide-react";
 import {
   AUTOMATION_CREATE_LIMIT,
@@ -16,12 +9,9 @@ import {
   TID_AUTOMATION_CARD_MENU,
   TID_AUTOMATIONS_LIST,
   TID_AUTOMATIONS_STATUS_FILTER,
-  TID_OFFPEAK_CREATE_BUTTON,
-  TID_OFFPEAK_TAB,
   isAutomationCreateLimitError,
   resolveWorkspaceKey,
   type TCodeAutomation,
-  type TCodeOffPeakTask,
 } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -40,33 +30,13 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import {
-  OFF_PEAK_CREATE_TOOLTIP_CLASSNAME,
-  formatOffPeakRemainingWait,
-  resolveOffPeakCreateBlockReason,
-  type OffPeakCreateBlockReason,
-} from "@/settings/offPeakUiPresentation.js";
 import { useProviderSettingsView } from "@/hooks/useProviderSettingsView.js";
-import { useOffPeakEligibility } from "@/hooks/useOffPeakEligibility.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { logger } from "@/logger.js";
 import {
   useAutomationManagementStore,
   type AutomationRunNowResult,
 } from "@/store/automationManagementStore.js";
-import {
-  resolveOffPeakCreateErrorMessageId,
-  useOffPeakTaskStore,
-  type OffPeakCreateDraft,
-} from "@/store/offPeakTaskStore.js";
-import {
-  createAndReportOffPeakTask,
-  freezeOffPeakCreateTelemetrySnapshot,
-  reportOffPeakCreateResult,
-} from "@/lib/offPeakTelemetry.js";
-import { OffPeakTaskList } from "@/settings/OffPeakTaskList.js";
-import { OffPeakTemplateIcon } from "@/settings/OffPeakTemplateIcon.js";
-import { OffPeakEditView, type OffPeakEditSubmit } from "@/settings/OffPeakEditView.js";
 import {
   formatAutomationCardNextRun,
   hasAutomationFailureState,
@@ -92,25 +62,20 @@ import {
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab } from "@/store/tabStore.js";
+import { isRemoteAutomationWorkspace } from "@/hooks/useAutomationProjectOptions.js";
 import {
   AUTOMATION_STATUS_FILTERS,
   DEFAULT_AUTOMATION_STATUS_FILTER,
   filterAutomationsByStatus,
-  filterOffPeakTasksByStatus,
-  resolveAutomationTabState,
   type AutomationStatusFilter,
-  type AutomationTabState,
 } from "@/settings/automationStatusFilter.js";
-import { isRemoteAutomationWorkspace } from "@/hooks/useAutomationProjectOptions.js";
 import {
   reportAutomationActionClick,
   reportAutomationCreateResult,
   resolveAutomationSelectionTelemetry,
 } from "@/lib/automationTelemetry.js";
 import {
-  materializeOffPeakTemplateDraft,
   materializeScheduledTemplateDraft,
-  resolveOffPeakTemplateText,
   resolveAutomationTemplateText,
   type ScheduledAutomationTemplate,
 } from "@/settings/automationTemplateCatalog.js";
@@ -172,43 +137,6 @@ function toast(message: string, options?: ToastOptions): number {
   });
 }
 
-function OffPeakCreateButton({
-  greyReason,
-  greyTooltip,
-  onCreate,
-}: {
-  greyReason: OffPeakCreateBlockReason | null;
-  greyTooltip?: string;
-  onCreate: () => void;
-}) {
-  const { intl } = useTCodeIntl();
-  // disabled 按钮 pointer-events-none，tooltip 必须挂在外层可指针元素上。
-  const button = (
-    <Button
-      type="button"
-      variant="default"
-      size="default"
-      data-testid={TID_OFFPEAK_CREATE_BUTTON}
-      disabled={greyReason !== null}
-      onClick={onCreate}
-    >
-      {intl.formatMessage({ id: "offPeak.createButton" })}
-    </Button>
-  );
-
-  if (!greyTooltip) return button;
-  return (
-    <ControlHintTooltip
-      title={greyTooltip}
-      side="top"
-      align="center"
-      className={OFF_PEAK_CREATE_TOOLTIP_CLASSNAME}
-    >
-      <span className="inline-flex">{button}</span>
-    </ControlHintTooltip>
-  );
-}
-
 /** 创建表单的预填草稿(来自「More ideas」模板)。 */
 interface AutomationDraft {
   templateId?: string;
@@ -217,74 +145,11 @@ interface AutomationDraft {
   prompt: string;
 }
 
-/** 主视图内部路由:列表 / 新建 / 编辑。 */
+/** 定时任务页面只有列表、新建和编辑三种路由。 */
 type AutomationsView =
   | { mode: "list" }
   | { mode: "create"; draft: AutomationDraft | null }
-  | { mode: "edit"; automation: TCodeAutomation }
-  | { mode: "offpeak-create"; draft?: OffPeakCreateDraft }
-  | { mode: "offpeak-edit"; task: TCodeOffPeakTask };
-
-/** 主视图标签页：Scheduled 常驻，Idle-time 受灰度控制；不设 All 混排视图。 */
-type AutomationsTab = "scheduled" | "idle";
-
-const SCHEDULED_ONLY_AUTOMATION_TABS: readonly AutomationsTab[] = ["scheduled"];
-const SCHEDULED_AND_IDLE_AUTOMATION_TABS: readonly AutomationsTab[] = ["scheduled", "idle"];
-
-function resolveVisibleAutomationTabs({
-  hasAnyTasks,
-  offPeakVisible,
-}: {
-  hasAnyTasks: boolean;
-  offPeakVisible: boolean;
-}): readonly AutomationsTab[] {
-  if (!hasAnyTasks) return [];
-  return offPeakVisible ? SCHEDULED_AND_IDLE_AUTOMATION_TABS : SCHEDULED_ONLY_AUTOMATION_TABS;
-}
-
-function resolveAutomationTabAfterOffPeakChange(
-  tab: AutomationsTab,
-  offPeakVisible: boolean,
-): AutomationsTab {
-  return tab === "idle" && !offPeakVisible ? "scheduled" : tab;
-}
-
-function resolveAutomationTabNavigation({
-  requestedTab,
-  tabsReady,
-  visibleTabs,
-}: {
-  requestedTab: AutomationsTab;
-  tabsReady: boolean;
-  visibleTabs: readonly AutomationsTab[];
-}): { status: "pending" } | { status: "settled"; tab: AutomationsTab } {
-  if (!tabsReady) return { status: "pending" };
-  return {
-    status: "settled",
-    tab: visibleTabs.includes(requestedTab) ? requestedTab : "scheduled",
-  };
-}
-
-function resolveAutomationTemplateVisibility({
-  hasAnyTasks,
-  offPeakCreationEnabled,
-  tab,
-}: {
-  hasAnyTasks: boolean;
-  offPeakCreationEnabled: boolean;
-  tab: AutomationsTab;
-}): {
-  showOffPeakTemplates: boolean;
-  showScheduledTemplates: boolean;
-} {
-  // 移除 All tab 后空首页仍默认落在 Scheduled，导致闲时模板被 tab 条件误隐藏。
-  // 无任务时恢复两类模板并列展示；有任务后继续由 Scheduled / Idle tab 分流。
-  const showAllTemplates = !hasAnyTasks;
-  return {
-    showOffPeakTemplates: offPeakCreationEnabled && (showAllTemplates || tab === "idle"),
-    showScheduledTemplates: showAllTemplates || tab === "scheduled",
-  };
-}
+  | { mode: "edit"; automation: TCodeAutomation };
 
 const STATUS_META: Record<
   AutomationStatusKind,
@@ -347,30 +212,6 @@ function resolveAutomationDetailNavigation(
 ): { status: "pending" } | { status: "missing" } | { status: "found"; target: TCodeAutomation } {
   if (!automationId?.trim() || !listReady) return { status: "pending" };
   const target = resolveAutomationDetailTarget(automations, automationId);
-  return target ? { status: "found", target } : { status: "missing" };
-}
-
-/** openAutomationId 里 `offpeak-` 前缀 id 的判别（生成点唯一：offPeakTaskService 的 offpeak-${uuid}）。 */
-function isOffPeakDetailNavigationId(automationId: string | null | undefined): boolean {
-  return Boolean(automationId?.trim().startsWith("offpeak-"));
-}
-
-/** 闲时轮尾卡跳转的并行解析路径；与 cron 的 resolveAutomationDetailNavigation 对称。 */
-function resolveOffPeakDetailNavigation(
-  tasks: readonly TCodeOffPeakTask[],
-  offPeakTaskId: string | null | undefined,
-  listReady: boolean,
-  listError: string | null = null,
-):
-  | { status: "pending" }
-  | { status: "unavailable" }
-  | { status: "missing" }
-  | { status: "found"; target: TCodeOffPeakTask } {
-  const targetId = offPeakTaskId?.trim();
-  if (!targetId || !listReady) return { status: "pending" };
-  // review：store.refresh 吞错保留旧列表；列表不可信时不能做 found/missing 终审。
-  if (listError) return { status: "unavailable" };
-  const target = tasks.find((task) => task.offPeakTaskId === targetId) ?? null;
   return target ? { status: "found", target } : { status: "missing" };
 }
 
@@ -518,13 +359,12 @@ export function AutomationsSection({
 }: AutomationsSectionProps) {
   const { intl, locale } = useTCodeIntl();
   const platform = usePlatform();
-  const { clientScenesService, offPeakTaskService, tcodeAgentService } = useServices();
+  const { clientScenesService, tcodeAgentService } = useServices();
   const confirmDialog = useConfirmDialog();
   const providerSettingsRead = useProviderSettingsView();
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
   const { settings: sharedSettings, update: updateSharedSettings } = useSettings();
-  useOffPeakEligibility(sharedSettings, providerSettingsView?.revision);
 
   const automations = useAutomationManagementStore((state) => state.automations);
   const automationCreateLimitReached = automations.length >= AUTOMATION_CREATE_LIMIT;
@@ -543,48 +383,10 @@ export function AutomationsSection({
   const refresh = useAutomationManagementStore((state) => state.refresh);
 
   const automationTemplates = useAutomationTemplates(clientScenesService);
-  const offPeakTasks = useOffPeakTaskStore((state) => state.tasks);
-  const offPeakStoreLoading = useOffPeakTaskStore((state) => state.loading);
-  const offPeakGrayConfig = useOffPeakTaskStore((state) => state.grayConfig);
-  const offPeakTakeNumberAvailability = useOffPeakTaskStore(
-    (state) => state.takeNumberAvailability,
-  );
-  const offPeakTakeNumberAvailabilityStatus = useOffPeakTaskStore(
-    (state) => state.takeNumberAvailabilityStatus,
-  );
-  const offPeakOperationId = useOffPeakTaskStore((state) => state.operationId);
-  const offPeakRefresh = useOffPeakTaskStore((state) => state.refresh);
-  const offPeakRefreshTakeNumberAvailability = useOffPeakTaskStore(
-    (state) => state.refreshTakeNumberAvailability,
-  );
-  const offPeakCreate = useOffPeakTaskStore((state) => state.createTask);
-  const offPeakUpdate = useOffPeakTaskStore((state) => state.updateTask);
-  const offPeakPause = useOffPeakTaskStore((state) => state.pauseTask);
-  const offPeakContinue = useOffPeakTaskStore((state) => state.continueTask);
-  const offPeakCancel = useOffPeakTaskStore((state) => state.cancelTask);
-  const offPeakDelete = useOffPeakTaskStore((state) => state.deleteTask);
-  const offPeakDeleteHistory = useOffPeakTaskStore((state) => state.deleteHistory);
-  const consumePendingCreateDraft = useOffPeakTaskStore((state) => state.consumePendingCreateDraft);
-
   const [refreshing, setRefreshing] = useState(false);
   const [view, setView] = useState<AutomationsView>({ mode: "list" });
-  // tab 与状态筛选同居一个状态：所有 setTab 调用都经 resolveAutomationTabState 归约，
-  // tab 一变筛选即回到全部，切走再切回也不会恢复旧筛选。
-  const [tabState, setTabState] = useState<AutomationTabState<AutomationsTab>>({
-    tab: "scheduled",
-    filter: DEFAULT_AUTOMATION_STATUS_FILTER,
-  });
-  const { tab, filter: statusFilter } = tabState;
-  const setTab = useCallback(
-    (next: AutomationsTab | ((current: AutomationsTab) => AutomationsTab)) =>
-      setTabState((previous) =>
-        resolveAutomationTabState(previous, typeof next === "function" ? next(previous.tab) : next),
-      ),
-    [],
-  );
-  const setStatusFilter = useCallback(
-    (filter: AutomationStatusFilter) => setTabState((previous) => ({ ...previous, filter })),
-    [],
+  const [statusFilter, setStatusFilter] = useState<AutomationStatusFilter>(
+    DEFAULT_AUTOMATION_STATUS_FILTER,
   );
   // 动态工作流灰度：未命中就没有「工作流」标签，
   // 页面退回单一的「自动化」。快照未就绪时 enabled 为 false，宁可标题晚半拍长出切换，也不先闪
@@ -607,62 +409,13 @@ export function AutomationsSection({
     return activeTab && isWorkspaceTab(activeTab) ? activeTab : undefined;
   });
   const currentWorkspaceIsRemote = isRemoteAutomationWorkspace(activeWorkspaceTab);
-  // 灰度中途翻转：只藏创建入口；有非终态存量仍展示并跑到终态。
-  const offPeakGrayEnabled = offPeakGrayConfig?.enabled === true;
-  const offPeakCreationEnabled = offPeakGrayEnabled && !currentWorkspaceIsRemote;
-  const offPeakVisible =
-    !currentWorkspaceIsRemote && (offPeakGrayEnabled || offPeakTasks.length > 0);
-  const hasAnyTasks = automations.length > 0 || offPeakTasks.length > 0;
-  const visibleTabs = resolveVisibleAutomationTabs({
-    hasAnyTasks,
-    offPeakVisible,
-  });
-  const hasVisibleTaskCards =
-    tab === "scheduled" ? automations.length > 0 : offPeakTasks.length > 0;
+  const hasAnyTasks = automations.length > 0;
+  const hasVisibleTaskCards = hasAnyTasks;
   const visibleAutomations = filterAutomationsByStatus(automations, statusFilter);
-  const visibleOffPeakTasks = filterOffPeakTasksByStatus(offPeakTasks, statusFilter);
-  const { showOffPeakTemplates, showScheduledTemplates } = resolveAutomationTemplateVisibility({
-    hasAnyTasks,
-    offPeakCreationEnabled,
-    tab,
-  });
-  const hasVisibleTemplates = showOffPeakTemplates || showScheduledTemplates;
-  const showTaskTemplateSeparator = hasVisibleTaskCards && hasVisibleTemplates;
+  const showTaskTemplateSeparator = hasAnyTasks;
   const [loadedWorkspaceKey, setLoadedWorkspaceKey] = useState<string | null>(null);
   // 相对时间基准;刷新列表时更新,避免频繁 setInterval。
   const [now, setNow] = useState(() => Date.now());
-
-  // 创建准入 fail-closed。只有服务端成功返回 canTakeNumber=true 才放行；资格不符、
-  // loading/idle/error 与额度 false 都禁入，避免依赖异常被吞掉后直到真实创建才报错。
-  const offPeakCreateGrey = useMemo(() => {
-    const reason = resolveOffPeakCreateBlockReason({
-      availabilityStatus: offPeakTakeNumberAvailabilityStatus,
-      canTakeNumber: offPeakTakeNumberAvailability?.canTakeNumber,
-      grayEnabled: offPeakGrayEnabled,
-    });
-    const tooltip =
-      reason === "unavailable"
-        ? intl.formatMessage({ id: "offPeak.create.availabilityUnavailable" })
-        : reason === "quota" && offPeakTakeNumberAvailability?.nextTakeAt !== undefined
-          ? intl.formatMessage(
-              { id: "offPeak.create.limitReachedAt" },
-              {
-                time: formatOffPeakRemainingWait(
-                  offPeakTakeNumberAvailability.nextTakeAt,
-                  now,
-                  intl,
-                ),
-              },
-            )
-          : undefined;
-    return { reason, tooltip };
-  }, [
-    intl,
-    now,
-    offPeakGrayEnabled,
-    offPeakTakeNumberAvailability,
-    offPeakTakeNumberAvailabilityStatus,
-  ]);
 
   // 列表按当前项目加载(主视图由 WorkspaceShellLayout 传入当前 workspace)。
   useEffect(() => {
@@ -687,128 +440,29 @@ export function AutomationsSection({
   }, [workspacePath, workspaceIdentity, tcodeAgentService, initialize]);
 
   useEffect(() => {
-    const nextTab = resolveAutomationTabAfterOffPeakChange(tab, offPeakVisible);
-    if (nextTab === tab) return;
-    // 后台关闭闲时灰度后，Idle tab 会被隐藏；旧状态若继续停在 idle，
-    // 定时任务列表也会被 tab === "idle" 一并隐藏。回到 Scheduled，确保定时任务始终可访问。
-    setTab(nextTab);
-  }, [offPeakVisible, tab]);
-
-  useEffect(() => {
-    if (!openAutomationTab) return;
-    // 灰度关：请求的「工作流」标签不存在，
-    // 落到「自动化」并把深链消费掉——不消费会让请求一直挂着，反复把页面拉回来。
-    if (openAutomationTab === "workflow" && !dynamicWorkflowEnabled) {
-      setPageTab("automation");
-      onOpenAutomationConsumed?.();
-      return;
-    }
-    if (openAutomationTab === "workflow") {
-      setPageTab("workflow");
-      onOpenAutomationConsumed?.();
-      return;
-    }
-    // 闲时详情导航由下方 offpeak 分支统一 setTab("idle") + 消费；这里若先按
-    // 当前（可能尚未加载的）可见 tab 回退到 scheduled 并消费，会把 pending 的详情导航一并清掉。
-    if (isOffPeakDetailNavigationId(openAutomationId)) return;
-    const currentWorkspaceKey = workspacePath
-      ? resolveWorkspaceKey({ workspacePath, workspaceIdentity })
-      : null;
-    const result = resolveAutomationTabNavigation({
-      requestedTab: openAutomationTab,
-      tabsReady:
-        currentWorkspaceKey !== null &&
-        loadedWorkspaceKey === currentWorkspaceKey &&
-        !offPeakStoreLoading,
-      visibleTabs,
-    });
-    if (result.status === "pending") return;
-    setPageTab("automation");
-    if (result.tab !== tab) setTab(result.tab);
+    if (!openAutomationTab || openAutomationId) return;
+    setPageTab(
+      openAutomationTab === "workflow" && dynamicWorkflowEnabled ? "workflow" : "automation",
+    );
+    setStatusFilter(DEFAULT_AUTOMATION_STATUS_FILTER);
     onOpenAutomationConsumed?.();
   }, [
-    dynamicWorkflowEnabled,
-    loadedWorkspaceKey,
-    offPeakStoreLoading,
-    onOpenAutomationConsumed,
-    openAutomationId,
     openAutomationTab,
+    openAutomationId,
+    dynamicWorkflowEnabled,
+    onOpenAutomationConsumed,
     setPageTab,
-    tab,
-    visibleTabs,
-    workspaceIdentity,
-    workspacePath,
   ]);
-
-  // 服务端给出准确恢复时间；到点后重查。刷新期间及失败后继续禁入，直到成功返回 true。
-  useEffect(() => {
-    const nextTakeAt = offPeakTakeNumberAvailability?.nextTakeAt;
-    if (offPeakTakeNumberAvailability?.canTakeNumber !== false || nextTakeAt === undefined) return;
-    const delay = Math.max(0, nextTakeAt - Date.now()) + 100;
-    const timer = setTimeout(() => {
-      setNow(Date.now());
-      if (offPeakTaskService) {
-        void offPeakRefreshTakeNumberAvailability(offPeakTaskService);
-      }
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [offPeakRefreshTakeNumberAvailability, offPeakTaskService, offPeakTakeNumberAvailability]);
-
-  // 额度 Tooltip 曾改成不会递减的绝对日期；按远端实现推进分钟边界，保持剩余时长准确。
-  useEffect(() => {
-    const nextTakeAt = offPeakTakeNumberAvailability?.nextTakeAt;
-    if (offPeakTakeNumberAvailability?.canTakeNumber !== false || nextTakeAt === undefined) return;
-    const remainingMs = nextTakeAt - Date.now();
-    if (remainingMs <= 0) return;
-    const minuteMs = 60_000;
-    const remainderMs = remainingMs % minuteMs;
-    const delay = (remainderMs === 0 ? minuteMs : remainderMs) + 50;
-    const timer = setTimeout(() => setNow(Date.now()), delay);
-    return () => clearTimeout(timer);
-  }, [now, offPeakTakeNumberAvailability]);
-
-  // 位次/状态轮询刷新（host offPeakTaskSync 写库，renderer 每 10s 读快照；无任务不轮）。
-  useEffect(() => {
-    if (view.mode !== "list" || offPeakTasks.length === 0) return;
-    const timer = setInterval(() => {
-      if (offPeakTaskService) {
-        void offPeakRefresh(offPeakTaskService);
-      }
-    }, 10_000);
-    return () => clearInterval(timer);
-  }, [view.mode, offPeakTasks.length, offPeakRefresh, offPeakTaskService]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([
-        refresh(tcodeAgentService),
-        ...(offPeakTaskService ? [offPeakRefresh(offPeakTaskService)] : []),
-      ]);
+      await refresh(tcodeAgentService);
       setNow(Date.now());
     } finally {
       setRefreshing(false);
     }
-  }, [offPeakRefresh, offPeakTaskService, refresh, tcodeAgentService]);
-
-  // New task 页模板卡跳转过来：消费预填草稿 → 切 idle tab + 打开创建表单预填。
-  useEffect(() => {
-    const draft = consumePendingCreateDraft();
-    if (!draft) return;
-    if (currentWorkspaceIsRemote) return;
-    setTab("idle");
-    setView({ mode: "offpeak-create", draft });
-  }, [consumePendingCreateDraft, currentWorkspaceIsRemote]);
-
-  useEffect(() => {
-    if (!currentWorkspaceIsRemote) return;
-    setTab((current) => (current === "idle" ? "scheduled" : current));
-    setView((current) =>
-      current.mode === "offpeak-create" || current.mode === "offpeak-edit"
-        ? { mode: "list" }
-        : current,
-    );
-  }, [currentWorkspaceIsRemote]);
+  }, [refresh, tcodeAgentService]);
 
   const showAutomationCreateLimitToast = useCallback(() => {
     toast(
@@ -819,54 +473,7 @@ export function AutomationsSection({
     );
   }, [intl]);
 
-  // 会话内 OffPeakCreate 由 agent 直接落库，不经过 UI store；store 的 loading 初值也
-  // 是 false（"未加载"与"已加载"不可分）。因此每次 offpeak 导航都强制刷新列表，并以
-  // 「本次导航 id 的刷新已完成」作为唯一就绪信号，避免拿陈旧/空列表误判 targetNotFound。
-  const [offPeakNavRefreshed, setOffPeakNavRefreshed] = useState<{
-    id: string | null;
-    error: string | null;
-  }>({ id: null, error: null });
   useEffect(() => {
-    if (!isOffPeakDetailNavigationId(openAutomationId)) return;
-    let disposed = false;
-    if (!offPeakTaskService) return;
-    void offPeakRefresh(offPeakTaskService).finally(() => {
-      if (disposed) return;
-      // review：refresh 不 reject，失败只写 store.error；把它随就绪信号一起带出。
-      setOffPeakNavRefreshed({
-        id: openAutomationId ?? null,
-        error: useOffPeakTaskStore.getState().error ?? null,
-      });
-    });
-    return () => {
-      disposed = true;
-    };
-  }, [openAutomationId, offPeakRefresh, offPeakTaskService]);
-
-  useEffect(() => {
-    // 闲时轮尾卡携带 offpeak- 前缀 id，从并行路径解析进 offpeak-edit 视图；
-    // 不能落进 cron 解析（必然 missing 并误报 targetNotFound）。
-    if (isOffPeakDetailNavigationId(openAutomationId)) {
-      const result = resolveOffPeakDetailNavigation(
-        offPeakTasks,
-        openAutomationId,
-        offPeakNavRefreshed.id === openAutomationId,
-        offPeakNavRefreshed.error,
-      );
-      if (result.status === "pending") return;
-      if (result.status === "found") {
-        setTab("idle");
-        setView({ mode: "offpeak-edit", task: result.target });
-      } else if (result.status === "unavailable") {
-        // 列表刷新失败：落到闲时 tab 并提示加载失败，不误报"任务不存在"。
-        setTab("idle");
-        toast(intl.formatMessage({ id: "offPeak.nav.listUnavailable" }));
-      } else {
-        toast(intl.formatMessage({ id: "automations.error.targetNotFound" }));
-      }
-      onOpenAutomationConsumed?.();
-      return;
-    }
     const currentWorkspaceKey = workspacePath
       ? resolveWorkspaceKey({ workspacePath, workspaceIdentity })
       : null;
@@ -887,8 +494,6 @@ export function AutomationsSection({
     automations,
     intl,
     loadedWorkspaceKey,
-    offPeakNavRefreshed,
-    offPeakTasks,
     onOpenAutomationConsumed,
     openAutomationId,
     workspaceIdentity,
@@ -1153,191 +758,11 @@ export function AutomationsSection({
     [confirmDialog, deleteAutomation, intl, platform, providerSettingsView, tcodeAgentService],
   );
 
-  const handleOffPeakOpenSession = useCallback(
-    (task: TCodeOffPeakTask) => {
-      if (!task.sessionId || !onOpenSession) return;
-      onOpenSession({
-        sessionId: task.sessionId,
-        workspacePath: task.workspacePath,
-        ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
-      });
-    },
-    [onOpenSession],
-  );
-
-  const handleOffPeakOpen = useCallback((task: TCodeOffPeakTask) => {
-    // 有 session 的卡片主点击不能直接跳会话：会使 Settings/History
-    // 无法稳定到达。卡片主路径始终进入任务详情，会话只保留为显式次级动作。
-    setView({ mode: "offpeak-edit", task });
-  }, []);
-
-  const handleOffPeakCancel = useCallback(
-    async (task: TCodeOffPeakTask) => {
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "offPeak.cancel.title" }),
-        description: intl.formatMessage(
-          { id: "offPeak.cancel.description" },
-          { title: task.title || task.prompt },
-        ),
-        confirmLabel: intl.formatMessage({ id: "offPeak.action.cancel" }),
-      });
-      if (!confirmed || !offPeakTaskService) return;
-      await offPeakCancel(task.offPeakTaskId, offPeakTaskService);
-      const message = useOffPeakTaskStore.getState().error;
-      if (message) toast(message);
-    },
-    [confirmDialog, intl, offPeakCancel, offPeakTaskService],
-  );
-
-  const handleOffPeakDelete = useCallback(
-    async (task: TCodeOffPeakTask) => {
-      const confirmed = await confirmDialog({
-        title: intl.formatMessage({ id: "offPeak.delete.title" }),
-        description: intl.formatMessage({ id: "offPeak.delete.description" }),
-        confirmLabel: intl.formatMessage({ id: "offPeak.delete.confirm" }),
-      });
-      if (!confirmed || !offPeakTaskService) return;
-      await offPeakDelete(task.offPeakTaskId, offPeakTaskService);
-      const message = useOffPeakTaskStore.getState().error;
-      if (message) toast(message);
-      setView((prev) =>
-        prev.mode === "offpeak-edit" && prev.task.offPeakTaskId === task.offPeakTaskId
-          ? { mode: "list" }
-          : prev,
-      );
-    },
-    [confirmDialog, intl, offPeakDelete, offPeakTaskService],
-  );
-
-  const handleOffPeakDeleteHistory = useCallback(
-    async (task: TCodeOffPeakTask) => {
-      if (!offPeakTaskService) return;
-      await offPeakDeleteHistory(task.offPeakTaskId, offPeakTaskService);
-      const message = useOffPeakTaskStore.getState().error;
-      if (message) toast(message);
-    },
-    [offPeakDeleteHistory, offPeakTaskService],
-  );
-
-  const handleOffPeakSubmit = useCallback(
-    async (input: OffPeakEditSubmit) => {
-      const current = view;
-      const telemetrySnapshot =
-        current.mode === "offpeak-create"
-          ? freezeOffPeakCreateTelemetrySnapshot({
-              source: current.draft?.telemetrySource,
-              model: input.modelSelection.modelId,
-              providerId: input.modelSelection.providerId,
-            })
-          : null;
-      if (current.mode !== "offpeak-edit" && offPeakCreateGrey.reason !== null) {
-        if (offPeakCreateGrey.reason === "unavailable") {
-          toast(intl.formatMessage({ id: "offPeak.error.unavailable" }));
-        } else {
-          toast(offPeakCreateGrey.tooltip ?? intl.formatMessage({ id: "offPeak.error.quota" }));
-        }
-        if (telemetrySnapshot) {
-          void reportOffPeakCreateResult(platform, telemetrySnapshot, {
-            ok: false,
-            failureStage: "client_validation",
-            errorCategory: "client_validation",
-            errorCode: "",
-            providerName: "",
-          });
-        }
-        return false;
-      }
-      if (!offPeakTaskService) return false;
-      if (current.mode === "offpeak-edit") {
-        const updated = await offPeakUpdate(
-          current.task.offPeakTaskId,
-          {
-            title: input.title,
-            prompt: input.prompt,
-            permissionMode: input.permissionMode,
-            modelSelection: input.modelSelection,
-          },
-          offPeakTaskService,
-        );
-        if (!updated) {
-          toast(intl.formatMessage({ id: "offPeak.error.generic" }));
-        }
-        return updated;
-      }
-
-      const result =
-        telemetrySnapshot !== null
-          ? await createAndReportOffPeakTask(platform, telemetrySnapshot, () =>
-              offPeakCreate(input, offPeakTaskService),
-            )
-          : await offPeakCreate(input, offPeakTaskService);
-      if (!result.ok) {
-        toast(
-          intl.formatMessage({
-            id: resolveOffPeakCreateErrorMessageId(result),
-          }),
-        );
-      }
-      return result.ok;
-    },
-    [
-      intl,
-      offPeakCreate,
-      offPeakCreateGrey,
-      offPeakTaskService,
-      offPeakUpdate,
-      platform,
-      view,
-    ],
-  );
-
   if (!workspacePath) {
     return (
       <div className="rounded-lg border border-card-border bg-card px-3 py-2 text-ui-base text-foreground-subtle">
         {intl.formatMessage({ id: "automations.noWorkspace" })}
       </div>
-    );
-  }
-
-  // 闲时任务创建/编辑整页（表单范式）。
-  if (view.mode === "offpeak-create" || view.mode === "offpeak-edit") {
-    const editingTask =
-      view.mode === "offpeak-edit"
-        ? (offPeakTasks.find((task) => task.offPeakTaskId === view.task.offPeakTaskId) ?? view.task)
-        : null;
-    return (
-      <>
-        <OffPeakEditView
-          editing={editingTask}
-          initialDraft={view.mode === "offpeak-create" ? (view.draft ?? null) : null}
-          modelSelectionView={
-            offPeakGrayConfig?.modelSelectionView ?? { revision: 0, providers: [] }
-          }
-          defaultWorkspacePath={workspacePath ?? ""}
-          defaultWorkspaceIdentity={workspaceIdentity}
-          saving={
-            offPeakOperationId?.startsWith("offpeak:create") ||
-            offPeakOperationId?.startsWith("offpeak:update") ||
-            false
-          }
-          createBlocked={view.mode === "offpeak-create" && offPeakCreateGrey.reason !== null}
-          createBlockedTooltip={offPeakCreateGrey.tooltip}
-          onBack={() => setView({ mode: "list" })}
-          onSubmit={handleOffPeakSubmit}
-          onOpenSession={onOpenSession}
-          onDelete={(task) => void handleOffPeakDelete(task)}
-          onDeleteHistory={(task) => void handleOffPeakDeleteHistory(task)}
-          onPause={(task) => {
-            if (!offPeakTaskService) return;
-            void offPeakPause(task.offPeakTaskId, offPeakTaskService);
-          }}
-          onContinue={(task) => {
-            if (!offPeakTaskService) return;
-            void offPeakContinue(task.offPeakTaskId, offPeakTaskService);
-          }}
-          showToast={toast}
-        />
-      </>
     );
   }
 
@@ -1430,69 +855,38 @@ export function AutomationsSection({
     <div data-automations-content className={cn(SETTINGS_FRAME_CONTENT_CLASSNAME, "flex flex-col")}>
       {pageHeader}
 
-      {/* Tab：Scheduled 常驻；Idle 仅在灰度命中或有闲时存量时出现，不再提供 All 混排视图。
-         有任务时右上对齐创建（4866-1735）；空态创建入口在大卡内（4889-2013），不重复顶栏按钮。 */}
-      {visibleTabs.length > 0 ? (
-        <div className="mt-8 flex items-center justify-between">
-          {/* tab 曾与右侧操作组共用 12px 间距，未体现最新设计要求的 8px 紧凑节奏。*/}
-          <div className="flex items-center gap-2" data-testid={TID_OFFPEAK_TAB}>
-            {/* 未选中态不强制显示 surface 背景，以便与 hover、选中态形成层级。*/}
-            {visibleTabs.map((key) => (
-              <button
-                key={key}
-                type="button"
-                className={cn(
-                  "rounded-full px-3 py-1 text-ui-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused",
-                  tab === key
-                    ? "bg-selected text-foreground"
-                    : "text-foreground-subtle hover:bg-hover hover:text-foreground",
-                )}
-                onClick={() => setTab(key)}
-              >
-                {intl.formatMessage({ id: `offPeak.tabs.${key}` })}
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-3">
-            <ControlHintTooltip
-              title={intl.formatMessage({
-                id: refreshing ? "automations.refreshing" : "automations.refresh",
-              })}
+      {/* 闲时任务已移除；定时任务的刷新与创建仍在任务区顶栏。 */}
+      {hasAnyTasks ? (
+        <div className="mt-8 flex items-center justify-end gap-3">
+          <ControlHintTooltip
+            title={intl.formatMessage({
+              id: refreshing ? "automations.refreshing" : "automations.refresh",
+            })}
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={intl.formatMessage({ id: "automations.refresh" })}
+              onClick={() => void handleRefresh()}
+              disabled={refreshing}
             >
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label={intl.formatMessage({ id: "automations.refresh" })}
-                onClick={() => void handleRefresh()}
-                disabled={refreshing}
-              >
-                <AutomationRefreshIcon
-                  className={cn("size-3.5", refreshing && "animate-spin")}
-                  aria-hidden="true"
-                />
-              </Button>
-            </ControlHintTooltip>
-            {tab !== "idle" ? (
-              <AutomationCreateDropdown
-                onViaChat={handleCreateViaChat}
-                onManually={handleCreateManually}
+              <AutomationRefreshIcon
+                className={cn("size-3.5", refreshing && "animate-spin")}
+                aria-hidden="true"
               />
-            ) : null}
-            {showOffPeakTemplates ? (
-              <OffPeakCreateButton
-                greyReason={offPeakCreateGrey.reason}
-                greyTooltip={offPeakCreateGrey.tooltip}
-                onCreate={() => setView({ mode: "offpeak-create" })}
-              />
-            ) : null}
-          </div>
+            </Button>
+          </ControlHintTooltip>
+          <AutomationCreateDropdown
+            onViaChat={handleCreateViaChat}
+            onManually={handleCreateManually}
+          />
         </div>
       ) : null}
 
-      {/* 状态筛选：定时 / 闲时共用一组（全部 / 进行中 / 已完成 / 失败），只在当前 tab 有任务时出现。
+      {/* 状态筛选：定时任务共用一组（全部 / 进行中 / 已完成 / 失败），只在有任务时出现。
          样式沿用顶栏 tab 的胶囊，但字号与内边距更小以体现层级。 */}
-      {visibleTabs.length > 0 && hasVisibleTaskCards ? (
+      {hasVisibleTaskCards ? (
         <div
           className="mt-3 flex flex-wrap items-center gap-1.5"
           data-testid={TID_AUTOMATIONS_STATUS_FILTER}
@@ -1516,7 +910,7 @@ export function AutomationsSection({
         </div>
       ) : null}
 
-      {loading && automations.length === 0 && offPeakTasks.length === 0 ? (
+      {loading && automations.length === 0 ? (
         <div className="mt-8 flex h-40 items-center justify-center">
           <Spinner className="size-5" />
         </div>
@@ -1530,7 +924,7 @@ export function AutomationsSection({
         >
           <div className="flex w-full flex-col gap-4">
             {/* keep-awake 是全局开关（与设置页「常规」镜像），定时任务运行会话同样受益，
-               在定时/闲时两个 tab 都展示。列表态放在任务卡之前，空态保持大空卡在前。 */}
+               在自动化页展示。列表态放在任务卡之前，空态保持大空卡在前。 */}
             {hasAnyTasks ? (
               <AutomationKeepAwakeNotice
                 checked={sharedSettings?.keepAwakeWhileRunning ?? false}
@@ -1544,41 +938,16 @@ export function AutomationsSection({
 
             {/* 去掉 All 混排视图后两类任务不再共用统一 grid；保留该锚点标记任务区起点。 */}
             <div data-automations-task-grid className="contents">
-              {offPeakVisible && tab !== "scheduled" && offPeakTasks.length > 0 ? (
-                <section className="flex w-full flex-col gap-4">
-                  {visibleOffPeakTasks.length === 0 ? (
-                    <AutomationStatusFilterEmpty />
-                  ) : (
-                    <OffPeakTaskList
-                      tasks={visibleOffPeakTasks}
-                      busyOperationId={offPeakOperationId}
-                      onOpen={handleOffPeakOpen}
-                      onPause={(task) => {
-                        if (!offPeakTaskService) return;
-                        void offPeakPause(task.offPeakTaskId, offPeakTaskService);
-                      }}
-                      onContinue={(task) => {
-                        if (!offPeakTaskService) return;
-                        void offPeakContinue(task.offPeakTaskId, offPeakTaskService);
-                      }}
-                      onCancel={(task) => void handleOffPeakCancel(task)}
-                      onDelete={(task) => void handleOffPeakDelete(task)}
-                      onOpenSession={handleOffPeakOpenSession}
-                    />
-                  )}
-                </section>
-              ) : null}
-
               {/* Task created：当前项目已创建的真实定时任务(全部)。点整张卡片进编辑。
-                 闲时任务 tab 下整个定时任务区（卡片/空状态/通过对话创建）都不渲染。 */}
-              {tab === "idle" ? null : automations.length > 0 ? (
+                 创建入口由任务区顶栏统一提供。 */}
+              {automations.length > 0 ? (
                 <section className="flex w-full flex-col gap-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-ui-base font-medium leading-5 text-foreground-subtle">
                       {intl.formatMessage({ id: "automations.createdLabel" })}
                     </h2>
                     {/* 无 tab 行时创建入口落在本区标题右侧；有 tab 行时入口已在顶栏，避免重复。 */}
-                    {visibleTabs.length === 0 ? (
+                    {!hasAnyTasks ? (
                       <AutomationCreateDropdown
                         onViaChat={handleCreateViaChat}
                         onManually={handleCreateManually}
@@ -1778,14 +1147,6 @@ export function AutomationsSection({
                         onViaChat={handleCreateViaChat}
                         onManually={handleCreateManually}
                       />
-                      {/* 有闲时任务时右上已有创建入口，空卡不再重复（4866-1735 vs 4889-2013）。 */}
-                      {offPeakCreationEnabled && offPeakTasks.length === 0 ? (
-                        <OffPeakCreateButton
-                          greyReason={offPeakCreateGrey.reason}
-                          greyTooltip={offPeakCreateGrey.tooltip}
-                          onCreate={() => setView({ mode: "offpeak-create" })}
-                        />
-                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -1818,157 +1179,60 @@ export function AutomationsSection({
             </div>
           ) : null}
 
-          {/* Idle-time task template（灰度命中；与 New task 页同源文案）。 */}
-          {showOffPeakTemplates ? (
-            <section
-              data-automations-idle-templates
-              aria-busy={automationTemplates.loading}
-              className="flex w-full flex-col gap-4"
-            >
-              <h2 className="text-ui-base font-medium leading-5 text-foreground-subtle">
-                {intl.formatMessage({ id: "offPeak.templates.sectionTitle" })}
-              </h2>
-              {automationTemplates.loading ? (
-                <AutomationTemplateSkeletonGrid
-                  label={intl.formatMessage({ id: "common.loading" })}
-                />
-              ) : automationTemplates.offPeak.length === 0 ? (
-                <div
-                  data-automation-template-empty-state
-                  className="flex min-h-[114px] w-full items-center justify-center rounded-xl border border-card-border bg-background p-3 text-center text-ui-base font-normal text-foreground-subtlest"
-                >
-                  {intl.formatMessage({ id: "automations.templates.unavailable" })}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
-                  {automationTemplates.offPeak.map((template) => {
-                    const card = (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const materializedDraft = materializeOffPeakTemplateDraft(
-                            template,
-                            locale,
-                          );
-                          setView({
-                            mode: "offpeak-create",
-                            draft: template.customize
-                              ? {
-                                  telemetrySource: {
-                                    eventRegion: "app.automations",
-                                    templateId: template.id,
-                                  },
-                                }
-                              : {
-                                  title: materializedDraft.title,
-                                  prompt: materializedDraft.prompt,
-                                  telemetrySource: {
-                                    eventRegion: "app.automations",
-                                    templateId: template.id,
-                                  },
-                                },
-                          });
-                        }}
-                        // Grid wrapper 虽已拉伸到行高，卡片本体仍需 h-full 才能继承同一行的最大高度；只设 min-height 时短文案卡会矮一截。
-                        className="flex h-full min-h-[114px] w-full flex-col gap-2 overflow-hidden rounded-xl border border-card-border bg-background p-3 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                      >
-                        <div className="flex items-center gap-0.5 text-foreground">
-                          <OffPeakTemplateIcon
-                            className="size-4 shrink-0"
+          {/* Scheduled task template：Client Scenes 候选目录；点击只预填新建整页。 */}
+          <section
+            data-automations-scheduled-templates
+            aria-busy={automationTemplates.loading}
+            className="flex w-full flex-col gap-4"
+          >
+            <h2 className="text-ui-base font-medium leading-5 text-foreground-subtle">
+              {intl.formatMessage({ id: "automations.moreIdeas" })}
+            </h2>
+            {automationTemplates.loading ? (
+              <AutomationTemplateSkeletonGrid
+                label={intl.formatMessage({ id: "common.loading" })}
+              />
+            ) : automationTemplates.scheduled.length === 0 ? (
+              <div
+                data-automation-template-empty-state
+                className="flex min-h-[114px] w-full items-center justify-center rounded-xl border border-card-border bg-background p-3 text-center text-ui-base font-normal text-foreground-subtlest"
+              >
+                {intl.formatMessage({ id: "automations.templates.unavailable" })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {automationTemplates.scheduled.map((template) => {
+                  return (
+                    <button
+                      key={template.id}
+                      type="button"
+                      onClick={() => handleUseTemplate(template)}
+                      className="group flex min-h-[114px] flex-col gap-2 overflow-hidden rounded-xl border border-card-border bg-background p-3 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+                    >
+                      <div className="flex min-w-0 items-center gap-1 text-foreground">
+                        <span className="flex size-5 shrink-0 items-center justify-center">
+                          <AutomationScheduledTemplateIcon
                             iconName={template.iconName}
                             name={template.icon}
                           />
-                          <span className="truncate px-1 text-ui-base font-medium leading-5 text-foreground">
-                            {resolveOffPeakTemplateText(
-                              template,
-                              "title",
-                              locale,
-                              intl.formatMessage,
-                            )}
-                          </span>
-                        </div>
-                        <p className="text-wrap-phrase line-clamp-2 flex-1 text-ui-base font-normal leading-5 text-foreground-subtle">
-                          {resolveOffPeakTemplateText(
-                            template,
-                            "description",
-                            locale,
-                            intl.formatMessage,
-                          )}
-                        </p>
-                        <div className="text-ui-base font-normal leading-5 text-foreground-subtle">
-                          {intl.formatMessage({
-                            id: "offPeak.form.soonestAvailable",
-                          })}
-                        </div>
-                      </button>
-                    );
-                    return (
-                      <div key={template.id} className="h-full">
-                        {card}
+                        </span>
+                        <span className="truncate text-ui-base font-medium leading-5 text-foreground">
+                          {resolveAutomationTemplateText(template.title, locale)}
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          ) : null}
-
-          {/* Scheduled task template：Client Scenes 候选目录；点击只预填新建整页。闲时任务 tab 不显示。 */}
-          {showScheduledTemplates ? (
-            <section
-              data-automations-scheduled-templates
-              aria-busy={automationTemplates.loading}
-              className="flex w-full flex-col gap-4"
-            >
-              <h2 className="text-ui-base font-medium leading-5 text-foreground-subtle">
-                {intl.formatMessage({ id: "automations.moreIdeas" })}
-              </h2>
-              {automationTemplates.loading ? (
-                <AutomationTemplateSkeletonGrid
-                  label={intl.formatMessage({ id: "common.loading" })}
-                />
-              ) : automationTemplates.scheduled.length === 0 ? (
-                <div
-                  data-automation-template-empty-state
-                  className="flex min-h-[114px] w-full items-center justify-center rounded-xl border border-card-border bg-background p-3 text-center text-ui-base font-normal text-foreground-subtlest"
-                >
-                  {intl.formatMessage({ id: "automations.templates.unavailable" })}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {automationTemplates.scheduled.map((template) => {
-                    return (
-                      <button
-                        key={template.id}
-                        type="button"
-                        onClick={() => handleUseTemplate(template)}
-                        className="group flex min-h-[114px] flex-col gap-2 overflow-hidden rounded-xl border border-card-border bg-background p-3 text-left transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
-                      >
-                        <div className="flex min-w-0 items-center gap-1 text-foreground">
-                          <span className="flex size-5 shrink-0 items-center justify-center">
-                            <AutomationScheduledTemplateIcon
-                              iconName={template.iconName}
-                              name={template.icon}
-                            />
-                          </span>
-                          <span className="truncate text-ui-base font-medium leading-5 text-foreground">
-                            {resolveAutomationTemplateText(template.title, locale)}
-                          </span>
-                        </div>
-                        {/* 定时模板首次实现时把周期时间拼进标题行，和闲时模板的底部时间层级不一致。 */}
-                        <p className="line-clamp-2 flex-1 text-ui-base font-normal leading-5 text-foreground-subtle">
-                          {resolveAutomationTemplateText(template.description, locale)}
-                        </p>
-                        <div className="text-ui-base font-normal leading-5 text-foreground-subtle">
-                          {describeAutomationCardSchedule({ cronExpr: template.cronExpr }, intl)}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          ) : null}
+                      {/* 定时模板首次实现时把周期时间拼进标题行，和闲时模板的底部时间层级不一致。 */}
+                      <p className="line-clamp-2 flex-1 text-ui-base font-normal leading-5 text-foreground-subtle">
+                        {resolveAutomationTemplateText(template.description, locale)}
+                      </p>
+                      <div className="text-ui-base font-normal leading-5 text-foreground-subtle">
+                        {describeAutomationCardSchedule({ cronExpr: template.cronExpr }, intl)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       )}
     </div>

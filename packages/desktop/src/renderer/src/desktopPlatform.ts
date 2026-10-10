@@ -71,6 +71,13 @@ export function createDesktopPlatform(options: {
       ? (sample) => window.tcode.reportRendererHeapSample!(sample)
       : undefined,
     showTaskNotification: (payload) => window.tcode.showTaskNotification(payload),
+    getHubMessageInbox: () => window.tcode.getHubMessageInbox?.() ?? Promise.resolve([]),
+    getHubEndpointOrigin: () => window.tcode.getHubEndpointOrigin?.() ?? Promise.resolve(undefined),
+    markHubMessageRead: (id) => window.tcode.markHubMessageRead?.(id) ?? Promise.resolve(),
+    onHubMessageInboxChanged: (callback) =>
+      window.tcode.onHubMessageInboxChanged?.(callback) ?? (() => {}),
+    onOpenHubMessageInbox: (callback) =>
+      window.tcode.onOpenHubMessageInbox?.(callback) ?? (() => {}),
     syncWindowTabs: (paths) => window.tcode.syncWindowTabs(paths),
     syncWindowUnreadCount: (count) => window.tcode.syncWindowUnreadCount(count),
     syncActiveTaskSession: (sessionId) => window.tcode.syncActiveTaskSession(sessionId),

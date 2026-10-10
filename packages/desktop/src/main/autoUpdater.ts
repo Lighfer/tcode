@@ -16,6 +16,7 @@ import {
 import { app, BrowserWindow, ipcMain, Menu } from "electron";
 import pkg, { CancellationToken } from "electron-updater";
 import semver from "semver";
+import clientReleaseNotes from "./clientReleaseNotes.json" with { type: "json" };
 import {
   resolveDesktopUpdateFeed,
   UPDATE_CHANNEL_BY_RELEASE_CHANNEL,
@@ -40,6 +41,8 @@ let pendingPostUpdateReleaseNotes: PostUpdateReleaseNotesPayload | null = null;
 let deliveredPostUpdateReleaseNotesWebContentsId: number | null = null;
 let autoUpdatePollTimer: NodeJS.Timeout | null = null;
 let checkForUpdatesInFlight = false;
+let checkFallbackAvailable: Extract<AutoUpdaterMenuState, { kind: "update-available" }> | null =
+  null;
 let autoUpdateCheckGeneration = 0;
 let activeAutoUpdateCheckId: number | null = null;
 let activeAutoUpdateCheckChannel: ElectronReleaseChannel | null = null;
@@ -221,7 +224,10 @@ function shouldDownloadAvailableUpdate(version: string): boolean {
 }
 
 function canPollForUpdatesFromState(state: AutoUpdaterMenuState): boolean {
-  return state.kind === "idle" || state.kind === "update-downloaded";
+  // 发现可用版本后仍需检查，才能看到管理员随后发布的新版本。
+  return (
+    state.kind === "idle" || state.kind === "update-available" || state.kind === "update-downloaded"
+  );
 }
 
 function getAutoUpdaterReleaseChannelForCurrentState(): ElectronReleaseChannel {
@@ -264,6 +270,7 @@ function completeAutoUpdateCheck(reason: string, checkId: number | null): void {
   activeAutoUpdateCheckChannel = null;
   settlingAutoUpdateCheckId = null;
 
+  checkFallbackAvailable = null;
   const pendingChannel = pendingManifestReleaseChannelRefresh;
   if (!pendingChannel) {
     return;
@@ -562,6 +569,10 @@ export function onAutoUpdaterStateChanged(listener: (state: UpdateStatePayload) 
 }
 
 function setAutoUpdaterMenuState(nextState: AutoUpdaterMenuState) {
+  if (nextState.kind === "checking") {
+    if (menuState.kind === "update-available") checkFallbackAvailable = menuState;
+    else if (menuState.kind !== "checking") checkFallbackAvailable = null;
+  }
   if (isSameAutoUpdaterMenuState(menuState, nextState)) {
     return;
   }
@@ -982,6 +993,7 @@ function shouldIgnoreCancelledDownloadError(error: unknown): boolean {
 
 function handleAutoUpdateFailure(error: unknown, source: string) {
   const message = error instanceof Error ? error.message : String(error);
+  const fallback = menuState.kind === "update-available" ? menuState : checkFallbackAvailable;
   const failedDownload =
     menuState.kind === "download-progress"
       ? {
@@ -995,7 +1007,13 @@ function handleAutoUpdateFailure(error: unknown, source: string) {
             releaseNotes: downloadingUpdateReleaseNotes ?? null,
             channel: downloadingUpdateChannel ?? availableUpdateChannel,
           }
-        : null;
+        : fallback
+          ? {
+              version: fallback.version,
+              releaseNotes: fallback.releaseNotes ?? null,
+              channel: fallback.channel ?? availableUpdateChannel,
+            }
+          : null;
   if (
     menuState.kind === "update-downloaded" &&
     readyUpdateVersion &&
@@ -1286,6 +1304,28 @@ export function setAutoUpdaterMenuLocale(locale: Locale) {
 export async function hydratePendingPostUpdateReleaseNotes(settingService: SettingServiceLike) {
   const settings = await settingService.get();
   pendingPostUpdateReleaseNotes = settings.pendingPostUpdateReleaseNotes ?? null;
+  if (
+    clientReleaseNotes.version === getCurrentAppVersionForUpdate() &&
+    !clientReleaseNotes.markdown.trim() &&
+    pendingPostUpdateReleaseNotes?.version === clientReleaseNotes.version
+  ) {
+    // 旧更新源可能包含服务端备注；本版没有客户端内容时不得据此弹窗。
+    await clearPendingPostUpdateReleaseNotes(settingService, "empty-client-release");
+  }
+  // 随包记录覆盖旧更新器遗漏说明的情况，也支持手动安装；空内容不弹窗。
+  if (
+    clientReleaseNotes.version === getCurrentAppVersionForUpdate() &&
+    settings.acknowledgedClientReleaseVersion !== clientReleaseNotes.version &&
+    clientReleaseNotes.markdown.trim() &&
+    (!pendingPostUpdateReleaseNotes ||
+      !isPendingReleaseNotesForFutureVersion(pendingPostUpdateReleaseNotes))
+  ) {
+    await persistPendingPostUpdateReleaseNotes(
+      settingService,
+      clientReleaseNotes,
+      "installed-client-release",
+    );
+  }
   deliveredPostUpdateReleaseNotesWebContentsId = null;
 
   if (pendingPostUpdateReleaseNotes) {
@@ -1452,8 +1492,13 @@ export async function acknowledgePostUpdateReleaseNotes(
     return;
   }
 
+  await settingService.update({
+    acknowledgedClientReleaseVersion: version,
+    pendingPostUpdateReleaseNotes: undefined,
+  });
   acknowledgedPostUpdateReleaseNotesVersions.add(version);
-  await clearPendingPostUpdateReleaseNotes(settingService, "renderer-acknowledged");
+  pendingPostUpdateReleaseNotes = null;
+  deliveredPostUpdateReleaseNotesWebContentsId = null;
 }
 
 export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Promise<void> {
@@ -1878,15 +1923,6 @@ export function checkForUpdateMenuClick(originWindow?: BrowserWindow | null) {
     } satisfies UpdateCheckResultPayload);
     return;
   }
-  if (menuState.kind === "update-available") {
-    targetWindow.webContents.send(PlatformChannels.UpdateCheckResult, {
-      kind: "available",
-      version: menuState.version,
-      ...(menuState.channel ? { channel: menuState.channel } : {}),
-      ...(menuState.releaseNotes ? { releaseNotes: menuState.releaseNotes } : {}),
-    } satisfies UpdateCheckResultPayload);
-    return;
-  }
 
   if (checkForUpdatesInFlight) {
     logger.info("[auto-update] skip manual check: check already in flight");
@@ -1909,11 +1945,7 @@ export function checkForUpdateMenuClick(originWindow?: BrowserWindow | null) {
     await autoUpdater.checkForUpdates();
   })()
     .catch((err) => {
-      logger.error("[auto-update] manual check failed:", err);
-      sendManualCheckResult({
-        kind: "error",
-        message: err instanceof Error ? err.message : String(err),
-      });
+      handleAutoUpdateFailure(err, "手动检查失败");
     })
     .finally(() => {
       finishAutoUpdateCheck("manual check", checkId);

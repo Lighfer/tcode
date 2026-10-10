@@ -16,6 +16,15 @@ function isSeededHubSource(source: KnownMarketplaceRecord["source"]): source is 
   }
 }
 
+export function isRuntimeHubMarketplaceRecord(record: KnownMarketplaceRecord): boolean {
+  return record.id === TCODE_HUB_PLUGIN_MARKETPLACE_ID && isRuntimeHubMarketplaceUrl(record.source.source === "url" ? record.source.url : "");
+}
+export function isRuntimeHubMarketplaceUrl(url: string): boolean {
+  try {
+    return url === createHubPluginMarketplaceDefault(resolveRuntimeTCodeEndpointOrigin(readProductEndpointEnv())).source;
+  } catch { return false; }
+}
+
 /**
  * 保证已知市场里有指向当前服务端点的 Hub 市场记录。
  *
@@ -52,6 +61,12 @@ export function reconcileHubMarketplaceRecord(
     return { records: next, changed: true };
   }
   const existing = next[index]!;
+  if (isSeededHubSource(existing.source) && existing.source.url === url && existing.lastRefreshFailure) {
+    // 旧版本留下的可选 Hub 健康告警在升级时清除，个人来源的诊断仍保留。
+    const { lastRefreshFailure: _failure, ...rest } = existing;
+    next[index] = rest;
+    return { records: next, changed: true };
+  }
   if (!isSeededHubSource(existing.source) || existing.source.url === url) {
     return { records: next, changed: false };
   }

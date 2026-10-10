@@ -21,8 +21,8 @@ import {
   IProviderProvisioningTargetService,
   IUsageStatsService,
   IClientConfigService,
+  IHubMessagesService,
   IClientScenesService,
-  IOffPeakTaskService,
   ISkillsService,
   ISkillSyncService,
   IMcpSyncService,
@@ -71,8 +71,8 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly providerProvisioningTargetService!: IProviderProvisioningTargetService;
   readonly usageStatsService: IUsageStatsService;
   readonly clientConfigService: IClientConfigService;
+  readonly hubMessagesService: IHubMessagesService;
   readonly clientScenesService: IClientScenesService;
-  readonly offPeakTaskService: IOffPeakTaskService;
   readonly skillsService: ISkillsService;
   readonly skillSyncService: ISkillSyncService;
   readonly mcpSyncService: IMcpSyncService;
@@ -159,11 +159,11 @@ export class RemoteServiceAccess implements IServiceAccessor {
     this.clientConfigService = ProxyChannel.toService<IClientConfigService>(
       channelClient.getChannel(IClientConfigService.channelName),
     );
+    this.hubMessagesService = ProxyChannel.toService<IHubMessagesService>(
+      channelClient.getChannel(IHubMessagesService.channelName),
+    );
     this.clientScenesService = ProxyChannel.toService<IClientScenesService>(
       channelClient.getChannel(IClientScenesService.channelName),
-    );
-    this.offPeakTaskService = ProxyChannel.toService<IOffPeakTaskService>(
-      channelClient.getChannel(IOffPeakTaskService.channelName),
     );
     this.skillsService = ProxyChannel.toService<ISkillsService>(
       channelClient.getChannel(ISkillsService.channelName),

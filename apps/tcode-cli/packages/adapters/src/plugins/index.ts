@@ -100,6 +100,7 @@ export {
 } from "./version-compare.js";
 
 const TCODE_MANIFEST_PATH = join(".tcode-plugin", "plugin.json");
+const ZCODE_SOURCE_MANIFEST_PATH = join(".zcode-plugin", "plugin.json");
 const CLAUDE_MANIFEST_PATH = join(".claude-plugin", "plugin.json");
 const CODEX_MANIFEST_PATH = join(".codex-plugin", "plugin.json");
 const DEFAULT_VERSION = "0.0.0";
@@ -934,6 +935,10 @@ function findManifest(rootPath: string): string | null {
   if (fileExists(tcodePath)) {
     return tcodePath;
   }
+
+  // Hub 镜像保留 ZCode 原版清单，客户端只按内容加载，不连接官方服务。
+  const sourcePath = join(rootPath, ZCODE_SOURCE_MANIFEST_PATH);
+  if (fileExists(sourcePath)) return sourcePath;
 
   // 兼容不同 manifest 目录约定，发现阶段按稳定优先级回退。
   const claudePath = join(rootPath, CLAUDE_MANIFEST_PATH);

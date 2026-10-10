@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- Electron Builder config keeps related packaging hooks together so build order stays explicit. */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -22,6 +22,7 @@ import {
 } from "./scripts/desktop-product-identity.mjs";
 import { buildElectronBuilderPublish } from "./scripts/update-feed.mjs";
 import { verifyStagedKoffi } from "./scripts/koffi-package-assets.mjs";
+const clientReleaseNotes = createRequire(import.meta.url)("./src/main/clientReleaseNotes.json");
 const ELECTRON_BUILDER_ARCH = {
   1: "x64",
   3: "arm64",
@@ -70,6 +71,8 @@ import {
 } from "./scripts/patch-nsis-install-section.mjs";
 
 const buildMetadata = getBuildMetadata();
+if (clientReleaseNotes.version !== buildMetadata.appVersion)
+  throw new Error("客户端更新说明版本与构建版本不一致，请先更新说明记录");
 const targetPlatform = getTargetPlatform();
 const builtinProviderConfig = await loadBuiltinProviderConfig();
 const desktopProductIdentity = resolveDesktopProductIdentity({
@@ -485,7 +488,12 @@ export default {
     buildResources: "build",
   },
   files: [
-    "out/**/*",
+    // out 可为运行目录的链接；从实际目录取文件，包内仍保持原 out/ 入口。
+    {
+      from: await realpath(resolve(import.meta.dirname, "out")),
+      to: "out",
+      filter: ["**/*", ...PACKAGING_PRUNE_PATTERNS],
+    },
     "package.json",
     // app.asar 会把桌面端运行时 node_modules 一并打进去，依赖包自带的 .map / README
     // 默认也会原样进入安装包。这里统一在主包层做一次裁剪，只移除非运行时文件，LICENSE 继续保留。
@@ -757,4 +765,5 @@ export default {
   // 写入 app-update.yml，让正式包默认从内网更新服务器检查更新。
   // 打包必须带 --publish never：这里的 generic publish 只用来生成 manifest，发布靠人工把产物复制到更新服务器。
   publish: buildElectronBuilderPublish(),
+  releaseInfo: { releaseName: clientReleaseNotes.title, releaseNotes: clientReleaseNotes.markdown },
 };

@@ -215,7 +215,7 @@ describe("客户端契约：真实客户端代码经 Hub 市场安装插件", ()
   );
 
   it(
-    "服务端点与清单中的下载地址不同源时，非回环 http 下载被客户端拒绝",
+    "服务端点切换后旧清单失效，不再按旧端点的缓存发起下载",
     { skip: lanAddress ? false : "本机没有非回环 IPv4 地址" },
     async () => {
       await startHub(lanAddress);
@@ -228,7 +228,7 @@ describe("客户端契约：真实客户端代码经 Hub 市场安装插件", ()
           name: "demo",
           storageRoot,
         }),
-        /must be HTTPS/,
+        /Marketplace not found for dependency/,
       );
     },
   );

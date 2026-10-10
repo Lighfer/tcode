@@ -10,6 +10,7 @@
 // 误判成「代码没起作用」。两边共用这一份，dev 与打包不可能再各自漂移。
 import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "./official-content-plugin-assets.mjs";
 
 export const AGENT_BUNDLE_SOURCE_RELATIVE = "apps/tcode-cli/packages/cli/dist/tcode.cjs";
 
@@ -51,27 +52,12 @@ export function stageAgentBundle({ repoRoot, platformKey, log = console.log }) {
   return { stagedBundlePath, stagedMetaPath };
 }
 
-const OFFICIAL_CONTENT_PLUGIN_PACKAGES = [
-  {
-    relativePath: "apps/tcode-cli/packages/plugin-creator-plugin",
-    stagedPath: "packages/plugin-creator-plugin",
-    requiredSeedPaths: [
-      ".tcode-plugin/plugin.json",
-      "skills/plugin-creator/SKILL.md",
-      "skills/plugin-creator/scripts/create-basic-plugin.mjs",
-      "skills/plugin-creator/scripts/marketplace-files.mjs",
-      "skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
-      "skills/plugin-creator/scripts/scaffold-files.mjs",
-      "skills/plugin-creator/scripts/validate-plugin.mjs",
-      "skills/plugin-creator/references/plugin-json-spec.md",
-      "skills/plugin-creator/references/installing-and-updating.md",
-    ],
-  },
-];
+const OFFICIAL_CONTENT_PLUGIN_PACKAGES = OFFICIAL_CONTENT_PLUGIN_ASSETS;
 
 const OFFICIAL_CONTENT_PLUGIN_TOP_LEVELS = new Set([
   ".tcode-plugin",
   "README.md",
+  "package.json",
   "agents",
   "commands",
   "docs",

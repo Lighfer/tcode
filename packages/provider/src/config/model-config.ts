@@ -113,6 +113,7 @@ export type ModelInputFormatConfigInput = Readonly<z.infer<typeof modelInputForm
 export class ModelInputFormatConfig extends ConfigOverlay<ModelInputFormatConfig> {
   readonly supportsText?: ModelInputFormatConfigInput["supportsText"];
   readonly supportsImage?: ModelInputFormatConfigInput["supportsImage"];
+  readonly maxImages?: ModelInputFormatConfigInput["maxImages"];
   readonly supportsVideo?: ModelInputFormatConfigInput["supportsVideo"];
   readonly supportsAudio?: ModelInputFormatConfigInput["supportsAudio"];
   readonly supportsPdf?: ModelInputFormatConfigInput["supportsPdf"];
@@ -127,6 +128,7 @@ export class ModelInputFormatConfig extends ConfigOverlay<ModelInputFormatConfig
     return new ModelInputFormatConfig({
       supportsText: this.overlayValue(this.supportsText, next.supportsText),
       supportsImage: this.overlayValue(this.supportsImage, next.supportsImage),
+      maxImages: this.overlayValue(this.maxImages, next.maxImages),
       supportsVideo: this.overlayValue(this.supportsVideo, next.supportsVideo),
       supportsAudio: this.overlayValue(this.supportsAudio, next.supportsAudio),
       supportsPdf: this.overlayValue(this.supportsPdf, next.supportsPdf),
@@ -141,6 +143,7 @@ export class ModelInputFormatConfig extends ConfigOverlay<ModelInputFormatConfig
     return objectWithoutUndefined({
       supportsText: this.supportsText,
       supportsImage: this.supportsImage,
+      maxImages: this.maxImages,
       supportsVideo: this.supportsVideo,
       supportsAudio: this.supportsAudio,
       supportsPdf: this.supportsPdf,

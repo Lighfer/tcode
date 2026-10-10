@@ -512,6 +512,9 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     };
 
     const prepareUserExecutionBoundary: PrepareUserExecutionBoundary = async (boundaryOptions) => {
+      // 个人密钥已保存后，跨进程轮询尚未触发会让紧接着的请求沿用旧鉴权。
+      // 复用进程 Registry 的串行刷新，提交前等待最新事实，不用延时或另建配置缓存。
+      await options.providerRegistry.refresh?.("user-execution-boundary");
       // Bash shell 快照属于“首次真实用户执行”边界，而不是 chat
       // input 独有状态。普通 prompt、expert workflow、script workflow 都可能
       // 作为新 session 的第一个模型/子 agent 入口，必须统一在 resume/context

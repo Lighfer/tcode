@@ -8,9 +8,13 @@ import { readTextBody } from "./adminBody.js";
 import { registerAdminContentRoutes } from "./adminContentRoutes.js";
 import { AdminHttpError } from "./adminError.js";
 import { createAdminGuard, SESSION_COOKIE_NAME } from "./adminGuard.js";
+import { registerAdminSkillRoutes } from "./adminSkillRoutes.js";
 import { registerAdminPluginRoutes } from "./adminPluginRoutes.js";
+import { registerAdminMirrorRoutes } from "./adminMirrorRoutes.js";
+import { registerAdminSceneRoutes } from "./adminSceneRoutes.js";
 import { registerAdminPresetRoutes } from "./adminPresetRoutes.js";
 import { registerAdminStaticRoutes } from "./adminStaticRoutes.js";
+import { registerAdminTerminalRoutes } from "./adminTerminalRoutes.js";
 import { registerAdminWebRoutes } from "./adminWebRoutes.js";
 
 const LOGIN_BODY_LIMIT_BYTES = 4096;
@@ -83,9 +87,13 @@ export function registerAdminRoutes(
   });
 
   registerAdminContentRoutes(app, hub);
+  registerAdminSceneRoutes(app, hub);
   registerAdminPresetRoutes(app, hub);
   registerAdminPluginRoutes(app, hub);
+  registerAdminSkillRoutes(app, hub);
+  registerAdminMirrorRoutes(app, hub);
   registerAdminStaticRoutes(app, hub);
+  registerAdminTerminalRoutes(app, hub);
 
   app.all("/admin/api/*", () => {
     throw new AdminHttpError(404, "接口不存在");

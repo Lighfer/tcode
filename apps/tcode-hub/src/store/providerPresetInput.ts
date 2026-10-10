@@ -1,4 +1,6 @@
-/** 与客户端供应商协议枚举（`@tcode/provider` 的 api.type）保持一致；Hub 不依赖工作区包，因此在此独立声明。 */
+import { hubModelSettingsSchema, type HubModelSettings } from "@tcode/shared/hub-model-settings";
+
+/** 与客户端供应商协议枚举保持一致；Hub不引用Provider运行时，在此声明协议值。 */
 export const PROVIDER_PRESET_API_TYPES = [
   "openai-chat-completions",
   "openai-responses",
@@ -6,6 +8,8 @@ export const PROVIDER_PRESET_API_TYPES = [
 ] as const;
 
 export type ProviderPresetApiType = (typeof PROVIDER_PRESET_API_TYPES)[number];
+
+export type PresetModelSettings = HubModelSettings;
 
 const MAX_NAME_LENGTH = 64;
 const MAX_MODEL_COUNT = 50;
@@ -21,10 +25,42 @@ export interface ProviderPresetInput {
   defaultModelId: string;
   /** `undefined`：更新时保持原值（创建时等同未设置）；`null`：清除。 */
   apiKey: string | null | undefined;
+  /** 缺省更新时保持已有设置；空对象明确恢复目录能力。 */
+  modelSettings?: Record<string, PresetModelSettings>;
 }
 
 /** 请求内容不合法：消息面向管理员，由管理接口原样转成 400。 */
 export class ProviderPresetInputError extends Error {}
+
+function parseModelSettings(
+  value: unknown,
+  modelIds: readonly string[],
+): Record<string, PresetModelSettings> | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new ProviderPresetInputError("模型参数设置必须是按模型ID分组的对象");
+  const entries: Array<[string, PresetModelSettings]> = [];
+  for (const [modelId, settings] of Object.entries(value)) {
+    if (!modelIds.includes(modelId))
+      throw new ProviderPresetInputError(`参数设置引用未登记的模型：${modelId}`);
+    const parsed = hubModelSettingsSchema.safeParse(settings);
+    if (!parsed.success) {
+      const field = parsed.error.issues[0]?.path.join(".") || "设置";
+      throw new ProviderPresetInputError(
+        `模型${modelId}的${field}不合法，请检查参数类型、数值、档位或映射表达式`,
+      );
+    }
+    entries.push([modelId, parsed.data]);
+  }
+  return Object.fromEntries(
+    modelIds.flatMap((modelId) => {
+      const settings = entries.find(([id]) => id === modelId)?.[1] as
+        | PresetModelSettings
+        | undefined;
+      return settings ? [[modelId, settings]] : [];
+    }),
+  );
+}
 
 function hasControlCharacter(text: string): boolean {
   for (const char of text) {
@@ -133,5 +169,8 @@ export function parseProviderPresetInput(body: unknown): ProviderPresetInput {
     modelIds,
     defaultModelId: parseDefaultModelId(fields.defaultModelId, modelIds),
     apiKey: parseApiKey(fields.apiKey),
+    ...(fields.modelSettings !== undefined
+      ? { modelSettings: parseModelSettings(fields.modelSettings, modelIds) }
+      : {}),
   };
 }

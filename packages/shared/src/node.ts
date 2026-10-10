@@ -11,6 +11,7 @@ export {
 } from "./node/subagentMarkdownMigration.js";
 export {
   atomicWritePrivateTextFile,
+  renameWithRetry,
   backupCorruptFile,
   withFileLock,
   type SharedFileLockOptions,
@@ -21,3 +22,8 @@ export {
   type NodeSelfResourceSampler,
   type NodeSelfResourceSamplerOptions,
 } from "./node/nodeSelfResourceTelemetry.js";
+export {
+  resolveHubSkillContent,
+  applyHubSkillRuntimeEnv,
+  hubSkillIdentityPath,
+} from "./node/hubSkillRuntime.js";

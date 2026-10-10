@@ -71,6 +71,43 @@ const MIGRATIONS: readonly string[] = [
      updated_at INTEGER NOT NULL
    );
    CREATE UNIQUE INDEX provider_presets_name ON provider_presets (name COLLATE NOCASE);`,
+  `CREATE TABLE hub_control_state (
+     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+     instance_id TEXT NOT NULL,
+     model_revision INTEGER NOT NULL CHECK (model_revision >= 0)
+   );`,
+  `CREATE TABLE terminals (
+     id TEXT PRIMARY KEY,
+     credential_digest TEXT NOT NULL,
+     platform TEXT NOT NULL,
+     os_version TEXT NOT NULL,
+     architecture TEXT NOT NULL,
+     app_version TEXT NOT NULL,
+     ip_address TEXT,
+     model_instance_id TEXT,
+     model_revision INTEGER,
+     first_seen_at INTEGER NOT NULL,
+     last_seen_at INTEGER NOT NULL
+   );
+   CREATE INDEX terminals_last_seen_at ON terminals (last_seen_at);`,
+  `CREATE TABLE hub_messages (
+     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+     id TEXT NOT NULL UNIQUE,
+     request_id TEXT NOT NULL UNIQUE,
+     title TEXT NOT NULL,
+     body TEXT NOT NULL,
+     target_json TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL
+   );
+   CREATE TABLE hub_message_recipients (
+     message_id TEXT NOT NULL REFERENCES hub_messages (id) ON DELETE CASCADE,
+     client_id TEXT NOT NULL REFERENCES terminals (id) ON DELETE CASCADE,
+     acknowledged_at INTEGER,
+     PRIMARY KEY (message_id, client_id)
+   );
+   CREATE INDEX hub_message_recipients_client ON hub_message_recipients (client_id, acknowledged_at);`,
+  `ALTER TABLE provider_presets ADD COLUMN model_settings TEXT NOT NULL DEFAULT '{}';`,
 ];
 
 function migrate(db: HubDatabase): void {

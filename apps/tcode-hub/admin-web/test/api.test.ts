@@ -74,7 +74,7 @@ describe("describeError", () => {
     assert.equal(describeError(new ApiError(401, "未登录"), tZh), "登录已失效，请重新登录");
     assert.equal(
       describeError(new ApiError(429, "登录失败次数过多"), tEn),
-      "Too many requests. Try again later",
+      "请求过于频繁，请稍后再试",
     );
   });
 
@@ -85,18 +85,18 @@ describe("describeError", () => {
     );
     assert.equal(
       describeError(new ApiError(422, "sha512 不匹配"), tEn),
-      "Validation failed: sha512 不匹配",
+      "校验未通过：sha512 不匹配",
     );
   });
 
   it("5xx 归为 Hub 内部错误", () => {
     assert.equal(
       describeError(new ApiError(500, "服务内部错误"), tEn),
-      "Internal Hub error: 服务内部错误",
+      "Hub 内部错误：服务内部错误",
     );
   });
 
   it("非 ApiError 异常按通用失败处理", () => {
-    assert.equal(describeError(new Error("boom"), tEn), "Operation failed: boom");
+    assert.equal(describeError(new Error("boom"), tEn), "操作失败：boom");
   });
 });

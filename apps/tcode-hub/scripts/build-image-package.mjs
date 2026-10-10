@@ -1,6 +1,7 @@
+import { stageSkillBundles } from "./stage-skill-bundles.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -89,6 +90,8 @@ async function main() {
     runCommand("pnpm", ["--dir", "apps/tcode-hub", "bundle"], { cwd: REPO_ROOT });
   }
 
+  await stageSkillBundles(join(DIST_DIR, "skills"));
+
   const runner = resolveDockerRunner();
   console.log(
     `使用 ${runner.kind === "wsl" ? "WSL 中的 docker" : "本机 docker"} 构建 ${target.platform} 镜像`,
@@ -96,15 +99,29 @@ async function main() {
   await rm(stageDir, { recursive: true, force: true });
   await mkdir(stageDir, { recursive: true });
   const imageTarPath = join(stageDir, "image.tar");
-  runDocker(
-    runner,
-    buildxBuildArgs({
-      platform: target.platform,
-      tags,
-      imageTarPath: runner.toDockerPath(imageTarPath),
-      contextDir: runner.toDockerPath(HUB_ROOT),
-    }),
-  );
+  // WSL 的 Docker 无法可靠解引用 Windows 开发目录链接；只展开实际分发文件作为上下文。
+  const contextDir = await mkdtemp(join(outDir, ".image-context-"));
+  try {
+    await mkdir(join(contextDir, "dist"));
+    await cp(join(HUB_ROOT, "Dockerfile"), join(contextDir, "Dockerfile"));
+    for (const resource of ["hub.mjs", "web", "admin", "skills"]) {
+      await cp(join(DIST_DIR, resource), join(contextDir, "dist", resource), {
+        recursive: true,
+        dereference: true,
+      });
+    }
+    runDocker(
+      runner,
+      buildxBuildArgs({
+        platform: target.platform,
+        tags,
+        imageTarPath: runner.toDockerPath(imageTarPath),
+        contextDir: runner.toDockerPath(contextDir),
+      }),
+    );
+  } finally {
+    await rm(contextDir, { recursive: true, force: true });
+  }
 
   const report = await verifyImageTar({
     imageTarPath,

@@ -1,5 +1,5 @@
+import { skillCommand } from "./skillCommand.js";
 import type { HubContext } from "../context.js";
-import { catalogCommand } from "./catalogCommand.js";
 import { CliUsageError, type CliCommand } from "./command.js";
 import { configCommand } from "./configCommand.js";
 import { doctorCommand } from "./doctorCommand.js";
@@ -10,10 +10,10 @@ import { shareCommand } from "./shareCommand.js";
 const COMMANDS: readonly CliCommand[] = [
   configCommand,
   scenesCommand,
-  catalogCommand,
   pluginCommand,
   shareCommand,
   doctorCommand,
+  skillCommand,
 ];
 
 export function printHelp(): void {

@@ -29,10 +29,11 @@ function isRetryableRenameError(error: unknown): boolean {
   return code === "EPERM" || code === "EBUSY" || code === "EACCES";
 }
 
-async function renameWithRetry(
+/** 仅重试操作系统的临时锁错误；文件与目录事务复用同一规则，不改变提交所有者。 */
+export async function renameWithRetry(
   tempFile: string,
   filePath: string,
-  retryDelaysMs: readonly number[],
+  retryDelaysMs: readonly number[] = DEFAULT_RENAME_RETRY_DELAYS_MS,
 ): Promise<void> {
   for (let attempt = 0; ; attempt += 1) {
     try {

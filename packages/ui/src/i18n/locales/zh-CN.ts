@@ -1,5 +1,7 @@
 /** 中文翻译 */
+import { hubControlZh } from "./hub-control.js";
 const zhCN: Record<string, string> = {
+  ...hubControlZh,
   "occupationOnboarding.stepMode": "UI 模式",
   "occupationOnboarding.modeTitle": "选择适合你的 UI 模式",
   "occupationOnboarding.modeDescription": "你希望 TCode 如何呈现工作过程？",
@@ -1980,7 +1982,8 @@ const zhCN: Record<string, string> = {
     "将用备份里的设置和 API Key 覆盖当前机器对应字段。会话和工作区路径不会改动。",
   "settings.configBackup.unavailable": "当前宿主不支持配置备份",
   "settings.configBackup.webdavUrl": "WebDAV 地址",
-  "settings.configBackup.webdavDescription": "私人网盘或 NAS 的 WebDAV 目录，上传的是同一份加密包。",
+  "settings.configBackup.webdavDescription":
+    "私人网盘或 NAS 的 WebDAV 目录，上传的是同一份加密包。",
   "settings.configBackup.webdavUsername": "用户名",
   "settings.configBackup.webdavPassword": "密码",
   "settings.configBackup.webdavPasswordDescription": "密码只保存在本机凭据库，不会写入备份包。",
@@ -4721,6 +4724,19 @@ const zhCN: Record<string, string> = {
   "chat.attachments.add.description": "添加文件附件到当前消息，图片也支持直接粘贴。",
   "chat.attachments.remove": "移除附件",
   "chat.attachments.maxFiles": "最多只能添加 {count} 个附件",
+  "chat.attachments.imageCountLimit":
+    "已选 {count} 张图片，当前模型最多允许 {max} 张。请移除图片后发送。",
+  "settings.modelProvider.maxImages": "图片数量上限",
+  "tcode.error.IMAGE_COUNT_LIMIT_EXCEEDED":
+    "图片数量超过当前模型的上限，请移除部分图片后重试。草稿和会话已保留。",
+  "settings.modelProvider.maxImagesFixedHint":
+    "固定配置中，清空数量或选择不限制会取消上限。每次模型请求最多同时携带指定数量的图片。",
+  "settings.modelProvider.maxImagesPreset": "选择图片上限",
+  "settings.modelProvider.maxImagesInherit": "继承默认上限",
+  "settings.modelProvider.maxImagesUnlimited": "不限制数量",
+  "settings.modelProvider.maxImagesCustom": "自定义数量",
+  "settings.modelProvider.maxImagesHint":
+    "留空继承默认上限，选择不限制会取消继承的上限。每次请求最多同时携带指定数量的图片。",
   "chat.attachments.maxFileSize": "附件不能超过 {sizeMb} MB",
   "chat.attachments.readFailed": "读取附件失败：{message}",
   "chat.attachments.missingInlineImageContent": "图片附件 {filename} 缺少文件内容，请重新添加。",

@@ -179,8 +179,8 @@ export async function resolveCommunityUrl(options: {
   let remoteConfig: unknown;
   try {
     remoteConfig = await fetchRemoteAppConfig(options.fetchRemoteConfig);
-  } catch (error) {
-    options.logger.warn("[community] failed to fetch remote config:", error);
+  } catch {
+    // Hub失联是正常旁路故障；帮助入口回到内置值，不应因此给会话或桌面进程写告警。
   }
 
   let localConfig: unknown;
@@ -203,7 +203,7 @@ async function openCommunity(
 ) {
   const communityUrl = await resolveCommunityUrl({ locale, logger, fetchRemoteConfig });
   if (!communityUrl) {
-    logger.warn("[community] community_urls is missing from both remote and local config");
+    // 管理员未配置共享入口时不打开网站，不能把缺省状态记录为故障。
     return;
   }
   await shell.openExternal(communityUrl);

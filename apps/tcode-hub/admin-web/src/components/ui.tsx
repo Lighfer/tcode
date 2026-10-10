@@ -124,7 +124,25 @@ export function AsyncView<T>({
   children: (data: T) => ReactNode;
 }) {
   const { t } = useI18n();
-  if (state.data !== undefined) return <>{children(state.data)}</>;
+  if (state.data !== undefined)
+    return (
+      <>
+        {state.error ? (
+          <Notice tone="danger">
+            {describeError(state.error, t)}{" "}
+            <button
+              type="button"
+              className="btn btn--sm"
+              disabled={state.loading}
+              onClick={state.reload}
+            >
+              {t("common.retry")}
+            </button>
+          </Notice>
+        ) : null}
+        {children(state.data)}
+      </>
+    );
   if (state.loading) return <Loading />;
   return (
     <div className="panel">

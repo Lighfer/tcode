@@ -1,4 +1,5 @@
 import type {
+  HubMessageInboxEntry,
   DesktopCommandId,
   DesktopZoomState,
   DesktopWindowChromeState,
@@ -213,6 +214,11 @@ declare global {
       reportRendererHeapSample?(sample: RendererHeapSample): void;
       /** 触发任务状态对应的系统通知 */
       showTaskNotification(payload: TaskNotificationPayload): void;
+      getHubMessageInbox?(): Promise<readonly HubMessageInboxEntry[]>;
+      getHubEndpointOrigin?(): Promise<string | undefined>;
+      markHubMessageRead?(id: string): Promise<void>;
+      onHubMessageInboxChanged?(callback: () => void): () => void;
+      onOpenHubMessageInbox?(callback: (id: string) => void): () => void;
       /** 导出日志：打包 ~/.tcode/v2 及外部 agent 日志为 zip 并在 Finder 中显示 */
       exportLogs(): Promise<{
         success: boolean;

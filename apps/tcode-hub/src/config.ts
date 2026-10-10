@@ -107,9 +107,6 @@ export function loadHubConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
   };
 }
 
-/** 内置模型目录发布文件在静态根目录下的 URL 路径，客户端通过 configs 下发的完整 URL 拉取。 */
-export const BUILTIN_RELEASE_URL_PATH = "/zcode/builtin/release.json";
-
 export interface HubPaths {
   database: string;
   staticDir: string;
@@ -117,7 +114,6 @@ export interface HubPaths {
   sharesDir: string;
   /** 管理界面上传的暂存目录，位于数据目录内以保证与目标同一文件系统、可原子重命名；不对外提供。 */
   uploadsDir: string;
-  builtinReleaseFile: string;
 }
 
 export function resolveHubPaths(config: HubConfig): HubPaths {
@@ -128,7 +124,6 @@ export function resolveHubPaths(config: HubConfig): HubPaths {
     pluginsDir: join(config.dataDir, "plugins"),
     sharesDir: join(config.dataDir, "shares"),
     uploadsDir: join(config.dataDir, "uploads"),
-    builtinReleaseFile: join(staticDir, ...BUILTIN_RELEASE_URL_PATH.split("/").filter(Boolean)),
   };
 }
 

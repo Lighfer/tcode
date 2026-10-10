@@ -17,19 +17,12 @@ import {
   type ResolveModelConfigInput,
   type SavePersonalModelDraftInput,
   isApiKeyAccess,
+  assertPersonalProviderWritable,
 } from "@tcode/provider";
 import { loadHubProviderPresets, type HubProviderPresetsResult } from "./hubProviderPresets.js";
-import {
-  fetchProviderRemoteModels,
-  ProviderRemoteModelsError,
-} from "./providerRemoteModels.js";
-import { mergeCatalogModelInfo, modelConfigFromCatalog } from "./modelInfoCatalog.js";
-import {
-  cachedProviderModelInfo,
-  lookupPublicModelInfo,
-  rememberProviderModelInfo,
-  warmupPublicModelCatalogs,
-} from "./modelInfoCatalogFetch.js";
+import { fetchProviderRemoteModels, ProviderRemoteModelsError } from "./providerRemoteModels.js";
+import { modelConfigFromCatalog } from "./modelInfoCatalog.js";
+import { cachedProviderModelInfo, rememberProviderModelInfo } from "./modelInfoCatalogFetch.js";
 import { createServiceDescriptor } from "../descriptors.js";
 import type { ModelConnectivityResult } from "@tcode/shared";
 import { createServiceLogger } from "../logger/serviceLogger.js";
@@ -54,6 +47,8 @@ export interface ProviderSettingsRemoteModelsListResult {
 export interface IProviderSettingsService {
   readonly onDidChange: Event<ProviderSettingsView>;
   getView(): Promise<ProviderSettingsView>;
+  getHubPersonalKeyStatus(providerId: string): Promise<{ configured: boolean }>;
+  saveHubPersonalKey(providerId: string, key: string | null): Promise<ProviderSettingsView>;
   refresh(reason: string): Promise<ProviderSettingsView>;
   createPersonalProvider(
     input?: Parameters<ProviderSettingsFacade["createPersonalProvider"]>[0],
@@ -142,9 +137,24 @@ export function createProviderSettingsService(
   facade: ProviderSettingsFacade,
   ensureReady: () => Promise<void> = async () => {},
   testConnectivity?: ProviderSettingsConnectivityTester,
+  hubKeys?: {
+    getHubPersonalKeyStatus(providerId: string): Promise<{ configured: boolean }>;
+    saveHubPersonalKey(providerId: string, key: string | null): Promise<void>;
+  },
 ): IProviderSettingsService {
   return {
     onDidChange: toEvent((listener) => facade.onDidChange(listener)),
+    getHubPersonalKeyStatus: async (providerId) => {
+      await ensureReady();
+      if (!hubKeys) throw new Error("当前环境不支持个人密钥");
+      return hubKeys.getHubPersonalKeyStatus(providerId);
+    },
+    saveHubPersonalKey: async (providerId, key) => {
+      await ensureReady();
+      if (!hubKeys) throw new Error("当前环境不支持个人密钥");
+      await hubKeys.saveHubPersonalKey(providerId, key);
+      return facade.refresh("hub-personal-key");
+    },
     getView: async () => {
       await ensureReady();
       return facade.getView();
@@ -158,11 +168,14 @@ export function createProviderSettingsService(
       return facade.createPersonalProvider(input);
     },
     resolveModelConfig: async (input) => {
+      if ("personalConfig" in input) assertPersonalProviderWritable(input.providerId);
       await ensureReady();
       const resolution = facade.resolveModelConfig(input);
       const patch = await catalogPatchForModel(facade, input.providerId, input.modelId);
       if (!patch) return resolution;
-      const inheritedConfig = ModelConfig.fromData(resolution.inheritedConfig).overlay(patch).toJSON();
+      const inheritedConfig = ModelConfig.fromData(resolution.inheritedConfig)
+        .overlay(patch)
+        .toJSON();
       const effectiveConfig =
         "personalConfig" in input
           ? ModelConfig.fromData(inheritedConfig)
@@ -172,49 +185,51 @@ export function createProviderSettingsService(
       return { ...resolution, inheritedConfig, effectiveConfig };
     },
     savePersonalProviderOverlay: async (providerId, config, metadata) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.savePersonalProviderOverlay(providerId, config, metadata);
     },
     deletePersonalProvider: async (providerId) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.deletePersonalProvider(providerId);
     },
     reorderPersonalProviders: async (providerIds) => {
+      for (const providerId of providerIds) assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.reorderPersonalProviders(providerIds);
     },
     reorderPersonalModels: async (providerId, modelIds) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.reorderPersonalModels(providerId, modelIds);
     },
     addPersonalModel: async (providerId, modelId, config, useRecommendedConfig) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.addPersonalModel(providerId, modelId, config, useRecommendedConfig);
     },
     renamePersonalModel: async (providerId, currentModelId, nextModelId) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.renamePersonalModel(providerId, currentModelId, nextModelId);
     },
     deletePersonalModel: async (providerId, modelId) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.deletePersonalModel(providerId, modelId);
     },
     listRemoteProviderModels: async (providerId) => {
       await ensureReady();
       await facade.waitForProviderOperations(providerId);
-      const provider = facade
-        .getView()
-        .providers.find((item) => item.providerId === providerId);
+      const provider = facade.getView().providers.find((item) => item.providerId === providerId);
       if (!provider) {
         throw new ProviderRemoteModelsError("missing-connection", `Provider 不存在: ${providerId}`);
       }
       const api = provider.effectiveConfig.api;
       const access = provider.effectiveConfig.access;
       if (!api?.baseUrl?.trim() || !isApiKeyAccess(access) || !access.apiKey?.trim()) {
-        throw new ProviderRemoteModelsError(
-          "missing-connection",
-          "请先填写 Base URL 和 API Key",
-        );
+        throw new ProviderRemoteModelsError("missing-connection", "请先填写 Base URL 和 API Key");
       }
       const listed = await fetchProviderRemoteModels({
         apiType: api.type ?? undefined,
@@ -224,10 +239,10 @@ export function createProviderSettingsService(
       });
       rememberProviderModelInfo(providerId, listed.info);
       // 预热公开目录，导入与之后的智能配置解析走缓存；失败由 warmup 自己吞掉。
-      void warmupPublicModelCatalogs();
       return { modelIds: listed.modelIds };
     },
     importRemoteProviderModels: async (providerId, modelIds) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       const modelConfigs = await catalogConfigsForModels(facade, providerId, modelIds);
       const imported = await facade.importRemoteModels(providerId, modelIds, modelConfigs);
@@ -238,10 +253,12 @@ export function createProviderSettingsService(
       };
     },
     clearProviderModels: async (providerId) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.clearVisibleModels(providerId);
     },
     savePersonalModelDraft: async (input) => {
+      assertPersonalProviderWritable(input.providerId);
       await ensureReady();
       // 手动配置是完整的固定值，且规则只允许保存产品开放的叶子；
       // 目录补丁里的系统叶子（如 supportsToolCall）会被手动规则的严格校验拒绝，因此手动模式不叠加补丁。
@@ -255,6 +272,7 @@ export function createProviderSettingsService(
       return facade.savePersonalModelDraft({ ...input, personalConfig });
     },
     setPersonalModelEnabled: async (providerId, modelId, enabled) => {
+      assertPersonalProviderWritable(providerId);
       await ensureReady();
       return facade.setPersonalModelEnabled(providerId, modelId, enabled);
     },
@@ -391,7 +409,6 @@ async function catalogPatchForModel(
     modelId: trimmed,
   });
   const providerInfo = cachedProviderModelInfo(providerId, trimmed);
-  const publicInfo = await lookupPublicModelInfo(trimmed);
-  const info = publicInfo ? mergeCatalogModelInfo(providerInfo, publicInfo) : providerInfo;
+  const info = providerInfo;
   return modelConfigFromCatalog(specific, info);
 }

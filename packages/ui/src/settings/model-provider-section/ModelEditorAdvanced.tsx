@@ -6,6 +6,7 @@ import type { ProviderModelDraftCommitResult } from "@/settings/model-provider-s
 type ErrorField = Extract<ProviderModelDraftCommitResult, { status: "invalid" }>["field"];
 const ERROR_TARGETS: Partial<Record<ErrorField, string>> = {
   maxOutputTokens: "[data-model-max-output] input",
+  maxImages: "[data-model-max-images] input",
   reasoningLevelValues: "[data-model-reasoning-level-editor] :is(input, button)",
   reasoningLevelMap: "[data-model-json-slot] textarea",
   inputFormat: '[data-model-input-modality="image"]',

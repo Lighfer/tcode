@@ -1,19 +1,20 @@
 #!/usr/bin/env node
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import {
   assertPluginName,
   fail,
   parseArgs,
   requiredFlag,
-  writeJson,
+  readDirectoryPluginVersion,
+  writeJsonAtomic,
 } from "./lib.mjs";
 
 function usage() {
   return [
-    "Usage:",
+    "用法：",
     "  node marketplace-files.mjs --name <marketplace-id> --plugin-name <name> --plugin-path <path> --out <marketplace.json>",
     "",
-    "Writes a local marketplace.json that points at one directory plugin.",
+    "从插件清单读取版本，生成包含一个目录插件的本地市场文件。",
   ].join("\n");
 }
 
@@ -29,19 +30,21 @@ try {
   const out = resolve(requiredFlag(flags, "out"));
   assertPluginName(name);
   assertPluginName(pluginName);
+  const version = await readDirectoryPluginVersion(pluginPath, pluginName, dirname(out));
 
   const manifest = {
     name,
-    description: `Local TCode marketplace ${name}`,
+    description: `本地 TCode 插件市场 ${name}`,
     plugins: [
       {
         name: pluginName,
+        version,
         source: { source: "directory", path: pluginPath },
       },
     ],
   };
-  writeJson(out, manifest);
-  console.log(JSON.stringify({ marketplace: out, name, pluginName }, null, 2));
+  await writeJsonAtomic(out, manifest);
+  console.log(JSON.stringify({ marketplace: out, name, pluginName, version }, null, 2));
 } catch (error) {
   fail(error);
 }

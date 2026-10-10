@@ -1,7 +1,7 @@
 {
   "name": "@tcode/desktop",
+  "version": "0.0.10",
   "private": true,
-  "version": "0.0.6",
   "description": "TCode Desktop App",
   "author": "Huang <h@xnozo.com>",
   "type": "module",
@@ -46,8 +46,8 @@
     "@tcode/server": "workspace:*",
     "@tcode/services": "workspace:*",
     "@tcode/shared": "workspace:*",
-    "@tcode/ui": "workspace:*",
     "@tcode/tcode-cua": "workspace:*",
+    "@tcode/ui": "workspace:*",
     "electron-updater": "^6.8.3",
     "module-details-from-path": "^1.0.4",
     "node-forge": "^1.4.0",

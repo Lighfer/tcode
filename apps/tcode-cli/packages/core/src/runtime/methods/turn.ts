@@ -65,6 +65,7 @@ import { appendBrowserTurnScreenshot } from "./browser-turn-screenshot.js";
 import { clearBrowserTurnState } from "../../repl/browser-turn-state.js";
 import { applySubmissionExecutionState, createTurnModel } from "./turn-model.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
+import { assertModelPromptImageLimit, validatePromptImageAttachments } from "./prompt-image-limit.js";
 
 const TARGET_RUN_HEARTBEAT_MS = 15_000;
 
@@ -74,6 +75,7 @@ export async function executeTurn(
   attachments?: TurnState["attachments"],
   options?: ExecuteTurnOptions,
 ): Promise<TurnResult> {
+  validatePromptImageAttachments.call(this, attachments, options?.intent?.modelSelection, options?.modelExecution?.requestDependencies);
   return await enqueueCancellableRuntimeCommand<TurnResult, PromptRuntimeCommand>(this, {
     abortSignal: options?.abortSignal,
     createCommand: ({ reject, resolve }) => ({
@@ -195,6 +197,7 @@ export async function executeTurnCommand(
                 selection: admittedModelSelection,
               })
             : undefined;
+        assertModelPromptImageLimit(admittedModel, attachments);
       } catch (error) {
         // 同步滞后/模型失效可在内层 Turn try 之前创建失败。只写日志会让已接纳输入
         // 没有终态、桌面与手机都看不到错误；复用 outcome，不等待同步、不改原选择。

@@ -1,21 +1,21 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   assertPluginName,
   fail,
   parseArgs,
-  readJson,
+  readDirectoryPluginVersion,
+  readJsonAsync,
   requiredFlag,
-  writeJson,
+  writeJsonAtomic,
 } from "./lib.mjs";
 
 function usage() {
   return [
-    "Usage:",
+    "用法：",
     "  node upsert-dev-marketplace.mjs --marketplace-dir <dir> --plugin-name <name> --plugin-path <path> [--marketplace-name <id>]",
     "",
-    "Creates or updates marketplace.json in --marketplace-dir so the plugin can be added as a personal source.",
+    "读取插件清单版本并登记个人市场；修改插件版本后重新运行本命令，再刷新市场并更新安装。",
   ].join("\n");
 }
 
@@ -36,22 +36,27 @@ try {
   assertPluginName(marketplaceName);
 
   const manifestPath = resolve(marketplaceDir, "marketplace.json");
-  const existing = existsSync(manifestPath) ? readJson(manifestPath) : null;
+  // 客户端只比较市场发布的版本；旧脚本未写入版本，修改插件清单后也无法发现更新。
+  const version = await readDirectoryPluginVersion(pluginPath, pluginName, marketplaceDir);
+  const existing = await readJsonAsync(manifestPath, { allowMissing: true });
   const plugins = Array.isArray(existing?.plugins) ? [...existing.plugins] : [];
+  const index = plugins.findIndex((entry) => entry && entry.name === pluginName);
   const nextEntry = {
+    ...(index >= 0 ? plugins[index] : {}),
     name: pluginName,
+    version,
     source: { source: "directory", path: pluginPath },
   };
-  const index = plugins.findIndex((entry) => entry && entry.name === pluginName);
   if (index >= 0) plugins[index] = nextEntry;
   else plugins.push(nextEntry);
 
-  writeJson(manifestPath, {
+  await writeJsonAtomic(manifestPath, {
+    ...existing,
     name: typeof existing?.name === "string" ? existing.name : marketplaceName,
     description:
       typeof existing?.description === "string"
         ? existing.description
-        : `Local TCode marketplace ${marketplaceName}`,
+        : `本地 TCode 插件市场 ${marketplaceName}`,
     plugins,
   });
 
@@ -60,6 +65,7 @@ try {
       {
         marketplace: manifestPath,
         pluginName,
+        version,
         addAsPersonalSource: manifestPath,
       },
       null,

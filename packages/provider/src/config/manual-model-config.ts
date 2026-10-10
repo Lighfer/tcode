@@ -17,6 +17,7 @@ export const manualModelConfigSchema = completeModelConfigDataSchema
       .extend({
         inputFormat: complete.properties.shape.inputFormat.pick({
           supportsImage: true,
+          maxImages: true,
           supportsVideo: true,
           supportsPdf: true,
         }),

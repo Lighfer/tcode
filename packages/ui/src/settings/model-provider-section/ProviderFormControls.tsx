@@ -69,6 +69,7 @@ export function ModelRowInput({
     | "id"
     | "contextWindow"
     | "maxOutputTokens"
+    | "maxImages"
     | "inputFormat"
     | "reasoningLevelValues"
     | "reasoningLevelMap"

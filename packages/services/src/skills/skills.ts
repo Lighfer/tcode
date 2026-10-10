@@ -3,6 +3,9 @@ import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface ISkillsService {
+  listHubMarket(): Promise<import("@tcode/shared/hub-skills").HubSkillMarketView>;
+  installHubSkill(id: string, sha256: string): Promise<void>;
+  removeHubSkill(id: string): Promise<void>;
   list(params: {
     workspacePath: string;
     workspaceIdentity?: string;

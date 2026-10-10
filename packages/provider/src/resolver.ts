@@ -22,6 +22,11 @@ import {
 import { resolveOwnedOrder } from "./owned-order.js";
 import { resolveVisibleInheritedModelIds } from "./personal-model-membership.js";
 import type { AccountProviderStates } from "./account-provider-state.js";
+import type { HubManagedProviderConfigSnapshot } from "./sources.js";
+import {
+  omitHubManagedPersonalProviders,
+  resolveProviderModelRules,
+} from "./hub-managed-config.js";
 import {
   isRetiredOfficialProvider,
   omitRetiredOfficialProviders,
@@ -89,6 +94,10 @@ export function serializeRegistryModelConfig(
       inputFormat: {
         supportsText: config.properties.inputFormat.supportsText,
         supportsImage: config.properties.inputFormat.supportsImage,
+        // 输入上限也是模型事实；只投影布尔能力会让界面预检与Agent准入使用不同规则。
+        ...(config.properties.inputFormat.maxImages === undefined
+          ? {}
+          : { maxImages: config.properties.inputFormat.maxImages }),
         supportsVideo: config.properties.inputFormat.supportsVideo,
         supportsAudio: config.properties.inputFormat.supportsAudio,
         supportsPdf: config.properties.inputFormat.supportsPdf,
@@ -139,6 +148,7 @@ export interface ProviderConfigResolverInput {
   readonly accountProviders: ProviderConfigMap;
   readonly accountStates?: AccountProviderStates;
   readonly personalProviderOrder?: readonly ProviderId[];
+  readonly hubManaged?: HubManagedProviderConfigSnapshot;
 }
 
 export interface ResolvedProviderModelCandidate {
@@ -156,6 +166,7 @@ export interface ResolvedProviderModelCandidate {
 export type ResolvedProviderModel = ResolvedProviderModelCandidate;
 
 export interface ResolvedProvider extends Pick<ProviderConfigRule, "templateId" | "providerName"> {
+  readonly managedBy?: "hub";
   readonly enabled: boolean;
   readonly providerId: ProviderId;
   readonly config: ProviderConfig;
@@ -188,7 +199,9 @@ export class ProviderConfigResolver {
   resolve(input: ProviderConfigResolverInput): ProviderConfigResolution {
     // 官方账号 overlay 已下线；残留 zhipu-account / 官方模板不得进入可用 Registry。
     const tcodeBuiltinProviders = omitRetiredOfficialProviders(input.tcodeBuiltinProviders);
-    const personalProvidersInput = omitRetiredOfficialProviders(input.personalProviders);
+    const personalProvidersInput = omitHubManagedPersonalProviders(
+      omitRetiredOfficialProviders(input.personalProviders),
+    );
     const concreteBuiltinProviders = tcodeBuiltinProviders;
     const providerTemplates = input.tcodeBuiltinProviderTemplates;
     const effectiveBuiltinProviders = concreteBuiltinProviders.mapConfigs((concrete, _id, rule) => {
@@ -207,11 +220,9 @@ export class ProviderConfigResolver {
         : undefined;
       return template ? template.overlay(personal) : personal;
     });
-    const effectiveProviders = effectiveBuiltinProviders.overlay(templatePersonalProviders);
-    const effectiveModelRules = ModelConfigRules.composeEffective(
-      input.tcodeBuiltinModelRules,
-      input.personalModels,
-    );
+    const effectiveProviders = effectiveBuiltinProviders
+      .overlay(templatePersonalProviders)
+      .overlay(input.hubManaged?.providers ?? ProviderConfigMap.empty());
     const issues: ConfigValidationIssue[] = [];
     const resolvedProviders: ResolvedProvider[] = [];
     const registryProviders: Provider[] = [];
@@ -221,6 +232,8 @@ export class ProviderConfigResolver {
       effectiveProviders,
     )) {
       const rule = effectiveProviders.getRule(providerId)!;
+      const managed = input.hubManaged?.providers.has(providerId) === true;
+      const effectiveModelRules = resolveProviderModelRules(input, providerId);
       if (isRetiredOfficialProvider(rule)) continue;
       const { config, providerName } = rule;
       // 残留官方账号不得启用；普通供应商仍按规则开关。
@@ -301,6 +314,7 @@ export class ProviderConfigResolver {
       });
 
       const resolvedProvider = Object.freeze({
+        ...(managed ? { managedBy: "hub" as const } : {}),
         providerId,
         enabled,
         providerName,
@@ -372,5 +386,12 @@ function resolveProviderOrder(
   const personalIds = input.personalProviders
     .keys()
     .filter((providerId) => !builtinSet.has(providerId) && effectiveProviders.has(providerId));
-  return [...resolveOwnedOrder(builtinIds, personalIds, input.personalProviderOrder ?? [])];
+  const managedIds = input.hubManaged?.providers.keys() ?? [];
+  const managedSet = new Set(managedIds);
+  return [
+    ...managedIds,
+    ...resolveOwnedOrder(builtinIds, personalIds, input.personalProviderOrder ?? []).filter(
+      (id) => !managedSet.has(id),
+    ),
+  ];
 }

@@ -227,7 +227,7 @@ export function useWorkspaceTaskNavigation({
   const handleTaskNavBack = useCallback(() => {
     const currentWorkspaceState = useTCodeSessionStore
       .getState()
-      .getWorkspaceState(workspaceAbsPath);
+      .getWorkspaceState(workspaceAbsPath, workspaceIdentity);
     if (
       shouldBlockTaskSelectionDuringModelRestart(
         currentWorkspaceState.modelSwitchPending,
@@ -282,6 +282,7 @@ export function useWorkspaceTaskNavigation({
         .getWorkspaceState(currentEntry.workspacePath, currentEntry.workspaceIdentity);
       const exists = taskNavigationTargetExists({
         entry: currentEntry,
+        activeTaskId: navWorkspaceState.activeTaskId,
         visibleTasks: getVisibleTaskMetas(navWorkspaceState),
         taskMetaByEntityKey,
       });
@@ -309,12 +310,13 @@ export function useWorkspaceTaskNavigation({
     removeTaskFromNavHistory,
     taskNavGoBack,
     workspaceAbsPath,
+    workspaceIdentity,
   ]);
 
   const handleTaskNavForward = useCallback(() => {
     const currentWorkspaceState = useTCodeSessionStore
       .getState()
-      .getWorkspaceState(workspaceAbsPath);
+      .getWorkspaceState(workspaceAbsPath, workspaceIdentity);
     if (
       shouldBlockTaskSelectionDuringModelRestart(
         currentWorkspaceState.modelSwitchPending,
@@ -368,6 +370,7 @@ export function useWorkspaceTaskNavigation({
         .getWorkspaceState(currentEntry.workspacePath, currentEntry.workspaceIdentity);
       const exists = taskNavigationTargetExists({
         entry: currentEntry,
+        activeTaskId: navWorkspaceState.activeTaskId,
         visibleTasks: getVisibleTaskMetas(navWorkspaceState),
         taskMetaByEntityKey,
       });
@@ -394,11 +397,14 @@ export function useWorkspaceTaskNavigation({
     removeTaskFromNavHistory,
     taskNavGoForward,
     workspaceAbsPath,
+    workspaceIdentity,
   ]);
 
   const canGoBack = navCanGoBack(taskNavHistory);
   const canGoForward = navCanGoForward(taskNavHistory);
-  const currentWorkspaceState = useTCodeSessionStore.getState().getWorkspaceState(workspaceAbsPath);
+  const currentWorkspaceState = useTCodeSessionStore
+    .getState()
+    .getWorkspaceState(workspaceAbsPath, workspaceIdentity);
   const isTaskSwitchLockedByModelRestart = shouldBlockTaskSelectionDuringModelRestart(
     currentWorkspaceState.modelSwitchPending,
     currentWorkspaceState.modelSwitchStage,

@@ -142,16 +142,6 @@ function serializeOffPeakModelSelection(
  * 终态不可逆出；单任务认领 single-flight（任务间并发不设本地上限）。
  * 排队/晋级语义在服务端，仓库不感知——schedulable 只是 host 轮询写回的快照。
  */
-/** INSERT 撞上 idx_off_peak_bound_active（并发双创建的失败方）。 */
-export function isOffPeakBoundSessionConflict(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    /UNIQUE constraint failed: off_peak_tasks\.workspace_key, off_peak_tasks\.session_id/.test(
-      error.message,
-    )
-  );
-}
-
 export class OffPeakTaskRepo {
   private db: DatabaseSyncInstance | null = null;
   private dbPath: string | null = null;

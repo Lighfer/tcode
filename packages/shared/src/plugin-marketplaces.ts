@@ -40,10 +40,7 @@ export function isRetiredOfficialPluginMarketplaceUrl(url: string): boolean {
 export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set([
   "browser-use@tcode-plugins-official",
   "image-search@tcode-plugins-official",
-  "documents@tcode-plugins-official",
-  "pdf@tcode-plugins-official",
-  "presentations@tcode-plugins-official",
-  "spreadsheets@tcode-plugins-official",
+  "document-skills@tcode-plugins-official",
   // node_repl 宿主：不进市场、不对用户露出，也不贡献任何 skill/command/subagent，但必须
   // 始终可用 —— node_repl 的注册门禁是「Browser Use 或 Computer Use 任一启用」，宿主自己
   // 不参与那个判断。Browser Use 默认开着，宿主若默认关就等于它上来就没有宿主。

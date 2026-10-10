@@ -1,0 +1,10 @@
+{
+  "upstream": "ZCode",
+  "upstreamVersion": "3.14.4",
+  "installerSha256": "52972d6ac1aa189f0b89163c76ab6963814b45eb256a151b2ed04f32546e256b",
+  "originalSkillSha256": "f024af258401f943e15443d5d7bd987a14c2adde0fe7af9a734e3ac110dd237d",
+  "license": "MIT",
+  "adaptations": [
+    "TCode 路径与发布元数据"
+  ]
+}

@@ -76,7 +76,7 @@ pnpm bootstrap          # 构建各包并准备桌面运行时（默认不准备
 - **PowerShell 管道给 WSL 的脚本带 CRLF**：`... | wsl.exe -e sh` 会因为 `\r` 报语法错误。把脚本写成 LF 文件，
   再 `wsl.exe -e sh <WSL 路径>`；路径用 `wsl.exe -e wslpath -a <Windows 路径>` 转换。
 - **`oxfmt` 检查 `apps/tcode-hub` 目录会扫进 `dist/`**：整目录检查得到上千条无关差异。检查具体文件或
-  `src test scripts` 子目录。
+  `admin-web src test scripts` 子目录，以及 `package.json hub.spec.md` 等具体文件。含中文的 Markdown 表格格式化后再跑一遍，直至检查收敛。
 
 ## 2. 仓库结构
 
@@ -110,6 +110,10 @@ pnpm bootstrap          # 构建各包并准备桌面运行时（默认不准备
 - Hub 的数据目录建议放在仓库外。`.gitignore` 只忽略默认位置 `apps/tcode-hub/data/`，
   放进仓库其它位置会被 Git 当成未跟踪文件。
 - 改行为前先改对应 spec，再写失败的测试，最后实现；交互改动需要 E2E 场景。
+- 开发与测试生成的脚本、日志、截图、临时文件、隔离数据均放在 `.codex-runtime/`；将 `TEMP`、`TMP` 指向其 `tmp/`。
+  桌面打包可设置 `TCODE_DESKTOP_DIST_DIR`，Hub 镜像包可用 `--out` 指向该目录的 `artifacts/`，只保留最新版构建产物。
+
+图片数量的契约与验收场景见 `packages/provider/model-image-limits.spec.md`，旧版升级见 `apps/tcode-hub/legacy-upgrade.spec.md`。图片能力协商需要同时覆盖旧客户端结构、旧缓存迁移、界面发送前检查、Agent admission、编辑重试和三种模型协议。升级测试必须使用实际旧安装包下载并重启安装，源码测试不能替代升级与数据保留证据。
 
 ## 4. 测试与静态检查
 
@@ -140,8 +144,8 @@ node --test packages/desktop/scripts/update-feed.test.mjs        # 单个 .mjs �
 pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/test/turnMetrics.test.ts   # UI 测试要指定 UI 的 tsconfig
 ```
 
-- 部分 CLI 测试依赖构建产物，先执行 `pnpm --filter "@tcode/contracts" build` 和
-  `pnpm --filter "@tcode/dynamic-workflow" build`。
+- 部分 CLI 测试依赖构建产物，先执行 `pnpm --filter "@tcode/adapters..." build`（包含 contracts、dynamic-workflow 等依赖）；
+  仅构建 contracts 与 dynamic-workflow 不足以加载 `hub-marketplace.test.ts` 所需的 adapters 公共入口。
 - 涉及随机值、时间、并发的测试要重复运行多次再判定稳定。Hub 曾有一个测试改动签名末位字符，
   因 base64url 末位只有 4 位有效，约 1/16 的概率解码结果不变而偶发失败；已改为修改首位字符。
 
@@ -238,9 +242,9 @@ git ls-files -z --cached --others --exclude-standard -- 'packages/ui/*.test.ts' 
 规格：`apps/tcode-hub/hub.spec.md`（环境变量、数据布局、HTTP 接口、镜像包）；部署与运维：`apps/tcode-hub/README.md`。
 
 ```bash
-pnpm --dir apps/tcode-hub bundle          # 产出 dist/hub.mjs 与 dist/web
+pnpm --dir apps/tcode-hub bundle          # 产出 dist/hub.mjs、dist/web 与 dist/admin
 pnpm --dir apps/tcode-hub test            # 单元与契约测试
-pnpm exec tsc -b apps/tcode-hub           # 类型检查（脚本 .mjs 不在其中，由测试与真实运行覆盖）
+pnpm exec tsc -b apps/tcode-hub apps/tcode-hub/admin-web # 类型检查（脚本 .mjs 由测试与真实运行覆盖）
 pnpm --dir apps/tcode-hub package:image   # 默认 linux/arm64 镜像包
 pnpm --dir apps/tcode-hub package:image --platform linux/amd64
 pnpm --dir apps/tcode-hub smoke:image     # 构建机原生架构的运行时冒烟
@@ -256,6 +260,8 @@ pnpm --dir apps/tcode-hub smoke:image     # 构建机原生架构的运行时冒
   其运行时行为由「amd64 冒烟 + 静态自检」推断，这是有意接受的边界。
 - 镜像 `latest` 标签会被新构建覆盖；同一台构建机上先后构建 arm64 与 amd64 时，`tcode-hub:latest` 指向最后一次。
 - 修改 `Dockerfile`、`compose.yaml` 或包内文案时，先改 `hub.spec.md`，再改 `test/imagePackageFiles.test.ts` 等测试。
+- 管理页 `build:admin` 守卫拒绝内联脚本/样式及脚本中的外部地址，仅放行 SVG 命名空间 `http://www.w3.org/`
+  和 React 错误说明 `https://react.dev/errors/`。新资源应随包分发并同源加载。
 
 ## 7. 同步上游
 
@@ -301,67 +307,68 @@ rg -n -i "\bk[c]ode\b|k[c]ode-|-k[c]ode|_k[c]ode|k[c]ode_" . -g '!node_modules' 
 
 ## 9. 验证状态与已知边界
 
-下面只记录在本仓库工作区里实际执行过的检查（Windows 10，Node v24.21.0，pnpm 10.33.2，基线版本 0.0.6）
-和没有覆盖的部分。换环境、升级依赖或合并上游之后，以重新执行的结果为准。
+2026-10-02 最新验证使用 Node 24.14.0、pnpm 10.33.2、Electron 41.0.3；WSL Hub 使用 Node 24 Alpine。管理台已经固定中文、亮色和无页脚，历史双语/主题组合与旧推荐首次复制流程不计入这次验收。所有新增测试文件及证据都在被忽略的 .codex-runtime，发布包只保留最新版。
 
-### 9.1 静态检查与测试
+### 9.1 检查与枚举回归
 
-| 检查                                             | 结果                                                                                                                                                                                               |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm typecheck`（强制重建）                     | 退出码 0                                                                                                                                                                                           |
-| `pnpm lint`                                      | 62 个警告、0 个错误；上游基线是 63 个警告、0 个错误，差别是已移除的 Bots 相关警告                                                                                                                  |
-| `pnpm architecture:check`                        | 通过                                                                                                                                                                                               |
-| 全部 `.test.mjs`、`.test.ts(x)`（第 4.3 节脚本） | 463 个用例全部通过（4 批合计，失败、取消、跳过均为 0）                                                                                                                                             |
-| Hub 测试                                         | 149/149 通过                                                                                                                                                                                       |
-| CLI `typecheck`                                  | 27/27 个任务成功                                                                                                                                                                                   |
-| CLI `lint`                                       | 86 个错误、51 个警告，与上游基线逐项一致（多数是 `max-lines`）                                                                                                                                     |
-| `pnpm fmt:check`                                 | 46 个文件不通过，均为上游遗留（逐个与上游基线副本对照确认）；本次新增和修改的文件已通过                                                                                                            |
-| 桌面端 `tsconfig.main.json`                      | 83 个类型错误，数量与此前记录的一致；没有与上游基线逐项对照                                                                                                                                        |
-| `pnpm knip`                                      | 仍有 446 个未使用导出、176 个未使用导出类型，绝大多数是上游遗留；测试文件不是 knip 入口，`*.test.*` 会被列为未使用文件；新增代码里真正无人引用的 18 项导出已去掉，仅测试引用或被脚本引用的导出保留 |
+| 检查                              | 真实结果                                                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------- |
+| pnpm typecheck                    | 退出码 0                                                                            |
+| pnpm lint                         | 0 错误、62 警告                                                                     |
+| pnpm architecture:check --changed | 0 违规                                                                              |
+| 第 4.3 节源码枚举                 | 691 唯一用例：MJS 34，其他 TS 280+261+18，UI 98；0 失败/跳过                        |
+| Hub 独立回归                      | 333 通过，与源码枚举重叠                                                            |
+| .codex-runtime 额外回归           | 190 通过，0 跳过；含目录覆盖12、创建器版本8                                         |
+| 文档渲染                          | 5 通过；实际原文档运行另含24阶段                                                    |
+| CLI 递归类型检查                  | 生产构建执行的17个包阶段通过                                                        |
+| 全仓格式                          | 仍非零；最后文件数以 logs/fmt-review-final.log 为准，本轮目录布局与规格专项格式通过 |
+| 桌面 Main 独立类型                | 83 错误，不能当作根类型检查通过的一部分                                             |
+| Knip                              | 非零：131文件、52依赖、32开发依赖、7未列依赖、455导出、190导出类型                  |
+| 许可声明                          | 普通常规通过，严格19项材料缺口；原文档商业授权已由用户确认                          |
 
-### 9.2 重打包后的 Windows x64 桌面包（`TCODE_ENV=production`，隔离数据目录）
+许可检查在本机曾因 pnpm 并发读取出现 EMFILE。最终执行只在验收进程预载 .codex-runtime/tests/bounded-license-io.cjs 限制真实读取并发，没有改检查规则；声明重新生成后字节未变化，与已构建产物一致。
 
-| 场景                        | 结果                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| 同一分享码导入两次          | 第二次日志为 `conversation share import reused`，耗时 0.3 ms，Hub 没有新请求，任务列表仍只有一条，界面没有「导入进行中」的误报 |
-| Hub 不可达时打开会话分享    | 提示「无法连接分享服务，请检查网络，或联系管理员确认 TCode Hub 服务已启动后重试。」，并有「重新检查」入口                      |
-| 插件市场里的 Node Repl Host | 详情页「开发者」为 TCode，版本 0.6.0                                                                                           |
-| 设置页遍历（15 个页面）     | 没有出现旧品牌名和智谱、Z.ai 字样；网页抓取与网络搜索开关默认关闭                                                              |
+### 9.2 最终产物实际验证
 
-零外联复验按 [egress-verification.md](./egress-verification.md) 执行，辅助脚本直接取自该文档，共两轮，每轮启动后空闲约 75～90 秒。
-第一轮只用环境变量代理，覆盖启动、设置各页、添加回环模拟模型并对话、插件市场、会话分享（Hub 桩返回 404 与 Hub 不可达各一次）、
-帮助菜单的检查更新、正常退出；第二轮把设置里的「HTTP 代理」指向捕获代理并重启，覆盖启动、空闲、两个正向对照、检查更新和正常退出：
+| 范围                     | 结果与证据                                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| 管理台十页和全部业务入口 | 79功能/边界/确认/故障流程通过；150布局+6目录说明专项，320/390/720/960/1280/1920px；evidence/hub-redesign\*             |
+| Hub模型持续下发          | 两实际生产客户端7类变更最长 1679ms，字段只读，个人文件保持；evidence/actual-client-rollout                             |
+| 个人模型                 | 目录更新后的新增、连通、执行、启停、删除和旧数据保持；evidence/actual-personal-model-final                             |
+| 消息与重启               | 定向/广播/幂等/纯文本/读取/回执、有效离线消息和过期排除、安装身份保持；evidence/actual-client-messages、actual-restart |
+| Hub失联                  | 最终包停机 96438ms，缓存/对话/插件/个人正常，相关warn/error和闲时轮询0；evidence/actual-hub-outage                     |
+| 插件与原文档             | 四用户内置插件启停、文档卸载重装；原文档24阶段+5渲染；内部宿主在UI隐藏且真MCP可执行                                    |
+| 个人插件创建/使用/更新   | 8实际UI闭环；创建器自动从清单发布版本、更新后重新登记，无需手写市场JSON；evidence/actual-personal-plugin               |
+| 原版技能创建器           | 真实DeepSeek执行Skill→Write→Read；安装缓存与随包原版逐字节一致；evidence/actual-original-skill                         |
+| 真实浏览器插件           | 9类MCP操作、点击/恢复/刷新/390×844图像；evidence/actual-browser-plugin                                                 |
+| 分享与导航               | 9流程，原生键码Ctrl+N、深链真实第二实例、重复导入与已保存会话历史；evidence/actual-share-navigation                    |
+| 首页/普通定时任务        | 模板只预填、创建/启停/编辑/实际模型执行/历史/删除；evidence/actual-automation-scenes                                   |
+| 独立Web/CLI              | Web6实际流程、重新连接与消息；新CLI配置真实DeepSeek回复；evidence/actual-standalone-\*                                 |
+| 官方镜像                 | 真实12条公开目录、obsidian 0.1.2校验安装，上游断开后第二客户端缓存安装；evidence/hub-mirror/real-upstream.json         |
+| 发布镜像/更新源          | 两种3884文件逐项静态匹配；amd64 WSL冷启动/重启持久化通过；安装包、blockmap、索引按顺序发布并完整SHA512下载核对         |
 
-| 手段     | 结果                                                                                                                                                                                 |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 连接采样 | 两轮整个进程树只有一条非回环 TCP 记录：`192.0.2.1:80`，来自 host 进程，是有意触发的正向对照                                                                                          |
-| 捕获代理 | 两轮都只有 `READY`。「获取模型列表」直连、不经代理（第 2 节），所以这一项只说明尊重代理配置的请求为零                                                                                |
-| NetLog   | URL 请求只有回环地址的 Hub 桩，以及对 `http://192.168.9.164:51234/latest.yml` 的更新检查（Hub 地址）；被解析的主机名只有 `127.0.0.1:9557`、`~NOTFOUND:51234`、`~NOTFOUND:80`（WPAD） |
-| Hub 桩   | 只收到客户端配置、场景、模型目录、会话分享能力查询；没有审计、统计、遥测类路径                                                                                                       |
+模型连接和参数通过安装级监督器在30秒内同步；个人密钥由终端独立保存并覆盖受管访问密钥。模型目录发布已移除，客户端使用随包协议基础规则。
 
-### 9.3 没有覆盖的部分
+最终外联报告位于 .codex-runtime/evidence/final-egress/result.json。八类场景包含启动、空闲75秒、15设置页、模型会话、真MCP工具、实际分享发布、插件/收件箱和更新；解析拦截、代理、进程树250ms采样和NetLog相互补位。Node正向对照192.0.2.1与Chromium更新请求均被观察到，覆盖内未发现未授权目标；这不能证明绝对不存在。
 
-- **linux/arm64 镜像包没有运行过**：构建机是 amd64，只做了 amd64 冒烟与 arm64 的静态自检（第 6 节）。
-- 只在 Windows x64 上打包和运行过桌面包；macOS、Linux 桌面包，以及文档里 macOS / Linux 的连接采样写法都没有实测。
-- 复验时对话只用了本机回环的模拟模型（内网测试模型当时从本机 TCP 不通）；
-  含工具调用的对话、MCP、开启网页抓取与网络搜索后的流量、插件安装，没有在这次重打包的产物上重放。
-- 自动更新的下载、重启安装、断点续传（Hub 不实现 Range）和差分更新没有测试；只验证了检查更新请求。
-- 没有网卡级抓包；连接采样有轮询间隔，可能漏掉极短的连接。
-- `docs/egress-verification.md` 之外的位置没有再做外联扫描；上游同步后必须重新执行第 7 节的扫描和零外联验证。
+当前人工Hub入口为 http://127.0.0.1:9559/admin/，临时令牌 tcode-review-20261001；清单和重开命令见 .codex-runtime/manual-review/人工验收清单.html。凭据不写入源码和报告。
 
-### 9.4 已观察到、尚未处理的问题
+### 9.3 未覆盖的环境与限制
 
-- 上游遗留的「请先登录」措辞已按无账号体系改写，规则见 `conversation-share.spec.md` 第 3 节：
-  无可用模型供应商的错误改为「…请先在设置中添加模型供应商。」（常量 `TCODE_AGENT_PROVIDER_NOT_READY_MESSAGE`）；
-  `conversationShare.error.authenticationRequired` 改为设备令牌提示；`conversationShare.import.loginRequired`
-  （键名沿用上游）改为「私有分享只能在发布它的设备上导入」。这三处只由单测固定文案，没有在打包产物的界面上触发过：
-  前两条对应的服务端鉴权失败，按代码推断桌面端不会遇到（设备令牌总会随请求发送，非所有者设备得到的是「不存在」）。
-- 仍含账号或登录措辞、没有处理的文案：`conversationShare.import.notFound`（「当前账号无权访问」）、
-  `settings.mcp.failure.not_authenticated`、`settings.usage.entitlementLoginRequired`。
-- 导入分享时没有模型供应商：错误 `message` 已改，但导入失败的提示只按分享错误类型选文案，不展示该 `message`
-  （读代码所得，没有实测）。
-- 「获取模型列表」由 host 进程发起：设置里填了「HTTP 代理」并重启后，实测它仍然直连；
-  通过代理访问互联网模型的场景下，这一步不会经过代理。
-- Node Repl Host 的描述是英文，且描述称它不出现在任何市场列表里，但它实际显示在插件市场的「其他」分类。
-- Hub 桩对会话分享能力查询返回 404 时，提示为「分享在 — 阶段失败，服务端未返回可定位详情，请稍后重试。」，阶段名显示为破折号；
-  真实 Hub 不会返回这种形态，仅出现在用桩验证时。
+- 本轮按用户要求不使用Windows Sandbox，未验证最终包的全新Windows系统安装
+- arm64镜像仅静态验证；没有ARM实机证据
+- 未在macOS和Linux构建或运行桌面安装包
+- 手机已有Host attachment及真实跨Host连接未做端到端验证；独立Web不等于手机远控
+- 真实模型只验证DeepSeek Chat Completions；Responses保活不计通过，未验证真实多模态理解
+- 同版本0.0.6，未验证跨版本自动下载、差分更新和重启安装
+- 没有网卡级抓包；250ms采样可能漏过极短连接
+- 全仓格式、Knip、桌面Main独立类型及严格许可材料检查仍非零
+- 没有正式发布签名证书证明。
+- 系统/杀毒软件流量、用户自行运行的外部命令、主动开启的互联网MCP和联网工具不在本轮捕获范围；DeepSeek有独立实际对话证据。
+- WSL长期验收容器启动曾被自动审批拒绝，只返回blocked by policy；本机Windows Hub可运行，WSL短时amd64冒烟有证据。
+
+### 9.4 保留的已知问题
+
+- 部分客户端遗留账号措辞仍在 conversationShare.import.notFound、settings.mcp.failure.not_authenticated、settings.usage.entitlementLoginRequired；它们不是Hub重做界面的语言规则。
+- Host“获取模型列表”不尊重环境/设置HTTP代理的既有现象，最终正向对照仍观察到直连，不能以捕获代理空日志单独判断外联。
+- 本轮没有更改不相关本地代码，也没有整体格式化无关文件。用户明确人工通过之前目标保持进行中。

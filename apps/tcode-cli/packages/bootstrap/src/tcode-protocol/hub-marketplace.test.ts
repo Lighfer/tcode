@@ -109,14 +109,14 @@ test("并发调用共享同一次拉取", async () => {
   assert.equal(requestCount, 1);
 });
 
-test("Hub 返回错误时记录刷新失败并进入退避，不会每次打开商店都重试", async () => {
+test("Hub 返回错误时静默进入退避，不写刷新告警，也不会每次打开商店都重试", async () => {
   handler = (_request, response) => {
     response.statusCode = 500;
     response.end("boom");
   };
   await refreshHubMarketplaceIfStale({ pluginStorageRoot: storageRoot });
   assert.equal(requestCount, 1);
-  assert.ok(hubRecord()?.lastRefreshFailure);
+  assert.equal(hubRecord()?.lastRefreshFailure, undefined);
   assert.equal(loadMarketplaceManifestSync(storageRoot, TCODE_HUB_PLUGIN_MARKETPLACE_ID), null);
 
   await refreshHubMarketplaceIfStale({ pluginStorageRoot: storageRoot });

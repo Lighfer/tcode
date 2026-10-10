@@ -4,7 +4,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
@@ -72,13 +72,13 @@
 }
 
 .field__label {
-  font-size: var(--text-ui-sm);
-  color: var(--color-foreground-subtle);
+  font-size: var(--text-ui-caption);
+  font-weight: 500;
 }
 
 .field__hint {
-  font-size: var(--text-ui-sm);
-  color: var(--color-foreground-subtlest);
+  font-size: var(--text-ui-caption);
+  color: var(--color-foreground-subtle);
 }
 
 .check {
@@ -100,13 +100,13 @@
 }
 
 .input {
-  height: 32px;
+  height: 38px;
 }
 
 .textarea {
   padding: 8px 10px;
-  font-family: var(--font-mono);
-  font-size: var(--text-ui-caption);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui-base);
   line-height: 1.5;
   resize: vertical;
 }
@@ -225,6 +225,13 @@
   vertical-align: middle;
 }
 
+/* 固定列和不换行地址会挤占名称列；保留可读宽度，由表格容器承接横向滚动。 */
+.table th:first-child,
+.table td:first-child {
+  min-width: 160px;
+  overflow-wrap: anywhere;
+}
+
 .table tr:last-child td {
   border-bottom: 0;
 }
@@ -242,16 +249,25 @@
   max-width: 420px;
 }
 
+.table .pill {
+  /* 表格有独立滚动容器，短状态标签无需参与列宽压缩。 */
+  white-space: nowrap;
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
-  height: 20px;
+  gap: 5px;
+  min-height: 20px;
+  max-width: 100%;
   padding: 0 6px;
   border-radius: 6px;
   background: var(--color-surface-hover);
-  font-size: var(--text-ui-xs);
+  font-size: var(--text-ui-sm);
   font-weight: 500;
-  white-space: nowrap;
+  /* 状态说明可能很长，允许换行以免越出手机视口。 */
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--color-foreground-subtle);
 }
 
@@ -437,6 +453,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* 合法长文件名会超过手机弹窗宽度；内容在本弹窗换行，保留完整确认说明。 */
+  overflow-wrap: anywhere;
   padding: 20px;
 }
 
@@ -449,6 +467,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  flex-wrap: wrap;
   margin-top: 4px;
 }
 
@@ -525,5 +544,120 @@
   .progress__bar {
     animation: none;
     transition: none;
+  }
+}
+.mirror-plugin-list {
+  display: grid;
+  gap: 8px;
+  max-height: 420px;
+  overflow: auto;
+}
+.mirror-plugin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.mirror-plugin__info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mirror-plugin__info strong {
+  flex-basis: 100%;
+}
+.mirror-plugin > button {
+  flex-shrink: 0;
+}
+.checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.checkbox-label input {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.row--wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.structured-editor,
+.structured-children {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.structured-node,
+.structured-entry {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.structured-node > summary {
+  padding: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.structured-node__body {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+}
+.structured-node > summary .muted {
+  margin-left: 6px;
+}
+.structured-entry {
+  padding: 10px;
+}
+.structured-entry__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.structured-entry__actions > input {
+  flex: 1;
+  min-width: 100px;
+  width: 0;
+}
+.structured-leaf {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.structured-leaf > select,
+.structured-node__body > select {
+  width: auto;
+  justify-self: start;
+  max-width: 100%;
+}
+.structured-leaf .textarea {
+  min-height: 56px;
+}
+.scene-preview {
+  display: grid;
+  gap: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.scene-preview article {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px;
+}
+@media (max-width: 480px) {
+  .structured-node__body,
+  .structured-entry {
+    padding: 6px;
   }
 }

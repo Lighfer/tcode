@@ -1,151 +1,23 @@
-import { resolveRuntimeTCodeEndpointOrigin } from "@tcode/shared";
 import type { CatalogModelInfo } from "./modelInfoCatalog.js";
-import {
-  findLiteLlmInfo,
-  findModelsDevInfo,
-  findOpenRouterInfo,
-  mergeCatalogModelInfo,
-} from "./modelInfoCatalog.js";
-
-const CATALOG_TIMEOUT_MS = 8_000;
-
-type CatalogKind = "models-dev" | "openrouter" | "litellm";
-
-/**
- * 公开模型目录（models.dev、OpenRouter、LiteLLM）的 JSON 由内网 Hub 静态托管，
- * 客户端不会直连公网；管理员把三份文件放到 Hub 的 static/catalog 下即可启用，缺失时按目录不可用处理。
- */
-const CATALOG_PATHS: Readonly<Record<CatalogKind, string>> = {
-  "models-dev": "/catalog/models-dev.json",
-  openrouter: "/catalog/openrouter-models.json",
-  litellm: "/catalog/litellm-prices.json",
-};
-
-function catalogUrl(kind: CatalogKind): string {
-  return `${resolveRuntimeTCodeEndpointOrigin()}${CATALOG_PATHS[kind]}`;
-}
-
-const catalogCache = new Map<CatalogKind, unknown>();
-const catalogMisses = new Set<CatalogKind>();
-const catalogInflight = new Map<CatalogKind, Promise<unknown>>();
 const providerInfoCache = new Map<string, CatalogModelInfo>();
-
 export function rememberProviderModelInfo(
   providerId: string,
   info: Readonly<Record<string, CatalogModelInfo>>,
 ): void {
-  for (const [modelId, modelInfo] of Object.entries(info)) {
-    providerInfoCache.set(cacheKey(providerId, modelId), modelInfo);
-  }
+  for (const [modelId, value] of Object.entries(info))
+    providerInfoCache.set(JSON.stringify([providerId, modelId]), value);
 }
-
 export function cachedProviderModelInfo(
   providerId: string,
   modelId: string,
 ): CatalogModelInfo | undefined {
-  return providerInfoCache.get(cacheKey(providerId, modelId));
+  return providerInfoCache.get(JSON.stringify([providerId, modelId]));
 }
-
-/** 预热公开目录缓存。获取远端模型列表时后台调用，不挡住勾选弹窗。 */
-export async function warmupPublicModelCatalogs(
-  fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<void> {
-  await Promise.all([
-    loadCatalog("models-dev", fetchImpl),
-    loadCatalog("openrouter", fetchImpl),
-    loadCatalog("litellm", fetchImpl),
-  ]);
-}
-
-/** 公开目录失败时返回空，不挡住供应商自己已经给出的模型信息。 */
-export async function lookupPublicModelInfo(
-  modelId: string,
-  fetchImpl: typeof fetch = globalThis.fetch,
-): Promise<CatalogModelInfo | undefined> {
-  const [modelsDev, openRouter, liteLlm] = await Promise.all([
-    loadCatalog("models-dev", fetchImpl),
-    loadCatalog("openrouter", fetchImpl),
-    loadCatalog("litellm", fetchImpl),
-  ]);
-  let info: CatalogModelInfo | undefined;
-  const modelsDevInfo = modelsDev ? findModelsDevInfo(modelsDev, modelId) : undefined;
-  const openRouterInfo = openRouter ? findOpenRouterInfo(openRouter, modelId) : undefined;
-  const liteLlmInfo = liteLlm ? findLiteLlmInfo(liteLlm, modelId) : undefined;
-  if (modelsDevInfo) info = mergeCatalogModelInfo(info, modelsDevInfo);
-  if (openRouterInfo) info = mergeCatalogModelInfo(info, openRouterInfo);
-  if (liteLlmInfo) info = mergeCatalogModelInfo(info, liteLlmInfo);
-  return info;
-}
-
+/** 只保留供应商自身返回的模型信息，远端公共模型目录已退役。 */
 export async function enrichProviderModelInfo(
   providerInfo: Readonly<Record<string, CatalogModelInfo>>,
-  modelIds: readonly string[],
-  fetchImpl?: typeof fetch,
+  _modelIds: readonly string[],
+  _fetchImpl?: typeof fetch,
 ): Promise<Record<string, CatalogModelInfo>> {
-  const result: Record<string, CatalogModelInfo> = { ...providerInfo };
-  await Promise.all(
-    modelIds.map(async (modelId) => {
-      const publicInfo = await lookupPublicModelInfo(modelId, fetchImpl);
-      if (!publicInfo && !providerInfo[modelId]) return;
-      result[modelId] = publicInfo
-        ? mergeCatalogModelInfo(providerInfo[modelId], publicInfo)
-        : providerInfo[modelId]!;
-    }),
-  );
-  return result;
-}
-
-async function loadCatalog(kind: CatalogKind, fetchImpl: typeof fetch): Promise<unknown> {
-  if (catalogCache.has(kind)) return catalogCache.get(kind);
-  if (catalogMisses.has(kind)) return undefined;
-  const pending = catalogInflight.get(kind);
-  if (pending) return pending;
-  const request = fetchCatalog(catalogUrl(kind), fetchImpl).then((result) => {
-    if (result.kind === "hit") {
-      catalogCache.set(kind, result.payload);
-      return result.payload;
-    }
-    // HTTP 明确失败才记 miss；超时或网络错误下次仍可重试，避免一次 abort 把整个进程的目录关掉。
-    if (result.sticky) catalogMisses.add(kind);
-    return undefined;
-  });
-  catalogInflight.set(kind, request);
-  try {
-    return await request;
-  } finally {
-    catalogInflight.delete(kind);
-  }
-}
-
-async function fetchCatalog(
-  url: string,
-  fetchImpl: typeof fetch,
-): Promise<{ kind: "hit"; payload: unknown } | { kind: "miss"; sticky: boolean }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CATALOG_TIMEOUT_MS);
-  try {
-    const response = await fetchImpl(url, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    });
-    if (!response.ok) return { kind: "miss", sticky: true };
-    return { kind: "hit", payload: await response.json() };
-  } catch {
-    return { kind: "miss", sticky: false };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function cacheKey(providerId: string, modelId: string): string {
-  return `${providerId}\u0000${modelId}`;
-}
-
-/** 单测重置进程内目录缓存；生产路径不得调用。 */
-export function resetPublicModelCatalogStateForTests(): void {
-  catalogCache.clear();
-  catalogMisses.clear();
-  catalogInflight.clear();
-  providerInfoCache.clear();
+  return { ...providerInfo };
 }

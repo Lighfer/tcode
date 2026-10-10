@@ -2,18 +2,30 @@ import { z } from "zod";
 import { buildTCodeEndpointUrls } from "./tcodeEndpoint.js";
 import { getCommunityUrlFromConfigs } from "./remoteAppConfig.js";
 
+const communityUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  });
 const helpConfigSchema = z.object({
   community_urls: z
     .object({
-      "zh-CN": z.string().optional().catch(undefined),
-      "en-US": z.string().optional().catch(undefined),
+      "zh-CN": communityUrl.optional().catch(undefined),
+      "en-US": communityUrl.optional().catch(undefined),
     })
     .optional()
     .catch(undefined),
 });
 const envelopeSchema = z.object({
   code: z.literal(0),
-  data: z.object({ configs: z.object({ feedbackUrl: helpConfigSchema }) }),
+  data: z.object({ configs: z.object({ feedbackUrl: helpConfigSchema.nullish() }) }),
 });
 export type HelpAppConfig = z.infer<typeof helpConfigSchema>;
 
@@ -51,34 +63,41 @@ export function createHelpAppConfigReader(options: {
   const now = options.now ?? Date.now;
   return async (url: string, headers?: RequestInit["headers"]): Promise<HelpAppConfig> => {
     for (const [key, entry] of entries) {
-      if (!entry.pending && entry.expiresAt <= now()) entries.delete(key);
+      if (!entry.pending && !entry.value && entry.expiresAt <= now()) entries.delete(key);
     }
     const cached = entries.get(url);
-    if (cached?.pending) return cached.pending;
-    if (cached?.value && cached.expiresAt > now()) return cached.value;
-    const entry: { expiresAt: number; value?: HelpAppConfig; pending?: Promise<HelpAppConfig> } = {
-      expiresAt: 0,
-    };
+    if (cached?.pending) return structuredClone(await cached.pending);
+    if (cached?.value && cached.expiresAt > now()) return structuredClone(cached.value);
+    const entry: { expiresAt: number; value?: HelpAppConfig; pending?: Promise<HelpAppConfig> } =
+      cached ?? { expiresAt: 0 };
     entries.set(url, entry);
     entry.pending = (async () => {
-      const response = await options.fetchImpl(url, {
-        method: "GET",
-        cache: "no-store",
-        credentials: "omit",
-        headers,
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) throw new Error(`Help config HTTP ${response.status}`);
-      const value = envelopeSchema.parse(await response.json()).data.configs.feedbackUrl;
-      entry.value = value;
-      entry.expiresAt = now() + 60 * 60 * 1000;
-      return value;
+      try {
+        const response = await options.fetchImpl(url, {
+          method: "GET",
+          cache: "no-store",
+          credentials: "omit",
+          redirect: "error",
+          headers,
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!response.ok) throw new Error(`Help config HTTP ${response.status}`);
+        const value = envelopeSchema.parse(await response.json()).data.configs.feedbackUrl ?? {};
+        entry.value = value;
+        entry.expiresAt = now() + 60 * 60 * 1000;
+        return value;
+      } catch (error) {
+        // 故障裁决须包含在共用Promise内，才能让同时等待的调用都得到同一LKG。
+        if (entry.value) {
+          entry.expiresAt = now() + 30_000;
+          return entry.value;
+        }
+        entries.delete(url);
+        throw error;
+      }
     })();
     try {
-      return await entry.pending;
-    } catch (error) {
-      entries.delete(url);
-      throw error;
+      return structuredClone(await entry.pending);
     } finally {
       entry.pending = undefined;
     }

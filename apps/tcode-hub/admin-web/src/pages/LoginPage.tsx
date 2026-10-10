@@ -3,12 +3,10 @@ import type { FormEvent } from "react";
 import { describeError } from "../api/describeError.js";
 import { ApiError } from "../api/client.js";
 import { api } from "../api/endpoints.js";
-import { LocaleToggle, ThemeToggle } from "../components/Preferences.js";
 import { Field, Notice } from "../components/ui.js";
 import { useI18n } from "../i18n/index.js";
 import type { Translate } from "../i18n/translate.js";
 import { isPlaintextRemoteOrigin } from "../lib/origin.js";
-import type { ThemeMode } from "../theme.js";
 
 const DEFAULT_THROTTLE_SECONDS = 60;
 
@@ -22,11 +20,9 @@ function loginFailureMessage(error: unknown, t: Translate): string {
 
 interface LoginPageProps {
   onLoggedIn: () => void;
-  themeMode: ThemeMode;
-  onThemeChange: (mode: ThemeMode) => void;
 }
 
-export function LoginPage({ onLoggedIn, themeMode, onThemeChange }: LoginPageProps) {
+export function LoginPage({ onLoggedIn }: LoginPageProps) {
   const { t } = useI18n();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,6 +61,8 @@ export function LoginPage({ onLoggedIn, themeMode, onThemeChange }: LoginPagePro
               type="password"
               autoComplete="current-password"
               autoFocus
+              disabled={busy}
+              required
               value={token}
               onChange={(event) => setToken(event.target.value)}
             />
@@ -81,10 +79,6 @@ export function LoginPage({ onLoggedIn, themeMode, onThemeChange }: LoginPagePro
         <button type="submit" className="btn btn--primary" disabled={busy || token.length === 0}>
           {t("login.submit")}
         </button>
-        <div className="login__preferences">
-          <ThemeToggle mode={themeMode} onChange={onThemeChange} />
-          <LocaleToggle />
-        </div>
       </form>
     </div>
   );

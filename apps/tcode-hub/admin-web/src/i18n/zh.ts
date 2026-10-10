@@ -1,14 +1,17 @@
-/** 中文文案是键集合的唯一来源，英文文案用 `MessageKey` 约束为同一组键。 */
+/** 管理台固定中文，文案键由此集合约束。 */
+import { terminalZh } from "./terminalMessages.js";
+
 export const zh = {
+  ...terminalZh,
   "app.name": "TCode Hub",
   "app.subtitle": "管理台",
 
   "nav.overview": "概览",
   "nav.config": "客户端配置",
   "nav.scenes": "场景模板",
-  "nav.presets": "推荐模型",
+  "nav.presets": "模型配置",
   "nav.plugins": "插件市场",
-  "nav.catalog": "模型目录",
+  "nav.skills": "技能市场",
   "nav.shares": "会话分享",
   "nav.updates": "更新源文件",
 
@@ -35,11 +38,6 @@ export const zh = {
   "common.noFile": "未选择文件",
   "common.uploading": "上传中 {percent}%",
 
-  "theme.label": "主题",
-  "theme.system": "跟随系统",
-  "theme.light": "浅色",
-  "theme.dark": "深色",
-  "locale.label": "语言",
   "session.logout": "退出登录",
 
   "login.title": "登录管理台",
@@ -70,7 +68,7 @@ export const zh = {
   "overview.title": "概览",
   "overview.subtitle": "Hub 的运行状况与各类内容的发布状态",
   "overview.stat.scenes": "场景模板",
-  "overview.stat.presets": "推荐模型配置",
+  "overview.stat.presets": "模型配置",
   "overview.stat.plugins": "已发布插件",
   "overview.stat.shares": "有效分享",
   "overview.stat.configs": "配置覆盖项",
@@ -84,10 +82,6 @@ export const zh = {
   "overview.runtime.publicUrl": "对外地址",
   "overview.runtime.uploadLimit": "单次上传上限",
   "overview.release.title": "发布状态",
-  "overview.release.catalog": "内置模型目录",
-  "overview.release.catalogMissing": "未发布",
-  "overview.release.catalogPublished": "已发布（revision {revision}）",
-  "overview.release.catalogInvalid": "已发布但无法解析",
   "overview.release.updateMetadata": "更新元数据",
   "overview.release.updateMetadataMissing": "未上传 latest*.yml，客户端无法检测更新",
   "overview.release.landing": "分享落地页",
@@ -129,10 +123,10 @@ export const zh = {
   "scenes.imported": "已导入 {count} 项场景",
   "scenes.empty": "尚未导入场景模板",
 
-  "presets.title": "推荐模型",
+  "presets.title": "模型配置",
   "presets.subtitle":
-    "客户端首次运行且本机没有任何供应商时，会自动读取这里的配置并创建供应商；第一项是默认供应商",
-  "presets.add": "新增推荐配置",
+    "持续下发给所有终端，在线终端在变更后 30 秒内同步；受管配置在客户端只读，个人配置独立保留",
+  "presets.add": "新增模型配置",
   "presets.warning":
     "API Key 会以明文经免登录接口下发给内网所有客户端，同时明文存放在 Hub 的数据库中。只填写允许内网全体使用者共用的 Key（建议专用、限额、可随时吊销）；模型服务无需鉴权时请留空。",
   "presets.name": "名称",
@@ -151,13 +145,14 @@ export const zh = {
   "presets.keySet": "已设置",
   "presets.keyNone": "未设置",
   "presets.modelSummary": "{count} 个，默认 {model}",
-  "presets.newTitle": "新增推荐配置",
+  "presets.newTitle": "新增模型配置",
   "presets.editTitle": "编辑 {name}",
   "presets.saved": "已保存 {name}",
-  "presets.deleteTitle": "删除推荐配置",
-  "presets.deleteMessage": "将删除 {name}。已经自动创建过供应商的客户端不受影响。",
+  "presets.deleteTitle": "删除模型配置",
+  "presets.deleteMessage":
+    "将删除 {name}，并同步移除所有客户端里的对应受管模型。个人模型配置保留。",
   "presets.deleted": "已删除 {name}",
-  "presets.empty": "尚未登记推荐模型配置，客户端首次运行时需要手动配置",
+  "presets.empty": "尚未登记受管模型配置。客户端仍可使用自己的个人配置。",
   "presets.issue.name": "名称不能为空，且不超过 64 个字符",
   "presets.issue.baseUrl": "接口地址必须是合法的 http 或 https 地址，且不含用户名密码与 #",
   "presets.issue.models": "至少填写 1 个模型 ID，最多 50 个",
@@ -177,31 +172,6 @@ export const zh = {
   "plugins.removeMessage": "将下架 {name} 并删除其包文件，客户端之后无法再安装。",
   "plugins.removed": "已下架 {name}",
   "plugins.empty": "尚未发布任何插件",
-
-  "catalog.title": "模型目录",
-  "catalog.subtitle": "内置模型目录（供应商模板与模型规则）；客户端只接受 revision 更高的版本",
-  "catalog.stateTitle": "发布状态",
-  "catalog.stateMissing": "未发布",
-  "catalog.statePublished": "已发布",
-  "catalog.stateInvalid": "已发布但无法解析",
-  "catalog.invalidReason": "原因",
-  "catalog.revision": "revision",
-  "catalog.templates": "供应商模板",
-  "catalog.providers": "供应商规则",
-  "catalog.modelRules": "模型规则数",
-  "catalog.updatedAt": "发布时间",
-  "catalog.unpublish": "取消发布",
-  "catalog.unpublishTitle": "取消发布模型目录",
-  "catalog.unpublishMessage": "取消发布后客户端不再收到目录的下载地址，已经应用的目录保持不变。",
-  "catalog.unpublished": "已取消发布",
-  "catalog.publishTitle": "发布目录",
-  "catalog.publishDesc":
-    "粘贴或选择目录 JSON。revision 必须递增；相同 revision 只能重复发布相同内容。",
-  "catalog.pickFile": "选择 JSON 文件",
-  "catalog.placeholder": "在此粘贴目录 JSON…",
-  "catalog.publish": "发布",
-  "catalog.publishedDone": "已发布 revision {revision}",
-  "catalog.unchanged": "revision {revision} 与已发布内容一致，无需更新",
 
   "shares.title": "会话分享",
   "shares.subtitle": "当前有效的会话分享；撤销会立即删除分享及其附件",
@@ -253,7 +223,6 @@ export const zh = {
   "updates.issue.edge": "每一段都不能以点或空格开头或结尾",
   "updates.issue.totalLength": "路径总长不能超过 512 个字符",
   "updates.issue.reserved": "admin 目录保留给管理台",
-  "updates.issue.catalogManaged": "该文件由「模型目录」页面管理，不能在此上传",
 } as const;
 
 export type MessageKey = keyof typeof zh;

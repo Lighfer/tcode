@@ -1,41 +1,17 @@
-import { existsSync, realpathSync } from "node:fs";
+import { access, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
   materializeTCodeBuiltinProviderConfig,
   NodeTCodeBuiltinProviderConfigSource,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
-  resolveTCodeBuiltinCachePaths,
-  resolveTCodeBuiltinClientPlatform,
   TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV,
   TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV,
   TCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV,
-  type TCodeBuiltinRefreshEvent,
 } from "@tcode/provider-node";
-import { resolveRuntimeTCodeEndpointOrigin, TCODE_VERSION } from "@tcode/shared";
 import type { CliEnv } from "./env.js";
 
 export const SEA_TCODE_BUILTIN_PROVIDER_CONFIG_ASSET_KEY = "tcode-provider/tcode-builtin.json";
-
-export function createCliProviderRefreshReporter(
-  stderr: Pick<NodeJS.WriteStream, "write"> = process.stderr,
-) {
-  return {
-    onBuiltinRefreshError(error: unknown) {
-      stderr.write(
-        `TCode Built-in 刷新失败: ${error instanceof Error ? error.message : "unknown error"}\n`,
-      );
-    },
-    onBuiltinRefreshResult(event: TCodeBuiltinRefreshEvent) {
-      // TTL 检查不是生产事件；成功更新才默认留痕，不能输出 CDN URL 查询参数或内容。
-      if (event.result === "updated" || process.env.NODE_ENV !== "production") {
-        stderr.write(
-          `TCode Built-in ${event.result}${event.reason ? ` (${event.reason})` : ""}${event.revision === undefined ? "" : ` revision=${event.revision} source=CDN`}\n`,
-        );
-      }
-    },
-  };
-}
 
 type SeaProviderConfigAssets = Pick<typeof import("node:sea"), "getAsset" | "isSea">;
 
@@ -45,8 +21,6 @@ interface PrepareCliProviderRuntimeEnvOptions {
   readonly dataBaseDir?: string;
   readonly entrypoint?: string;
   readonly sea?: SeaProviderConfigAssets;
-  readonly appVersion?: string;
-  readonly platform?: string;
 }
 
 /** 为运行 Core 或写入模型选择的 CLI Entry 定位同一 Environment 的 Provider Config。 */
@@ -62,6 +36,9 @@ export async function prepareCliProviderRuntimeEnv(
     return {
       [TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV]: explicitTCodeBuiltin,
       [TCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV]: explicitPersonal,
+      ...(options.env[TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]?.trim()
+        ? { [TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]: options.env[TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]!.trim() }
+        : {}),
     };
   }
 
@@ -74,21 +51,12 @@ export async function prepareCliProviderRuntimeEnv(
     }));
   const personalFilePath =
     explicitPersonal ?? join(dataBaseDir, ".tcode", "v2", PERSONAL_PROVIDER_CONFIG_FILE_NAME);
-  const appVersion = options.appVersion ?? TCODE_VERSION;
-  const platform = options.platform ?? resolveTCodeBuiltinClientPlatform();
-  const tcodeEndpointOrigin = resolveRuntimeTCodeEndpointOrigin(options.env);
-  const cachePaths = resolveTCodeBuiltinCachePaths({
-    environmentConfigRoot: join(dataBaseDir, ".tcode", "v2"),
-    platform,
-    appVersion,
-    tcodeEndpointOrigin,
-  });
   const source = new NodeTCodeBuiltinProviderConfigSource({
     bundledFilePath: tcodeBuiltinFilePath,
-    activeFilePath: cachePaths.activeFilePath,
+    bundledOnly: true,
     watch: false,
   });
-  // 入口只准备资源和路径；下载由 Prompt/TUI 长生命周期 Runtime 持有并取消。
+  // 远端目录已退役，CLI 与桌面一样直接读取随包基础规则，不再生成活动目录缓存。
   try {
     await source.read();
   } finally {
@@ -96,7 +64,7 @@ export async function prepareCliProviderRuntimeEnv(
   }
 
   return {
-    [TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV]: cachePaths.activeFilePath,
+    [TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV]: tcodeBuiltinFilePath,
     [TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]: tcodeBuiltinFilePath,
     [TCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV]: personalFilePath,
   };
@@ -143,16 +111,22 @@ async function resolveBundledTCodeBuiltinProviderConfig(input: {
   }
 
   const entrypoint = input.entrypoint?.trim();
-  if (!entrypoint) throw new Error("无法定位 CLI TCode Built-in Provider Config：缺少入口路径");
+  if (!entrypoint) throw new Error("无法定位 CLI 随包模型规则：缺少入口路径");
   // 全局 bin 可以是软链接，随包配置必须相对真实入口定位。
-  const entryDirectory = dirname(realpathSync(resolve(entrypoint)));
+  const entryDirectory = dirname(await realpath(resolve(entrypoint)));
   const candidates = [
     join(entryDirectory, "provider", "tcode-builtin.json"),
     resolve(entryDirectory, "../../../../../config/provider/tcode-builtin.json"),
   ];
-  const candidate = candidates.find((filePath) => existsSync(filePath));
-  if (candidate) return candidate;
-  throw new Error(`无法定位 CLI TCode Built-in Provider Config：${candidates.join(", ")}`);
+  for (const candidate of candidates) {
+    try {
+      await access(candidate);
+      return candidate;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  throw new Error(`无法定位 CLI 随包模型规则：${candidates.join(", ")}`);
 }
 
 function getSeaProviderConfigAssets(): SeaProviderConfigAssets | undefined {

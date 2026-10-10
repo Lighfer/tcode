@@ -4,7 +4,9 @@ import { registerAdminRoutes } from "../admin/adminRoutes.js";
 import type { HubContext } from "../context.js";
 import { logError, logInfo } from "../logger.js";
 import { ShareError } from "../share/shareErrors.js";
+import { registerSkillRoutes } from "./skillRoutes.js";
 import { registerClientRoutes } from "./clientRoutes.js";
+import { registerControlRoutes } from "./controlRoutes.js";
 import { errorEnvelope } from "./envelope.js";
 import { registerMarketplaceRoutes } from "./marketplaceRoutes.js";
 import { registerShareRoutes } from "./shareRoutes.js";
@@ -29,6 +31,8 @@ export function createHubApp(hub: HubContext, options: HubAppOptions = {}): Hono
 
   app.get("/healthz", (c) => c.json({ status: "ok", service: "tcode-hub" }));
   registerClientRoutes(app, hub);
+  registerSkillRoutes(app, hub);
+  registerControlRoutes(app, hub);
   registerMarketplaceRoutes(app, hub);
   registerShareRoutes(app, hub);
   registerAdminRoutes(app, hub, options.adminLoginFailureDelayMs);

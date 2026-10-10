@@ -12,8 +12,7 @@ import {
   normalizeStreamError,
   normalizeModelToolCallsForRuntime,
   projectMessagesWithMediaAttachmentPaths,
-  projectMessagesForInputFormat,
-  projectMessagesForMediaBudget,
+  projectMessagesForModelMediaPolicy,
   readRawFinishReason,
 } from "../helpers/index.js";
 import type { RunModelTextRequestOptions, RuntimeModelTextResult } from "../types.js";
@@ -50,17 +49,16 @@ export async function runModelTextRequest(
     options.messages,
     this.artifactStore,
   );
-  const capabilityProjection = projectMessagesForInputFormat(
+  // 真实会话曾单独拼装媒体策略而遗漏图片数量；与辅助调用复用同一最终请求策略。
+  const { capabilityProjection, mediaBudgetProjection: mediaProjection } = projectMessagesForModelMediaPolicy(
     mediaPathMessages,
     model.properties.inputFormat,
+    { latestRealUserMessageIndex: options.latestRealUserMessageIndex },
   );
   logMediaCapabilityProjection(this.logger, options.traceContext, capabilityProjection, {
     event: "model.request.media_capability_projection",
     message: "Model request media capability projection",
     model: `${model.providerId}/${model.modelId}`,
-  });
-  const mediaProjection = projectMessagesForMediaBudget(capabilityProjection.messages, {
-    latestRealUserMessageIndex: options.latestRealUserMessageIndex,
   });
   logMediaBudgetProjection(this.logger, options.traceContext, mediaProjection, {
     event: "model.request.media_projection",
