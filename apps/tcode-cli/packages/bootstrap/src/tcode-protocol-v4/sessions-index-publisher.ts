@@ -25,7 +25,7 @@ interface IndexSubscription {
   nextLogicalFrameOrdinal: number;
 }
 
-interface SessionsIndexSubscribeResult {
+export interface SessionsIndexSubscribeResult {
   subscriptionId: string;
   mode: "snapshot" | "resume";
   frame: SessionsIndexTopicFrame | null;

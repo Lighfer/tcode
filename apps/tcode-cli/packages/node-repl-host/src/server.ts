@@ -375,6 +375,8 @@ export function captureComputerUseRuntimeFromEnvironment(
   const socketPath = env.TCODE_CUA_PERMISSION_BROKER_SOCKET?.trim();
   if (!socketPath) return undefined;
   return createComputerUseRuntime({
+    pluginRoot: env.TCODE_CUA_PLUGIN_ROOT?.trim(),
+    env,
     brokerSocketPath: socketPath,
     refreshMarkerPath: env.TCODE_CUA_PERMISSION_BROKER_REFRESH_MARKER?.trim(),
   });

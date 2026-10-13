@@ -32,7 +32,7 @@ export const TCODE_AGENT_RUNTIME: TCodeAgentRuntimeDescriptor = {
   nativeConfigDir: ".tcode/cli",
   nativeConfigFileName: "config.json",
   missingBinaryMessage:
-    "[TCode Agent] glm binary 未找到，请设置 GLM_BINARY_PATH 或先准备 GLM 运行时资源",
+    "[TCode Agent] glm binary 未找到，请设置 TCODE_AGENT_WORKDIR、GLM_BINARY_PATH 或先准备 GLM 运行时资源",
   resolveEntrySegments: (platform) => [resolvePlatformBinaryName("tcode-agent", platform)],
   nodeBundleEntryFile: "tcode.cjs",
   resolveNodeBundleSegments() {

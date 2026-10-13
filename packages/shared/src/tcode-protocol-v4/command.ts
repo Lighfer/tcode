@@ -1,8 +1,10 @@
+import { conversationInputSourceSchema } from "./input-intent.js";
 import { localTtftContextSchema, localTtftClockSchema } from "../localTtft.js";
 // Command 层：信封 / ACK / 命令全集 payload。
 // conversation rewind 无独立命令（裁决：= editUserQuery 的 UI 入口）；
 // workspace-only 文件撤销走 applyFileRewind，不截断聊天历史。
 import { z } from "zod";
+import { outputStyleSnapshotSchema } from "../output-style.js";
 import { conversationRowTargetSchema, timestampSchema } from "./core.js";
 import { attachmentRefSchema } from "./attachment-ref.js";
 import { v4ConversationFileRewindPreviewResultSchema } from "./transport.js";
@@ -52,6 +54,8 @@ export const commandPayloadSchemas = {
         modelSelection: modelSelectionSchema.optional(),
         mode: submissionModeSchema.optional(),
         planEnabled: z.boolean().optional(),
+        outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
+        source: conversationInputSourceSchema.optional(),
       })
       .optional(),
     config: createSessionRequestedConfigSchema.optional(),
@@ -63,6 +67,7 @@ export const commandPayloadSchemas = {
     offPeakToolEnabled: z.boolean().optional(),
     // 动态工作流灰度 flag，与 offPeakToolEnabled 同一模式。
     dynamicWorkflowEnabled: z.boolean().optional(),
+    dynamicWorkflowMode: z.enum(["disabled", "onDemand", "alwaysOn"]).optional(),
   }),
   // 父会话由 envelope.sessionId 指定；服务端从父 record 派生完整运行配置。
   // firstInput 存在时，child 创建完成后立即启动首条普通输入；缺省则保持空副屏。
@@ -81,6 +86,8 @@ export const commandPayloadSchemas = {
   sendText: z
     .object({
       text: z.string(),
+      outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
+      source: conversationInputSourceSchema.optional(),
       attachments: z.array(attachmentRefSchema).optional(),
       // Desktop Cmd/Ctrl+Enter 只覆盖本次 busy input，不改 session followupMode。
       // startNow 由 CLI 原子抢占当前 turn，不经过 queue admission。
@@ -132,6 +139,8 @@ export const commandPayloadSchemas = {
     }),
   sendGoalCommand: z.object({
     text: z.string(),
+    outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
+    source: conversationInputSourceSchema.optional(),
     displayText: z.string().optional(),
     modelSelection: modelSelectionSchema.optional(),
     mode: submissionModeSchema.optional(),
@@ -214,7 +223,7 @@ export const commandPayloadSchemas = {
   // additive（冻结面按黄金测试背书演进）：agent 协作模式切换。
   // 值域 = core CollaborationMode 的可切换子集（auto 非用户可切，不进 UI 命令面）。
   switchCollaborationMode: z.object({
-    mode: z.enum(["build", "edit", "plan", "yolo"]),
+    mode: z.enum(["build", "edit", "plan", "yolo", "guarded"]),
   }),
   setFollowupMode: z.object({ mode: z.enum(["queue", "guide"]) }),
   pauseGoal: z.object({}),

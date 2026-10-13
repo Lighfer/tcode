@@ -1,10 +1,12 @@
 /* oxlint-disable eslint(max-lines) -- AppSettings schema 聚合历史迁移、默认值和 patch 校验，拆分会削弱设置迁移的单一入口。 */
 import { z } from "zod";
+import { normalizePluginPageNetworkOrigin } from "./mcp-apps/network-policy.js";
 import { modelFallbackChainSchema } from "./model-selection.js";
 import type { AppSettings } from "./protocol.js";
 import { REMOTE_ASSET_INSTALL_MODES } from "./remoteAssetInstallMode.js";
 import { isKnownRemoteResourcePackageId } from "./remoteResourcePackages.js";
 import { wslUserSchema } from "./wslUserValidation.js";
+import { DYNAMIC_WORKFLOW_MODES } from "./dynamic-workflow-feature.js";
 import { normalizeTCodeEndpointOrigin } from "./tcodeEndpoint.js";
 import {
   DEFAULT_EMBEDDED_BROWSER_VIEWPORT_PREFERENCE,
@@ -42,8 +44,11 @@ const configBackupWebdavSettingsSchema = z
   .strict();
 
 export const localeSchema = z.enum(["zh-CN", "en-US"]);
-const localePreferenceSchema = z.enum(["system", "zh-CN", "en-US"]);
+export const localePreferenceSchema = z.enum(["system", "zh-CN", "en-US"]);
 const tcodeInteractionBehaviorSchema = z.enum(["queue", "guide"]);
+// launch.md「The user's choice」：读文件时未知取值（降级后读到新版本写的值）按「跟随」处理，
+// 不能让一个偏好字段把整份设置读坏。
+const dynamicWorkflowModeSettingSchema = z.enum(DYNAMIC_WORKFLOW_MODES).optional().catch(undefined);
 const electronReleaseChannelSchema = z.enum(["stable", "preview"]);
 const desktopZoomLevelSchema = z.number().int().min(-3).max(5);
 const desktopWindowSizeSchema = z.object({
@@ -450,6 +455,8 @@ const appSettingsObjectSchema = z.object({
   taskAutoArchiveOlderThanDays: z.number().int().positive().max(365).default(7),
   closeToTrayOnWindows: z.boolean().default(true),
   closeToTrayOnWindowsMigrationInitialized: z.boolean().default(true),
+  // default(false)：新装与存量用户首次启动都视为未归位，由 main 进程按平台决定是否迁移。
+  closeToTrayLinuxMigrationInitialized: z.boolean().default(false),
   keepAwakeWhileRunning: z.boolean().default(false),
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
@@ -465,6 +472,7 @@ const appSettingsObjectSchema = z.object({
   modelFallbackByWorkspace: z.record(z.string(), modelFallbackChainSchema).optional(),
   askUserQuestionAutoResolutionEnabled: z.boolean().default(true),
   modelIoFullRetentionEnabled: z.boolean().default(false),
+  dynamicWorkflowMode: dynamicWorkflowModeSettingSchema,
   startPlanRecommendationDismissed: z.boolean().default(false),
   providerFamilyConnectionSelections: providerFamilyConnectionSelectionSettingsSchema.default({}),
   providerFamilyDomain: providerFamilyDomainSchema.optional(),
@@ -478,6 +486,23 @@ const appSettingsObjectSchema = z.object({
   /** 输入框草稿改写（增强）通道与力度；整对象带默认值，写回时必须整体提交。 */
   promptEnhance: promptEnhanceSettingsSchema,
   memoryEnabled: z.boolean().default(true),
+  // 完整读取与 patch 必须保留同一字段，否则已保存的选择会在重读或重启时被丢弃。
+  outputStyleId: z.string().trim().min(1).max(160).default("default"),
+  pluginPageNetworkEnabled: z.boolean().default(false),
+  pluginPageNetworkAllowedDomains: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(2048)
+        .refine(
+          (value) => normalizePluginPageNetworkOrigin(value) !== null,
+          "插件页面允许地址必须是完整的 HTTP/HTTPS/WS/WSS 源地址",
+        ),
+    )
+    .max(100)
+    .default([]),
   managedSystemRoleEnabled: z.boolean().default(false),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).default([]),
   lastActiveTabIndex: z.number().int().nonnegative().default(0),
@@ -528,6 +553,7 @@ export const appSettingsPatchSchema = z.object({
   closeToTrayOnWindows: z.boolean().optional(),
   keepAwakeWhileRunning: z.boolean().optional(),
   closeToTrayOnWindowsMigrationInitialized: z.boolean().optional(),
+  closeToTrayLinuxMigrationInitialized: z.boolean().optional(),
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
   desktopWindowSize: desktopWindowSizeSchema.optional(),
   desktopChromiumHardwareAccelerationEnabled: z.boolean().optional(),
@@ -542,6 +568,12 @@ export const appSettingsPatchSchema = z.object({
   modelFallbackByWorkspace: z.record(z.string(), modelFallbackChainSchema).optional(),
   askUserQuestionAutoResolutionEnabled: z.boolean().optional(),
   modelIoFullRetentionEnabled: z.boolean().optional(),
+  // 空串是「删除选择、回到跟随」的哨兵：RPC 会吞掉 undefined，normalizeSettingsPatch 把它归一成删除。
+  // 空值表示跟随默认策略；写入入口和读取入口都将其归一为未设置。
+  dynamicWorkflowMode: z
+    .union([z.enum(DYNAMIC_WORKFLOW_MODES), z.literal("")])
+    .optional()
+    .transform((mode) => (mode === "" ? undefined : mode)),
   startPlanRecommendationDismissed: z.boolean().optional(),
   providerFamilyConnectionSelections: providerFamilyConnectionSelectionSettingsSchema.optional(),
   providerFamilyDomain: z.union([providerFamilyDomainSchema, z.literal("")]).optional(),
@@ -571,6 +603,22 @@ export const appSettingsPatchSchema = z.object({
   proactiveSuggestionsEnabled: z.boolean().optional(),
   promptEnhance: promptEnhanceSettingsPatchSchema.optional(),
   memoryEnabled: z.boolean().optional(),
+  outputStyleId: z.string().trim().min(1).max(160).optional(),
+  pluginPageNetworkEnabled: z.boolean().optional(),
+  pluginPageNetworkAllowedDomains: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(2048)
+        .refine(
+          (value) => normalizePluginPageNetworkOrigin(value) !== null,
+          "插件页面允许地址必须是完整的 HTTP/HTTPS/WS/WSS 源地址",
+        ),
+    )
+    .max(100)
+    .optional(),
   managedSystemRoleEnabled: z.boolean().optional(),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).optional(),
   lastActiveTabIndex: z.number().int().nonnegative().optional(),

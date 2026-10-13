@@ -862,7 +862,7 @@ def check_pdf(pdf_path: str, *, source_html: str | None = None, poster: bool = F
         errors.append(_issue(
             "DEPENDENCY_MISSING",
             "pdfplumber is not installed. Cannot perform PDF text checks. "
-            "Install with: pip install pdfplumber",
+            "请离线准备本地 pdfplumber",
         ))
         return {"pass": False, "source": pdf_path, "check_type": "pdf",
                 "errors": errors, "warnings": warnings, "info": info}

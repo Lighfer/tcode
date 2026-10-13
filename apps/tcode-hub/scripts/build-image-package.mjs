@@ -1,4 +1,5 @@
 import { stageSkillBundles } from "./stage-skill-bundles.mjs";
+import { readHubVersion } from "./image-package/hubVersion.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -22,7 +23,6 @@ import { verifyImageTar } from "./image-package/verifyImageTar.mjs";
 const HUB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_ROOT = resolve(HUB_ROOT, "../..");
 const DIST_DIR = join(HUB_ROOT, "dist");
-const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/u;
 
 const USAGE = `用法: node scripts/build-image-package.mjs [选项]
 
@@ -39,14 +39,6 @@ function sha256OfFile(path) {
       .on("error", reject)
       .on("end", () => resolveHash(hash.digest("hex")));
   });
-}
-
-async function readVersion() {
-  const { version } = JSON.parse(await readFile(join(REPO_ROOT, "package.json"), "utf8"));
-  if (!VERSION_PATTERN.test(version)) {
-    throw new Error(`根 package.json 的 version 不能用作镜像标签: ${version}`);
-  }
-  return version;
 }
 
 async function writeStageFiles(stageDir, { version, platform }) {
@@ -79,7 +71,7 @@ async function main() {
   }
 
   const target = resolvePlatform(values.platform);
-  const version = await readVersion();
+  const version = await readHubVersion();
   const name = packageName(version, target.platform);
   const tags = imageTags(version);
   const outDir = resolve(values.out);

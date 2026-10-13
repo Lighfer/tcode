@@ -7,6 +7,7 @@ import {
   ISystemService,
   ITerminalService,
   ISettingService,
+  IOnboardingRecordService,
   ICredentialService,
   IBroadcastService,
   ITCodeTaskService,
@@ -29,6 +30,8 @@ import {
   ICommandsService,
   IHooksService,
   IMemoryService,
+  IOutputStyleService,
+  IGenUiService,
   ISettingsSyncService,
   IConfigBackupService,
   IPromptAttachmentTransferService,
@@ -49,8 +52,7 @@ import {
   createUsageStatsService,
   createClientScenesService,
   createServiceLogger,
-  createSubagentsService,
-  createMemoryService,
+  createRemoteOutputStyleService,
   createRemoteConversationShareArtifactSource,
 } from "@tcode/services/node";
 import {
@@ -70,6 +72,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
   clientConfigService: IClientConfigService;
   connectionServices: IServiceAccessor;
   sourceServices?: ServiceCollection;
+  localOnboardingRecordService: IOnboardingRecordService;
   parentPort: Parameters<typeof createBroadcastService>[0];
   createReportingRemoteTCodeTaskService: <T extends object>(service: T) => T;
   createRemotePromptAttachmentTaskService: <T extends object>(service: T) => T;
@@ -234,6 +237,8 @@ export function createRemoteWorkspaceServiceCollection(params: {
     .register(ISystemService, params.connectionServices.systemService)
     .register(ITerminalService, params.connectionServices.terminalService)
     .register(ISettingService, localSettingService)
+    // 手机重建远程 Root 后曾因缺少此通道误弹引导；复用 Local Host owner，保持记录与登录态同源。
+    .register(IOnboardingRecordService, params.localOnboardingRecordService)
     .register(ICredentialService, localCredentialService)
     .register(IBroadcastService, localBroadcastService)
     .register(ITCodeTaskService, remoteTCodeTaskService)
@@ -263,9 +268,16 @@ export function createRemoteWorkspaceServiceCollection(params: {
     // 远端设置页插件管理也必须打到远端 agent（插件目录在远端文件系统）。
     .register(IPluginManagementService, params.connectionServices.pluginManagementService)
     .register(ICommandsService, params.connectionServices.commandsService)
-    .register(ISubagentsService, createSubagentsService({ isDesktopRuntime: true }))
+    // 项目定义与记忆文件属于目标 Host，不能用远端路径读写桌面文件系统。
+    .register(ISubagentsService, params.connectionServices.subagentsService)
     .register(IHooksService, params.connectionServices.hooksService)
-    .register(IMemoryService, createMemoryService())
+    .register(IMemoryService, params.connectionServices.memoryService)
+    .register(
+      IOutputStyleService,
+      createRemoteOutputStyleService(params.connectionServices.outputStyleService),
+    )
+    // Gen UI 文件由执行 Host 校验读取；widget 状态和沙箱仍由 UI 明确使用 Desktop base 服务。
+    .register(IGenUiService, params.connectionServices.genUiService)
     .register(
       ISettingsSyncService,
       createSettingsSyncService({ settingService: localSettingService }),

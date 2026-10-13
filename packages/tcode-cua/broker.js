@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import * as original from "./vendor/host/original-0-index.mjs";
 
 export const BROKER_SOCKET_ENV = "TCODE_CUA_PERMISSION_BROKER_SOCKET";
 export const BROKER_UNAVAILABLE_ENV = "TCODE_CUA_PERMISSION_BROKER_UNAVAILABLE";
@@ -36,24 +34,23 @@ export const elementUnavailable = brokerErrorFactory("element_unavailable");
 export const actionUnavailable = brokerErrorFactory("action_unavailable");
 export const foregroundRequired = brokerErrorFactory("foreground_required");
 
-export async function callBrokerMethod(_args) {
-  throw new BrokerError("Computer Use is not available in this build.");
+export async function callBrokerMethod(args) {
+  return original.callBrokerMethod(args);
 }
 
-export async function probeHelperHealth(_socketPath, _options) {
-  return { bundleId: null, pid: null };
+export async function probeHelperHealth(socketPath, options) {
+  return original.probeHelperHealth(socketPath, options);
 }
 
 export function mintBrokerSocketPath(options = {}) {
-  const dir = typeof options.dir === "string" ? options.dir : tmpdir();
-  return join(dir, `tcode-cua-broker-${randomUUID()}.sock`);
+  return original.mintBrokerSocketPath(options);
 }
 
 export function resolveBrokerSocketPath(options = {}) {
   const env = options.env ?? process.env;
   const fromEnv = env[BROKER_SOCKET_ENV];
   if (typeof fromEnv === "string" && fromEnv.trim()) return fromEnv;
-  return mintBrokerSocketPath(options);
+  return original.resolveBrokerSocketPath(options);
 }
 
 export function parseRequestLine(_line) {

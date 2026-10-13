@@ -19,7 +19,7 @@ const PANE_LAYOUT_STORAGE_KEY = "tcode-v4-pane-layout:v2";
 const PANE_LAYOUT_STORAGE_KEY_V1 = "tcode-v4-pane-layout:v1";
 
 /** v1 迁移用的保留 pane id（旧版 split pane 固定 id，e2e/testid 契约沿用）。 */
-const V4_LEGACY_SPLIT_PANE_ID = "split";
+export const V4_LEGACY_SPLIT_PANE_ID = "split";
 
 interface PersistedScopeV2 {
   workspacePath: string;

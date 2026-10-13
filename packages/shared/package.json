@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./mcp-apps": "./src/mcp-apps/index.ts",
+    "./gen-ui": "./src/gen-ui/index.ts",
     ".": "./src/index.ts",
     "./runtime-env": "./src/runtimeEnv.ts",
     "./mcp": "./src/mcp.ts",

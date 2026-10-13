@@ -18,7 +18,7 @@ interface EmbeddedSearchBranchCapabilityDecision {
   useEmbeddedSearchBranch: boolean;
 }
 
-function evaluateEmbeddedSearchBranchCapability(
+export function evaluateEmbeddedSearchBranchCapability(
   context: EmbeddedSearchBranchCapabilityContext,
 ): EmbeddedSearchBranchCapabilityDecision {
   const branchEnabled = context.embeddedSearchBranchEnabled ?? ENABLE_EMBEDDED_SEARCH_BRANCH;

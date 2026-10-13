@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { createTestHub, listenOnAddress } from "./helpers.js";
+import { pluginArchiveFile, publishPlugin } from "../src/marketplace/pluginPublisher.js";
+import { importRepoModule } from "./repoModules.js";
+
+test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端安装与重装", async () => {
+  const repoRoot = resolve(import.meta.dirname, "../../..");
+  const archive = resolve(
+    repoRoot,
+    ".codex-runtime/artifacts/computer-use/computer-use-0.6.4-win32-x64.zip",
+  );
+  const client = await importRepoModule<any>(
+    "apps/tcode-cli/packages/adapters/src/plugins/marketplace.ts",
+  );
+  const adapter = await importRepoModule<any>(
+    "apps/tcode-cli/packages/adapters/src/plugins/index.ts",
+  );
+  const runtime = await importRepoModule<any>("packages/tcode-cua/plugin-runtime.js");
+  const hub = await createTestHub();
+  const server = await listenOnAddress(hub.app);
+  const previous = process.env.TCODE_BASE_URL;
+  process.env.TCODE_BASE_URL = server.origin;
+  const storageRoot = resolve(
+    repoRoot,
+    ".codex-runtime/tests/computer-use/hub-contract",
+    String(Date.now()),
+  );
+  await mkdir(storageRoot, { recursive: true });
+  const bootstrap = await importRepoModule<any>("apps/tcode-cli/packages/bootstrap/src/plugins.ts");
+  const userConfigPath = join(storageRoot, "user-config.json");
+  const workingDirectory = join(storageRoot, "workspace");
+  await mkdir(workingDirectory, { recursive: true });
+  await writeFile(userConfigPath, "{}");
+  try {
+    const record = await publishPlugin(hub.hub, archive);
+    assert.equal(record.version, "0.6.4");
+    assert.equal(
+      record.sha256,
+      createHash("sha256")
+        .update(await readFile(archive))
+        .digest("hex"),
+    );
+    client.ensureDefaultPluginMarketplaces(storageRoot);
+    const refreshed = await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
+    assert.equal(refreshed.length, 1, "隔离 Hub 清单必须由真实客户端刷新成功");
+    const catalog = client.loadMarketplaceManifestSync(storageRoot, "tcode-hub");
+    const entry = catalog.plugins.find((plugin: any) => plugin.name === "computer-use");
+    const downloaded = await fetch(entry.source.url);
+    assert.equal(downloaded.status, 200);
+    assert.equal(
+      createHash("sha256")
+        .update(Buffer.from(await downloaded.arrayBuffer()))
+        .digest("hex"),
+      record.sha256,
+    );
+    const cliInstalled = await bootstrap.installTCodeMarketplacePlugin({
+      marketplace: "tcode-hub",
+      pluginName: "computer-use",
+      pluginStorageRoot: storageRoot,
+      userConfigPath,
+      workingDirectory,
+      officialPluginRoots: [],
+    });
+    assert.deepEqual(cliInstalled.diagnostics, []);
+    assert.equal(
+      cliInstalled.installedPlugins[0].enabled,
+      false,
+      "真实客户端安装命令必须保持默认关闭",
+    );
+    const installed = { installed: client.listInstalledPluginRecords(storageRoot) };
+    assert.equal(installed.installed[0].id, "computer-use@tcode-hub");
+    const discover = (enabledPlugins: Record<string, boolean>) =>
+      adapter.discoverNodePluginsSync({
+        storageRoot,
+        workingDirectory: process.cwd(),
+        config: {
+          enabled: true,
+          dirs: [],
+          enabledPlugins,
+          options: {},
+          extraKnownMarketplaces: {},
+          suppressedBuiltins: [],
+        },
+      });
+    assert.equal(discover({}).plugins[0]?.enabled, false);
+    assert.equal(discover({ "computer-use@tcode-hub": true }).plugins[0]?.enabled, true);
+    const descriptor = await runtime.resolveInstalledComputerUseRuntime({
+      pluginRoot: installed.installed[0].installPath,
+      platform: "win32",
+      arch: "x64",
+      electronVersion: "41.0.3",
+      clientVersion: "0.0.11",
+    });
+    await client.uninstallMarketplacePlugin({
+      pluginId: "computer-use@tcode-hub",
+      storageRoot,
+    });
+    assert.equal(discover({}).plugins.length, 0);
+    const reinstalled = await client.installMarketplacePlugin({
+      marketplace: "tcode-hub",
+      name: "computer-use",
+      storageRoot,
+    });
+    assert.equal(reinstalled.installed[0].version, "0.6.4");
+    // 使用获准修复的实际完整包，证明新增桥接程序通过现有安装与更新契约分发。
+    const nextArchive = resolve(
+      repoRoot,
+      ".codex-runtime/artifacts/computer-use/computer-use-0.6.5-win32-x64.zip",
+    );
+    const nextRecord = await publishPlugin(hub.hub, nextArchive);
+    await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
+    const publishedPath = pluginArchiveFile(
+      hub.hub.paths.pluginsDir,
+      "computer-use",
+      nextRecord.sha256,
+    );
+    await writeFile(publishedPath, "隔离测试：下载包被篡改");
+    await assert.rejects(
+      client.installMarketplacePlugin({
+        marketplace: "tcode-hub",
+        name: "computer-use",
+        storageRoot,
+      }),
+      /sha256 mismatch/,
+    );
+    assert.deepEqual(client.listInstalledPluginRecords(storageRoot), reinstalled.installed);
+    await runtime.resolveInstalledComputerUseRuntime({
+      pluginRoot: reinstalled.installed[0].installPath,
+      platform: "win32",
+      arch: "x64",
+      electronVersion: "41.0.3",
+      clientVersion: "0.0.11",
+    });
+    await writeFile(publishedPath, await readFile(nextArchive));
+    await writeFile(
+      userConfigPath,
+      JSON.stringify({ plugins: { enabledPlugins: { "computer-use@tcode-hub": true } } }),
+    );
+    const updated = await bootstrap.updateTCodeMarketplacePlugin({
+      pluginId: "computer-use@tcode-hub",
+      pluginStorageRoot: storageRoot,
+      userConfigPath,
+      workingDirectory,
+      officialPluginRoots: [],
+    });
+    assert.equal(updated.previousVersion, "0.6.4");
+    assert.equal(updated.installedPlugins[0].version, "0.6.5");
+    assert.equal(updated.installedPlugins[0].enabled, true);
+    assert.equal(
+      client.listInstalledPluginRecords(storageRoot)[0].installedAt,
+      reinstalled.installed[0].installedAt,
+    );
+    const updatedDescriptor = await runtime.resolveInstalledComputerUseRuntime({
+      pluginRoot: client.listInstalledPluginRecords(storageRoot)[0].installPath,
+      platform: "win32",
+      arch: "x64",
+      electronVersion: "41.0.3",
+      clientVersion: "0.0.11",
+    });
+    assert.equal(updatedDescriptor.pluginVersion, "0.6.5");
+    const updatedManifest = JSON.parse(
+      await readFile(join(updatedDescriptor.pluginRoot, "computer-use-runtime.json"), "utf8"),
+    );
+    assert.ok(updatedManifest.files["runtime/helper/dist/tcode/windows-uia-bridge.exe"]);
+    assert.equal(
+      updatedManifest.files["runtime/helper/build/Release/ax_native.node"],
+      "d6c9684105d05b00478064fe631ffd1fe3792554ccd9b5255e76ccd54054f644",
+    );
+    await writeFile(
+      `${storageRoot}/evidence.json`,
+      JSON.stringify(
+        {
+          source: "隔离 Hub 与真实客户端代码",
+          archiveSha256: record.sha256,
+          descriptor,
+          defaultEnabled: false,
+          reinstall: true,
+          updateFailureRetainedOldVersion: true,
+          independentUpdate: updatedDescriptor,
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    if (previous === undefined) delete process.env.TCODE_BASE_URL;
+    else process.env.TCODE_BASE_URL = previous;
+    await server.close();
+    await hub.dispose();
+  }
+});

@@ -127,7 +127,7 @@ function resolveBackgroundTaskNotificationSource(
   return source;
 }
 
-function resolveBackgroundTaskNotificationOriginMeta(
+export function resolveBackgroundTaskNotificationOriginMeta(
   commands: readonly [TaskNotificationRuntimeCommand, ...TaskNotificationRuntimeCommand[]],
 ): BackgroundResultOriginMeta | undefined {
   // 单条：originMeta 整体透传，workflowNotification 载荷免费搭车（manifest 渲染的唯一数据源）。

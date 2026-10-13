@@ -13,6 +13,8 @@ import type {
 } from "@tcode/shared";
 import type { UserInfo } from "@/lib/userInfo.js";
 import type { IServiceAccessor } from "@tcode/services";
+import type { SavedWorkflowHubTarget } from "@/v4/savedWorkflowHubContext.js";
+import type { SavedWorkflowsOpenTarget } from "@/settings/saved-workflows/SavedWorkflowsSection.js";
 import type { BrowserNavigationRequest, RecentClosedSidePaneTab } from "@/hooks/useAppPanels.js";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@/lib/assistantPreviewCards.js";
@@ -123,6 +125,9 @@ export interface WorkspaceShellLayoutProps extends AppProps {
   pluginStoreOpenVersion: number;
   openAutomationId: string | null;
   openAutomationTab: AutomationsNavigationTab | null;
+  openWorkflow: SavedWorkflowsOpenTarget | null;
+  onOpenWorkflowConsumed: () => void;
+  onOpenSavedWorkflowInHub: (target: SavedWorkflowHubTarget) => void;
   onWorkspaceMainViewChange: (view: WorkspaceMainView) => void;
   onOpenAutomationConsumed: () => void;
   handleOpenAutomations: OpenAutomationsMain;
@@ -231,6 +236,7 @@ export interface WorkspaceShellLayoutProps extends AppProps {
   handleToggleSidebar: () => void;
   handleToggleTerminal: () => void;
   handleToggleBrowser: () => void;
+  handleOpenBrowserPermissionSettings: (origin: string) => void;
   handleOpenBrowserTab: () => void;
   handleOpenTreemapping: (source?: TreemappingSidePaneTab["source"]) => void;
   handleOpenWhiteboard: () => void;

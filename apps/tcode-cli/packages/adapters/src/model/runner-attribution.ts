@@ -33,6 +33,7 @@ function isModelRequestSessionType(value: unknown): value is ModelRequestSession
   return (
     value === ModelRequestSessionType.Main ||
     value === ModelRequestSessionType.Subagent ||
+    value === ModelRequestSessionType.SideChat ||
     value === ModelRequestSessionType.Other
   );
 }

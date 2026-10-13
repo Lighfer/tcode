@@ -18,8 +18,8 @@ import { isProviderBusinessError } from "./model-execution.js";
 export const OFF_PEAK_TICKET_EXPIRED_MARKER = "off-peak-ticket-expired";
 
 /** 单次排队等待钳制：min(Retry-After, 5min)；无 Retry-After 时保守 60s 探测。 */
-const OFF_PEAK_QUEUE_WAIT_CAP_MS = 5 * 60_000;
-const OFF_PEAK_QUEUE_WAIT_DEFAULT_MS = 60_000;
+export const OFF_PEAK_QUEUE_WAIT_CAP_MS = 5 * 60_000;
+export const OFF_PEAK_QUEUE_WAIT_DEFAULT_MS = 60_000;
 
 type OffPeakFailureDecision = { kind: "queued"; delayMs: number } | { kind: "ticketExpired" };
 

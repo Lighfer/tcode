@@ -1,4 +1,28 @@
 export type {
+  EmbeddedBrowserPermissionDeviceOption,
+  EmbeddedBrowserPermissionScreenOption,
+  EmbeddedBrowserPermissionPromptEvent,
+  EmbeddedBrowserPermissionResolution,
+  EmbeddedBrowserPermissionResolveRequest,
+  EmbeddedBrowserSitePermissionsSnapshot,
+  EmbeddedBrowserSitePermissionUpdateRequest,
+  EmbeddedBrowserSitePermissionResetRequest,
+} from "./platform.js";
+export * from "./subagent-profile.js";
+export * from "./subagent-profile-parser.js";
+export * from "./subagent-profile-frontmatter.js";
+export * from "./subagent-runtime-config.js";
+export * from "./tcode-session-content-profile.js";
+
+export type {
+  BrowserViewSurfaceScaleMode,
+  DesktopZoomState,
+  WindowControlsOverlayReadyPayload,
+  WindowControlsOverlayMetrics,
+  MaterializeWorkflowArtifactFileRequest,
+  MaterializeWorkflowArtifactFileResult,
+} from "./platform.js";
+export type {
   FileBinaryPreview,
   FileEntry,
   FileMediaPreview,
@@ -303,3 +327,13 @@ export * from "./clientConfig.js";
 export * from "./pluginStoreOrdering.js";
 export * from "./session-debug.js";
 export * from "./hub-message.js";
+
+export * from "./memory.js";
+
+export * from "./output-style.js";
+
+export * from "./attachment-source.js";
+
+export * from "./conversationSelection.js";
+
+export * from "./networkCapture.js";

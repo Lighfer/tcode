@@ -20,7 +20,7 @@ interface ConfigSubscription {
   nextLogicalFrameOrdinal: number;
 }
 
-interface WorkspaceConfigSubscribeResult {
+export interface WorkspaceConfigSubscribeResult {
   subscriptionId: string;
   mode: "snapshot" | "resume";
   frame: WorkspaceConfigTopicFrame | null;

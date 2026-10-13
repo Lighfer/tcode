@@ -21,7 +21,9 @@ export function createModelExecutionContext(
 
 function freezeRequestAuth(input: ModelRequestAuth): ModelRequestAuth {
   return Object.freeze({
+    ...(input.accountScope ? { accountScope: input.accountScope } : {}),
     ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+    ...(input.apiKeyId ? { apiKeyId: input.apiKeyId } : {}),
     ...(input.headers ? { headers: Object.freeze({ ...input.headers }) } : {}),
   });
 }

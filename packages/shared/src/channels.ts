@@ -1,3 +1,14 @@
+import type {
+  MaterializeWorkflowArtifactFileRequest,
+  MaterializeWorkflowArtifactFileResult,
+} from "./platform.js";
+import type {
+  EmbeddedBrowserPermissionPromptEvent,
+  EmbeddedBrowserPermissionResolveRequest,
+  EmbeddedBrowserSitePermissionUpdateRequest,
+  EmbeddedBrowserSitePermissionResetRequest,
+  EmbeddedBrowserSitePermissionsSnapshot,
+} from "./platform.js";
 /* eslint-disable max-lines -- 通信频道和请求响应映射必须集中定义，避免跨进程 channel 字符串散落。 */
 import type {
   ResourceUsageSnapshot,
@@ -134,6 +145,12 @@ export const ServiceChannels = {
   Hooks: "hooks",
   /** Memory 管理服务 */
   Memory: "memory",
+  /** 响应风格管理 */
+  OutputStyle: "output-style",
+  /** 插件页面资源与工具桥 */
+  PluginUiBridge: "plugin-ui-bridge",
+  PluginUiSampling: "plugin-ui-sampling",
+  PluginUiAppTools: "plugin-ui-app-tools",
   /** 首次启动设置同步服务 */
   SettingsSync: "settings-sync",
   /** 本机配置与供应商 API Key 的加密备份 */
@@ -412,6 +429,34 @@ export const PlatformChannels = {
   MigrateLegacyCommonMcp: "tcode:migrate-legacy-common-mcp",
   /** Renderer → Main：获取当前设备的稳定标识符（deviceMid） */
   GetDeviceId: "tcode:get-device-id",
+  /** Main → Renderer：内置浏览器网页权限/屏幕共享源/设备选择弹窗请求 */
+  EmbeddedBrowserPermissionPrompt: "tcode:embedded-browser-permission-prompt",
+  /** Renderer → Main：用户对内置浏览器权限弹窗的决策回传 */
+  EmbeddedBrowserPermissionResolve: "tcode:embedded-browser-permission-resolve",
+  /** Renderer → Main：读取内置浏览器站点权限记录（设置页「网站权限」） */
+  GetEmbeddedBrowserSitePermissions: "tcode:get-embedded-browser-site-permissions",
+  /** Renderer → Main：修改/删除单条站点权限（state="ask" 表示删除） */
+  SetEmbeddedBrowserSitePermission: "tcode:set-embedded-browser-site-permission",
+  /** Renderer → Main：清空全部站点权限记录 */
+  ClearEmbeddedBrowserSitePermissions: "tcode:clear-embedded-browser-site-permissions",
+  /** Renderer → Main：重置单个站点的全部权限记录（站点权限设置标签页「重置」） */
+  ResetEmbeddedBrowserSitePermission: "tcode:reset-embedded-browser-site-permission",
+
+  /** renderer → main：释放插件 UI 沙箱（关闭 ports、撤 protocol handler、清 partition） */
+  PluginSandboxDispose: "tcode:plugin-sandbox-dispose",
+  PluginSandboxRefreshNetworkPolicy: "tcode:plugin-sandbox-refresh-network-policy",
+  PluginSandboxCopyImage: "tcode:plugin-sandbox-copy-image",
+  /** renderer → main：一次性消费插件 UI 沙箱 guest 的用户手势 token */
+  PluginSandboxConsumeUserGesture: "tcode:plugin-sandbox-consume-user-gesture",
+  /** renderer → main：查询自身 webContents id，作为沙箱登记的 owner */
+  PluginSandboxOwnerWebContentsId: "tcode:plugin-sandbox-owner-web-contents-id",
+  GetNetworkCaptureSnapshot: "tcode:get-network-capture-snapshot",
+  ClearNetworkCapture: "tcode:clear-network-capture",
+
+  /** Renderer → Main：把 dwf 产物某一版的字节落成本机副本（「作为文件打开」） */
+  MaterializeWorkflowArtifactFile: "tcode:materialize-workflow-artifact-file",
+  /** Renderer → Main：查询"关闭驻留托盘"能力（Linux 置灰判断；spec：docs/desktop/linux-close-to-tray.md） */
+  GetCloseToTrayCapability: "tcode:get-close-to-tray-capability",
 } as const;
 
 export type PlatformChannelName = (typeof PlatformChannels)[keyof typeof PlatformChannels];
@@ -446,6 +491,11 @@ export const InternalChannels = {
   ScopedServicePortReady: "tcode:scoped-service-port-ready",
   /** preload → renderer：主进程已确认系统通知展示，renderer 可播放提示音 */
   TaskNotificationSound: "tcode:task-notification-sound",
+
+  /** main → 宿主 renderer：插件 UI 沙箱的 MessagePort 组（port2[]），payload { sandboxId, initId, names } */
+  PluginSandboxPorts: "tcode:plugin-sandbox-ports",
+  PluginSandboxNetworkPolicyChanged: "tcode:plugin-sandbox-network-policy-changed",
+  PluginSandboxBrowserDataCleared: "tcode:plugin-sandbox-browser-data-cleared",
 } as const;
 
 /** @deprecated `/ws` 已忽略该头；保留常量仅供旧客户端兼容。 */
@@ -509,6 +559,10 @@ export const HostMessageTypes = {
   /** main → host：资源管理器请求 Host 采样其后代进程（Agent / MCP / 终端）的 CPU 与内存 */
   ResourceUsageSnapshotRequest: "resource-usage-snapshot-request",
   ResourceUsageSnapshotCancel: "resource-usage-snapshot-cancel",
+
+  /** main → host：插件 UI 沙箱登记结果（PluginSandboxRegisterResultPayload） */
+  PluginSandboxRegisterResult: "plugin-sandbox-register-result",
+  NetworkCapture: "network-capture",
 } as const;
 
 /** host process → main process 的反馈消息类型 */
@@ -598,6 +652,10 @@ export const HostResponseTypes = {
   ProviderProvisioningSourceChanged: "provider-provisioning-source-changed",
   /** host → main：一次 Remote Environment 同步执行完毕。 */
   ProviderProvisioningExecutionResult: "provider-provisioning-execution-result",
+
+  NetworkCaptureBatch: "network-capture-batch",
+  /** host → main：登记已校验的插件 UI HTML 与 CSP，换取 sandbox 句柄（PluginSandboxRegisterRequestPayload） */
+  PluginSandboxRegisterRequest: "plugin-sandbox-register-request",
 } as const;
 
 // ============================================================================
@@ -1093,4 +1151,41 @@ export interface PlatformChannelMap {
     request: DesktopTitleBarTheme;
     response: void;
   };
+  [PlatformChannels.EmbeddedBrowserPermissionPrompt]: {
+    request: EmbeddedBrowserPermissionPromptEvent;
+    response: void;
+  };
+  [PlatformChannels.EmbeddedBrowserPermissionResolve]: {
+    request: EmbeddedBrowserPermissionResolveRequest;
+    response: void;
+  };
+  [PlatformChannels.GetEmbeddedBrowserSitePermissions]: {
+    request: void;
+    response: EmbeddedBrowserSitePermissionsSnapshot;
+  };
+  [PlatformChannels.SetEmbeddedBrowserSitePermission]: {
+    request: EmbeddedBrowserSitePermissionUpdateRequest;
+    response: EmbeddedBrowserSitePermissionsSnapshot;
+  };
+  [PlatformChannels.ClearEmbeddedBrowserSitePermissions]: {
+    request: void;
+    response: EmbeddedBrowserSitePermissionsSnapshot;
+  };
+  [PlatformChannels.ResetEmbeddedBrowserSitePermission]: {
+    request: EmbeddedBrowserSitePermissionResetRequest;
+    response: EmbeddedBrowserSitePermissionsSnapshot;
+  };
+  [PlatformChannels.MaterializeWorkflowArtifactFile]: {
+    request: MaterializeWorkflowArtifactFileRequest;
+    response: MaterializeWorkflowArtifactFileResult;
+  };
 }
+
+/**
+ * 插件 UI 沙箱 guest（partition=plugin-sandbox:<id>）的 main → guest preload 频道。
+ * preload 只把 MessagePort 组经 window.postMessage 转交给受信 shell，不暴露任何 contextBridge API。
+ */
+export const PluginSandboxChannels = {
+  /** main → guest：{ sandboxId, initId, names } + port1[]，shell 据此建立宿主端口 */
+  Init: "tcode:plugin-sandbox-init",
+} as const;

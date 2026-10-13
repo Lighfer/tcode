@@ -4,7 +4,7 @@ metadata:
   author: TCode
   version: "1.1"
 description: "Professional PDF toolkit covering four production workflows: reports, creative visuals, academic LaTeX, and existing PDF processing. Routes automatically by document type and supports reports, posters, papers, resumes, extraction, merging, splitting, and form filling. Use this skill for any conversion whose output is a PDF: Office → PDF (.docx/.doc/.pptx/.ppt/.xlsx/.xls/.odt/.odp/.ods/.rtf/.csv/.txt → PDF), HTML → PDF, and LaTeX/.tex → PDF; also PDF → images, PDF → text, and PDF → tables when reading a PDF apart. Trigger when the user asks to convert, export, render, print, or turn a file into a PDF, or to merge/split/extract from one — including phrasings like 'Word转PDF', 'PPT转PDF', 'Excel转PDF', 'html转pdf', '导出为PDF', 'save/export as PDF', or 'PDF转图片/文字'."
-license: Proprietary. LICENSE.txt has complete terms
+license: Apache-2.0. LICENSE.txt has complete terms
 ---
 ## TCode 离线运行
 
@@ -17,9 +17,9 @@ license: Proprietary. LICENSE.txt has complete terms
 ## Quick Setup
 
 ```bash
-bash "$PDF_SKILL_DIR/scripts/setup.sh"          # Interactive environment check + install
+bash "$PDF_SKILL_DIR/scripts/setup.sh"          # 只检查本地环境，不下载或安装
 python3 "$PDF_SKILL_DIR/scripts/pdf.py" env.check  # Detailed dependency status (JSON: add -j)
-python3 "$PDF_SKILL_DIR/scripts/pdf.py" env.fix     # Auto-install missing CORE Python packages
+python3 "$PDF_SKILL_DIR/scripts/pdf.py" env.fix     # 报告离线依赖准备要求
 ```
 
 > **Core vs optional.** Only the **core** deps are needed up front: Python 3 + `reportlab`, `pypdf`,

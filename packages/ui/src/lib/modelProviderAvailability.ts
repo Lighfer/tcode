@@ -1,7 +1,7 @@
 import type { ModelSelectionView } from "@tcode/services";
 import { isLeftoverOfficialAccountProvider } from "@/lib/leftoverOfficialAccountProvider.js";
 
-interface ProviderAvailabilityState {
+export interface ProviderAvailabilityState {
   readonly source: "registry";
   readonly hydrated: boolean;
   readonly providerCount: number;

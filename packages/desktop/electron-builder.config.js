@@ -21,7 +21,6 @@ import {
   resolveDesktopProductIdentity,
 } from "./scripts/desktop-product-identity.mjs";
 import { buildElectronBuilderPublish } from "./scripts/update-feed.mjs";
-import { verifyStagedKoffi } from "./scripts/koffi-package-assets.mjs";
 const clientReleaseNotes = createRequire(import.meta.url)("./src/main/clientReleaseNotes.json");
 const ELECTRON_BUILDER_ARCH = {
   1: "x64",
@@ -105,7 +104,6 @@ const requireFromConfig = createRequire(import.meta.url);
 let nsisInstallSectionPatched = false;
 let nsisInstallSectionOriginalSource = null;
 let nsisInstallSectionPath = null;
-const desktopElectronVersion = requireFromConfig("./package.json").devDependencies.electron;
 const asarCliPath = resolve(
   dirname(requireFromConfig.resolve("@electron/asar/package.json")),
   "bin",

@@ -1,9 +1,10 @@
 import type {
+  ModelSelection,
   TCodeAgentMcpServer,
   TCodeAutomationScheduleRule,
   TCodeMcpListMode,
-  ModelSelection,
 } from "@tcode/shared";
+import type { McpAppsAppToolCallResult, McpAppsAppToolDescriptor } from "@tcode/shared/mcp-apps";
 
 export interface TCodeAgentWorkspaceTarget {
   workspacePath: string;
@@ -106,6 +107,73 @@ export interface TCodeAgentPluginReferenceCatalogParams extends TCodeAgentWorksp
 // resident Session runtime 快照；不参与 Settings 管理目录。
 export interface TCodeAgentSkillReferenceCatalogParams extends TCodeAgentWorkspaceTarget {
   sessionId?: string;
+}
+
+/** 插件 UI：UI 发起的 `ui://` 资源读取。 */
+export interface TCodeAgentReadMcpResourceParams extends TCodeAgentWorkspaceTarget {
+  instance: import("@tcode/shared/mcp-apps").McpAppInstance;
+  sessionId: string;
+  pluginId: string;
+  serverName: string;
+  uri: string;
+}
+
+/** 插件 UI 页面发起的 `resources/read`；参数与 readMcpResource 同形，结果受 8 MiB 与 mimeType 白名单约束。 */
+export type TCodeAgentReadMcpResourceForUiParams = TCodeAgentReadMcpResourceParams;
+
+/** 插件 UI：UI 回调本插件工具；不进审批流，归属由 agent 侧 catalog fail closed。 */
+export interface TCodeAgentCallMcpToolForUiParams extends TCodeAgentWorkspaceTarget {
+  instance: import("@tcode/shared/mcp-apps").McpAppInstance;
+  sessionId: string;
+  pluginId: string;
+  serverName: string;
+  toolName: string;
+  arguments?: Record<string, unknown>;
+  /** 宿主生成的调用 id，配合 cancelMcpToolCallForUi。 */
+  callId: string;
+}
+/** 插件 UI 页面发起的 resources/list、resources/templates/list、subscribe、unsubscribe。 */
+export interface TCodeAgentListMcpResourcesForUiParams extends TCodeAgentWorkspaceTarget {
+  instance: import("@tcode/shared/mcp-apps").McpAppInstance;
+  sessionId: string;
+  pluginId: string;
+  serverName: string;
+  cursor?: string;
+}
+/** App-Provided Tools：实例身份 = 会话 + 沙箱作用域 + 代际。 */
+export interface TCodeAgentAppToolInstanceForUiParams extends TCodeAgentWorkspaceTarget {
+  instance: import("@tcode/shared/mcp-apps").McpAppInstance;
+  sessionId: string;
+  pluginId: string;
+  serverName: string;
+  scopeId: string;
+  generation: number;
+}
+export interface TCodeAgentRegisterAppToolsForUiParams extends TCodeAgentAppToolInstanceForUiParams {
+  tools: McpAppsAppToolDescriptor[];
+}
+export interface TCodeAgentAppToolCallForUiParams extends TCodeAgentAppToolInstanceForUiParams {
+  callId: string;
+}
+export interface TCodeAgentResolveAppToolCallForUiParams extends TCodeAgentAppToolCallForUiParams {
+  result?: McpAppsAppToolCallResult;
+  error?: { message: string };
+}
+export interface TCodeAgentMcpResourceSubscriptionForUiParams extends TCodeAgentWorkspaceTarget {
+  instance: import("@tcode/shared/mcp-apps").McpAppInstance;
+  sessionId: string;
+  pluginId: string;
+  serverName: string;
+  scopeId: string;
+  generation: number;
+  uri: string;
+}
+export interface TCodeAgentCancelMcpToolCallForUiParams extends TCodeAgentWorkspaceTarget {
+  instance: import("@tcode/shared/mcp-apps").McpAppInstance;
+  sessionId: string;
+  pluginId: string;
+  serverName: string;
+  callId: string;
 }
 export interface TCodeAgentResolveSuggestedPluginReferenceParams extends TCodeAgentWorkspaceTarget {
   stableId: string;

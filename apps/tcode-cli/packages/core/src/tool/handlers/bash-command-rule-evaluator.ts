@@ -1,7 +1,7 @@
 import type { PermissionRuleBehavior, PermissionRuleValue } from "@tcode/contracts";
 import { wildcardToRegExp } from "../../permission/rule-matching.js";
 
-interface BashRuleEvaluationInput {
+export interface BashRuleEvaluationInput {
   allSubjectGroups: readonly (readonly string[])[];
   behavior: PermissionRuleBehavior;
   exactCommands: readonly string[];

@@ -1,3 +1,4 @@
+import { createPluginSandboxRegistrationBridge } from "./pluginSandbox/index.js";
 /* eslint-disable max-lines -- Host 入口集中编排 local/remote service wiring，本次退出保护需要在同一处桥接 host 上报。 */
 /* eslint-disable max-lines -- host process 入口集中维护 local/remote 初始化和资源回收，realtime bridge 接入后先保持同文件收口。 */
 /**
@@ -37,6 +38,7 @@ import {
   IMediaPreviewService,
   IModelSelectionService,
   ISettingService,
+  IOnboardingRecordService,
   IWindowControllerService,
   IConversationShareService,
   ITCodeAgentService,
@@ -214,6 +216,13 @@ function authorizeLocalMediaPreviewPath(path: string): Promise<string> {
 
 // browser-use host↔main 桥：把 agent 的 browser 命令经 parentPort 转给 main（WebContentsView+CDP）。
 // parentPort 为空（不应发生于 host 进程）时 postToMain 抛错，bridge 自身返回 backend_unavailable。
+const pluginSandboxRegistrationBridge = createPluginSandboxRegistrationBridge({
+  send: (message) => {
+    if (!parentPort) throw new Error("Host 登记通道不可用");
+    parentPort.postMessage(message);
+  },
+});
+
 const browserControlMainBridge = createBrowserControlMainBridge({
   postToMain: (message) => {
     if (!parentPort) {
@@ -1284,6 +1293,7 @@ async function createWindowRemoteConnectionHandle(params: {
   );
   const services = createRemoteWorkspaceServiceCollection({
     clientConfigService,
+    localOnboardingRecordService: activeServices!.get(IOnboardingRecordService),
     connectionServices: backendConnection.services,
     sourceServices: activeServices ?? undefined,
     parentPort,
@@ -1758,6 +1768,7 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
     const servicesToDispose = activeServices;
     activeServices = null;
     // Registry 是全部远端 connection 的唯一 owner；释放失败不能阻塞本地服务继续收口。
+    pluginSandboxRegistrationBridge.dispose();
     const shutdownResult = await runHostShutdownPhases(
       [
         {
@@ -1937,6 +1948,11 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     } else {
       pending.reject(new Error(msg.error ?? "本地视频预览路径授权失败"));
     }
+    return;
+  }
+
+  if (msg.type === HostMessageTypes.PluginSandboxRegisterResult) {
+    pluginSandboxRegistrationBridge.accept(msg);
     return;
   }
 
@@ -2386,6 +2402,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
           establishOwner: () => {
             const initializedServices = createLocalServices({
               parentPort,
+              registerPluginSandbox: pluginSandboxRegistrationBridge.register,
               hubMessageInboxPort: hubMessageMainBridge,
               settingService,
               prepareLegacyAccountConnections,

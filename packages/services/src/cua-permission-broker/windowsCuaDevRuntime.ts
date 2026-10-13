@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import * as fs from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep, win32 as windowsPath } from "node:path";
+import { resolveInstalledComputerUseRuntime } from "@tcode/tcode-cua/plugin-runtime";
 
 const DEV_ROOT_ENV = "TCODE_CUA_DEV_ROOT";
 const EXPECTED_PACKAGE_NAME = "@tcode/tcode-cua";
@@ -18,7 +19,7 @@ export interface WindowsCuaRuntime {
   commandEnv: Record<string, string>;
 }
 
-interface WindowsCuaRuntimeFileSystem {
+export interface WindowsCuaRuntimeFileSystem {
   stat(path: string): Promise<Pick<Stats, "isDirectory" | "isFile">>;
   lstat?(path: string): Promise<Pick<Stats, "isDirectory" | "isFile" | "isSymbolicLink">>;
   realpath?(path: string): Promise<string>;
@@ -26,6 +27,8 @@ interface WindowsCuaRuntimeFileSystem {
 }
 
 interface WindowsCuaRuntimeResolveOptions {
+  pluginRoot?: string;
+  clientVersion?: string;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   resourcesPath?: string;
@@ -35,7 +38,7 @@ interface WindowsCuaRuntimeResolveOptions {
   hashBytes?: (bytes: string | Uint8Array) => Promise<string>;
 }
 
-type WindowsCuaDevRuntimeResolutionReason =
+export type WindowsCuaDevRuntimeResolutionReason =
   | "unsupported-platform"
   | "development-root-not-absolute"
   | "development-root-not-found"
@@ -83,6 +86,23 @@ export async function resolveWindowsCuaRuntime(
       "unsupported-platform",
       "Windows CUA runtime is only available on win32.",
     );
+  }
+
+  if (options.pluginRoot) {
+    const descriptor = await resolveInstalledComputerUseRuntime({
+      pluginRoot: options.pluginRoot,
+      clientVersion: options.clientVersion,
+      platform: options.platform,
+      arch: options.arch,
+      electronVersion: options.electronVersion,
+    });
+    return {
+      root: descriptor.pluginRoot,
+      entryPath: descriptor.helperEntry,
+      addonPath: descriptor.nativeAddon,
+      command: process.execPath,
+      commandEnv: { ELECTRON_RUN_AS_NODE: "1" },
+    };
   }
 
   const configuredRoot = (options.env ?? process.env)[DEV_ROOT_ENV]?.trim();

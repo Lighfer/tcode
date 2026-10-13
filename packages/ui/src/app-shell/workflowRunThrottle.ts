@@ -1,3 +1,5 @@
+import { isWorkflowRunConfigurable } from "@/components/workflow-timeline/workflowRunSettings.js";
+import type { WorkflowRunState } from "@tcode/shared/tcode-protocol-v4";
 /**
  * dwf run 详情页的自适应并发观察面：
  * run 头的并发/冷却读数，以及事件日志里 `node-waiting` / `node-executing` / `concurrency-changed` /
@@ -178,4 +180,20 @@ export function workflowRunConcurrencyEventLine(
     default:
       return undefined;
   }
+}
+
+/**
+ * run 头的并发芯片：读数在场，**且** run 能配置（docs/dynamic-workflow/concurrency.md「What the
+ * user sees」）。芯片说的是一条界，改这条界的控件是 Configure，所以两者同进同退。
+ *
+ * 修复原因：旧芯片只看读数，完成的 run 上 `cap` / `limit` 在归约里原样留着（终态只摘冷却），
+ * 于是一个什么都不在跑的 run 永远挂着「并发数 4」，读起来像实时读数。完成的 run 没有东西还在这条界下
+ * 跑，被替代的 run 的界归后继管；stopped / errored 留着，因为恢复或重试仍在这条界下跑。
+ */
+export function workflowRunConcurrencyChip(
+  run: WorkflowRunState | undefined,
+  now: number,
+): WorkflowRunConcurrencyView | undefined {
+  if (!isWorkflowRunConfigurable(run)) return undefined;
+  return workflowRunConcurrencyView(run?.concurrency, now);
 }

@@ -24,6 +24,8 @@ export async function admitPrompt(
   attachments?: Parameters<AgentRuntimeInternal["executeTurn"]>[1],
   options?: PromptAdmissionOptions,
 ): Promise<PromptAdmissionReceipt> {
+  // 准入后只使用自己的快照，调用方后续修改嵌套配置不能影响已接受或排队的输入。
+  if (options?.intent) options = { ...options, intent: structuredClone(options.intent) };
   validatePromptImageAttachments.call(this, attachments, options?.intent?.modelSelection, options?.modelExecution?.requestDependencies);
   const promotionLeaseOnly =
     options?.requireIdle === true &&

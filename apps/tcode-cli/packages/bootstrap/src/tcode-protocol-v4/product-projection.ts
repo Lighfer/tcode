@@ -7,6 +7,7 @@ import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@tcode/shared/tcode-protocol-v
 // 覆盖：session/turn 生命周期、流式文本/思考、tool call 状态机、
 // 权限交互、turn-steer 队列、usage、错误态、迟到终态拒收、
 // compact marker、goal 状态机、fork marker。传输外壳（TopicFrame/subscribe）在后续片。
+import { cloneInputPresentationMetadata } from "./input-presentation-metadata.js";
 import {
   projectToolActivity,
   clearSettledOutputPreviews,
@@ -21,6 +22,9 @@ import type {
   ModelSelectedPayload,
   ModelStreamingPayload,
   ModelUsage,
+  PluginUiResourceUpdatedPayload,
+  PluginUiResourceListChangedPayload,
+  PluginUiAppToolCallRequestedPayload,
   PermissionDeniedPayload,
   TurnAttachmentMeta,
   TurnAttachmentsResolvedPayload,
@@ -308,6 +312,8 @@ export interface ConversationEditTarget {
   transcriptMessageId: string;
   coveredByStableCompact: boolean;
   intent: {
+    source?: TurnInputIntentMetadata["source"];
+    outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
     kind: "sendText" | "sendGoalCommand";
     text: string;
     sourceCommandId?: string;
@@ -1426,6 +1432,51 @@ export class ProductProjection {
         return this.onPermissionResolved(event);
       case SessionEventType.PermissionDenied:
         return this.onPermissionDenied(event);
+      case SessionEventType.PluginUiResourceUpdated: {
+        // 移植时漏接这四类事件会产生空增量，页面收不到资源和失效通知；复用上游实时投影及完整实例凭证。
+        const payload = event.payload as PluginUiResourceUpdatedPayload;
+        return [
+          {
+            op: "pluginUi.resourceUpdated",
+            pluginId: payload.pluginId,
+            serverName: payload.serverName,
+            uri: payload.uri,
+            subscribers: payload.subscribers,
+          },
+        ];
+      }
+      case SessionEventType.PluginUiResourceListChanged: {
+        const payload = event.payload as PluginUiResourceListChangedPayload;
+        return [
+          {
+            op: "pluginUi.resourceListChanged",
+            pluginId: payload.pluginId,
+            serverName: payload.serverName,
+            subscribers: payload.subscribers,
+          },
+        ];
+      }
+      case SessionEventType.PluginUiInstanceClosed: {
+        const payload = event.payload as PluginUiResourceListChangedPayload;
+        return [{ op: "pluginUi.instanceClosed", ...payload }];
+      }
+      case SessionEventType.PluginUiAppToolCallRequested: {
+        // App-Provided Tools 信箱：live-only，投递给 subscribers 里唯一的实例。
+        const payload = event.payload as PluginUiAppToolCallRequestedPayload;
+        return [
+          {
+            op: "pluginUi.appToolCall",
+            activity: payload.activity,
+            ...(payload.cancelled ? { cancelled: true } : {}),
+            pluginId: payload.pluginId,
+            serverName: payload.serverName,
+            subscribers: payload.subscribers,
+            callId: payload.callId,
+            toolName: payload.toolName,
+            arguments: payload.arguments,
+          },
+        ];
+      }
       case SessionEventType.UserInputAutoResolutionUpdated:
         return this.onUserInputAutoResolutionUpdated(event);
       case SessionEventType.WorkspaceHookReviewRequested:
@@ -2092,6 +2143,7 @@ export class ProductProjection {
         kind: "userInput",
         text: fact.input,
         origin: fact.origin,
+        ...(fact.source ? { source: structuredClone(fact.source) } : {}),
         ...(fact.sourceCommandId ? { sourceCommandId: fact.sourceCommandId } : {}),
         ...(rootSourceCommandId ? { rootSourceCommandId } : {}),
         ...(fact.clientId ? { clientId: fact.clientId } : {}),
@@ -2114,6 +2166,7 @@ export class ProductProjection {
               intent: {
                 kind: fact.intentKind,
                 text: fact.intentText,
+                ...cloneInputPresentationMetadata(fact),
                 ...(fact.sourceCommandId ? { sourceCommandId: fact.sourceCommandId } : {}),
                 ...(fact.clientId ? { clientId: fact.clientId } : {}),
                 ...(fact.attachments ? { attachments: fact.attachments } : {}),
@@ -2435,6 +2488,8 @@ export class ProductProjection {
       case "model_request_admitted":
         return [];
     }
+    // 扩展的低频观测不改变会话状态；未识别消息保持原投影。
+    return [];
   }
 
   private onStreamRecoveryStarted(event: SessionEvent): ConversationDelta[] {
@@ -3507,6 +3562,10 @@ export class ProductProjection {
         payload.pendingInputId,
       clientId: payload.intent?.clientId ?? existing?.clientId ?? "cli",
       attachments: payload.intent?.attachmentRefs ?? existing?.attachments ?? [],
+      ...cloneInputPresentationMetadata({
+        source: payload.intent?.source ?? existing?.source,
+        outputStyleSnapshot: payload.intent?.outputStyleSnapshot === undefined ? existing?.outputStyleSnapshot : payload.intent.outputStyleSnapshot,
+      }),
       // QueueItem 同时是提升执行的输入，不只是 UI 展示；漏字段会让新 Turn 沿用旧权限／模型。
       // 旧的正文编辑事件可能没有 intent，只能保留同项原事实，不能读取当前 Session 补值。
       modelSelection: payload.intent?.modelSelection ?? existing?.modelSelection,
@@ -4011,6 +4070,10 @@ export class ProductProjection {
         // 非行 op：只动 workflowRuns 状态键，与 subagent 行投影的输入没有交集。
         case "workflowRun.updated":
         case "workflowRun.removed":
+        case "pluginUi.resourceUpdated":
+        case "pluginUi.resourceListChanged":
+        case "pluginUi.instanceClosed":
+        case "pluginUi.appToolCall":
           break;
         default: {
           const exhaustiveDelta: never = delta;
@@ -4176,6 +4239,11 @@ export class ProductProjection {
           break;
         case "row.removed":
           if (prospective.rowId >= delta.fromRowId) prospective = null;
+          break;
+        case "pluginUi.resourceUpdated":
+        case "pluginUi.resourceListChanged":
+        case "pluginUi.instanceClosed":
+        case "pluginUi.appToolCall":
           break;
         default: {
           const exhaustiveDelta: never = delta;

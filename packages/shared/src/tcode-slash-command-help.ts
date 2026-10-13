@@ -27,7 +27,9 @@ export const BUILTIN_TCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinTCodeSlas
       usage: "/login",
     },
     {
-      details: ["Clears leftover official account credentials from the shared TCode credential store."],
+      details: [
+        "Clears leftover official account credentials from the shared TCode credential store.",
+      ],
       name: "logout",
       summary: "Clear leftover official account credentials.",
       usage: "/logout",

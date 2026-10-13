@@ -33,7 +33,7 @@ const CONTEXT_PROGRESS_TONE_COLORS = [
 const PERCENT_MAX = 100;
 const CACHE_HIT_RATE_DISPLAY_THRESHOLD = 0.78;
 
-function formatContextUsageTokenCount(
+export function formatContextUsageTokenCount(
   value: number,
   locale: string,
   options: { maximumFractionDigits?: number } = {},
@@ -41,7 +41,7 @@ function formatContextUsageTokenCount(
   return formatCompactTokenNumber(locale, value, options);
 }
 
-function formatContextUsageSummary({
+export function formatContextUsageSummary({
   locale,
   percent,
   size,
@@ -65,7 +65,7 @@ function formatContextUsageSummary({
   )} (${percentageFormatter.format(percent)})`;
 }
 
-function formatContextCacheHitRateLabel(
+export function formatContextCacheHitRateLabel(
   hitRate: number | null | undefined,
   locale: string,
   options: { showBelowThreshold?: boolean } = {},
@@ -110,7 +110,7 @@ const BREAKDOWN_SOURCE_ORDER: Record<ContextUsageBreakdownSource, number> = {
   mcp_tool_schemas: 6,
 };
 
-function buildContextUsageBreakdownSegments(
+export function buildContextUsageBreakdownSegments(
   breakdown: readonly TCodeContextUsageBreakdownItem[] | undefined,
 ): ContextUsageBreakdownSegment[] {
   const charsBySource = new Map<ContextUsageBreakdownSource, number>();
@@ -139,7 +139,9 @@ function buildContextUsageBreakdownSegments(
     );
 }
 
-function buildContextUsageProgressSegments(segments: readonly ContextUsageBreakdownSegment[]) {
+export function buildContextUsageProgressSegments(
+  segments: readonly ContextUsageBreakdownSegment[],
+) {
   return segments.map((segment, index) => ({
     id: segment.source,
     percent: segment.percent,
@@ -229,7 +231,10 @@ export function ChatContextUsage({
     return null;
   }
 
-  const usagePercent = Math.min(Math.max(renderableTaskUsage.used / renderableTaskUsage.size, 0), 1);
+  const usagePercent = Math.min(
+    Math.max(renderableTaskUsage.used / renderableTaskUsage.size, 0),
+    1,
+  );
   const compactTokenUsageLabel = formatContextUsageSummary({
     locale,
     percent: usagePercent,

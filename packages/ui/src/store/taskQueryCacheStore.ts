@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { TCodeTaskListItem } from "@tcode/services";
 import type { TCodeTaskMeta } from "@tcode/shared";
 import { matchesTaskListMembershipKind } from "@tcode/shared/tcode-protocol-v4";
+import { mergeTaskMetaCandidates } from "@/lib/tcodeTaskMetaMerge.js";
 import { compareTCodeTaskListItems } from "@/lib/taskListOrdering.js";
 import { getTaskListRowActivity, mergeTaskListMembershipFields } from "@/v4/taskListRowActivity.js";
 import {
@@ -52,6 +53,8 @@ interface TaskQueryCacheState {
       expectedInvalidationVersion?: number;
     }>,
   ) => void;
+  upsertTaskMeta: (task: TCodeTaskMeta) => void;
+  updateTaskMetaPreservingMembership: (task: TCodeTaskMeta) => void;
   applyTaskMutation: (params: {
     previousTask: TCodeTaskMeta;
     nextTask: TCodeTaskMeta;
@@ -595,6 +598,67 @@ export const useTaskQueryCacheStore = create<TaskQueryCacheState>()((set) => ({
           : state.taskUnreadOverlayByEntityKey,
       };
     }),
+  upsertTaskMeta: (task) =>
+    set((state) => {
+      const entityKey = buildTaskEntityKey(task);
+      const existingTask = state.taskMetaByEntityKey[entityKey];
+      // 重启恢复时 raw session snapshot 可能先于列表刷新写入 query cache。
+      // 这里必须和已有 indexed meta 合并，避免缺少 titleOverridden 的 snapshot 把用户手动标题覆盖掉。
+      const mergedTask = mergeTaskMetaCandidates(task, existingTask) ?? task;
+      const nextTask = getTaskListRowActivity(task)
+        ? mergeTaskListMembershipFields(task, mergedTask)
+        : existingTask
+          ? mergeTaskListMembershipFields(existingTask, mergedTask)
+          : mergedTask;
+      return {
+        ...state,
+        taskMetaByEntityKey: {
+          ...state.taskMetaByEntityKey,
+          [entityKey]: nextTask,
+        },
+      };
+    }),
+  updateTaskMetaPreservingMembership: (task) =>
+    set((state) => {
+      const entityKey = buildTaskEntityKey(task);
+      const existingTask = state.taskMetaByEntityKey[entityKey];
+      // workspace_task_list_changed 可能携带 runtime snapshot 投影标题。
+      // 保留 query cache 里已存在的手动重命名事实源，只用新 meta 补 status/updatedAt 等运行态字段。
+      const mergedTask = mergeTaskMetaCandidates(task, existingTask) ?? task;
+      // workspace_task_list_changed 带来的 tasks-index updatedAt
+      // 只是 metadata 更新，不是用户真实会话活动。已有 sessions-index sidecar 时
+      // 只合并 membership/meta 字段，否则 rename/unread 会让任务错误跳到顶部。
+      const nextTask = existingTask
+        ? mergeTaskListMembershipFields(existingTask, mergedTask)
+        : mergedTask;
+      const nextTaskMetaByEntityKey = {
+        ...state.taskMetaByEntityKey,
+        [entityKey]: nextTask,
+      };
+      const nextResultsByQueryKey = { ...state.resultsByQueryKey };
+
+      for (const [queryKey, result] of Object.entries(state.resultsByQueryKey)) {
+        if (!result.taskKeys.includes(entityKey)) {
+          continue;
+        }
+
+        // workspace_task_list_changed 的 meta 增量只说明任务内容/状态变化，
+        // 不代表 pinned/archived 成员关系变化；因此只重排已经包含该任务的列表，不能把它从 pinned 区移走。
+        nextResultsByQueryKey[queryKey] = {
+          ...result,
+          taskKeys: sortTaskKeysByDescriptor({
+            taskKeys: result.taskKeys,
+            taskMetaByEntityKey: nextTaskMetaByEntityKey,
+            descriptor: result.descriptor,
+          }),
+        };
+      }
+
+      return {
+        resultsByQueryKey: nextResultsByQueryKey,
+        taskMetaByEntityKey: nextTaskMetaByEntityKey,
+      };
+    }),
   applyTaskMutation: ({ previousTask, nextTask, previousState, nextState }) =>
     set((state) => {
       const previousEntityKey = buildTaskEntityKey(previousTask);
@@ -868,6 +932,12 @@ export const useTaskQueryCacheStore = create<TaskQueryCacheState>()((set) => ({
     })),
 }));
 
+export function selectTaskListCacheResult(queryKey: TaskListCacheKey) {
+  return (state: TaskQueryCacheState): CachedTaskListResult | null => {
+    return state.resultsByQueryKey[queryKey] ?? null;
+  };
+}
+
 export function invalidateTaskQueryCacheByScopes(
   scopes: Array<{ workspacePath: string; workspaceIdentity?: string }>,
 ): void {
@@ -884,6 +954,14 @@ export function markTaskQueryCacheScopesStale(
     buildTaskWorkspaceKey(scope.workspacePath, scope.workspaceIdentity),
   );
   useTaskQueryCacheStore.getState().markWorkspaceKeysStale(workspaceKeys);
+}
+
+export function upsertTaskQueryCacheTaskMeta(task: TCodeTaskMeta): void {
+  useTaskQueryCacheStore.getState().upsertTaskMeta(task);
+}
+
+export function updateTaskQueryCacheTaskMetaPreservingMembership(task: TCodeTaskMeta): void {
+  useTaskQueryCacheStore.getState().updateTaskMetaPreservingMembership(task);
 }
 
 export function applyTaskQueryCacheMutation(params: {

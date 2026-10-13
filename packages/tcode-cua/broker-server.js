@@ -1,7 +1,9 @@
 import { CuaHelperError } from "./broker.js";
+import * as original from "./vendor/host/original-0-index.mjs";
 
-export const HELPER_ADDON_ENV = "TCODE_CUA_HELPER_ADDON";
-export const WINDOWS_DEV_CONTROL_PROTOCOL = "tcode-cua-windows-dev/v1";
+// 原版 helper 的环境变量和消息标签属于既有控制协议，保持原值。
+export const HELPER_ADDON_ENV = "ZCODE_CUA_HELPER_ADDON";
+export const WINDOWS_DEV_CONTROL_PROTOCOL = "zcode-cua-windows-dev/v1";
 
 const UNAVAILABLE = "Computer Use is not available in this build.";
 
@@ -34,12 +36,12 @@ export const defaultCuaHelperVerifierDependencies = {
   verifyTeamIdentifier: unavailableReject,
 };
 
-export function cuaBrokerRefreshMarkerPath(_socketPath) {
-  return undefined;
+export function cuaBrokerRefreshMarkerPath(socketPath) {
+  return original.cuaBrokerRefreshMarkerPath(socketPath);
 }
 
-export async function publishCuaBrokerRefreshMarker(_socketPath, _options) {
-  return { path: undefined };
+export async function publishCuaBrokerRefreshMarker(socketPath, options) {
+  return original.publishCuaBrokerRefreshMarker(socketPath, options);
 }
 
 export function loadRealNativeAddon(_options) {
@@ -64,37 +66,8 @@ export function roleToKind(_role) {
   return undefined;
 }
 
-export class CuaHelperLifecycleManager {
-  #dispose;
-  #current;
-  #disposed = false;
-  constructor(dispose) {
-    this.#dispose = dispose;
-    this.#current = undefined;
-  }
-  async acquire(options) {
-    if (typeof options?.isAdmitted === "function" && !options.isAdmitted()) {
-      return undefined;
-    }
-    const managed = options?.create?.();
-    this.#current = managed;
-    return managed;
-  }
-  peek() {
-    return this.#current;
-  }
-  get disposed() {
-    return this.#disposed;
-  }
-  async dispose(managed) {
-    this.#disposed = true;
-    await this.#dispose?.(managed ?? this.#current);
-  }
-}
-
-export class CuaProductHelperWorkspaceRegistry {
-  setEnabled(_context, _enabled) {}
-}
+export const CuaHelperLifecycleManager = original.CuaHelperLifecycleManager;
+export const CuaProductHelperWorkspaceRegistry = original.CuaProductHelperWorkspaceRegistry;
 
 export function createProductCuaHelperHost(_options) {
   return createUnavailableCuaHelperHost();
@@ -133,22 +106,35 @@ export function isOfficialCuaPluginEnabledForWorkspace(_options) {
   return false;
 }
 
-export function createCuaProductMcpServerResolver(_host, _options) {
+export function createCuaProductMcpServerResolver(host, options) {
+  const resolver = original.createCuaProductMcpServerResolver(host, options);
+  if (!options?.windowsTransport) return resolver;
+  const transport = options.windowsTransport;
+  // 原版只等待旧独立 server 的启动；共享 node_repl 没有显式列表时会提前返回。
+  // 内部候选只驱动原版生命周期，不发布为 MCP，也不改写用户配置的来源或凭据。
+  const lifecycleCandidate = {
+    name: original.UC,
+    command: "__tcode_cua_lifecycle__",
+    args: [],
+    env: [
+      { name: original.BC, value: original.Nu },
+      { name: original.YU, value: transport.pluginAuthority },
+    ],
+  };
   return {
-    async resolveMcpServers(servers, _context) {
+    ...resolver,
+    async resolveMcpServers(servers) {
+      const ready = await resolver.resolveMcpServers([lifecycleCandidate]);
+      if (!ready?.length || !host.running || host.socketPath !== transport.socketPath) {
+        throw new CuaHelperError("Windows Computer Use helper 尚未就绪");
+      }
       return servers;
-    },
-    async restart() {
-      throw new Error(UNAVAILABLE);
-    },
-    async restartAfterPermissionGrant(_onboardingSessionId) {
-      throw new Error(UNAVAILABLE);
     },
   };
 }
 
-export async function waitForCuaHelperStartup(startup, _deadlineMs) {
-  return await startup;
+export async function waitForCuaHelperStartup(startup, deadlineMs) {
+  return original.waitForCuaHelperStartup(startup, deadlineMs);
 }
 
 export function isPotentialTCodeCuaAgentMcpServer(_server) {
@@ -159,13 +145,14 @@ export function isScreenCaptureProbeSuccess(_probe) {
   return false;
 }
 
-export function markCuaProductHelperAgentEnvUnavailable(_host) {}
+export const markCuaProductHelperAgentEnvUnavailable =
+  original.markCuaProductHelperAgentEnvUnavailable;
 
-export function hasCuaProductHelperAgentEnvUnavailable(_host) {
-  return false;
-}
+export const hasCuaProductHelperAgentEnvUnavailable =
+  original.hasCuaProductHelperAgentEnvUnavailable;
 
-export function clearCuaProductHelperAgentEnvUnavailable(_host) {}
+export const clearCuaProductHelperAgentEnvUnavailable =
+  original.clearCuaProductHelperAgentEnvUnavailable;
 
 export async function reapOrphanedHelpers(_options) {}
 

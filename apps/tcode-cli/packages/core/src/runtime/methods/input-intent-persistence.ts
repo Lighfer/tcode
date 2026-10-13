@@ -21,6 +21,8 @@ export function buildPersistedConversationInputIntent(
       : { state: "notRequested" };
 
   return {
+    ...(intent.inputOrigin ? { inputOrigin: intent.inputOrigin } : {}),
+    ...(intent.conversationQuotes ? { conversationQuotes: intent.conversationQuotes } : {}),
     sourceCommandId: intent.sourceCommandId,
     queueItemId: intent.queueItemId,
     clientId: intent.clientId,
@@ -32,6 +34,13 @@ export function buildPersistedConversationInputIntent(
     ...(intent.modelSelection ? { modelSelection: intent.modelSelection } : {}),
     ...(intent.mode ? { mode: intent.mode } : {}),
     ...(intent.planEnabled !== undefined ? { planEnabled: intent.planEnabled } : {}),
+    ...(intent.source ? { source: structuredClone(intent.source) } : {}),
+    ...(intent.outputStyleSnapshot !== undefined
+      ? {
+          outputStyleSnapshot:
+            intent.outputStyleSnapshot === null ? null : { ...intent.outputStyleSnapshot },
+        }
+      : {}),
     ...(intent.sharedContextRefs ? { sharedContextRefs: intent.sharedContextRefs } : {}),
     delivery: {
       requested: intent.requestedDelivery,
@@ -45,6 +54,7 @@ export function buildPersistedConversationInputIntent(
     steer,
     dispatch: { state: dispatchState },
     admittedAt: intent.admittedAt,
+    ...(intent.highspeed ? { highspeed: intent.highspeed } : {}),
     ...(intent.provenance ? { provenance: intent.provenance } : {}),
   };
 }

@@ -1645,7 +1645,12 @@ async function writeResponseBodyToFile(
     },
   });
 
-  await pipeline(Readable.fromWeb(response.body as globalThis.ReadableStream), byteMeter, output);
+  // Node 的 fromWeb 使用自身流契约；DOM 类型同时加载时也指向相同的运行时 Web 流。
+  await pipeline(
+    Readable.fromWeb(response.body as import("node:stream/web").ReadableStream),
+    byteMeter,
+    output,
+  );
   reportProgress(transferredBytes, true);
 }
 

@@ -1,3 +1,5 @@
+import { PluginUiModelContextChip, formatPluginDisplayName } from "@/plugin-ui/index.js";
+import { GenUiMessageResponse } from "@/gen-ui/index.js";
 /* oxlint-disable eslint(max-lines) -- v4 逐行 row 渲染分发集中收口（每种 row 一个 memo 叶子 + timelineMarker 分隔线），拆分会打散行类型对照。 */
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -80,7 +82,7 @@ import {
   readWorkflowRetuneCall,
 } from "@/ToolCallBlocks/renderers/createWorkflowInput.js";
 import { WorkflowRetuneRow } from "@/ToolCallBlocks/renderers/WorkflowRetuneRow.js";
-import { workflowRunSettingsCeiling } from "@/components/workflow-timeline/workflowRunSettings.js";
+import { workflowRunDefaultConcurrency } from "@/components/workflow-timeline/workflowRunSettings.js";
 import { isAmendWorkflowToolCall } from "@/lib/workflowToolNames.js";
 import { ToolCallBlock } from "@/ToolCallBlocks.js";
 import { resolveWorkflowRunOpenToolCallId } from "@/v4/workflowRunCardJoin.js";
@@ -935,11 +937,12 @@ const UserInputRowView = memo(function UserInputRowView({
           id: `chat.edit.resetConversationAndFiles.${editWorkspaceRewindAvailability?.reason ?? "noFiles"}`,
         });
   const visibleText = parsedShareContext.visibleContent;
+  const pluginUiContexts = parsedPrompt.pluginUiContexts;
   const codeCommentContexts = parsedPrompt.codeComments;
   const webElementContexts = parsedPrompt.webElements;
   const pptxElementReferences = parsedPrompt.pptxElements;
   const conversationSelections = parsedPrompt.conversationSelections;
-  const hasAttachments = (row.attachments?.length ?? 0) > 0;
+  const hasAttachments = (row.attachments?.length ?? 0) > 0 || pluginUiContexts.length > 0;
   const hasMediaAttachments =
     row.attachments?.some(
       (attachment) => attachment.mime.startsWith("image/") || attachment.mime.startsWith("video/"),
@@ -1257,6 +1260,7 @@ const UserInputRowView = memo(function UserInputRowView({
                   readAttachmentRange={context.readAttachmentRange}
                 />
               ) : null}
+              <PluginUiModelContextChip contexts={pluginUiContexts} contentAlign="end" />
               <CodeCommentAttachmentChip comments={codeCommentContexts} contentAlign="end" />
               <WebElementContextAttachmentChip contexts={webElementContexts} contentAlign="end" />
               <PptxElementReferenceChip
@@ -1290,6 +1294,26 @@ const UserInputRowView = memo(function UserInputRowView({
             </ConversationUserInputBody>
           ) : null}
           {epilogue === undefined ? null : <ConversationUserInputEpilogue text={epilogue} />}
+        </div>
+      ) : null}
+      {row.source?.kind === "genUi" && (
+        <div
+          className="mt-1 text-right text-ui-sm text-foreground-subtlest"
+          data-v4-user-input-source="genUi"
+        >
+          {intl.formatMessage({ id: "genUi.from" }, { name: row.source.title || "Gen UI" })}
+        </div>
+      )}
+      {row.source?.kind === "pluginUi" ? (
+        // 插件 UI 代发：来源标记来自 CLI 持久化的 intent.source，不由 renderer 推断。
+        <div
+          data-v4-user-input-source={row.source.pluginId}
+          className="mt-1 text-right text-ui-sm text-foreground-subtlest"
+        >
+          {intl.formatMessage(
+            { id: "pluginUi.fromPlugin" },
+            { name: formatPluginDisplayName(row.source.pluginId) },
+          )}
         </div>
       ) : null}
       {status ? (
@@ -1543,7 +1567,9 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
           导致 assistant 正文虽然在 JSX 上标了 selectable，框选逻辑却永远找不到该区域。
           selectable 语义必须放在稳定的 DOM 包装层上，完成态和 streaming 共用同一路径。 */}
       <div data-conversation-selectable="true" className="w-full text-ui-base">
-        <MessageResponse
+        <GenUiMessageResponse
+          completed={row.state === "complete"}
+          messageKey={`${row.rowId}:${row.entityId ?? ""}`}
           renderTCodeFileCitations
           streaming={streaming}
           workspacePath={context.workspacePath}
@@ -1559,7 +1585,7 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
           readAttachment={context.readAttachment}
         >
           {visibleText}
-        </MessageResponse>
+        </GenUiMessageResponse>
       </div>
       {codeCommentCardsEnabled && codeCommentCards && codeCommentCards.length > 0 ? (
         <div className="mt-3">
@@ -1983,7 +2009,7 @@ const ToolCallRowView = memo(function ToolCallRowView({
     // 某条 run 的发起行」，而这一行不是。
     const retuned = context.workflowRunByRunId?.get(retune.runId);
     const ceiling =
-      retuned?.run === undefined ? undefined : workflowRunSettingsCeiling(retuned.run);
+      retuned?.run === undefined ? undefined : workflowRunDefaultConcurrency(retuned.run);
     return (
       <RowShell rowId={row.rowId} className="py-0">
         <WorkflowRetuneRow

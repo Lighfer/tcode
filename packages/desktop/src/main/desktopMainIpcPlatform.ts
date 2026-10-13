@@ -87,7 +87,15 @@ export function registerPlatformIpcHandlers(options: {
     autoDownloadAndInstallUpdates: boolean;
   }>;
   setAutoDownloadAndInstallUpdates: (enabled: boolean) => Promise<void>;
-  syncAppSettings: (patch: unknown) => void;
+  syncAppSettings: (
+    patch: Pick<
+      Partial<import("@tcode/shared").AppSettings>,
+      | "closeToTrayOnWindows"
+      | "keepAwakeWhileRunning"
+      | "receivePreviewUpdates"
+      | "shortcutBindings"
+    >,
+  ) => void;
   /** 快捷键设置页录制态开关：true 时 main 重建菜单摘除可配置 accelerator */
   setShortcutRecordingActive?: (active: boolean, ownerWebContentsId?: number | null) => void;
   /** 桌面端设备标识符（基于 userData 路径的 SHA-256） */

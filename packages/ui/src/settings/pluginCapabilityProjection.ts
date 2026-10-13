@@ -17,6 +17,12 @@ function canonicalPluginName(value: string): string {
   return value.trim().toLocaleLowerCase();
 }
 
+export function needsMcpAttention(resource: {
+  authorization?: { authorizationUrl?: string };
+}): boolean {
+  return Boolean(resource.authorization?.authorizationUrl);
+}
+
 export function selectBuiltInPlugins(
   plugins: readonly TCodePluginInfo[],
   installedPlugins: readonly TCodeInstalledPluginSummary[],
@@ -28,7 +34,7 @@ export function selectBuiltInPlugins(
   );
 }
 
-interface PluginSettingsGroups {
+export interface PluginSettingsGroups {
   installed: TCodePluginInfo[];
   builtIn: TCodePluginInfo[];
 }
@@ -138,7 +144,7 @@ export function selectCommandsForScope(
   });
 }
 
-interface SkillSourceGroup {
+export interface SkillSourceGroup {
   id: string;
   label: string;
   pluginId?: string;

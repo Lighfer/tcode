@@ -1,8 +1,13 @@
-import type { BackgroundBashOutputResult, SessionDebugSnapshot } from "@tcode/shared";
+import type {
+  BackgroundBashOutputResult,
+  SessionDebugSnapshot,
+  TCodeSessionContentProfile,
+} from "@tcode/shared";
 /* eslint-disable max-lines -- TCode agent service 接口集中声明 protocol/session/workspace 方法，拆分会增加 service descriptor 迁移成本。 */
 import type { Event, IDisposable } from "@tcode/rpc";
 import { ServiceChannels } from "@tcode/shared";
 import type { AppUsageRange, AppUsageSnapshot, TCodeTaskTokenUsageResult } from "@tcode/shared";
+import type { DynamicWorkflowMode, DynamicWorkflowClientConfig } from "@tcode/shared";
 import type { TCodeAutomation, TCodeAutomationRun } from "@tcode/shared";
 import type {
   TCodeStorageStartupState,
@@ -29,11 +34,23 @@ import type {
   TCodePluginsInstallResult,
   TCodePluginsReferenceCatalogResult,
   TCodeSkillsReferenceCatalogResult,
+  TCodeMcpReadResourceResult,
+  TCodeMcpUiCallToolResult,
+  TCodeMcpUiCancelCallResult,
+  TCodeMcpUiReadResourceResult,
+  TCodeMcpUiListResourcesResult,
+  TCodeMcpUiAppToolAcceptedResult,
+  TCodeMcpUiRegisterAppToolsResult,
+  TCodeMcpUiUnregisterAppToolsResult,
+  TCodeMcpUiListResourceTemplatesResult,
+  TCodePluginsListUiSurfacesResult,
   TCodeWorkflowsDeleteResult,
+  TCodeWorkflowsForRunResult,
   TCodeWorkflowsGetResult,
   TCodeWorkflowsListResult,
   TCodeWorkflowsMoveResult,
   TCodeWorkflowsRunsResult,
+  TCodeWorkflowsSaveResult,
   TCodeWorkflowsUpdateMetaResult,
   TCodePluginsUninstallResult,
   TCodePluginsRestoreBuiltinResult,
@@ -43,6 +60,8 @@ import type {
   TCodePluginsSetEnabledResult,
   TCodePluginsCancelOperationResult,
   TCodePluginOperationProgressNotification,
+  TCodeProviderRuntimeHeadersRequestParams,
+  TCodeProviderRuntimeHeadersCancelled,
   TCodeProviderTestModelConnectivityParams,
   TCodeProviderTestModelConnectivityResult,
   TCodeUserInputRequestParams,
@@ -120,6 +139,16 @@ import type {
   TCodeAgentPluginViewParams,
   TCodeAgentPluginReferenceCatalogParams,
   TCodeAgentSkillReferenceCatalogParams,
+  TCodeAgentReadMcpResourceParams,
+  TCodeAgentReadMcpResourceForUiParams,
+  TCodeAgentListMcpResourcesForUiParams,
+  TCodeAgentAppToolCallForUiParams,
+  TCodeAgentAppToolInstanceForUiParams,
+  TCodeAgentRegisterAppToolsForUiParams,
+  TCodeAgentResolveAppToolCallForUiParams,
+  TCodeAgentMcpResourceSubscriptionForUiParams,
+  TCodeAgentCallMcpToolForUiParams,
+  TCodeAgentCancelMcpToolCallForUiParams,
   TCodeAgentResolveSuggestedPluginReferenceParams,
   TCodeAgentRemovePluginMarketplaceParams,
   TCodeAgentRestoreBuiltinPluginParams,
@@ -134,10 +163,12 @@ import type {
 } from "./tcodeAgentPluginParams.js";
 import type {
   TCodeAgentDeleteSavedWorkflowParams,
+  TCodeAgentFindSavedWorkflowForRunParams,
   TCodeAgentGetSavedWorkflowParams,
   TCodeAgentListSavedWorkflowRunsParams,
   TCodeAgentListSavedWorkflowsParams,
   TCodeAgentMoveSavedWorkflowParams,
+  TCodeAgentSaveSavedWorkflowFromRunParams,
   TCodeAgentUpdateSavedWorkflowMetaParams,
 } from "./tcodeAgentWorkflowParams.js";
 
@@ -232,6 +263,8 @@ export interface TCodeAgentReadSessionParams extends TCodeAgentSessionTarget {
   afterSeq?: number;
   /** 被动索引/观察者只能读取现有 runtime，禁止为了读快照拉起 session。 */
   runtimePolicy?: TCodeAgentRuntimePolicy;
+  /** "index" 仅供 task index：返回剥离大载荷的同结构 snapshot，禁止回写 UI 状态。 */
+  contentProfile?: TCodeSessionContentProfile;
 }
 
 export interface TCodeAgentReadSessionMessagesParams extends TCodeAgentSessionTarget {
@@ -332,6 +365,16 @@ export interface TCodeAgentCancelWorkspaceGenerateTextParams extends TCodeAgentW
 export interface TCodeAgentTestModelConnectivityParams extends TCodeAgentWorkspaceTarget {
   selection: TCodeProviderTestModelConnectivityParams["selection"];
   signal?: AbortSignal;
+}
+
+// 合并时曾混用 Agent 完整鉴权响应；UI 只能回传请求校验，账号鉴权必须由 Host 合成。
+export type ProviderRuntimeHeadersUiResponse =
+  | { headersApplied: true; runtimeProviderHeaders: Record<string, string>; errorMessage?: string }
+  | { headersApplied: false; errorMessage?: string };
+
+export interface TCodeAgentRespondProviderRuntimeHeadersParams extends TCodeAgentSessionTarget {
+  requestId: string;
+  response: ProviderRuntimeHeadersUiResponse;
 }
 
 export interface TCodeAgentSessionRuntimePreferencesRequest extends TCodeSessionRequestRuntimePreferencesParams {
@@ -555,6 +598,7 @@ export type TCodeAgentServiceEvent =
       requestId: string;
       response: TCodeUserInputResponse;
     }
+  | { type: "providerRuntimeHeaders.request"; request: TCodeProviderRuntimeHeadersRequestParams }
   | { type: "snapshot"; snapshot: TCodeSessionStateSnapshot };
 
 export interface TCodeAgentAppRuntimePreferences {
@@ -589,6 +633,16 @@ export interface ITCodeAgentService {
    * 同步 App 全局运行时偏好到所有已活动 workspace；不得为此启动空闲 Agent。
    */
   syncAppRuntimePreferences(preferences: TCodeAgentAppRuntimePreferences): Promise<void>;
+  /**
+   * 动态工作流用户选择变化的信号（docs/dynamic-workflow/launch.md「The user's choice」）：Host 重新计算
+   * 生效模式并串行重发 workspace/updateDynamicWorkflowPolicy。有本机设置权威的 Host 以设置文件为准；
+   * desktop-attached remote Host 以传入值为准（缺席 = 跟随服务端）。不得为此启动空闲 Agent。
+   */
+  syncDynamicWorkflowUserMode(params: { mode?: DynamicWorkflowMode }): Promise<void>;
+  /** 工作流能力与个人选择的权威快照，不读取官方套餐。 */
+  getDynamicWorkflowClientConfig(options?: {
+    forceRefresh?: boolean;
+  }): Promise<DynamicWorkflowClientConfig>;
   getWorkspaceRuntimeIdentity(
     params: TCodeAgentWorkspaceTarget,
   ): Promise<TCodeAgentWorkspaceRuntimeIdentity>;
@@ -626,6 +680,64 @@ export interface ITCodeAgentService {
   getSkillReferenceCatalog(
     params: TCodeAgentSkillReferenceCatalogParams,
   ): Promise<TCodeSkillsReferenceCatalogResult>;
+  /** 插件 UI：读取插件 MCP 的 `ui://` 资源；走 session 所在 workspace agent 进程。 */
+  openMcpUiInstance(
+    params: import("../plugin-ui-bridge/contract.js").PluginUiPrepareSandboxParams & {
+      accountContext?: string;
+    },
+  ): Promise<import("@tcode/shared/mcp-apps").McpAppInstance>;
+  validateMcpUiInstance(
+    params: import("../plugin-ui-bridge/contract.js").PluginUiPluginScope,
+  ): Promise<void>;
+  recycleMcpUiInstance(
+    params: import("../plugin-ui-bridge/contract.js").PluginUiPluginScope,
+  ): Promise<boolean>;
+  closeMcpUiInstance(
+    params: import("../plugin-ui-bridge/contract.js").PluginUiPluginScope,
+  ): Promise<void>;
+  readMcpResource(params: TCodeAgentReadMcpResourceParams): Promise<TCodeMcpReadResourceResult>;
+  /** 插件 UI：UI 发起的工具调用；复用既有权限审批，不产生 transcript row。 */
+  sampleMcpApp(
+    params: import("../plugin-ui-bridge/samplingContract.js").PluginUiSamplingParams,
+  ): Promise<import("@tcode/shared/mcp-apps").McpAppsSamplingResult>;
+  cancelMcpAppSampling(
+    params: import("../plugin-ui-bridge/samplingContract.js").PluginUiCancelSamplingParams,
+  ): Promise<{ cancelled: boolean }>;
+  callMcpToolForUi(params: TCodeAgentCallMcpToolForUiParams): Promise<TCodeMcpUiCallToolResult>;
+  /** 插件 UI 取消带 callId 的进行中 UI 工具调用；agent 侧 abort 到 MCP client。 */
+  cancelMcpToolCallForUi(
+    params: TCodeAgentCancelMcpToolCallForUiParams,
+  ): Promise<TCodeMcpUiCancelCallResult>;
+  /** 插件 UI 页面发起的 `resources/read`，agent 侧限同插件服务器、8 MiB、mimeType 白名单。 */
+  readMcpResourceForUi(
+    params: TCodeAgentReadMcpResourceForUiParams,
+  ): Promise<TCodeMcpUiReadResourceResult>;
+  /** 插件 UI 页面发起的 resources/list、resources/templates/list、subscribe、unsubscribe 代理。 */
+  listMcpResourcesForUi(
+    params: TCodeAgentListMcpResourcesForUiParams,
+  ): Promise<TCodeMcpUiListResourcesResult>;
+  listMcpResourceTemplatesForUi(
+    params: TCodeAgentListMcpResourcesForUiParams,
+  ): Promise<TCodeMcpUiListResourceTemplatesResult>;
+  subscribeMcpResourceForUi(params: TCodeAgentMcpResourceSubscriptionForUiParams): Promise<void>;
+  unsubscribeMcpResourceForUi(params: TCodeAgentMcpResourceSubscriptionForUiParams): Promise<void>;
+  /** App-Provided Tools：页面工具登记 / 注销与模型调用的认领 / 回传（信箱投递走 v4 live 增量）。 */
+  registerAppToolsForUi(
+    params: TCodeAgentRegisterAppToolsForUiParams,
+  ): Promise<TCodeMcpUiRegisterAppToolsResult>;
+  unregisterAppToolsForUi(
+    params: TCodeAgentAppToolInstanceForUiParams,
+  ): Promise<TCodeMcpUiUnregisterAppToolsResult>;
+  claimAppToolCallForUi(
+    params: TCodeAgentAppToolCallForUiParams,
+  ): Promise<TCodeMcpUiAppToolAcceptedResult>;
+  resolveAppToolCallForUi(
+    params: TCodeAgentResolveAppToolCallForUiParams,
+  ): Promise<TCodeMcpUiAppToolAcceptedResult>;
+  /** 插件 UI 工作区级面板入口（已启用插件清单 `ui.surfaces[]`）。 */
+  listPluginUiSurfaces(
+    params: TCodeAgentWorkspaceTarget,
+  ): Promise<TCodePluginsListUiSurfacesResult>;
   // 已保存工作流的 GUI 中枢：workspace 级、无会话，每次调用现扫 `<cwd>/.tcode/workflows/`。
   // 全局档传 `scope: "global"`：带 workspace 就用它当载体，不带则由 services 层自选本机载体运行时。
   listSavedWorkflows(params: TCodeAgentListSavedWorkflowsParams): Promise<TCodeWorkflowsListResult>;
@@ -642,6 +754,15 @@ export interface ITCodeAgentService {
   // 在项目档 / 全局档之间移动同名文件：
   // `workspace` 是载体（移到项目传目标项目、移到全局传源项目），`to` 是落点档；不覆盖已存在的目标。
   moveSavedWorkflow(params: TCodeAgentMoveSavedWorkflowParams): Promise<TCodeWorkflowsMoveResult>;
+  // 完成卡的「直接保存」（docs/dynamic-workflow/transcript-and-notifications.md）：按 runId 从
+  // journal 取这次 run 实际跑过的脚本落盘，不经模型回合。两者都必带 workspace（journal 在那里）。
+  saveSavedWorkflowFromRun(
+    params: TCodeAgentSaveSavedWorkflowFromRunParams,
+  ): Promise<TCodeWorkflowsSaveResult>;
+  /** 这次 run 对应哪个已保存工作流（推导，不记忆）；顺带回 run 的实参供「再次运行」预填。 */
+  findSavedWorkflowForRun(
+    params: TCodeAgentFindSavedWorkflowForRunParams,
+  ): Promise<TCodeWorkflowsForRunResult>;
   resolveSuggestedPluginReference(
     params: TCodeAgentResolveSuggestedPluginReferenceParams,
   ): Promise<import("@tcode/shared").TCodePluginsResolveSuggestedReferenceResult>;
@@ -657,6 +778,8 @@ export interface ITCodeAgentService {
   collectLocalRuntimeChildProcesses(
     signal?: AbortSignal,
   ): Promise<TCodeAgentLocalRuntimeChildProcesses[]>;
+  /** 窗口插件包事务暂停或恢复共享 node_repl；保留 Agent 和其他 MCP。 */
+  setComputerUseRuntimeMaintenance(paused: boolean): Promise<void>;
   addPluginMarketplace(
     params: TCodeAgentAddPluginMarketplaceParams,
   ): Promise<TCodePluginsMarketplaceMutationResult>;

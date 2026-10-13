@@ -1,4 +1,14 @@
 import {
+  MCP_APPS_APP_TOOLS_MAX_PER_INSTANCE,
+  MCP_APPS_APP_TOOL_CALL_ID_MAX_CHARS,
+  MCP_APPS_APP_TOOL_ERROR_MESSAGE_MAX_CHARS,
+  mcpAppsAppToolCallResultSchema,
+  mcpAppsAppToolDescriptorSchema,
+} from "../mcp-apps/index.js";
+import { mcpAppsSamplingParamsSchema, mcpAppsSamplingResultSchema } from "../mcp-apps/index.js";
+import { mcpAppInstanceSchema } from "../mcp-apps/index.js";
+import { DYNAMIC_WORKFLOW_MODES } from "../dynamic-workflow-feature.js";
+import {
   databaseStartupErrorCodeSchema,
   databaseStartupErrorDetailsSchema,
   databaseMigrationFactsSchema,
@@ -339,6 +349,8 @@ export const tcodeProtocolNotifications = {
   toolExecResource: "process/toolExecResource",
   pluginOperationProgress: "plugins/operationProgress",
   processResourceSample: "process/resourceSample",
+
+  processNetworkRequests: "process/networkRequests",
 } as const;
 
 /** 启动控制面独立于 task stream；数据库身份不可携带路径/凭据。 */
@@ -579,6 +591,11 @@ export type TCodeProcessChildProcessesResult = z.infer<
   typeof tcodeProcessChildProcessesResultSchema
 >;
 
+export const tcodeMcpRuntimeMaintenanceParamsSchema = z.object({ paused: z.boolean() }).strict();
+export const tcodeMcpRuntimeMaintenanceResultSchema = z
+  .object({ closedConnections: z.number().int().nonnegative() })
+  .strict();
+
 export type TCodeDeliveryKind = z.infer<typeof tcodeDeliveryKindSchema>;
 // TurnStarted 与持久 message 必须共用同一来源词表；否则 live event 能通过而 cold
 // message 在 app/agent 边界被拒绝，造成 continuous/replayable 语义分叉。
@@ -721,6 +738,281 @@ export const tcodeMcpListResultSchema = z
   })
   .strict();
 export type TCodeMcpListResult = z.infer<typeof tcodeMcpListResultSchema>;
+
+// 插件 UI：UI 发起的 MCP 资源读取与工具调用，
+// 按 pluginId 限定 server 归属，agent 侧 fail closed。
+export const tcodeMcpUiOpenInstanceParamsSchema = z
+  .object({
+    accountContext: z.string().max(256).optional(),
+    workspace: tcodeWorkspaceRefSchema,
+    sessionId: nonEmptyString,
+    pluginId: nonEmptyString,
+    serverName: nonEmptyString,
+    scopeId: nonEmptyString.max(4096),
+    resourceUri: nonEmptyString.max(2048),
+    ownerWebContentsId: z.number().int().positive(),
+  })
+  .strict();
+
+export const tcodeMcpUiOpenInstanceResultSchema = mcpAppInstanceSchema;
+
+export type TCodeMcpUiOpenInstanceParams = z.infer<typeof tcodeMcpUiOpenInstanceParamsSchema>;
+
+const tcodeMcpUiPluginScopeShape = {
+  instance: mcpAppInstanceSchema,
+
+  workspace: tcodeWorkspaceRefSchema,
+  sessionId: nonEmptyString,
+  pluginId: nonEmptyString,
+  serverName: nonEmptyString,
+};
+
+export const tcodeMcpUiCloseInstanceParamsSchema = z
+  .object({ ...tcodeMcpUiPluginScopeShape, onlyIfIdle: z.boolean().optional() })
+  .strict();
+
+export const tcodeMcpUiCloseInstanceResultSchema = z.object({ closed: z.boolean() }).strict();
+
+export const tcodeMcpReadResourceParamsSchema = z
+  .object({ ...tcodeMcpUiPluginScopeShape, uri: nonEmptyString.max(2048) })
+  .strict();
+
+export type TCodeMcpReadResourceParams = z.infer<typeof tcodeMcpReadResourceParamsSchema>;
+
+export const tcodeMcpResourceContentSchema = z
+  .object({
+    uri: z.string(),
+    mimeType: z.string().optional(),
+    text: z.string().optional(),
+    blob: z.string().optional(),
+    _meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export const tcodeMcpReadResourceResultSchema = z
+  .object({ contents: z.array(tcodeMcpResourceContentSchema) })
+  .strict();
+
+export type TCodeMcpReadResourceResult = z.infer<typeof tcodeMcpReadResourceResultSchema>;
+
+/**
+ * 插件页面发起的 `resources/read` 代理。
+ * 与 `mcp/readResource`（宿主取 ui:// HTML）参数同形，但结果去掉 `_meta`、受 8 MiB 与 mimeType 白名单约束。
+ */
+export const tcodeMcpUiReadResourceParamsSchema = tcodeMcpReadResourceParamsSchema;
+
+export type TCodeMcpUiReadResourceParams = z.infer<typeof tcodeMcpUiReadResourceParamsSchema>;
+
+export const tcodeMcpUiResourceContentSchema = z
+  .object({
+    uri: z.string(),
+    mimeType: z.string().optional(),
+    text: z.string().optional(),
+    blob: z.string().optional(),
+  })
+  .strict();
+
+export const tcodeMcpUiReadResourceResultSchema = z
+  .object({ contents: z.array(tcodeMcpUiResourceContentSchema) })
+  .strict();
+
+export type TCodeMcpUiReadResourceResult = z.infer<typeof tcodeMcpUiReadResourceResultSchema>;
+
+export const tcodeMcpUiSamplingParamsSchema = z
+  .object({
+    ...tcodeMcpUiPluginScopeShape,
+    operationId: nonEmptyString.max(128),
+    request: mcpAppsSamplingParamsSchema,
+  })
+  .strict();
+
+export const tcodeMcpUiCancelSamplingParamsSchema = z
+  .object({ ...tcodeMcpUiPluginScopeShape, operationId: nonEmptyString.max(128) })
+  .strict();
+
+export const tcodeMcpUiSamplingResultSchema = mcpAppsSamplingResultSchema;
+
+export type TCodeMcpUiSamplingParams = z.infer<typeof tcodeMcpUiSamplingParamsSchema>;
+
+export type TCodeMcpUiCancelSamplingParams = z.infer<typeof tcodeMcpUiCancelSamplingParamsSchema>;
+
+export const tcodeMcpUiCallToolParamsSchema = z
+  .object({
+    ...tcodeMcpUiPluginScopeShape,
+    toolName: nonEmptyString,
+    arguments: z.record(z.string(), z.unknown()).optional(),
+    /** 宿主生成的调用 id，配合 `mcp/uiCancelCall` 取消进行中的调用。 */
+    callId: nonEmptyString.max(128),
+  })
+  .strict();
+
+export type TCodeMcpUiCallToolParams = z.infer<typeof tcodeMcpUiCallToolParamsSchema>;
+
+/** 取消页面发起的工具调用（卡片卸载、会话切换）；agent 侧 abort 到 MCP client。 */
+export const tcodeMcpUiCancelCallParamsSchema = z
+  .object({ ...tcodeMcpUiPluginScopeShape, callId: nonEmptyString.max(128) })
+  .strict();
+
+export type TCodeMcpUiCancelCallParams = z.infer<typeof tcodeMcpUiCancelCallParamsSchema>;
+
+export const tcodeMcpUiCancelCallResultSchema = z.object({ cancelled: z.boolean() }).strict();
+
+export type TCodeMcpUiCancelCallResult = z.infer<typeof tcodeMcpUiCancelCallResultSchema>;
+
+/** 页面发起的 resources/list、resources/templates/list、subscribe、unsubscribe 代理。 */
+export const tcodeMcpUiListResourcesParamsSchema = z
+  .object({ ...tcodeMcpUiPluginScopeShape, cursor: nonEmptyString.max(2048).optional() })
+  .strict();
+
+export type TCodeMcpUiListResourcesParams = z.infer<typeof tcodeMcpUiListResourcesParamsSchema>;
+
+const tcodeMcpUiResourceDescriptorSchema = z
+  .object({
+    uri: z.string(),
+    name: z.string().optional(),
+    title: z.string().optional(),
+    description: z.string().optional(),
+    mimeType: z.string().optional(),
+    // MCP Resource 的标准字段；规范把资源级 csp / prefersBorder 放在这里，宿主读 HTML 项缺 _meta 时回退用。
+    _meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export const tcodeMcpUiListResourcesResultSchema = z
+  .object({
+    resources: z.array(tcodeMcpUiResourceDescriptorSchema),
+    nextCursor: z.string().optional(),
+  })
+  .strict();
+
+export type TCodeMcpUiListResourcesResult = z.infer<typeof tcodeMcpUiListResourcesResultSchema>;
+
+export const tcodeMcpUiListResourceTemplatesResultSchema = z
+  .object({
+    resourceTemplates: z.array(
+      z
+        .object({
+          uriTemplate: z.string(),
+          name: z.string().optional(),
+          title: z.string().optional(),
+          description: z.string().optional(),
+          mimeType: z.string().optional(),
+        })
+        .strict(),
+    ),
+    nextCursor: z.string().optional(),
+  })
+  .strict();
+
+export type TCodeMcpUiListResourceTemplatesResult = z.infer<
+  typeof tcodeMcpUiListResourceTemplatesResultSchema
+>;
+
+/** 订阅者身份 = 会话 + 沙箱作用域 + 实例代际（initId）；dispose 只退订本代际，新实例不受影响。 */
+export const tcodeMcpUiResourceSubscriptionParamsSchema = z
+  .object({
+    ...tcodeMcpUiPluginScopeShape,
+    scopeId: nonEmptyString.max(256),
+    generation: z.number().int().nonnegative(),
+    uri: nonEmptyString.max(2048),
+  })
+  .strict();
+
+export type TCodeMcpUiResourceSubscriptionParams = z.infer<
+  typeof tcodeMcpUiResourceSubscriptionParamsSchema
+>;
+
+export const tcodeMcpUiResourceSubscriptionResultSchema = z.object({}).strict();
+
+/**
+ * App-Provided Tools：实例身份 = 会话 + 沙箱作用域 + 代际（与资源订阅同一三元组）。
+ * 登记按实例整体替换；调用认领 / 回传按 callId 幂等。
+ */
+const tcodeMcpUiAppToolInstanceShape = {
+  ...tcodeMcpUiPluginScopeShape,
+  scopeId: nonEmptyString.max(256),
+  generation: z.number().int().nonnegative(),
+};
+
+export const tcodeMcpUiRegisterAppToolsParamsSchema = z
+  .object({
+    ...tcodeMcpUiAppToolInstanceShape,
+    tools: z.array(mcpAppsAppToolDescriptorSchema).max(MCP_APPS_APP_TOOLS_MAX_PER_INSTANCE),
+  })
+  .strict();
+
+export type TCodeMcpUiRegisterAppToolsParams = z.infer<
+  typeof tcodeMcpUiRegisterAppToolsParamsSchema
+>;
+
+export const tcodeMcpUiRegisterAppToolsResultSchema = z
+  .object({ tools: z.array(z.object({ name: z.string(), modelName: z.string() }).strict()) })
+  .strict();
+
+export type TCodeMcpUiRegisterAppToolsResult = z.infer<
+  typeof tcodeMcpUiRegisterAppToolsResultSchema
+>;
+
+export const tcodeMcpUiUnregisterAppToolsParamsSchema = z
+  .object(tcodeMcpUiAppToolInstanceShape)
+  .strict();
+
+export type TCodeMcpUiUnregisterAppToolsParams = z.infer<
+  typeof tcodeMcpUiUnregisterAppToolsParamsSchema
+>;
+
+export const tcodeMcpUiUnregisterAppToolsResultSchema = z
+  .object({ removed: z.number().int().nonnegative() })
+  .strict();
+
+export type TCodeMcpUiUnregisterAppToolsResult = z.infer<
+  typeof tcodeMcpUiUnregisterAppToolsResultSchema
+>;
+
+export const tcodeMcpUiClaimAppToolCallParamsSchema = z
+  .object({
+    ...tcodeMcpUiAppToolInstanceShape,
+    callId: nonEmptyString.max(MCP_APPS_APP_TOOL_CALL_ID_MAX_CHARS),
+  })
+  .strict();
+
+export type TCodeMcpUiClaimAppToolCallParams = z.infer<
+  typeof tcodeMcpUiClaimAppToolCallParamsSchema
+>;
+
+export const tcodeMcpUiAppToolAcceptedResultSchema = z.object({ accepted: z.boolean() }).strict();
+
+export type TCodeMcpUiAppToolAcceptedResult = z.infer<typeof tcodeMcpUiAppToolAcceptedResultSchema>;
+
+export const tcodeMcpUiResolveAppToolCallParamsSchema = z
+  .object({
+    ...tcodeMcpUiAppToolInstanceShape,
+    callId: nonEmptyString.max(MCP_APPS_APP_TOOL_CALL_ID_MAX_CHARS),
+    result: mcpAppsAppToolCallResultSchema.optional(),
+    error: z
+      .object({ message: z.string().max(MCP_APPS_APP_TOOL_ERROR_MESSAGE_MAX_CHARS) })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .refine((value) => (value.result === undefined) !== (value.error === undefined), {
+    message: "exactly one of result or error is required",
+  });
+
+export type TCodeMcpUiResolveAppToolCallParams = z.infer<
+  typeof tcodeMcpUiResolveAppToolCallParamsSchema
+>;
+
+export const tcodeMcpUiCallToolResultSchema = z
+  .object({
+    content: z.array(z.record(z.string(), z.unknown())),
+    structuredContent: z.unknown().optional(),
+    isError: z.boolean().optional(),
+    _meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export type TCodeMcpUiCallToolResult = z.infer<typeof tcodeMcpUiCallToolResultSchema>;
 
 export const tcodeSessionImportMessageSchema = z
   .object({
@@ -1555,6 +1847,10 @@ export const tcodeSessionSubagentsResultSchema = z
   })
   .strict();
 export type TCodeSessionSubagentsResult = z.infer<typeof tcodeSessionSubagentsResultSchema>;
+
+/** 服务端 feature key 的取值域在协议里的 zod 形态（packages/shared/src/dynamic-workflow-feature.ts）。 */
+export const tcodeDynamicWorkflowModeSchema = z.enum(DYNAMIC_WORKFLOW_MODES);
+
 export const tcodeSessionCreateParamsSchema = z
   .object({
     sessionId: nonEmptyString.optional(),
@@ -1575,6 +1871,10 @@ export const tcodeSessionCreateParamsSchema = z
     // 动态工作流灰度：与 offPeakToolEnabled 同一
     // 模式——host 裁决后下发，缺省不下发 = 不注册工作流工具簇（fail-closed）。
     dynamicWorkflowEnabled: z.boolean().optional(),
+
+    // 灰度 mode 随布尔同行下发（launch.md「On demand: activation」）：`onDemand` 让 CLI 把十个
+    // 工具推迟到会话首次 `/workflow` 才注册；缺席 = 按布尔行事（alwaysOn），供旧 Host 配对。
+    dynamicWorkflowMode: tcodeDynamicWorkflowModeSchema.optional(),
   })
   .strict();
 export type TCodeSessionCreateParams = z.infer<typeof tcodeSessionCreateParamsSchema>;
@@ -1593,6 +1893,8 @@ export const tcodeSessionResumeParamsSchema = z
     offPeakToolEnabled: z.boolean().optional(),
     // 与 create 同语义；resume 不带会导致冷恢复丢工作流工具簇。
     dynamicWorkflowEnabled: z.boolean().optional(),
+
+    dynamicWorkflowMode: tcodeDynamicWorkflowModeSchema.optional(),
   })
   .strict();
 export type TCodeSessionResumeParams = z.infer<typeof tcodeSessionResumeParamsSchema>;
@@ -1681,6 +1983,10 @@ export type TCodeSessionRuntimePreferencesScope = z.infer<
   typeof tcodeSessionRuntimePreferencesScopeSchema
 >;
 
+export const tcodeSubagentsReadRuntimeConfigParamsSchema = z
+  .object({ sessionId: nonEmptyString })
+  .strict();
+
 export const TCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS = 15_000;
 
 export const tcodeSessionRequestRuntimePreferencesParamsSchema = z
@@ -1712,6 +2018,8 @@ export const tcodeSessionRuntimePreferencesResultSchema = z
     modelContextBudgetStrategy: tcodeModelContextBudgetStrategySchema.default(
       DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
     ),
+
+    subagentRuntimeConfigEnabled: z.boolean().optional(),
   })
   .strict();
 export type TCodeSessionRuntimePreferencesResult = z.infer<
@@ -2264,6 +2572,7 @@ export const tcodeWorkspaceUpdateDynamicWorkflowPolicyParamsSchema = z
   .object({
     workspace: tcodeWorkspaceRefSchema,
     enabled: z.boolean(),
+    mode: tcodeDynamicWorkflowModeSchema.optional(),
   })
   .strict();
 export type TCodeWorkspaceUpdateDynamicWorkflowPolicyParams = z.infer<
@@ -2594,6 +2903,40 @@ export const tcodePluginsListResultSchema = z
   })
   .strict();
 export type TCodePluginsListResult = z.infer<typeof tcodePluginsListResultSchema>;
+
+// ── 插件 UI 面板入口──
+// 工作区级只读投影：已启用插件清单 `ui.surfaces[]` 的合法条目；插件启停后 host 重新拉取。
+export const tcodePluginUiSurfaceSchema = z
+  .object({
+    pluginId: nonEmptyString,
+    pluginName: nonEmptyString,
+    id: nonEmptyString.max(128),
+    title: z.union([nonEmptyString, z.record(z.string(), z.string())]),
+    icon: z.string().optional(),
+    // 运行时 namespaced server 名（plugin:<name>:<server>），可直接用于 mcp/uiReadResource。
+    server: nonEmptyString,
+    resourceUri: nonEmptyString.max(2048),
+    availability: z.literal("session"),
+  })
+  .strict();
+
+export type TCodePluginUiSurface = z.infer<typeof tcodePluginUiSurfaceSchema>;
+
+export const tcodePluginsListUiSurfacesParamsSchema = z
+  .object({ workspace: tcodeWorkspaceRefSchema })
+  .strict();
+
+export type TCodePluginsListUiSurfacesParams = z.infer<
+  typeof tcodePluginsListUiSurfacesParamsSchema
+>;
+
+export const tcodePluginsListUiSurfacesResultSchema = z
+  .object({ surfaces: z.array(tcodePluginUiSurfaceSchema) })
+  .strict();
+
+export type TCodePluginsListUiSurfacesResult = z.infer<
+  typeof tcodePluginsListUiSurfacesResultSchema
+>;
 
 // ── Plugin 对话引用 catalog──
 // Session-scoped 只读投影：带 sessionId → 该 Session 创建时冻结的身份 catalog；
@@ -2941,6 +3284,109 @@ export const tcodeWorkflowsMoveResultSchema = z.union([
     .strict(),
 ]);
 export type TCodeWorkflowsMoveResult = z.infer<typeof tcodeWorkflowsMoveResultSchema>;
+
+// ── 从一次 run 保存工作流（docs/dynamic-workflow/transcript-and-notifications.md「Saving the
+// run, and running it again」）──
+// 完成卡的「直接保存」走这条：**不收脚本，只收 runId**——要写的那份正文是这次 run 实际执行的
+// 脚本，agent 从 journal 记录（`scriptText`）里读。脚本不经 GUI 走一圈有两个后果值得写下来：
+// 修订过的 run 存下的是**结算它的**那一份，而工具行入参被快照裁成预览的老对话也照样存得出
+// 同样的字节。名字合法性、覆盖、遮蔽与类型检查全部复用 SaveWorkflow 的同一套实现（不变式 3）。
+/** 另一档已有同名定义（遮蔽事实）；与 contracts 的 SavedWorkflowShadowing 逐字对齐。 */
+export const tcodeSavedWorkflowShadowingSchema = z.enum(["hides_global", "hidden_by_project"]);
+
+export type TCodeSavedWorkflowShadowing = z.infer<typeof tcodeSavedWorkflowShadowingSchema>;
+
+export const tcodeWorkflowsSaveParamsSchema = z
+  .object({
+    // 两用：既是载体运行时，也是这次 run 的项目——journal 在它那里，项目根也在它那里。
+    // 全局档同样带它（与 list/get 的「全局只当载体」不同）：脚本必须从这个 agent 的 journal 读。
+    workspace: tcodeWorkspaceRefSchema,
+    runId: nonEmptyString,
+    name: nonEmptyString,
+    meta: tcodeSavedWorkflowMetaSchema,
+    // 缺省 `project`。
+    scope: tcodeSavedWorkflowScopeSchema.optional(),
+    // 只有 GUI 已经把覆盖警告摆给用户看过时才为 true；缺省即「目标已存在就拒绝」——
+    // 覆盖是用户的决定，不是一次保存的副作用（与 `workflows/move` 不覆盖同一条纪律）。
+    overwrite: z.boolean().optional(),
+  })
+  .strict();
+
+export type TCodeWorkflowsSaveParams = z.infer<typeof tcodeWorkflowsSaveParamsSchema>;
+
+export const tcodeWorkflowsSaveResultSchema = z.union([
+  z
+    .object({
+      ok: z.literal(true),
+      name: nonEmptyString,
+      scope: tcodeSavedWorkflowScopeSchema,
+      path: nonEmptyString,
+      /** 写的那一刻重新判定，不回抄入参里的 `overwrite`（与 SaveWorkflow 的 `overwritten` 同源）。 */
+      overwritten: z.boolean(),
+      shadowing: tcodeSavedWorkflowShadowingSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      ok: z.literal(false),
+      // run_not_found：journal 里没有这条 run；script_missing：老记录没存脚本原文；
+      // target_exists：目标已存在而调用方没说覆盖；compile_failed：类型检查没过，一个字节都没写。
+      reason: z.enum([
+        "invalid_name",
+        "run_not_found",
+        "script_missing",
+        "target_exists",
+        "compile_failed",
+        "write_error",
+      ]),
+      path: z.string().optional(),
+      detail: z.string().optional(),
+    })
+    .strict(),
+]);
+
+export type TCodeWorkflowsSaveResult = z.infer<typeof tcodeWorkflowsSaveResultSchema>;
+
+// ── 一次 run 对应哪个已保存工作流 ──
+// 完成卡的「已保存」芯片与「再次运行」都问这一个问题，而答案**推导得来、不记在卡上**：重开
+// 会话、换一个窗口保存、在对话里保存，都走同一条判定。判定住在 agent 一侧，因为两份事实
+// （run 的 journal 记录与磁盘上的定义）都在那里；返回解析好的 entry，用户后来删掉的那一份
+// 因此会自动不再算数。
+/** 转写自对话的候选：模型用 `SaveWorkflow` 存过、并在入参里认领了这次 run。 */
+export const tcodeWorkflowsForRunCandidateSchema = z
+  .object({ name: nonEmptyString, scope: tcodeSavedWorkflowScopeSchema.optional() })
+  .strict();
+
+export type TCodeWorkflowsForRunCandidate = z.infer<typeof tcodeWorkflowsForRunCandidateSchema>;
+
+/** 候选上界：一次 run 在一段对话里被存过的次数远小于它。 */
+export const TCODE_WORKFLOWS_FOR_RUN_MAX_CANDIDATES = 8;
+
+export const tcodeWorkflowsForRunParamsSchema = z
+  .object({
+    workspace: tcodeWorkspaceRefSchema,
+    runId: nonEmptyString,
+    candidates: z
+      .array(tcodeWorkflowsForRunCandidateSchema)
+      .max(TCODE_WORKFLOWS_FOR_RUN_MAX_CANDIDATES)
+      .optional(),
+  })
+  .strict();
+
+export type TCodeWorkflowsForRunParams = z.infer<typeof tcodeWorkflowsForRunParamsSchema>;
+
+export const tcodeWorkflowsForRunResultSchema = z
+  .object({
+    /** 命中的定义；缺席即这次 run 还没有对应的已保存工作流。 */
+    entry: tcodeSavedWorkflowEntrySchema.optional(),
+    /** 命中的是哪一条规则（诊断与测试用；UI 只看 entry 在不在）。 */
+    match: z.enum(["candidate", "script", "name"]).optional(),
+    /** 这次 run 跑时用的实参（journal 原样），供「再次运行」预填实参窗。 */
+    runArgs: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export type TCodeWorkflowsForRunResult = z.infer<typeof tcodeWorkflowsForRunResultSchema>;
 
 // 推荐 Prompt 的可信插件解析：UI 不拆解 stableId，也不从旧目录快照推断可安装性。
 export const tcodePluginSuggestedReferenceStatusSchema = z.enum([
@@ -3617,6 +4063,7 @@ export const tcodeProtocolMethods = {
   workspaceCancelGenerateText: "workspace/cancelGenerateText",
   providerTestModelConnectivity: "provider/testModelConnectivity",
   mcpList: "mcp/list",
+  mcpRuntimeMaintenance: "mcp/runtimeMaintenance",
   pluginsList: "plugins/list",
   pluginsReferenceCatalog: "plugins/referenceCatalog",
   pluginsReferenceCatalogWithCategory: "plugins/referenceCatalogWithCategory",
@@ -3667,6 +4114,34 @@ export const tcodeProtocolMethods = {
   // browser-use 反向请求由 agent 发起，host 转给 main 中的 CDP executor。
   interactionBrowserList: "interaction/browserList",
   interactionBrowserExecute: "interaction/browserExecute",
+
+  subagentsReadRuntimeConfig: "subagents/readRuntimeConfig",
+
+  mcpReadResource: "mcp/readResource",
+  mcpUiOpenInstance: "mcp/uiOpenInstance",
+  mcpUiCloseInstance: "mcp/uiCloseInstance",
+  mcpUiValidateInstance: "mcp/uiValidateInstance",
+  mcpUiSampling: "mcp/uiSampling",
+  mcpUiCancelSampling: "mcp/uiCancelSampling",
+  mcpUiCallTool: "mcp/uiCallTool",
+  mcpUiCancelCall: "mcp/uiCancelCall",
+  mcpUiReadResource: "mcp/uiReadResource",
+  mcpUiListResources: "mcp/uiListResources",
+  mcpUiListResourceTemplates: "mcp/uiListResourceTemplates",
+  mcpUiSubscribeResource: "mcp/uiSubscribeResource",
+  mcpUiUnsubscribeResource: "mcp/uiUnsubscribeResource",
+  // App-Provided Tools：页面工具登记 / 注销，与模型调用的认领 / 回传（信箱投递走 v4 live 增量）。
+  mcpUiRegisterAppTools: "mcp/uiRegisterAppTools",
+  mcpUiUnregisterAppTools: "mcp/uiUnregisterAppTools",
+  mcpUiClaimAppToolCall: "mcp/uiClaimAppToolCall",
+  mcpUiResolveAppToolCall: "mcp/uiResolveAppToolCall",
+  pluginsListUiSurfaces: "plugins/listUiSurfaces",
+  // 完成卡的「直接保存」与「已保存」判定（docs/dynamic-workflow/transcript-and-notifications.md）：
+  // 前者按 runId 从 journal 取脚本落盘，后者回答「这次 run 对应哪个已保存工作流」。
+  workflowsSave: "workflows/save",
+  workflowsForRun: "workflows/forRun",
+
+  processNetworkCapture: "process/networkCapture",
 } as const;
 
 export type TCodeProtocolMethod = (typeof tcodeProtocolMethods)[keyof typeof tcodeProtocolMethods];
@@ -3684,6 +4159,10 @@ export const tcodeProtocolSessionMethodContracts = {
     params: tcodeMcpListParamsSchema,
     result: tcodeMcpListResultSchema,
   },
+  [tcodeProtocolMethods.mcpRuntimeMaintenance]: {
+    params: tcodeMcpRuntimeMaintenanceParamsSchema,
+    result: tcodeMcpRuntimeMaintenanceResultSchema,
+  },
   [tcodeProtocolMethods.interactionBrowserList]: {
     params: tcodeBrowserListParamsSchema,
     result: tcodeBrowserListResultSchema,
@@ -3691,6 +4170,75 @@ export const tcodeProtocolSessionMethodContracts = {
   [tcodeProtocolMethods.interactionBrowserExecute]: {
     params: tcodeBrowserExecuteParamsSchema,
     result: tcodeBrowserExecuteResultSchema,
+  },
+
+  [tcodeProtocolMethods.mcpUiOpenInstance]: {
+    params: tcodeMcpUiOpenInstanceParamsSchema,
+    result: tcodeMcpUiOpenInstanceResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiCloseInstance]: {
+    params: tcodeMcpUiCloseInstanceParamsSchema,
+    result: tcodeMcpUiCloseInstanceResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiValidateInstance]: {
+    params: tcodeMcpUiCloseInstanceParamsSchema,
+    result: tcodeMcpUiResourceSubscriptionResultSchema,
+  },
+  [tcodeProtocolMethods.mcpReadResource]: {
+    params: tcodeMcpReadResourceParamsSchema,
+    result: tcodeMcpReadResourceResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiSampling]: {
+    params: tcodeMcpUiSamplingParamsSchema,
+    result: tcodeMcpUiSamplingResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiCancelSampling]: {
+    params: tcodeMcpUiCancelSamplingParamsSchema,
+    result: tcodeMcpUiCancelCallResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiCallTool]: {
+    params: tcodeMcpUiCallToolParamsSchema,
+    result: tcodeMcpUiCallToolResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiCancelCall]: {
+    params: tcodeMcpUiCancelCallParamsSchema,
+    result: tcodeMcpUiCancelCallResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiReadResource]: {
+    params: tcodeMcpUiReadResourceParamsSchema,
+    result: tcodeMcpUiReadResourceResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiListResources]: {
+    params: tcodeMcpUiListResourcesParamsSchema,
+    result: tcodeMcpUiListResourcesResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiListResourceTemplates]: {
+    params: tcodeMcpUiListResourcesParamsSchema,
+    result: tcodeMcpUiListResourceTemplatesResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiSubscribeResource]: {
+    params: tcodeMcpUiResourceSubscriptionParamsSchema,
+    result: tcodeMcpUiResourceSubscriptionResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiUnsubscribeResource]: {
+    params: tcodeMcpUiResourceSubscriptionParamsSchema,
+    result: tcodeMcpUiResourceSubscriptionResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiRegisterAppTools]: {
+    params: tcodeMcpUiRegisterAppToolsParamsSchema,
+    result: tcodeMcpUiRegisterAppToolsResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiUnregisterAppTools]: {
+    params: tcodeMcpUiUnregisterAppToolsParamsSchema,
+    result: tcodeMcpUiUnregisterAppToolsResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiClaimAppToolCall]: {
+    params: tcodeMcpUiClaimAppToolCallParamsSchema,
+    result: tcodeMcpUiAppToolAcceptedResultSchema,
+  },
+  [tcodeProtocolMethods.mcpUiResolveAppToolCall]: {
+    params: tcodeMcpUiResolveAppToolCallParamsSchema,
+    result: tcodeMcpUiAppToolAcceptedResultSchema,
   },
 } as const satisfies Partial<
   Record<TCodeProtocolMethod, { params: z.ZodTypeAny; result: z.ZodTypeAny }>

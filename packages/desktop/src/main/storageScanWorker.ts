@@ -4,7 +4,7 @@
  * 遍历、分类、聚合逻辑全部来自 @tcode/services（单一扫描路径）。
  */
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import type { StorageRootSpec } from "@tcode/services";
+import type { StorageRootSpec } from "@tcode/shared";
 import { runStorageScan } from "@tcode/services/node";
 import {
   isStorageScanWorkerCommand,

@@ -1,12 +1,12 @@
 import type { McpServerConfig, PluginLoadOutcome } from "@tcode/contracts";
+import { resolveComputerUsePluginId, TCODE_PLUGIN_ID_ENV_KEY } from "@tcode/shared";
 import { createBundledMcpRuntimeConfig } from "./official-plugin-runtime.js";
 import {
   OFFICIAL_BROWSER_USE_PLUGIN_ID,
-  OFFICIAL_CUA_PLUGIN_ID,
   OFFICIAL_NODE_REPL_HOST_PLUGIN_ID,
 } from "./official-plugin-definitions.js";
 
-const BUILT_IN_NODE_REPL_SERVER_NAME = "node_repl";
+export const BUILT_IN_NODE_REPL_SERVER_NAME = "node_repl";
 
 /**
  * node_repl 是官方能力共用的宿主工具，不是任何插件 manifest 声明的 plugin MCP。产物由独立的
@@ -16,12 +16,13 @@ const BUILT_IN_NODE_REPL_SERVER_NAME = "node_repl";
 export function resolveBuiltInNodeReplMcpServers(input: {
   pluginOutcome: Pick<PluginLoadOutcome, "plugins">;
   workingDirectory: string;
+  platform?: NodeJS.Platform;
 }): Record<string, McpServerConfig> {
   const browserUsePackage = input.pluginOutcome.plugins.find(
     (plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID && plugin.enabled,
   );
   const cuaPackage = input.pluginOutcome.plugins.find(
-    (plugin) => plugin.id === OFFICIAL_CUA_PLUGIN_ID && plugin.enabled,
+    (plugin) => plugin.id === resolveComputerUsePluginId(input.platform ?? process.platform) && plugin.enabled,
   );
   if (!browserUsePackage && !cuaPackage) return {};
   // 宿主自己不参与启用判断：它没有 skill、不对用户露出，缺失就意味着没有宿主可跑，
@@ -36,7 +37,10 @@ export function resolveBuiltInNodeReplMcpServers(input: {
     env: {
       // 领域 root 各自注入，且只在对应能力启用时注入：宿主据此决定哪一半文档可用。
       ...(browserUsePackage ? { TCODE_PLUGIN_ROOT: browserUsePackage.rootPath } : {}),
-      ...(cuaPackage ? { TCODE_CUA_PLUGIN_ROOT: cuaPackage.rootPath } : {}),
+      ...(cuaPackage ? {
+        TCODE_CUA_PLUGIN_ROOT: cuaPackage.rootPath,
+        [TCODE_PLUGIN_ID_ENV_KEY]: cuaPackage.id,
+      } : {}),
     },
     rootPath: hostPackage.rootPath,
     timeoutMs: 600_000,

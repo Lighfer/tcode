@@ -4,8 +4,17 @@
 // ITCodeAgentService，词表消费面从 UI 散点收拢到本文件一处。
 import type { ITCodeAgentService } from "../tcode-agent/tcodeAgent.js";
 import type { IPluginManagementService } from "./pluginManagement.js";
+import type { TCodeAgentPluginViewParams } from "../tcode-agent/tcodeAgentPluginParams.js";
+
+type PluginRuntimeMutationContext = TCodeAgentPluginViewParams & {
+  pluginId?: string;
+  pluginName?: string;
+  marketplace?: string;
+};
 
 interface PluginManagementServiceDependencies {
+  beforeRuntimeChanged?: (context: PluginRuntimeMutationContext) => Promise<void>;
+  onRuntimeChanged?: (context: PluginRuntimeMutationContext) => Promise<void>;
   tcodeAgentService: Pick<
     ITCodeAgentService,
     | "listPlugins"
@@ -33,6 +42,23 @@ export function createPluginManagementService(
   dependencies: PluginManagementServiceDependencies,
 ): IPluginManagementService {
   const agent = dependencies.tcodeAgentService;
+  let mutationTail: Promise<unknown> = Promise.resolve();
+  const mutate = async <T>(
+    context: TCodeAgentPluginViewParams,
+    operation: () => Promise<T>,
+  ): Promise<T> => {
+    const flight = mutationTail.then(async () => {
+      try {
+        await dependencies.beforeRuntimeChanged?.(context);
+        return await operation();
+      } finally {
+        // 包事务失败也要恢复共享宿主 admission，否则后续会话会永久停在维护状态。
+        await dependencies.onRuntimeChanged?.(context);
+      }
+    });
+    mutationTail = flight.catch(() => undefined);
+    return await flight;
+  };
   return {
     listPlugins: (params) => agent.listPlugins(params),
     getPluginReferenceCatalog: (params) => agent.getPluginReferenceCatalog(params),
@@ -43,15 +69,15 @@ export function createPluginManagementService(
     addPluginMarketplace: (params) => agent.addPluginMarketplace(params),
     removePluginMarketplace: (params) => agent.removePluginMarketplace(params),
     updatePluginMarketplace: (params) => agent.updatePluginMarketplace(params),
-    installPlugin: (params) => agent.installPlugin(params),
+    installPlugin: (params) => mutate(params, () => agent.installPlugin(params)),
     cancelPluginOperation: (params) => agent.cancelPluginOperation(params),
-    uninstallPlugin: (params) => agent.uninstallPlugin(params),
-    updatePlugin: (params) => agent.updatePlugin(params),
+    uninstallPlugin: (params) => mutate(params, () => agent.uninstallPlugin(params)),
+    updatePlugin: (params) => mutate(params, () => agent.updatePlugin(params)),
     restoreBuiltinPlugin: (params) => agent.restoreBuiltinPlugin(params),
     configurePlugin: (params) => agent.configurePlugin(params),
     resetPluginConfig: (params) => agent.resetPluginConfig(params),
     validatePlugin: (params) => agent.validatePlugin(params),
     describePlugin: (params) => agent.describePlugin(params),
-    setPluginEnabled: (params) => agent.setPluginEnabled(params),
+    setPluginEnabled: (params) => mutate(params, () => agent.setPluginEnabled(params)),
   };
 }

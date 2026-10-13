@@ -1,3 +1,4 @@
+import type { PluginUiRowPinResolver } from "@/plugin-ui/index.js";
 import type {
   AssistantTextRow,
   ConversationRow,
@@ -72,6 +73,7 @@ export interface ConversationTurnRenderUnit {
 interface BuildConversationTurnRenderUnitsOptions {
   nowMs?: number;
   sessionPhase?: SessionPhase;
+  pluginUiPinResolver?: PluginUiRowPinResolver;
 }
 
 interface DraftTurnRenderUnit {
@@ -321,6 +323,7 @@ function materializeDraftUnit(
     forceOpenHistory,
     timelineOnly,
     nowMs: options.nowMs,
+    ...(options.pluginUiPinResolver ? { pluginUiPinResolver: options.pluginUiPinResolver } : {}),
   });
   const orderedAssistantHistoryRows = workSegments.flatMap(
     (segment) => segment.assistantHistoryRows,

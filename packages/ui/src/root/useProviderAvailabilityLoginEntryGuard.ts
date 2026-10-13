@@ -4,7 +4,7 @@ import type { ModelSelectionView } from "@tcode/services";
 import { resolveProviderAvailabilityState } from "@/lib/modelProviderAvailability.js";
 import { logger } from "@/logger.js";
 
-interface ProviderAvailabilityLoginEntryGuardResult {
+export interface ProviderAvailabilityLoginEntryGuardResult {
   hasUsableProvider: boolean;
   providerCount: number;
   shouldOpenLoginEntry: boolean;
@@ -67,7 +67,14 @@ export function useProviderAvailabilityLoginEntryGuard({
         shouldOpenLoginEntry,
       } satisfies ProviderAvailabilityLoginEntryGuardResult;
     },
-    [enabled, modelSelectionView, refreshProviderState, readModelSelectionView, setLoginEntryOpen, user],
+    [
+      enabled,
+      modelSelectionView,
+      refreshProviderState,
+      readModelSelectionView,
+      setLoginEntryOpen,
+      user,
+    ],
   );
 
   useEffect(() => {
@@ -94,7 +101,12 @@ export function useProviderAvailabilityLoginEntryGuard({
     }).finally(() => {
       setStartupCheckCompleted(true);
     });
-  }, [enabled, modelSelectionError, providerAvailabilityHydrated, syncLoginEntryWithProviderAvailability]);
+  }, [
+    enabled,
+    modelSelectionError,
+    providerAvailabilityHydrated,
+    syncLoginEntryWithProviderAvailability,
+  ]);
 
   return {
     startupCheckCompleted,

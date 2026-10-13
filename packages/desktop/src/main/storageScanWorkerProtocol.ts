@@ -1,4 +1,4 @@
-import type { StorageRootSpec } from "@tcode/services";
+import type { StorageRootSpec } from "@tcode/shared";
 import type { StorageScanProgress } from "@tcode/services/node";
 
 export interface StorageScanWorkerData {

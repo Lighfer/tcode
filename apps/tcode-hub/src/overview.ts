@@ -2,13 +2,14 @@ import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { HubContext } from "./context.js";
+import { hubBuildVersion } from "./buildVersion.js";
 import { isUpdateMetadataName } from "./updates/updateMetadata.js";
 
 interface HubOverview {
   dataDir: string;
   staticDir: string;
   database: { path: string; schemaVersion: number };
-  runtime: { nodeVersion: string; uptimeSeconds: number };
+  runtime: { hubVersion: string; nodeVersion: string; uptimeSeconds: number };
   counts: {
     scenes: number;
     providerPresets: number;
@@ -41,7 +42,11 @@ export async function collectHubOverview(hub: HubContext): Promise<HubOverview> 
     dataDir: hub.config.dataDir,
     staticDir: hub.paths.staticDir,
     database: { path: hub.paths.database, schemaVersion: version.user_version },
-    runtime: { nodeVersion: process.version, uptimeSeconds: Math.floor(process.uptime()) },
+    runtime: {
+      hubVersion: hubBuildVersion,
+      nodeVersion: process.version,
+      uptimeSeconds: Math.floor(process.uptime()),
+    },
     counts: {
       scenes: hub.scenes.list().length,
       providerPresets: hub.providerPresets.count(),

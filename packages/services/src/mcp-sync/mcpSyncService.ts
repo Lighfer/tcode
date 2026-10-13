@@ -69,7 +69,7 @@ const DIRECTORY_MCP_DESCRIPTORS: readonly DirectoryMcpDescriptor[] = [
   AGENTS_MCP_DESCRIPTOR,
 ];
 
-interface McpSyncServiceDependencies {
+export interface McpSyncServiceDependencies {
   /**
    * MCP server 运行态状态检查的执行面。真实 connect/listTools 必须发生在
    * agent 进程（workspace 的 PATH/cwd 环境），host 侧没有可替代实现；无该依赖的
@@ -134,7 +134,7 @@ export function createMcpSyncService(
       };
     },
     async checkRemoteUserMcpWriteAccess() {
-      return checkRemoteSyncDirectoryWriteAccess(dirname(getUserZcodeMcpConfigPath()));
+      return checkRemoteSyncDirectoryWriteAccess(dirname(getUsertcodeMcpConfigPath()));
     },
     async importMcpServers(params) {
       if (params.overwrite) {
@@ -169,7 +169,7 @@ function buildUserConfigPath(descriptor: DirectoryMcpDescriptor): string {
   return buildDirectoryConfigPath(descriptor, "user");
 }
 
-function getUserZcodeMcpConfigPath(): string {
+function getUsertcodeMcpConfigPath(): string {
   return buildUserConfigPath(TCODE_MCP_DESCRIPTOR);
 }
 
@@ -332,11 +332,11 @@ async function writeTCodeServersToFile(
 }
 
 async function readUserCliConfig(): Promise<Record<string, unknown>> {
-  return (await readJsonObject(getUserZcodeMcpConfigPath())) ?? {};
+  return (await readJsonObject(getUsertcodeMcpConfigPath())) ?? {};
 }
 
 async function writeUserCliConfig(config: Record<string, unknown>): Promise<void> {
-  await writeTextAtomic(getUserZcodeMcpConfigPath(), `${JSON.stringify(config, null, 2)}\n`);
+  await writeTextAtomic(getUsertcodeMcpConfigPath(), `${JSON.stringify(config, null, 2)}\n`);
 }
 
 function removeLegacyMcpEnabledOverride(
@@ -562,7 +562,7 @@ async function importMcpServers(params: {
   localWorkspacePath?: string;
   remoteWorkspacePath?: string;
 }): Promise<McpSyncImportResult> {
-  const targetPath = getUserZcodeMcpConfigPath();
+  const targetPath = getUsertcodeMcpConfigPath();
   const current = (await readJsonObject(targetPath)) ?? {};
   const targetServers = readServerMapFromJson(current, TCODE_MCP_DESCRIPTOR.configKeyName);
   const existingByName = await collectEffectiveUserMcpRecordByName();

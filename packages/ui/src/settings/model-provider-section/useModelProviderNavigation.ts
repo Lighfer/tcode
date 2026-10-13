@@ -2,7 +2,10 @@ import { useEffect, useMemo } from "react";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import { getProviderFormLabel } from "@/lib/providerSettingsFormTypes.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
-import type { ModelProviderNavGroup, ModelProviderNavItem } from "@/settings/model-provider-section/constants.js";
+import type {
+  ModelProviderNavGroup,
+  ModelProviderNavItem,
+} from "@/settings/model-provider-section/constants.js";
 import { createCustomProviderNodeKey } from "@/settings/model-provider-section/utils.js";
 import {
   sortModelProvidersForDisplay,

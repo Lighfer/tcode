@@ -65,6 +65,8 @@ export {
 // File service — IFileService is both a type (interface) and value (descriptor)
 export { IFileService } from "./file/file.js";
 export { IMediaPreviewService } from "./media-preview/mediaPreview.js";
+export * from "./gen-ui/index.js";
+export * from "./plugin-ui-bridge/index.js";
 export type { MediaPreviewPreparation } from "./media-preview/mediaPreview.js";
 
 // Git service — IGitService is both a type (interface) and value (descriptor)
@@ -176,6 +178,7 @@ export type {
   TCodeAgentRuntimeLifecycleEvent,
   TCodeAgentRuntimePolicy,
   TCodeAgentReadSessionParams,
+  TCodeAgentRespondProviderRuntimeHeadersParams,
   TCodeAgentResumeSessionParams,
   TCodeAgentRunAutomationNowResult,
   TCodeAgentSavedWorkflowTarget,
@@ -219,6 +222,8 @@ export {
 } from "./memory/memory.js";
 export type { ProjectMemoryFileSummary, ProjectMemoryWorkspaceSummary } from "./memory/memory.js";
 
+// OutputStyle service — IOutputStyleService is both a type (interface) and value (descriptor).
+export { IOutputStyleService } from "./output-style/outputStyle.js";
 export type { SessionRealtimePort } from "./session/sessionRealtimePort.js";
 
 // FileWatcher service — IFileWatcherService is both a type (interface) and value (descriptor)

@@ -12,7 +12,7 @@ export interface HubOverview {
   dataDir: string;
   staticDir: string;
   database: { path: string; schemaVersion: number };
-  runtime: { nodeVersion: string; uptimeSeconds: number };
+  runtime: { hubVersion?: string; nodeVersion: string; uptimeSeconds: number };
   counts: {
     scenes: number;
     providerPresets: number;

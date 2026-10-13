@@ -8,6 +8,13 @@ import type { McpServerFailureKind } from "./tcode-protocol/index.js";
 
 // CUA official plugin 身份常量（port 自 feat；UI 设置面板 + bootstrap 复用以避免字面量漂移）。
 export const TCODE_CUA_OFFICIAL_PLUGIN_ID = "computer-use@tcode-plugins-official";
+export const TCODE_CUA_HUB_PLUGIN_ID = "computer-use@tcode-hub";
+export function resolveComputerUsePluginId(platform: string): string {
+  return platform === "win32" ? TCODE_CUA_HUB_PLUGIN_ID : TCODE_CUA_OFFICIAL_PLUGIN_ID;
+}
+export function isTrustedComputerUsePluginId(id: string | undefined): boolean {
+  return id === TCODE_CUA_HUB_PLUGIN_ID || id === TCODE_CUA_OFFICIAL_PLUGIN_ID;
+}
 // CUA server 身份串（port 自 feat mcp.ts）：server key = 模型可见工具前缀段（刻意不带 tcode-）；
 // namespace name = official plugin 运行时命名空间 plugin:<pluginId>:<serverKey>。
 export const TCODE_CUA_OFFICIAL_MCP_NAMESPACE_NAME = "plugin:computer-use:computer-use";
@@ -15,10 +22,16 @@ export const TCODE_CUA_OFFICIAL_MCP_NAMESPACE_NAME = "plugin:computer-use:comput
 // bootstrap + cli/plugin-host-command.ts 复用此常量识别 official tcode-cua plugin server，避免字面量漂移。
 export const TCODE_PLUGIN_ID_ENV_KEY = "TCODE_PLUGIN_ID";
 
-export type McpSource = "mcp" | "tcodeagentmcp";
+export type McpSource =
+  | "mcp"
+  | "tcodeagentmcp"
+  | "claudeclimcp"
+  | "geminiclimcp"
+  | "codexclimcp"
+  | "opencodemcp";
 export type CliMcpSource = Exclude<McpSource, "mcp">;
 export type McpScope = "common" | "user" | "workspace";
-export type McpFileFormat = "json";
+export type McpFileFormat = "json" | "toml";
 
 // Single MCP server configuration
 export interface McpServerConfig {
@@ -108,6 +121,10 @@ export interface McpConfig {
     mcpServers: Record<string, McpServerConfig>;
   };
   tcodeagentmcp: CliMcpConfig;
+  claudeclimcp: CliMcpConfig;
+  geminiclimcp: CliMcpConfig;
+  codexclimcp: CliMcpConfig;
+  opencodemcp: CliMcpConfig;
 }
 
 export interface TCodeMcpServer {

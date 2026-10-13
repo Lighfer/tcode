@@ -51,7 +51,7 @@ export function createProviderProvisioningSource(
         providerFamilyConnectionSelections: settings.providerFamilyConnectionSelections ?? {},
       };
       return providerProvisioningEnvelopeSchema.parse({
-        schemaVersion: 1,
+        schemaVersion: 2,
         syncId,
         personalConfig,
         accountSettings,
@@ -126,7 +126,7 @@ async function readProvisioningCredentials(
     }
     const value = cipher.decrypt(encrypted);
     if (!value.trim()) continue;
-    entries.push({ scope, key, value });
+    entries.push({ scope: "oauth-session", key, value });
   }
   return entries;
 }

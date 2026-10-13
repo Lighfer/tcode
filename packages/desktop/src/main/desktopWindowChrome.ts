@@ -1,5 +1,8 @@
+import { getPluginSandboxHost, isPluginSandboxSrc } from "./pluginSandbox/index.js";
 /* eslint-disable max-lines -- 桌面窗口 chrome、webview 安全策略和 popup 路由共享同一 BrowserWindow 生命周期上下文。 */
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, screen, shell } from "electron";
+import { installEmbeddedBrowserBluetoothDeviceGuard } from "./embeddedBrowserBluetoothGuard.js";
+import { getEmbeddedBrowserDevicePicker } from "./embeddedBrowserPermissionUiBridge.js";
 import { join } from "node:path";
 import type {
   ContextMenuParams,
@@ -437,6 +440,9 @@ export function createBrowserWindow(options: {
   win.on("unmaximize", () => syncDesktopWindowChromeState(win));
   attachWindowsWindowRepaint(win);
 
+  const pendingGuestKinds: Array<
+    { kind: "browser" } | { kind: "pluginSandbox"; sandboxId: string }
+  > = [];
   win.webContents.once("did-finish-load", () => {
     // 生产包使用 loadFile(file://...) 导航时，Chromium 可能在页面加载完成后重放
     // origin 级 zoom 状态，把窗口创建阶段设置的持久化缩放覆盖回默认值。
@@ -466,6 +472,22 @@ export function createBrowserWindow(options: {
     // 暴露 alert/confirm 同步桥；网页主世界仍没有 Node 或任意 IPC 能力。
     //
     const targetUrl = params.src ?? "about:blank";
+    if (isPluginSandboxSrc(targetUrl)) {
+      const decision = getPluginSandboxHost()?.configureGuest({
+        webPreferences,
+        params,
+        ownerWebContentsId: win.webContents.id,
+      });
+      if (!decision?.ok) {
+        options.logger.warn("插件页面挂载被拒绝", {
+          reason: decision?.reason ?? "host-not-installed",
+        });
+        event.preventDefault();
+        return;
+      }
+      pendingGuestKinds.push({ kind: "pluginSandbox", sandboxId: decision.sandboxId });
+      return;
+    }
     webPreferences.preload = embeddedBrowserJavaScriptDialogPreloadPath;
     webPreferences.contextIsolation = true;
     webPreferences.nodeIntegration = false;
@@ -492,9 +514,23 @@ export function createBrowserWindow(options: {
       event.preventDefault();
       return;
     }
+    pendingGuestKinds.push({ kind: "browser" });
   });
 
   win.webContents.on("did-attach-webview", (_event, guestWebContents) => {
+    const kind = pendingGuestKinds.shift();
+    if (kind?.kind === "pluginSandbox") {
+      getPluginSandboxHost()?.attachGuest({
+        guest: guestWebContents,
+        hostWebContents: win.webContents,
+        sandboxId: kind.sandboxId,
+      });
+      return;
+    }
+    installEmbeddedBrowserBluetoothDeviceGuard(guestWebContents, options.logger.warn, {
+      devicePicker: getEmbeddedBrowserDevicePicker(),
+      hostWebContentsId: win.webContents.id,
+    });
     attachEmbeddedBrowserWindowOpenHandler({
       guestWebContents,
       hostWebContents: win.webContents,

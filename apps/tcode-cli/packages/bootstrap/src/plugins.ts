@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve, win32 } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   addSuppressedBuiltinInFileConfig,
@@ -17,6 +17,7 @@ import {
   addMarketplace,
   comparePluginUpdate,
   describeMarketplacePlugin,
+  enrichCachedClaudeMarketplaceIcons,
   ensureDefaultPluginMarketplaces,
   discoverNodePluginsSync,
   ensureMarketplaceManifestAvailable,
@@ -49,7 +50,7 @@ import type {
   PluginStoreListing,
 } from "@tcode/contracts";
 import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE, isOfficialMarketplaceId } from "@tcode/contracts";
-import { TCODE_CUA_OFFICIAL_PLUGIN_ID, isTCodeCuaInternalFeatureEnabled } from "@tcode/shared";
+import { TCODE_CUA_HUB_PLUGIN_ID, TCODE_CUA_OFFICIAL_PLUGIN_ID, isTCodeCuaInternalFeatureEnabled } from "@tcode/shared";
 import { resolveOfficialPluginRoots } from "./app/bundled-plugins.js";
 import {
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
@@ -194,11 +195,11 @@ export interface TCodePluginUpdateData extends TCodePluginInstallData {
   previousVersion: string;
 }
 
-interface RestoreBuiltinPluginOptions extends ResolveTCodePluginsOptions {
+export interface RestoreBuiltinPluginOptions extends ResolveTCodePluginsOptions {
   pluginId: string;
 }
 
-interface ConfigureTCodePluginOptions extends ResolveTCodePluginsOptions {
+export interface ConfigureTCodePluginOptions extends ResolveTCodePluginsOptions {
   clearOptionKeys?: string[];
   dryRun?: boolean;
   options: Record<string, unknown>;
@@ -206,18 +207,18 @@ interface ConfigureTCodePluginOptions extends ResolveTCodePluginsOptions {
   scope?: "user" | "workspace";
 }
 
-interface ResetTCodePluginConfigOptions extends ResolveTCodePluginsOptions {
+export interface ResetTCodePluginConfigOptions extends ResolveTCodePluginsOptions {
   pluginId: string;
   scope?: "user" | "workspace";
 }
 
-interface ValidateTCodePluginOptions extends ResolveTCodePluginsOptions {
+export interface ValidateTCodePluginOptions extends ResolveTCodePluginsOptions {
   marketplace?: string;
   pluginName?: string;
   source?: string;
 }
 
-interface DescribeTCodePluginOptions extends ResolveTCodePluginsOptions {
+export interface DescribeTCodePluginOptions extends ResolveTCodePluginsOptions {
   marketplace: string;
   pluginName: string;
 }
@@ -400,6 +401,16 @@ export function getTCodePluginsOverview(
       ),
     ],
   };
+}
+
+export function enrichCachedClaudeMarketplaceIconsForOverview(
+  options: ResolveTCodePluginsOptions = {},
+): void {
+  const { pluginStorageRoot } = resolvePluginContext(options);
+  // 图标是可选展示增强：overview 不等待网络；仅写回阶段进入 storage lock。
+  void enrichCachedClaudeMarketplaceIcons(pluginStorageRoot, (write) =>
+    withPluginStorageLock(pluginStorageRoot, write),
+  );
 }
 
 export function listTCodePlugins(options: ListTCodePluginsOptions = {}): PluginLoadOutcome {
@@ -731,11 +742,12 @@ export async function installTCodeMarketplacePlugin(
     }
   }
   // Marketplace 只管理 Host User inventory；即使旧协议调用方传入 workspace scope，
-  // 安装即默认启用也必须写入 User config，不能把 Marketplace 动作变成 Workspace override。
+  // 安装默认状态必须写入 User config，不能把 Marketplace 动作变成 Workspace override。
   // 仅作用于用户配置里尚未显式声明的 id（停用后重装等显式选择不被覆盖）。
+  // 真实客户端安装也经过此入口；电脑控制必须由用户显式开启，不能沿用普通插件的默认启用。
   const { enabledIds } = await enablePluginsByDefaultInFileConfig(
     configResult.sources.user.path,
-    installed.installed.map((record) => record.id),
+    installed.installed.map((record) => record.id).filter((id) => id !== TCODE_CUA_HUB_PLUGIN_ID),
   );
   const enabledIdSet = new Set(enabledIds);
   // 已有显式配置的，沿用其当前启用态；本次新置默认启用的标记为 true。
@@ -1317,7 +1329,20 @@ function normalizePluginConfigPathForComparison(
   return platform === "win32" ? resolvedPath.replaceAll("\\", "/").toLowerCase() : resolvedPath;
 }
 
-function resolveMarketplaceRefreshTargetIds(input: {
+export function isWorkspacePluginConfigPath(
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (platform === "win32") {
+    return (
+      win32.basename(path).toLowerCase() === "config.json" &&
+      win32.basename(win32.dirname(path)).toLowerCase() === ".tcode"
+    );
+  }
+  return basename(path) === "config.json" && basename(dirname(path)) === ".tcode";
+}
+
+export function resolveMarketplaceRefreshTargetIds(input: {
   declaredIds: Iterable<string>;
   knownIds: Iterable<string>;
   marketplace?: string;

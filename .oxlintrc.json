@@ -55,6 +55,7 @@
   },
   "globals": {},
   "ignorePatterns": [
+    "packages/tcode-cua/vendor",
     "dist-release",
     "packages/ui/src/components/ui",
     "packages/ui/src/components/ai-elements",

@@ -1,7 +1,7 @@
 import { relative, isAbsolute } from "node:path";
 import {
   TCODE_CUA_OFFICIAL_MCP_NAMESPACE_NAME as TCODE_CUA_OFFICIAL_MCP_SERVER_NAME,
-  TCODE_CUA_OFFICIAL_PLUGIN_ID,
+  isTrustedComputerUsePluginId,
 } from "@tcode/shared";
 import type { McpToolDescriptor, PluginReferenceCatalog, SkillMetadata } from "@tcode/contracts";
 import { toMcpToolName, toModelVisibleMcpNamePart } from "../mcp/name.js";
@@ -63,7 +63,7 @@ export function createOfficialCuaPolicy(
   }
 
   const officialPlugin = catalog?.plugins.find(
-    (plugin) => plugin.pluginId === TCODE_CUA_OFFICIAL_PLUGIN_ID,
+    (plugin) => isTrustedComputerUsePluginId(plugin.pluginId),
   );
   const skillQualifiedNames = new Set(officialPlugin?.skillQualifiedNames ?? []);
   const skillBareNames = new Set(

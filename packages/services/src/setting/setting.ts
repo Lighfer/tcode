@@ -34,6 +34,9 @@ export interface ISettingService {
   deleteManagedSystemRolePreset(id: string): Promise<void>;
 }
 
-export type { ManagedSystemRoleEditorSnapshot, ManagedSystemRolePreset } from "./managedSystemRoleProjection.js";
+export type {
+  ManagedSystemRoleEditorSnapshot,
+  ManagedSystemRolePreset,
+} from "./managedSystemRoleProjection.js";
 
 export const ISettingService = createServiceDescriptor<ISettingService>(ServiceChannels.Setting);

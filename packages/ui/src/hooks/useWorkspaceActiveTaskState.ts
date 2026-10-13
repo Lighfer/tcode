@@ -61,7 +61,7 @@ function areResolvedTaskMetasEqual(left: TCodeTaskMeta | null, right: TCodeTaskM
   );
 }
 
-function useStableResolvedActiveTaskMeta(taskMeta: TCodeTaskMeta | null) {
+export function useStableResolvedActiveTaskMeta(taskMeta: TCodeTaskMeta | null) {
   const stableTaskMetaRef = useRef<TCodeTaskMeta | null>(null);
   const stableTaskMeta = stableTaskMetaRef.current;
   // stream chunk 只更新消息流时，active task meta 经列表/乐观层重新合成后可能字段相同但引用变了。

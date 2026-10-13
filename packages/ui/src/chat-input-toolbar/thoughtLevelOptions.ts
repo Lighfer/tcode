@@ -8,7 +8,7 @@ import {
 
 export { thoughtLevelLabelId } from "@/chat-input-toolbar/thoughtLevelLabels.js";
 
-type ThoughtLevelEntry = NonNullable<TCodeConfigOption["options"]>[number];
+export type ThoughtLevelEntry = NonNullable<TCodeConfigOption["options"]>[number];
 
 const NO_THOUGHT_LEVEL_VALUES = new Set([
   "disabled",

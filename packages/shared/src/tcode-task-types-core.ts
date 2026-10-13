@@ -146,7 +146,18 @@ export interface TCodeTaskGoalChangedPatch {
 }
 // ---- TCode task 模式 ----
 
-export type TCodeTaskMode = "yolo" | "plan" | "edit" | "auto" | "autoEdit" | "build";
+export type TCodeTaskMode =
+  | "default"
+  | "yolo"
+  | "guarded"
+  | "plan"
+  | "edit"
+  | "acceptEdits"
+  | "auto"
+  | "dontAsk"
+  | "bypassPermissions"
+  | "autoEdit"
+  | "build";
 
 export type TCodeOffPeakRunType = "init" | "resume";
 

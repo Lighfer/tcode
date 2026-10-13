@@ -87,6 +87,7 @@ export declare class CuaHelperLifecycleManager<Managed> {
     create: () => Managed | undefined;
   }): Promise<Managed | undefined>;
   peek(): Managed | undefined;
+  reconcile(shouldRetainCurrent: (current: Managed) => boolean): Promise<void>;
   readonly disposed: boolean;
   dispose(managed?: Managed): Promise<void>;
 }
@@ -190,7 +191,10 @@ export declare function createProductCuaHelperHost(
 
 export declare function createCuaProductMcpServerResolver(
   host: CuaProductHelperHost,
-  options?: { hasActiveTurn?: () => boolean },
+  options?: {
+    hasActiveTurn?: () => boolean;
+    windowsTransport?: Pick<CuaHelperTransportHandle, "socketPath" | "pluginAuthority">;
+  },
 ): CuaProductMcpServerResolver;
 
 export interface IsOfficialCuaPluginEnabledForWorkspaceOptions {

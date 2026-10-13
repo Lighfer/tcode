@@ -331,12 +331,18 @@ export function createTCodeTaskServiceAdapter(
 
   async function resolveProductMcpServers(
     servers: TCodeAgentMcpServer[] | undefined,
+    context: { workspacePath: string; workspaceIdentity?: string; remoteSessionId?: string },
   ): Promise<TCodeAgentMcpServer[] | undefined> {
     const configuredServers = (servers?.length ?? 0) > 0 ? servers : undefined;
-    if (!configuredServers || !options.cuaProductMcpServerResolver) {
+    if (!options.cuaProductMcpServerResolver) {
       return configuredServers;
     }
-    return options.cuaProductMcpServerResolver.resolveMcpServers(configuredServers);
+    // 内置 node_repl 由 CLI 装配，显式列表可能为空；仍须在当前 workspace 的需求边界恢复 helper。
+    return options.cuaProductMcpServerResolver.resolveMcpServers(configuredServers, {
+      workspacePath: context.workspacePath,
+      workspaceIdentity: context.workspaceIdentity,
+      remoteSessionId: context.remoteSessionId,
+    });
   }
 
   function workspaceKey(params: { workspacePath: string; workspaceIdentity?: string }): string {
@@ -1142,7 +1148,7 @@ export function createTCodeTaskServiceAdapter(
   ): Promise<TCodeSessionStateSnapshot> {
     rememberTaskTarget(params);
     const thoughtLevel = params.thoughtLevel?.trim();
-    const mcpServers = await resolveProductMcpServers(params.mcpServers);
+    const mcpServers = await resolveProductMcpServers(params.mcpServers, params);
     return options.tcodeAgentService.resumeSession({
       workspacePath: params.workspacePath,
       workspaceIdentity: params.workspaceIdentity,
@@ -1249,7 +1255,7 @@ export function createTCodeTaskServiceAdapter(
       // 复用导入模块的严格来源校验，避免清理 ACP 时误删这条独立的数据迁移路径。
       const history = await readLegacyImportedClaudeHistory(params);
       if (!history) throw error;
-      const mcpServers = await resolveProductMcpServers(params.mcpServers);
+      const mcpServers = await resolveProductMcpServers(params.mcpServers, params);
       const restored = await options.tcodeAgentService.createSession({
         workspacePath: params.workspacePath,
         workspaceIdentity: params.workspaceIdentity,
@@ -1645,6 +1651,8 @@ export function createTCodeTaskServiceAdapter(
       }
     }
 
+    // 非会话通知不进入会话事件投影，避免协议扩展后误读不存在的 event 字段。
+    if (event.type !== "session.event") return;
     const activePromptInputId = activePromptInputIds.get(taskKey(params));
     const streamEvents = mapSessionEvent(
       params,
@@ -1779,7 +1787,7 @@ export function createTCodeTaskServiceAdapter(
             }
           : undefined);
       const draftSessionId = params.draftSessionId?.trim();
-      const mcpServers = await resolveProductMcpServers(params.mcpServers);
+      const mcpServers = await resolveProductMcpServers(params.mcpServers, params);
       let snapshot: TCodeSessionStateSnapshot | null = null;
       if (draftSessionId && !mcpServers) {
         try {

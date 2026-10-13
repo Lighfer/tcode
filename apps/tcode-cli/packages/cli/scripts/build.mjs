@@ -203,6 +203,8 @@ export const resolveBuildAliases = ({
     "../../packages/shared/src/tcodeEndpoint.ts",
   ),
   "@tcode/shared/node": resolve(rootDirectory, "../../packages/shared/src/node.ts"),
+  // 复用上游 MCP Apps 子入口映射，防止通用别名把 index.ts 当成目录拼接。
+  "@tcode/shared/mcp-apps": resolve(rootDirectory, "../../packages/shared/src/mcp-apps/index.ts"),
   "@tcode/shared": resolve(rootDirectory, "../../packages/shared/src/index.ts"),
   "@tcode/core": resolve(cliDirectory, "../core/dist/index.js"),
 });

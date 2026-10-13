@@ -372,3 +372,23 @@ rg -n -i "\bk[c]ode\b|k[c]ode-|-k[c]ode|_k[c]ode|k[c]ode_" . -g '!node_modules' 
 - 部分客户端遗留账号措辞仍在 conversationShare.import.notFound、settings.mcp.failure.not_authenticated、settings.usage.entitlementLoginRequired；它们不是Hub重做界面的语言规则。
 - Host“获取模型列表”不尊重环境/设置HTTP代理的既有现象，最终正向对照仍观察到直连，不能以捕获代理空日志单独判断外联。
 - 本轮没有更改不相关本地代码，也没有整体格式化无关文件。用户明确人工通过之前目标保持进行中。
+
+<!-- upstream-sync-aac475 -->
+
+完整桌面类型检查必须先于生产构建执行。`pnpm exec tsc -b packages/desktop --pretty false` 会向 `out/host` 等目录输出普通模块，不能把检查后的目录直接当成运行或发版产物，也不能与生产构建、打包或运行验收并行。检查结束后执行 `TCODE_ENV=production` 的桌面生产构建，再打包并验证同一份稳定产物；在 Windows PowerShell 中按本手册的环境变量设置方式操作。
+
+## 本轮上游同步的开发与验证入口
+
+来源固定为 ZCode 提交 aac4755666d09fdcd70272fcf063c077a639015f，范围与本地适配见 [同步记录](./upstream-sync-aac475.md) 和 [规格](./upstream-sync.spec.md)。按能力移植，不整仓合并，不恢复官方账号、套餐、闲时任务、遥测、手机中继或 Server 直连。
+
+测试入口仍以各包当前 package.json 和测试文件为准。本轮移植的测试、Vitest 4.1.1、WDIO 9 / electron-service 9.2.1、覆盖率工具、分片、fixture 准入和报告 viewer 放在 .codex-runtime/upstream-sync/qa，未成为新的根仓库 CI。报告服务只监听回环，测试使用隔离的数据根。不得通过模糊的 tests 参数选择全部上游测试；先枚举实际文件清单，再执行并保存清单和结果。
+
+pnpm typecheck 的桌面范围包含 Host；检查全部桌面子工程时另执行 pnpm exec tsc -b packages/desktop --pretty false，覆盖 Main、Host、Scheduler、Preload、Renderer。必须同时执行 pnpm lint、格式及架构检查。文档内容、许可、固定 vendor 字节不应被格式化工具意外重写。
+
+真实 Electron 夹具需要当前构建的 Agent 和 renderer，不能复用历史安装包作为新证据。Windows 上测试长目录会触发 Chromium IndexedDB 路径限制，可临时映射 .codex-runtime 到空闲盘符，文件实际仍位于该目录，结束撤销映射。用于布局断言的夹具可以关闭原生窗口遮挡优化，报告要说明测试条件；不得用超时或伪造动画帧掩盖产品同步问题。
+
+网络相关验收包括设置完整读取/保存、默认关闭、允许列表与 CSP、内网 HTTP/WS、代理变化期间的旧请求拒绝、维护暂停、实例撤销、窗口清理及固定离线脚本。页面登记和网络更新共用 Main 串行入口，Renderer 只响应失效事件，经既有 prepare 创建新实例。
+
+<!-- aac475-final-notes -->
+
+本轮最终包先由原构建流程生成解包目录，再用同一版本 electron-builder 的 --prepackaged 参数生成 NSIS 安装器；该恢复方式用于构建环境无法启动 makensis 的场景，须保留成功的解包目录，随后执行原版更新清单、运行时依赖校验和安装升级验收。正式包验证同时采集 Renderer JavaScript 与 Main/Host/CLI 可用 V8 执行记录；这些记录只表示已执行范围，不表示全源码或所有硬件覆盖。

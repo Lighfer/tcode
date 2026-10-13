@@ -2,12 +2,15 @@ import { recordArmsCustomEventForE2E } from "@tcode/ui";
 import { DesktopCommandIds, buildLocalMediaPreviewUrl, type IPlatformService } from "@tcode/shared";
 
 import { desktopBrowserPlatformBridge } from "./desktopBrowserPlatformBridge.js";
+import { createDesktopPluginSandboxPlatform } from "./plugin-sandbox/desktopPluginSandboxPlatform.js";
 
 export function createDesktopPlatform(options: {
   isLocalDevelopmentRuntime: boolean;
 }): IPlatformService {
   return {
     canSelectFilePath: true,
+    // preload 端口须经既有平台工厂注入，否则真实桌面会误判插件页面与网络设置不可用。
+    pluginSandbox: createDesktopPluginSandboxPlatform(),
     createLocalMediaPreviewUrl: buildLocalMediaPreviewUrl,
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
     selectDirectory: () => window.tcode.selectDirectory(),
@@ -161,5 +164,17 @@ export function createDesktopPlatform(options: {
     setTitleBarTheme: (theme) => window.tcode.setTitleBarTheme(theme),
     getDeviceId: () =>
       (window as Window & { __TCODE_DEVICE_ID__?: string }).__TCODE_DEVICE_ID__ ?? "",
+    onEmbeddedBrowserPermissionPrompt: (handler) =>
+      window.tcode.onEmbeddedBrowserPermissionPrompt?.(handler) ?? (() => {}),
+    resolveEmbeddedBrowserPermissionPrompt: (request) =>
+      window.tcode.resolveEmbeddedBrowserPermissionPrompt?.(request),
+    getEmbeddedBrowserSitePermissions: () =>
+      window.tcode.getEmbeddedBrowserSitePermissions?.() ?? Promise.resolve({}),
+    setEmbeddedBrowserSitePermission: (request) =>
+      window.tcode.setEmbeddedBrowserSitePermission?.(request) ?? Promise.resolve({}),
+    clearEmbeddedBrowserSitePermissions: () =>
+      window.tcode.clearEmbeddedBrowserSitePermissions?.() ?? Promise.resolve({}),
+    resetEmbeddedBrowserSitePermission: (request) =>
+      window.tcode.resetEmbeddedBrowserSitePermission?.(request) ?? Promise.resolve({}),
   };
 }

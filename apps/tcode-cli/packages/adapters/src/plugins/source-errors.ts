@@ -1,6 +1,6 @@
 import type { PluginDiagnosticCode } from "@tcode/contracts";
 
-class PluginSourceMaterializationError extends Error {
+export class PluginSourceMaterializationError extends Error {
   readonly diagnosticCode: PluginDiagnosticCode;
 
   constructor(diagnosticCode: PluginDiagnosticCode, message: string, options?: ErrorOptions) {

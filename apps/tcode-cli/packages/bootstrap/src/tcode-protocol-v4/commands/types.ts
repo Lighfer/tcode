@@ -75,6 +75,8 @@ export interface V4SessionRecordView {
 }
 
 export interface V4CommandCoreHost {
+  /** 清理宿主派生的待执行视图；接受队列仍归 Core 所有。 */
+  clearQueuedTurnExecutions?(sessionId: string): void;
   /** 会话查找（同一注册表对象引用；不存在返回 undefined → handler 拒绝）。 */
   getRecord(sessionId: string): V4SessionRecordView | undefined;
   logger?: V4CommandLogger;

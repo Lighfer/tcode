@@ -25,6 +25,8 @@ export interface ComputerUseRuntime {
 }
 
 export interface ComputerUseRuntimeOptions {
+  pluginRoot?: string;
+  electronVersion?: string;
   brokerSocketPath?: string;
   refreshMarkerPath?: string;
   ensureBrokerAvailable?: () => Promise<void>;

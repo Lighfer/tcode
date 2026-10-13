@@ -90,8 +90,6 @@ function buildRemoteTargetTelemetryKey(target: RemoteTarget): string {
       return `wsl:${target.distro?.trim() || "default"}\0${target.user?.trim() ?? ""}`;
     case "docker":
       return `docker:${target.container}`;
-    case "server":
-      return `server:${normalizeServerRemoteUrlForComparison(target.url)}`;
   }
 }
 

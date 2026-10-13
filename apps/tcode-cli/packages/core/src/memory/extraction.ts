@@ -5,7 +5,7 @@ import type { MemoryManifestEntry } from "./recall/types.js";
 
 const MINIMUM_USER_WORDS = 3;
 
-type MemoryExtractionExecutionStatus = "success" | "no-op" | "error" | "aborted";
+export type MemoryExtractionExecutionStatus = "success" | "no-op" | "error" | "aborted";
 
 export interface MemoryExtractionSnapshot {
   boundaryMessageId: MessageId;
@@ -65,7 +65,7 @@ export function buildMemoryExtractionPrompt(input: {
   ].join("\n");
 }
 
-function evaluateMemoryExtraction(
+export function evaluateMemoryExtraction(
   snapshot: MemoryExtractionSnapshot,
   cursor: MessageId | undefined,
 ): MemoryExtractionDecision {

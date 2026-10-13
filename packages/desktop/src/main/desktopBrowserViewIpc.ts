@@ -12,6 +12,7 @@ import {
   type BrowserViewScreenshotSurfaceReadyPayload,
 } from "@tcode/shared";
 import { registerBrowserDataIpcHandlers } from "./desktopBrowserDataIpc.js";
+import { getPluginSandboxHost } from "./pluginSandbox/index.js";
 
 export type AttachBrowserGuest = (
   key: string,
@@ -266,7 +267,11 @@ export function registerDesktopBrowserIpcHandlers(
     reportBrowserScreenshotSurfaceReady,
     residencyHandlers,
   );
-  registerBrowserDataIpcHandlers(logger);
+  registerBrowserDataIpcHandlers(logger, {
+    clearPluginBrowserData: async () => {
+      await getPluginSandboxHost()?.clearBrowserData();
+    },
+  });
 }
 
 function parseBrowserTabScope(payload: BrowserViewCloseTabRequest): BrowserViewCloseTabRequest {

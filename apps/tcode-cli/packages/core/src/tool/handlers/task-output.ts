@@ -170,7 +170,7 @@ function getTaskOutputInputFailure(
   return undefined;
 }
 
-function formatTaskOutputModelContent(output: unknown): string {
+export function formatTaskOutputModelContent(output: unknown): string {
   const parsed = TaskOutputResultSchema.parse(output);
   const blocks = [`<retrieval_status>${parsed.retrieval_status}</retrieval_status>`];
   const task = parsed.task;
@@ -196,7 +196,7 @@ function formatTaskOutputModelContent(output: unknown): string {
   return blocks.join("\n\n");
 }
 
-function truncateTaskOutput(
+export function truncateTaskOutput(
   output: string,
   outputPath: string,
   configuredValue = process.env.TASK_MAX_OUTPUT_LENGTH,
@@ -209,7 +209,7 @@ function truncateTaskOutput(
   return prefix + output.slice(-tailLength);
 }
 
-function resolveTaskOutputLength(configuredValue = process.env.TASK_MAX_OUTPUT_LENGTH): number {
+export function resolveTaskOutputLength(configuredValue = process.env.TASK_MAX_OUTPUT_LENGTH): number {
   if (!configuredValue) return TASK_OUTPUT_DEFAULT_LENGTH;
   const parsed = Number.parseInt(configuredValue, 10);
   if (Number.isNaN(parsed) || parsed <= 0) return TASK_OUTPUT_DEFAULT_LENGTH;

@@ -46,6 +46,8 @@ sequenceDiagram
 
 ## 2. 分享服务不可达时的预检提示
 
+同步 ZCode 3.15.1 的工具内嵌图片转换：预检与发布使用同一确定性转换，将合法 inline 图片纳入已有 artifact，检查 base64、MIME、大小和能力。服务端沿 Hub 与现有设备令牌契约，旧分享保持可读；格式失败不能发布半份内容。新增真实文件、转换和 Hub 契约验收位于 .codex-runtime/upstream-sync/qa。
+
 - 预检请求在传输层失败且错误类型为 `network`（连接失败、超时、上游 5xx）时，预检面板显示明确的连接失败提示，包含用户可执行的动作（检查网络或服务地址后重试）。
 - 该失败用 `scope = "transport"`、`code = "service_unreachable"` 的 issue 表达；发布失败的既有提示 `conversationShare.error.network` 保持不变。
 - 未分类的传输失败仍归入 `unknown`。

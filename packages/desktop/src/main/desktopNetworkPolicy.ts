@@ -1,5 +1,5 @@
 import { X509Certificate } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import type { ProxyConfig, Session } from "electron";
 import { EMBEDDED_BROWSER_PARTITION } from "./browserDataManager.js";
 
@@ -89,7 +89,7 @@ export async function applyDesktopChromiumNetworkPolicies(
   );
 }
 
-async function applyDesktopSessionNetworkPolicy(
+export async function applyDesktopSessionNetworkPolicy(
   targetSession: Session,
   settings: DesktopNetworkPolicySettings,
   logger: DesktopNetworkPolicyLogger,
@@ -106,7 +106,7 @@ async function applyDesktopSessionNetworkPolicy(
   // 全放行比自定义 CA 更宽松，两者同时配置时按前者生效，避免出现「开了开关仍被拒」的困惑。
   const verifyProc = options.allowInsecureCertificates
     ? createInsecureCertificateVerifyProc()
-    : createCustomCaCertificateVerifyProcFromFile(settings.httpProxyCaCertPath, logger);
+    : await createCustomCaCertificateVerifyProcFromFile(settings.httpProxyCaCertPath, logger);
   targetSession.setCertificateVerifyProc(verifyProc);
 
   const bypassState = proxyConfig.proxyBypassRules ? "enabled" : "disabled";
@@ -150,17 +150,17 @@ function buildElectronProxyConfig(
   return proxyConfig;
 }
 
-function createCustomCaCertificateVerifyProcFromFile(
+async function createCustomCaCertificateVerifyProcFromFile(
   caCertPath: string | undefined,
   logger: Pick<DesktopNetworkPolicyLogger, "warn">,
-): CertificateVerifyProc | null {
+): Promise<CertificateVerifyProc | null> {
   const trimmed = caCertPath?.trim();
   if (!trimmed) {
     return null;
   }
 
   try {
-    const trustedFingerprints = readCustomCaFingerprintsFromPem(readFileSync(trimmed, "utf8"));
+    const trustedFingerprints = readCustomCaFingerprintsFromPem(await readFile(trimmed, "utf8"));
     if (trustedFingerprints.size === 0) {
       logger.warn(`[desktop-network] custom CA file contains no certificates: ${trimmed}`);
       return null;

@@ -5,8 +5,12 @@
 // task-realtime.ts 保留旧协议兼容接口；本文件集中定义对应的运行时 schema。
 
 import { z } from "zod";
-import type { TCodeTaskMigrationSource, TCodeTaskMode } from "./tcode-task-types-core.js";
-import { tcodeAgentProviderSchema } from "./tcode-agent-policy.js";
+import type {
+  TCodeTaskMigrationSource,
+  TCodeTaskMode,
+  TaskStreamMirrorableEvent,
+} from "./tcode-task-types-core.js";
+import { legacyTCodeProviderSchema } from "./tcode-agent-policy.js";
 import { tcodePermissionResponseSchema } from "./tcode-protocol-legacy-types.js";
 // merge 冲突解决：两侧分别在相邻行新增独立 import（本分支 hook trust review
 // 决策 schema、staging telemetry error attribution schema），二者无语义交集，均保留。
@@ -15,10 +19,15 @@ import { errorAttributionSchema } from "./tcode-protocol-v4/snapshot.js";
 
 const nonEmptyString = z.string().trim().min(1);
 const tcodeTaskModeRealtimeValues = [
+  "default",
   "yolo",
+  "guarded",
   "plan",
   "edit",
+  "acceptEdits",
   "auto",
+  "dontAsk",
+  "bypassPermissions",
   "autoEdit",
   "build",
 ] as const satisfies readonly TCodeTaskMode[];
@@ -57,7 +66,8 @@ const taskMetaRealtimeSchema = z.object({
   mode: z.enum(tcodeTaskModeRealtimeValues),
   model: z.string().optional(),
   runtimeEpoch: z.number().int().nonnegative().optional(),
-  provider: tcodeAgentProviderSchema.optional(),
+  // relay payload 可能由旧版本桌面投影；历史 provider 值在此归一为 glm。
+  provider: legacyTCodeProviderSchema.optional(),
   migrationSource: z.enum(tcodeTaskMigrationSourceRealtimeValues).optional(),
   forkedFromTaskId: nonEmptyString.optional(),
   unreadAt: z.number().int().nonnegative().optional(),
@@ -217,7 +227,9 @@ const taskStreamMirrorableEventSchema = z
     taskId: nonEmptyString,
     traceId: nonEmptyString,
   })
-  .passthrough();
+  // 旧镜像通道保留跨版本事件字段；信封在此校验，具体事件仍由现有投影按类型消费。
+  .passthrough()
+  .transform((event) => event as TaskStreamMirrorableEvent);
 const taskStreamMirrorUserMessagePublishOpSchema = z
   .object({
     kind: z.literal("user_message"),

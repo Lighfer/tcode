@@ -26,6 +26,7 @@ import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js"
 import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 import { useSkillStore } from "@/store/skillStore.js";
 import { formatImportSummary } from "./browserImportSummary.js";
+import { PluginPageNetworkSetting } from "./PluginPageNetworkSetting.js";
 
 const OFFICIAL_BROWSER_USE_PLUGIN_ID = "browser-use@tcode-plugins-official";
 
@@ -244,6 +245,7 @@ export function BrowserSettingsSection({
 
   return (
     <div className="space-y-5">
+      {isDesktop ? <PluginPageNetworkSetting /> : null}
       <section className="space-y-3">
         <SettingsGroupCard>
           <SettingsRow

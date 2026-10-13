@@ -6,6 +6,7 @@ import type {
   TCodeMessageWithParts,
   ModelSelection,
   TCodePermissionRequestParams,
+  TCodeProviderRuntimeHeadersRequestParams,
   TCodeUserInputRequestParams,
   TCodeUserInputResponse,
   TCodeSessionInfo,
@@ -18,6 +19,7 @@ import type {
   TCodeWorkspacePresentation,
 } from "@tcode/shared";
 import { createServiceDescriptor } from "#src/descriptors.js";
+import type { ProviderRuntimeHeadersUiResponse } from "#src/tcode-agent/tcodeAgent.js";
 
 export interface TCodeSessionWorkspaceTarget {
   workspacePath: string;
@@ -93,6 +95,11 @@ export interface TCodeSessionSetModeParams extends TCodeTaskTarget {
   expectedRevision?: number;
 }
 
+export interface TCodeSessionRespondProviderRuntimeHeadersParams extends TCodeTaskTarget {
+  requestId: string;
+  response: ProviderRuntimeHeadersUiResponse;
+}
+
 export interface TCodeSessionSubscribeParams extends TCodeTaskTarget {
   deliveryKind: TCodeDeliveryKind;
   afterSeq?: number;
@@ -113,6 +120,7 @@ export type TCodeSessionServiceEvent =
       requestId: string;
       response: TCodeUserInputResponse;
     }
+  | { type: "providerRuntimeHeaders.request"; request: TCodeProviderRuntimeHeadersRequestParams }
   | { type: "snapshot"; snapshot: TCodeSessionStateSnapshot };
 
 export interface TCodeSessionInitializeResult {
@@ -152,7 +160,9 @@ export interface ITCodeSessionService {
   setModel(params: TCodeSessionSetModelParams): Promise<TCodeSessionStateSnapshot>;
   setThoughtLevel(params: TCodeSessionSetThoughtLevelParams): Promise<TCodeSessionStateSnapshot>;
   setMode(params: TCodeSessionSetModeParams): Promise<TCodeSessionStateSnapshot>;
-  // renderer 订阅面走 agentService 的 conversation/sessions-index 帧通道。
+  // M5 删波次 2：onDynamicSessionEvent（旧 session/subscribe 词表的 renderer 订阅面）
+  // 已删除——v4 UI 走 agentService 的 conversation/sessions-index 帧通道，
+  // 该方法在 renderer 侧已无任何调用者（grep packages/ui packages/desktop 为零）。
 }
 
 export const ITCodeSessionService = createServiceDescriptor<ITCodeSessionService>(

@@ -1,4 +1,11 @@
 import type {
+  EmbeddedBrowserPermissionPromptEvent,
+  EmbeddedBrowserPermissionResolveRequest,
+  EmbeddedBrowserSitePermissionUpdateRequest,
+  EmbeddedBrowserSitePermissionResetRequest,
+  EmbeddedBrowserSitePermissionsSnapshot,
+} from "@tcode/shared";
+import type {
   HubMessageInboxEntry,
   DesktopCommandId,
   DesktopZoomState,
@@ -55,6 +62,38 @@ import type {
 declare global {
   interface Window {
     tcode: {
+      reportArmsCustomEvent: import("@tcode/shared").IPlatformService["reportArmsCustomEvent"];
+      reportLocalTtftBatch: NonNullable<
+        import("@tcode/shared").IPlatformService["reportLocalTtftBatch"]
+      >;
+      createTempTextAttachment: NonNullable<
+        import("@tcode/shared").IPlatformService["createTempTextAttachment"]
+      >;
+      loadMcpFromUserDirectory: NonNullable<
+        import("@tcode/shared").IPlatformService["loadMcpFromUserDirectory"]
+      >;
+      saveMcpToUserDirectory: NonNullable<
+        import("@tcode/shared").IPlatformService["saveMcpToUserDirectory"]
+      >;
+      migrateLegacyCommonMcp: NonNullable<
+        import("@tcode/shared").IPlatformService["migrateLegacyCommonMcp"]
+      >;
+      onShareImport: NonNullable<import("@tcode/shared").IPlatformService["onShareImport"]>;
+      setShortcutRecordingActive: NonNullable<
+        import("@tcode/shared").IPlatformService["setShortcutRecordingActive"]
+      >;
+      onCloseActiveContextRequest: NonNullable<
+        import("@tcode/shared").IPlatformService["onCloseActiveContextRequest"]
+      >;
+      getWindowControlsOverlayMetrics: NonNullable<
+        import("@tcode/shared").IPlatformService["getWindowControlsOverlayMetrics"]
+      >;
+      onWindowControlsOverlayChanged: NonNullable<
+        import("@tcode/shared").IPlatformService["onWindowControlsOverlayChanged"]
+      >;
+      getTCodeStdioTapDevState: NonNullable<
+        import("@tcode/shared").IPlatformService["getTCodeStdioTapDevState"]
+      >;
       connectRemote(
         options: RemoteTarget,
         requestId?: string,
@@ -71,7 +110,7 @@ declare global {
         remoteSessionId: string;
         workspacePath: string;
         workspaceIdentity?: string;
-      }): Promise<BrowserGuestAttachResult>;
+      }): Promise<void>;
       /** 释放当前窗口里的远程 session */
       disposeRemoteSession(sessionId: string): Promise<void>;
       /** 检查本机 Docker daemon 是否可用 */
@@ -235,7 +274,7 @@ declare global {
         remoteSessionId?: string;
         sessionId?: string;
         residencyGeneration?: number;
-      }): Promise<void>;
+      }): Promise<BrowserGuestAttachResult>;
       /** 重建 `<webview>` 前让 main 精确断开旧 guest 的 CDP。 */
       browserViewDetachGuest?(payload: { key: string; webContentsId: number }): Promise<boolean>;
       browserViewCloseTab?(payload: BrowserViewCloseTabRequest): Promise<void>;
@@ -314,6 +353,44 @@ declare global {
       getSystemLocale?(): Promise<Locale>;
       /** 同步标题栏亮暗色 */
       setTitleBarTheme(theme: DesktopTitleBarTheme): Promise<void>;
+      /** 注册内置浏览器网页权限/源选择/设备选择弹窗请求，返回 disposer */
+      onEmbeddedBrowserPermissionPrompt?(
+        handler: (event: EmbeddedBrowserPermissionPromptEvent) => void,
+      ): () => void;
+
+      /** 回传用户对内置浏览器权限弹窗的决策 */
+      resolveEmbeddedBrowserPermissionPrompt?(
+        request: EmbeddedBrowserPermissionResolveRequest,
+      ): void;
+
+      /** 读取内置浏览器站点权限记录（设置页「网站权限」） */
+      getEmbeddedBrowserSitePermissions?(): Promise<EmbeddedBrowserSitePermissionsSnapshot>;
+
+      /** 修改/删除单条站点权限 */
+      setEmbeddedBrowserSitePermission?(
+        request: EmbeddedBrowserSitePermissionUpdateRequest,
+      ): Promise<EmbeddedBrowserSitePermissionsSnapshot>;
+
+      /** 清空全部站点权限记录 */
+      clearEmbeddedBrowserSitePermissions?(): Promise<EmbeddedBrowserSitePermissionsSnapshot>;
+
+      /** 重置单个站点的全部权限记录 */
+      resetEmbeddedBrowserSitePermission?(
+        request: EmbeddedBrowserSitePermissionResetRequest,
+      ): Promise<EmbeddedBrowserSitePermissionsSnapshot>;
+    };
+    /** 插件 UI 沙箱 preload 命名空间；旧 preload 下为 undefined。 */
+    tcodePluginSandbox?: {
+      onNetworkPolicyChanged?(handler: () => void): () => void;
+      onBrowserDataCleared?(handler: () => void): () => void;
+      refreshNetworkPolicy?(): Promise<void>;
+      supportsRetainedMove?: boolean;
+      copyImage?(
+        input: import("@tcode/shared/mcp-apps").PluginSandboxCaptureRequest,
+      ): Promise<void>;
+      getOwnerWebContentsId(): Promise<number>;
+      disposeSandbox(sandboxId: string, initId?: number): Promise<void>;
+      consumeUserGesture(sandboxId: string): Promise<boolean>;
     };
   }
 }

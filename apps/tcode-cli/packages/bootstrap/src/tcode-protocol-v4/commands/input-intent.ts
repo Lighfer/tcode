@@ -5,6 +5,8 @@ import type { SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
 import { commandAdmissionOf } from "./executor.js";
 
 interface CanonicalCommandIntent {
+  outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
+  source?: TurnInputIntentMetadata["source"];
   kind: "sendText" | "sendGoalCommand";
   text: string;
   modelSelection?: ModelSelection;
@@ -49,6 +51,16 @@ export function inputIntentMetadata(
     // live intent 过去只带 kind/来源，projection 只能回退可见 command 文案；
     // goal 的 displayText（如 `/GoAl replace X`）不是 runtime 已解析的 canonical objective。
     text: options.text,
+    ...(() => {
+      const payload = envelope.payload as { source?: TurnInputIntentMetadata["source"]; firstInput?: { source?: TurnInputIntentMetadata["source"] } };
+      const source = envelope.type === "createSession" ? payload.firstInput?.source : payload.source;
+      return source ? { source: structuredClone(source) } : {};
+    })(),
+    ...(() => {
+      const payload = envelope.payload as { outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"]; firstInput?: { outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"] } };
+      const snapshot = envelope.type === "createSession" ? payload.firstInput?.outputStyleSnapshot : payload.outputStyleSnapshot;
+      return snapshot === undefined ? {} : { outputStyleSnapshot: snapshot === null ? null : { ...snapshot } };
+    })(),
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
     ...(options.mode ? { mode: options.mode } : {}),
     ...(options.planEnabled !== undefined ? { planEnabled: options.planEnabled } : {}),
@@ -83,6 +95,8 @@ export function inputIntentMetadataFromCanonical(
     clientId: envelope.clientId || canonical.clientId || "cli",
     kind: canonical.kind,
     text,
+    ...(canonical.source ? { source: structuredClone(canonical.source) } : {}),
+    ...(canonical.outputStyleSnapshot !== undefined ? { outputStyleSnapshot: canonical.outputStyleSnapshot === null ? null : { ...canonical.outputStyleSnapshot } } : {}),
     ...(canonical.modelSelection ? { modelSelection: canonical.modelSelection } : {}),
     ...(canonical.mode ? { mode: canonical.mode } : {}),
     ...(canonical.planEnabled !== undefined ? { planEnabled: canonical.planEnabled } : {}),
@@ -116,6 +130,8 @@ export function inputIntentMetadataFromQueueItem(
     clientId: item.clientId,
     kind: item.kind,
     text: canonicalText,
+    ...(item.source ? { source: structuredClone(item.source) } : {}),
+    ...(item.outputStyleSnapshot !== undefined ? { outputStyleSnapshot: item.outputStyleSnapshot === null ? null : { ...item.outputStyleSnapshot } } : {}),
     ...(item.modelSelection ? { modelSelection: item.modelSelection } : {}),
     ...(item.mode ? { mode: item.mode } : {}),
     ...(item.planEnabled !== undefined ? { planEnabled: item.planEnabled } : {}),

@@ -1,21 +1,22 @@
 import { join } from "node:path";
 import type { AgentRuntimeConfig } from "@tcode/core";
 import type { PluginLoadOutcome } from "@tcode/contracts";
+import { resolveComputerUsePluginId } from "@tcode/shared";
 import {
   OFFICIAL_BROWSER_USE_PLUGIN_ID,
-  OFFICIAL_CUA_PLUGIN_ID,
 } from "./official-plugin-definitions.js";
 
-type RuntimeFeaturesConfig = NonNullable<AgentRuntimeConfig["runtimeFeatures"]>;
+export type RuntimeFeaturesConfig = NonNullable<AgentRuntimeConfig["runtimeFeatures"]>;
 
 export function resolvePluginRuntimeFeatures(
   pluginOutcome: Pick<PluginLoadOutcome, "plugins">,
+  options: { platform?: NodeJS.Platform } = {},
 ): RuntimeFeaturesConfig {
   const browserUsePlugin = pluginOutcome.plugins.find(
     (plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID && plugin.enabled,
   );
   const cuaPlugin = pluginOutcome.plugins.find(
-    (plugin) => plugin.id === OFFICIAL_CUA_PLUGIN_ID && plugin.enabled,
+    (plugin) => plugin.id === resolveComputerUsePluginId(options.platform ?? process.platform) && plugin.enabled,
   );
   if (!browserUsePlugin && !cuaPlugin) {
     return {};

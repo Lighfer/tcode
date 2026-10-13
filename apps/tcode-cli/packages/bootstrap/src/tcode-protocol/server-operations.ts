@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- TCode Protocol 的 session/workspace 方法共享同一个 server context 与 snapshot helpers，迁移期先集中维护。 */
 import { observeSessionDebug } from "./session-debug.js";
+import { abortMcpUiToolCallsForSession, clearMcpUiAppToolsForSession } from "./mcp-ui/index.js";
 import {
   TASK_LIST_SESSION_TYPES,
   isTaskListSessionType,
@@ -2716,6 +2717,10 @@ export async function closeSession(context: TCodeProtocolAgentServerContext, raw
     return { closed: false };
   }
   record.unsubscribe?.();
+  // 漏接上游关闭清理会让采样仍等待模型、旧页面凭证继续存活；先撤销实例及调用，再释放运行时。
+  abortMcpUiToolCallsForSession(params.sessionId);
+  clearMcpUiAppToolsForSession(context, params.sessionId);
+  await record.app.unsubscribeMcpResourcesForUi?.(`${params.sessionId}|`).catch(() => 0);
   await record.app.close?.();
   // v4 通道：会话关闭同时清 publisher / 订阅调度；重开会话走 snapshot 冷启动。
   // dispose 必须先于注册表删除——gateway 靠 getSessionWorkspaceId

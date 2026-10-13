@@ -19,7 +19,7 @@ export const browserTabSummarySchema = z
      * 先绑定并读取当前页面，而不是误读 session 默认 tab。
      */
     active: z.boolean().optional(),
-    lifecycle: z.enum(["active", "deliverable", "handoff"]).optional(),
+    lifecycle: z.enum(["active", "deliverable", "handoff", "closed"]).optional(),
   })
   .strict();
 export type BrowserTabSummary = z.infer<typeof browserTabSummarySchema>;

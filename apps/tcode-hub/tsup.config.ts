@@ -1,7 +1,9 @@
 import { defineConfig } from "tsup";
+import { readHubVersion } from "./scripts/image-package/hubVersion.mjs";
 
 // 镜像内只放单文件 bundle，运行时不再需要 node_modules，因此依赖全部内联。
 export default defineConfig({
+  define: { __TCODE_HUB_VERSION__: JSON.stringify(await readHubVersion()) },
   entry: { hub: "src/main.ts" },
   outDir: "dist",
   format: "esm",

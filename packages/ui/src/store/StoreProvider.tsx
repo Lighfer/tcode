@@ -16,7 +16,7 @@ import type { IBroadcastService } from "@tcode/services";
 import { createTCodeStore, type TCodeStore, type TCodeState } from "./index.js";
 
 // 导出 Context 供测试直接注入已构造的 store 实例（如跨窗口广播抑制用例）。
-const StoreContext = createContext<TCodeStore | null>(null);
+export const StoreContext = createContext<TCodeStore | null>(null);
 
 export function StoreProvider({
   broadcastService,

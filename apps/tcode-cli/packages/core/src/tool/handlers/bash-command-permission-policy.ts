@@ -91,7 +91,7 @@ export function resolveBashPermissionRulePolicy(
   return createBashPermissionRulePolicy(command, context);
 }
 
-function createBashPermissionRulePolicy(
+export function createBashPermissionRulePolicy(
   command: string,
   context?: ToolRuntimePermissionCapabilityContext,
 ): ToolPermissionRulePolicy {

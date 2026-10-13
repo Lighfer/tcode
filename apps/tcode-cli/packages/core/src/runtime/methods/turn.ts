@@ -104,7 +104,14 @@ export async function executeTurnCommand(
   // 初始化期间发生的切模会越过 admission 边界，错误影响已经开始的 Turn。
   // 这里在任何 await 之前冻结本轮事实；后续配置变化只作用于下一轮。
   const admittedModelSelection = options?.intent?.modelSelection ?? this.getSessionModelSelection();
-  const admittedOutputStyle = this.config.outputStyle;
+  const capturedStyle = options?.intent?.outputStyleSnapshot;
+  const admittedOutputStyle = capturedStyle === undefined ? this.config.outputStyle
+    : capturedStyle === null ? undefined : { name: capturedStyle.name, prompt: capturedStyle.prompt };
+  if (capturedStyle !== undefined) {
+    // 只在本轮开始时使用提交快照，队列中的旧输入不受后续风格编辑或切换影响。
+    this.config.outputStyle = admittedOutputStyle;
+    rebuildContextPrefix(this);
+  }
   const compactInstructions = parseCompactCommand(input);
   const rewindCommand = parseRewindCommand(input);
   const turnId = startReservation?.turnId ?? createTurnId();
@@ -545,7 +552,19 @@ export async function executeTurnCommand(
                 : { epilogueStart: options.epilogueStart }),
             },
           );
-          // 标题生成以前等主 turn 成功后才启动，用户 stop/cancel 首轮请求时
+        }
+
+        // 配置读取曾早于输入展示/持久化，失败会让已发送消息从界面消失。
+        // 在原有输入记录后固定本轮定义，错误/取消复用本层收尾，且不启动标题或模型请求。
+        await this.prepareAgentDefinitions({
+          signal: turnAbortSignal,
+          traceContext: turnTraceContext,
+        });
+
+        throwIfTurnAborted(turnAbortSignal);
+
+        if (options?.skipInputRecord !== true && options?.inputVisibility !== "model-only") {
+          // 修复原因：标题生成以前等主 turn 成功后才启动，用户 stop/cancel 首轮请求时
           // generated title 永远没有机会发起。首条 query 持久化后即可异步生成，避免被主链路取消拖死。
           const titleGenerationStarted = maybeStartSessionTitleGeneration.call(
             this,
@@ -603,6 +622,7 @@ export async function executeTurnCommand(
             : {}),
           modelStepCount: 0,
           historyRoundCount: 0,
+          completedRealToolResultBatch: false,
           reactiveCompactAttemptedInCurrentModelStep: false,
           repeatedToolCallSignature: undefined,
           repeatedToolCallStreakCount: 0,

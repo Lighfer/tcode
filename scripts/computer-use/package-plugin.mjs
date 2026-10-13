@@ -1,0 +1,225 @@
+import { createHash } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import { createRequire } from "node:module";
+import { prepareOriginalRuntime } from "./prepare-original-runtime.mjs";
+import { adaptWindowsHelper } from "./adapt-windows-helper.mjs";
+import { buildWindowsAutomationBridge } from "./build-windows-bridge.mjs";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(new URL("../../packages/services/package.json", import.meta.url));
+const { ZipFile } = require("yazl");
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+export async function packageComputerUsePlugin({ source, output, version = "0.6.5" }) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("插件版本必须为已确认的三段式版本号");
+  if (version === "0.6.4")
+    throw new Error("0.6.4 已发布；修复内容必须使用已确认的新版本，不能重建替换原包");
+  const extracted = resolve(source, "computer-use-extracted");
+  const out = resolve(output);
+  const root = join(out, `computer-use-${version}`);
+  await mkdir(root, { recursive: true });
+  const records = [];
+  for (const [from, to] of [
+    ["packages/zcode-cua-plugin/docs", "docs"],
+    ["packages/zcode-cua-plugin/skills", "skills"],
+    ["packages/node-repl-host/node_modules", "runtime/node_modules"],
+    ["tools/cua-helper", "runtime/helper"],
+  ]) {
+    await cp(join(extracted, from), join(root, to), { recursive: true, dereference: false });
+    for (const path of await files(join(extracted, from)))
+      records.push({
+        file: `${to}/${relative(join(extracted, from), path).replaceAll("\\", "/")}`,
+        source: relative(extracted, path).replaceAll("\\", "/"),
+        sourceSha256: sha256(await readFile(path)),
+      });
+  }
+  await mkdir(join(root, "scripts"), { recursive: true });
+  const sdkSource = await readFile(
+    join(extracted, "packages/zcode-cua-plugin/scripts/computer-use-client.mjs"),
+    "utf8",
+  );
+  const sdk = sdkSource.replaceAll(
+    'Symbol.for("zcode.node-repl.computer-use-bridge")',
+    'Symbol.for("tcode.node-repl.computer-use-bridge")',
+  );
+  await writeFile(join(root, "scripts/computer-use-client.mjs"), sdk);
+  records.push({
+    file: "scripts/computer-use-client.mjs",
+    source: "packages/zcode-cua-plugin/scripts/computer-use-client.mjs",
+    sourceSha256: sha256(sdkSource),
+    adaptations: ["桥接 Symbol 改为 TCode 现有宿主名称"],
+  });
+  await prepareOriginalRuntime(
+    join(extracted, "packages/node-repl-host/dist/mcp/server.js"),
+    join(root, "runtime/computer-use.mjs").replaceAll("\\", "/"),
+  );
+  const helperPath = join(root, "runtime/helper/dist/windows-helper.js");
+  const adaptedHelper = adaptWindowsHelper(await readFile(helperPath, "utf8"));
+  await writeFile(helperPath, adaptedHelper.source);
+  const helperRecord = records.find(
+    (record) => record.file === "runtime/helper/dist/windows-helper.js",
+  );
+  helperRecord.adaptations = adaptedHelper.adaptations;
+  const bridgeDirectory = join(root, "runtime/helper/dist/tcode");
+  await mkdir(bridgeDirectory, { recursive: true });
+  await mkdir(join(root, "source/tcode"), { recursive: true });
+  await cp(
+    fileURLToPath(new URL("../../LICENSE", import.meta.url)),
+    join(root, "source/tcode/LICENSE"),
+  );
+  for (const name of [
+    "windows-live-elements.cjs",
+    "windows-automation-bridge.cjs",
+    "native/WindowsAutomationBridge.cs",
+  ]) {
+    const bytes = await readFile(fileURLToPath(new URL(name, import.meta.url)));
+    const target = name.endsWith(".cs")
+      ? "source/tcode/WindowsAutomationBridge.cs"
+      : `runtime/helper/dist/tcode/${name}`;
+    await writeFile(join(root, target), bytes);
+    records.push({
+      file: target,
+      source: `scripts/computer-use/${name}`,
+      sourceSha256: sha256(bytes),
+      adaptations: ["项目所有者批准的 Windows 修复适配源码"],
+    });
+  }
+  const bridgeBuild = await buildWindowsAutomationBridge(
+    join(bridgeDirectory, "windows-uia-bridge.exe"),
+  );
+  records.push({
+    file: "runtime/helper/dist/tcode/windows-uia-bridge.exe",
+    source: bridgeBuild.source,
+    sourceSha256: bridgeBuild.sourceSha256,
+    build: bridgeBuild,
+  });
+  // 文档只改品牌、环境变量和资源路径，不修改 SDK/API 语义。
+  for (const directory of ["docs", "skills"])
+    for (const path of await files(join(root, directory))) {
+      if (!/\.(md|json)$/.test(path)) continue;
+      const content = await readFile(path, "utf8");
+      await writeFile(
+        path,
+        content
+          .replaceAll("ZCODE_", "TCODE_")
+          .replaceAll("zcode-cua-plugin", "computer-use")
+          .replaceAll("ZCode", "TCode"),
+      );
+    }
+  await mkdir(join(root, ".tcode-plugin"), { recursive: true });
+  await mkdir(join(root, "source"), { recursive: true });
+  await cp(
+    join(extracted, "packages/zcode-cua-plugin/.zcode-plugin/plugin.json"),
+    join(root, "source/original-plugin.json"),
+  );
+  const manifest = {
+    name: "computer-use",
+    version,
+    description: "电脑控制：使用原版 Computer Use SDK 操作 Windows 应用、鼠标、键盘和界面元素。",
+    author: { name: "ZCode" },
+    license: "MIT AND Apache-2.0",
+    skills: "skills",
+  };
+  await writeFile(
+    join(root, ".tcode-plugin/plugin.json"),
+    JSON.stringify(manifest, null, 2) + "\n",
+  );
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify(
+      { name: "@tcode/computer-use-plugin", version, type: "module", private: true },
+      null,
+      2,
+    ) + "\n",
+  );
+  await writeFile(
+    join(root, "SOURCE-NOTICE.md"),
+    `# 来源与适配\n\n组件来自项目所有者提供的 ZCode 3.14.5 Windows x64 安装包。原版插件和 Computer Use 组件版本为 0.6.3；TCode 分发插件版本为 ${version}。原版插件清单声明 MIT，依赖自身的许可文件随包保留。完整来源清单、原文件和适配文件哈希见 provenance.json。\n\nWindows helper 沿用原版命名管道和控制协议；ax_native.node 未修改。项目所有者批准的三项修复为：按当前窗口树校验过期元素；使用 Windows UI Automation / EM_SETSEL 正确设置文本选区；粘贴等待剪贴板读取确认再恢复原内容。随包 windows-uia-bridge.exe 的 C# 源码、编译器版本及哈希单独记录；使用 Windows 自带 .NET Framework 4.x 和 UI Automation，不下载依赖。新增源码按本仓库 LICENSE 分发。\n\n原版 Windows 连接鉴权缺口按项目所有者决定保留，不能作为鉴权校验通过。macOS PiP 不在本包 Windows 功能承诺内。安装后默认关闭；启用和执行过程不下载运行依赖。\n`,
+  );
+  const integrity = {};
+  for (const path of await files(root)) {
+    const name = relative(root, path).replaceAll("\\", "/");
+    if (name === "computer-use-runtime.json" || name === "provenance.json") continue;
+    integrity[name] = sha256(await readFile(path));
+  }
+  const runtimeManifest = {
+    schemaVersion: 1,
+    pluginId: "computer-use@tcode-hub",
+    pluginVersion: version,
+    minimumClientVersion: "0.0.11",
+    platform: "win32",
+    arch: "x64",
+    electronVersion: "41.0.3",
+    runtimeEntry: "runtime/computer-use.mjs",
+    sdkEntry: "scripts/computer-use-client.mjs",
+    helperEntry: "runtime/helper/dist/windows-helper.js",
+    nativeAddon: "runtime/helper/build/Release/ax_native.node",
+    source: { application: "ZCode", version: "3.14.5", componentVersion: "0.6.3" },
+    files: integrity,
+  };
+  // 安装包的已核验哈希独立记录，不以适配后的文件哈希替代原始来源证据。
+  runtimeManifest.source.installerSha256 =
+    "50dd7533bc2f64ffd762465aa825072dd3f801e80027f3dc96a07cdf413f816e";
+  await writeFile(
+    join(root, "computer-use-runtime.json"),
+    JSON.stringify(runtimeManifest, null, 2) + "\n",
+  );
+  await writeFile(
+    join(root, "provenance.json"),
+    JSON.stringify({ source: runtimeManifest.source, records, files: integrity }, null, 2) + "\n",
+  );
+  const archive = join(out, `computer-use-${version}-win32-x64.zip`);
+  const zip = new ZipFile();
+  const stream = createWriteStream(archive);
+  const done = new Promise((res, rej) => {
+    stream.on("close", res);
+    stream.on("error", rej);
+    zip.outputStream.on("error", rej);
+  });
+  zip.outputStream.pipe(stream);
+  for (const path of await files(root))
+    zip.addFile(path, relative(root, path).replaceAll("\\", "/"));
+  zip.end();
+  await done;
+  const archiveHash = sha256(await readFile(archive));
+  await writeFile(`${archive}.sha256`, `${archiveHash}  ${archive.split(/[\\/]/).pop()}\n`);
+  return { root, archive, sha256: archiveHash, fileCount: Object.keys(integrity).length + 2 };
+}
+
+async function files(root) {
+  const entries = await readdir(root, { withFileTypes: true });
+  const result = [];
+  for (const entry of entries) {
+    const path = join(root, entry.name);
+    if (entry.isSymbolicLink()) throw new Error(`插件包不允许符号链接：${entry.name}`);
+    if (entry.isDirectory()) result.push(...(await files(path)));
+    else if (entry.isFile()) result.push(path);
+  }
+  return result.sort();
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const { values } = parseArgs({
+    options: {
+      source: { type: "string" },
+      version: { type: "string", default: "0.6.5" },
+      out: { type: "string", default: ".codex-runtime/artifacts/computer-use" },
+    },
+  });
+  if (!values.source) throw new Error("请通过 --source 指定已核验的 zcode-reverse 目录");
+  console.log(
+    JSON.stringify(
+      await packageComputerUsePlugin({
+        source: values.source,
+        output: values.out,
+        version: values.version,
+      }),
+      null,
+      2,
+    ),
+  );
+}

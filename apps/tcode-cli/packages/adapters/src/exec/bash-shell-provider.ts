@@ -25,7 +25,7 @@ export interface BashShellProvider {
   shell: boolean | string;
 }
 
-interface EffectiveBashShellResolution {
+export interface EffectiveBashShellResolution {
   selection: ExecutionShellSelection;
   provider?: BashShellProvider;
 }
@@ -43,7 +43,7 @@ export function resolveEffectiveBashShellSelection(
     : resolveEffectivePosixBashShellSelection(options);
 }
 
-function resolvePosixBashShell(
+export function resolvePosixBashShell(
   env: NodeJS.ProcessEnv,
   exists?: ExecutableCheck,
 ): string | undefined {
@@ -71,7 +71,20 @@ function resolvePosixBashShell(
   return undefined;
 }
 
-function resolveWindowsGitBashShell(
+export function resolveWindowsBashShellProvider(options: {
+  env: NodeJS.ProcessEnv;
+  exists?: ExecutableCheck;
+  override?: ExecutionShellSelection;
+}): BashShellProvider | undefined {
+  return resolveEffectiveWindowsBashShellSelection({
+    env: options.env,
+    exists: options.exists,
+    override: options.override,
+    platform: "win32",
+  }).provider;
+}
+
+export function resolveWindowsGitBashShell(
   env: NodeJS.ProcessEnv,
   exists?: ExecutableCheck,
 ): string | undefined {

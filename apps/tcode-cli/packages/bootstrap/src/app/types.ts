@@ -1,5 +1,15 @@
+
+import type { DynamicWorkflowRunArtifactItemsResult } from "@tcode/contracts";
+import type { DynamicWorkflowRunEventsResult } from "@tcode/contracts";
+
+import type { McpListResourceTemplatesResult, McpListResourcesResult, McpReadResourceResult, McpToolCallResult, TopicResourcePort, ProviderEndpointRoutingPort } from "@tcode/contracts";
+import type { McpAppProvidedToolDefinition, McpAppProvidedToolExecutor } from "@tcode/core";
+import type { SubagentRuntimeConfig } from "@tcode/shared";
+import type { McpAppsToolVisibility } from "@tcode/shared/mcp-apps";
+import type { ModelProviderSourceTitle } from "../model-config.js";
 import type { TCodeToolExecResource, BackgroundBashOutputResult } from "@tcode/shared";
 import type { AiSdkModelAdapter } from "@tcode/adapters/model";
+import type { McpServerConfigResolver } from "@tcode/adapters/mcp";
 import type {
   AgentRuntime,
   AgentRuntimeConfig,
@@ -162,7 +172,10 @@ export interface TCodeAppOptions {
   skillPort?: SkillPort;
   mcpPort?: McpPort;
   /** 由宿主提供 per-app lease；产出的端口归 app 所有。 */
-  mcpPortFactory?: (input: { workingDirectory?: string }) => McpPort;
+  mcpPortFactory?: (input: {
+    workingDirectory?: string;
+    resolveServerConfig?: McpServerConfigResolver;
+  }) => McpPort;
   permissionBroker?: PermissionBrokerPort;
   eventSink?: SessionEventSink;
   env?: NodeJS.ProcessEnv;
@@ -185,6 +198,20 @@ export interface TCodeAppOptions {
   workspaceHookTrustEnabled?: boolean;
   /** Presence means this owner Host supports the dedicated Workspace Hook review route. */
   workspaceHookReviewHost?: WorkspaceHookReviewHostContext;
+  /**
+   * stdio 协议模式的 agent 进程由 Electron host 拉起，模型服务需要看到 electron 来源。
+   * 普通 CLI 不传，继续使用 cli 默认值。
+   */
+  sourceTitle?: ModelProviderSourceTitle;
+  /** 本地 Host 源文档读取；无此能力时保持启动期配置。 */
+  readSubagentRuntimeConfig?: (input: {
+    signal: AbortSignal;
+    traceContext: TraceContext;
+  }) => Promise<SubagentRuntimeConfig>;
+  providerEndpointRoutingPort?: ProviderEndpointRoutingPort;
+  /** 仅协议宿主注入；普通 CLI 不加载内置 visualize 技能。 */
+  includeVisualize?: boolean;
+  topicResourcePort?: TopicResourcePort;
 }
 
 export interface SubmitPromptOptionsBase {
@@ -406,7 +433,8 @@ export interface TCodeApp {
     runId: string;
     afterSequence?: number;
     limit?: number;
-  }): Promise<DynamicWorkflowRunEvent[]>;
+    maxBytes?: number;
+  }): Promise<DynamicWorkflowRunEventsResult>;
   /**
    * 恢复一个 dwf run。可选能力，缺席条件同
    * {@link listDynamicWorkflowRunEvents}。成功路径除了 port.resume 之外还负责**追踪重臂**
@@ -471,7 +499,7 @@ export interface TCodeApp {
   }): Promise<readonly DynamicWorkflowRunArtifact[] | undefined>;
   /**
    * 喂给某个预置看板的 `report` 条目分页（cursor = journal sequence，严格大于）。
-   * `limit` 由网关钳好再传下来，这里**精确**兑现——调用方传「上限 + 1」探测 hasMore。
+   * `limit` 与 `maxBytes` 由网关定好再传下来，这里**精确**兑现；`hasMore` 由存储层判定。
    * 缺席条件同 {@link listDynamicWorkflowRunArtifacts}。
    */
   listDynamicWorkflowRunArtifactItems?(input: {
@@ -479,7 +507,9 @@ export interface TCodeApp {
     artifactId: string;
     afterSequence?: number;
     limit: number;
-  }): Promise<readonly DynamicWorkflowRunArtifactItem[]>;
+    maxBytes: number;
+    fields?: readonly string[];
+  }): Promise<DynamicWorkflowRunArtifactItemsResult>;
   /**
    * 读一个产物版本的**全部**字节；分块归网关（≤ 512 KiB 一块）。授权链在端口实现侧：
    * 该 run 必须属于本会话 ∧ journal 里有 `(artifactId, version)` 的 completed 行，然后才拿
@@ -713,6 +743,74 @@ export interface TCodeApp {
     options?: SubmitPromptOptions,
   ): Promise<ExpertWorkflowCommandResult>;
   submitPrompt(prompt: PromptInput, options?: SubmitPromptOptions): Promise<TurnResult>;
+  /**
+   * 插件 UI：UI 发起的资源读取与工具调用，
+   * 走 session 自己的 mcpPort；归属校验在 mcp-ui 处理器完成，这里不重复。
+   */
+  readMcpResource(
+    serverName: string,
+    uri: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<McpReadResourceResult>;
+  onMcpAppConnectionInvalidated(serverName: string, listener: () => void): () => void;
+  getMcpAppConnectionSnapshot(serverName: string): { identity: string; generation: number } | null;
+  callMcpToolForUi(
+    serverName: string,
+    toolName: string,
+    args: Record<string, unknown> | undefined,
+    options?: { signal?: AbortSignal },
+  ): Promise<McpToolCallResult>;
+  /**
+   * 按 tools/list 的 descriptor 给出工具可见性；工具不存在返回 null。
+   * mcp-ui 用它拒绝 model-only 工具的 UI 调用。
+   */
+  getMcpToolVisibility(
+    serverName: string,
+    toolName: string,
+  ): Promise<readonly McpAppsToolVisibility[] | null>;
+  /**
+   * App-Provided Tools：用给定集合整体替换本会话的 App 工具，失效工具缓存让下一次模型请求可见。
+   * 与非 App 工具重名的定义跳过。返回实际登记的模型侧名字。
+   */
+  replaceMcpAppProvidedTools(
+    definitions: readonly McpAppProvidedToolDefinition[],
+    execute: McpAppProvidedToolExecutor,
+  ): string[];
+  /** 页面发起的 resources/list、resources/templates/list 与订阅（订阅者身份由调用方给出）。 */
+  listMcpResourcesForUi(
+    serverName: string,
+    cursor?: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<McpListResourcesResult>;
+  listMcpResourceTemplatesForUi(
+    serverName: string,
+    cursor?: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<McpListResourceTemplatesResult>;
+  subscribeMcpResourceForUi(
+    serverName: string,
+    uri: string,
+    subscriberKey: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<void>;
+  unsubscribeMcpResourceForUi(
+    serverName: string,
+    uri: string,
+    subscriberKey: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<void>;
+  /** 会话关闭：清掉本会话（subscriberKey 前缀）的全部订阅。 */
+  unsubscribeMcpResourcesForUi(subscriberKeyPrefix: string): Promise<number>;
+  /** 插件页面发起的 resources/read；与 readMcpResource 同一端口，独立入口便于审计与限流。 */
+  readMcpResourceForUi(
+    serverName: string,
+    uri: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<McpReadResourceResult>;
+  sampleModel(
+    input: Parameters<AgentRuntime["sampleModel"]>[0],
+    options: Parameters<AgentRuntime["sampleModel"]>[1],
+  ): ReturnType<AgentRuntime["sampleModel"]>;
 }
 
 export interface ResolveLatestSessionOptions {
@@ -736,6 +834,7 @@ export interface RunTCodeProtocolAgentOptions {
   output?: NodeJS.WritableStream;
   presentationSurface?: PresentationSurface;
   version?: string;
+  providerEndpointRoutingPort?: ProviderEndpointRoutingPort;
 }
 
 export interface ListTCodeSessionsOptions {

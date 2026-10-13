@@ -1,0 +1,22 @@
+{
+  "source": "ZCode 3.14.5",
+  "entry": "original-0-zcode.mjs",
+  "exports": [
+    "isOfficialCuaImageRefText",
+    "containsOfficialCuaImageRefCredentialText",
+    "containsImageRefAuthority",
+    "parseOfficialCuaImageRef",
+    "readRasterEnvelopeIdentity",
+    "preserveOfficialCuaFrameResult",
+    "attestOfficialCuaFrameContent",
+    "findOfficialCuaFrameContentPair"
+  ],
+  "files": [
+    {
+      "source": "C:/Users/WorkStation/Projects/Demo/zcode-reverse/_work/extract/resources/glm/zcode.cjs",
+      "sourceSha256": "fad4c35c4c36ec210d8a06d3fa0e77de23c8545e2eb6ff90aea1eb38d1e6275f",
+      "output": "original-0-zcode.mjs",
+      "sha256": "5d4eb16004e6e1d88e28d732849cd610181c9a6e76dd0b3021507539edd0d5da"
+    }
+  ]
+}

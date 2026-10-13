@@ -159,11 +159,14 @@ export function ModelProviderSection({
     intl,
   });
 
-  const handleSelectNavItem = useCallback((item: (typeof navigationGroups)[number]["items"][number]) => {
-    setInvalidProviderTarget(false);
-    setSelectedNodeKey(item.key);
-    setTemplatePickerOpen(false);
-  }, []);
+  const handleSelectNavItem = useCallback(
+    (item: (typeof navigationGroups)[number]["items"][number]) => {
+      setInvalidProviderTarget(false);
+      setSelectedNodeKey(item.key);
+      setTemplatePickerOpen(false);
+    },
+    [],
+  );
 
   const handleCreateProvider = useCallback(
     async (input: { templateId?: string; providerName?: string }) => {

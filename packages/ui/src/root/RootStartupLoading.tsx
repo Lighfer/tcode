@@ -33,7 +33,7 @@ export function TCodeStartupLogoBadge({ animated = true }: { animated?: boolean 
   );
 }
 
-function TCodeStartupLogo({
+export function TCodeStartupLogo({
   className,
   animated = true,
 }: {

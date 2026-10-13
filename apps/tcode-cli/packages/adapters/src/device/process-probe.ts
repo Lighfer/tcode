@@ -66,7 +66,7 @@ interface CreateProcessProbeOptions {
   readProcFile?: (path: string) => Promise<string>;
 }
 
-const PROCESS_PROBE_MAX_CONSECUTIVE_FAILURES = 3;
+export const PROCESS_PROBE_MAX_CONSECUTIVE_FAILURES = 3;
 
 const PROBE_TIMED_OUT = Symbol("process-probe-timed-out");
 

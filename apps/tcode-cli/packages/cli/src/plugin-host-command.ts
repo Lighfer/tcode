@@ -7,7 +7,7 @@ import {
   TCODE_CUA_BROKER_SOCKET_ENV_KEY,
   TCODE_CUA_NODE_REPL_HOST_ENV_KEY,
 } from "@tcode/shared/runtime-env";
-import { TCODE_CUA_OFFICIAL_PLUGIN_ID, TCODE_PLUGIN_ID_ENV_KEY } from "@tcode/shared/mcp";
+import { isTrustedComputerUsePluginId, TCODE_PLUGIN_ID_ENV_KEY } from "@tcode/shared/mcp";
 import type { RunContext } from "@tcode/shared-types";
 
 const HOST_USAGE = `${TCODE_PLUGIN_HOST_COMMAND} <server-path> [-- <server-arg>...]`;
@@ -96,7 +96,8 @@ function assertCapturedBrokerLaunchIsAuthorized(credentials: CapturedBrokerCrede
   if (
     credentials.socket === undefined ||
     credentials.pluginAuthority === undefined ||
-    pluginId !== TCODE_CUA_OFFICIAL_PLUGIN_ID ||
+    // Hub 插件复用同一个共享宿主；此前只接受旧内置身份，使有效的 broker 配置在导入前被拒绝。
+    !isTrustedComputerUsePluginId(pluginId) ||
     process.env[TCODE_CUA_NODE_REPL_HOST_ENV_KEY] !== "1"
   ) {
     throw new Error(

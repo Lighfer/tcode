@@ -168,6 +168,7 @@ curl -I http://127.0.0.1:51234/latest.yml
 **每次发版的顺序**：
 
 1. 修改仓库根与 `packages/desktop` 的 `package.json` 版本号；
+   Hub 版本单独修改 `apps/tcode-hub/package.json`，Hub 镜像与离线包只读取该版本，不跟随客户端发布。插件版本由插件清单独立声明。
 2. 各平台打包并汇总（第 2.2 节）；
 3. 如果新客户端依赖新的 Hub 接口，先升级 Hub（下文），再发布客户端；
 4. 按第 5 节上传，先安装包后清单；
@@ -213,3 +214,17 @@ docker compose up -d                       # 在部署目录执行，容器以�
 | 插件商店里没有 `tcode-hub` 的插件                                             | `node hub.mjs plugin list` 确认已发布，`doctor` 看发布状态；客户端点商店顶栏的刷新按钮                                              |
 | 分享提示无法连接分享服务                                                      | Hub 未启动或客户端指向了错误的地址；查 `docker compose ps` 与客户端的 `TCODE_BASE_URL`                                              |
 | Hub 启动后退出，日志出现「数据库版本 X 高于当前程序支持的版本 Y，请升级 Hub」 | 用较旧的镜像启动了已被新版本迁移过的数据；换回新镜像，或恢复备份的 `data/`                                                          |
+
+<!-- upstream-sync-aac475 -->
+
+## 上游同步后客户端资源检查
+
+本轮仍使用仓库当前版本与 Electron 41.0.3。生产候选必须设置 TCODE_ENV=production 并使用当前 Agent bundle；MCP 沙箱的独立 preload、shell、alias，Gen UI 专用 runtime，以及 Visualize 的固定脚本、样式和许可必须进入最终包。缺失资源按失败处理，不增加运行时下载源。
+
+document-skills 继续聚合四类 0.1.8 内容，插件 ID、启停与 suppression 不拆分。升级验证须检查已有配置、会话、队列、风格选择、插件引用和文档技能加载，并检查重启后仍可打开页面。安装包与 blockmap 在前、更新清单在后的上传顺序及 Hub 更新源规则保持。
+
+新增插件页面额外联网由用户个人设置控制，默认关闭。允许源配置可包含明确的内网 HTTP/WS；服务管理员不需要仅为此功能把内网 MCP 服务改造为 HTTPS。客户端请求仍必须满足页面资源 CSP 和允许列表，使用已有代理设置。发布前按 [外联验证](./egress-verification.md) 检查实际打包产物。
+
+<!-- aac475-final-notes -->
+
+升级验收使用实际 0.0.10 安装与生成的历史会话，再覆盖到 0.0.11；验证需打开旧会话、继续发送、退出重启后再继续，并核对旧消息片段与配置。Windows Sandbox 中的 SQLite 数据库必须位于 VM 本地测试目录，Host 共享输出目录只存结果，避免共享文件系统的 WAL 限制被误判为产品问题。

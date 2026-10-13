@@ -37,7 +37,7 @@ try:
     from openpyxl.utils import get_column_letter, column_index_from_string
     from openpyxl.utils.cell import coordinate_from_string
 except ImportError:
-    print("Error: openpyxl required. Install: pip install openpyxl", file=sys.stderr)
+    print("缺少本地 openpyxl，请从离线介质或已配置的内网源准备；本工具不安装依赖", file=sys.stderr)
     sys.exit(1)
 
 
@@ -471,8 +471,9 @@ def cmd_scan(argv: Sequence[str]) -> int:
                     re.IGNORECASE,
                 )
                 for m in small_range.finditer(fstr):
-                    func, _, r1s, _, r2s = m.groups()
-                    span = abs(int(r2s) - int(r1s)) + 1
+                    func, c1s, r1s, c2s, r2s = m.groups()
+                    # 上游只计算行数，会将横向或矩形范围误报为一两格；范围大小须同时计算列数。
+                    span = (abs(int(r2s) - int(r1s)) + 1) * (abs(column_index_from_string(c2s) - column_index_from_string(c1s)) + 1)
                     if span <= 2:
                         findings.append({
                             "type": "small_aggregate",

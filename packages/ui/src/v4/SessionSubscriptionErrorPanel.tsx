@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { showTCodeFeedbackTip } from "@/lib/tcodeFeedback.js";
 
-interface SessionSubscriptionErrorPanelProps {
+export interface SessionSubscriptionErrorPanelProps {
   error: string;
   sessionId: string;
   workspacePath: string;

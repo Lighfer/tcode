@@ -1,12 +1,12 @@
 {
   "upstream": "ZCode",
-  "upstreamVersion": "3.14.4",
-  "installerSha256": "52972d6ac1aa189f0b89163c76ab6963814b45eb256a151b2ed04f32546e256b",
+  "upstreamVersion": "3.15.1",
+  "sourceCommit": "aac4755666d09fdcd70272fcf063c077a639015f",
   "sourcePlugins": [
-    "documents@0.1.7",
-    "pdf@0.1.7",
-    "presentations@0.1.7",
-    "spreadsheets@0.1.7"
+    "documents@0.1.8",
+    "pdf@0.1.8",
+    "presentations@0.1.8",
+    "spreadsheets@0.1.8"
   ],
   "authorization": "Project owner confirmed commercial authorization.",
   "adaptations": [
@@ -19,609 +19,835 @@
   ],
   "files": [
     {
-      "file": "documents-plugin/.zcode-plugin/plugin.json",
-      "sha256": "12d81708be48b4048c42c7960bb7bf3f2e885f8fc4f03329bfe7f54199cd53e1",
-      "size": 522
-    },
-    {
       "file": "documents-plugin/agents/visual-judge.md",
-      "sha256": "472147273ac6e4ee3db4b3f10121ae74224d6da6df18816f0813d5a599b27221",
-      "size": 5426
-    },
-    {
-      "file": "documents-plugin/package.json",
-      "sha256": "aceeb0ee4c8db914859d1f64474d3b5e8f5ce7ab5a1b376f67bd16bf29e2f171",
-      "size": 294
+      "sha256": "2bba129a9bc4184f306d780cec12b92e41d164b0317d44890e4bee83df32a399",
+      "size": 5378,
+      "adaptedFile": "agents/visual-judge.md",
+      "adaptedSha256": "c8231228289eaee7bc03778401d7505b1bab12d5ab914adf9352871e76e30c8f"
     },
     {
       "file": "documents-plugin/skills/docx/env_setup/env_check.sh",
       "sha256": "41c99b416ac569381f5e91752dfd7c6f788d13dc3d6b9fddf8d660757a824543",
-      "size": 2654
+      "size": 2654,
+      "adaptedFile": "skills/docx/env_setup/env_check.sh",
+      "adaptedSha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6"
     },
     {
       "file": "documents-plugin/skills/docx/env_setup/font_list.txt",
-      "sha256": "90dabcc8b2bf2917a922f997e4324e56d2320b8b9d3da0ffb0802ea54b339f9d",
-      "size": 4762
+      "sha256": "7ed6413cf9a17f739fd98776858e4b467301d9cc863097e4e681eb9ffaaa6906",
+      "size": 4682,
+      "adaptedFile": "skills/docx/env_setup/font_list.txt",
+      "adaptedSha256": "7ed6413cf9a17f739fd98776858e4b467301d9cc863097e4e681eb9ffaaa6906"
     },
     {
       "file": "documents-plugin/skills/docx/env_setup/setup.md",
-      "sha256": "f1b077c39908748b630ec32f5d09687ce28f6d0296171c10560acce3f092cab1",
-      "size": 12523
+      "sha256": "8b799410084c6e8c47935ab1b1e8966556e94e4f267c52302e7cd0d6b1813b89",
+      "size": 12197,
+      "adaptedFile": "skills/docx/env_setup/setup.md",
+      "adaptedSha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59"
     },
     {
       "file": "documents-plugin/skills/docx/env_setup/setup_mac_linux.sh",
       "sha256": "0c27b0c38634d78dda4d73a6f499542bdfee6aedabb7d124db9b1fab99db5ce1",
-      "size": 9302
+      "size": 9302,
+      "adaptedFile": "skills/docx/env_setup/setup_mac_linux.sh",
+      "adaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
     },
     {
       "file": "documents-plugin/skills/docx/env_setup/setup_windows.ps1",
-      "sha256": "91d438e50ed0b39f1dba76d70f439e76686b92535800fd4f2e25712eb63eddba",
-      "size": 9686
+      "sha256": "5f03e53b0e4f1414f0d6156f92c0adc1bf0f531cd8013bd405ca718baa527ccc",
+      "size": 9411,
+      "adaptedFile": "skills/docx/env_setup/setup_windows.ps1",
+      "adaptedSha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47"
     },
     {
       "file": "documents-plugin/skills/docx/LICENSE.txt",
-      "sha256": "132f877cfd5c6c975066aa0d867077cf8030afb85de2762cefdccf716fb81f29",
-      "size": 758
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5",
+      "size": 549,
+      "adaptedFile": "skills/docx/LICENSE.txt",
+      "adaptedSha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
     },
     {
       "file": "documents-plugin/skills/docx/references/chart-templates.md",
-      "sha256": "ced9828a56830cfecaf6f06c9e59169ddd127552853d12ee8329d0778ff8f819",
-      "size": 13705
+      "sha256": "38abaf161f0cf9033212680bbdf634d169d490536ecbc166f31022b99ee450ba",
+      "size": 13319,
+      "adaptedFile": "skills/docx/references/chart-templates.md",
+      "adaptedSha256": "38abaf161f0cf9033212680bbdf634d169d490536ecbc166f31022b99ee450ba"
     },
     {
       "file": "documents-plugin/skills/docx/references/common-rules.md",
-      "sha256": "1d75386af6b35f98adef08856954ef91eb88b3c44b133e75a0856176e5c08b0f",
-      "size": 24868
+      "sha256": "6f59abd233ec73aca8fc1404ed53c7a24ad04e731db5eb45bb4f17cbb5831f44",
+      "size": 24449,
+      "adaptedFile": "skills/docx/references/common-rules.md",
+      "adaptedSha256": "6f59abd233ec73aca8fc1404ed53c7a24ad04e731db5eb45bb4f17cbb5831f44"
     },
     {
       "file": "documents-plugin/skills/docx/references/decorations.md",
-      "sha256": "5f8dfe26904fd4f1f1f26f8864225551d45e096f7909ff5dd4d9ac255e6e2cb1",
-      "size": 20543
+      "sha256": "73176f05ea0fa003ee712646f5c76cf063bf3fc6ab3533c619082df8a94b66c7",
+      "size": 20006,
+      "adaptedFile": "skills/docx/references/decorations.md",
+      "adaptedSha256": "73176f05ea0fa003ee712646f5c76cf063bf3fc6ab3533c619082df8a94b66c7"
     },
     {
       "file": "documents-plugin/skills/docx/references/design-system.md",
-      "sha256": "42e2f47759bf55aa4f44c3dfb13f8ccfb6de69853c4ed6f579af44c7ef44b753",
-      "size": 80528
+      "sha256": "52a476d7bf94ba8f1f77574cd60876393cac76a32069c5df625d230c6cc7c738",
+      "size": 78731,
+      "adaptedFile": "skills/docx/references/design-system.md",
+      "adaptedSha256": "52a476d7bf94ba8f1f77574cd60876393cac76a32069c5df625d230c6cc7c738"
     },
     {
       "file": "documents-plugin/skills/docx/references/docx-js-advanced.md",
-      "sha256": "67585f37f8501cc54be7e1abe6d76ae116386cc7a32c27cb27e9d2f76f3ca72b",
-      "size": 9931
+      "sha256": "894df6903e7bb51fe1e13096d8053d303f0fe6440eb4890032c51e00435f07c0",
+      "size": 9658,
+      "adaptedFile": "skills/docx/references/docx-js-advanced.md",
+      "adaptedSha256": "894df6903e7bb51fe1e13096d8053d303f0fe6440eb4890032c51e00435f07c0"
     },
     {
       "file": "documents-plugin/skills/docx/references/docx-js-core.md",
-      "sha256": "e2cd0a84c6902a9d95b7889e09e5a624765f280ff4b4855c9bde50ad489d032d",
-      "size": 10062
+      "sha256": "5d064f57f65d4bd93777890c82f8581f51907c79f57e993452355c69fcdc5474",
+      "size": 9730,
+      "adaptedFile": "skills/docx/references/docx-js-core.md",
+      "adaptedSha256": "5d064f57f65d4bd93777890c82f8581f51907c79f57e993452355c69fcdc5474"
     },
     {
       "file": "documents-plugin/skills/docx/references/faq.md",
-      "sha256": "8e5451347528cc060e49c8047fda47c960737996f9ec9a40f845af5950099736",
-      "size": 12242
+      "sha256": "4d3d0ff068b525500c0152c3ad2d2f5d509f00efd01996dde71500602c0790ac",
+      "size": 11919,
+      "adaptedFile": "skills/docx/references/faq.md",
+      "adaptedSha256": "4d3d0ff068b525500c0152c3ad2d2f5d509f00efd01996dde71500602c0790ac"
     },
     {
       "file": "documents-plugin/skills/docx/references/math-formulas.md",
-      "sha256": "3dca23b48a4ebbdcf399527316de46d63280c313404cc74befebe544fc3a22f4",
-      "size": 8117
+      "sha256": "82caec1fc7d98fb421be56ef30910af7d01ecd39334fd13aa2a02abbcba86f5c",
+      "size": 7841,
+      "adaptedFile": "skills/docx/references/math-formulas.md",
+      "adaptedSha256": "82caec1fc7d98fb421be56ef30910af7d01ecd39334fd13aa2a02abbcba86f5c"
     },
     {
       "file": "documents-plugin/skills/docx/references/ooxml.md",
-      "sha256": "2d6a31241d715dd6d8e43e8d91e7dd7cd0d9ff2b28af0eae57850f0daa90ae77",
-      "size": 9761
+      "sha256": "b88b0d4a3934a6b8a7a427d14044c5fad3de578d5d2885656a109f08399ef49e",
+      "size": 9532,
+      "adaptedFile": "skills/docx/references/ooxml.md",
+      "adaptedSha256": "18544de408e85f3122ed2ceeb74e0bfe2dbb19596ff93e6061f31163065653b2"
     },
     {
       "file": "documents-plugin/skills/docx/references/toc.md",
-      "sha256": "8ef7a3bb4359b73cd4c895cc83cd70c5e2df693c780433402395ccb4a5eb0e38",
-      "size": 11326
+      "sha256": "9faa92483107ce1bcd8dd9c6abc9631d382463630324b0979f1d78a4d69f54fb",
+      "size": 11062,
+      "adaptedFile": "skills/docx/references/toc.md",
+      "adaptedSha256": "9faa92483107ce1bcd8dd9c6abc9631d382463630324b0979f1d78a4d69f54fb"
     },
     {
       "file": "documents-plugin/skills/docx/routes/comment.md",
-      "sha256": "effc6123b11952af20f2280da36b2ff43eafca08b4317c34ff23b5ba65164e8d",
-      "size": 2971
+      "sha256": "f5909d5ff2ee1716d4eb7a9af0be35bb2d5595c745a10da26613c32f23217f3f",
+      "size": 2876,
+      "adaptedFile": "skills/docx/routes/comment.md",
+      "adaptedSha256": "f5909d5ff2ee1716d4eb7a9af0be35bb2d5595c745a10da26613c32f23217f3f"
     },
     {
       "file": "documents-plugin/skills/docx/routes/create.md",
-      "sha256": "c49ac888c8cbfd6bec658eb8376e4e2f36b274149c68cfa7aa2e62b0484634f7",
-      "size": 12030
+      "sha256": "e6b41c02e0b788723e6c8529d37c34f3f51a1759ab3ad989c0d4cf4bf52b9dc0",
+      "size": 11823,
+      "adaptedFile": "skills/docx/routes/create.md",
+      "adaptedSha256": "e6b41c02e0b788723e6c8529d37c34f3f51a1759ab3ad989c0d4cf4bf52b9dc0"
     },
     {
       "file": "documents-plugin/skills/docx/routes/edit.md",
-      "sha256": "9c1f98e6e1b2a31698de139b6808db5510357cf585f97b778c941927e003a6d3",
-      "size": 5407
+      "sha256": "bd60ea401a9d886a3863c5ca259e6cd4e17c7dd460c1853d9f00cd3c51109f76",
+      "size": 5271,
+      "adaptedFile": "skills/docx/routes/edit.md",
+      "adaptedSha256": "bd60ea401a9d886a3863c5ca259e6cd4e17c7dd460c1853d9f00cd3c51109f76"
     },
     {
       "file": "documents-plugin/skills/docx/routes/format.md",
-      "sha256": "7acf93f7ad64b0fa85b53f1f097da79d31101e1ef2a6e231432c449a296bd4ba",
-      "size": 4863
+      "sha256": "e73ca9e0eda9fabfd15561d1391e3a197e75d5c3a69b38dcda00d7293bc47beb",
+      "size": 4728,
+      "adaptedFile": "skills/docx/routes/format.md",
+      "adaptedSha256": "e73ca9e0eda9fabfd15561d1391e3a197e75d5c3a69b38dcda00d7293bc47beb"
     },
     {
       "file": "documents-plugin/skills/docx/routes/read.md",
-      "sha256": "71528cc71f6abaefc7d132b6b5444800af31389df60574793f7d3dc101a47fa9",
-      "size": 3964
+      "sha256": "77e5e0cdef83831ebb6a4913cf7f2cdc191b0b71057729210e9657035db25a9e",
+      "size": 3840,
+      "adaptedFile": "skills/docx/routes/read.md",
+      "adaptedSha256": "77e5e0cdef83831ebb6a4913cf7f2cdc191b0b71057729210e9657035db25a9e"
     },
     {
       "file": "documents-plugin/skills/docx/scenes/academic.md",
-      "sha256": "d16bff88944e9ca0877e39e9e03cf8585d37578092a1fddf94b563ec30cb20e7",
-      "size": 34091
+      "sha256": "9e4685e7c0679c8872ce46d4e5d853bd766f0d38be2d02088eeed69beae82d41",
+      "size": 33308,
+      "adaptedFile": "skills/docx/scenes/academic.md",
+      "adaptedSha256": "9e4685e7c0679c8872ce46d4e5d853bd766f0d38be2d02088eeed69beae82d41"
     },
     {
       "file": "documents-plugin/skills/docx/scenes/contract.md",
-      "sha256": "cfae37745c3c8a95081e396fdde1614302943fc8ce1cd0aba9fb222df26f7d7c",
-      "size": 20741
+      "sha256": "d654599c0bebfa595f64e185f753fed4d8a0ecd03aeb0eedad793c36a2c84262",
+      "size": 20278,
+      "adaptedFile": "skills/docx/scenes/contract.md",
+      "adaptedSha256": "d654599c0bebfa595f64e185f753fed4d8a0ecd03aeb0eedad793c36a2c84262"
     },
     {
       "file": "documents-plugin/skills/docx/scenes/copywriting.md",
-      "sha256": "4e07937dae9cf3a528994e566bccc56673db89a929638f7b06b6992f60fe9635",
-      "size": 5643
+      "sha256": "0cad3fcb0cbf4ee6701c3abcb74c630155837e78d5b52addfe3e3564dbc2dafa",
+      "size": 5504,
+      "adaptedFile": "skills/docx/scenes/copywriting.md",
+      "adaptedSha256": "0cad3fcb0cbf4ee6701c3abcb74c630155837e78d5b52addfe3e3564dbc2dafa"
     },
     {
       "file": "documents-plugin/skills/docx/scenes/exam.md",
-      "sha256": "ada45e0f91a17de1654827dffc90eaeff3dbab6b73f5abd0296c31d1bdf311d0",
-      "size": 26392
+      "sha256": "fba41f30631965e6ceb0d0454b913d128a71e52c96bcf75ed66aa1b3f08b4085",
+      "size": 25694,
+      "adaptedFile": "skills/docx/scenes/exam.md",
+      "adaptedSha256": "fba41f30631965e6ceb0d0454b913d128a71e52c96bcf75ed66aa1b3f08b4085"
     },
     {
       "file": "documents-plugin/skills/docx/scenes/official-doc.md",
-      "sha256": "0638afde81969d26b0ebaa42235314993edd186868d187497e8afd9ed0e2c415",
-      "size": 16036
+      "sha256": "e7c2702b26c6d869cf7fe5c42d3cf4fdf8f702940448e71922c5483890c2cf46",
+      "size": 15625,
+      "adaptedFile": "skills/docx/scenes/official-doc.md",
+      "adaptedSha256": "e7c2702b26c6d869cf7fe5c42d3cf4fdf8f702940448e71922c5483890c2cf46"
     },
     {
       "file": "documents-plugin/skills/docx/scenes/report.md",
-      "sha256": "6ec0217bec65384848f504ad1a482f257e8d6ffa576ffd0db7aedd47ab8bceb4",
-      "size": 15391
+      "sha256": "93306045fff076387e39919612b6580267996bed9862de1b9b81d846b05db31a",
+      "size": 15051,
+      "adaptedFile": "skills/docx/scenes/report.md",
+      "adaptedSha256": "93306045fff076387e39919612b6580267996bed9862de1b9b81d846b05db31a"
     },
     {
       "file": "documents-plugin/skills/docx/scenes/resume.md",
-      "sha256": "37dc5f81e2746dab90244732351222769610def578adde8824723864e215a1b3",
-      "size": 22217
+      "sha256": "1ac3669d0b2ce017cf368bc5932b3e3da37dc4deb1c10d4e2c0748319af51e8d",
+      "size": 21683,
+      "adaptedFile": "skills/docx/scenes/resume.md",
+      "adaptedSha256": "1ac3669d0b2ce017cf368bc5932b3e3da37dc4deb1c10d4e2c0748319af51e8d"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/add_toc_placeholders.py",
-      "sha256": "b8940da7f870d11b4abb9e3b28ad22ca678c5d8d183f5ac54b35fd194849375a",
-      "size": 28696
+      "sha256": "329dff233d5ce06749facd0dda9af92a7b74febd804117d5e9532e5fcc5405e0",
+      "size": 27948,
+      "adaptedFile": "skills/docx/scripts/add_toc_placeholders.py",
+      "adaptedSha256": "329dff233d5ce06749facd0dda9af92a7b74febd804117d5e9532e5fcc5405e0"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/document.py",
-      "sha256": "28f37215bf685edb1fc6660db3f9569d38d04eff77b2ec9cc877c48f4f7ef22b",
-      "size": 54379
+      "sha256": "0daeed76c27f961fde591d0411dcaeb8ca2b0dd30e79dfced796838af52c9f7b",
+      "size": 53048,
+      "adaptedFile": "skills/docx/scripts/document.py",
+      "adaptedSha256": "76a58eaed95d85d2389d25b51fb1e6ed21e4e53fe608bae3c2d6cb6507074808"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/fix_footer_fields.py",
-      "sha256": "9eac05b6598782d8cd1597fea273ed9b9481054671a7e6ab35da82f20adc0560",
-      "size": 10284
+      "sha256": "67b6e7f44c5dae9ad3a5687e1276619efc3283e7eb94ecd7427f6a17f2ae1095",
+      "size": 9999,
+      "adaptedFile": "skills/docx/scripts/fix_footer_fields.py",
+      "adaptedSha256": "67b6e7f44c5dae9ad3a5687e1276619efc3283e7eb94ecd7427f6a17f2ae1095"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/postcheck.py",
-      "sha256": "fa272c894154ddeb70e5aad3f8a6bae3c985e8e3a05c1584f8edf49375533e5f",
-      "size": 31814
+      "sha256": "5fe34427fd2d790e09ecf58e5fb6c22482fbc8ddf47c9fb86027649fda65fbce",
+      "size": 31006,
+      "adaptedFile": "skills/docx/scripts/postcheck.py",
+      "adaptedSha256": "5fe34427fd2d790e09ecf58e5fb6c22482fbc8ddf47c9fb86027649fda65fbce"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/templates/comments.xml",
-      "sha256": "533d3ce3111182f6bb41b07ab76f7a3b28a8782139f222b24d7bc51dca618496",
-      "size": 2637
+      "sha256": "87e218a3a295016ec855f2cd74495c416072f29c4846e86b527aec0a4d93ba21",
+      "size": 2635,
+      "adaptedFile": "skills/docx/scripts/templates/comments.xml",
+      "adaptedSha256": "87e218a3a295016ec855f2cd74495c416072f29c4846e86b527aec0a4d93ba21"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/templates/commentsExtended.xml",
-      "sha256": "f9d3945015714144bf34278fd5610da8515433a8b9c6e0606d00b89927ec84dd",
-      "size": 2645
+      "sha256": "86bf401354c111102033ed147763faccb82479598f17777a3384c2f3e9fa0014",
+      "size": 2643,
+      "adaptedFile": "skills/docx/scripts/templates/commentsExtended.xml",
+      "adaptedSha256": "86bf401354c111102033ed147763faccb82479598f17777a3384c2f3e9fa0014"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/templates/commentsExtensible.xml",
-      "sha256": "ebde32f647c95846610b72b292acf99ee1ab983a12528055228dd9f85ab3efad",
-      "size": 2741
+      "sha256": "af5d057e16462ca172cea845e502bafb4f3e1b474a8d5848ffe92214853a4935",
+      "size": 2739,
+      "adaptedFile": "skills/docx/scripts/templates/commentsExtensible.xml",
+      "adaptedSha256": "af5d057e16462ca172cea845e502bafb4f3e1b474a8d5848ffe92214853a4935"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/templates/commentsIds.xml",
-      "sha256": "ae9f422a4a554a4635860a8ecfc4e8dede4050952f4e4cd0a8a772816c7346ff",
-      "size": 2653
+      "sha256": "20168f7b237af091332f8348c548eb7f755f583185bb198359c5978155099d67",
+      "size": 2651,
+      "adaptedFile": "skills/docx/scripts/templates/commentsIds.xml",
+      "adaptedSha256": "20168f7b237af091332f8348c548eb7f755f583185bb198359c5978155099d67"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/templates/people.xml",
-      "sha256": "1463c677cafbc21b6608462ddf086bf3a463d6a3bb6a0363ab9e6d797e69f163",
-      "size": 149
+      "sha256": "61db9900b579acd4c4f84ff7f40df47e77e9e780c40d5f5ef6a7beba41d62ec5",
+      "size": 147,
+      "adaptedFile": "skills/docx/scripts/templates/people.xml",
+      "adaptedSha256": "61db9900b579acd4c4f84ff7f40df47e77e9e780c40d5f5ef6a7beba41d62ec5"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/utilities.py",
-      "sha256": "f2cb2c4d3f8c0480a8bc85ba3e2367260062d21e5a2fb6153f6f61c05135a7c6",
-      "size": 14017
+      "sha256": "d87a5a2d1cd0859d554c832613b7b19e2bb6cd1987411c405d24429ef4ae49e7",
+      "size": 13644,
+      "adaptedFile": "skills/docx/scripts/utilities.py",
+      "adaptedSha256": "d87a5a2d1cd0859d554c832613b7b19e2bb6cd1987411c405d24429ef4ae49e7"
     },
     {
       "file": "documents-plugin/skills/docx/scripts/__init__.py",
-      "sha256": "c9f456f19e3112a11da3c60632de6cdef897c1546db8a8e7b28f8017ea842208",
-      "size": 66
+      "sha256": "83e262a425814b72add701272b99ddcf9635251c5d4672bf9fc38d2b03f00d85",
+      "size": 65,
+      "adaptedFile": "skills/docx/scripts/__init__.py",
+      "adaptedSha256": "83e262a425814b72add701272b99ddcf9635251c5d4672bf9fc38d2b03f00d85"
     },
     {
       "file": "documents-plugin/skills/docx/setup.sh",
       "sha256": "64b769645c2ed7f280f10dd315d759eda1fbfb15e77be5609c15a25b62d1a1e3",
-      "size": 8007
+      "size": 8007,
+      "adaptedFile": "skills/docx/setup.sh",
+      "adaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
     },
     {
       "file": "documents-plugin/skills/docx/SKILL.md",
-      "sha256": "d10a01df62b16b12c2e143e701f5302a934cdcfbd8fe06343763e30fcf8cc824",
-      "size": 20240
-    },
-    {
-      "file": "pdf-plugin/.zcode-plugin/plugin.json",
-      "sha256": "442859d4652c26b46f66e8a775330218423a72d2319d5a02d7d61420a86fac7c",
-      "size": 509
+      "sha256": "48b5737f2ffd30fdec1332f1b7183161d09a70ff0b19ba524356edaf78bd13c5",
+      "size": 19925,
+      "adaptedFile": "skills/docx/SKILL.md",
+      "adaptedSha256": "13066a33e1548b70a19bc94829fa94901c7d7c709467a8d85f380d16fe21b0df"
     },
     {
       "file": "pdf-plugin/agents/visual-judge.md",
-      "sha256": "472147273ac6e4ee3db4b3f10121ae74224d6da6df18816f0813d5a599b27221",
-      "size": 5426
-    },
-    {
-      "file": "pdf-plugin/package.json",
-      "sha256": "47dd0769b7fe29ce465ea3ad34cc3a7d35eaddff29ee9811923946baa3f9b20c",
-      "size": 286
+      "sha256": "2bba129a9bc4184f306d780cec12b92e41d164b0317d44890e4bee83df32a399",
+      "size": 5378,
+      "adaptedFile": "agents/visual-judge.md",
+      "adaptedSha256": "c8231228289eaee7bc03778401d7505b1bab12d5ab914adf9352871e76e30c8f"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/academic.md",
-      "sha256": "daf4246a07c699f0d3b76344392089f38be039949006083aaa7af10de47e8d69",
-      "size": 47263
+      "sha256": "3dd2bf8c3d04b0fc80d77f6a95a40e0e3f70fa3328a0e7d117c24b88cbd5039c",
+      "size": 46213,
+      "adaptedFile": "skills/pdf/briefs/academic.md",
+      "adaptedSha256": "3dd2bf8c3d04b0fc80d77f6a95a40e0e3f70fa3328a0e7d117c24b88cbd5039c"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/creative-fixed-canvas.md",
-      "sha256": "1fb9a205f646c0ca4bb2714a1dbeaecc47ea8b2e212e8ebd5b6d5b4a4744d43e",
-      "size": 50409
+      "sha256": "c654699b0538479c7339d23ef0e9b4a11de5ac06e266b166975f8a3f29892654",
+      "size": 49562,
+      "adaptedFile": "skills/pdf/briefs/creative-fixed-canvas.md",
+      "adaptedSha256": "c654699b0538479c7339d23ef0e9b4a11de5ac06e266b166975f8a3f29892654"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/creative-flow.md",
-      "sha256": "e543e6fa206ad5364d557d5d4aeec195b10f615308b2841c3dada052cd93cbe2",
-      "size": 10988
+      "sha256": "abd8e583f2d0000090d581bb94ef2dd94a694874ae1af8559f51a8491c934970",
+      "size": 10733,
+      "adaptedFile": "skills/pdf/briefs/creative-flow.md",
+      "adaptedSha256": "abd8e583f2d0000090d581bb94ef2dd94a694874ae1af8559f51a8491c934970"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/creative.md",
-      "sha256": "7c8d25eb8e11bac39afe17dff99c70c2c1b21014adc935570eeb2c4a847496c5",
-      "size": 48130
+      "sha256": "ae8f7dfc4a9971970e814e3aeb51548c4c46bfb3b4dc3bdd83d60cdae800eb47",
+      "size": 47352,
+      "adaptedFile": "skills/pdf/briefs/creative.md",
+      "adaptedSha256": "ae8f7dfc4a9971970e814e3aeb51548c4c46bfb3b4dc3bdd83d60cdae800eb47"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/poster.md",
-      "sha256": "6814a8b4c8f42b248b0eca75e375f3f065a207b2d673d59d599fc5b972acf286",
-      "size": 34679
+      "sha256": "a5d717ace4badc3c01a00aefc33ac09ab897b41ecbaef5962ba15125de72d49f",
+      "size": 33974,
+      "adaptedFile": "skills/pdf/briefs/poster.md",
+      "adaptedSha256": "a5d717ace4badc3c01a00aefc33ac09ab897b41ecbaef5962ba15125de72d49f"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/process-advanced.md",
-      "sha256": "50cb88e98b11e11b47843713b1fbb218f3d6774193312a21afc9cf873d7bf008",
-      "size": 8110
+      "sha256": "03caa89500f5099929d5dfea4f5b8ed077697639c896bc4e32b838cc7509ad19",
+      "size": 7826,
+      "adaptedFile": "skills/pdf/briefs/process-advanced.md",
+      "adaptedSha256": "03caa89500f5099929d5dfea4f5b8ed077697639c896bc4e32b838cc7509ad19"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/process.md",
-      "sha256": "afbf8f84247136476a8758f9ac344d938e5838a6b6de863c801ecfd1ed7ab6b2",
-      "size": 18375
+      "sha256": "cbc8c4f2794d5bd6a92f9fa7524e5aa313e578289d985fe73c2e4fd82bad8941",
+      "size": 18013,
+      "adaptedFile": "skills/pdf/briefs/process.md",
+      "adaptedSha256": "cbc8c4f2794d5bd6a92f9fa7524e5aa313e578289d985fe73c2e4fd82bad8941"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/report.md",
-      "sha256": "371e41194d5908350c3ae36da0916f8dc10027d57b011f8f4b9652d87f8fe2c0",
-      "size": 73273
+      "sha256": "4260a9fcceeecfb65d6f416cb2f7f021f5e3664202db53393cb3600fe39074af",
+      "size": 71635,
+      "adaptedFile": "skills/pdf/briefs/report.md",
+      "adaptedSha256": "b4bc870b563a9499ae387e1daa8abccf79454ad2a736db9135a31e4a5e6ec589"
     },
     {
       "file": "pdf-plugin/skills/pdf/briefs/resume.md",
-      "sha256": "34bbf954504678c3ed34950610a4817c36de5723aa9d5df31a9fc387eab9b846",
-      "size": 10784
+      "sha256": "d747f5ed351856b6b8cf1c0f16f562c999de2430a9ad054544ad753ab439475b",
+      "size": 10557,
+      "adaptedFile": "skills/pdf/briefs/resume.md",
+      "adaptedSha256": "80de7dd2f75f8c0764f12858510721f2348b01f8d3c33677e835781aafe2a81b"
     },
     {
       "file": "pdf-plugin/skills/pdf/configs/components.md",
-      "sha256": "03bba5c7b95575b2634ddae26bc3cdd89b4585d92de88f6fff29171016abacf9",
-      "size": 5362
+      "sha256": "efae6b5ac32fd2fa9bd567df474bdb20bc9c8b8c3e8b51e5b7aa596220cbef7f",
+      "size": 5210,
+      "adaptedFile": "skills/pdf/configs/components.md",
+      "adaptedSha256": "efae6b5ac32fd2fa9bd567df474bdb20bc9c8b8c3e8b51e5b7aa596220cbef7f"
     },
     {
       "file": "pdf-plugin/skills/pdf/configs/fonts.md",
-      "sha256": "d23bc1affb3cddc792f111fd7e5ebde51c3152e6a5d14defd1c5e07bc5a2a18b",
-      "size": 3644
+      "sha256": "35f42fb706c347960b1d1e4b84d6b389e32cd7a6e466614f599f0d8ec5477690",
+      "size": 3551,
+      "adaptedFile": "skills/pdf/configs/fonts.md",
+      "adaptedSha256": "35f42fb706c347960b1d1e4b84d6b389e32cd7a6e466614f599f0d8ec5477690"
     },
     {
       "file": "pdf-plugin/skills/pdf/configs/visual_framework.md",
-      "sha256": "7a418458cd3d6132d21e10e94cc2eade8c4af02fc06b9925ace162768faf282a",
-      "size": 13108
+      "sha256": "a5771a77feb28e99bca5f2e5651a47d3588098672a7636c16889e830fd40c13f",
+      "size": 12845,
+      "adaptedFile": "skills/pdf/configs/visual_framework.md",
+      "adaptedSha256": "a5771a77feb28e99bca5f2e5651a47d3588098672a7636c16889e830fd40c13f"
     },
     {
       "file": "pdf-plugin/skills/pdf/env_setup/env_check.sh",
       "sha256": "08454b18d14ff2f0e1e1159f788f79d9ae9e1f7ee3245c63fcc78737b2ee53a9",
-      "size": 3788
+      "size": 3788,
+      "adaptedFile": "skills/pdf/env_setup/env_check.sh",
+      "adaptedSha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6"
     },
     {
       "file": "pdf-plugin/skills/pdf/env_setup/font_list.txt",
-      "sha256": "b0d8000f4b702d1409f58ced33f706d802805e15530bc9c5ace641205b091598",
-      "size": 4893
+      "sha256": "bb83907b4495b46c9dafc5db72e3d585c8eb1f76a4f804cc58ce9ca1b8b6dc51",
+      "size": 4811,
+      "adaptedFile": "skills/pdf/env_setup/font_list.txt",
+      "adaptedSha256": "bb83907b4495b46c9dafc5db72e3d585c8eb1f76a4f804cc58ce9ca1b8b6dc51"
     },
     {
       "file": "pdf-plugin/skills/pdf/env_setup/setup.md",
-      "sha256": "10c48ee4fe8bfaba946909698a0e86eeee630c772cf3141ca6ff1b35b0a88eff",
-      "size": 16323
+      "sha256": "a9acdf4824a097097b3c33100dcd0b3a50b3f6701b57844a89c3238301be92db",
+      "size": 15943,
+      "adaptedFile": "skills/pdf/env_setup/setup.md",
+      "adaptedSha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59"
     },
     {
       "file": "pdf-plugin/skills/pdf/env_setup/setup_mac_linux.sh",
       "sha256": "16486f0949c37c32f3a75ddbb3f96d130e05408b66d298a6fad504e001518a92",
-      "size": 13162
+      "size": 13162,
+      "adaptedFile": "skills/pdf/env_setup/setup_mac_linux.sh",
+      "adaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
     },
     {
       "file": "pdf-plugin/skills/pdf/env_setup/setup_windows.ps1",
-      "sha256": "8649de7867ee8abb4d21066794ada4ef89d4c3efaa7dc76da027fc1bdd156c90",
-      "size": 13714
+      "sha256": "801ff0bbad5693bb6bec5f62c29715da9940ede499f66cd873de9e1bc37f3aca",
+      "size": 13372,
+      "adaptedFile": "skills/pdf/env_setup/setup_windows.ps1",
+      "adaptedSha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47"
     },
     {
       "file": "pdf-plugin/skills/pdf/LICENSE.txt",
-      "sha256": "132f877cfd5c6c975066aa0d867077cf8030afb85de2762cefdccf716fb81f29",
-      "size": 758
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5",
+      "size": 549,
+      "adaptedFile": "skills/pdf/LICENSE.txt",
+      "adaptedSha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
     },
     {
       "file": "pdf-plugin/skills/pdf/references/resume-academic.tex",
-      "sha256": "6d982a99c840de9eca60ac8e585bf5cade68815301eceafcea9c9cbdcfe9f6dc",
-      "size": 4937
+      "sha256": "004fb82e7720d6a116f5a56a063981584e5da731dfe804d8a3f8c1d8a44f112a",
+      "size": 4807,
+      "adaptedFile": "skills/pdf/references/resume-academic.tex",
+      "adaptedSha256": "004fb82e7720d6a116f5a56a063981584e5da731dfe804d8a3f8c1d8a44f112a"
     },
     {
       "file": "pdf-plugin/skills/pdf/references/resume-altacv.tex",
-      "sha256": "2798d738c3ca62e7f8d0aa561e26cb11ae504a02eaae50bd68450a943bdd9564",
-      "size": 6373
+      "sha256": "1e41b45b8778482e5208b8216d092fa0968507919d31bd97cf683a5d890f28ef",
+      "size": 6183,
+      "adaptedFile": "skills/pdf/references/resume-altacv.tex",
+      "adaptedSha256": "1e41b45b8778482e5208b8216d092fa0968507919d31bd97cf683a5d890f28ef"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/cover_render.py",
-      "sha256": "76704492e5f784c61a548df3284c6d637c1c4959a8ed4da3be13bb2dae50921d",
-      "size": 26710
+      "sha256": "30d90b4f8d6c209700c2d9d91d76c8af6eb9354db20fca256614aa30738af209",
+      "size": 26223,
+      "adaptedFile": "skills/pdf/scripts/cover_render.py",
+      "adaptedSha256": "30d90b4f8d6c209700c2d9d91d76c8af6eb9354db20fca256614aa30738af209"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/cover_validate.js",
-      "sha256": "1e9256fe10ab05ef826efb2586765d8f24655ae3004a54023a5a6de5fc582f16",
-      "size": 13314
+      "sha256": "519d5fadb0d918f3455f58f4b742814475e3b4a25f8a60026b82aeeb171a8f94",
+      "size": 12947,
+      "adaptedFile": "skills/pdf/scripts/cover_validate.js",
+      "adaptedSha256": "519d5fadb0d918f3455f58f4b742814475e3b4a25f8a60026b82aeeb171a8f94"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/design_engine.py",
-      "sha256": "d9465245545c882b47e645608bf7f64d1628a66fc52e326c155dda9f6790338e",
-      "size": 124958
+      "sha256": "08a71da2be73f15231fcf4a49af990c0a288ca7297bc896a7b68ddcd9a224ea2",
+      "size": 122142,
+      "adaptedFile": "skills/pdf/scripts/design_engine.py",
+      "adaptedSha256": "941e53eea273ebc5fa262b6aabe8ea050920295269c7bd65fb2d23065e680c92"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/html2pdf-next.js",
-      "sha256": "abf3c8a6f59e55af88c606c95d27c8f0779ff625f42a5e6ac21140e336ab3cf6",
-      "size": 31914
+      "sha256": "6c4f4666bd3797e1a0b7c3c02782af33230671d52a70241765376a71d1743462",
+      "size": 31160,
+      "adaptedFile": "skills/pdf/scripts/html2pdf-next.js",
+      "adaptedSha256": "d8648a9737ddb3efb6f56d7091f4550861936ecea5be69c0dddcb4b22ff860fa"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/html2poster.js",
-      "sha256": "ea499503912366fcc7ec07056a9ffb6f98386f5cb1def37da5451e4c19273feb",
-      "size": 10733
+      "sha256": "791fe68470762d97fd22fc185a875e3d480d73e107328fd1f75bedc10b8934b6",
+      "size": 10445,
+      "adaptedFile": "skills/pdf/scripts/html2poster.js",
+      "adaptedSha256": "5ace25a37208fcf4746ee4580123ee6319b22411cf7aff8489ea288c04eed6e5"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/pdf.py",
-      "sha256": "24fc9ea4d4cc7ab021a17292831f1342647a959eb6f95951315178a2b3c4aca3",
-      "size": 116827
+      "sha256": "92136d47b5ab7d636bd95d67704991cb1cd6038f240d7c59058782919808f0a7",
+      "size": 113751,
+      "adaptedFile": "skills/pdf/scripts/pdf.py",
+      "adaptedSha256": "faee3057f7a9ca725b8dc30ace118a5eaa76ca36424539955874b1cfd69ee082"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/pdf_qa.py",
-      "sha256": "4e6e6f7921da37b8a554f30a5e0d14aae9d17971f610086073a269bf7ca20b66",
-      "size": 31581
+      "sha256": "207a4a09eb72f1d3c4a4b3e74f3ca42e0717807048cbe4ff44b4998bdd881a36",
+      "size": 30682,
+      "adaptedFile": "skills/pdf/scripts/pdf_qa.py",
+      "adaptedSha256": "207a4a09eb72f1d3c4a4b3e74f3ca42e0717807048cbe4ff44b4998bdd881a36"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/poster_validate.py",
-      "sha256": "7b33fb943ab85fe8abeba33abbd800e30ca4d0cf0e6732dcde03c1ef2dca1e1d",
-      "size": 59679
+      "sha256": "bd87e6a213c57c512ddffccfba6d417b39080e8745806e3282e5ec6d5b164290",
+      "size": 58343,
+      "adaptedFile": "skills/pdf/scripts/poster_validate.py",
+      "adaptedSha256": "dce2f43335d2e3aad5a2552b69525eb32e4a09495cad9df74f6c5f234168e534"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/setup.sh",
       "sha256": "4293ba1ae3e881bddf2af62e15082a205a3e0ccd8260042467baaae5954329ab",
-      "size": 11511
+      "size": 11511,
+      "adaptedFile": "skills/pdf/scripts/setup.sh",
+      "adaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
     },
     {
       "file": "pdf-plugin/skills/pdf/scripts/toc_validate.py",
-      "sha256": "db05075d724fed12e7b642e5f69d647657a797db2529b97fa06392540bee3729",
-      "size": 80107
+      "sha256": "2fe96a4ca6620830e395dcd69fcaa43c2068992d5ab44b610b22a8f92e0ec628",
+      "size": 78038,
+      "adaptedFile": "skills/pdf/scripts/toc_validate.py",
+      "adaptedSha256": "3ecbe159af8ff8cbdb0b86b0ca47a684604a0bf896a15748178258d53cd3c3e4"
     },
     {
       "file": "pdf-plugin/skills/pdf/SKILL.md",
-      "sha256": "0016a97a781a002c6feecd8f98cf92ce6b21dcf6e3d2b76c233a0560df8cb7d1",
-      "size": 74555
+      "sha256": "4419d2ea33e7627f04f6defde3a83fa6664c886f6a5d1d7ea3fb70bba1ef8317",
+      "size": 73551,
+      "adaptedFile": "skills/pdf/SKILL.md",
+      "adaptedSha256": "323d8fa1b64637337d6640cb463cbaddc5617c2a9a705655532fae654410858d"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/charts.md",
-      "sha256": "3e3ee311e02d3d843d3705c35f572d1d1700edc140144f6cab36139ae2e60f92",
-      "size": 12455
+      "sha256": "3d0488f65bdd3d03afac2ff72bc36126829b0cf9da4cf78b84507bf93d263688",
+      "size": 12135,
+      "adaptedFile": "skills/pdf/typesetting/charts.md",
+      "adaptedSha256": "3d0488f65bdd3d03afac2ff72bc36126829b0cf9da4cf78b84507bf93d263688"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/cover-backgrounds.md",
-      "sha256": "1345521b728e8be6ca42e9b5dd722be7e64dd20996942488c007515f7c4fb6e8",
-      "size": 16606
+      "sha256": "344dc880dd50aac4ae250f4f5f396c3435672fbd7ce58079fb6f95b1c3e7af33",
+      "size": 16222,
+      "adaptedFile": "skills/pdf/typesetting/cover-backgrounds.md",
+      "adaptedSha256": "344dc880dd50aac4ae250f4f5f396c3435672fbd7ce58079fb6f95b1c3e7af33"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/cover.md",
-      "sha256": "29e5efeb8a32ada94199d2c5dabc28e3066fd48f32b604556b4cd24adc86724e",
-      "size": 14227
+      "sha256": "36d7f8d71ede9682c78c1a3f0b787eb7a5e2fb449fcd96dfbb7c7f26ee664572",
+      "size": 13993,
+      "adaptedFile": "skills/pdf/typesetting/cover.md",
+      "adaptedSha256": "36d7f8d71ede9682c78c1a3f0b787eb7a5e2fb449fcd96dfbb7c7f26ee664572"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/fill-engine.md",
-      "sha256": "e1aeddb0c16e66d9f2be9f69950859fb3f41b785776bfae9dbac4a87cf4daa30",
-      "size": 20642
+      "sha256": "e3078ebe11fe0d853e26d356c5c8ea93acc84786a07c67aa721bff0fb5ecc794",
+      "size": 20115,
+      "adaptedFile": "skills/pdf/typesetting/fill-engine.md",
+      "adaptedSha256": "e3078ebe11fe0d853e26d356c5c8ea93acc84786a07c67aa721bff0fb5ecc794"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/geometry.md",
-      "sha256": "6885b62abca468baad9d4320b28e4f27d96dde3b4f8c355b0bae2e96df9fff55",
-      "size": 5797
+      "sha256": "5159bb842397dbc88a55eb687276e424b7858c065b5672ca9ffc47a4f8262a8d",
+      "size": 5655,
+      "adaptedFile": "skills/pdf/typesetting/geometry.md",
+      "adaptedSha256": "5159bb842397dbc88a55eb687276e424b7858c065b5672ca9ffc47a4f8262a8d"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/overflow.md",
-      "sha256": "625ff7d22cadc23c134f8a6011ed2bdbdf8e6b21654e1c8bf24f3d39879c60e0",
-      "size": 22845
+      "sha256": "144efd3c9ea99dbe64eed8a84b223d58f429c69f9f3c235b2ae881eca4fe6024",
+      "size": 22215,
+      "adaptedFile": "skills/pdf/typesetting/overflow.md",
+      "adaptedSha256": "144efd3c9ea99dbe64eed8a84b223d58f429c69f9f3c235b2ae881eca4fe6024"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/pagination.md",
-      "sha256": "0851817b06c4241067b08ae6d7463bd5456bfae2c72609d34c67c00ad9f022c3",
-      "size": 13667
+      "sha256": "f9f4b2116d2348221920d58526899bb80a75d0d5ff407ab75d3516289a7be120",
+      "size": 13300,
+      "adaptedFile": "skills/pdf/typesetting/pagination.md",
+      "adaptedSha256": "f9f4b2116d2348221920d58526899bb80a75d0d5ff407ab75d3516289a7be120"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/palette.md",
-      "sha256": "6763b98a4dee8cf4abd1b8ac06466d7726d4c238820b7793a5d4ef94ec513039",
-      "size": 7335
+      "sha256": "176e8e112fab42b9019283f011f789f7fa63e4a4b82a6a24f37ba700bcd8a156",
+      "size": 7118,
+      "adaptedFile": "skills/pdf/typesetting/palette.md",
+      "adaptedSha256": "176e8e112fab42b9019283f011f789f7fa63e4a4b82a6a24f37ba700bcd8a156"
     },
     {
       "file": "pdf-plugin/skills/pdf/typesetting/typography.md",
-      "sha256": "c2d804008e9e070836d59b150de31252cd749ee8c9ec2652aa4bff56c4eba001",
-      "size": 317
-    },
-    {
-      "file": "presentations-plugin/.zcode-plugin/plugin.json",
-      "sha256": "dafa78bc86188a27ed91b176267b2970aec6d12fda2b6f31f4c10dc0a82e6be4",
-      "size": 518
+      "sha256": "03f6101f53128b13a19acac521ffe6cb00a3cd6f2becee85b75dedb863ab5519",
+      "size": 297,
+      "adaptedFile": "skills/pdf/typesetting/typography.md",
+      "adaptedSha256": "03f6101f53128b13a19acac521ffe6cb00a3cd6f2becee85b75dedb863ab5519"
     },
     {
       "file": "presentations-plugin/agents/visual-judge.md",
-      "sha256": "472147273ac6e4ee3db4b3f10121ae74224d6da6df18816f0813d5a599b27221",
-      "size": 5426
-    },
-    {
-      "file": "presentations-plugin/package.json",
-      "sha256": "ed55449c62f602be046c41c06771986574f9e6a88a5ede46fc0139f643ec5557",
-      "size": 302
+      "sha256": "2bba129a9bc4184f306d780cec12b92e41d164b0317d44890e4bee83df32a399",
+      "size": 5378,
+      "adaptedFile": "agents/visual-judge.md",
+      "adaptedSha256": "c8231228289eaee7bc03778401d7505b1bab12d5ab914adf9352871e76e30c8f"
     },
     {
       "file": "presentations-plugin/skills/pptx/LICENSE.txt",
-      "sha256": "132f877cfd5c6c975066aa0d867077cf8030afb85de2762cefdccf716fb81f29",
-      "size": 758
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5",
+      "size": 549,
+      "adaptedFile": "skills/pptx/LICENSE.txt",
+      "adaptedSha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
     },
     {
       "file": "presentations-plugin/skills/pptx/SKILL.md",
-      "sha256": "cc76a53f58beb1f0c32bb4863ca3d32b48e746ad8fcbdd774498187d917707d4",
-      "size": 55255
-    },
-    {
-      "file": "spreadsheets-plugin/.zcode-plugin/plugin.json",
-      "sha256": "e9984637ba2bcb864e251f475ddbb9c3304676d04a51b815508a75055a6f8821",
-      "size": 525
+      "sha256": "2413861abb79f6d30f03de24417af0ddcdadab024dfdb192352033111e17e6df",
+      "size": 54472,
+      "adaptedFile": "skills/pptx/SKILL.md",
+      "adaptedSha256": "efddbf0c4115f845fa74de7e0eb0e6dfc585c5ada7197473eac9af7ea72eb97a"
     },
     {
       "file": "spreadsheets-plugin/agents/visual-judge.md",
-      "sha256": "472147273ac6e4ee3db4b3f10121ae74224d6da6df18816f0813d5a599b27221",
-      "size": 5426
-    },
-    {
-      "file": "spreadsheets-plugin/package.json",
-      "sha256": "ca6d14f7a97bdd81c96950510677dc6639a4038dd0fc02c04f2400aff5d5d69a",
-      "size": 300
+      "sha256": "2bba129a9bc4184f306d780cec12b92e41d164b0317d44890e4bee83df32a399",
+      "size": 5378,
+      "adaptedFile": "agents/visual-judge.md",
+      "adaptedSha256": "c8231228289eaee7bc03778401d7505b1bab12d5ab914adf9352871e76e30c8f"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/engines/chart-templates.md",
-      "sha256": "7ffb3f019a8c51d000e8c5fab41cd057f0e2af2f56892aba2b3726a404699091",
-      "size": 4950
+      "sha256": "8db3418424205eb5fec7d0826a18ceac6354c6765f3011000f5b5f74348bd538",
+      "size": 4786,
+      "adaptedFile": "skills/xlsx/engines/chart-templates.md",
+      "adaptedSha256": "8db3418424205eb5fec7d0826a18ceac6354c6765f3011000f5b5f74348bd538"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/engines/chart.md",
-      "sha256": "f1fa630d23eeb86bbf63d434194d6d1ea5bd13a65901a1b1099e937409bf6b51",
-      "size": 3360
+      "sha256": "e213750aa568e3fb52dc220c25d347e280b9ca5ab8071f957aeba5e74b96ad0e",
+      "size": 3273,
+      "adaptedFile": "skills/xlsx/engines/chart.md",
+      "adaptedSha256": "e213750aa568e3fb52dc220c25d347e280b9ca5ab8071f957aeba5e74b96ad0e"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/engines/design.md",
-      "sha256": "ee6ccc2543748d299f9809d9e4f1362ec5eb46e77a950d8238cff621f06a9534",
-      "size": 23328
+      "sha256": "f060c1c5dd20ab1e7001af58488d685b95443d6b7c2f602c81af709b43a770a2",
+      "size": 22726,
+      "adaptedFile": "skills/xlsx/engines/design.md",
+      "adaptedSha256": "47a03d4786455f3652db8b8a6181556414561697d5724996120966651fc5d5f7"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/engines/vba-templates.md",
-      "sha256": "3b28f39b8120bcc49d8773fc0644a30065e5dcb66e83d0a43001a474bcd9d3f7",
-      "size": 13825
+      "sha256": "d6cbf6c9f9657ef8cc4f503c7520678f6bccc862f3b9a3912b47e73db1803fba",
+      "size": 13390,
+      "adaptedFile": "skills/xlsx/engines/vba-templates.md",
+      "adaptedSha256": "d6cbf6c9f9657ef8cc4f503c7520678f6bccc862f3b9a3912b47e73db1803fba"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/env_setup/env_check.sh",
       "sha256": "903a785d085dca4277e7d6121af174eb4d5c9223319d11f4e461e424c9251c0b",
-      "size": 2649
+      "size": 2649,
+      "adaptedFile": "skills/xlsx/env_setup/env_check.sh",
+      "adaptedSha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/env_setup/font_list.txt",
-      "sha256": "90dabcc8b2bf2917a922f997e4324e56d2320b8b9d3da0ffb0802ea54b339f9d",
-      "size": 4762
+      "sha256": "7ed6413cf9a17f739fd98776858e4b467301d9cc863097e4e681eb9ffaaa6906",
+      "size": 4682,
+      "adaptedFile": "skills/xlsx/env_setup/font_list.txt",
+      "adaptedSha256": "7ed6413cf9a17f739fd98776858e4b467301d9cc863097e4e681eb9ffaaa6906"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/env_setup/setup.md",
-      "sha256": "9490a3545f9352f6e55d6d280b62d27f7398aa09dd2f218c43eb405f9fc8fa1a",
-      "size": 13522
+      "sha256": "a01c684df1f1af00dc8dcb8b5762e27a94ad6bdd015f7a64f03d4ad7ecb51e8e",
+      "size": 13195,
+      "adaptedFile": "skills/xlsx/env_setup/setup.md",
+      "adaptedSha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/env_setup/setup_mac_linux.sh",
       "sha256": "64bdea1798fa5b2d5237f6ad0d7d72740eb249fb0e825545b89d362cc9d6dbcd",
-      "size": 8240
+      "size": 8240,
+      "adaptedFile": "skills/xlsx/env_setup/setup_mac_linux.sh",
+      "adaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/env_setup/setup_windows.ps1",
-      "sha256": "7c6aa408b43da7b8f195a40f4b021c37a2b64558cc86d6afe81a29a2652cb6ef",
-      "size": 10322
+      "sha256": "3dfbe89f62915c7fd5825a95656da0087c6aed445e78bee394f24ac7c6a1596a",
+      "size": 10065,
+      "adaptedFile": "skills/xlsx/env_setup/setup_windows.ps1",
+      "adaptedSha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/LICENSE.txt",
-      "sha256": "132f877cfd5c6c975066aa0d867077cf8030afb85de2762cefdccf716fb81f29",
-      "size": 758
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5",
+      "size": 549,
+      "adaptedFile": "skills/xlsx/LICENSE.txt",
+      "adaptedSha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/quality/pipeline.md",
-      "sha256": "986c2a114649ba1b302ee162dd8c4a2bffac4c5b6f1294d38cd441ab84f3ec04",
-      "size": 11124
+      "sha256": "517986581d1765d553e37e6253646a121a99e566055b4fb724d1ab6ed71f0a85",
+      "size": 10910,
+      "adaptedFile": "skills/xlsx/quality/pipeline.md",
+      "adaptedSha256": "517986581d1765d553e37e6253646a121a99e566055b4fb724d1ab6ed71f0a85"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/advanced.md",
-      "sha256": "57eadfea236f606770cb4b401ceedb8ca24bb6c66802a63659bceba37c3d2723",
-      "size": 7033
+      "sha256": "567e113d678e4dec1794d85dd643f6180b3ad49f170790976c5629747937919c",
+      "size": 6762,
+      "adaptedFile": "skills/xlsx/scenes/advanced.md",
+      "adaptedSha256": "567e113d678e4dec1794d85dd643f6180b3ad49f170790976c5629747937919c"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/analyze-recipes.md",
-      "sha256": "567ef26d7a0016eb4cde4490b878adc0239050aeed4ddee8ce34e866366028bf",
-      "size": 6841
+      "sha256": "e6d745a27f2cbe4b5d4cf2227abe0e9b63e63cb7610593cdb9750e07a52e07ce",
+      "size": 6607,
+      "adaptedFile": "skills/xlsx/scenes/analyze-recipes.md",
+      "adaptedSha256": "e6d745a27f2cbe4b5d4cf2227abe0e9b63e63cb7610593cdb9750e07a52e07ce"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/analyze.md",
-      "sha256": "17c7ac50d9ed15e8f62672720336468543ae39a3ee561f8ffd2950d7acadfc76",
-      "size": 3881
+      "sha256": "26bad213514b18c7e973bda9237d6c29dfd90236a26a44cc3d32a229a3207f3d",
+      "size": 3786,
+      "adaptedFile": "skills/xlsx/scenes/analyze.md",
+      "adaptedSha256": "26bad213514b18c7e973bda9237d6c29dfd90236a26a44cc3d32a229a3207f3d"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/convert.md",
-      "sha256": "97fa92ec774100d18eae63da5c56f5cd92910b9cd6a69b542a5cbf20e9a74e92",
-      "size": 4067
+      "sha256": "74103abb3fd192de1442e62dd87d5c34d4e52e0877688104e0c507eeaf18081c",
+      "size": 3934,
+      "adaptedFile": "skills/xlsx/scenes/convert.md",
+      "adaptedSha256": "74103abb3fd192de1442e62dd87d5c34d4e52e0877688104e0c507eeaf18081c"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/create.md",
-      "sha256": "fef7910edb5d59853b9b765a3758cd588ca50819cbf437075d06a9c4e2bb5a7e",
-      "size": 3165
+      "sha256": "2609cdecbeeca271836a040fde1903ceb34ced7f5485b1a7a7ed27629535dc68",
+      "size": 3060,
+      "adaptedFile": "skills/xlsx/scenes/create.md",
+      "adaptedSha256": "2609cdecbeeca271836a040fde1903ceb34ced7f5485b1a7a7ed27629535dc68"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/edit-patterns.md",
-      "sha256": "7be8cba6da2dac7bae227df1ae04791410d45ad97d468b14b7b8da284036a392",
-      "size": 7455
+      "sha256": "7da8e329c76a81eabc6f8086a92fa984811445a2e871a6dfafcfff25e0bbab26",
+      "size": 7234,
+      "adaptedFile": "skills/xlsx/scenes/edit-patterns.md",
+      "adaptedSha256": "7da8e329c76a81eabc6f8086a92fa984811445a2e871a6dfafcfff25e0bbab26"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/edit.md",
-      "sha256": "dc6b6dde8a7dff741d9a797d91a6dac65a4a01024894f65030ffaae193d364a4",
-      "size": 7356
+      "sha256": "6545ecd4e8bf1d3a57b69dfa030f1d00846a16e1a0138c638172e0fafef53dc6",
+      "size": 7158,
+      "adaptedFile": "skills/xlsx/scenes/edit.md",
+      "adaptedSha256": "6545ecd4e8bf1d3a57b69dfa030f1d00846a16e1a0138c638172e0fafef53dc6"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/finance.md",
-      "sha256": "50cbdb48ad632519c800eee1763145241f0beabf54d2d02c42f569fd9443c0d5",
-      "size": 9987
+      "sha256": "22502aff110524eb5e16ff86aa9895628abf92f5b48a96b94b6c4e97af08fb02",
+      "size": 9669,
+      "adaptedFile": "skills/xlsx/scenes/finance.md",
+      "adaptedSha256": "a5fdd3a1691438596ff76e18199b415d112e8bce4096b8c6b222cb111c36db1e"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/finance_lite.md",
-      "sha256": "68aff6931638868aa79043c29b2e83505658f26a5c1e14ceb9c52bf3e1f8a09a",
-      "size": 5444
+      "sha256": "4b34bbcde90e49ca06254cd78450e2f0475ed820354ddaec63ecf8ee33030f14",
+      "size": 5252,
+      "adaptedFile": "skills/xlsx/scenes/finance_lite.md",
+      "adaptedSha256": "4b34bbcde90e49ca06254cd78450e2f0475ed820354ddaec63ecf8ee33030f14"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/scenes/vba.md",
-      "sha256": "d5265906c572db24205e574fb126ca9ac5a7d199847075d1300ff3035d13d690",
-      "size": 8228
+      "sha256": "949fde2bb874fbdc6251c98358885df3cd1301035992ccf5932d167a0de245ef",
+      "size": 7930,
+      "adaptedFile": "skills/xlsx/scenes/vba.md",
+      "adaptedSha256": "7ac3cf2b342420d6f6fafe3bb5236ce95535b8e24a3be9e8ce30f16610f04c49"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/setup.sh",
       "sha256": "02419bee2d5f8dbcf21da2903a68cc1c648a8e3f2594a4d81ed9d5dc24ab510f",
-      "size": 6122
+      "size": 6122,
+      "adaptedFile": "skills/xlsx/setup.sh",
+      "adaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/SKILL.md",
-      "sha256": "581e47f93571200bb5f2b8aa248cdb1b1403f7e9fa037a3e002e8a64d62c9f64",
-      "size": 18902
+      "sha256": "1b21b9071a436151fdb3917ba7be900decc6443f3d86ef48301f2e442eabbaf8",
+      "size": 18553,
+      "adaptedFile": "skills/xlsx/SKILL.md",
+      "adaptedSha256": "dda58e42d80e268db0ce19c56b4c289500b0e2a81d7bb3e1eb68adbd1282cf89"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/templates/base.py",
-      "sha256": "02adace10850a81101f7414e2634c049e074f042735a8978d526c254345eb972",
-      "size": 27601
+      "sha256": "91383a2079f173ec0100b14d80804185d175932f6686d3f0811c1af7492b3170",
+      "size": 26851,
+      "adaptedFile": "skills/xlsx/templates/base.py",
+      "adaptedSha256": "91383a2079f173ec0100b14d80804185d175932f6686d3f0811c1af7492b3170"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/templates/palettes.py",
-      "sha256": "834c95d46feed0ca9c5bc4aefc83373c365a1f1fafe85a582f0573a4e301e5c9",
-      "size": 17130
+      "sha256": "88323f71eaf603ecaa37bf39f31f6e30645ebb1b5bc392ae8f31b21f4ee5d9a9",
+      "size": 16609,
+      "adaptedFile": "skills/xlsx/templates/palettes.py",
+      "adaptedSha256": "88323f71eaf603ecaa37bf39f31f6e30645ebb1b5bc392ae8f31b21f4ee5d9a9"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/xlsx.py",
-      "sha256": "fc3e4e6f230808a9a39123a7d54cf59bb969c95d9b7ef0d9c6db2f865aca64d5",
-      "size": 54841
+      "sha256": "30a077cd57678f729d870a747a0b16f4bb58fb412a4b54b3fb91fd174051d5c6",
+      "size": 53528,
+      "adaptedFile": "skills/xlsx/xlsx.py",
+      "adaptedSha256": "a61cbb085460d33da60797e364484d645c673b5a1329b80412732a3a582c0c4a"
+    },
+    {
+      "file": "documents-plugin/package.json",
+      "sha256": "5cb7af3827a389529c68ffd5f69f8cfd872f7b662d579762047e5d4aeb878289",
+      "size": 258
+    },
+    {
+      "file": "documents-plugin/.zcode-plugin/plugin.json",
+      "sha256": "89f393f81214912ab7df5883c2987b145d6b8eb969b6c65cdbd3366a92d8e734",
+      "size": 479
+    },
+    {
+      "file": "pdf-plugin/package.json",
+      "sha256": "6609798581fae07c0c98ddd682d22efe0ba2f8b69fcc4c9ad37b6739401ca12c",
+      "size": 251
+    },
+    {
+      "file": "pdf-plugin/.zcode-plugin/plugin.json",
+      "sha256": "ca083c6e54760756c1329c43fd813bd93153cabd85b540e2451d918e5e2addbe",
+      "size": 467
+    },
+    {
+      "file": "presentations-plugin/package.json",
+      "sha256": "3e7bb709e7bab8d312a86405c6ef6461a5bd8d8eb5ab5ac05dd72fdb3c5c4922",
+      "size": 266
+    },
+    {
+      "file": "presentations-plugin/.zcode-plugin/plugin.json",
+      "sha256": "5e44e59af4a080c7312b03ed78a354ddea00223791f905670de2923f4dab78ef",
+      "size": 475
+    },
+    {
+      "file": "spreadsheets-plugin/package.json",
+      "sha256": "ff99c56592a682d14831427207c74c75dcd952645f70759e60afdb9b644243ea",
+      "size": 264
+    },
+    {
+      "file": "spreadsheets-plugin/.zcode-plugin/plugin.json",
+      "sha256": "2ce8c2c0dc49e950bc7c4db834c962af5e79b931dcffd0e4f4dcd3340aaa1659",
+      "size": 482
     }
   ]
 }

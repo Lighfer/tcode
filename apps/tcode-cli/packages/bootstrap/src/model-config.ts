@@ -1,4 +1,7 @@
 import type {
+  ProviderEndpointRoutingPort,
+} from "@tcode/contracts";
+import type {
   AiSdkModelExecutionConfig,
   AiSdkNetworkConfig,
   EnvRecord,
@@ -7,8 +10,11 @@ import { normalizeTCodeSourceHeaderValue, TCODE_APP_VERSION_ENV } from "@tcode/s
 
 interface RuntimeExecutionConfigOptions {
   appVersion?: string;
+  endpointRoutingPort?: ProviderEndpointRoutingPort;
   network?: AiSdkNetworkConfig;
 }
+
+export type ModelProviderSourceTitle = "cli" | "electron";
 
 export function createRuntimeAiSdkModelExecutionConfig(
   env: EnvRecord = process.env,
@@ -19,6 +25,7 @@ export function createRuntimeAiSdkModelExecutionConfig(
     defaultHeaders: buildModelRequestHeaders(env, options),
     env,
     ...(network ? { network } : {}),
+    ...(options.endpointRoutingPort ? { endpointRoutingPort: options.endpointRoutingPort } : {}),
   };
 }
 

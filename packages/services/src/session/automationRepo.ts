@@ -103,7 +103,7 @@ interface AutomationRunRow {
   updated_at: number;
 }
 
-interface ClaimedManualAutomationRun {
+export interface ClaimedManualAutomationRun {
   automation: TCodeAutomation;
   run: TCodeAutomationRun;
 }

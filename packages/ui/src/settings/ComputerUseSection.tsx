@@ -12,7 +12,7 @@ import type { CuaOsSupport, CuaPermissionKind, RemoteTarget } from "@tcode/share
 import {
   DesktopCommandIds,
   isRemoteWorkspaceIdentity,
-  TCODE_CUA_OFFICIAL_PLUGIN_ID,
+  resolveComputerUsePluginId,
 } from "@tcode/shared";
 import { isCuaPermissionStatusAvailable, type CuaPermissionRestartOptions } from "@tcode/services";
 import { Button } from "@/components/ui/button.js";
@@ -84,6 +84,7 @@ export function ComputerUseSection({
     (isMacDesktop ?? supportsLocalMacCuaPermissionOnboarding(platform)) &&
     isLocalWorkspace;
   const supportsLocalWindowsWorkspace = isWindowsDesktop && isLocalWorkspace;
+  const cuaPluginId = resolveComputerUsePluginId(isWindowsDesktop ? "win32" : "darwin");
   const supportsComputerUseSettings = supportsLocalMacWorkspace || supportsLocalWindowsWorkspace;
   const availability = resolveComputerUseAvailability({
     isDesktop: isDesktop || isWindowsDesktop || supportsLocalMacWorkspace,
@@ -127,9 +128,9 @@ export function ComputerUseSection({
   const setPluginEnabled = usePluginManagementStore((state) => state.setEnabled);
   const initializePlugins = usePluginManagementStore((state) => state.initialize);
   const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
-  const cuaPlugin = plugins.find((plugin) => plugin.id === TCODE_CUA_OFFICIAL_PLUGIN_ID);
+  const cuaPlugin = plugins.find((plugin) => plugin.id === cuaPluginId);
   const cuaEnabled = cuaPlugin?.enabled ?? false;
-  const cuaToggling = togglingPluginId === TCODE_CUA_OFFICIAL_PLUGIN_ID;
+  const cuaToggling = togglingPluginId === cuaPluginId;
 
   const initRef = useRef(false);
   useEffect(() => {
@@ -331,7 +332,7 @@ export function ComputerUseSection({
       const operationContextKey = pluginToggleContextKey;
       // 切换 tcode-cua 插件 = 同步其 MCP server + skill 一起启用/禁用。
       const completed = await runAfterSuccessfulPluginEnabledChange({
-        submit: () => setPluginEnabled(TCODE_CUA_OFFICIAL_PLUGIN_ID, next, pluginManagementService),
+        submit: () => setPluginEnabled(cuaPluginId, next, pluginManagementService),
         isCurrent: () =>
           mountedRef.current &&
           pluginToggleGenerationRef.current === operationGeneration &&
@@ -356,6 +357,7 @@ export function ComputerUseSection({
     },
     [
       path,
+      cuaPluginId,
       pluginManagementService,
       pluginToggleContextKey,
       refresh,

@@ -1,6 +1,27 @@
+import { createDynamicWorkflowClientConfig, normalizeDynamicWorkflowMode } from "@tcode/shared";
+export { localRuntimeNetworkCapture } from "./tcode-agent/localRuntimeNetworkCapture.js";
+import { IGenUiService } from "./gen-ui/contract.js";
+import { createGenUiService } from "./gen-ui/node.js";
+import {
+  IPluginUiAppToolsService,
+  IPluginUiSamplingService,
+  createPluginUiSamplingService,
+  IPluginUiBridgeService,
+  createPluginUiAppToolsService,
+  createPluginUiBridgeService,
+} from "./plugin-ui-bridge/index.js";
+import type { PluginSandboxHandle, PluginSandboxRegisterInput } from "@tcode/shared/mcp-apps";
+import { createPluginUiAccountBindings } from "./plugin-ui-bridge/instanceAccounts.js";
 /* eslint-disable max-lines -- host process 服务注册和启动装配需要集中维护，拆散后会更难追踪依赖注入顺序 */
 // Node.js service implementations — NOT safe to import in browser code
 import { randomBytes } from "node:crypto";
+import { createOutputStyleService } from "./output-style/outputStyleService.js";
+import { IOutputStyleService } from "./output-style/outputStyle.js";
+export { createOutputStyleService } from "./output-style/outputStyleService.js";
+export { createRemoteOutputStyleService } from "./output-style/remoteOutputStyleService.js";
+import type { ComputerUsePluginRuntimeDescriptor } from "@tcode/tcode-cua/plugin-runtime";
+import { resolveEffectiveComputerUseRuntime } from "./plugins/computerUsePluginRuntime.js";
+export { resolveEffectiveComputerUseRuntime } from "./plugins/computerUsePluginRuntime.js";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +37,11 @@ export {
   type HubClientControlOptions,
   type HubControlSyncResult,
 } from "./hub-control/hubClientControl.js";
-import { buildLocalMediaPreviewUrl, type ProviderProvisioningTrigger } from "@tcode/shared";
+import {
+  buildLocalMediaPreviewUrl,
+  isRemoteWorkspaceIdentity,
+  type ProviderProvisioningTrigger,
+} from "@tcode/shared";
 
 export {
   materializeTCodeBuiltinProviderConfig,
@@ -361,6 +386,7 @@ import {
 } from "./runtime-tools/agentProxyEnv.js";
 import { ensureAppCaCert } from "./runtime-tools/appCaCert.js";
 import { buildHelperOpenArgs, isCuaLocalDevelopmentRuntime } from "@tcode/tcode-cua/broker/server";
+import { mintBrokerSocketPath } from "@tcode/tcode-cua/broker";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import { createOfficialMcpAuthHeadersResolver } from "./official-mcp/officialMcpCredentials.js";
 import {
@@ -461,6 +487,7 @@ type DefaultCuaProductHelper = {
 
 type ManagedDefaultCuaProductHelper = {
   helper: DefaultCuaProductHelper;
+  runtimeFingerprint?: string;
   seedContext?: CuaProductMcpServerResolverContext;
 };
 
@@ -592,9 +619,10 @@ export function shouldEnableDefaultCuaProductHelper(
   // CUA 已随正式版默认开启（isTCodeCuaInternalFeatureEnabled 默认 ON，仅显式 0/false/off 关闭；2026-08 注释更正——旧注释称默认关闭已过期）。显式开启后 macOS 使用既有产品 Helper，Windows 使用安装包内 runtime；
   // 两端都保持按需启动。关闭时不创建 host、不探测资源、不产生子进程或权限提示。
   const env = options.env ?? process.env;
-  if (!isTCodeCuaInternalFeatureEnabled(env)) return false;
   const platform = options.platform ?? process.platform;
-  return platform === "darwin" || platform === "win32";
+  if (platform === "win32") return true;
+  if (!isTCodeCuaInternalFeatureEnabled(env)) return false;
+  return platform === "darwin";
 }
 
 /**
@@ -680,7 +708,7 @@ export async function resolveCuaScreenRecordingState(
 }
 
 export function createDynamicCuaProductMcpServerResolver(options: {
-  isPluginEnabled: (context?: CuaProductMcpServerResolverContext) => boolean;
+  isPluginEnabled: (context?: CuaProductMcpServerResolverContext) => boolean | Promise<boolean>;
   getResolver: (
     context?: CuaProductMcpServerResolverContext,
   ) => CuaProductMcpServerResolver | undefined | Promise<CuaProductMcpServerResolver | undefined>;
@@ -688,18 +716,21 @@ export function createDynamicCuaProductMcpServerResolver(options: {
     resolver: CuaProductMcpServerResolver,
     context?: CuaProductMcpServerResolverContext,
   ) => boolean;
+  failOnStale?: boolean;
 }): CuaProductMcpServerResolver {
   return {
     async resolveMcpServers(servers, context) {
-      if (!options.isPluginEnabled(context)) return servers;
+      if (!(await options.isPluginEnabled(context))) return servers;
       const resolver = await options.getResolver(context);
       if (!resolver) return servers;
       const resolved = await resolver.resolveMcpServers(servers, context);
       // delegate 可能跨过 Helper start/health await；dispose 在等待中置 terminal 时，不能把旧代际
       // 刚注入的 socket/token 交给晚到 Agent。移除 CUA candidate，保持其它 MCP 原样。
-      return options.isResolverCurrent?.(resolver, context) === false
-        ? servers?.filter((server) => !isPotentialTCodeCuaAgentMcpServer(server))
-        : resolved;
+      if (options.isResolverCurrent?.(resolver, context) === false) {
+        if (options.failOnStale) throw new Error("电脑控制插件或宿主已变化，请重新发起任务");
+        return servers?.filter((server) => !isPotentialTCodeCuaAgentMcpServer(server));
+      }
+      return resolved;
     },
     async restart() {
       // 委托到底层真实 resolver（由 ICuaPermissionService.restartHelper 经此调用）。
@@ -732,6 +763,9 @@ type CreateDefaultCuaProductHelperOptions = {
   arch?: NodeJS.Architecture;
   electronVersion?: string;
   resolveWindowsRuntime?: () => Promise<WindowsCuaRuntime>;
+  pluginRoot?: string;
+  windowsTransport?: Pick<CuaHelperTransportHandle, "socketPath" | "pluginAuthority">;
+  onWindowsUnexpectedExit?: () => void;
   createMacHost?: () => CuaHelperHost;
   createWindowsHost?: (runtime: WindowsCuaRuntime) => ManagedCuaProductHelperHost;
 };
@@ -750,6 +784,7 @@ export function createWindowsCuaHelperHost(options: {
   resolveRuntime: () => Promise<WindowsCuaRuntime>;
   createHost: (runtime: WindowsCuaRuntime) => ManagedCuaProductHelperHost;
   logger?: ServiceLogger;
+  reservedTransport?: Pick<CuaHelperTransportHandle, "socketPath" | "pluginAuthority">;
 }): ManagedCuaProductHelperHost {
   let host: ManagedCuaProductHelperHost | undefined;
   let resolving: Promise<ManagedCuaProductHelperHost> | undefined;
@@ -812,7 +847,7 @@ export function createWindowsCuaHelperHost(options: {
       return host?.socketPath ?? null;
     },
     get pluginAuthority() {
-      return host?.pluginAuthority ?? null;
+      return host?.pluginAuthority ?? options.reservedTransport?.pluginAuthority ?? null;
     },
     async start() {
       return withActiveHost((activeHost) => activeHost.start());
@@ -914,12 +949,14 @@ export function createDefaultCuaProductHelper(
     host = macPermissionHost;
   } else {
     host = createWindowsCuaHelperHost({
+      reservedTransport: options.windowsTransport,
       resolveRuntime:
         options.resolveWindowsRuntime ??
         (() =>
           resolveWindowsCuaRuntime({
             platform,
             env,
+            pluginRoot: options.pluginRoot,
             resourcesPath: options.resourcesPath,
             arch: options.arch,
             electronVersion: options.electronVersion,
@@ -930,12 +967,22 @@ export function createDefaultCuaProductHelper(
           new WindowsCuaHelperHost({
             runtime,
             logger,
+            onUnexpectedExit: options.onWindowsUnexpectedExit,
+            ...(options.windowsTransport
+              ? {
+                  mintSocketPath: () => options.windowsTransport!.socketPath,
+                  mintPluginAuthority: () => options.windowsTransport!.pluginAuthority,
+                }
+              : {}),
           })),
       logger,
     });
   }
   const resolver = createCuaProductMcpServerResolver(host, {
     hasActiveTurn: options.hasActiveTurn,
+    ...(platform === "win32" && options.windowsTransport
+      ? { windowsTransport: options.windowsTransport }
+      : {}),
   });
   return {
     host,
@@ -1255,6 +1302,8 @@ export function createLocalServices(options: {
   };
   /** Windows desktop-local Host 的 CUA turn 状态投影；其它 authority 会在装配层拒绝。 */
   cuaOperationStateReporter?: CuaOperationStateReporter;
+  /** Desktop Host 请求 Main 登记已校验的插件 UI HTML，换取沙箱句柄。 */
+  registerPluginSandbox?: (input: PluginSandboxRegisterInput) => Promise<PluginSandboxHandle>;
 }): ServiceCollection {
   const isDesktopAttachedRemote = options?.serviceAuthorityMode === "desktop-attached-remote";
   // host / remote server 以前直接沿用当前进程环境启动后续服务。
@@ -1380,6 +1429,7 @@ export function createLocalServices(options: {
     listMcpServerStatuses: (params) => tcodeAgentService.listMcpServerStatuses(params),
   });
   const pluginSyncService = createPluginSyncService();
+  const outputStyleService = createOutputStyleService({ settingService });
   const subagentsService = createSubagentsService({
     isDesktopRuntime: true,
   });
@@ -1401,26 +1451,81 @@ export function createLocalServices(options: {
   // 先用前向引用连接 agent service 的 CUA turn tracker，避免在活跃 CUA 请求中途重启 Helper；
   // service 创建完成后再赋值。Helper recovery 始终不能回收 Agent。
   let hasActiveTurnRef: (() => boolean) | undefined;
+  let computerUsePluginServiceRef: Pick<IPluginManagementService, "listPlugins"> | undefined;
+  // Agent 的私有快照跨越启停及更新；窗口内 transport 不随原生进程或包目录更换。
+  const windowsCuaTransport =
+    process.platform === "win32" &&
+    options?.serviceAuthorityMode === "desktop-local" &&
+    !options?.cuaProductMcpServerResolver
+      ? { socketPath: mintBrokerSocketPath(), pluginAuthority: randomBytes(16).toString("hex") }
+      : undefined;
+  let cuaPackageAdmission: Promise<void> | undefined;
+  let releaseCuaPackageAdmission: (() => void) | undefined;
+  const resolveWindowsComputerUseForContext = async (
+    context?: CuaProductMcpServerResolverContext,
+  ): Promise<ComputerUsePluginRuntimeDescriptor | undefined> => {
+    if (
+      options?.serviceAuthorityMode !== "desktop-local" ||
+      !context?.workspacePath ||
+      !computerUsePluginServiceRef
+    )
+      return undefined;
+    try {
+      return await resolveEffectiveComputerUseRuntime({
+        pluginService: computerUsePluginServiceRef,
+        context: {
+          workspacePath: context.workspacePath,
+          ...(context.workspaceIdentity ? { workspaceIdentity: context.workspaceIdentity } : {}),
+          ...(typeof context.remoteSessionId === "string"
+            ? { remoteSessionId: context.remoteSessionId }
+            : {}),
+        },
+      });
+    } catch (error) {
+      createServiceLogger("cua-product-helper").warn(undefined, "Computer Use 插件运行时校验失败", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    }
+  };
   const isCuaEnabledForContext = (context?: CuaProductMcpServerResolverContext): boolean =>
     // 保留 main 原有 gate 行为（避免回归）：dev/internal 特性开启时（TCODE_CUA_DEV_MODE=1 或
     // TCODE_CUA_PRODUCT_HELPER=1）即视为启用，不依赖 config.json 显式 enable——main 的 bootstrap
     // 用 isTCodeCuaInternalFeatureEnabled 门控 bundled plugin，与 feat 的 workspace enablement 不同。
     // 生产路径（dev mode off）回落到官方插件 workspace enablement 判定（与 feat 一致）。
-    isTCodeCuaInternalFeatureEnabled(process.env) ||
-    isOfficialCuaPluginEnabledForWorkspace({
-      env: process.env,
-      workingDirectory: context?.workspacePath,
-    });
+    process.platform !== "win32" &&
+    (isTCodeCuaInternalFeatureEnabled(process.env) ||
+      isOfficialCuaPluginEnabledForWorkspace({
+        env: process.env,
+        workingDirectory: context?.workspacePath,
+      }));
   const defaultCuaProductHelperLifecycle =
     new CuaHelperLifecycleManager<ManagedDefaultCuaProductHelper>(async (managed) => {
       await managed.helper.host.stop();
     });
   const createManagedDefaultCuaProductHelper = (
     context?: CuaProductMcpServerResolverContext,
+    runtime?: ComputerUsePluginRuntimeDescriptor,
   ): ManagedDefaultCuaProductHelper | undefined => {
-    const helper = createDefaultCuaProductHelper({
+    let helper: DefaultCuaProductHelper | undefined;
+    helper = createDefaultCuaProductHelper({
       // 转发活跃-turn 查询（前向引用，tcodeAgentService 建好后赋值）。
       hasActiveTurn: () => hasActiveTurnRef?.() ?? false,
+      pluginRoot: runtime?.pluginRoot,
+      windowsTransport: windowsCuaTransport,
+      onWindowsUnexpectedExit: () => {
+        // 异常退出是恢复边界；显式 stop 不触发此回调，旧实例也不能恢复新版本。
+        if (!helper || !isDefaultCuaProductHelperCurrent(helper)) return;
+        void helper.resolver.resolveMcpServers(undefined, context).catch((error: unknown) => {
+          createServiceLogger("cua-product-helper").warn(
+            undefined,
+            "Computer Use helper 恢复失败",
+            {
+              message: error instanceof Error ? error.message : String(error),
+            },
+          );
+        });
+      },
     });
     if (!helper) return undefined;
 
@@ -1429,22 +1534,42 @@ export function createLocalServices(options: {
     // 健康检查保留在 spawn env / resolver request boundary，避免后台 timer 干扰其他模块。
     return {
       helper,
+      ...(runtime ? { runtimeFingerprint: runtime.fingerprint } : {}),
       ...(context ? { seedContext: context } : {}),
     };
   };
   const getOrCreateDefaultCuaProductHelper = async (
     context?: CuaProductMcpServerResolverContext,
+    resolvedRuntime?: ComputerUsePluginRuntimeDescriptor,
   ): Promise<DefaultCuaProductHelper | undefined> => {
+    const runtime =
+      process.platform === "win32"
+        ? (resolvedRuntime ?? (await resolveWindowsComputerUseForContext(context)))
+        : undefined;
+    // Windows 插件版本在安全边界切换；当前调用持有旧版本，活跃轮次期间保留其 helper。
+    if (process.platform === "win32")
+      await defaultCuaProductHelperLifecycle.reconcile(
+        (current) =>
+          hasActiveTurnRef?.() === true ||
+          Boolean(runtime && current.runtimeFingerprint === runtime.fingerprint),
+      );
     const managed = await defaultCuaProductHelperLifecycle.acquire({
       isAdmitted: () =>
         shouldCreateDefaultCuaProductHelper({
           serviceAuthorityMode: options?.serviceAuthorityMode,
-          hasRemoteWorkspaceIdentity: Boolean(context?.workspaceIdentity?.trim()),
+          hasRemoteWorkspaceIdentity:
+            Boolean(
+              context?.workspaceIdentity && isRemoteWorkspaceIdentity(context.workspaceIdentity),
+            ) || Boolean(context?.remoteSessionId),
           hasInjectedResolver: Boolean(options?.cuaProductMcpServerResolver),
-          hasBuiltInCuaPlugin: isCuaEnabledForContext(context),
+          hasBuiltInCuaPlugin:
+            process.platform === "win32" ? Boolean(runtime) : isCuaEnabledForContext(context),
         }),
-      shouldRetainCurrent: shouldRetainDefaultCuaProductHelper,
-      create: () => createManagedDefaultCuaProductHelper(context),
+      shouldRetainCurrent: () =>
+        process.platform === "win32"
+          ? hasActiveTurnRef?.() === true
+          : shouldRetainDefaultCuaProductHelper(),
+      create: () => createManagedDefaultCuaProductHelper(context, runtime),
     });
     return managed?.helper;
   };
@@ -1776,6 +1901,15 @@ export function createLocalServices(options: {
     },
   };
   const tcodeAgentService = createTCodeAgentService({
+    resolveDynamicWorkflowClientConfig: async () =>
+      createDynamicWorkflowClientConfig("onDemand", "default"),
+    ...(!isDesktopAttachedRemote
+      ? {
+          resolveDynamicWorkflowUserMode: async () =>
+            normalizeDynamicWorkflowMode((await settingService.get()).dynamicWorkflowMode),
+        }
+      : {}),
+    resolveOutputStyleSnapshot: () => outputStyleService.resolveActiveStyle(),
     ...(modelSelectionReadinessSource ? { modelSelectionReadinessSource } : {}),
     authorizeLocalMediaPreviewPath: options?.authorizeLocalMediaPreviewPath,
     commandResolver: options?.tcodeAgentCommandResolver,
@@ -1790,6 +1924,10 @@ export function createLocalServices(options: {
     // 因而看不到实际运行的 Agent，也无法验证只读到可写升级是否复用同一进程。
     processLifecycleReporter: options?.processLifecycleReporter,
     spawnFallbackCwd: options?.tcodeAgentSpawnFallbackCwd,
+    waitForSpawnAdmission: async (context) => {
+      // 包事务自己使用管理泳道；只等待新主 Agent，避免管理进程等待自己的目录事务。
+      if (!context.lane) await cuaPackageAdmission;
+    },
     // browser-use：host→main 执行桥透传给 agent service 的 onRequest browserExecute 路由。
     browserControlExecutor: options?.browserControlExecutor,
     // 官方 Server MCP 身份头：host 是唯一身份权威，Agent 经反向请求索取。
@@ -1824,18 +1962,27 @@ export function createLocalServices(options: {
             };
       // 与 helper 创建同一个门控（isCuaEnabledForContext：dev/internal 特性 OR 官方插件 enablement），
       // 避免 dev mode 下 helper 建了但 resolveSpawnEnv 漏注入 broker env 的割裂。
-      const cuaPluginEnabled = isCuaEnabledForContext(context);
+      // 插件管理进程是启用事实的读取端，不能在自己的 spawn 中再次请求 plugins/list。
+      const windowsRuntime =
+        process.platform === "win32" && context.lane !== "plugin-management"
+          ? await resolveWindowsComputerUseForContext(context)
+          : undefined;
+      const cuaPluginEnabled =
+        process.platform === "win32" ? Boolean(windowsRuntime) : isCuaEnabledForContext(context);
       // 懒启动：darwin 上 spawn 绝不 acquire 拉起 Helper——已有 host（peek，比如刚走过
       // 授权流）则复用其 tuple；否则只注入稳定 socket，SDK 首次 CUA 调用自行拉起
       // （宿主启动/spawn 均不使 Helper 常驻）。win32 保留 acquire（token 模式）。
       const peekedHelper = defaultCuaProductHelperLifecycle.peek()?.helper;
-      const helper = !cuaPluginEnabled
-        ? undefined
-        : peekedHelper && isDefaultCuaProductHelperCurrent(peekedHelper)
-          ? peekedHelper
-          : process.platform === "darwin"
+      const helper =
+        process.platform === "win32" && context.lane !== "plugin-management"
+          ? await getOrCreateDefaultCuaProductHelper(context, windowsRuntime)
+          : !cuaPluginEnabled
             ? undefined
-            : await getOrCreateDefaultCuaProductHelper(context);
+            : peekedHelper && isDefaultCuaProductHelperCurrent(peekedHelper)
+              ? peekedHelper
+              : process.platform === "darwin"
+                ? undefined
+                : await getOrCreateDefaultCuaProductHelper(context);
       // setting.get / 生命周期队列都可能跨过 host dispose。仅凭调用前的 enabled 会让延迟恢复的
       // resolveSpawnEnv 在 terminal fence 后重新启动 Helper；必须在真正构造 env 前校验代际。
       const cuaProductHelperHost =
@@ -1899,6 +2046,18 @@ export function createLocalServices(options: {
         // 上面 cuaProductHelperEnv 已完成代际校验与 unavailable 兜底，取代 staging 侧
         // 直接调用 buildCuaProductHelperAgentEnv 的旧路径。
         ...cuaProductHelperEnv,
+        // 预留值只用于本机 Agent 的私有快照；实际调用先经过任务边界的 helper 健康确认。
+        // 插件管理、远端和已关闭窗口不得取得预留值，也不能用旧启动结果复活 helper。
+        ...(windowsCuaTransport &&
+        context.lane !== "plugin-management" &&
+        !defaultCuaProductHelperLifecycle.disposed &&
+        !(context.workspaceIdentity && isRemoteWorkspaceIdentity(context.workspaceIdentity))
+          ? {
+              [BROKER_SOCKET_ENV]: windowsCuaTransport.socketPath,
+              [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: windowsCuaTransport.pluginAuthority,
+              [BROKER_UNAVAILABLE_ENV]: "",
+            }
+          : {}),
         ...buildAgentTelemetrySpawnEnv({
           deviceMid: telemetryDeviceMid,
           runtimeSurface: options?.agentRuntimeContext?.runtimeSurface ?? "remote_workspace_host",
@@ -1940,7 +2099,50 @@ export function createLocalServices(options: {
           },
         }),
   });
+
+  const pluginUiAccounts = createPluginUiAccountBindings({
+    async readAccount() {
+      // TCode 不启用官方账号，实例仍按 Agent 的工作区、插件、代际与令牌隔离。
+      return null;
+    },
+    open: (params) => tcodeAgentService.openMcpUiInstance(params),
+    close: (params) => tcodeAgentService.closeMcpUiInstance(params),
+  });
+
+  const pluginUiBridgeService = createPluginUiBridgeService({
+    openInstance: (params) => pluginUiAccounts.open(params),
+    closeInstance: (params) => pluginUiAccounts.close(params),
+    validateInstance: (params) => tcodeAgentService.validateMcpUiInstance(params),
+    recycleInstance: (params) => tcodeAgentService.recycleMcpUiInstance(params),
+    // 插件 UI：资源读取与 UI 工具调用都发生在 session 所在的 agent 进程；host 只做校验与登记。
+    readMcpResource: (params) => tcodeAgentService.readMcpResource(params),
+    callMcpToolForUi: (params) => tcodeAgentService.callMcpToolForUi(params),
+    cancelMcpToolCallForUi: (params) => tcodeAgentService.cancelMcpToolCallForUi(params),
+    readMcpResourceForUi: (params) => tcodeAgentService.readMcpResourceForUi(params),
+    listMcpResourcesForUi: (params) => tcodeAgentService.listMcpResourcesForUi(params),
+    listMcpResourceTemplatesForUi: (params) =>
+      tcodeAgentService.listMcpResourceTemplatesForUi(params),
+    subscribeMcpResourceForUi: (params) => tcodeAgentService.subscribeMcpResourceForUi(params),
+    unsubscribeMcpResourceForUi: (params) => tcodeAgentService.unsubscribeMcpResourceForUi(params),
+    listPluginUiSurfaces: (params) => tcodeAgentService.listPluginUiSurfaces(params),
+    registerSandbox: options?.registerPluginSandbox,
+  });
+
+  // App-Provided Tools：页面工具登记与模型调用的认领 / 回传都发生在 session 所在的 agent 进程。
+  const pluginUiSamplingService = createPluginUiSamplingService({
+    sample: (params) => tcodeAgentService.sampleMcpApp(params),
+    cancelSampling: (params) => tcodeAgentService.cancelMcpAppSampling(params),
+  });
+
+  const pluginUiAppToolsService = createPluginUiAppToolsService({
+    registerAppToolsForUi: (params) => tcodeAgentService.registerAppToolsForUi(params),
+    unregisterAppToolsForUi: (params) => tcodeAgentService.unregisterAppToolsForUi(params),
+    claimAppToolCallForUi: (params) => tcodeAgentService.claimAppToolCallForUi(params),
+    resolveAppToolCallForUi: (params) => tcodeAgentService.resolveAppToolCallForUi(params),
+  });
+
   providerConnectivityAgentService = tcodeAgentService;
+  computerUsePluginServiceRef = tcodeAgentService;
   // Helper health probe 短暂超时不应在 Computer Use turn 中途回收 Agent。resolver 会把 restart
   // 推迟到下一个 request/turn 边界；若 broker 确实已失效，当前 turn 会自然失败并由下一次请求恢复。
   hasActiveTurnRef = () => tcodeAgentService.hasActiveCuaOperationTurn();
@@ -1958,11 +2160,17 @@ export function createLocalServices(options: {
   // 动态 resolver：isPluginEnabled 与 helper 创建用同一个 isCuaEnabledForContext 门控（dev mode 一致），
   // 避免开发场景下 resolver pass-through 而 helper 已建的割裂。
   const defaultCuaProductMcpServerResolver = createDynamicCuaProductMcpServerResolver({
-    isPluginEnabled: (context) => isCuaEnabledForContext(context),
-    getResolver: async () => {
-      // peek-only——resolver 属托管 host 体系，host 未建时返回 undefined（懒启动下
-      // CUA 经 node_repl + 稳定 socket，不依赖此 resolver）；绝不在此 acquire。
-      const helper = defaultCuaProductHelperLifecycle.peek()?.helper;
+    failOnStale: process.platform === "win32",
+    isPluginEnabled: async (context) =>
+      process.platform === "win32"
+        ? Boolean(await resolveWindowsComputerUseForContext(context))
+        : isCuaEnabledForContext(context),
+    getResolver: async (context) => {
+      // Windows 在需求边界按插件 owner 的当前版本装配；macOS 保留原有惰性接线。
+      const helper =
+        process.platform === "win32"
+          ? await getOrCreateDefaultCuaProductHelper(context)
+          : defaultCuaProductHelperLifecycle.peek()?.helper;
       return helper && isDefaultCuaProductHelperCurrent(helper) ? helper.resolver : undefined;
     },
     isResolverCurrent: (resolver) =>
@@ -2048,6 +2256,13 @@ export function createLocalServices(options: {
     .register(IBroadcastService, broadcastService)
     .register(ITCodeTaskService, tcodeTaskService)
     .register(ITCodeAgentService, tcodeAgentService)
+    .register(
+      IGenUiService,
+      createGenUiService({ registerSandbox: options?.registerPluginSandbox }),
+    )
+    .register(IPluginUiBridgeService, pluginUiBridgeService)
+    .register(IPluginUiSamplingService, pluginUiSamplingService)
+    .register(IPluginUiAppToolsService, pluginUiAppToolsService)
     .register(ITCodeSessionService, tcodeSessionService)
     .register(ICuaPermissionService, cuaPermissionService)
     .register(ICuaPipSessionService, cuaPipSessionService)
@@ -2083,7 +2298,49 @@ export function createLocalServices(options: {
     .register(IPluginSyncService, pluginSyncService)
     .register(IPluginsService, createPluginsService({ isDesktopRuntime: true }))
     // 设置页插件管理薄服务——plugins/* 旧协议词的 host 侧唯一消费点。
-    .register(IPluginManagementService, createPluginManagementService({ tcodeAgentService }))
+    .register(
+      IPluginManagementService,
+      createPluginManagementService({
+        tcodeAgentService,
+        beforeRuntimeChanged: async (context) => {
+          if (
+            (context.pluginId && context.pluginId !== "computer-use@tcode-hub") ||
+            (context.pluginName && context.pluginName !== "computer-use") ||
+            (context.marketplace && context.marketplace !== "tcode-hub")
+          )
+            return;
+          if (!windowsCuaTransport) return;
+          if (hasActiveTurnRef?.()) throw new Error("电脑控制任务正在运行，请停止任务后修改插件");
+          cuaPackageAdmission ??= new Promise<void>((resolve) => {
+            releaseCuaPackageAdmission = resolve;
+          });
+          // 截图库也在共享 node_repl 中加载 DLL；只停止 helper 仍会让真实卸载失败。
+          await tcodeAgentService.setComputerUseRuntimeMaintenance(true);
+          await defaultCuaProductHelperLifecycle.reconcile(() => false);
+        },
+        onRuntimeChanged: async (context) => {
+          if (!windowsCuaTransport) return;
+          if (
+            (context.pluginId && context.pluginId !== "computer-use@tcode-hub") ||
+            (context.pluginName && context.pluginName !== "computer-use") ||
+            (context.marketplace && context.marketplace !== "tcode-hub")
+          )
+            return;
+          try {
+            await tcodeAgentService.setComputerUseRuntimeMaintenance(false);
+            const helper = await getOrCreateDefaultCuaProductHelper({ ...context });
+            // V4 命令复用已绑定的 Agent，不经过旧 task 的 MCP 解析；启用及包事务收尾必须恢复
+            // 该窗口已经预留的 transport，不能让旧 Agent 等待已被卸载的 helper。
+            if (helper && isDefaultCuaProductHelperCurrent(helper))
+              await helper.resolver.resolveMcpServers(undefined, { ...context });
+          } finally {
+            releaseCuaPackageAdmission?.();
+            cuaPackageAdmission = undefined;
+            releaseCuaPackageAdmission = undefined;
+          }
+        },
+      }),
+    )
     .register(ISubagentsService, subagentsService)
     .register(ICommandsService, createCommandsService({ isDesktopRuntime: true }))
     .register(
@@ -2093,6 +2350,7 @@ export function createLocalServices(options: {
       }),
     )
     .register(IMemoryService, createMemoryService())
+    .register(IOutputStyleService, outputStyleService)
     .register(ISettingsSyncService, createSettingsSyncService({ settingService }))
     .register(
       IConfigBackupService,

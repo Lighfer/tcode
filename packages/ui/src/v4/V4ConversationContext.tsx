@@ -221,7 +221,7 @@ export function useHasV4Conversation(): boolean {
   return useContext(V4ConversationContext) !== null;
 }
 
-interface V4PaneConversationProviderProps {
+export interface V4PaneConversationProviderProps {
   /** pane 绑定的 primary workspace（连接路由键）。 */
   scope: PaneWorkspaceScope;
   children: ReactNode;

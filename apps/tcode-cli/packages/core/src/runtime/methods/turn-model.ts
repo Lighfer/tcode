@@ -55,7 +55,9 @@ export async function applySubmissionExecutionState(
       model !== undefined &&
       model.providerId === selection.providerId &&
       model.modelId === selection.modelId &&
-      model.options?.reasoningLevel === selection.options?.reasoningLevel;
+      // 入口已用本次 Selection 创建模型；未指定推理级别时，模型解析出的默认值不代表选型变化。
+      (selection.options?.reasoningLevel === undefined ||
+        model.options?.reasoningLevel === selection.options.reasoningLevel);
     const nextModel =
       preparedMatchesSelection && model
         ? model

@@ -36,7 +36,7 @@ export function parseArmsViewName(url: string): string {
 /** Renderer Browser SDK init 配置（与主进程 endpoint/env/version 对齐） */
 export function buildArmsBrowserInitConfig(runtimeEnv: TCodeRuntimeEnv) {
   return {
-    enable: true,
+    enable: TCODE_ARMS_RUM_ENDPOINT !== "",
     version: TCODE_VERSION,
     endpoint: TCODE_ARMS_RUM_ENDPOINT,
     env: mapTCodeEnvToArmsRumEnv(runtimeEnv),

@@ -96,7 +96,7 @@ function isImplementationToolTitle(title: string): boolean {
     .trim()
     .toLowerCase()
     .replace(/[\s-]+/g, "_");
-  return normalized === "agent" || normalized === "task";
+  return normalized === "agent" || normalized === "task" || normalized === "spawn_agent";
 }
 
 function readAgentNameFromRecord(value: Record<string, unknown> | null): string | undefined {
@@ -197,6 +197,7 @@ export function getAgentActivityContent(toolCall: AgentToolCall) {
 }
 
 export function getAgentPrimaryText(toolCall: AgentToolCall, fallbackLabel: string) {
+  // 当前规范的标题和输入描述优先，已移除 Agent 的昵称不能覆盖它们。
   if (typeof toolCall.title === "string" && toolCall.title.trim().length > 0) {
     const title = toolCall.title.trim();
     if (!isImplementationToolTitle(title)) {
@@ -213,6 +214,11 @@ export function getAgentPrimaryText(toolCall: AgentToolCall, fallbackLabel: stri
     const subagentType = readStringField(toolCall.input, ["subagent_type"]);
     if (subagentType) {
       return subagentType;
+    }
+
+    const agentType = readStringField(toolCall.input, ["agent_type"]);
+    if (agentType) {
+      return agentType;
     }
   }
 

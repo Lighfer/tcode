@@ -3,6 +3,17 @@ import type { McpServerConfig, TCodeMcpServer } from "@tcode/shared";
 export const MCP_SECTIONS = ["tcodeagentmcp"] as const;
 
 export type ServerScope = (typeof MCP_SECTIONS)[number];
+
+export const SOURCE_META: Record<
+  ServerScope,
+  { label: string; section: string; badgeClass: string }
+> = {
+  tcodeagentmcp: {
+    label: "TCode Agent",
+    section: "TCode Agent",
+    badgeClass: "bg-cyan-100 text-cyan-700 dark:bg-cyan-900/30 dark:text-cyan-400",
+  },
+};
 export type ConfigStorageLevel = "user" | "workspace";
 export type McpEditorMode = "form" | "json";
 

@@ -1,3 +1,5 @@
+import type { GetAgentDefinitions, LoadAgentDefinitions } from "../subagent/definitions.js";
+import type { TopicResourcePort } from "./deps.js";
 import type { RuntimeInputPresentation } from "@tcode/contracts";
 /* eslint-disable max-lines -- Runtime 类型集中承载 core/runtime 对外结构，拆分需要单独迁移。 */
 import { PermissionService, ToolScheduler } from "./deps.js";
@@ -251,6 +253,15 @@ export interface AgentRuntimeConfig {
   userInstructions?: UserInstructionsOptions; // AGENTS.md
   projectContext?: ProjectContext; // auto-detected if not provided
   skillMetadataBudget?: number;
+  /** Execution Host's output root, independent of the working repository. */
+  genUiOutputRoot?: string;
+  /**
+   * 灰度 mode `onDemand`（docs/dynamic-workflow/launch.md「On demand: activation」）：十个工作流
+   * 工具推迟到会话首次 `/workflow`（或 GUI 对本会话 run 的 Resume / 配置 / 直接启动、冷恢复时记录里
+   * 已有工作流）才注册。**缺席即立刻注册**，与 dynamicWorkflowEnabled 同极性；只有协议服务端在
+   * Host 下发的 mode 为 onDemand 时写 true。激活状态归 runtime（dynamicWorkflowToolsActivated）。
+   */
+  dynamicWorkflowToolsOnDemand?: boolean;
 }
 
 export interface ResumeSessionOptions {
@@ -380,6 +391,11 @@ export interface AgentRuntimeDeps {
   now?: () => Date;
   isRemoteWorkspace?: () => boolean;
   memoryRoot?: string;
+  /** 只读目录入口；必须同步读取内存，不在请求收集阶段进行 I/O。 */
+  getAgentDefinitions?: GetAgentDefinitions;
+  /** 新父上下文读取一次；子执行不得继承此加载器。 */
+  loadAgentDefinitions?: LoadAgentDefinitions;
+  topicResourcePort?: TopicResourcePort;
 }
 
 export interface RuntimeModelFactoryInput {

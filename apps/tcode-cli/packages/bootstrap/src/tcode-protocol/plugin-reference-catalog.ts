@@ -14,6 +14,7 @@ import {
 import type { PluginReferenceCatalogEntry } from "@tcode/contracts";
 import { buildPluginReferenceCatalog } from "@tcode/core";
 import {
+  enrichCachedClaudeMarketplaceIconsForOverview,
   getTCodePluginsOverview,
   resolveTCodePlugins,
   updateTCodePluginMarketplace,
@@ -237,6 +238,7 @@ interface PluginReferenceListingDisplay {
 function resolveReferenceListingDisplayByPluginId(
   workspacePath: string,
 ): Map<string, PluginReferenceListingDisplay> {
+  enrichCachedClaudeMarketplaceIconsForOverview({ workingDirectory: workspacePath });
   const overview = getTCodePluginsOverview({ workingDirectory: workspacePath });
   const displayByPluginId = new Map<string, PluginReferenceListingDisplay>();
   for (const plugin of [

@@ -47,6 +47,7 @@ import {
 } from "@/lib/settingsNavigation.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
 import { UsageStatsSection } from "@/settings/UsageStatsSection.js";
+import { OutputStylesSection } from "@/settings/OutputStylesSection.js";
 import { SubagentsSection } from "@/settings/SubagentsSection.js";
 import { AutomationsSection } from "@/settings/AutomationsSection.js";
 import { PluginsSection } from "@/settings/PluginsSection.js";
@@ -1511,6 +1512,8 @@ export function SettingsPage({
                           <ServiceProvider services={localHostServices}>
                             <ConfigBackupSection />
                           </ServiceProvider>
+                        ) : activeSection === "outputStyles" ? (
+                          <OutputStylesSection />
                         ) : activeSection === "subagents" ? (
                           <SubagentsSection
                             onManageModels={handleOpenModelProviderSettings}

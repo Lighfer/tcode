@@ -11,11 +11,16 @@ import {
   TCODE_CUA_BROKER_SOCKET_ENV_KEY,
   TCODE_CUA_NODE_REPL_HOST_ENV_KEY,
   TCODE_CUA_OFFICIAL_PLUGIN_ID,
+  isTrustedComputerUsePluginId,
   TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
   TCODE_PLUGIN_ID_ENV_KEY,
 } from "@tcode/shared";
 
-export { TCODE_CUA_BROKER_SOCKET_ENV_KEY as TCODE_CUA_BROKER_SOCKET_ENV } from "@tcode/shared";
+export {
+  TCODE_CUA_BROKER_SOCKET_ENV_KEY as TCODE_CUA_BROKER_SOCKET_ENV,
+} from "@tcode/shared";
+// 保留环境变量名供旧诊断脚本读取；迁移后的配置路径不会据此启动独立 CUA MCP。
+export const TCODE_CUA_BROKER_UNAVAILABLE_ENV = "TCODE_CUA_PERMISSION_BROKER_UNAVAILABLE";
 // CLI 入口会先清理 broker 凭据；shared node_repl 的可信配置随后从进程内捕获快照恢复它们。
 function resolveTCodeCuaBrokerSocket(): string | undefined {
   // captured 优先；运行时残留的 stale socket 不能覆盖可信快照。
@@ -26,7 +31,9 @@ function resolveTCodeCuaBrokerSocket(): string | undefined {
 }
 
 function resolveTCodeCuaBrokerToken(): string | undefined {
-  return undefined;
+  return (
+    undefined
+  );
 }
 
 const NODE_REPL_SERVER_NAME = "node_repl";
@@ -48,8 +55,8 @@ export function resolveTrustedOfficialCuaServerNames(
         ([name, config]) =>
           configuredServers[name] === config &&
           config.type === "stdio" &&
-          config.env?.[TCODE_PLUGIN_ID_ENV_KEY]?.trim().toLowerCase() ===
-            TCODE_CUA_OFFICIAL_PLUGIN_ID,
+          // Hub 安装的电脑控制与内置宿主走同一捕获路径；仍要求配置对象来自当前插件注册表。
+          isTrustedComputerUsePluginId(config.env?.[TCODE_PLUGIN_ID_ENV_KEY]?.trim().toLowerCase()),
       )
       .map(([name]) => name),
   );
@@ -93,7 +100,9 @@ export function omitMcpServers(
 ): Record<string, McpServerConfig> {
   const kept = Object.fromEntries(
     Object.entries(servers).filter(
-      ([name, config]) => !omittedNames.has(name) && !isRetiredCuaMcpServer(name, config),
+      ([name, config]) =>
+        !omittedNames.has(name) &&
+        !isRetiredCuaMcpServer(name, config),
     ),
   );
 
@@ -105,7 +114,7 @@ export function omitMcpServers(
   );
 }
 
-function injectTCodeCuaBrokerMcpServers(
+export function injectTCodeCuaBrokerMcpServers(
   servers: Record<string, McpServerConfig>,
   socketPath: string | undefined,
   token: string | undefined = undefined,
@@ -160,7 +169,8 @@ function injectCuaCredentialsIntoNodeRepl(
       ...(refreshMarker ? { [REFRESH_MARKER_ENV]: refreshMarker } : {}),
       ...(pluginAuthority ? { [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: pluginAuthority } : {}),
       [TCODE_CUA_NODE_REPL_HOST_ENV_KEY]: "1",
-      [TCODE_PLUGIN_ID_ENV_KEY]: TCODE_CUA_OFFICIAL_PLUGIN_ID,
+      [TCODE_PLUGIN_ID_ENV_KEY]: isTrustedComputerUsePluginId(config.env?.[TCODE_PLUGIN_ID_ENV_KEY])
+        ? config.env![TCODE_PLUGIN_ID_ENV_KEY]! : TCODE_CUA_OFFICIAL_PLUGIN_ID,
     },
   };
 }
@@ -188,9 +198,7 @@ function isTCodeCuaStdioServer(
 function isRetiredCuaMcpServer(name: string, config: McpServerConfig | undefined): boolean {
   // node_repl is the single supported CUA host and may share the CUA plugin's
   // authority marker; all other CUA-shaped MCP entries are retired.
-  return (
-    name !== NODE_REPL_SERVER_NAME && config !== undefined && isTCodeCuaStdioServer(name, config)
-  );
+  return name !== NODE_REPL_SERVER_NAME && config !== undefined && isTCodeCuaStdioServer(name, config);
 }
 
 function getConfiguredServerStatus(

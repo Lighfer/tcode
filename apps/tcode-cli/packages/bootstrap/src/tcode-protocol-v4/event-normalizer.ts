@@ -1,3 +1,4 @@
+import { cloneInputPresentationMetadata } from "./input-presentation-metadata.js";
 import type {
   BackgroundResultOriginMeta,
   ModelStreamingPayload,
@@ -10,8 +11,8 @@ import type {
 } from "@tcode/contracts";
 import { SessionEventType } from "@tcode/contracts";
 
-type CanonicalConversationVisibility = "visible" | "modelOnly" | "stateOnly";
-type CanonicalConversationOrigin =
+export type CanonicalConversationVisibility = "visible" | "modelOnly" | "stateOnly";
+export type CanonicalConversationOrigin =
   | "realUser"
   | "backgroundResult"
   | "goalContinuation"
@@ -21,7 +22,7 @@ type CanonicalConversationOrigin =
   | "assistant"
   | "system";
 
-interface CanonicalConversationPlacement {
+export interface CanonicalConversationPlacement {
   lane: "trigger" | "assistantWork" | "stateOnly";
   relation: "withinProductTurn" | "none";
 }
@@ -46,6 +47,8 @@ interface CanonicalConversationFactBase {
 }
 
 export interface CanonicalUserIntentFact extends CanonicalConversationFactBase {
+  source?: TurnInputIntentMetadata["source"];
+  outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
   semanticKind: "userIntent";
   visibility: "visible" | "modelOnly";
   origin:
@@ -135,7 +138,7 @@ export type CanonicalConversationFact =
   | CanonicalAssistantSegmentFact
   | CanonicalPassthroughFact;
 
-interface NormalizeConversationEventContext {
+export interface NormalizeConversationEventContext {
   productTurnId?: string;
   openAssistantSegments?: Partial<Record<"text" | "reasoning", CanonicalOpenSegmentIdentity>>;
 }
@@ -283,6 +286,7 @@ function normalizeTurnStarted(
     ...(payload.intent?.fallbackReasonCode
       ? { fallbackReasonCode: payload.intent.fallbackReasonCode }
       : {}),
+    ...cloneInputPresentationMetadata(payload.intent),
     ...(payload.intent?.modelSelection ? { modelSelection: payload.intent.modelSelection } : {}),
     ...(payload.intent?.mode ? { mode: payload.intent.mode } : {}),
     ...(payload.intent?.planEnabled !== undefined

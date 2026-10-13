@@ -29,6 +29,8 @@
 
 ## 验收
 
+本次上游同步的补充规则：配置顺序屏障只合并尚未发送的配置意图，点击发送时封住此前配置槽；发送之后的新选择影响后续输入。模型、响应风格和其他执行配置由本次准入快照决定，旧异步结果不能回填新草稿。响应风格失效时明确阻止提交，不默默换用其他样式。CommandInbox 仍是唯一已接受队列；Desktop continuous 与 Web replayable 分别验证。新增测试位于 .codex-runtime/upstream-sync/qa。
+
 - 草稿仍是 `account:zai-individual-coding-plan/glm-4.6`，当前唯一账号是 team 套餐时，提交使用 team 的 providerId。
 - 用户刚切到另一供应商、View 仍在加载时，不拿上一份 effectiveSelection 覆盖草稿，发送被挡住。
 - View 报 `account-connection-unavailable` 且没有 effectiveSelection 时，发送按钮不可用。
