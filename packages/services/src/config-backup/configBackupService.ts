@@ -18,10 +18,7 @@ import {
   parseConfigBackupEnvelope,
 } from "./configBackupCipher.js";
 import { pickPortableSettings } from "./portableSettings.js";
-import {
-  createConfigBackupWebdavClient,
-  type ConfigBackupFetch,
-} from "./configBackupWebdav.js";
+import { createConfigBackupWebdavClient, type ConfigBackupFetch } from "./configBackupWebdav.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 
 const log = createServiceLogger("config-backup");
@@ -96,7 +93,10 @@ export function createConfigBackupService(
     try {
       payload = JSON.parse(plaintext) as ConfigBackupPayload;
     } catch {
-      throw codedError(CONFIG_BACKUP_INVALID_PACKAGE_ERROR_CODE, "Backup payload is not valid JSON");
+      throw codedError(
+        CONFIG_BACKUP_INVALID_PACKAGE_ERROR_CODE,
+        "Backup payload is not valid JSON",
+      );
     }
     if (payload.kind !== CONFIG_BACKUP_PAYLOAD_KIND || typeof payload.exportedAt !== "string") {
       throw codedError(CONFIG_BACKUP_INVALID_PACKAGE_ERROR_CODE, "Backup payload kind is unknown");

@@ -119,7 +119,10 @@ export class NodeSkillAdapter implements SkillPort {
       ? await readFirstBytes(metadata.path, maxBytes)
       : await readFile(metadata.path);
     const rawContent = buffer.toString("utf8");
-    const content = await resolveHubSkillContent(metadata.directory, stripFrontmatter(rawContent).trim());
+    const content = await resolveHubSkillContent(
+      metadata.directory,
+      stripFrontmatter(rawContent).trim(),
+    );
 
     return {
       metadata,
@@ -372,10 +375,7 @@ function readBlockScalar(
     line.trim().length === 0 ? "" : line.slice(indent ?? 0),
   );
   return {
-    value:
-      style === "folded"
-        ? foldBlockScalarLines(contentLines)
-        : contentLines.join("\n").trim(),
+    value: style === "folded" ? foldBlockScalarLines(contentLines) : contentLines.join("\n").trim(),
     nextIndex: index,
   };
 }

@@ -49,11 +49,10 @@ export async function runModelTextRequest(
     this.artifactStore,
   );
   // 真实会话曾单独拼装媒体策略而遗漏图片数量；与辅助调用复用同一最终请求策略。
-  const { capabilityProjection, mediaBudgetProjection: mediaProjection } = projectMessagesForModelMediaPolicy(
-    mediaPathMessages,
-    model.properties.inputFormat,
-    { latestRealUserMessageIndex: options.latestRealUserMessageIndex },
-  );
+  const { capabilityProjection, mediaBudgetProjection: mediaProjection } =
+    projectMessagesForModelMediaPolicy(mediaPathMessages, model.properties.inputFormat, {
+      latestRealUserMessageIndex: options.latestRealUserMessageIndex,
+    });
   logMediaCapabilityProjection(this.logger, options.traceContext, capabilityProjection, {
     event: "model.request.media_capability_projection",
     message: "Model request media capability projection",

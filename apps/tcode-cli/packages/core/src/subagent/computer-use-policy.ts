@@ -62,8 +62,8 @@ export function createOfficialCuaPolicy(
     officialServerSelectorParts.add(toModelVisibleMcpNamePart(serverName));
   }
 
-  const officialPlugin = catalog?.plugins.find(
-    (plugin) => isTrustedComputerUsePluginId(plugin.pluginId),
+  const officialPlugin = catalog?.plugins.find((plugin) =>
+    isTrustedComputerUsePluginId(plugin.pluginId),
   );
   const skillQualifiedNames = new Set(officialPlugin?.skillQualifiedNames ?? []);
   const skillBareNames = new Set(

@@ -23,9 +23,9 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.0.0",
-    "@types/node": "^24.0.0",
     "@tcode/adapters": "workspace:*",
     "@tcode/bootstrap": "workspace:*",
+    "@types/node": "^24.0.0",
     "esbuild": "^0.25.0",
     "playwright-core": "1.59.1",
     "typescript": "^5.9.0"

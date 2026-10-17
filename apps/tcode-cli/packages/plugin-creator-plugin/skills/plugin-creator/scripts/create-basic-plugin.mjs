@@ -61,10 +61,7 @@ try {
       "",
     ].join("\n"),
   );
-  writeTextFile(
-    resolve(pluginRoot, "README.md"),
-    `# ${name}\n\n${description}\n`,
-  );
+  writeTextFile(resolve(pluginRoot, "README.md"), `# ${name}\n\n${description}\n`);
 
   console.log(
     JSON.stringify(

@@ -152,7 +152,10 @@ export class ContextBuilder {
 
       // Memory
       if (this.config.memoryRoot) {
-        const memorySection = buildMemorySection(this.config.memoryRoot, ACTIVE_PROJECT_MEMORY_RETRIEVAL_BRANCH);
+        const memorySection = buildMemorySection(
+          this.config.memoryRoot,
+          ACTIVE_PROJECT_MEMORY_RETRIEVAL_BRANCH,
+        );
         if (memorySection) {
           sections.push(memorySection);
         }

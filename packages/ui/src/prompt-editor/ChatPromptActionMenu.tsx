@@ -40,7 +40,10 @@ const QUICK_COMMANDS = {
   workflow: { id: "add-workflow", labelId: "chat.composer.addWorkflow", Icon: Workflow },
 } as const;
 type QuickCommand = keyof typeof QUICK_COMMANDS;
-type AddMenuAction = { kind: "attach" } | { kind: "plan" } | { kind: "command"; command: QuickCommand };
+type AddMenuAction =
+  | { kind: "attach" }
+  | { kind: "plan" }
+  | { kind: "command"; command: QuickCommand };
 
 export function ChatPromptActionMenu({
   actionMenuTitle,
@@ -243,7 +246,7 @@ export function ChatPromptActionMenu({
     }
     if (addAction?.kind === "plan") {
       setOpen(false);
-      planAction?.onToggle(!(planAction.enabled));
+      planAction?.onToggle(!planAction.enabled);
       return;
     }
     setOpen(false);

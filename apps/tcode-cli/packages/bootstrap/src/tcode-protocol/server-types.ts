@@ -1,7 +1,3 @@
-
-
-
-
 import {
   createRootTraceContext,
   createTraceId,
@@ -28,7 +24,6 @@ import {
   type TCodeProtocolRequest,
   type TCodeProtocolRequestId,
   type TCodeProtocolTrace,
-  type TCodeSessionMode,
   type TCodeSessionPersistence,
   type TCodeWorkspaceRef,
 } from "@tcode/shared";

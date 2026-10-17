@@ -691,10 +691,6 @@ export function ConversationShareLandingLoader({
       />
     );
   return (
-    <ConversationShareLandingStatus
-      state={state}
-      locale={locale}
-      onRetry={() => void load()}
-    />
+    <ConversationShareLandingStatus state={state} locale={locale} onRetry={() => void load()} />
   );
 }

@@ -27,6 +27,13 @@ export function normalizeTCodeSourceHeaderValue(value: string | undefined): stri
   return trimmed;
 }
 
+/** 模型出口仅加入产品身份；自定义与 SDK 标识作为后缀，旧版本标识不能覆盖当前版本。 */
+export function buildTCodeProductUserAgent(appVersion: string, existing?: string | null): string {
+  const version = normalizeTCodeSourceHeaderValue(appVersion) ?? "unknown";
+  const suffix = existing?.replace(/\bTCode\/[^\s]+\s*/giu, "").trim();
+  return suffix ? `TCode/${version} ${suffix}` : `TCode/${version}`;
+}
+
 export function buildTCodeSourceHeadersFromContext(
   options: BuildTCodeSourceHeadersFromContextOptions = {},
 ): Record<string, string> {

@@ -2,7 +2,6 @@ import type {
   TCodePersistedFileChange,
   TCodeTaskChangeSummary,
   TCodeTaskChangedFileSummary,
-  TCodeTaskMeta,
 } from "@tcode/shared";
 import { computeLineChangeStat } from "@tcode/shared";
 

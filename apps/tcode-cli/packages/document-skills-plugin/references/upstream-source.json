@@ -2,12 +2,7 @@
   "upstream": "ZCode",
   "upstreamVersion": "3.15.1",
   "sourceCommit": "aac4755666d09fdcd70272fcf063c077a639015f",
-  "sourcePlugins": [
-    "documents@0.1.8",
-    "pdf@0.1.8",
-    "presentations@0.1.8",
-    "spreadsheets@0.1.8"
-  ],
+  "sourcePlugins": ["documents@0.1.8", "pdf@0.1.8", "presentations@0.1.8", "spreadsheets@0.1.8"],
   "authorization": "Project owner confirmed commercial authorization.",
   "adaptations": [
     "聚合入口与 TCode 发布元数据",

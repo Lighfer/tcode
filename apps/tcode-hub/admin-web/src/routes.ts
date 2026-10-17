@@ -8,6 +8,7 @@ export const ROUTE_IDS = [
   "shares",
   "updates",
   "terminals",
+  "usage",
   "messages",
 ] as const;
 

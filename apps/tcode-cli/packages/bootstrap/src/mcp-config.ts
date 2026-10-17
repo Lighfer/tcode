@@ -16,9 +16,7 @@ import {
   TCODE_PLUGIN_ID_ENV_KEY,
 } from "@tcode/shared";
 
-export {
-  TCODE_CUA_BROKER_SOCKET_ENV_KEY as TCODE_CUA_BROKER_SOCKET_ENV,
-} from "@tcode/shared";
+export { TCODE_CUA_BROKER_SOCKET_ENV_KEY as TCODE_CUA_BROKER_SOCKET_ENV } from "@tcode/shared";
 // 保留环境变量名供旧诊断脚本读取；迁移后的配置路径不会据此启动独立 CUA MCP。
 export const TCODE_CUA_BROKER_UNAVAILABLE_ENV = "TCODE_CUA_PERMISSION_BROKER_UNAVAILABLE";
 // CLI 入口会先清理 broker 凭据；shared node_repl 的可信配置随后从进程内捕获快照恢复它们。
@@ -31,9 +29,7 @@ function resolveTCodeCuaBrokerSocket(): string | undefined {
 }
 
 function resolveTCodeCuaBrokerToken(): string | undefined {
-  return (
-    undefined
-  );
+  return undefined;
 }
 
 const NODE_REPL_SERVER_NAME = "node_repl";
@@ -100,9 +96,7 @@ export function omitMcpServers(
 ): Record<string, McpServerConfig> {
   const kept = Object.fromEntries(
     Object.entries(servers).filter(
-      ([name, config]) =>
-        !omittedNames.has(name) &&
-        !isRetiredCuaMcpServer(name, config),
+      ([name, config]) => !omittedNames.has(name) && !isRetiredCuaMcpServer(name, config),
     ),
   );
 
@@ -153,7 +147,7 @@ export function injectTCodeCuaBrokerMcpServers(
 function injectCuaCredentialsIntoNodeRepl(
   config: McpServerConfig,
   socketPath: string,
-  token: string | undefined,
+  _token: string | undefined,
 ): McpServerConfig {
   if (config.type !== "stdio") return config;
   const captured = getCapturedTCodeCuaBrokerCredentials();
@@ -170,7 +164,8 @@ function injectCuaCredentialsIntoNodeRepl(
       ...(pluginAuthority ? { [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: pluginAuthority } : {}),
       [TCODE_CUA_NODE_REPL_HOST_ENV_KEY]: "1",
       [TCODE_PLUGIN_ID_ENV_KEY]: isTrustedComputerUsePluginId(config.env?.[TCODE_PLUGIN_ID_ENV_KEY])
-        ? config.env![TCODE_PLUGIN_ID_ENV_KEY]! : TCODE_CUA_OFFICIAL_PLUGIN_ID,
+        ? config.env![TCODE_PLUGIN_ID_ENV_KEY]!
+        : TCODE_CUA_OFFICIAL_PLUGIN_ID,
     },
   };
 }
@@ -198,7 +193,9 @@ function isTCodeCuaStdioServer(
 function isRetiredCuaMcpServer(name: string, config: McpServerConfig | undefined): boolean {
   // node_repl is the single supported CUA host and may share the CUA plugin's
   // authority marker; all other CUA-shaped MCP entries are retired.
-  return name !== NODE_REPL_SERVER_NAME && config !== undefined && isTCodeCuaStdioServer(name, config);
+  return (
+    name !== NODE_REPL_SERVER_NAME && config !== undefined && isTCodeCuaStdioServer(name, config)
+  );
 }
 
 function getConfiguredServerStatus(

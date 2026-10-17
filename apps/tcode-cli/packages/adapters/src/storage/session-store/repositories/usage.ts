@@ -78,6 +78,7 @@ export async function recordModelUsage(db: DatabaseSync, input: ModelUsageRecord
         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )
       on conflict(id) do update set
+        hub_revision = model_usage.hub_revision + 1,
         logical_request_id = excluded.logical_request_id,
         attempt_index = excluded.attempt_index,
         session_id = excluded.session_id,

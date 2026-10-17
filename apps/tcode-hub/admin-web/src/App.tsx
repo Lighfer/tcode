@@ -17,6 +17,8 @@ import { UpdateFilesPage } from "./pages/UpdateFilesPage.js";
 import { TerminalsPage } from "./pages/TerminalsPage.js";
 import { MessagesPage } from "./pages/MessagesPage.js";
 import type { RouteId } from "./routes.js";
+import { IpUsersProvider } from "./components/TerminalIp.js";
+import { UsagePage } from "./pages/UsagePage.js";
 
 type SessionState = "checking" | "anonymous" | "authenticated";
 
@@ -28,6 +30,8 @@ function renderPage(
   onSelectionConsumed: () => void,
 ) {
   switch (route) {
+    case "usage":
+      return <UsagePage />;
     case "overview":
       return <OverviewPage onNavigate={navigate} />;
     case "config":
@@ -90,8 +94,10 @@ export function App() {
     return <LoginPage onLoggedIn={() => setSession("authenticated")} />;
   }
   return (
-    <Shell route={route} onNavigate={navigate} onLogout={logout}>
-      {renderPage(route, navigate, messageSeed, sendToSelection, clearMessageSeed)}
-    </Shell>
+    <IpUsersProvider route={route}>
+      <Shell route={route} onNavigate={navigate} onLogout={logout}>
+        {renderPage(route, navigate, messageSeed, sendToSelection, clearMessageSeed)}
+      </Shell>
+    </IpUsersProvider>
   );
 }

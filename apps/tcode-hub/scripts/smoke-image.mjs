@@ -11,6 +11,7 @@ import {
   runDocker,
 } from "./image-package/dockerRunner.mjs";
 import { platformOfDockerArch, resolvePlatform } from "./image-package/packageFiles.mjs";
+import { withImageBuildContext } from "./image-package/buildContext.mjs";
 
 const HUB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_ROOT = resolve(HUB_ROOT, "../..");
@@ -113,16 +114,31 @@ async function main() {
 
   const image = `tcode-hub-smoke:${id}`;
   const container = `tcode-hub-smoke-${id}`;
+  const network = `tcode-hub-smoke-${id}`;
+  let networkCreated = false;
   try {
-    runDocker(
-      runner,
-      buildxLoadArgs({ platform, tag: image, contextDir: runner.toDockerPath(HUB_ROOT) }),
+    await withImageBuildContext(
+      {
+        outDir: dataDir,
+        dockerfile: join(HUB_ROOT, "Dockerfile"),
+        distDir: join(HUB_ROOT, "dist"),
+      },
+      (contextDir) =>
+        runDocker(
+          runner,
+          buildxLoadArgs({ platform, tag: image, contextDir: runner.toDockerPath(contextDir) }),
+        ),
     );
+    // 默认 docker0 可能由宿主机网络变化而失效；专用内网桥只归本次冒烟所有，不干预现有服务。
+    runDocker(runner, ["network", "create", "--internal", network]);
+    networkCreated = true;
     runDocker(runner, [
       "run",
       "-d",
       "--name",
       container,
+      "--network",
+      network,
       "-e",
       `HUB_ADMIN_TOKEN=${SMOKE_ADMIN_TOKEN}`,
       "-v",
@@ -142,6 +158,7 @@ async function main() {
     console.log(`冒烟全部通过（${platform}，镜像 ${image}）`);
   } finally {
     removeQuietly(runner, ["rm", "-f", container]);
+    if (networkCreated) removeQuietly(runner, ["network", "rm", network]);
     removeQuietly(runner, ["rmi", image]);
     console.log(`测试数据保留在 ${dataDir}`);
   }

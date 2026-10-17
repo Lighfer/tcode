@@ -1,7 +1,9 @@
 import type { Context, MiddlewareHandler } from "hono";
-import { getCookie } from "hono/cookie";
+import { getCookie, setCookie } from "hono/cookie";
 import type { HubContext } from "../context.js";
 import type { AdminAuth } from "./adminAuth.js";
+import { ADMIN_SESSION_COOKIE_MAX_AGE_SECONDS } from "./adminAuth.js";
+import { resolvePublicOrigin } from "../http/publicUrl.js";
 import { AdminHttpError } from "./adminError.js";
 
 export const SESSION_COOKIE_NAME = "hub_admin_session";
@@ -58,6 +60,14 @@ export function createAdminGuard(auth: AdminAuth, hub: HubContext): MiddlewareHa
     const credential = identifyCredential(c, auth);
     if (!credential) throw new AdminHttpError(401, "需要有效的管理令牌或登录会话");
     if (credential === "session" && !SAFE_METHODS.has(c.req.method)) assertSameSiteRequest(c, hub);
+    if (credential === "session")
+      setCookie(c, SESSION_COOKIE_NAME, getCookie(c, SESSION_COOKIE_NAME)!, {
+        httpOnly: true,
+        sameSite: "Strict",
+        path: "/admin",
+        maxAge: ADMIN_SESSION_COOKIE_MAX_AGE_SECONDS,
+        secure: resolvePublicOrigin(c, hub.config.publicUrl).startsWith("https:"),
+      });
     await next();
   };
 }

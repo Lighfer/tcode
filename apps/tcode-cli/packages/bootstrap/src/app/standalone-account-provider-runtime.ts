@@ -52,7 +52,10 @@ export async function readStandaloneAccountProviderConfigSnapshot(
   config?: Pick<ProviderConfigLayerSnapshot, "revision" | "providers">,
 ): Promise<AccountProviderConfigSnapshot> {
   // 官方 Coding Plan overlay 已下线：不再根据残留 oauth 凭据 entitlement 官方账号 provider。
-  return createAccountProviderConfigSnapshot(config?.revision ?? "unsupported", new ProviderConfigMap([]));
+  return createAccountProviderConfigSnapshot(
+    config?.revision ?? "unsupported",
+    new ProviderConfigMap([]),
+  );
 }
 
 export async function hasStandaloneCodingPlanAccess(

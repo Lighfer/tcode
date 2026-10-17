@@ -4,10 +4,7 @@ import {
   type ISettingService,
   type ProjectMemoryWorkspaceSummary,
 } from "@tcode/services";
-import {
-  TID_SETTINGS_MANAGED_SYSTEM_ROLE_SWITCH,
-  TID_SETTINGS_MEMORY_SWITCH,
-} from "@tcode/shared";
+import { TID_SETTINGS_MANAGED_SYSTEM_ROLE_SWITCH, TID_SETTINGS_MEMORY_SWITCH } from "@tcode/shared";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
 import { Switch } from "@/components/ui/switch.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";

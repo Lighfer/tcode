@@ -1,5 +1,8 @@
 import { chmod, readFile, rm } from "node:fs/promises";
-import { readThirdPartyNotices, stageThirdPartyNotices } from "../../../../../scripts/third-party-notices.mjs";
+import {
+  readThirdPartyNotices,
+  stageThirdPartyNotices,
+} from "../../../../../scripts/third-party-notices.mjs";
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
@@ -161,10 +164,19 @@ export const resolveBuildAliases = ({
   "@tcode/shared/model-config": resolve(rootDirectory, "../../packages/shared/src/model-config.ts"),
   // Hub参数使用独立公共合同；必须精确映射，避免被根入口别名拼成无效的文件子目录。
   "@tcode/shared/hub-skills": resolve(rootDirectory, "../../packages/shared/src/hub-skills.ts"),
-  "@tcode/shared/hub-skills-node": resolve(rootDirectory, "../../packages/shared/src/node/hubSkillPackage.ts"),
-  "@tcode/shared/hub-model-settings": resolve(rootDirectory, "../../packages/shared/src/hub-model-settings.ts"),
+  "@tcode/shared/hub-skills-node": resolve(
+    rootDirectory,
+    "../../packages/shared/src/node/hubSkillPackage.ts",
+  ),
+  "@tcode/shared/hub-model-settings": resolve(
+    rootDirectory,
+    "../../packages/shared/src/hub-model-settings.ts",
+  ),
   // 公共子路径需精确映射，否则根入口别名会把文件错误当作目录继续拼接。
-  "@tcode/shared/model-image-limit": resolve(rootDirectory, "../../packages/shared/src/model-image-limit.ts"),
+  "@tcode/shared/model-image-limit": resolve(
+    rootDirectory,
+    "../../packages/shared/src/model-image-limit.ts",
+  ),
   // 进程异常边界在 bootstrap 之前使用该轻量契约，不能落入 shared 的通用前缀 alias。
   "@tcode/shared/process-diagnostic": resolve(
     rootDirectory,

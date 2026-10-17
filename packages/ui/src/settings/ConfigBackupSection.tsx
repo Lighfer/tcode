@@ -112,7 +112,9 @@ export function ConfigBackupSection() {
           return;
         }
         if (!saved.success) {
-          throw new Error(saved.error || intl.formatMessage({ id: "settings.configBackup.exportFailed" }));
+          throw new Error(
+            saved.error || intl.formatMessage({ id: "settings.configBackup.exportFailed" }),
+          );
         }
       } else {
         const blob = new Blob([bytes], { type: "application/octet-stream" });
@@ -188,7 +190,10 @@ export function ConfigBackupSection() {
       notify(intl.formatMessage({ id: "settings.configBackup.webdavSaved" }));
     } catch (error) {
       logger.warn("[config-backup] save webdav failed", { error });
-      notify(intl.formatMessage({ id: "settings.configBackup.webdavSaveFailed" }), errorMessage(error));
+      notify(
+        intl.formatMessage({ id: "settings.configBackup.webdavSaveFailed" }),
+        errorMessage(error),
+      );
     } finally {
       setBusy(false);
     }
@@ -208,7 +213,9 @@ export function ConfigBackupSection() {
         }
         const overwrite = await confirm({
           title: intl.formatMessage({ id: "settings.configBackup.webdavOverwriteTitle" }),
-          description: intl.formatMessage({ id: "settings.configBackup.webdavOverwriteDescription" }),
+          description: intl.formatMessage({
+            id: "settings.configBackup.webdavOverwriteDescription",
+          }),
           confirmLabel: intl.formatMessage({ id: "settings.configBackup.webdavOverwrite" }),
           confirmVariant: "destructive",
         });
@@ -220,7 +227,10 @@ export function ConfigBackupSection() {
       notify(intl.formatMessage({ id: "settings.configBackup.webdavUploadDone" }));
     } catch (error) {
       logger.warn("[config-backup] webdav upload failed", { error });
-      notify(intl.formatMessage({ id: "settings.configBackup.webdavUploadFailed" }), errorMessage(error));
+      notify(
+        intl.formatMessage({ id: "settings.configBackup.webdavUploadFailed" }),
+        errorMessage(error),
+      );
     } finally {
       setBusy(false);
     }
@@ -274,7 +284,9 @@ export function ConfigBackupSection() {
               autoComplete="new-password"
               value={passphrase}
               onChange={(event) => setPassphrase(event.target.value)}
-              placeholder={intl.formatMessage({ id: "settings.configBackup.passphrasePlaceholder" })}
+              placeholder={intl.formatMessage({
+                id: "settings.configBackup.passphrasePlaceholder",
+              })}
             />
           }
         />
@@ -334,7 +346,9 @@ export function ConfigBackupSection() {
         <SettingsRow
           controlLayout="wide"
           label={intl.formatMessage({ id: "settings.configBackup.webdavPassword" })}
-          description={intl.formatMessage({ id: "settings.configBackup.webdavPasswordDescription" })}
+          description={intl.formatMessage({
+            id: "settings.configBackup.webdavPasswordDescription",
+          })}
           control={
             <Input
               type="password"

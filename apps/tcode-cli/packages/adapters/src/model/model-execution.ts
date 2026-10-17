@@ -25,6 +25,10 @@ import { createModelOptionMapFetch, type RawRequestBodyCapture } from "./model-o
 import { createNetworkProxyFetch } from "../network/proxy-fetch.js";
 import { normalizeModelTlsFailure } from "./failure-tls.js";
 import { mergeModelRequestHeaders } from "./model-request-headers.js";
+import {
+  createModelProductIdentityFetch,
+  modelProductUserAgent,
+} from "./model-product-identity.js";
 
 export type AiSdkProviderKind = "openai" | "anthropic" | "openai-compatible";
 
@@ -261,11 +265,14 @@ export class AiSdkModelExecution {
     const apiKey = this.resolveApiKey(providerConfig);
     const headers = providerConfig.headers;
     const providerTransport = this.resolveProviderTransport(providerId);
-    const fetch = createProviderBusinessErrorFetch({
-      fetch: providerTransport,
-      providerId,
-      providerKind: providerConfig.kind,
-    });
+    const fetch = createModelProductIdentityFetch(
+      createProviderBusinessErrorFetch({
+        fetch: providerTransport,
+        providerId,
+        providerKind: providerConfig.kind,
+      }),
+      modelProductUserAgent(this.defaultHeaders, this.env),
+    );
     const optionFetch =
       optionMaps && optionValues
         ? createModelOptionMapFetch({

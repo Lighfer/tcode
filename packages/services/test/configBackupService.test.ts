@@ -79,13 +79,13 @@ test("可迁移字段不含本机路径和会话", () => {
 });
 
 test("加密包用同一口令可解密", async () => {
-  const envelope = await encryptConfigBackupPayload("secret-pass", "{\"ok\":true}");
+  const envelope = await encryptConfigBackupPayload("secret-pass", '{"ok":true}');
   const plaintext = await decryptConfigBackupPayload("secret-pass", envelope);
-  assert.equal(plaintext, "{\"ok\":true}");
+  assert.equal(plaintext, '{"ok":true}');
 });
 
 test("错误口令不能解密", async () => {
-  const envelope = await encryptConfigBackupPayload("secret-pass", "{\"ok\":true}");
+  const envelope = await encryptConfigBackupPayload("secret-pass", '{"ok":true}');
   await assert.rejects(() => decryptConfigBackupPayload("wrong-pass", envelope));
 });
 

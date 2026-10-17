@@ -80,7 +80,6 @@ export function useRootWorkspaceActions({
   preferDirectoryBrowser,
   openDirectoryBrowser,
   refreshProviderState,
-  updateAppSettings,
   setUser,
   onLoggedOut,
   userId,

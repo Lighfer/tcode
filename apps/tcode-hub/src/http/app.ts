@@ -7,6 +7,7 @@ import { ShareError } from "../share/shareErrors.js";
 import { registerSkillRoutes } from "./skillRoutes.js";
 import { registerClientRoutes } from "./clientRoutes.js";
 import { registerControlRoutes } from "./controlRoutes.js";
+import { registerUsageRoutes } from "./usageRoutes.js";
 import { errorEnvelope } from "./envelope.js";
 import { registerMarketplaceRoutes } from "./marketplaceRoutes.js";
 import { registerShareRoutes } from "./shareRoutes.js";
@@ -33,6 +34,7 @@ export function createHubApp(hub: HubContext, options: HubAppOptions = {}): Hono
   registerClientRoutes(app, hub);
   registerSkillRoutes(app, hub);
   registerControlRoutes(app, hub);
+  registerUsageRoutes(app, hub);
   registerMarketplaceRoutes(app, hub);
   registerShareRoutes(app, hub);
   registerAdminRoutes(app, hub, options.adminLoginFailureDelayMs);

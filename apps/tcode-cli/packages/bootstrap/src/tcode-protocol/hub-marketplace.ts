@@ -28,7 +28,8 @@ function needsRefresh(pluginStorageRoot: string, now: number): boolean {
   );
   // 没有登记（服务端点配置非法时不会补种）就没有可刷新的对象。
   if (!record) return false;
-  if (!record.lastUpdated || !loadMarketplaceManifestSync(pluginStorageRoot, record.id)) return true;
+  if (!record.lastUpdated || !loadMarketplaceManifestSync(pluginStorageRoot, record.id))
+    return true;
   return now - Date.parse(record.lastUpdated) >= HUB_MARKETPLACE_STALE_MS;
 }
 

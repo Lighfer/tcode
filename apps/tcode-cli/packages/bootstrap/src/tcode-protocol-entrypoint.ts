@@ -28,6 +28,7 @@ import {
   prepareProtocolStartupStorage,
 } from "./tcode-protocol/storage-startup.js";
 import { closeSessionStore, getSessionDbPath } from "./app/session-store.js";
+import { startHubUsageReporting } from "./app/hub-usage-reporting.js";
 import { startProcessProviderRegistryRuntime } from "./app/process-provider-registry-runtime.js";
 import { scheduleStartupLogRetentionCleanup } from "./log-retention.js";
 import { resolveProcessProviderEndpointRoutingPort } from "./provider-endpoint-routing.js";
@@ -154,6 +155,7 @@ export async function runTCodeProtocolAgent(
         }),
     });
     const runtimeEnv = options.env ?? process.env;
+    startHubUsageReporting(sessionStore, runtimeEnv);
     options.lifecycle?.signal.throwIfAborted();
     providerRegistryRuntime = await acquireProtocolStartupResource({
       signal: options.lifecycle?.signal,
@@ -190,8 +192,7 @@ export async function runTCodeProtocolAgent(
             onEvent: (event) => mcpTelemetrySink?.(event),
             onResourceSamples: (samples) => mcpResourceSink?.(samples),
           });
-    const providerEndpointRoutingPort =
-      options.providerEndpointRoutingPort ??
+    if (!options.providerEndpointRoutingPort) {
       resolveProcessProviderEndpointRoutingPort({
         appVersion: options.version,
         env: options.env,
@@ -199,6 +200,7 @@ export async function runTCodeProtocolAgent(
         network: configResult.config.network,
         sourceTitle: "electron",
       });
+    }
     // 官方 MCP 身份头端口（spec §7.1/§7.2）：连接池构造早于 server，故用惰性 holder 回填。
     // server 就绪前该端口返回 official_auth_unavailable；HTTP tools/call 会匿名交给服务端
     // 返回结构化权限错误，stdio 则把 reason 下发给插件。连接与工具发现都不受影响。

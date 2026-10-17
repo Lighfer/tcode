@@ -6,11 +6,12 @@ import { PageFrame } from "../components/PageFrame.js";
 import { RefreshButton } from "../components/RefreshButton.js";
 import { AsyncView, Field, Pill } from "../components/ui.js";
 import { useAsync } from "../hooks/useAsync.js";
+import { TerminalIp, IpUserStatus, useIpUsers } from "../components/TerminalIp.js";
 import { formatDateTime } from "../lib/format.js";
 import {
   filterTerminals,
   selectVisibleTerminals,
-  terminalPlatformLabel,
+  terminalOsLabel,
   TERMINAL_PLATFORMS,
   type TerminalFilters,
 } from "../lib/terminalFilters.js";
@@ -39,7 +40,9 @@ function TerminalCard({
             checked={selected}
             onChange={(event) => onSelect(event.target.checked)}
           />
-          <h3 className="mono">{terminal.ipAddress ?? "未知 IP"}</h3>
+          <h3>
+            <TerminalIp ip={terminal.ipAddress} />
+          </h3>
         </label>
         <Pill tone={terminal.online ? "success" : undefined}>
           {terminal.online ? "在线" : "离线"}
@@ -48,9 +51,7 @@ function TerminalCard({
       <dl className="resource-details">
         <div>
           <dt>操作系统</dt>
-          <dd>
-            {terminalPlatformLabel(terminal.platform)} {terminal.osVersion}
-          </dd>
+          <dd>{terminalOsLabel(terminal.platform, terminal.osVersion)}</dd>
         </div>
         <div>
           <dt>架构 · TCode 版本</dt>
@@ -90,6 +91,7 @@ export function TerminalsPage({
   onMessageSelected: (ids: string[]) => void;
 }) {
   const state = useAsync(api.terminals);
+  const ipUsers = useIpUsers();
   const [filters, setFilters] = useState<TerminalFilters>({
     query: "",
     status: "all",
@@ -110,7 +112,13 @@ export function TerminalsPage({
       subtitle="查看已登记终端、连接情况和模型同步状态，选择终端后发送通知。"
       actions={
         <>
-          <RefreshButton loading={state.loading} onClick={state.reload} />
+          <RefreshButton
+            loading={state.loading}
+            onClick={() => {
+              state.reload();
+              ipUsers.reload();
+            }}
+          />
           <button
             type="button"
             className="btn btn--primary"
@@ -133,6 +141,7 @@ export function TerminalsPage({
           </p>
         </div>
       </section>
+      <IpUserStatus />
       <div className="filter-bar">
         <Field label="搜索终端">
           {(id) => (
@@ -140,7 +149,7 @@ export function TerminalsPage({
               id={id}
               type="search"
               className="input"
-              placeholder="IP、系统、版本或安装标识"
+              placeholder="IP、人名、系统、版本或安装标识"
               value={filters.query}
               onChange={(event) => update({ query: event.target.value })}
             />
@@ -199,7 +208,7 @@ export function TerminalsPage({
       </div>
       <AsyncView state={state}>
         {({ terminals, modelVersion }) => {
-          const filtered = filterTerminals(terminals, filters);
+          const filtered = filterTerminals(terminals, filters, ipUsers.users);
           const validSelected = selected.filter((id) =>
             terminals.some((terminal) => terminal.id === id),
           );

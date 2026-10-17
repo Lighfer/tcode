@@ -1,34 +1,38 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { HubDatabase } from "../store/database.js";
 
-export const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-const MAX_SESSIONS = 32;
+export const ADMIN_SESSION_COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 const FAILURE_WINDOW_MS = 60_000;
 const MAX_FAILURES_PER_WINDOW = 10;
 const DEFAULT_FAILURE_DELAY_MS = 400;
 
 type LoginOutcome =
-  | { kind: "ok"; sessionId: string; expiresAt: number }
+  | { kind: "ok"; sessionId: string; expiresAt: null }
   | { kind: "rejected" }
   | { kind: "throttled"; retryAfterSeconds: number };
 
 const digestOf = (value: string): Buffer => createHash("sha256").update(value).digest();
 
 /**
- * 管理令牌校验与会话表。会话只保存在进程内存中（唯一所有者），Hub 重启即失效。
+ * 管理令牌校验与长期会话。数据库保存摘要，正常重启不要求重新登录。
  * 令牌比较先各自取 SHA-256 再做定长比较，耗时与令牌内容无关。
  */
 export class AdminAuth {
   private readonly tokenDigest: Buffer;
-  /** 会话标识 → 过期时间。Map 保持插入顺序，且所有会话有效期相同，因此最前面的总是最早过期的。 */
-  private readonly sessions = new Map<string, number>();
+  private readonly sessions = new Set<string>();
   private failureTimes: number[] = [];
 
   constructor(
     token: string,
     private readonly failureDelayMs: number = DEFAULT_FAILURE_DELAY_MS,
+    private readonly db?: HubDatabase,
   ) {
     this.tokenDigest = digestOf(token);
+    // 令牌轮换撤销旧会话；会话不能因新令牌上线继续获得管理权限。
+    db?.prepare("DELETE FROM admin_sessions WHERE token_digest <> ?").run(
+      this.tokenDigest.toString("hex"),
+    );
   }
 
   matchesToken(candidate: string): boolean {
@@ -58,30 +62,32 @@ export class AdminAuth {
   }
 
   hasSession(sessionId: string): boolean {
-    const expiresAt = this.sessions.get(sessionId);
-    if (expiresAt === undefined) return false;
-    if (expiresAt <= Date.now()) {
-      this.sessions.delete(sessionId);
-      return false;
-    }
-    return true;
+    const digest = digestOf(sessionId).toString("hex");
+    return this.db
+      ? Boolean(
+          this.db
+            .prepare("SELECT 1 FROM admin_sessions WHERE session_digest = ? AND token_digest = ?")
+            .get(digest, this.tokenDigest.toString("hex")),
+        )
+      : this.sessions.has(digest);
   }
 
   revoke(sessionId: string): void {
-    this.sessions.delete(sessionId);
+    const digest = digestOf(sessionId).toString("hex");
+    if (this.db) this.db.prepare("DELETE FROM admin_sessions WHERE session_digest = ?").run(digest);
+    this.sessions.delete(digest);
   }
 
-  private createSession(now: number): { sessionId: string; expiresAt: number } {
-    for (const [id, expiresAt] of this.sessions) {
-      if (expiresAt > now) break;
-      this.sessions.delete(id);
-    }
-    while (this.sessions.size >= MAX_SESSIONS) {
-      this.sessions.delete(this.sessions.keys().next().value!);
-    }
+  private createSession(now: number): { sessionId: string; expiresAt: null } {
     const sessionId = randomBytes(32).toString("base64url");
-    const expiresAt = now + ADMIN_SESSION_TTL_MS;
-    this.sessions.set(sessionId, expiresAt);
-    return { sessionId, expiresAt };
+    const digest = digestOf(sessionId).toString("hex");
+    if (this.db)
+      this.db
+        .prepare(
+          "INSERT INTO admin_sessions(session_digest, token_digest, created_at) VALUES (?, ?, ?)",
+        )
+        .run(digest, this.tokenDigest.toString("hex"), now);
+    else this.sessions.add(digest);
+    return { sessionId, expiresAt: null };
   }
 }

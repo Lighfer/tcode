@@ -17,14 +17,20 @@ import {
 } from "./marketplace.js";
 
 test("退役官方 CDN URL 识别只覆盖 Z.ai 官方目录", () => {
-  assert.equal(isRetiredOfficialPluginMarketplaceUrl(RETIRED_OFFICIAL_PLUGIN_MARKETPLACE_URL), true);
+  assert.equal(
+    isRetiredOfficialPluginMarketplaceUrl(RETIRED_OFFICIAL_PLUGIN_MARKETPLACE_URL),
+    true,
+  );
   assert.equal(
     isRetiredOfficialPluginMarketplaceUrl(
       "https://cdn-zcode.z.ai/zcode/official-plugin/marketplace.json?cache=1",
     ),
     true,
   );
-  assert.equal(isRetiredOfficialPluginMarketplaceUrl("https://example.com/marketplace.json"), false);
+  assert.equal(
+    isRetiredOfficialPluginMarketplaceUrl("https://example.com/marketplace.json"),
+    false,
+  );
 });
 
 test("ensureDefault 登记官方市场为 bundled，并把退役 CDN source 改掉", async () => {

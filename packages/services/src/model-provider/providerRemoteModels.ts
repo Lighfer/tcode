@@ -1,4 +1,5 @@
 import type { ModelId, ProviderApiType } from "@tcode/provider";
+import { buildTCodeProductUserAgent, TCODE_VERSION } from "@tcode/shared";
 import { normalizeApiKeyForHeader } from "../providers/api/apiKeyHeaders.js";
 import { parseProviderModelCatalog, type CatalogModelInfo } from "./modelInfoCatalog.js";
 
@@ -14,7 +15,10 @@ export class ProviderRemoteModelsError extends Error {
   }
 }
 
-export function resolveProviderModelsUrl(apiType: ProviderApiType | undefined, baseUrl: string): string {
+export function resolveProviderModelsUrl(
+  apiType: ProviderApiType | undefined,
+  baseUrl: string,
+): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, "");
   if (!trimmed) {
     throw new ProviderRemoteModelsError("missing-connection", "Base URL 不能为空");
@@ -47,6 +51,8 @@ export function buildProviderModelsRequestHeaders(input: {
     throw new ProviderRemoteModelsError("missing-connection", "API Key 不能为空");
   }
   const headers = new Headers(input.headers ?? undefined);
+  // 模型列表独立于 Agent SDK 请求，仍需在这个实际出口保留当前产品身份。
+  headers.set("User-Agent", buildTCodeProductUserAgent(TCODE_VERSION, headers.get("user-agent")));
   if (input.apiType === "anthropic-messages") {
     if (!headers.has("x-api-key")) headers.set("x-api-key", apiKey);
     if (!headers.has("anthropic-version")) headers.set("anthropic-version", ANTHROPIC_VERSION);

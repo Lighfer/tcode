@@ -3,7 +3,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, mock, test } from "node:test";
 import type { McpServerConfig, OfficialMcpTrustedOriginRegistry } from "@tcode/contracts";
-import { createOfficialMcpTrustedOriginRegistry, DEFAULT_TCODE_ENDPOINT_ORIGIN } from "@tcode/shared";
+import {
+  createOfficialMcpTrustedOriginRegistry,
+  DEFAULT_TCODE_ENDPOINT_ORIGIN,
+} from "@tcode/shared";
 import { createMcpAdapter } from "./index.js";
 
 let server: Server;

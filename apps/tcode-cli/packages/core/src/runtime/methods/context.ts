@@ -1,5 +1,8 @@
 import { join } from "node:path";
-import { ensureGenUiOutputDirectory, resolveGenUiOutputDirectory } from "../helpers/gen-ui-output.js";
+import {
+  ensureGenUiOutputDirectory,
+  resolveGenUiOutputDirectory,
+} from "../helpers/gen-ui-output.js";
 
 import {
   traceContextToLogContext,

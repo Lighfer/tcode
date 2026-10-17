@@ -55,20 +55,31 @@ export async function startProcessProviderRegistryRuntime(
     : undefined;
   let standaloneAccount: AccountProviderService | undefined;
   const bundledFile = paths.tcodeBuiltinBundledFilePath;
-  const hubManagedFilePath = paths.hubManagedFilePath ?? join(dirname(paths.personalFilePath), HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME);
+  const hubManagedFilePath =
+    paths.hubManagedFilePath ??
+    join(dirname(paths.personalFilePath), HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME);
   // 继承 Host 路径的 Agent 仅消费文件；独立 CLI 通过同一个 Node 适配器持有控制所有者。
-  const hubControl = options.standalone && !env[TCODE_HUB_MANAGED_PROVIDER_CONFIG_FILE_ENV]?.trim()
-    ? new HubClientControlSupervisor({
-      configRoot: dirname(paths.personalFilePath), managedFilePath: hubManagedFilePath,
-      resolveEndpointOrigin: () => resolveRuntimeTCodeEndpointOrigin(env),
-      request: options.standalone.request ?? globalThis.fetch,
-      metadata: {
-        platform: process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux",
-        osVersion: release().slice(0, 64), architecture: process.arch,
-        appVersion: (env["TCODE_APP_VERSION"] ?? TCODE_VERSION).slice(0, 64),
-      },
-      presentMessage: (message) => { process.stderr.write(`Hub 消息：${message.title}\n${message.body}\n`); },
-    }) : undefined;
+  const hubControl =
+    options.standalone && !env[TCODE_HUB_MANAGED_PROVIDER_CONFIG_FILE_ENV]?.trim()
+      ? new HubClientControlSupervisor({
+          configRoot: dirname(paths.personalFilePath),
+          managedFilePath: hubManagedFilePath,
+          resolveEndpointOrigin: () => resolveRuntimeTCodeEndpointOrigin(env),
+          request: options.standalone.request ?? globalThis.fetch,
+          metadata: {
+            platform:
+              process.platform === "win32" || process.platform === "darwin"
+                ? process.platform
+                : "linux",
+            osVersion: release().slice(0, 64),
+            architecture: process.arch,
+            appVersion: (env["TCODE_APP_VERSION"] ?? TCODE_VERSION).slice(0, 64),
+          },
+          presentMessage: (message) => {
+            process.stderr.write(`Hub 消息：${message.title}\n${message.body}\n`);
+          },
+        })
+      : undefined;
   const runtime = new NodeProviderRegistryRuntime({
     ...paths,
     hubManagedFilePath,
@@ -117,11 +128,11 @@ export async function startProcessProviderRegistryRuntime(
     ...(options.standalone
       ? {
           importLegacy: () =>
-            readLegacyCliPersonalProviderConfig({
-              ...(options.standalone?.legacyCliUserConfigFilePath
+            readLegacyCliPersonalProviderConfig(
+              options.standalone?.legacyCliUserConfigFilePath
                 ? { filePath: options.standalone.legacyCliUserConfigFilePath }
-                : {}),
-            }),
+                : {},
+            ),
         }
       : {}),
   });

@@ -3,7 +3,10 @@ import { createTurnAgentDefinitions, type GetAgentDefinitions } from "../subagen
 import { createMemoryRecallState, type MemoryRecallState } from "../memory/recall/index.js";
 import type { ProjectMemoryRecallPrefetch } from "./helpers/project-memory-recall.js";
 import type { ProjectMemoryUpdate } from "./helpers/project-memory-dream.js";
-import { resolveInitialDynamicWorkflowToolsActivated, type DynamicWorkflowActivationSource } from "./methods/dynamic-workflow-activation.js";
+import {
+  resolveInitialDynamicWorkflowToolsActivated,
+  type DynamicWorkflowActivationSource,
+} from "./methods/dynamic-workflow-activation.js";
 import { DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY, resolveExecutionState } from "@tcode/shared";
 import type { BackgroundBashOutputResult, ModelFallbackRef } from "@tcode/shared";
 import {
@@ -388,7 +391,11 @@ export interface AgentRuntime {
   ): Promise<void>;
   getSessionModelSelection(): ModelSelection | undefined;
   /** 只读输入预检，不建立回合、队列项或持久化历史。 */
-  validatePromptImageAttachments(attachments?: TurnState["attachments"], selection?: ModelSelection, requestDependencies?: import("@tcode/contracts").ModelRequestDependencies): void;
+  validatePromptImageAttachments(
+    attachments?: TurnState["attachments"],
+    selection?: ModelSelection,
+    requestDependencies?: import("@tcode/contracts").ModelRequestDependencies,
+  ): void;
   setSessionModelSelection(selection: ModelSelection | undefined): void;
   getProjectId(): ProjectId;
   ensureSessionPersistedForExternalActivity(

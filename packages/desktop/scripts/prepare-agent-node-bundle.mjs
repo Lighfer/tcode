@@ -24,7 +24,6 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = resolve(scriptDir, "..");
 const repoRoot = resolve(desktopRoot, "..", "..");
 const cliBundlePath = resolve(repoRoot, "apps/tcode-cli/packages/cli/dist/tcode.cjs");
-const adaptersRoot = resolve(repoRoot, "apps/tcode-cli/packages/adapters");
 const pnpmRunEnv = {
   ...process.env,
   // pnpm 11 会在 apps/tcode-cli 子 workspace 执行 run 前触发 install；

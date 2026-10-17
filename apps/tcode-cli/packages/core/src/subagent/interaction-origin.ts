@@ -1,9 +1,4 @@
-import type {
-  InteractionRequestOrigin,
-  SessionId,
-  ToolCallId,
-  TurnId,
-} from "@tcode/contracts";
+import type { InteractionRequestOrigin, SessionId, ToolCallId, TurnId } from "@tcode/contracts";
 
 export interface SubagentInteractionOriginContext {
   agentId: string;

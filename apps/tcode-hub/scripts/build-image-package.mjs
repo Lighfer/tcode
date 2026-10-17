@@ -2,7 +2,7 @@ import { stageSkillBundles } from "./stage-skill-bundles.mjs";
 import { readHubVersion } from "./image-package/hubVersion.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -19,6 +19,7 @@ import {
   resolvePlatform,
 } from "./image-package/packageFiles.mjs";
 import { verifyImageTar } from "./image-package/verifyImageTar.mjs";
+import { withImageBuildContext } from "./image-package/buildContext.mjs";
 
 const HUB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_ROOT = resolve(HUB_ROOT, "../..");
@@ -91,29 +92,19 @@ async function main() {
   await rm(stageDir, { recursive: true, force: true });
   await mkdir(stageDir, { recursive: true });
   const imageTarPath = join(stageDir, "image.tar");
-  // WSL 的 Docker 无法可靠解引用 Windows 开发目录链接；只展开实际分发文件作为上下文。
-  const contextDir = await mkdtemp(join(outDir, ".image-context-"));
-  try {
-    await mkdir(join(contextDir, "dist"));
-    await cp(join(HUB_ROOT, "Dockerfile"), join(contextDir, "Dockerfile"));
-    for (const resource of ["hub.mjs", "web", "admin", "skills"]) {
-      await cp(join(DIST_DIR, resource), join(contextDir, "dist", resource), {
-        recursive: true,
-        dereference: true,
-      });
-    }
-    runDocker(
-      runner,
-      buildxBuildArgs({
-        platform: target.platform,
-        tags,
-        imageTarPath: runner.toDockerPath(imageTarPath),
-        contextDir: runner.toDockerPath(contextDir),
-      }),
-    );
-  } finally {
-    await rm(contextDir, { recursive: true, force: true });
-  }
+  await withImageBuildContext(
+    { outDir, dockerfile: join(HUB_ROOT, "Dockerfile"), distDir: DIST_DIR },
+    (contextDir) =>
+      runDocker(
+        runner,
+        buildxBuildArgs({
+          platform: target.platform,
+          tags,
+          imageTarPath: runner.toDockerPath(imageTarPath),
+          contextDir: runner.toDockerPath(contextDir),
+        }),
+      ),
+  );
 
   const report = await verifyImageTar({
     imageTarPath,

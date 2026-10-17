@@ -531,9 +531,7 @@ function subagentStatusFromToolPart(
  * 冷订阅/fork-child 的历史附件由 transcript 反向合成——与 live 事件同一投影入口
  * （buildUserInputRow），保证冷/热路径行内容一致。
  */
-function attachmentMetasOfMessage(
-  parts: readonly MessagePart[],
-): Array<{
+function attachmentMetasOfMessage(parts: readonly MessagePart[]): Array<{
   fileName: string;
   mime: string;
   bytes: number;

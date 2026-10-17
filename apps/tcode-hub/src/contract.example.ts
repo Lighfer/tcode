@@ -3,7 +3,9 @@ import type {
   ControlSyncReply,
   HubModelConfigSnapshot,
   OfficialMirrorStatus,
+  UsageQuery,
 } from "./contract.js";
+import type { HubUsageEvent } from "@tcode/shared";
 
 /** 配置 ID 不随改名改变；版本与 Hub 实例身份共同用于持续同步。 */
 const modelConfigSnapshot: HubModelConfigSnapshot = {
@@ -80,3 +82,32 @@ const offlineSkillExample: HubSkillManifest = {
   offlineVerified: true,
 };
 void offlineSkillExample;
+
+/** 只投递用量事实；同一终端、记录 ID 和修订号重传不会重复计数。 */
+const usageEvent: HubUsageEvent = {
+  eventId: "00000000-0000-4000-8000-000000000004",
+  revision: 1,
+  providerId: "local-provider",
+  modelId: "local-model",
+  status: "completed",
+  startedAt: 1_790_000_000_000,
+  durationMs: 1200,
+  timeToFirstTokenMs: 200,
+  inputTokens: 100,
+  outputTokens: 20,
+  reasoningTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  totalTokens: 120,
+  retryCount: 0,
+};
+const usageQuery: UsageQuery = {
+  from: usageEvent.startedAt,
+  to: usageEvent.startedAt + 86_400_000,
+  groupBy: "model",
+  sort: "totalTokens",
+  order: "desc",
+  page: 1,
+  pageSize: 25,
+};
+void usageQuery;

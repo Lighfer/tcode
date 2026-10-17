@@ -101,7 +101,10 @@ export function ModelFallbackSetting({
                     candidate.providerId === item.providerId && candidate.modelId === item.modelId,
                 );
                 return (
-                  <li className="flex items-center gap-2" key={`${item.providerId}/${item.modelId}`}>
+                  <li
+                    className="flex items-center gap-2"
+                    key={`${item.providerId}/${item.modelId}`}
+                  >
                     <span className="min-w-0 flex-1 truncate text-ui-sm text-foreground">
                       {option?.label ?? `${item.providerId} / ${item.modelId}`}
                     </span>
@@ -151,7 +154,9 @@ export function ModelFallbackSetting({
           )}
           <Select
             value={ADD_PLACEHOLDER}
-            disabled={saving || chain.length >= MODEL_FALLBACK_CHAIN_LIMIT || available.length === 0}
+            disabled={
+              saving || chain.length >= MODEL_FALLBACK_CHAIN_LIMIT || available.length === 0
+            }
             onValueChange={(value) => {
               if (value === ADD_PLACEHOLDER) return;
               const option = available.find((candidate) => candidate.value === value);
@@ -163,9 +168,7 @@ export function ModelFallbackSetting({
             }}
           >
             <SelectTrigger className="w-full max-w-md" size="lg">
-              <SelectValue
-                placeholder={intl.formatMessage({ id: "settings.modelFallback.add" })}
-              />
+              <SelectValue placeholder={intl.formatMessage({ id: "settings.modelFallback.add" })} />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ADD_PLACEHOLDER}>

@@ -22,9 +22,7 @@ export const TCODE_PLUGIN_HOST_COMMAND = "__tcode-plugin-host";
 export const TCODE_DWF_CHILD_COMMAND = "__tcode-dwf-child";
 
 export function normalizeOfficialMarketplaceId(id: string): string {
-  return id === LEGACY_TCODE_OFFICIAL_PLUGIN_MARKETPLACE
-    ? TCODE_OFFICIAL_PLUGIN_MARKETPLACE
-    : id;
+  return id === LEGACY_TCODE_OFFICIAL_PLUGIN_MARKETPLACE ? TCODE_OFFICIAL_PLUGIN_MARKETPLACE : id;
 }
 
 export function isOfficialMarketplaceId(id: string): boolean {

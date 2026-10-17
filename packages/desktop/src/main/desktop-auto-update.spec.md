@@ -33,7 +33,7 @@ electron-updater checkForUpdates / downloadUpdate
 - 开发态 `dev-app-update.yml` 指向同一更新服务器；安装包地址由 manifest 里的相对路径与更新服务器地址拼出
 - 更新源是明文 HTTP：manifest 里的 sha512 只校验下载完整性，不证明来源，更新服务器必须限定在受信内网。发布与服务器要求见 `packages/desktop/desktop-release.spec.md`
 - Linux 更新清单文件名跟 electron-updater 一致：x64 读 `latest-linux.yml`（preview 为 `preview-linux.yml`），arm64 读 `latest-linux-arm64.yml`（preview 为 `preview-linux-arm64.yml`）
-- 更新说明来自 manifest 的 `releaseNotes`（Markdown）字段；缺省时更新提示与更新完成后都不展示更新说明
+- 待安装版本的更新说明来自 manifest 的 `releaseNotes`（Markdown）字段；当前已安装版本以随包 `clientReleaseNotes.json` 为准，非空内容用于更新完成或手动安装后的首次展示，确认后不重复。客户端更新记录不包含使用统计上报或 Hub 功能更新，具体规则见 `packages/desktop/desktop-release.spec.md`
 
 ## 所有者
 

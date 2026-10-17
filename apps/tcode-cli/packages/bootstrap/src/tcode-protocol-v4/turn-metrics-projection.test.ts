@@ -23,7 +23,11 @@ function projection(): ProductProjection {
   return new ProductProjection(sessionId, "turn-metrics-test");
 }
 
-function applyTurnStarted(target: ProductProjection, sequenceNumber: number, messageId: string): void {
+function applyTurnStarted(
+  target: ProductProjection,
+  sequenceNumber: number,
+  messageId: string,
+): void {
   target.applyEvent(
     createSessionEvent(
       SessionEventType.TurnStarted,

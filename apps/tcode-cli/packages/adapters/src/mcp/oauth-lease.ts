@@ -30,7 +30,10 @@ interface McpOAuthAuthorizationLease {
  * basename 只允许 hash 与连字符：credential key prefix 形如 `mcp:oauth:<hash>`，冒号在
  * Windows 文件名中非法，直接拼进路径会让整个授权流程在 Windows 上失败。
  */
-export function resolveAuthorizationLeasePath(credentialsFilePath: string, keyPrefix: string): string {
+export function resolveAuthorizationLeasePath(
+  credentialsFilePath: string,
+  keyPrefix: string,
+): string {
   return join(dirname(credentialsFilePath), `${sanitizeKeyPrefix(keyPrefix)}.authz`);
 }
 

@@ -1,0 +1,894 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": [
+    "../../.oxlintrc.json"
+  ],
+  "overrides": [
+    {
+      "files": [
+        "packages/adapters/src/browser/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 414,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/config/file-config.adapter.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 509,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/config/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 439,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/fs/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1655,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/mcp/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 2124,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/mcp/oauth-interactive.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 410,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/mcp/oauth.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 491,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/mcp/official-auth.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 408,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/mcp/pool.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 604,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/model/failure-classifier.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 562,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/model/runner-debug.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 776,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/model/runner-diagnostics.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 427,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/model/runner-generate.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 597,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/model/runner-stream.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1510,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/model/transform.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 440,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/plugins/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 887,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/plugins/marketplace.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 2740,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/plugins/mcp.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 402,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/plugins/zip-source.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 475,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/skills/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 423,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/storage/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 435,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/storage/session-store/migrations.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 831,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/storage/session-store/repositories/usage.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 705,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/storage/session-store/sqlite-session-store.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 936,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/storage/session-target.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 422,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/adapters/src/storage/workspace-hook-trust-store.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 472,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/app/bundled-plugins.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 601,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/app/create-app.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1254,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/app/session-facade.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 827,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/app/types.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 670,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/app/workspace-hook-review-controller.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 503,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/plugins.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1305,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/cold-event-merge.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 808,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/command-inbox.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 432,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/commands/handlers/goal-compact.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 408,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/conversation-telemetry-facts.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 692,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/conversation-topic-publisher.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 926,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/event-normalizer.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 405,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/product-projection.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 4967,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/transcript-hydration.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1685,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol-v4/v4-gateway.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 2789,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol/interaction-broker.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 720,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol/plugins.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 568,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol/server.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 936,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol/session-mapper.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1374,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol/subagent-session-query.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 456,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/bootstrap/src/tcode-protocol/v4-bridge.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1701,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/cli/src/plugins-command.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 403,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/cli/src/prompt-command.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 539,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/cli/src/run.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 525,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/contracts/src/events/event-reducer.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 518,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/contracts/src/interfaces/browser-control.port.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 486,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/contracts/src/interfaces/dynamic-workflow-run.port.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 419,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/contracts/src/interfaces/session-store.port.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1082,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/contracts/src/model/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 885,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/contracts/src/workflow/index.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 768,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/debug/server/analyzer.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1368,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/debug/src/App.tsx"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1483,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/document-skills-plugin/skills/pdf/scripts/html2pdf-next.js"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 480,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    }
+  ],
+  "ignorePatterns": []
+}

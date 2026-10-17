@@ -64,9 +64,7 @@ function isLegacyPresetGlmProviderId(providerId: string): boolean {
 
 const BIGMODEL_CODING_PLAN_ANTHROPIC_BASE_URL = "https://open.bigmodel.cn/api/anthropic";
 
-function normalizeBigModelCodingPlanAnthropicBaseUrlForEnv(
-  baseUrl: string | undefined,
-): string {
+function normalizeBigModelCodingPlanAnthropicBaseUrlForEnv(baseUrl: string | undefined): string {
   const fallbackBaseUrl = BIGMODEL_CODING_PLAN_ANTHROPIC_BASE_URL;
   const normalizedBaseUrl = normalizeModelProviderBaseUrlForKind(
     baseUrl ?? fallbackBaseUrl,

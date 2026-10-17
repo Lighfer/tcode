@@ -13,6 +13,7 @@ import {
 } from "@tcode/contracts";
 import type { ModelSelection } from "@tcode/provider";
 import { StartupTimer } from "../startup-logging.js";
+import { startHubUsageReporting } from "./hub-usage-reporting.js";
 
 export function isClosableSessionStore(
   store: SessionStorePort,
@@ -74,6 +75,7 @@ export function closeSessionStore(store: SqliteSessionStore): void {
 export async function openStartupSessionStore(
   configResult: ConfigResult,
   startupTimer: StartupTimer,
+  env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<SqliteSessionStore> {
   const dbPath = getSessionDbPath(configResult);
   startupTimer.start("TCode SQLite migration started", {
@@ -98,6 +100,7 @@ export async function openStartupSessionStore(
     event: "bootstrap.app.startup.sqlite_migration.completed",
     stage: "migrate_session_db",
   });
+  startHubUsageReporting(store, env);
   return store;
 }
 

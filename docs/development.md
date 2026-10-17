@@ -38,6 +38,8 @@ $env:ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
 
 完全断网的打包机需要预先准备上述缓存，这一点没有实测。
 
+已有匹配目标平台的 Electron 分发目录时，可给 `pnpm bundle:desktop -- --os win --arch x64` 追加 `--electron-dist <目录>`，直接复用本机分发目录，不再下载 Electron。该选项不跳过安装器、原生资源、依赖闭包或更新清单校验；其余打包工具仍需要预先准备缓存。
+
 ### 1.3 首次安装
 
 ```bash
@@ -146,6 +148,8 @@ pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/test/turnM
 
 - 部分 CLI 测试依赖构建产物，先执行 `pnpm --filter "@tcode/adapters..." build`（包含 contracts、dynamic-workflow 等依赖）；
   仅构建 contracts 与 dynamic-workflow 不足以加载 `hub-marketplace.test.ts` 所需的 adapters 公共入口。
+- Computer Use 完整包契约测试从 `.codex-runtime/artifacts/computer-use` 中读取最新 Windows x64 包，或使用仅测试用途的 `TCODE_CUA_TEST_ARCHIVE` 指定完整 ZIP。测试自动在 `.codex-runtime/tests` 解包，并仅修订版本元数据生成更新夹具；原生文件与完整性验证仍使用真实完整包。清空运行目录后应重新准备此测试输入。
+- CLI 历史大文件的逐文件有限额度例外由项目所有者批准，规则与退出条件见 `docs/code-quality.spec.md`。新增文件继续使用默认 400 行上限。
 - 涉及随机值、时间、并发的测试要重复运行多次再判定稳定。Hub 曾有一个测试改动签名末位字符，
   因 base64url 末位只有 4 位有效，约 1/16 的概率解码结果不变而偶发失败；已改为修改首位字符。
 

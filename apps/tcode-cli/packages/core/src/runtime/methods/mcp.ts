@@ -167,8 +167,6 @@ export async function initializeMcp(
   this.mcpToolsRegistered = true;
 }
 
-
-
 /**
  * server 名 → 插件稳定 id。catalog 里 disabled 插件的 mcpServerNames 为空，天然不参与；
  * 同名冲突插件的 server 名互不相同（带插件名前缀），不需要额外去重。
@@ -183,19 +181,26 @@ function buildPluginIdByServerName(
   return map;
 }
 
-
 function mcpToolsSignature(descriptors: readonly McpToolDescriptor[]): string {
-  return descriptors
-    // 同名同描述仍可能更换输入契约或权限，完整描述变化才是刷新依据。
-    .map((tool) => JSON.stringify({
-      serverName: tool.serverName, toolName: tool.toolName, description: tool.description,
-      inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, annotations: tool.annotations,
-      visibility: tool.visibility, ui: tool.ui,
-    }))
-    .sort()
-    .join("\n");
+  return (
+    descriptors
+      // 同名同描述仍可能更换输入契约或权限，完整描述变化才是刷新依据。
+      .map((tool) =>
+        JSON.stringify({
+          serverName: tool.serverName,
+          toolName: tool.toolName,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          outputSchema: tool.outputSchema,
+          annotations: tool.annotations,
+          visibility: tool.visibility,
+          ui: tool.ui,
+        }),
+      )
+      .sort()
+      .join("\n")
+  );
 }
-
 
 /**
  * 回合开始前刷新 MCP 工具表。只有端口报告 tools/list_changed 计数变化时才重新 listTools

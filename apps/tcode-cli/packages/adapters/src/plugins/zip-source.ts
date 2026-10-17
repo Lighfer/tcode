@@ -477,7 +477,10 @@ export function validateZipDownloadUrl(
     throw new Error(`Plugin zip source URL is invalid: ${value}`);
   }
   if (url.protocol === "https:") return;
-  if (url.protocol === "http:" && (isLoopbackHost(url.hostname) || isTCodeEndpointOrigin(url, env))) {
+  if (
+    url.protocol === "http:" &&
+    (isLoopbackHost(url.hostname) || isTCodeEndpointOrigin(url, env))
+  ) {
     return;
   }
   throw new Error(`Plugin zip source URL must be HTTPS: ${value}`);

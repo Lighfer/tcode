@@ -45,17 +45,11 @@ export function clearCdnOfficialMarketplacePartitionSync(
   return rebuildOfficialMarketplaceSync(storageRoot);
 }
 
-export function loadBundledOfficialPluginRootsSync(
-  storageRoot: string,
-): string[] | undefined {
+export function loadBundledOfficialPluginRootsSync(storageRoot: string): string[] | undefined {
   const bundledPartition = readBundledPartition(storageRoot);
   if (!bundledPartition) return undefined;
 
-  const officialCacheRoot = resolve(
-    storageRoot,
-    "cache",
-    TCODE_OFFICIAL_PLUGIN_MARKETPLACE,
-  );
+  const officialCacheRoot = resolve(storageRoot, "cache", TCODE_OFFICIAL_PLUGIN_MARKETPLACE);
   return readPluginEntries(bundledPartition.manifest).flatMap((plugin) => {
     const name = readPluginName(plugin);
     const cachePath = typeof plugin.cachePath === "string" ? plugin.cachePath : undefined;
@@ -81,7 +75,7 @@ export function rebuildOfficialMarketplaceSync(storageRoot: string): Record<stri
   // 官方市场不再合并 CDN 分片。 leftover cdn-marketplace.json 即使还在磁盘上，
   // 也不能再进入公开目录，否则商店会继续展示 Z.ai 远程清单。
   const merged = {
-    ...(bundledManifest ?? {}),
+    ...bundledManifest,
     name: TCODE_OFFICIAL_PLUGIN_MARKETPLACE,
     plugins: bundledPlugins,
   };
@@ -120,9 +114,7 @@ function isStrictDescendant(parentPath: string, childPath: string): boolean {
 
 function assertOfficialManifest(manifest: Record<string, unknown>): void {
   const name =
-    typeof manifest.name === "string"
-      ? normalizeOfficialMarketplaceId(manifest.name.trim())
-      : "";
+    typeof manifest.name === "string" ? normalizeOfficialMarketplaceId(manifest.name.trim()) : "";
   if (name !== TCODE_OFFICIAL_PLUGIN_MARKETPLACE) {
     throw new Error(
       `Official marketplace manifest must be named ${TCODE_OFFICIAL_PLUGIN_MARKETPLACE}`,

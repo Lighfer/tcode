@@ -12,6 +12,9 @@ test("Hub 版本与客户端版本分别管理", async () => {
     await readFile(new URL("../../../package.json", import.meta.url), "utf8"),
   );
   assert.equal(version, "0.1.0");
-  assert.equal(client.version, "0.0.11");
+  const desktop = JSON.parse(
+    await readFile(new URL("../../../packages/desktop/package.json", import.meta.url), "utf8"),
+  );
+  assert.equal(client.version, desktop.version);
   assert.notEqual(version, client.version);
 });

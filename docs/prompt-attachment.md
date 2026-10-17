@@ -139,10 +139,10 @@ The user attached {kind}: {label}. Its content is not in context; read it if you
 
 判定必须**同时覆盖两个触发源**：
 
-| 触发源                              | 读取层返回                                       | 判定依据                |
-| ----------------------------------- | ------------------------------------------------ | ----------------------- |
-| `READ_MAX_OUTPUT_TOKENS` token 硬截 | `truncated: true`、带 `truncatedByTokenCap`      | `truncated === true`    |
-| 超限文件按行限流（只取前 2000 行）  | `truncated: **false**`（读取层视为 range view）  | `numLines < totalLines` |
+| 触发源                              | 读取层返回                                      | 判定依据                |
+| ----------------------------------- | ----------------------------------------------- | ----------------------- |
+| `READ_MAX_OUTPUT_TOKENS` token 硬截 | `truncated: true`、带 `truncatedByTokenCap`     | `truncated === true`    |
+| 超限文件按行限流（只取前 2000 行）  | `truncated: **false**`（读取层视为 range view） | `numLines < totalLines` |
 
 第二行必须补上：读取层对 `offset`/`limit` 的 range view 一律返回 `truncated: false`——那是给 Read 工具的 `readFileState`（Write/Edit 的完整性守卫）用的语义，两者不可混同，但附件预读恰恰是用 `limit: READ_DEFAULT_MAX_LINES` 实现的按行限流。实测（1138KB / 12005 行文档只交付前 984 行）若不补这一条，就会出现**模型只拿到文件开头、提示词却告诉它「内容完整」、界面也不给标记**的静默丢失。展示元信息与 `recoverability` 必须与这一判定同源，不得一处判截断、另一处报 `provider_ready`。
 

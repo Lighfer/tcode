@@ -14,6 +14,7 @@ export const zh = {
   "nav.skills": "技能市场",
   "nav.shares": "会话分享",
   "nav.updates": "更新源文件",
+  "nav.usage": "使用统计",
 
   "common.refresh": "刷新",
   "common.cancel": "取消",

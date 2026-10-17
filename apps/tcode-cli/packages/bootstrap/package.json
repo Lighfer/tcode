@@ -37,9 +37,9 @@
     "zod": "4.6.5"
   },
   "devDependencies": {
+    "@tcode/formal-proof": "workspace:*",
     "@types/node": "^24.0.0",
     "@types/yazl": "^3.3.1",
-    "@tcode/formal-proof": "workspace:*",
     "yazl": "^3.3.1"
   }
 }

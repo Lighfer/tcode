@@ -3,7 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { HubContext } from "../context.js";
 import { errorEnvelope, okEnvelope } from "../http/envelope.js";
 import { resolvePublicOrigin } from "../http/publicUrl.js";
-import { ADMIN_SESSION_TTL_MS, AdminAuth } from "./adminAuth.js";
+import { ADMIN_SESSION_COOKIE_MAX_AGE_SECONDS, AdminAuth } from "./adminAuth.js";
 import { readTextBody } from "./adminBody.js";
 import { registerAdminContentRoutes } from "./adminContentRoutes.js";
 import { AdminHttpError } from "./adminError.js";
@@ -16,6 +16,7 @@ import { registerAdminPresetRoutes } from "./adminPresetRoutes.js";
 import { registerAdminStaticRoutes } from "./adminStaticRoutes.js";
 import { registerAdminTerminalRoutes } from "./adminTerminalRoutes.js";
 import { registerAdminWebRoutes } from "./adminWebRoutes.js";
+import { registerAdminUsageRoutes } from "./adminUsageRoutes.js";
 
 const LOGIN_BODY_LIMIT_BYTES = 4096;
 const SESSION_COOKIE_PATH = "/admin";
@@ -50,7 +51,7 @@ export function registerAdminRoutes(
     return;
   }
 
-  const auth = new AdminAuth(token, loginFailureDelayMs);
+  const auth = new AdminAuth(token, loginFailureDelayMs, hub.db);
 
   app.use("/admin/api/*", async (c, next) => {
     await next();
@@ -70,7 +71,7 @@ export function registerAdminRoutes(
       httpOnly: true,
       sameSite: "Strict",
       path: SESSION_COOKIE_PATH,
-      maxAge: ADMIN_SESSION_TTL_MS / 1000,
+      maxAge: ADMIN_SESSION_COOKIE_MAX_AGE_SECONDS,
       secure: resolvePublicOrigin(c, hub.config.publicUrl).startsWith("https:"),
     });
     return c.json(okEnvelope({ expiresAt: outcome.expiresAt }));
@@ -94,6 +95,7 @@ export function registerAdminRoutes(
   registerAdminMirrorRoutes(app, hub);
   registerAdminStaticRoutes(app, hub);
   registerAdminTerminalRoutes(app, hub);
+  registerAdminUsageRoutes(app, hub);
 
   app.all("/admin/api/*", () => {
     throw new AdminHttpError(404, "接口不存在");

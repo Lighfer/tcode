@@ -89,7 +89,10 @@ export async function readApprovedPlanFileReferenceEntry(input: {
   );
 }
 
-export function formatPlanFileReference(input: { planContent: string; planFilePath: string }): string {
+export function formatPlanFileReference(input: {
+  planContent: string;
+  planFilePath: string;
+}): string {
   return [
     `A plan file exists from plan mode at: ${input.planFilePath}`,
     "",

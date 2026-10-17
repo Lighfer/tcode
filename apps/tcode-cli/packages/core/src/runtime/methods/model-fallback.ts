@@ -69,9 +69,7 @@ function reasonFromStatusCode(statusCode: number | undefined): string | null {
   return null;
 }
 
-function readFailoverSignal(
-  error: unknown,
-): { reason?: string; statusCode?: number } | null {
+function readFailoverSignal(error: unknown): { reason?: string; statusCode?: number } | null {
   let current: unknown = error;
   const seen = new Set<object>();
   for (let depth = 0; depth < 8; depth += 1) {

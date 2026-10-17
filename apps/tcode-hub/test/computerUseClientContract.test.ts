@@ -6,13 +6,12 @@ import { test } from "node:test";
 import { createTestHub, listenOnAddress } from "./helpers.js";
 import { pluginArchiveFile, publishPlugin } from "../src/marketplace/pluginPublisher.js";
 import { importRepoModule } from "./repoModules.js";
+import { prepareComputerUseFixture } from "./zipFixtures.js";
 
 test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端安装与重装", async () => {
   const repoRoot = resolve(import.meta.dirname, "../../..");
-  const archive = resolve(
-    repoRoot,
-    ".codex-runtime/artifacts/computer-use/computer-use-0.6.4-win32-x64.zip",
-  );
+  const fixture = await prepareComputerUseFixture();
+  const archive = fixture.archive;
   const client = await importRepoModule<any>(
     "apps/tcode-cli/packages/adapters/src/plugins/marketplace.ts",
   );
@@ -37,7 +36,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
   await writeFile(userConfigPath, "{}");
   try {
     const record = await publishPlugin(hub.hub, archive);
-    assert.equal(record.version, "0.6.4");
+    assert.equal(record.version, fixture.version);
     assert.equal(
       record.sha256,
       createHash("sha256")
@@ -105,12 +104,10 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       name: "computer-use",
       storageRoot,
     });
-    assert.equal(reinstalled.installed[0].version, "0.6.4");
-    // 使用获准修复的实际完整包，证明新增桥接程序通过现有安装与更新契约分发。
-    const nextArchive = resolve(
-      repoRoot,
-      ".codex-runtime/artifacts/computer-use/computer-use-0.6.5-win32-x64.zip",
-    );
+    assert.equal(reinstalled.installed[0].version, fixture.version);
+    // 保留真实完整运行时，仅修订测试版本元数据，验证不同版本的原子更新而非同版本重装。
+    const nextFixture = await prepareComputerUseFixture(true);
+    const nextArchive = nextFixture.archive;
     const nextRecord = await publishPlugin(hub.hub, nextArchive);
     await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
     const publishedPath = pluginArchiveFile(
@@ -147,8 +144,8 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       workingDirectory,
       officialPluginRoots: [],
     });
-    assert.equal(updated.previousVersion, "0.6.4");
-    assert.equal(updated.installedPlugins[0].version, "0.6.5");
+    assert.equal(updated.previousVersion, fixture.version);
+    assert.equal(updated.installedPlugins[0].version, nextFixture.version);
     assert.equal(updated.installedPlugins[0].enabled, true);
     assert.equal(
       client.listInstalledPluginRecords(storageRoot)[0].installedAt,
@@ -161,7 +158,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       electronVersion: "41.0.3",
       clientVersion: "0.0.11",
     });
-    assert.equal(updatedDescriptor.pluginVersion, "0.6.5");
+    assert.equal(updatedDescriptor.pluginVersion, nextFixture.version);
     const updatedManifest = JSON.parse(
       await readFile(join(updatedDescriptor.pluginRoot, "computer-use-runtime.json"), "utf8"),
     );

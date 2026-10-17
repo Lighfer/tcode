@@ -13,7 +13,6 @@ import { V4PaneConversationProvider } from "@/v4/V4ConversationContext.js";
 export const SubagentSessionSidePane = memo(function SubagentSessionSidePane({
   tab,
   focused,
-  compactForRemoteControl = false,
   onOpenBrowserUrl,
   onOpenCodeViewer,
   onOpenFileLink,

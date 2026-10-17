@@ -1,4 +1,5 @@
 import { Send } from "lucide-react";
+import { TerminalIp } from "../components/TerminalIp.js";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api/endpoints.js";
@@ -10,7 +11,7 @@ import { useAction } from "../hooks/useAction.js";
 import { useI18n } from "../i18n/index.js";
 import { formatDateTime } from "../lib/format.js";
 import { prepareMessage, type MessageAttempt, type MessageDraft } from "../lib/messageForm.js";
-import { terminalPlatformLabel } from "../lib/terminalFilters.js";
+import { terminalOsLabel } from "../lib/terminalFilters.js";
 
 const EMPTY_DRAFT: MessageDraft = {
   title: "",
@@ -124,10 +125,10 @@ export function MessageComposer({
                     }
                   />
                   <span className="recipient-option__text">
-                    <span className="mono">{terminal.ipAddress ?? t("terminals.unknownIp")}</span>
+                    <TerminalIp ip={terminal.ipAddress} />
                     <span className="muted">
-                      {terminalPlatformLabel(terminal.platform)} / {terminal.appVersion} ·{" "}
-                      {terminal.id}
+                      {terminalOsLabel(terminal.platform, terminal.osVersion)} /{" "}
+                      {terminal.appVersion} · {terminal.id}
                     </span>
                   </span>
                   <Pill tone={terminal.online ? "success" : undefined}>

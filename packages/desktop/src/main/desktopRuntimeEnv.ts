@@ -17,8 +17,6 @@ import {
   TCODE_VERSION,
   buildTCodeToolEnvPassthroughEnv,
   resolveRuntimeTCodeEndpointOrigin,
-  readProductEndpointEnv,
-  pickProductEndpointEnv,
   normalizeDynamicWorkflowMode,
   readTCodeAgentTelemetryEnv,
   sanitizeTCodeRuntimeEnv,

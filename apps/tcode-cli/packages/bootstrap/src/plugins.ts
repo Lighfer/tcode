@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   addSuppressedBuiltinInFileConfig,
@@ -50,7 +50,11 @@ import type {
   PluginStoreListing,
 } from "@tcode/contracts";
 import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE, isOfficialMarketplaceId } from "@tcode/contracts";
-import { TCODE_CUA_HUB_PLUGIN_ID, TCODE_CUA_OFFICIAL_PLUGIN_ID, isTCodeCuaInternalFeatureEnabled } from "@tcode/shared";
+import {
+  TCODE_CUA_HUB_PLUGIN_ID,
+  TCODE_CUA_OFFICIAL_PLUGIN_ID,
+  isTCodeCuaInternalFeatureEnabled,
+} from "@tcode/shared";
 import { resolveOfficialPluginRoots } from "./app/bundled-plugins.js";
 import {
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
@@ -520,7 +524,7 @@ export async function removeTCodePluginMarketplace(
 export async function updateTCodePluginMarketplace(
   options: UpdateTCodeMarketplaceOptions,
 ): Promise<TCodeMarketplaceUpdateData> {
-  const { configResult, pluginStorageRoot, workingDirectory } = resolvePluginContext(options);
+  const { configResult, pluginStorageRoot } = resolvePluginContext(options);
   ensureDefaultPluginMarketplaces(pluginStorageRoot);
   const declared = resolveDeclaredMarketplaceSources({
     configResult,

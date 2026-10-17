@@ -2,7 +2,6 @@
 import { z } from "zod";
 import { normalizePluginPageNetworkOrigin } from "./mcp-apps/network-policy.js";
 import { modelFallbackChainSchema } from "./model-selection.js";
-import type { AppSettings } from "./protocol.js";
 import { REMOTE_ASSET_INSTALL_MODES } from "./remoteAssetInstallMode.js";
 import { isKnownRemoteResourcePackageId } from "./remoteResourcePackages.js";
 import { wslUserSchema } from "./wslUserValidation.js";

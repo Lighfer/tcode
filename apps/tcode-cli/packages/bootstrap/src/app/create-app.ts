@@ -264,7 +264,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     const subagentProfiles = [...tcodeSubagentProfiles, ...pluginSubagentProfiles];
     const ownsSessionStore = options.sessionStore === undefined;
     const sessionStore =
-      options.sessionStore ?? (await openStartupSessionStore(configResult, startupTimer));
+      options.sessionStore ??
+      (await openStartupSessionStore(configResult, startupTimer, options.env));
     const localSettingStore = asLocalSettingStore(sessionStore);
     const projectID = projectIdFromDirectory(workingDirectory);
     const persistedMode = options.runtimeConfig?.mode

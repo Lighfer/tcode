@@ -1,7 +1,4 @@
-import {
-  CONFIG_BACKUP_PORTABLE_SETTING_KEYS,
-  type AppSettings,
-} from "@tcode/shared";
+import { CONFIG_BACKUP_PORTABLE_SETTING_KEYS, type AppSettings } from "@tcode/shared";
 
 export function pickPortableSettings(settings: AppSettings): Partial<AppSettings> {
   const portable: Partial<AppSettings> = {};

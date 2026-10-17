@@ -1,6 +1,6 @@
 import type { TuiReadClipboardImage, TuiWriteClipboardText } from "@tcode/tui";
 import type { UiLocale } from "@tcode/i18n";
-import type { Logger } from "@tcode/contracts";
+import type { CollaborationMode, Logger } from "@tcode/contracts";
 import type {
   createManagedCdpBrowserRuntime,
   ManagedCdpBrowserRuntimeOptions,
@@ -115,7 +115,8 @@ export interface RunDependencies extends PluginsCommandOverrides {
 }
 
 export type CliPermissionMode = "build" | "plan" | "edit" | "yolo";
-export type CliRuntimeMode = CliPermissionMode | "auto";
+// 运行事实来自 contracts；guarded 可以恢复和展示，但不扩大 CLI 的主动切换集合。
+export type CliRuntimeMode = CollaborationMode;
 
 export interface CliModeState {
   current?: CliRuntimeMode;

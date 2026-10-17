@@ -327,6 +327,7 @@ export * from "./clientConfig.js";
 export * from "./pluginStoreOrdering.js";
 export * from "./session-debug.js";
 export * from "./hub-message.js";
+export * from "./hub-usage.js";
 
 export * from "./memory.js";
 

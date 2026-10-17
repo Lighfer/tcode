@@ -199,6 +199,11 @@ function resolveTerminalEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Proces
   const nextEnv = { ...env };
   const fallbackLocale = resolveFallbackUtf8Locale(env);
 
+  // 真实终端采样发现 PowerShell 7 启动时会自行外联；必须在创建进程前关闭更新和遥测，
+  // 仅修改终端环境副本，保留用户 profile 与其他启动配置。
+  nextEnv.POWERSHELL_UPDATECHECK = "Off";
+  nextEnv.POWERSHELL_TELEMETRY_OPTOUT = "1";
+
   // macOS 从 Dock/Finder/登录项启动 Electron 时，父进程通常只带 /usr/bin:/bin:/usr/sbin:/sbin，
   // 甚至缺失 PATH；内置终端虽然打开了登录 shell，但 zsh/bash 仍会先继承这个过窄 PATH，
   // 导致 ls 以外的 npm/node/pnpm 等常用命令找不到，部分用户的 profile 又不会重新补齐。

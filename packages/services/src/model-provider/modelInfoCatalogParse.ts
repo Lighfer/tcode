@@ -174,9 +174,7 @@ export function modalityWords(value: string | undefined): string[] {
   return value
     .toLowerCase()
     .split(/[^a-z]+/)
-    .filter(
-      (item) => item === "image" || item === "video" || item === "audio" || item === "pdf",
-    );
+    .filter((item) => item === "image" || item === "video" || item === "audio" || item === "pdf");
 }
 
 export function hasParameter(value: unknown, names: readonly string[]): boolean {

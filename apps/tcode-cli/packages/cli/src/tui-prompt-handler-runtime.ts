@@ -71,9 +71,9 @@ export async function prepareTuiAppRuntime(
     deps.skipUserConfig
       ? {}
       : {
-          standalone: {
-            ...(deps.userConfigPath ? { legacyCliUserConfigFilePath: deps.userConfigPath } : {}),
-          },
+          standalone: deps.userConfigPath
+            ? { legacyCliUserConfigFilePath: deps.userConfigPath }
+            : {},
         },
   );
   const providerRegistryRuntime = await state.providerRegistryRuntimePromise;

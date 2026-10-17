@@ -88,7 +88,9 @@ export class TCodeCliLoginError extends Error {
   }
 }
 
-export async function loginTCodeCli(_options: LoginTCodeCliOptions = {}): Promise<LoginTCodeCliResult> {
+export async function loginTCodeCli(
+  _options: LoginTCodeCliOptions = {},
+): Promise<LoginTCodeCliResult> {
   throw new TCodeCliLoginError("unsupported", OFFICIAL_LOGIN_UNSUPPORTED);
 }
 

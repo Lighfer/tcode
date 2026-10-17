@@ -3,8 +3,10 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { resolveInstalledComputerUseRuntime } from "./plugin-runtime.js";
+import { prepareComputerUseFixture } from "../../apps/tcode-hub/test/zipFixtures.ts";
 
-const source = resolve(".codex-runtime/artifacts/computer-use/computer-use-0.6.4");
+const fixture = await prepareComputerUseFixture();
+const source = fixture.root;
 const options = {
   platform: "win32",
   arch: "x64",
@@ -15,7 +17,7 @@ const options = {
 test("完整安装包返回唯一的已校验运行时描述", async () => {
   const descriptor = await resolveInstalledComputerUseRuntime({ ...options, pluginRoot: source });
   assert.equal(descriptor.pluginId, "computer-use@tcode-hub");
-  assert.equal(descriptor.pluginVersion, "0.6.4");
+  assert.equal(descriptor.pluginVersion, fixture.version);
   assert.ok(descriptor.runtimeEntry.endsWith("computer-use.mjs"));
   assert.ok(descriptor.helperEntry.endsWith("windows-helper.js"));
 });

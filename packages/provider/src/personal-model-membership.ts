@@ -22,7 +22,9 @@ export function resolveVisibleInheritedModelIds(
   inheritedModelIds: readonly ModelId[],
   hiddenInheritedModelIds?: readonly ModelId[] | null,
 ): ModelId[] {
-  const hidden = new Set(normalizeHiddenInheritedModelIds(inheritedModelIds, hiddenInheritedModelIds));
+  const hidden = new Set(
+    normalizeHiddenInheritedModelIds(inheritedModelIds, hiddenInheritedModelIds),
+  );
   return uniqueInOrder(inheritedModelIds).filter((modelId) => !hidden.has(modelId));
 }
 
@@ -76,7 +78,9 @@ export function resolveRemoteModelImportPlan(input: {
   const inheritedSet = new Set(inherited);
   const personal = uniqueInOrder(input.personalModelIds);
   const personalSet = new Set(personal);
-  const hidden = new Set(normalizeHiddenInheritedModelIds(inherited, input.hiddenInheritedModelIds));
+  const hidden = new Set(
+    normalizeHiddenInheritedModelIds(inherited, input.hiddenInheritedModelIds),
+  );
   const addedModelIds: ModelId[] = [];
   const restoredInheritedModelIds: ModelId[] = [];
   const skippedModelIds: ModelId[] = [];

@@ -14,3 +14,4 @@ export * from "./hub-managed-provider-config-source.js";
 export * from "./hub-control/hubClientControl.js";
 export * from "./hub-control/hubControlProtocol.js";
 export * from "./hub-control/hubControlStore.js";
+export * from "./hub-usage/hubUsageReporter.js";

@@ -98,15 +98,7 @@ export function OccupationOnboarding({
       deviceMid: platform.getDeviceId(),
       markOnboarded,
     });
-  }, [
-    captureEnd,
-    intl,
-    markOnboarded,
-    needsOnboarding,
-    onboardingRecord,
-    platform,
-    setRequested,
-  ]);
+  }, [captureEnd, intl, markOnboarded, needsOnboarding, onboardingRecord, platform, setRequested]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (

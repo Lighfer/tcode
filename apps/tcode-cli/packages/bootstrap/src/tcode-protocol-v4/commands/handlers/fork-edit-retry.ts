@@ -142,7 +142,11 @@ async function editUserQuery(
   // 附件映射在 rewind 前完成：引用失效要在截断历史之前暴露，避免半程失败。
   const attachments = await mapAttachmentRefsToTurnAttachments(record.app, attachmentRefs);
   // 图片超限必须先拒绝，避免编辑失败前已中止正在运行的轮次或截断历史。
-  if (countImageAttachments(attachments)) record.app.runtime.validatePromptImageAttachments(attachments, editTarget.intent.modelSelection);
+  if (countImageAttachments(attachments))
+    record.app.runtime.validatePromptImageAttachments(
+      attachments,
+      editTarget.intent.modelSelection,
+    );
   if (record.activeAbortController) {
     await preemptActiveTurnAndWait(host, record, {
       abortMessage: "v4 editUserQuery preempts active turn",
@@ -263,7 +267,11 @@ async function retryTurn(
   const attachmentRefs = stableAttachmentRefs(resolution.editTarget);
   const attachments = await mapAttachmentRefsToTurnAttachments(record.app, attachmentRefs);
   // Hub可能已收紧模型上限；重试旧消息仍需在rewind之前检查当前能力。
-  if (countImageAttachments(attachments)) record.app.runtime.validatePromptImageAttachments(attachments, resolution.editTarget.intent.modelSelection);
+  if (countImageAttachments(attachments))
+    record.app.runtime.validatePromptImageAttachments(
+      attachments,
+      resolution.editTarget.intent.modelSelection,
+    );
   await submitConversationRewind(host, record, resolution.messageId);
   await startCanonicalIntent(
     host,

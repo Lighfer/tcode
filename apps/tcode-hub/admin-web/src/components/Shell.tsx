@@ -12,6 +12,7 @@ import {
   Send,
   Menu,
   X,
+  BarChart3,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -29,13 +30,14 @@ const NAV_ICONS: Readonly<Record<RouteId, LucideIcon>> = {
   shares: Share2,
   updates: HardDriveUpload,
   terminals: Monitor,
+  usage: BarChart3,
   messages: Send,
 };
 const NAV_GROUPS: ReadonlyArray<{ title: string; routes: readonly RouteId[] }> = [
   { title: "工作台", routes: ["overview"] },
   { title: "客户端与模型", routes: ["config", "presets", "scenes"] },
   { title: "内容分发", routes: ["skills", "plugins", "updates", "shares"] },
-  { title: "终端运营", routes: ["terminals", "messages"] },
+  { title: "终端运营", routes: ["terminals", "usage", "messages"] },
 ];
 interface ShellProps {
   route: RouteId;

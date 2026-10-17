@@ -61,7 +61,6 @@ import type {
   TCodePluginsCancelOperationResult,
   TCodePluginOperationProgressNotification,
   TCodeProviderRuntimeHeadersRequestParams,
-  TCodeProviderRuntimeHeadersCancelled,
   TCodeProviderTestModelConnectivityParams,
   TCodeProviderTestModelConnectivityResult,
   TCodeUserInputRequestParams,

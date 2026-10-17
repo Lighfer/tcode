@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  resolvePersonalModelDeletionPlan,
-  resolveRemoteModelImportPlan,
-} from "@tcode/provider";
+import { resolvePersonalModelDeletionPlan, resolveRemoteModelImportPlan } from "@tcode/provider";
 import {
   parseProviderRemoteModelIds,
   resolveProviderModelsUrl,

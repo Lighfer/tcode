@@ -65,7 +65,10 @@ import { appendBrowserTurnScreenshot } from "./browser-turn-screenshot.js";
 import { clearBrowserTurnState } from "../../repl/browser-turn-state.js";
 import { applySubmissionExecutionState, createTurnModel } from "./turn-model.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
-import { assertModelPromptImageLimit, validatePromptImageAttachments } from "./prompt-image-limit.js";
+import {
+  assertModelPromptImageLimit,
+  validatePromptImageAttachments,
+} from "./prompt-image-limit.js";
 
 const TARGET_RUN_HEARTBEAT_MS = 15_000;
 
@@ -75,7 +78,12 @@ export async function executeTurn(
   attachments?: TurnState["attachments"],
   options?: ExecuteTurnOptions,
 ): Promise<TurnResult> {
-  validatePromptImageAttachments.call(this, attachments, options?.intent?.modelSelection, options?.modelExecution?.requestDependencies);
+  validatePromptImageAttachments.call(
+    this,
+    attachments,
+    options?.intent?.modelSelection,
+    options?.modelExecution?.requestDependencies,
+  );
   return await enqueueCancellableRuntimeCommand<TurnResult, PromptRuntimeCommand>(this, {
     abortSignal: options?.abortSignal,
     createCommand: ({ reject, resolve }) => ({
@@ -105,8 +113,12 @@ export async function executeTurnCommand(
   // 这里在任何 await 之前冻结本轮事实；后续配置变化只作用于下一轮。
   const admittedModelSelection = options?.intent?.modelSelection ?? this.getSessionModelSelection();
   const capturedStyle = options?.intent?.outputStyleSnapshot;
-  const admittedOutputStyle = capturedStyle === undefined ? this.config.outputStyle
-    : capturedStyle === null ? undefined : { name: capturedStyle.name, prompt: capturedStyle.prompt };
+  const admittedOutputStyle =
+    capturedStyle === undefined
+      ? this.config.outputStyle
+      : capturedStyle === null
+        ? undefined
+        : { name: capturedStyle.name, prompt: capturedStyle.prompt };
   if (capturedStyle !== undefined) {
     // 只在本轮开始时使用提交快照，队列中的旧输入不受后续风格编辑或切换影响。
     this.config.outputStyle = admittedOutputStyle;
@@ -276,9 +288,13 @@ export async function executeTurnCommand(
           options?.inputId,
         );
       }
-      activeTurn = this.beginActiveTurn(turnId, turnTraceContext, "regular", true, {
-        ...(options?.inputId === undefined ? {} : { inputId: options.inputId }),
-      });
+      activeTurn = this.beginActiveTurn(
+        turnId,
+        turnTraceContext,
+        "regular",
+        true,
+        options?.inputId === undefined ? {} : { inputId: options.inputId },
+      );
       this.logger?.info("Turn started", {
         ...traceContextToLogContext(turnTraceContext),
         event: "turn.started",

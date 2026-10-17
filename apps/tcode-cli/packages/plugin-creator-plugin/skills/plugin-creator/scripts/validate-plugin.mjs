@@ -1,13 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  PLUGIN_NAME_PATTERN,
-  fail,
-  parseArgs,
-  pluginManifestPath,
-  requiredFlag,
-} from "./lib.mjs";
+import { PLUGIN_NAME_PATTERN, fail, parseArgs, pluginManifestPath, requiredFlag } from "./lib.mjs";
 
 function usage() {
   return [
@@ -46,7 +40,7 @@ try {
   if (manifest.skills === "skills") {
     const skillsRoot = resolve(pluginRoot, "skills");
     if (!existsSync(skillsRoot)) {
-      errors.push("skills: \"skills\" is declared but skills/ is missing");
+      errors.push('skills: "skills" is declared but skills/ is missing');
     } else {
       for (const entry of readdirSync(skillsRoot, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;

@@ -108,6 +108,16 @@ const MIGRATIONS: readonly string[] = [
    );
    CREATE INDEX hub_message_recipients_client ON hub_message_recipients (client_id, acknowledged_at);`,
   `ALTER TABLE provider_presets ADD COLUMN model_settings TEXT NOT NULL DEFAULT '{}';`,
+  `CREATE TABLE admin_sessions (
+     session_digest TEXT PRIMARY KEY, token_digest TEXT NOT NULL, created_at INTEGER NOT NULL
+   );
+   CREATE TABLE client_usage (
+     terminal_id TEXT NOT NULL REFERENCES terminals(id), event_id TEXT NOT NULL,
+     revision INTEGER NOT NULL, started_at INTEGER NOT NULL, payload TEXT NOT NULL,
+     platform TEXT NOT NULL, app_version TEXT NOT NULL,
+     PRIMARY KEY(terminal_id, event_id)
+   );
+   CREATE INDEX client_usage_started ON client_usage(started_at, terminal_id);`,
 ];
 
 function migrate(db: HubDatabase): void {

@@ -159,8 +159,10 @@ async function checkProviderPresetRoundTrip() {
 
 async function checkProviderPresetAfterRestart() {
   const { id, cookie } = JSON.parse(await readFile(PRESET_STATE_FILE, "utf8"));
-  const stale = await request("127.0.0.1", "/admin/api/provider-presets", { headers: { cookie } });
-  assert(stale.status === 401, `重启后旧会话状态码 ${stale.status}`);
+  const persisted = await request("127.0.0.1", "/admin/api/provider-presets", {
+    headers: { cookie },
+  });
+  assert(persisted.status === 200, `重启后持久会话状态码 ${persisted.status}`);
   const client = await request("127.0.0.1", "/api/v1/client/provider-presets");
   const presets = (await client.json())?.data?.presets;
   assert(
@@ -169,11 +171,19 @@ async function checkProviderPresetAfterRestart() {
   );
   const removed = await request("127.0.0.1", `/admin/api/provider-presets/${id}`, {
     method: "DELETE",
-    headers: await loginAdmin(),
+    headers: { cookie, "x-hub-admin": "1" },
   });
   assert(removed.status === 200, `删除推荐配置状态码 ${removed.status}`);
   const empty = await (await request("127.0.0.1", "/api/v1/client/provider-presets")).json();
   assert(empty?.data?.presets?.length === 0, "删除后客户端仍返回推荐配置");
+  const logout = await request("127.0.0.1", "/admin/api/session", {
+    method: "DELETE",
+    headers: { cookie, "x-hub-admin": "1" },
+  });
+  assert(logout.status === 200, `主动注销状态码 ${logout.status}`);
+  const revoked = await request("127.0.0.1", "/admin/api/overview", { headers: { cookie } });
+  assert(revoked.status === 401, `注销后的会话状态码 ${revoked.status}`);
+  await loginAdmin();
 }
 
 async function checksBeforeRestart() {
@@ -267,7 +277,10 @@ async function checksAfterRestart() {
     await checkAdminPageServed();
     await loginAdmin();
   });
-  await check("重启后推荐配置持久化，旧会话失效且新会话可删除", checkProviderPresetAfterRestart);
+  await check(
+    "重启后推荐配置与会话持久化，原会话可删除且主动注销后失效",
+    checkProviderPresetAfterRestart,
+  );
 }
 
 const phase = process.argv[2];

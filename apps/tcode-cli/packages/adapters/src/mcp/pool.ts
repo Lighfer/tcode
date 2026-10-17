@@ -388,7 +388,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       }
       if (sessionId && !sessionStartupReported) {
         sessionStartupReported = true;
-        const enabledServers = [...configuredServers].filter(
+        const enabledServers = Array.from(configuredServers).filter(
           ([, config]) => config.enabled !== false,
         );
         const connectedCount = enabledServers.filter(
@@ -497,7 +497,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       async close(): Promise<void> {
         if (leaseClosed) return;
         leaseClosed = true;
-        for (const serverName of [...leased.keys()]) release(serverName);
+        for (const serverName of Array.from(leased.keys())) release(serverName);
       },
       async connectConfiguredServers(
         servers: Record<string, McpServerConfig>,
@@ -508,7 +508,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           configuredServers.set(serverName, config);
         }
         const configuredNames = new Set(Object.keys(servers));
-        for (const serverName of [...leased.keys()]) {
+        for (const serverName of Array.from(leased.keys())) {
           if (!configuredNames.has(serverName)) release(serverName);
         }
         await Promise.all(
@@ -569,7 +569,9 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         return 0;
       }
       if (maintenance.has(serverName)) return 0;
-      const selected = [...entries.values()].filter((entry) => entry.serverName === serverName);
+      const selected = Array.from(entries.values()).filter(
+        (entry) => entry.serverName === serverName,
+      );
       // 共享宿主还承载 Browser Use；先检查全部调用，再关闭连接，避免只释放了一部分。
       if (selected.some((entry) => entry.activeCalls > 0))
         throw new Error("共享 MCP 宿主正在执行工具，请等待任务结束后修改插件");
@@ -585,15 +587,16 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     },
     async close(): Promise<void> {
       closed = true;
-      const pending = [...entries.values()];
+      const pending = Array.from(entries.values());
       entries.clear();
       await Promise.all(pending.map((entry) => closeEntry(entry)));
     },
     stats() {
       return {
         activeConnections: entries.size,
-        pendingCloseConnections: [...entries.values()].filter((entry) => entry.refs.size === 0)
-          .length,
+        pendingCloseConnections: Array.from(entries.values()).filter(
+          (entry) => entry.refs.size === 0,
+        ).length,
       };
     },
   };

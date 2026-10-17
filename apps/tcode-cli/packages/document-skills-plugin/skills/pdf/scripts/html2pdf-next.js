@@ -25,16 +25,13 @@ const path = require('path');
 const { execSync } = require('child_process');
 const {pathToFileURL} = require('node:url');
 const {resolveLocalChromium, installOfflineRenderPolicy, offlineBrowserArgs, renderLocalMarkup} = require('./offline-render-policy.cjs');
-
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
 // ═══════════════════════════════════════════════════════════════════
 // Playwright / Chromium resolution (self-contained, no external helper)
 // ═══════════════════════════════════════════════════════════════════
 
 function loadPlaywright() {
   // Try direct require first
-  for (const name of ['playwright', 'playwright-core']) { try { return require(name); } catch (_) {} }
+  for (const name of ['playwright', 'playwright-core']) { try { return require(name); } catch  {} }
 
   // Search common global paths
   const Module = require('module');
@@ -46,24 +43,24 @@ function loadPlaywright() {
   try {
     const g = execSync('npm root -g', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     if (g) roots.add(g);
-  } catch (_) {}
+  } catch  {}
 
   for (const base of roots) {
     const pkg = path.join(base, 'playwright', 'package.json');
     if (!fs.existsSync(pkg)) continue;
-    try { return Module.createRequire(pkg)('playwright'); } catch (_) {}
+    try { return Module.createRequire(pkg)('playwright'); } catch  {}
   }
   throw new Error('缺少本地 Playwright，请通过离线包准备依赖');
 }
 
 function loadPdfLib() {
-  try { return require('pdf-lib'); } catch (_) {}
+  try { return require('pdf-lib'); } catch  {}
   const Module = require('module');
   try {
     const g = execSync('npm root -g', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     const pkg = path.join(g, 'pdf-lib', 'package.json');
     if (fs.existsSync(pkg)) return Module.createRequire(pkg)('pdf-lib');
-  } catch (_) {}
+  } catch  {}
   throw new Error('缺少本地 pdf-lib，请通过离线包准备依赖');
 }
 

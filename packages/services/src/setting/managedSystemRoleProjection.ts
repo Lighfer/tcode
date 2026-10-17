@@ -76,7 +76,7 @@ export function resolveSelectedPresetId(
     if (preferred && preferred.content === content) return preferred.id;
   }
   const matches = presets.filter((preset) => preset.content === content);
-  return matches.length === 1 ? matches[0]?.id ?? null : null;
+  return matches.length === 1 ? (matches[0]?.id ?? null) : null;
 }
 
 function resolveUserHomeDir(): string {

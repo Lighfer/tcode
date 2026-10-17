@@ -24,9 +24,9 @@ test("开启开关时写入投影，并在正文缺失时补默认模板", async
   process.env.TCODE_DESKTOP_HOME_DIR = home;
   try {
     await persistManagedSystemRoleProjection(true);
-    const state = JSON.parse(
-      await readFile(join(home, ".tcode", "system-role.json"), "utf8"),
-    ) as { enabled?: boolean };
+    const state = JSON.parse(await readFile(join(home, ".tcode", "system-role.json"), "utf8")) as {
+      enabled?: boolean;
+    };
     const role = await readFile(join(home, ".tcode", "system-role.md"), "utf8");
     assert.equal(state.enabled, true);
     assert.match(role, /You are TCode, the coding agent on this machine/);
@@ -54,10 +54,16 @@ test("开启开关时写入投影，并在正文缺失时补默认模板", async
     });
     assert.equal(created.kind, "custom");
     const afterCreate = await listManagedSystemRolePresets();
-    assert.equal(afterCreate.some((preset) => preset.id === created.id), true);
+    assert.equal(
+      afterCreate.some((preset) => preset.id === created.id),
+      true,
+    );
     await deleteManagedSystemRolePreset(created.id);
     const afterDelete = await listManagedSystemRolePresets();
-    assert.equal(afterDelete.some((preset) => preset.id === created.id), false);
+    assert.equal(
+      afterDelete.some((preset) => preset.id === created.id),
+      false,
+    );
     await assert.rejects(() => deleteManagedSystemRolePreset("default"));
 
     const snapshot = await loadManagedSystemRoleEditorContent();
@@ -69,10 +75,7 @@ test("开启开关时写入投影，并在正文缺失时补默认模板", async
       content: DEFAULT_MANAGED_SYSTEM_ROLE,
     });
     const presets = await listManagedSystemRolePresets();
-    assert.equal(
-      resolveSelectedPresetId(presets, DEFAULT_MANAGED_SYSTEM_ROLE),
-      null,
-    );
+    assert.equal(resolveSelectedPresetId(presets, DEFAULT_MANAGED_SYSTEM_ROLE), null);
     assert.equal(
       resolveSelectedPresetId(presets, DEFAULT_MANAGED_SYSTEM_ROLE, sameContentCustom.id),
       sameContentCustom.id,
@@ -98,9 +101,7 @@ test("开启开关时写入投影，并在正文缺失时补默认模板", async
       listedUpdated.find((preset) => preset.id === sameContentCustom.id)?.content,
       "You are an updated custom role.\n",
     );
-    await assert.rejects(() =>
-      updateManagedSystemRolePreset({ id: "default", content: "nope\n" }),
-    );
+    await assert.rejects(() => updateManagedSystemRolePreset({ id: "default", content: "nope\n" }));
   } finally {
     if (previousHome === undefined) {
       delete process.env.TCODE_DESKTOP_HOME_DIR;

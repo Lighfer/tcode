@@ -133,7 +133,6 @@ describe("登录与会话", () => {
   });
 
   it("令牌正确时签发会话 Cookie，属性符合规格且不含令牌", async () => {
-    const before = Date.now();
     const response = await login({ token: ADMIN_TOKEN });
     assert.equal(response.status, 200);
     const cookie = response.headers.get("set-cookie") ?? "";
@@ -141,14 +140,14 @@ describe("登录与会话", () => {
     assert.match(cookie, /HttpOnly/);
     assert.match(cookie, /SameSite=Strict/);
     assert.match(cookie, /Path=\/admin(;|$)/);
-    assert.match(cookie, /Max-Age=28800/);
+    assert.match(cookie, /Max-Age=34560000/);
     assert.doesNotMatch(cookie, /Secure/);
     assert.ok(!cookie.includes(ADMIN_TOKEN));
 
     const text = JSON.stringify(await response.json());
     assert.ok(!text.includes(ADMIN_TOKEN));
-    const { data } = JSON.parse(text) as { data: { expiresAt: number } };
-    assert.ok(data.expiresAt >= before + EIGHT_HOURS_MS - 1000);
+    const { data } = JSON.parse(text) as { data: { expiresAt: null } };
+    assert.equal(data.expiresAt, null);
   });
 
   it("经 https 到达（直连或代理声明）时 Cookie 带 Secure", async () => {
@@ -211,7 +210,7 @@ describe("登录与会话", () => {
     );
   });
 
-  it("会话 8 小时后过期", async () => {
+  it("会话不随八小时或多年空闲过期", async () => {
     mock.timers.enable({ apis: ["Date"], now: 1_700_000_000_000 });
     const cookie = await loginForCookie(testHub);
     mock.timers.tick(EIGHT_HOURS_MS - 1000);
@@ -219,14 +218,14 @@ describe("登录与会话", () => {
       (await callAdmin(testHub, "GET", "/overview", { credential: { cookie } })).status,
       200,
     );
-    mock.timers.tick(2000);
+    mock.timers.tick(10 * 365 * 24 * 60 * 60 * 1000);
     assert.equal(
       (await callAdmin(testHub, "GET", "/overview", { credential: { cookie } })).status,
-      401,
+      200,
     );
   });
 
-  it("最多保留 32 个会话，超出时淘汰最早的", async () => {
+  it("已有会话不因新的登录被淘汰", async () => {
     const cookies: string[] = [];
     for (let index = 0; index < 33; index += 1) cookies.push(await loginForCookie(testHub));
     const first = await callAdmin(testHub, "GET", "/overview", {
@@ -238,7 +237,7 @@ describe("登录与会话", () => {
     const last = await callAdmin(testHub, "GET", "/overview", {
       credential: { cookie: cookies[32]! },
     });
-    assert.equal(first.status, 401);
+    assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     assert.equal(last.status, 200);
   });

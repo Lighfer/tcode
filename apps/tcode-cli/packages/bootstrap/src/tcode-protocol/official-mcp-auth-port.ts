@@ -5,10 +5,7 @@ import type { OfficialMcpAuthHeadersPort } from "@tcode/contracts";
 import type { TCodeWorkspaceRef } from "@tcode/shared";
 import type { TCodeProtocolAgentServerContext } from "./server-types.js";
 
-export type OfficialMcpAuthRequestContext = Pick<
-  TCodeProtocolAgentServerContext,
-  "requestClient"
->;
+export type OfficialMcpAuthRequestContext = Pick<TCodeProtocolAgentServerContext, "requestClient">;
 
 /**
  * 官方 MCP JWT 签发已下线。端口 fail-closed：不发反向请求、不读残留 OAuth token。

@@ -53,7 +53,9 @@ export function createUsageStatsService(
     ): Promise<CodingPlanResetOpportunityResult> {
       unsupportedCodingPlan();
     },
-    async useCodingPlanReset(_request: CodingPlanResetUseRequest): Promise<CodingPlanResetUseResult> {
+    async useCodingPlanReset(
+      _request: CodingPlanResetUseRequest,
+    ): Promise<CodingPlanResetUseResult> {
       unsupportedCodingPlan();
     },
     async markCodingPlanResetHistoryRead(_request: CodingPlanResetScopeRequest): Promise<void> {

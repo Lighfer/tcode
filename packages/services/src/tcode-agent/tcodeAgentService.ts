@@ -3313,7 +3313,6 @@ export function createTCodeAgentService(
       const offPeakToolEnabled = false;
       // 灰度在 client 就绪时已判定，这里是进程内已解析 promise 的再次 await（不打远端）。
       const dynamicWorkflowFlags = await resolveDynamicWorkflowSessionFlags();
-      const { dynamicWorkflowEnabled } = dynamicWorkflowFlags;
       try {
         const snapshot = await client.request(
           tcodeProtocolMethods.sessionCreate,
@@ -3418,7 +3417,6 @@ export function createTCodeAgentService(
       const offPeakToolEnabled = false;
       // 冷恢复同样按 Host 的灰度判定下发，否则恢复出来的会话会丢掉工作流工具簇。
       const dynamicWorkflowFlags = await resolveDynamicWorkflowSessionFlags();
-      const { dynamicWorkflowEnabled } = dynamicWorkflowFlags;
       logger.info(cachedTraceId, "开始请求 TCode Protocol session/resume", {
         mcpServerCount: getMcpServerCount(params),
         mcpServerNames: getMcpServerNames(params),

@@ -68,7 +68,9 @@ afterEach(async () => {
 });
 
 const hubRecord = () =>
-  loadKnownMarketplacesSync(storageRoot).find((record) => record.id === TCODE_HUB_PLUGIN_MARKETPLACE_ID);
+  loadKnownMarketplacesSync(storageRoot).find(
+    (record) => record.id === TCODE_HUB_PLUGIN_MARKETPLACE_ID,
+  );
 
 async function ageHubRecord(): Promise<void> {
   const file = join(storageRoot, "known_marketplaces.json");
@@ -87,7 +89,10 @@ test("首次调用拉取 Hub 清单并落盘，记录刷新时间与插件数", 
   assert.ok(hubRecord()?.lastUpdated);
   assert.equal(hubRecord()?.lastRefreshFailure, undefined);
   const manifest = loadMarketplaceManifestSync(storageRoot, TCODE_HUB_PLUGIN_MARKETPLACE_ID);
-  assert.deepEqual(manifest?.plugins.map((plugin) => plugin.name), ["demo"]);
+  assert.deepEqual(
+    manifest?.plugins.map((plugin) => plugin.name),
+    ["demo"],
+  );
 });
 
 test("缓存新鲜时不再请求，陈旧后重新拉取", async () => {

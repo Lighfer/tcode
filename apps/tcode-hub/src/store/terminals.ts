@@ -127,6 +127,11 @@ export class TerminalStore {
     const address = peerAddress?.replace(/^::ffff:/u, "") ?? null;
     const ipAddress = address && isIP(address) ? address : null;
     const firstSeenAt = current?.first_seen_at ?? now;
+    // 用量旁路不确认模型版本；只有控制同步显式携带的版本才更新其事实。
+    const modelVersion =
+      input.modelVersion === undefined && current
+        ? { instanceId: current.model_instance_id, revision: current.model_revision }
+        : input.modelVersion;
     this.db
       .prepare(
         `INSERT INTO terminals
@@ -146,8 +151,8 @@ export class TerminalStore {
         input.architecture,
         input.appVersion,
         ipAddress,
-        input.modelVersion?.instanceId ?? null,
-        input.modelVersion?.revision ?? null,
+        modelVersion?.instanceId ?? null,
+        modelVersion?.revision ?? null,
         firstSeenAt,
         now,
       );

@@ -254,6 +254,7 @@ function printHelp() {
   --arch, -a <x64|arm64>       目标 CPU 架构，默认 arm64
   --skip-prepare               跳过 prepare:runtime-assets
   --skip-build                 跳过 pnpm build
+  --electron-dist <目录>       复用已准备的 Electron 分发目录
   --dry-run                    只打印最终命令，不执行打包
   -h, --help                   查看帮助
 
@@ -286,6 +287,7 @@ function parseArgs(argv) {
     skipPrepare: process.env.TCODE_SKIP_PREPARE === "1",
     skipBuild: process.env.TCODE_SKIP_BUILD === "1",
     dryRun: false,
+    electronDist: undefined,
     positionals: [],
   };
 
@@ -313,6 +315,16 @@ function parseArgs(argv) {
 
     if (arg === "--skip-build") {
       options.skipBuild = true;
+      continue;
+    }
+
+    if (arg === "--electron-dist") {
+      const directory = argv[index + 1];
+      if (!directory || directory.startsWith("--")) throw new Error("--electron-dist 需要目录参数");
+      options.electronDist = resolve(directory);
+      if (!existsSync(options.electronDist) || !statSync(options.electronDist).isDirectory())
+        throw new Error("Electron 分发目录不存在或不是目录");
+      index += 1;
       continue;
     }
 
@@ -361,6 +373,7 @@ function parseArgs(argv) {
     skipPrepare: options.skipPrepare,
     skipBuild: options.skipBuild,
     dryRun: options.dryRun,
+    electronDist: options.electronDist,
   };
 }
 
@@ -727,12 +740,15 @@ function verifyPackagedRuntimeDependencies(os, arch) {
 }
 
 async function main() {
-  const { os, arch, skipPrepare, skipBuild, dryRun } = parseArgs(process.argv.slice(2));
+  const { os, arch, skipPrepare, skipBuild, dryRun, electronDist } = parseArgs(
+    process.argv.slice(2),
+  );
   const buildArgs = [
     "exec",
     "electron-builder",
     "--config",
     "electron-builder.config.js",
+    ...(electronDist ? [`--config.electronDist=${electronDist}`] : []),
     osBuilderFlagMap[os],
     archBuilderFlagMap[arch],
     // 配置里的 generic publish 只用来生成 latest*.yml / app-update.yml。

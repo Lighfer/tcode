@@ -925,6 +925,16 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
     id: "0022_backfilled_session_reasoning",
     sql: BACKFILLED_SESSION_REASONING_MIGRATION_SQL,
   },
+  {
+    appVersion: "0.0.12",
+    id: "0023_intranet_usage_delivery",
+    sql: `ALTER TABLE model_usage ADD COLUMN hub_revision INTEGER NOT NULL DEFAULT 1;
+      CREATE TABLE model_usage_hub_delivery (
+        model_usage_id TEXT NOT NULL REFERENCES model_usage(id) ON DELETE CASCADE,
+        endpoint_origin TEXT NOT NULL, revision INTEGER NOT NULL,
+        PRIMARY KEY(model_usage_id, endpoint_origin)
+      );`,
+  },
 ];
 import { OFFICIAL_GLM_SELECTION_MIGRATION_SQL } from "./migrations/0021-official-glm-selection.js";
 import { BACKFILLED_SESSION_REASONING_MIGRATION_SQL } from "./migrations/0022-backfilled-session-reasoning.js";

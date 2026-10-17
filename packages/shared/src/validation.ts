@@ -1,10 +1,7 @@
 import { databaseStartupControlSchema, databaseStartupStateSchema } from "./database-startup.js";
 import { mcpAppInstanceSchema } from "./mcp-apps/index.js";
 import { networkCaptureControlSchema, networkCaptureBatchSchema } from "./networkCapture.js";
-import {
-  automationSessionCreateTelemetrySchema,
-  sessionCreateTelemetrySchema,
-} from "./sessionCreateTelemetry.js";
+import { automationSessionCreateTelemetrySchema } from "./sessionCreateTelemetry.js";
 /* eslint-disable max-lines -- 运行时 schema 当前集中在共享包入口，外部 relay payload 校验加入后先保持单一导出面。 */
 import { z } from "zod";
 import { hubMessageInboxEntrySchema } from "./hub-message.js";
@@ -20,13 +17,6 @@ import {
 import { tcodeProviderSchema } from "./providers.js";
 import { REMOTE_ASSET_INSTALL_MODES } from "./remoteAssetInstallMode.js";
 import { isKnownRemoteResourcePackageId } from "./remoteResourcePackages.js";
-import type { WebRemoteControlAppPayload } from "./web-remote-control.js";
-import { PROTOCOL_V4_LIMITS } from "./tcode-protocol-v4/core.js";
-import { sessionWorkflowActivitySchema } from "./tcode-protocol-v4/sessions-index-workflow-activity.js";
-import {
-  webRemoteControlRpcTransportAckSchema,
-  webRemoteControlRpcTransportFrameSchema,
-} from "./web-remote-control-rpc-transport.js";
 import {
   taskOwnerCommandDeliverySchema,
   taskOwnerCommandRequestSchema,
@@ -41,7 +31,6 @@ import {
   taskStreamMirrorTargetSchema,
 } from "./task-realtime-core.js";
 import { wslUserSchema } from "./wslUserValidation.js";
-import { legacyTCodeProviderSchema } from "./tcode-agent-policy.js";
 import { errorAttributionSchema } from "./tcode-protocol-v4/snapshot.js";
 import {
   tcodeMcpResourceSamplesSchema,

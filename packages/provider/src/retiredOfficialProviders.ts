@@ -1,8 +1,4 @@
-import {
-  ProviderConfigMap,
-  ProviderTemplateMap,
-  type ProviderConfigRule,
-} from "./config/index.js";
+import { ProviderConfigMap, ProviderTemplateMap, type ProviderConfigRule } from "./config/index.js";
 
 /** 已下线的官方智谱 / Z.ai / BigModel 模板；磁盘残留仍可能带这些 ID。 */
 const RETIRED_OFFICIAL_TEMPLATE_IDS = new Set([

@@ -3,7 +3,11 @@ import { TurnMachineImpl } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { createTurnModel, persistRuntimeModelSelection } from "./turn-model.js";
 import { recordModelHistoryRound, type RegularTurnLoopState } from "./turn-loop-state.js";
-import { modelFallbackKey, readModelFailoverReason, selectNextModelFallback } from "./model-fallback.js";
+import {
+  modelFallbackKey,
+  readModelFailoverReason,
+  selectNextModelFallback,
+} from "./model-fallback.js";
 
 /**
  * 同一模型的重试预算已经在 adapter 用完。这里只在可换失败上把本回合切到下一个备用模型。

@@ -322,11 +322,13 @@ if (entryHref === import.meta.url) {
       );
     }
 
-    const result = collectReleaseAssets(sourceRoot, outputRoot, {
-      ...(readFlag(argv, "--notes-file")
+    const result = collectReleaseAssets(
+      sourceRoot,
+      outputRoot,
+      readFlag(argv, "--notes-file")
         ? { releaseNotes: readReleaseNotes(readFlag(argv, "--notes-file")) }
-        : {}),
-    });
+        : {},
+    );
 
     console.log(
       `[release-assets] copied=${result.copied.length} merged=${result.merged.join(",")}`,

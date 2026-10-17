@@ -41,7 +41,7 @@ const {resolveLocalChromium, installOfflineRenderPolicy, offlineBrowserArgs, ren
 
 function loadPlaywright() {
   for (const name of ['playwright', 'playwright-core']) {
-    try { return require(name); } catch (_) {}
+    try { return require(name); } catch  {}
   }
 
   // Node never searches npm's global dir, and when node itself was installed
@@ -58,7 +58,7 @@ function loadPlaywright() {
   try {
     const g = execSync('npm root -g', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     if (g) roots.add(g);
-  } catch (_) {}
+  } catch  {}
 
   for (const base of roots) {
     for (const name of ['playwright', 'playwright-core']) {
@@ -66,7 +66,7 @@ function loadPlaywright() {
       if (!fs.existsSync(path.join(dir, 'package.json'))) continue;
       // Require by absolute path — createRequire() would still walk the
       // node_modules chain and miss roots not named node_modules.
-      try { return Module.createRequire(__filename)(dir); } catch (_) {}
+      try { return Module.createRequire(__filename)(dir); } catch  {}
     }
   }
   return null;

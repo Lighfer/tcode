@@ -27,9 +27,9 @@ type ManagedSystemRoleSettingService = Pick<
   ISettingService,
   | "readManagedSystemRoleContent"
   | "writeManagedSystemRoleContent"
-    | "createManagedSystemRolePreset"
-    | "updateManagedSystemRolePreset"
-    | "deleteManagedSystemRolePreset"
+  | "createManagedSystemRolePreset"
+  | "updateManagedSystemRolePreset"
+  | "deleteManagedSystemRolePreset"
 >;
 
 const EDITOR_SURFACE_CLASS =
@@ -58,8 +58,7 @@ export function ManagedSystemRoleEditor({
   const loadVersionRef = useRef(0);
   const dirty = draft !== saved;
   const selectedPreset = presets.find((preset) => preset.id === selectedPresetId) ?? null;
-  const selectedCustomDirty =
-    selectedPreset?.kind === "custom" && selectedPreset.content !== draft;
+  const selectedCustomDirty = selectedPreset?.kind === "custom" && selectedPreset.content !== draft;
 
   const load = useCallback(async () => {
     if (!ready) return;
@@ -187,16 +186,7 @@ export function ManagedSystemRoleEditor({
     } finally {
       setSaving(false);
     }
-  }, [
-    draft,
-    intl,
-    loading,
-    ready,
-    saving,
-    selectedCustomDirty,
-    selectedPreset,
-    settingService,
-  ]);
+  }, [draft, intl, loading, ready, saving, selectedCustomDirty, selectedPreset, settingService]);
 
   const handleDeletePreset = useCallback(
     async (preset: ManagedSystemRolePreset) => {
@@ -236,16 +226,10 @@ export function ManagedSystemRoleEditor({
         />
         <Tabs defaultValue="edit">
           <TabsList variant="line">
-            <TabsTrigger
-              value="edit"
-              data-testid={TID_SETTINGS_MANAGED_SYSTEM_ROLE_TAB_EDIT}
-            >
+            <TabsTrigger value="edit" data-testid={TID_SETTINGS_MANAGED_SYSTEM_ROLE_TAB_EDIT}>
               {intl.formatMessage({ id: "settings.managedSystemRole.edit" })}
             </TabsTrigger>
-            <TabsTrigger
-              value="preview"
-              data-testid={TID_SETTINGS_MANAGED_SYSTEM_ROLE_TAB_PREVIEW}
-            >
+            <TabsTrigger value="preview" data-testid={TID_SETTINGS_MANAGED_SYSTEM_ROLE_TAB_PREVIEW}>
               {intl.formatMessage({ id: "settings.managedSystemRole.preview" })}
             </TabsTrigger>
           </TabsList>

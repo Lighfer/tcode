@@ -33,7 +33,7 @@ export class McpResourceSubscriptionRegistry {
     const released: Array<{ serverName: string; uri: string }> = [];
     for (const [serverName, byUri] of this.byServer) {
       for (const [uri, subscribers] of byUri) {
-        for (const key of [...subscribers]) {
+        for (const key of Array.from(subscribers)) {
           if (key.startsWith(subscriberKeyPrefix)) subscribers.delete(key);
         }
         if (subscribers.size === 0) {
@@ -47,7 +47,7 @@ export class McpResourceSubscriptionRegistry {
 
   /** 某 uri 的订阅者（通知 resources/updated 时附上）。 */
   subscribers(serverName: string, uri: string): string[] {
-    return [...(this.byServer.get(serverName)?.get(uri) ?? [])];
+    return Array.from(this.byServer.get(serverName)?.get(uri) ?? []);
   }
 
   /** 某 server 全部订阅者去重（通知 resources/list_changed 时附上）。 */
@@ -56,12 +56,12 @@ export class McpResourceSubscriptionRegistry {
     for (const keys of this.byServer.get(serverName)?.values() ?? []) {
       for (const key of keys) out.add(key);
     }
-    return [...out];
+    return Array.from(out);
   }
 
   /** 某 server 登记过的 uri（重连后重放）。 */
   uris(serverName: string): string[] {
-    return [...(this.byServer.get(serverName)?.keys() ?? [])];
+    return Array.from(this.byServer.get(serverName)?.keys() ?? []);
   }
 
   /** 快照（测试 / 诊断）：serverName → uri → 订阅者数。 */
@@ -69,7 +69,7 @@ export class McpResourceSubscriptionRegistry {
     const out: Record<string, Record<string, number>> = {};
     for (const [serverName, byUri] of this.byServer) {
       out[serverName] = Object.fromEntries(
-        [...byUri].map(([uri, subscribers]) => [uri, subscribers.size]),
+        Array.from(byUri).map(([uri, subscribers]) => [uri, subscribers.size]),
       );
     }
     return out;

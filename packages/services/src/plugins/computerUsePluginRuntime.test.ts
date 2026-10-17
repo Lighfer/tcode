@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
 import { test } from "node:test";
 import { resolveEffectiveComputerUseRuntime } from "./computerUsePluginRuntime.js";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+// 测试夹具属于 Hub 测试工程；动态加载避免将它编入 services 的生产 rootDir。
+const { prepareComputerUseFixture } = (await import(
+  pathToFileURL(resolve(import.meta.dirname, "../../../../apps/tcode-hub/test/zipFixtures.ts")).href
+)) as { prepareComputerUseFixture(): Promise<{ root: string; version: string }> };
+
+const fixture = await prepareComputerUseFixture();
 
 const context = { workspacePath: process.cwd(), workspaceIdentity: "local-workspace" };
 const options = {
@@ -17,8 +25,8 @@ const basePlugin = {
   enabled: true,
   marketplace: "tcode-hub",
   source: "marketplace",
-  version: "0.6.4",
-  rootPath: resolve(".codex-runtime/artifacts/computer-use/computer-use-0.6.4"),
+  version: fixture.version,
+  rootPath: fixture.root,
   skillRootCount: 1,
   commandRootCount: 0,
   mcpServerNames: [],
@@ -80,7 +88,7 @@ test("插件登记版本与完整包不一致时拒绝装配", async () => {
       ...options,
       pluginService: {
         listPlugins: async () => ({
-          plugins: [{ ...basePlugin, version: "0.6.5" }],
+          plugins: [{ ...basePlugin, version: "999.0.0" }],
           diagnostics: [],
         }),
       },

@@ -2,6 +2,6 @@
   "name": "@tcode/document-skills-plugin",
   "version": "0.1.8",
   "private": true,
-  "license": "SEE LICENSE IN skills/*/LICENSE.txt",
-  "description": "ZCode original document skills for TCode."
+  "description": "ZCode original document skills for TCode.",
+  "license": "SEE LICENSE IN skills/*/LICENSE.txt"
 }

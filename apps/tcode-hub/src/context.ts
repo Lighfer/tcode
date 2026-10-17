@@ -19,6 +19,8 @@ import { ScenesStore } from "./store/scenes.js";
 import { SettingsStore } from "./store/settings.js";
 import { ShareStore } from "./store/shares.js";
 import { TerminalStore } from "./store/terminals.js";
+import { ClientUsageStore } from "./usage/clientUsage.js";
+import { readCurrentIpUsers, type IpUsersView } from "./usage/ipUsers.js";
 
 /** HTTP 路由与 CLI 共用的运行时依赖集合，进程内单例。 */
 export interface HubContext {
@@ -30,6 +32,8 @@ export interface HubContext {
   scenes: ScenesStore;
   providerPresets: ProviderPresetStore;
   terminals: TerminalStore;
+  usage: ClientUsageStore;
+  ipUsers: () => Promise<IpUsersView>;
   messages: HubMessageStore;
   control: HubControlService;
   skills: SkillMarket;
@@ -57,6 +61,8 @@ export function createHubContext(config: HubConfig = loadHubConfig()): HubContex
     scenes: new ScenesStore(db),
     providerPresets,
     terminals,
+    usage: new ClientUsageStore(db, terminals),
+    ipUsers: readCurrentIpUsers,
     messages,
     control: new HubControlService(terminals, providerPresets, messages),
     skills: new SkillMarket(settings, join(config.dataDir, "skills")),

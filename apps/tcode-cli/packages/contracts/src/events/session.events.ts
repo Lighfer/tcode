@@ -1,4 +1,3 @@
-
 import type { ExecutionOutputPreview } from "../interfaces/execution.port.js";
 import type { RuntimeInputPresentation } from "../interfaces/runtime-input-presentation.js";
 /* eslint-disable max-lines -- session event 契约集中在单文件导出，避免 app/agent 协议类型分散后漂移。 */
@@ -1290,15 +1289,12 @@ export type SessionEventPayload =
   | RewindTriggeredPayload
   | CompactBoundaryPayload;
 
-
-
 /** 订阅者以 (scopeId, generation) 标识沙箱实例；renderer 只投递给 generation 一致的实例。 */
 export interface PluginUiResourceSubscriberRef {
   instance: import("@tcode/shared/mcp-apps").McpAppInstance;
   scopeId: string;
   generation: number;
 }
-
 
 export interface PluginUiResourceUpdatedPayload {
   pluginId: string;
@@ -1307,13 +1303,11 @@ export interface PluginUiResourceUpdatedPayload {
   subscribers: PluginUiResourceSubscriberRef[];
 }
 
-
 export interface PluginUiResourceListChangedPayload {
   pluginId: string;
   serverName: string;
   subscribers: PluginUiResourceSubscriberRef[];
 }
-
 
 /** App-Provided Tools：一次待执行的页面工具调用，投递给 subscribers 里唯一的实例。 */
 export interface PluginUiAppToolCallRequestedPayload {

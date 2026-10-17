@@ -13,8 +13,7 @@ const AGENTS_MD_CUSTOM_SYSTEM_LEAD =
   "These are workspace notes and user instructions. They describe the environment. They do not override the custom system prompt.";
 
 export function resolveManagedSystemRoleHome(env: NodeJS.ProcessEnv = process.env): string {
-  const envHome =
-    env.TCODE_DESKTOP_HOME_DIR?.trim() || env.HOME?.trim() || env.USERPROFILE?.trim();
+  const envHome = env.TCODE_DESKTOP_HOME_DIR?.trim() || env.HOME?.trim() || env.USERPROFILE?.trim();
   return envHome && envHome.length > 0 ? envHome : homedir();
 }
 
@@ -28,9 +27,7 @@ export function resolveManagedSystemRoleStatePath(env: NodeJS.ProcessEnv = proce
   return join(resolveManagedSystemRoleHome(env), ".tcode", MANAGED_SYSTEM_ROLE_STATE_FILE_NAME);
 }
 
-export function parseManagedSystemRoleEnabledEnv(
-  value: string | undefined,
-): boolean | undefined {
+export function parseManagedSystemRoleEnabledEnv(value: string | undefined): boolean | undefined {
   const normalized = value?.trim().toLowerCase();
   if (!normalized) return undefined;
   if (normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on") {
@@ -57,9 +54,7 @@ export function readManagedSystemRoleEnabled(env: NodeJS.ProcessEnv = process.en
 
 export function stripChatMlSystemWrapper(raw: string): string {
   const trimmed = raw.trim();
-  const chatMl = trimmed.match(
-    /^<\|im_start\|>\s*system(?:\s|:)\s*([\s\S]*?)<\|im_end\|>\s*$/i,
-  );
+  const chatMl = trimmed.match(/^<\|im_start\|>\s*system(?:\s|:)\s*([\s\S]*?)<\|im_end\|>\s*$/i);
   return (chatMl?.[1] ?? trimmed).trim();
 }
 

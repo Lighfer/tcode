@@ -45,6 +45,7 @@ export {
   getBashUserFacingName,
 } from "./bash-metadata.js";
 import { readStringProperty } from "./bash-metadata.js";
+import { normalizeWindowsNullRedirections } from "./windows-null-redirection.js";
 import { formatBashModelContent, formatPersistedBashModelContent } from "./bash-model-content.js";
 
 /** session shell selection 尚未初始化时 guarded matcher 采用的文法；与 readonly 判定的假设一致。 */
@@ -153,6 +154,10 @@ async function executeBashHandler(
   timeoutPolicy: BashTimeoutPolicy,
 ): Promise<BashOutput> {
   const parsed = BashInputSchema.parse(input) as BashInput;
+  parsed.command = normalizeWindowsNullRedirections(
+    parsed.command,
+    context.bashShellSelection?.dialect,
+  );
   const executionPort = context.executionPort;
 
   if (!executionPort) {

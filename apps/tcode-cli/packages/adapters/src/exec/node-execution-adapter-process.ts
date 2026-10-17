@@ -61,11 +61,13 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
   }
 
   protected async prepareChildSpawn(request: ExecutionRequest): Promise<PreparedChildSpawn> {
-    const env = await applyHubSkillRuntimeEnv(buildExecutionEnv(request.env, {
-      network: this.options.network,
-      platform: this.platform,
-      processEnv: this.processEnv,
-    }));
+    const env = await applyHubSkillRuntimeEnv(
+      buildExecutionEnv(request.env, {
+        network: this.options.network,
+        platform: this.platform,
+        processEnv: this.processEnv,
+      }),
+    );
     const resolvedCommand = resolveExecutionCommand(request.command, {
       cwd: request.cwd,
       env,

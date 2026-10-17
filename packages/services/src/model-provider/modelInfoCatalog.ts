@@ -65,8 +65,7 @@ export function mergeCatalogModelInfo(
     supportsAudio: current?.supportsAudio ?? incoming.supportsAudio,
     supportsPdf: current?.supportsPdf ?? incoming.supportsPdf,
     supportsToolCall: current?.supportsToolCall ?? incoming.supportsToolCall,
-    supportsNativeWebSearch:
-      current?.supportsNativeWebSearch ?? incoming.supportsNativeWebSearch,
+    supportsNativeWebSearch: current?.supportsNativeWebSearch ?? incoming.supportsNativeWebSearch,
     reasoningLevels:
       current?.reasoningLevels && current.reasoningLevels.length > 0
         ? current.reasoningLevels
@@ -118,17 +117,11 @@ export function findOpenRouterInfo(
       const modalities = arrayOfStrings(nested(architecture, "input_modalities"));
       const info = compactInfo({
         contextWindow: positiveInt(
-          numberValue(record.context_length) ??
-            nestedNumber(record.top_provider, "context_length"),
+          numberValue(record.context_length) ?? nestedNumber(record.top_provider, "context_length"),
         ),
-        maxOutputTokens: positiveInt(
-          nestedNumber(record.top_provider, "max_completion_tokens"),
-        ),
+        maxOutputTokens: positiveInt(nestedNumber(record.top_provider, "max_completion_tokens")),
         ...modalityFlags(modalities),
-        supportsToolCall: hasParameter(record.supported_parameters, [
-          "tools",
-          "tool_choice",
-        ])
+        supportsToolCall: hasParameter(record.supported_parameters, ["tools", "tool_choice"])
           ? true
           : undefined,
         supportsNativeWebSearch: undefined,
@@ -169,8 +162,7 @@ export function modelConfigFromCatalog(
   if (specific.properties?.contextWindow == null && info.contextWindow) {
     properties.contextWindow = info.contextWindow;
   }
-  const inputFormat: NonNullable<NonNullable<ModelConfigObject["properties"]>["inputFormat"]> =
-    {};
+  const inputFormat: NonNullable<NonNullable<ModelConfigObject["properties"]>["inputFormat"]> = {};
   assignMissingModality(inputFormat, specific, "supportsImage", info.supportsImage);
   assignMissingModality(inputFormat, specific, "supportsVideo", info.supportsVideo);
   assignMissingModality(inputFormat, specific, "supportsAudio", info.supportsAudio);
@@ -238,8 +230,7 @@ function infoFromProviderEntry(entry: unknown): CatalogModelInfo | undefined {
     ...modalityFlags(modalities.length > 0 ? modalities : undefined),
     supportsToolCall:
       capabilities.some(
-        (item) =>
-          item === "tools" || item === "tool_calling" || item === "function_calling",
+        (item) => item === "tools" || item === "tool_calling" || item === "function_calling",
       ) || hasParameter(record.supported_parameters, ["tools", "tool_choice"])
         ? true
         : undefined,

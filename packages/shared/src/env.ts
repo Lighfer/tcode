@@ -48,6 +48,7 @@ export const RUNTIME_TCODE_DEBUG =
 /**
  * 遥测总开关，固定关闭：不启动 ARMS RUM、不上报数仓事件、不导出本地 TTFT 与动作追踪，
  * 也不向 host/agent 转发 OTLP 连接配置。这是产品策略而非运行时配置，环境变量无法重新打开。
+ * 内网 Hub 的最小模型用量通过独立的本地事实投递合同接纳，不恢复上述外部遥测。
  */
 export const TCODE_TELEMETRY_ENABLED: boolean = false;
 

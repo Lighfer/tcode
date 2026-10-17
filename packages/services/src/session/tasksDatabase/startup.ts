@@ -38,6 +38,7 @@ export async function prepareTasksIndexStorage(
   report("checking");
   await mkdir(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
+  let failed = false;
   let failure: unknown;
   let migration: DatabaseMigrationFacts | undefined;
   try {
@@ -78,6 +79,7 @@ export async function prepareTasksIndexStorage(
     // COMMIT 已成功，先发布事实；后续 close 失败不能把已提交误报为未提交。
     report("maintaining", migration);
   } catch (error) {
+    failed = true;
     failure = error;
     // 失败事实随原异常交给 Worker，不倒退发布 checking/migrating，也不覆盖首因。
     if (migration && error && typeof error === "object") {
@@ -87,38 +89,45 @@ export async function prepareTasksIndexStorage(
         /* 不可扩展异常仍保留原错误。 */
       }
     }
-    throw error;
   } finally {
     try {
       db.close();
     } catch (error) {
-      if (!failure) throw error;
+      if (!failed) {
+        failed = true;
+        failure = error;
+      }
     }
   }
+  // 统一在收尾之后上抛，避免 finally 的关闭异常覆盖迁移首因，包括 falsy 异常值。
+  if (failed) throw failure;
   markTasksStorageMigrated(path);
   const repos = [
     new TaskIndexRepo(path, LOCK_WAIT_MS),
     new AutomationRepo(path, LOCK_WAIT_MS),
     new OffPeakTaskRepo(path, LOCK_WAIT_MS),
   ];
+  let preparationFailed = false;
   let preparationFailure: unknown;
   try {
     // 这些是原本就在初始化时执行的修复，不创建新的迁移或改变已有事务边界。
     for (const repo of repos) await repo.ensureReady();
   } catch (error) {
+    preparationFailed = true;
     preparationFailure = error;
-    throw error;
   } finally {
-    let closeFailure: unknown;
     for (const repo of repos) {
       try {
         repo.close({ throwOnError: true });
       } catch (error) {
-        closeFailure ??= error;
+        if (!preparationFailed) {
+          preparationFailed = true;
+          preparationFailure = error;
+        }
       }
     }
-    if (!preparationFailure && closeFailure) throw closeFailure;
   }
+  if (preparationFailed) throw preparationFailure;
   markTasksStoragePrepared(path);
   report("ready", migration);
 }

@@ -95,6 +95,7 @@ export async function prepareProtocolStartupStorage(options: {
   // 路径通知发送失败时也要消费已创建的等待 promise，避免未处理拒绝。
   void acknowledgement.catch(() => {});
   let store: SqliteSessionStore | undefined;
+  let failed = false;
   let failure: unknown;
   const write = (frame: unknown) =>
     new Promise<void>((resolve, reject) => {
@@ -115,6 +116,7 @@ export async function prepareProtocolStartupStorage(options: {
     }
     await write({ method: "startup/storagePrepared", params: {} });
   } catch (error) {
+    failed = true;
     failure = error;
     try {
       await write({
@@ -134,14 +136,18 @@ export async function prepareProtocolStartupStorage(options: {
     } catch {
       /* 原始存储异常优先于失败通知的 IO 异常。 */
     }
-    throw error;
   } finally {
     clearTimeout(timer!);
     lines.close();
     try {
       store?.close();
     } catch (error) {
-      if (!failure) throw error;
+      if (!failed) {
+        failed = true;
+        failure = error;
+      }
     }
   }
+  // 关闭必须执行，但传输或迁移首因（即使为 falsy）不能被关闭失败覆盖。
+  if (failed) throw failure;
 }

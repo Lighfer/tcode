@@ -7,7 +7,9 @@ import {
 } from "@tcode/shared";
 import type { KnownMarketplaceRecord } from "./marketplace.js";
 
-function isSeededHubSource(source: KnownMarketplaceRecord["source"]): source is { source: "url"; url: string } {
+function isSeededHubSource(
+  source: KnownMarketplaceRecord["source"],
+): source is { source: "url"; url: string } {
   if (source.source !== "url") return false;
   try {
     return new URL(source.url).pathname === TCODE_HUB_PLUGIN_MARKETPLACE_PATH;
@@ -17,12 +19,21 @@ function isSeededHubSource(source: KnownMarketplaceRecord["source"]): source is 
 }
 
 export function isRuntimeHubMarketplaceRecord(record: KnownMarketplaceRecord): boolean {
-  return record.id === TCODE_HUB_PLUGIN_MARKETPLACE_ID && isRuntimeHubMarketplaceUrl(record.source.source === "url" ? record.source.url : "");
+  return (
+    record.id === TCODE_HUB_PLUGIN_MARKETPLACE_ID &&
+    isRuntimeHubMarketplaceUrl(record.source.source === "url" ? record.source.url : "")
+  );
 }
 export function isRuntimeHubMarketplaceUrl(url: string): boolean {
   try {
-    return url === createHubPluginMarketplaceDefault(resolveRuntimeTCodeEndpointOrigin(readProductEndpointEnv())).source;
-  } catch { return false; }
+    return (
+      url ===
+      createHubPluginMarketplaceDefault(resolveRuntimeTCodeEndpointOrigin(readProductEndpointEnv()))
+        .source
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -61,7 +72,11 @@ export function reconcileHubMarketplaceRecord(
     return { records: next, changed: true };
   }
   const existing = next[index]!;
-  if (isSeededHubSource(existing.source) && existing.source.url === url && existing.lastRefreshFailure) {
+  if (
+    isSeededHubSource(existing.source) &&
+    existing.source.url === url &&
+    existing.lastRefreshFailure
+  ) {
     // 旧版本留下的可选 Hub 健康告警在升级时清除，个人来源的诊断仍保留。
     const { lastRefreshFailure: _failure, ...rest } = existing;
     next[index] = rest;

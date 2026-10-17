@@ -18,10 +18,7 @@ export interface ComposerSubmissionConfig {
  */
 export function resolveComposerModelSelection(
   draftSelection: ModelSelection | null | undefined,
-  view:
-    | Pick<ModelSelectionView, "effectiveSelection" | "selectionIssue">
-    | null
-    | undefined,
+  view: Pick<ModelSelectionView, "effectiveSelection" | "selectionIssue"> | null | undefined,
 ): ModelSelection | undefined {
   if (!view) return draftSelection ?? undefined;
   if (view.effectiveSelection) return view.effectiveSelection;

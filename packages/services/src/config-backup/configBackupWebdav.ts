@@ -96,7 +96,10 @@ export function createConfigBackupWebdavClient(fetchImpl: ConfigBackupFetch) {
       }
       const { url, response } = await request(connection, "PUT", bytes);
       if (!response.ok && response.status !== 201 && response.status !== 204) {
-        throw codedError(CONFIG_BACKUP_WEBDAV_ERROR_CODE, `WebDAV upload failed: HTTP ${response.status}`);
+        throw codedError(
+          CONFIG_BACKUP_WEBDAV_ERROR_CODE,
+          `WebDAV upload failed: HTTP ${response.status}`,
+        );
       }
       return url;
     },

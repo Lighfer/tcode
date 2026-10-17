@@ -54,10 +54,17 @@ export const api = {
   uploadSkill: (file: File, onProgress: ProgressHandler) =>
     upload("POST", "/skills/upload", file, onProgress),
   session: () => request<{ authenticated: boolean }>("GET", "/session"),
-  login: (token: string) => request<{ expiresAt: number }>("POST", "/session", { json: { token } }),
+  login: (token: string) => request<{ expiresAt: null }>("POST", "/session", { json: { token } }),
   logout: () => request<{ loggedOut: boolean }>("DELETE", "/session"),
 
   overview: () => request<HubOverview>("GET", "/overview"),
+  ipUsers: () =>
+    request<{ available: boolean; users: Record<string, string[]> }>("GET", "/ip-users"),
+  usage: (query: URLSearchParams) =>
+    request<import("../../../src/contract.js").HubUsageView & { terminals: TerminalEntry[] }>(
+      "GET",
+      "/usage?" + query.toString(),
+    ),
   terminals: () =>
     request<{ terminals: TerminalEntry[]; modelVersion: ModelVersion }>("GET", "/terminals"),
   messages: () => request<{ messages: MessageEntry[] }>("GET", "/messages"),

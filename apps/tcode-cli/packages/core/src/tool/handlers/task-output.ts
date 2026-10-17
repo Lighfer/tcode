@@ -209,7 +209,9 @@ export function truncateTaskOutput(
   return prefix + output.slice(-tailLength);
 }
 
-export function resolveTaskOutputLength(configuredValue = process.env.TASK_MAX_OUTPUT_LENGTH): number {
+export function resolveTaskOutputLength(
+  configuredValue = process.env.TASK_MAX_OUTPUT_LENGTH,
+): number {
   if (!configuredValue) return TASK_OUTPUT_DEFAULT_LENGTH;
   const parsed = Number.parseInt(configuredValue, 10);
   if (Number.isNaN(parsed) || parsed <= 0) return TASK_OUTPUT_DEFAULT_LENGTH;

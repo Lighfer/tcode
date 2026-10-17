@@ -7,10 +7,7 @@ import { createTCodeCredentialCipher, type TCodeCredentialCipher } from "./crede
 
 const TCODE_DATA_BASE_DIR_ENV_KEY = "TCODE_DATA_BASE_DIR";
 const ZAI_PROVIDER_ID = "zai";
-const credentialChangeListeners = new Map<
-  string,
-  Set<() => void | Promise<void>>
->();
+const credentialChangeListeners = new Map<string, Set<() => void | Promise<void>>>();
 
 export const SHARED_TCODE_CREDENTIAL_KEYS = {
   activeProvider: "oauth:active_provider",

@@ -52,14 +52,26 @@ export function inputIntentMetadata(
     // goal 的 displayText（如 `/GoAl replace X`）不是 runtime 已解析的 canonical objective。
     text: options.text,
     ...(() => {
-      const payload = envelope.payload as { source?: TurnInputIntentMetadata["source"]; firstInput?: { source?: TurnInputIntentMetadata["source"] } };
-      const source = envelope.type === "createSession" ? payload.firstInput?.source : payload.source;
+      const payload = envelope.payload as {
+        source?: TurnInputIntentMetadata["source"];
+        firstInput?: { source?: TurnInputIntentMetadata["source"] };
+      };
+      const source =
+        envelope.type === "createSession" ? payload.firstInput?.source : payload.source;
       return source ? { source: structuredClone(source) } : {};
     })(),
     ...(() => {
-      const payload = envelope.payload as { outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"]; firstInput?: { outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"] } };
-      const snapshot = envelope.type === "createSession" ? payload.firstInput?.outputStyleSnapshot : payload.outputStyleSnapshot;
-      return snapshot === undefined ? {} : { outputStyleSnapshot: snapshot === null ? null : { ...snapshot } };
+      const payload = envelope.payload as {
+        outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
+        firstInput?: { outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"] };
+      };
+      const snapshot =
+        envelope.type === "createSession"
+          ? payload.firstInput?.outputStyleSnapshot
+          : payload.outputStyleSnapshot;
+      return snapshot === undefined
+        ? {}
+        : { outputStyleSnapshot: snapshot === null ? null : { ...snapshot } };
     })(),
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
     ...(options.mode ? { mode: options.mode } : {}),
@@ -96,7 +108,12 @@ export function inputIntentMetadataFromCanonical(
     kind: canonical.kind,
     text,
     ...(canonical.source ? { source: structuredClone(canonical.source) } : {}),
-    ...(canonical.outputStyleSnapshot !== undefined ? { outputStyleSnapshot: canonical.outputStyleSnapshot === null ? null : { ...canonical.outputStyleSnapshot } } : {}),
+    ...(canonical.outputStyleSnapshot !== undefined
+      ? {
+          outputStyleSnapshot:
+            canonical.outputStyleSnapshot === null ? null : { ...canonical.outputStyleSnapshot },
+        }
+      : {}),
     ...(canonical.modelSelection ? { modelSelection: canonical.modelSelection } : {}),
     ...(canonical.mode ? { mode: canonical.mode } : {}),
     ...(canonical.planEnabled !== undefined ? { planEnabled: canonical.planEnabled } : {}),
@@ -131,7 +148,12 @@ export function inputIntentMetadataFromQueueItem(
     kind: item.kind,
     text: canonicalText,
     ...(item.source ? { source: structuredClone(item.source) } : {}),
-    ...(item.outputStyleSnapshot !== undefined ? { outputStyleSnapshot: item.outputStyleSnapshot === null ? null : { ...item.outputStyleSnapshot } } : {}),
+    ...(item.outputStyleSnapshot !== undefined
+      ? {
+          outputStyleSnapshot:
+            item.outputStyleSnapshot === null ? null : { ...item.outputStyleSnapshot },
+        }
+      : {}),
     ...(item.modelSelection ? { modelSelection: item.modelSelection } : {}),
     ...(item.mode ? { mode: item.mode } : {}),
     ...(item.planEnabled !== undefined ? { planEnabled: item.planEnabled } : {}),

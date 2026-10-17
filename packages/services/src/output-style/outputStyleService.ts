@@ -51,10 +51,19 @@ function promptBody(content: string): string {
 }
 
 function validateConfig(config: OutputStyleConfig): void {
-  if (!config.name.trim() || config.name.length > 160 || /[\r\n\0]/.test(config.name)) {
+  if (
+    !config.name.trim() ||
+    config.name.length > 160 ||
+    /[\r\n]/.test(config.name) ||
+    config.name.includes("\0")
+  ) {
     throw new Error("风格名称不能为空、过长或包含换行");
   }
-  if (config.description.length > 2048 || /[\r\n\0]/.test(config.description)) {
+  if (
+    config.description.length > 2048 ||
+    /[\r\n]/.test(config.description) ||
+    config.description.includes("\0")
+  ) {
     throw new Error("风格说明过长或包含换行");
   }
   if (!config.content.trim() || Buffer.byteLength(config.content, "utf8") > MAX_STYLE_BYTES) {

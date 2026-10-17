@@ -13,10 +13,7 @@ import type {
   TCodePluginUninstallResult,
 } from "./types.js";
 
-type PluginFacade = Pick<
-  TCodeApp,
-  "listPlugins" | "setPluginEnabled" | "uninstallPlugin"
->;
+type PluginFacade = Pick<TCodeApp, "listPlugins" | "setPluginEnabled" | "uninstallPlugin">;
 
 interface CreatePluginFacadeOptions {
   configResult: ConfigResult;
@@ -41,10 +38,7 @@ function createPluginFacade(options: CreatePluginFacadeOptions): PluginFacade {
 
   return {
     listPlugins: async (): Promise<PluginLoadOutcome> => listTCodePlugins(commonOptions()),
-    setPluginEnabled: async (
-      plugin: string,
-      enabled: boolean,
-    ): Promise<TCodePluginSetResult> => {
+    setPluginEnabled: async (plugin: string, enabled: boolean): Promise<TCodePluginSetResult> => {
       const result = await setTCodePluginEnabled({
         ...commonOptions(),
         enabled,

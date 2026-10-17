@@ -9,6 +9,17 @@ export const TERMINAL_PLATFORMS = {
 export function terminalPlatformLabel(platform: keyof typeof TERMINAL_PLATFORMS): string {
   return TERMINAL_PLATFORMS[platform];
 }
+export function terminalOsLabel(
+  platform: keyof typeof TERMINAL_PLATFORMS,
+  version: string,
+): string {
+  if (platform === "win32") {
+    // Windows 11 仍报告 NT 10.0，必须依据构建号，不能仅比较主版本。
+    const match = /\b10\.0\.(\d+)\b/u.exec(version);
+    if (match) return `Windows ${Number(match[1]) >= 22000 ? "11" : "10"} · ${version}`;
+  }
+  return `${terminalPlatformLabel(platform)} ${version}`;
+}
 export interface TerminalFilters {
   query: string;
   status: string;
@@ -22,6 +33,7 @@ type SearchableTerminal = Pick<
 export function filterTerminals<T extends SearchableTerminal>(
   terminals: readonly T[],
   filters: TerminalFilters,
+  ipUsers: Record<string, string[]> = {},
 ): T[] {
   const keyword = filters.query.trim().toLowerCase();
   return terminals.filter(
@@ -36,6 +48,8 @@ export function filterTerminals<T extends SearchableTerminal>(
           terminalPlatformLabel(terminal.platform),
           terminal.platform,
           terminal.osVersion,
+          terminalOsLabel(terminal.platform, terminal.osVersion),
+          ...(terminal.ipAddress ? (ipUsers[terminal.ipAddress] ?? []) : []),
           terminal.architecture,
           terminal.appVersion,
         ].some((value) => value.toLowerCase().includes(keyword))),

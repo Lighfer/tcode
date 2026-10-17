@@ -138,7 +138,7 @@ const GUIDE_ATTACHMENT_REF = {
  * 截断事实必须由 TurnSteerDrained 的 drainedInputs[].attachments 自带。
  */
 function projectionWithGuideDrain(options: {
-  attachmentRefs?: typeof GUIDE_ATTACHMENT_REF[];
+  attachmentRefs?: (typeof GUIDE_ATTACHMENT_REF)[];
   attachments?: TurnAttachmentMeta[];
   delivery: "guide" | "queue";
 }): ProductProjection {

@@ -15,13 +15,16 @@ export async function prepareTCodeTelemetryEnv(
   options: PrepareModelTelemetryOptions = {},
 ): Promise<NodeJS.ProcessEnv> {
   if (!TCODE_TELEMETRY_ENABLED) return env;
-  const prepared = await prepareModelTelemetryEnv({
-    ...getCapturedTCodeAgentTelemetryEnv(),
-    ...env,
-  }, {
-    ...options,
-    productVersion: options.productVersion ?? env.TCODE_APP_VERSION,
-  });
+  const prepared = await prepareModelTelemetryEnv(
+    {
+      ...getCapturedTCodeAgentTelemetryEnv(),
+      ...env,
+    },
+    {
+      ...options,
+      productVersion: options.productVersion ?? env.TCODE_APP_VERSION,
+    },
+  );
   const deviceMid = prepared.TCODE_TELEMETRY_DEVICE_MID;
   return deviceMid ? { ...env, TCODE_TELEMETRY_DEVICE_MID: deviceMid } : env;
 }

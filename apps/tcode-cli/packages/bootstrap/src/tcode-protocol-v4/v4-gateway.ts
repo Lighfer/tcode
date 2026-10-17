@@ -1,5 +1,8 @@
 import { WORKFLOW_RUN_EVENTS_PAGE_LIMITS } from "@tcode/shared/tcode-protocol-v4";
-import type { DynamicWorkflowRunArtifactItemsResult, DynamicWorkflowRunEventsResult } from "@tcode/contracts";
+import type {
+  DynamicWorkflowRunArtifactItemsResult,
+  DynamicWorkflowRunEventsResult,
+} from "@tcode/contracts";
 import { LocalTtftRecorder } from "./local-ttft.js";
 import { localTtftNow, localTtftFactsSchema } from "@tcode/shared/tcode-protocol-v4";
 import {
@@ -19,10 +22,8 @@ import {
 import type {
   DynamicWorkflowRunArtifact,
   DynamicWorkflowRunArtifactBytes,
-  DynamicWorkflowRunArtifactItem,
   DynamicWorkflowRunWorkspaceNode,
   DynamicWorkflowRunWorkspaceNodeResult,
-  DynamicWorkflowRunEvent,
   DynamicWorkflowRunSessionSummary,
   MessageWithParts,
   SessionEvent,
@@ -1065,7 +1066,7 @@ export class ConversationV4Gateway {
     graceMs: number = DETACHED_CHILD_PUBLISHER_GRACE_MS,
   ): number {
     let released = 0;
-    for (const [childId, terminalAt] of [...this.detachedTerminalAt]) {
+    for (const [childId, terminalAt] of Array.from(this.detachedTerminalAt)) {
       if (nowMs - terminalAt < graceMs) continue;
       if (this.host.sessionExists(childId)) continue;
       if (this.publishers.get(childId)?.hasSubscribers()) continue;
@@ -1249,7 +1250,8 @@ export class ConversationV4Gateway {
     const stored = refreshed ?? (await this.host.getStoredSessionSummaries?.(workspaceId)) ?? [];
     for (const summary of stored) publisher.seed(summary);
     // 种子 2：已加载会话用 live 投影覆盖（更准的 phase/preview/backgroundWork）。
-    const liveIds = this.host.listWorkspaceSessionIds?.(workspaceId) ?? [...this.publishers.keys()];
+    const liveIds =
+      this.host.listWorkspaceSessionIds?.(workspaceId) ?? Array.from(this.publishers.keys());
     for (const sessionId of liveIds) {
       const conversationPublisher = this.publishers.get(sessionId);
       if (!conversationPublisher) continue;
@@ -1642,9 +1644,10 @@ export class ConversationV4Gateway {
       throw new V4CapabilityUnsupportedError("listDynamicWorkflowRuns", params.sessionId);
     }
     await this.ensureHostRecordForJournalRead(params.sessionId);
-    const runs = await this.host.listDynamicWorkflowRuns(params.sessionId, {
-      ...(params.limit === undefined ? {} : { limit: params.limit }),
-    });
+    const runs = await this.host.listDynamicWorkflowRuns(
+      params.sessionId,
+      params.limit === undefined ? {} : { limit: params.limit },
+    );
     return v4ConversationWorkflowRunsResultSchema.parse({ runs });
   }
 
@@ -2319,7 +2322,7 @@ export class ConversationV4Gateway {
       }
     }
     if (this.binaryReadCacheBytes <= PROTOCOL_V4_LIMITS.attachmentReadCacheMaxBytes) return;
-    const oldest = [...this.binaryReadCache.entries()]
+    const oldest = Array.from(this.binaryReadCache.entries())
       .filter(([, entry]) => entry.bytes !== null)
       .sort((left, right) => left[1].accessedAt - right[1].accessedAt);
     for (const [key] of oldest) {
@@ -2510,7 +2513,8 @@ export class ConversationV4Gateway {
         releaseDurableInput(final);
         return settleOnce(final);
       }
-      const imageCountExceeded = (error as { code?: unknown } | null)?.code === "IMAGE_COUNT_LIMIT_EXCEEDED";
+      const imageCountExceeded =
+        (error as { code?: unknown } | null)?.code === "IMAGE_COUNT_LIMIT_EXCEEDED";
       // 数量校验属于可恢复输入拒绝，不记录为会话执行故障。
       if (!imageCountExceeded) reportError("v4.command.execute", error);
       // 携带 reasonCode 的领域错误（V4PromptRejectedError / heldQueueDispositionRequired 等）
@@ -2518,7 +2522,9 @@ export class ConversationV4Gateway {
       const domainReasonCode =
         typeof (error as { reasonCode?: unknown } | null)?.reasonCode === "string"
           ? String((error as { reasonCode: string }).reasonCode)
-          : imageCountExceeded ? "guard.imageCountLimitExceeded" : null;
+          : imageCountExceeded
+            ? "guard.imageCountLimitExceeded"
+            : null;
       const final = {
         status: "failed" as const,
         reasonCode:
@@ -2849,7 +2855,7 @@ export class ConversationV4Gateway {
 
   /** 测试探针：立即排空某订阅（绕过定时器）。 */
   flushNow(subscriptionId: string): ConversationTopicFrame | null {
-    const match = [...this.flushStates.entries()].find(
+    const match = Array.from(this.flushStates.entries()).find(
       ([, state]) => state.subscriptionId === subscriptionId,
     );
     const state = match?.[1];
@@ -3093,7 +3099,7 @@ export class ConversationV4Gateway {
         replayByEventId.set(String(rawEvent.id), rawEvent);
       }
     }
-    const replayEvents = [...replayByEventId.values()].sort((left, right) => {
+    const replayEvents = Array.from(replayByEventId.values()).sort((left, right) => {
       if (left.sequenceNumber > 0 && right.sequenceNumber > 0) {
         return left.sequenceNumber - right.sequenceNumber;
       }
@@ -3255,7 +3261,7 @@ export class ConversationV4Gateway {
     state.appliedEventIds.add(eventId);
     const waiters = this.projectionEventCommitWaiters.get(sessionId)?.get(eventId);
     if (!waiters) return;
-    for (const waiter of [...waiters]) waiter.resolve();
+    for (const waiter of Array.from(waiters)) waiter.resolve();
   }
 
   private rejectProjectionEventCommit(sessionId: string, eventId: string, error: Error): void {
@@ -3263,14 +3269,14 @@ export class ConversationV4Gateway {
     state.failedEventById.set(eventId, error);
     const waiters = this.projectionEventCommitWaiters.get(sessionId)?.get(eventId);
     if (!waiters) return;
-    for (const waiter of [...waiters]) waiter.reject(error);
+    for (const waiter of Array.from(waiters)) waiter.reject(error);
   }
 
   private rejectProjectionEventWaiters(sessionId: string, error: Error): void {
     const byEvent = this.projectionEventCommitWaiters.get(sessionId);
     if (!byEvent) return;
     for (const waiters of byEvent.values()) {
-      for (const waiter of [...waiters]) waiter.reject(error);
+      for (const waiter of Array.from(waiters)) waiter.reject(error);
     }
     this.projectionEventCommitWaiters.delete(sessionId);
   }

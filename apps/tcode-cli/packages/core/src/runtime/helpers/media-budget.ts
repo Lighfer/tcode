@@ -81,8 +81,13 @@ export function projectMessagesForMediaBudget(
 ): MediaBudgetProjection {
   const maxMediaBytes = options.maxMediaBytes ?? DEFAULT_MODEL_REQUEST_MEDIA_BUDGET_BYTES;
   const maxImages = options.maxImages ?? Number.POSITIVE_INFINITY;
-  if (options.maxImages !== undefined && (!Number.isInteger(maxImages) || maxImages < 1 || maxImages > 1000)) {
-    throw createCoreError(CoreErrorType.ConfigurationError, "模型图片数量上限必须是1至1000的整数", { recoverable: true });
+  if (
+    options.maxImages !== undefined &&
+    (!Number.isInteger(maxImages) || maxImages < 1 || maxImages > 1000)
+  ) {
+    throw createCoreError(CoreErrorType.ConfigurationError, "模型图片数量上限必须是1至1000的整数", {
+      recoverable: true,
+    });
   }
   if (!Number.isFinite(maxMediaBytes) || maxMediaBytes < 0) {
     throw createCoreError(CoreErrorType.ConfigurationError, "Invalid model request media budget", {
@@ -112,9 +117,14 @@ export function projectMessagesForMediaBudget(
   const protectedImageCount = protectedMedia.filter((block) => block.isImage).length;
   if (protectedImageCount > maxImages) {
     // 服务端拒绝发生在历史写入之后会让后续请求反复失败；原媒体投影先拒绝本次超限图片，旧历史只改请求副本。
-    const error = createCoreError(CoreErrorType.InvalidInput, `本次包含${protectedImageCount}张图片，模型最多允许${maxImages}张，请移除图片后重试。`, {
-      context: { maxImages, imageCount: protectedImageCount }, recoverable: true,
-    });
+    const error = createCoreError(
+      CoreErrorType.InvalidInput,
+      `本次包含${protectedImageCount}张图片，模型最多允许${maxImages}张，请移除图片后重试。`,
+      {
+        context: { maxImages, imageCount: protectedImageCount },
+        recoverable: true,
+      },
+    );
     error.code = "IMAGE_COUNT_LIMIT_EXCEEDED";
     throw error;
   }

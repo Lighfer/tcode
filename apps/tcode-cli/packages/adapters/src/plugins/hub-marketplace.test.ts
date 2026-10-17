@@ -3,10 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import {
-  TCODE_HUB_PLUGIN_MARKETPLACE_ID,
-  TCODE_HUB_PLUGIN_MARKETPLACE_PATH,
-} from "@tcode/shared";
+import { TCODE_HUB_PLUGIN_MARKETPLACE_ID, TCODE_HUB_PLUGIN_MARKETPLACE_PATH } from "@tcode/shared";
 import { reconcileHubMarketplaceRecord } from "./hub-marketplace.js";
 import {
   ensureDefaultPluginMarketplaces,
@@ -50,7 +47,11 @@ test("端点变化时改写自动补种的记录并清空刷新时间与失败�
   const stale = hubRecord({
     source: { source: "url", url: `http://old-hub:51234${TCODE_HUB_PLUGIN_MARKETPLACE_PATH}` },
     lastUpdated: "2026-09-01T00:00:00.000Z",
-    lastRefreshFailure: { code: "marketplace_source_unavailable", failedAt: NOW, message: "旧地址不可达" },
+    lastRefreshFailure: {
+      code: "marketplace_source_unavailable",
+      failedAt: NOW,
+      message: "旧地址不可达",
+    },
   });
   const { records, changed } = reconcileHubMarketplaceRecord([stale], NOW, HUB_ENV);
   assert.equal(changed, true);
@@ -61,14 +62,18 @@ test("端点变化时改写自动补种的记录并清空刷新时间与失败�
 });
 
 test("用户手工指向其它地址的记录不被覆盖", () => {
-  const custom = hubRecord({ source: { source: "url", url: "https://example.com/custom/market.json" } });
+  const custom = hubRecord({
+    source: { source: "url", url: "https://example.com/custom/market.json" },
+  });
   const { records, changed } = reconcileHubMarketplaceRecord([custom], NOW, HUB_ENV);
   assert.equal(changed, false);
   assert.deepEqual(records, [custom]);
 });
 
 test("服务端点配置非法时不补种也不报错", () => {
-  const { records, changed } = reconcileHubMarketplaceRecord([], NOW, { TCODE_BASE_URL: "not a url" });
+  const { records, changed } = reconcileHubMarketplaceRecord([], NOW, {
+    TCODE_BASE_URL: "not a url",
+  });
   assert.equal(changed, false);
   assert.deepEqual(records, []);
 });
@@ -82,7 +87,10 @@ test("其它市场记录在补种时保持不变且顺序不变", () => {
     pluginCount: 1,
   };
   const { records } = reconcileHubMarketplaceRecord([other], NOW, HUB_ENV);
-  assert.deepEqual(records.map((record) => record.id), ["personal", TCODE_HUB_PLUGIN_MARKETPLACE_ID]);
+  assert.deepEqual(
+    records.map((record) => record.id),
+    ["personal", TCODE_HUB_PLUGIN_MARKETPLACE_ID],
+  );
   assert.deepEqual(records[0], other);
 });
 

@@ -70,6 +70,7 @@ export async function runSqliteSessionMigrationsAsync(
     options.lockWaitTimeoutMs ?? DEFAULT_SQLITE_MIGRATION_WAIT_MS,
   );
   let failed = false;
+  let failure: unknown;
   try {
     for (const step of steps) {
       if ("delayMs" in step)
@@ -84,16 +85,21 @@ export async function runSqliteSessionMigrationsAsync(
     }
   } catch (error) {
     failed = true;
-    throw error;
+    failure = error;
   } finally {
     // 通知传输失败也会关闭 generator 的事务，不能将半迁移连接交给业务。
     try {
       steps.return();
       db.exec(`pragma busy_timeout = ${DEFAULT_SQLITE_STARTUP_LOCK_TIMEOUT_MS}`);
     } catch (error) {
-      if (!failed) throw error;
+      if (!failed) {
+        failed = true;
+        failure = error;
+      }
     }
   }
+  // 收尾错误只在没有迁移或通知首因时生效，不能由 finally 改写失败结果。
+  if (failed) throw failure;
 }
 
 function* migrationSteps(

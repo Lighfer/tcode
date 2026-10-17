@@ -45,15 +45,15 @@
 TCode 面向内网，运行时不得主动访问互联网。
 
 - 运行时只允许访问：回环地址、内网 Hub（`resolveRuntimeTCodeEndpointOrigin`，默认 `http://192.168.9.164:51234`，环境变量 `TCODE_BASE_URL` 优先），以及用户在设置里自行配置或开启的模型供应商、MCP、插件市场、联网工具（WebFetch / WebSearch，默认关闭）和 HTTP 代理。
-- `packages/shared/src/env.ts` 的 `TCODE_TELEMETRY_ENABLED` 固定为 `false`，环境变量无法打开。不得新增任何审计、统计、崩溃或使用数据的上报通道，`telemetryGuard.test.ts` 必须保持通过。
-- 新增联网能力默认关闭，并在设置里提供显式开关（参照 WebFetch / WebSearch），开关关闭时不得发出请求。
+- `packages/shared/src/env.ts` 的 `TCODE_TELEMETRY_ENABLED` 固定为 `false`，环境变量无法打开。不得向互联网新增审计、统计、崩溃或使用数据上报通道；内网 Hub 自动接收最小模型用量（模型、次数、Token、耗时和结果），不收集对话、文件路径或密钥，见 `apps/tcode-hub/hub.spec.md`。`telemetryGuard.test.ts` 必须保持通过。
+- 新增互联网联网能力默认关闭，并在设置里提供显式开关（参照 WebFetch / WebSearch），开关关闭时不得发出请求。内网 Hub 最小用量上报自动启用，不增加显式配置。
 - Chromium / Electron 自带的联网（拼写词典下载、组件更新等）同样算外联，参照 `desktopSpellcheckPolicy.ts`；升级 Electron 后重新验证。
 - 智谱 / Z.ai 账号、OAuth、套餐、官方 MCP 保留惰性守卫；闲时任务已移除，仅保留历史读取兼容与防接线守卫（`officialMcpInert`、`offPeakInert` 等测试），不要恢复。
 
 ## Hub 优先
 
 - 原本依赖云端的服务端能力（客户端配置、场景模板、更新源、插件市场、会话分享、技能市场）统一由 `apps/tcode-hub` 提供，不在客户端里另起服务端。
-- Hub 是单进程内网服务，客户端接口与更新源无需登录，管理页由 `HUB_ADMIN_TOKEN` 保护；不提供遥测、统计、审计接口。行为与接口先改 `hub.spec.md` 再实现，客户端与 Hub 的契约用 `apps/tcode-hub/test/*ClientContract.test.ts` 固定。
+- Hub 是单进程内网服务，客户端接口与更新源无需登录，管理页由 `HUB_ADMIN_TOKEN` 保护；提供内网模型使用统计，不提供外部遥测和访问审计接口。行为与接口先改 `hub.spec.md` 再实现，客户端与 Hub 的契约用客户端契约测试固定；任务要求的新增测试放在 `.codex-runtime`。
 - 客户端优先只改端点指向，保留上游原有调用路径，便于同步上游。
 
 ## 离线发版

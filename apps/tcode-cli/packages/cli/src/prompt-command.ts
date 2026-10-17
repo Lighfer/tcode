@@ -202,9 +202,9 @@ export const runPrompt = async (
       deps.skipUserConfig
         ? {}
         : {
-            standalone: {
-              ...(deps.userConfigPath ? { legacyCliUserConfigFilePath: deps.userConfigPath } : {}),
-            },
+            standalone: deps.userConfigPath
+              ? { legacyCliUserConfigFilePath: deps.userConfigPath }
+              : {},
           },
     );
     browserRuntime = createCliHeadlessBrowserRuntime(options, deps);

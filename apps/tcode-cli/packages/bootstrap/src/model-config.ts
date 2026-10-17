@@ -1,6 +1,4 @@
-import type {
-  ProviderEndpointRoutingPort,
-} from "@tcode/contracts";
+import type { ProviderEndpointRoutingPort } from "@tcode/contracts";
 import type {
   AiSdkModelExecutionConfig,
   AiSdkNetworkConfig,

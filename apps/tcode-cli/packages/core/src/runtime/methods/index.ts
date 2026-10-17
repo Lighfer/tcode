@@ -8,7 +8,11 @@ import {
   setExecutionState,
 } from "./config.js";
 import { getMode, getPlanEnabled } from "./config.js";
-import { getSessionModelSelection, setModelFallbackChain, setSessionModelSelection } from "./config.js";
+import {
+  getSessionModelSelection,
+  setModelFallbackChain,
+  setSessionModelSelection,
+} from "./config.js";
 import { getProjectId } from "./config.js";
 import { setWorkingDirectory } from "./config.js";
 import { ensureSessionPersistedForExternalActivity } from "./config.js";

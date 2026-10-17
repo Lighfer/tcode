@@ -88,7 +88,6 @@ export function V4ChatPane({
   workspaceIdentity,
   isDesktop = false,
   readOnly = false,
-  compactForRemoteControl = false,
   sessionId,
   openTrigger = "sidebar",
   provider,

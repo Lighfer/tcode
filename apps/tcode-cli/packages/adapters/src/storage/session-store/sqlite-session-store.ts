@@ -101,6 +101,8 @@ import * as sessionInputRepository from "./repositories/session-inputs.js";
 import * as sessionRepository from "./repositories/sessions.js";
 import * as todoRepository from "./repositories/todos.js";
 import * as usageRepository from "./repositories/usage.js";
+import * as hubUsageRepository from "./repositories/hub-usage.js";
+import type { HubUsageBatchEntry } from "@tcode/shared";
 
 function forkChildSessionId(entry: SessionEntryInfo): SessionId | null {
   if (!entry.data || typeof entry.data !== "object" || Array.isArray(entry.data)) return null;
@@ -234,6 +236,8 @@ export class SqliteSessionStore
   private readonly dbPath: string;
   private readonly forkCommitFaultAt?: ForkCommitFaultStage;
   private dwfJournalStore?: JournalStorePort;
+  private readonly closeListeners = new Set<() => void>();
+  private readonly usageListeners = new Set<() => void>();
 
   constructor(options: SqliteSessionStoreOptions = {}, startupToken?: symbol) {
     this.dbPath = options.dbPath ?? getDefaultSessionDbPath();
@@ -294,7 +298,25 @@ export class SqliteSessionStore
   }
 
   close(): void {
+    for (const listener of this.closeListeners) listener();
+    this.closeListeners.clear();
+    this.usageListeners.clear();
     this.db.close();
+  }
+
+  onDidClose(listener: () => void): () => void {
+    this.closeListeners.add(listener);
+    return () => this.closeListeners.delete(listener);
+  }
+  onDidRecordModelUsage(listener: () => void): () => void {
+    this.usageListeners.add(listener);
+    return () => this.usageListeners.delete(listener);
+  }
+  readHubUsageBatch(endpointOrigin: string) {
+    return hubUsageRepository.readHubUsageBatch(this.db, endpointOrigin);
+  }
+  acknowledgeHubUsageBatch(batch: readonly HubUsageBatchEntry[], endpointOrigin: string) {
+    return hubUsageRepository.acknowledgeHubUsageBatch(this.db, batch, endpointOrigin);
   }
 
   private throwBeforeWrite(): void {
@@ -563,7 +585,7 @@ export class SqliteSessionStore
         await messageRepository.saveMessage(this.db, {
           ...contextMessage.info,
           metadata: {
-            ...(contextMessage.info.metadata ?? {}),
+            ...contextMessage.info.metadata,
             sharedContextStatus: input.status,
           },
         });
@@ -836,7 +858,8 @@ export class SqliteSessionStore
   }
 
   async recordModelUsage(input: ModelUsageRecord): Promise<void> {
-    return usageRepository.recordModelUsage(this.db, input);
+    await usageRepository.recordModelUsage(this.db, input);
+    for (const listener of this.usageListeners) listener();
   }
 
   async upsertTurnUsage(input: TurnUsageRecord): Promise<void> {

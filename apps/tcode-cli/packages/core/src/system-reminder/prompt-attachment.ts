@@ -1,4 +1,4 @@
-import { READ_DEFAULT_MAX_LINES, type ModelMessageContentBlock } from "@tcode/contracts";
+import { type ModelMessageContentBlock } from "@tcode/contracts";
 
 import { formatReadTextOutput } from "../tool/handlers/read-text.js";
 import { wrapSystemReminderForSource } from "./source.js";

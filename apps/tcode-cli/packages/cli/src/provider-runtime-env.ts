@@ -37,7 +37,10 @@ export async function prepareCliProviderRuntimeEnv(
       [TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV]: explicitTCodeBuiltin,
       [TCODE_PERSONAL_PROVIDER_CONFIG_FILE_ENV]: explicitPersonal,
       ...(options.env[TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]?.trim()
-        ? { [TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]: options.env[TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]!.trim() }
+        ? {
+            [TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]:
+              options.env[TCODE_BUILTIN_PROVIDER_BUNDLED_CONFIG_FILE_ENV]!.trim(),
+          }
         : {}),
     };
   }
