@@ -2,10 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { describeError } from "../src/api/describeError.js";
 import { ApiError, interpretResponse } from "../src/api/client.js";
-import { translate, type Translate } from "../src/i18n/translate.js";
-
-const tZh: Translate = (key, params) => translate("zh", key, params);
-const tEn: Translate = (key, params) => translate("en", key, params);
 
 function success(data: unknown): string {
   return JSON.stringify({ code: 200, success: true, msg: "success", data });
@@ -64,39 +60,27 @@ describe("interpretResponse", () => {
 
 describe("describeError", () => {
   it("网络不通使用专门的提示", () => {
-    assert.equal(
-      describeError(new ApiError(0, "network"), tZh),
-      "无法连接到 Hub，请检查网络后重试",
-    );
+    assert.equal(describeError(new ApiError(0, "network")), "无法连接到 Hub，请检查网络后重试");
   });
 
   it("登录失效与限流不附加服务端详情", () => {
-    assert.equal(describeError(new ApiError(401, "未登录"), tZh), "登录已失效，请重新登录");
-    assert.equal(
-      describeError(new ApiError(429, "登录失败次数过多"), tEn),
-      "请求过于频繁，请稍后再试",
-    );
+    assert.equal(describeError(new ApiError(401, "未登录")), "登录已失效，请重新登录");
+    assert.equal(describeError(new ApiError(429, "登录失败次数过多")), "请求过于频繁，请稍后再试");
   });
 
   it("其余状态在概述后附加服务端详情", () => {
     assert.equal(
-      describeError(new ApiError(409, "revision 冲突"), tZh),
+      describeError(new ApiError(409, "revision 冲突")),
       "与现有内容冲突：revision 冲突",
     );
-    assert.equal(
-      describeError(new ApiError(422, "sha512 不匹配"), tEn),
-      "校验未通过：sha512 不匹配",
-    );
+    assert.equal(describeError(new ApiError(422, "sha512 不匹配")), "校验未通过：sha512 不匹配");
   });
 
   it("5xx 归为 Hub 内部错误", () => {
-    assert.equal(
-      describeError(new ApiError(500, "服务内部错误"), tEn),
-      "Hub 内部错误：服务内部错误",
-    );
+    assert.equal(describeError(new ApiError(500, "服务内部错误")), "Hub 内部错误：服务内部错误");
   });
 
   it("非 ApiError 异常按通用失败处理", () => {
-    assert.equal(describeError(new Error("boom"), tEn), "操作失败：boom");
+    assert.equal(describeError(new Error("boom")), "操作失败：boom");
   });
 });

@@ -1,0 +1,294 @@
+/* 参数编辑器：选中模型的头部、分组、参数行、思考配置与请求预览。覆盖 Ant Design 内部结构的规则加 body 前缀，原因见 base.css。 */
+.model-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.model-editor__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.model-editor__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.model-editor__title h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.model-editor__summary {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.model-editor__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+body .model-editor__recipe {
+  flex: 1 1 240px;
+  min-width: 200px;
+}
+
+.editor-section {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-divider);
+}
+
+.editor-section__title {
+  margin: 0 0 var(--space-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.editor-section__hint {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.param-row {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.param-row + .param-row {
+  border-top: 1px solid var(--color-divider);
+}
+
+.param-row__label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-top: 5px;
+}
+
+.param-row__label label {
+  font-weight: 500;
+}
+
+.param-row__hint,
+.param-row__default,
+.flag-cell__hint,
+.thinking-hint {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.param-row__control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.modified-mark {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+body .modified-mark .ant-btn {
+  height: 20px;
+  padding-inline: var(--space-1);
+}
+
+@media (width < 640px) {
+  .param-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .param-row__label {
+    padding-top: 0;
+  }
+}
+
+.number-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+body .number-choice__input {
+  width: 200px;
+  max-width: 100%;
+}
+
+.number-choice__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.image-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.image-input__limit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
+
+body .image-input__limit .ant-input-number {
+  width: 88px;
+}
+
+.flag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-5);
+  border-top: 1px solid var(--color-divider);
+}
+
+@media (width < 640px) {
+  .flag-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.flag-cell {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.flag-cell .modified-mark {
+  grid-column: 2;
+  margin-top: 0;
+}
+
+.flag-cell__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.flag-cell__text label {
+  font-weight: 500;
+}
+
+/* 思考配置 */
+.thinking-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.thinking-hint {
+  margin: var(--space-2) 0 0;
+}
+
+.thinking-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+.thinking-field > label,
+.thinking-field > span:first-child {
+  font-weight: 500;
+}
+
+.thinking-field .thinking-hint {
+  margin-top: 0;
+}
+
+.style-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0;
+  white-space: normal;
+}
+
+.style-option__summary {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.thinking-preview {
+  width: 100%;
+  margin-top: var(--space-4);
+  border-collapse: collapse;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 12px;
+}
+
+.thinking-preview caption {
+  padding-bottom: var(--space-1);
+  color: var(--color-text-secondary);
+  font-weight: 500;
+  text-align: left;
+}
+
+.thinking-preview th,
+.thinking-preview td {
+  padding: 6px var(--space-3);
+  border-top: 1px solid var(--color-divider);
+  text-align: left;
+  vertical-align: top;
+}
+
+.thinking-preview thead th {
+  border-top: 0;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.thinking-preview tbody th {
+  width: 132px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.thinking-preview__error,
+.expression-error {
+  color: #b91c1c;
+}
+
+.expression-error {
+  margin: var(--space-1) 0 0;
+  font-size: 12px;
+}
+
+.output-expression {
+  margin-top: var(--space-1);
+}
+
+.advanced-section {
+  margin-top: var(--space-2);
+}
+
+.advanced-section .flag-cell {
+  border-bottom: 0;
+}

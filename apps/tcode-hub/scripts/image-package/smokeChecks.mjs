@@ -8,6 +8,10 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const PORT = process.env.HUB_PORT ?? "51234";
+// 首次启动要先把随包技能暂存到数据卷（实测约 10 秒，耗时主要在校验与解码而不在磁盘），
+// 监听之前的请求会被拒绝；就绪等待必须明显长于这个耗时，否则首个检查会被误判失败。
+const READY_POLL_MS = 500;
+const READY_TIMEOUT_MS = 120_000;
 const HUB_ENTRY = "/app/hub.mjs";
 const STATIC_DIR = "/data/static";
 const STATIC_CONTENT = "version: 0.0.0-smoke\n";
@@ -47,12 +51,12 @@ const request = (host, path, init) => fetch(`http://${host}:${PORT}${path}`, ini
 
 async function requestWhenReady(host, path) {
   let lastError;
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  for (let attempt = 0; attempt < READY_TIMEOUT_MS / READY_POLL_MS; attempt += 1) {
     try {
       return await request(host, path);
     } catch (error) {
       lastError = error;
-      await sleep(500);
+      await sleep(READY_POLL_MS);
     }
   }
   throw lastError;

@@ -10,7 +10,12 @@ export type { PresetModelSettings } from "./store/providerPresetInput.js";
 export type { ControlSyncInput } from "./control/controlInput.js";
 export type { ControlSyncReply, HubModelVersion } from "./control/hubControl.js";
 export type { HubMessage, HubMessageView, PublishHubMessageInput } from "./store/hubMessages.js";
-export type { HubTerminalInfo, TerminalSyncInput } from "./store/terminals.js";
+export type {
+  HubTerminalInfo,
+  TerminalRemovalSummary,
+  TerminalSyncInput,
+} from "./store/terminals.js";
+export type { ProbeKind, ProbeModel, ProbeResult } from "./admin/providerProbe.js";
 export type { UsageMetrics, UsageGroupRow } from "./usage/usageQuery.js";
 export type { UsageGroup, UsageQuery } from "./usage/usageInput.js";
 export type HubUsageView = ReturnType<import("./usage/clientUsage.js").ClientUsageStore["query"]>;

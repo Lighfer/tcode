@@ -274,7 +274,7 @@ Windows009正式包已经构建，位于artifacts/desktop-009，146795233字节�
 
 ## 5. 关键设计决策（不要推翻，除非与用户对齐）
 
-- **管理页安全**：令牌用 SHA-256 加 `timingSafeEqual` 比较；会话在内存中；写请求要求请求头 `x-hub-admin: 1`；cookie 为 `hub_admin_session`；CSP 为 `default-src 'self'`。
+- **管理页安全**：令牌用 SHA-256 加 `timingSafeEqual` 比较；会话在内存中；写请求要求请求头 `x-hub-admin: 1`；cookie 为 `hub_admin_session`；CSP 为 `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`（样式允许内联，以容纳界面组件库运行时注入的样式；脚本仍只允许同源）。
 - **管理页构建守卫**（`apps/tcode-hub/scripts/build-admin.mjs`）：产物 JS 中出现除 `http://www.w3.org/`、`https://react.dev/errors/` 之外的地址，或有内联脚本样式，构建即失败。
 - **推荐配置语义**：协议只有 `openai-chat-completions`、`openai-responses`、`anthropic-messages`；名称不区分 ASCII 大小写且唯一；更新时 `apiKey` 缺省表示保留、`null` 表示清除、字符串表示设置；管理接口只返回 `hasApiKey` 与脱敏提示，客户端接口返回明文 Key 且 `Cache-Control: no-store`；按创建顺序排列，第一项是首选（被探测、其默认模型是默认偏好）。
 - **客户端流程**（规格：`packages/ui/src/login/loginHubPresets.spec.md`）：仅当本机没有供应商（排除遗留的官方账号供应商）才请求 Hub；3 秒超时（含读取响应体）、不跟随重定向、响应严格校验且任一项不合法就整体作废；默认模型先添加；只探测第一项；任何一步失败就删除本轮创建的全部供应商（尽力而为，删除失败只记日志）并回到手动表单；每次挂载只运行一次；日志不含 Key。

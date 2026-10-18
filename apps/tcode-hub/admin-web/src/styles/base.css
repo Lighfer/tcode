@@ -1,0 +1,185 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  background: var(--color-bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "cv11", "ss01";
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+a {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--color-accent-hover);
+}
+
+::selection {
+  background: var(--color-accent-ring);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--radius-full);
+  background: var(--color-border-strong);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-quaternary);
+  background-clip: content-box;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.muted {
+  color: var(--color-text-tertiary);
+}
+
+/* 长文本（路径、模型名、IPv6、标题）在单元格内换行，不撑破表格。 */
+.wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+
+/* 只给读屏软件的文字：视觉上隐藏，仍参与可访问名称。 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/*
+ * 以下覆盖统一加上 body 前缀：Ant Design 的运行时样式在页面加载后才注入，
+ * 与本文件选择器优先级相同时会覆盖这里的规则，前缀可以稳定地取得优先权。
+ */
+
+/* 表格以细分隔线呈现，缩减行内留白，形成高密度阅读节奏。 */
+body .ant-table-wrapper .ant-table {
+  background: transparent;
+  font-size: 13px;
+}
+
+body .ant-table-wrapper .ant-table-thead > tr > th {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+body .ant-table-wrapper .ant-table-tbody > tr > td {
+  vertical-align: middle;
+}
+
+body .ant-table-wrapper .ant-table-tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+
+body .ant-table-wrapper .ant-table-cell-fix-left,
+body .ant-table-wrapper .ant-table-cell-fix-right {
+  background: var(--color-surface);
+}
+
+body .ant-table-wrapper .ant-table-thead > tr > th.ant-table-cell-fix-left,
+body .ant-table-wrapper .ant-table-thead > tr > th.ant-table-cell-fix-right {
+  background: var(--color-bg);
+}
+
+/*
+ * 表格会在高度为 0 的隐藏测量行里复制每列的标题，标题中的勾选框、说明图标等控件因此
+ * 出现在 Tab 顺序里，焦点落到看不见的位置。visibility 保留布局测量，同时让其中的控件不可聚焦。
+ */
+body .ant-table-wrapper .ant-table-measure-row {
+  visibility: hidden;
+}
+
+/* 表格放在面板内时贴边铺满，由面板提供外框。 */
+body .panel--flush .ant-table-wrapper .ant-table-container {
+  border-radius: 0;
+}
+
+body .panel--flush .ant-table-wrapper .ant-table-thead > tr > th:first-child,
+body .panel--flush .ant-table-wrapper .ant-table-thead > tr > th:last-child {
+  border-radius: 0;
+}
+
+body .ant-btn {
+  box-shadow: none;
+  font-weight: 500;
+}
+
+body .ant-btn-link {
+  font-weight: 400;
+}
+
+body .ant-form-item-label > label {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+/* 空状态说明是需要阅读的信息，颜色沿用三级文字以满足对比度要求。 */
+body .ant-empty,
+body .ant-table-wrapper .ant-table-tbody > tr.ant-table-placeholder > td {
+  color: var(--color-text-tertiary);
+}
+
+/*
+ * 系统要求减少动态效果：自研样式的过渡与动画一律取消；Ant Design 组件的动画由根部 ConfigProvider 的 motion 令牌整体关闭（见 main.tsx）。
+ * 这里不能把时长压到 0.01ms 了事：时长非零的过渡仍会被浏览器启动，而弹层定位是「先改 left/top、再读位置」，
+ * 读到的会是过渡的起点，下拉面板因此被摆到视口之外。
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

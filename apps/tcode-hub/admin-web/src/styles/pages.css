@@ -1,0 +1,213 @@
+/* 页面级布局与专用组件样式；通用组件样式见 common.css。
+   覆盖 Ant Design 组件内部结构的规则统一加 body 前缀，原因见 base.css。 */
+
+.page-note {
+  margin: calc(var(--space-2) * -1) 0 0;
+  color: var(--color-text-tertiary);
+}
+
+.clamp-2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.column-title-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cell-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.panel-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-divider);
+}
+
+/* 设置行：左侧用途与事实，右侧操作。 */
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--space-4);
+}
+
+.setting-row + .setting-row {
+  border-top: 1px solid var(--color-divider);
+}
+
+.setting-row__main {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.setting-row__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.setting-row__description {
+  margin: 2px 0 0;
+  color: var(--color-text-secondary);
+}
+
+.setting-row__facts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.setting-row__fact {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.setting-row__fact dt {
+  flex: none;
+}
+
+.setting-row__fact dt::after {
+  content: "：";
+}
+
+.setting-row__fact dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.setting-row__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.key-list {
+  max-height: 220px;
+  margin: 0;
+  padding-left: 20px;
+  overflow: auto;
+}
+
+/* 有序列表：公共市场目录的分类与插件顺序。 */
+.ordered-list {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  list-style: none;
+}
+
+.ordered-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 2px var(--space-2) 2px var(--space-3);
+}
+
+.ordered-list__item + .ordered-list__item {
+  border-top: 1px solid var(--color-divider);
+}
+
+.ordered-list__label {
+  min-width: 0;
+}
+
+.ordered-list__actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.inline-add {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/*
+ * 选择器获得焦点时，rc-select 会在它前面插入一个零尺寸的朗读用 span，
+ * 按 :first-child 设置弹性宽度会让选择器在焦点切换时先收缩再动画展开，
+ * 按钮随之移动，鼠标按下与抬起落在不同元素上，点击丢失。直接指向选择器本身。
+ */
+.inline-add > .ant-select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 技能市场。 */
+.skill-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 220px;
+}
+
+.skill-cell__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+body .skill-cell__title .ant-tag {
+  margin: 0;
+}
+
+.job-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.job-status > .muted {
+  flex-basis: 100%;
+}
+
+/* 使用统计。 */
+.usage-chart {
+  width: 100%;
+  height: 260px;
+}
+
+.usage-group-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+/* 汇总表的可选列勾选区：位于面板标题与表格之间，窄屏下换行。 */
+.column-chooser {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-divider);
+  color: var(--color-text-secondary);
+}

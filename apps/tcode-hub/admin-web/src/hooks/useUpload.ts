@@ -1,7 +1,6 @@
+import { App } from "antd";
 import { useCallback, useState } from "react";
-import { useI18n } from "../i18n/index.js";
 import { formatBytes } from "../lib/format.js";
-import { useToast } from "../components/Toast.js";
 import { useAction } from "./useAction.js";
 
 /**
@@ -14,10 +13,10 @@ export function useUpload(maxUploadBytes: number | undefined): {
   start: <T>(
     file: File,
     task: (onProgress: (fraction: number) => void) => Promise<T>,
+    onError?: (message: string) => void,
   ) => Promise<T | undefined>;
 } {
-  const { t } = useI18n();
-  const toast = useToast();
+  const { notification } = App.useApp();
   const { busy, run } = useAction();
   const [progress, setProgress] = useState(0);
 
@@ -25,20 +24,18 @@ export function useUpload(maxUploadBytes: number | undefined): {
     async <T>(
       file: File,
       task: (onProgress: (fraction: number) => void) => Promise<T>,
+      onError?: (message: string) => void,
     ): Promise<T | undefined> => {
       if (maxUploadBytes !== undefined && file.size > maxUploadBytes) {
-        toast.error(
-          t("error.fileTooLarge", {
-            size: formatBytes(file.size),
-            limit: formatBytes(maxUploadBytes),
-          }),
-        );
+        const message = `文件 ${formatBytes(file.size)} 超过 Hub 的单次上传上限 ${formatBytes(maxUploadBytes)}`;
+        if (onError) onError(message);
+        else notification.error({ title: "无法上传", description: message, duration: 0 });
         return undefined;
       }
       setProgress(0);
-      return run(() => task(setProgress));
+      return run(() => task(setProgress), onError);
     },
-    [maxUploadBytes, run, t, toast],
+    [maxUploadBytes, notification, run],
   );
 
   return { busy, progress, start };

@@ -5,7 +5,6 @@ import {
   formatBytes,
   formatDateTime,
   formatDuration,
-  interpolate,
   shortHash,
 } from "../src/lib/format.js";
 
@@ -42,11 +41,11 @@ describe("formatDuration", () => {
 
 describe("formatDateTime", () => {
   it("无效时间戳显示为占位符", () => {
-    assert.equal(formatDateTime(Number.NaN, "zh-CN"), "-");
+    assert.equal(formatDateTime(Number.NaN), "-");
   });
 
-  it("有效时间戳按语言输出非空文本", () => {
-    assert.notEqual(formatDateTime(1_700_000_000_000, "en-US"), "-");
+  it("有效时间戳输出非空文本", () => {
+    assert.notEqual(formatDateTime(1_700_000_000_000), "-");
   });
 });
 
@@ -59,10 +58,5 @@ describe("文本辅助函数", () => {
   it("fileNameOf 取路径最后一段", () => {
     assert.equal(fileNameOf("a/b/c.txt"), "c.txt");
     assert.equal(fileNameOf("c.txt"), "c.txt");
-  });
-
-  it("interpolate 替换已提供的变量并保留缺失的变量", () => {
-    assert.equal(interpolate("{a}-{b}", { a: 1 }), "1-{b}");
-    assert.equal(interpolate("无变量", undefined), "无变量");
   });
 });

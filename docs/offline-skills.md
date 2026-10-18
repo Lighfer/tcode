@@ -22,6 +22,24 @@ Python 依赖默认从内网仓库的标准索引 `http://192.168.9.164:8081/rep
 
 至少检查：在无 Node/Python 的隔离 Windows x64 环境安装；断开外网后执行实际功能；原始文件摘要一致；路径包含中文和空格；安装中断重试；新旧版本切换；个人同名冲突；卸载；Hub 下架；错误摘要和不支持平台。保留验证记录后再发布到生产 Hub。
 
+## 镜像随包技能的验证记录
+
+`package:image` 只接受 `TCODE_HUB_SKILLS_DIR` 指向的目录：`archify.tcode-skill`、`ui-ux-pro-max.tcode-skill` 与 `verification.json`。后者按技能 ID 记录 `sha256`（必须等于包文件的摘要）、`offlineExecution` 与 `originalFilesUnchanged`（都必须为 `true`），其余字段（版本、源提交、验证方法、已覆盖与未覆盖的范围、限制）供人审阅。打包脚本只核对摘要与两个布尔值，不核对证据本身，所以这两个值只能由真实验证结果得出，不能手写。
+
+目录的生成与验证流程（构建机联网，验证环境断网）：
+
+1. 在开发机用 Hub「准备上游最新版本」生成待发布包，经管理接口 `GET /admin/api/skills/<id>/draft/<sha256>` 导出并核对摘要。准备固定的是当天的上游默认分支提交，不是此前发布过的版本，所以每次都要重新验证。
+2. 独立重新下载上游文件，与包内文件逐个比对：技能源文件按上游同一提交的原始内容（Git blob 摘要或原始压缩包条目），`node.exe` 对照官方 SHASUMS256，Python 嵌入包对照 python.org 发布的 MD5 与大小。Python 嵌入包只有两处声明过的调整：`python313._pth` 被改写，并新增 `runtime/python/sitecustomize.py`。
+3. 在禁用网络、没有 Node/Python/npm 的 Windows 沙盒里，把包展开到含中文和空格的路径，用包内运行时实际执行：Archify 的 10 类示例各跑完 validate、deliver、check、browser-check 四道门禁；UI UX Pro Max 跑设计系统、各检索领域和技术栈检索；执行前后比对文件摘要。
+4. 由验证结果生成 `verification.json`，并保留沙盒的原始输出作为证据。
+
+已知限制与观察：
+
+- Archify 的 browser-check 门禁只自动识别 Chrome/Chromium，或读取环境变量 `ARCHIFY_CHROME`。只有 Edge 的终端上，`finalize` 因该门禁被跳过而以退出码 2 结束；把 `ARCHIFY_CHROME` 指向 `msedge.exe` 后全部通过。客户端不设置这个变量，这个差异尚未处理。
+- UI UX Pro Max 的随包 Python 首次运行会在 `runtime/python/__pycache__/` 写入 `sitecustomize` 的字节码缓存（禁止字节码的开关由该文件自己设置，对它本身已经太晚）；上游原始文件与运行时原有文件均未改动。
+- Hub 的准备流程在清单里固定写 `offlineVerified: true`，这是声明，不是测量。
+- 沙盒验证只覆盖上面的步骤 1 至 4。上文「发布验证」清单中的安装中断重试、新旧版本切换、个人同名冲突、卸载、Hub 下架、错误摘要和不支持平台没有在这一流程里执行；沙盒是 Windows 10 企业版映像，不是 Windows 11 或真实终端。这些项目在发布到生产 Hub 前仍需逐项完成。
+
 <!-- upstream-sync-aac475 -->
 
 ## 聚合文档与 Visualize 随包内容

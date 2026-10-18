@@ -9,7 +9,6 @@ import {
 } from "../src/lib/jsonText.js";
 import { isPlaintextRemoteOrigin } from "../src/lib/origin.js";
 import { pathToRoute, routeToPath, ROUTE_IDS } from "../src/routes.js";
-import { resolveAppliedTheme, resolveThemeMode } from "../src/theme.js";
 
 describe("页面路由", () => {
   it("路径与路由互相还原", () => {
@@ -26,22 +25,6 @@ describe("页面路由", () => {
     assert.equal(pathToRoute("/admin/plugins/"), "plugins");
     assert.equal(pathToRoute("/admin/unknown"), "overview");
     assert.equal(pathToRoute("/admin/plugins/extra"), "overview");
-  });
-});
-
-describe("固定亮色", () => {
-  it("旧偏好不再改变管理台主题", () => {
-    assert.equal(resolveThemeMode("light"), "light");
-    assert.equal(resolveThemeMode("dark"), "light");
-    assert.equal(resolveThemeMode(null), "light");
-    assert.equal(resolveThemeMode("sepia"), "light");
-  });
-
-  it("系统深色和旧深色模式均不能启用暗色", () => {
-    assert.equal(resolveAppliedTheme("system", true), "light");
-    assert.equal(resolveAppliedTheme("system", false), "light");
-    assert.equal(resolveAppliedTheme("light", true), "light");
-    assert.equal(resolveAppliedTheme("dark", false), "light");
   });
 });
 

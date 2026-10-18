@@ -1,4 +1,3 @@
-import type { HubSkillListing } from "@tcode/shared/hub-skills";
 import { toStaticApiPath } from "../lib/updatePath.js";
 import { request, upload } from "./client.js";
 import type {
@@ -10,12 +9,16 @@ import type {
   ModelVersion,
   PluginEntry,
   OfficialMirrorStatus,
+  ProbeResult,
   ProviderPresetEntry,
   ProviderPresetPayload,
+  ProviderProbePayload,
   SceneEntry,
   SaveSceneItemInput,
   ShareEntry,
+  SkillsView,
   StaticListing,
+  TerminalRemovalResult,
   UploadedStaticFile,
 } from "./types.js";
 
@@ -32,19 +35,8 @@ function pluginQuery(archivePath: string, category: string): string {
 
 /** 管理接口的类型化入口：页面只经由它访问 Hub，不直接拼接请求。 */
 export const api = {
-  skills: () =>
-    request<{
-      skills: HubSkillListing[];
-      drafts: HubSkillListing[];
-      sources: {
-        id: string;
-        name: string;
-        description: string;
-        repository: string;
-        runtime: string;
-      }[];
-      jobs: { id: string; status: string; stage: string; error?: string }[];
-    }>("GET", "/skills"),
+  skills: () => request<SkillsView>("GET", "/skills"),
+
   prepareSkill: (id: string) => request("POST", "/skills/prepare/" + encodeURIComponent(id)),
   publishSkill: (id: string, sha256: string) =>
     request("POST", "/skills/" + encodeURIComponent(id) + "/publish", {
@@ -67,6 +59,12 @@ export const api = {
     ),
   terminals: () =>
     request<{ terminals: TerminalEntry[]; modelVersion: ModelVersion }>("GET", "/terminals"),
+  removeTerminals: (ids: readonly string[], dryRun: boolean) =>
+    request<TerminalRemovalResult>("POST", "/terminals/delete", { json: { ids, dryRun } }),
+  cleanupTerminals: (offlineDays: number, dryRun: boolean) =>
+    request<TerminalRemovalResult>("POST", "/terminals/cleanup", {
+      json: { offlineDays, dryRun },
+    }),
   messages: () => request<{ messages: MessageEntry[] }>("GET", "/messages"),
   publishMessage: (payload: MessagePayload) =>
     request<{ message: MessageEntry }>("POST", "/messages", { json: payload }),
@@ -104,6 +102,8 @@ export const api = {
     }),
   deleteProviderPreset: (id: string) =>
     request<{ removed: boolean }>("DELETE", `/provider-presets/${encodeURIComponent(id)}`),
+  probeProvider: (payload: ProviderProbePayload) =>
+    request<ProbeResult>("POST", "/provider-presets/probe", { json: payload }),
 
   plugins: () => request<{ plugins: PluginEntry[] }>("GET", "/plugins"),
   pluginMirror: () => request<OfficialMirrorStatus>("GET", "/plugin-mirror"),

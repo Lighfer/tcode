@@ -1,0 +1,192 @@
+/* 模型配置编辑抽屉的整体布局：左侧连接、连通测试与模型清单；右侧参数编辑器的样式在 model-editor.css。覆盖 Ant Design 内部结构的规则加 body 前缀，原因见 base.css。 */
+
+/* 窄屏：单列，抽屉整体滚动。 */
+.preset-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.preset-layout__side,
+.preset-layout__editor {
+  min-width: 0;
+}
+
+.preset-layout__side > .form-section:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.preset-layout__editor {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-divider);
+}
+
+/* 宽屏：两栏各自滚动，连接信息与模型清单始终在视野内，右侧参数再长也不会把清单顶走。 */
+@media (width >= 900px) {
+  body .preset-drawer .ant-drawer-body {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  body .preset-drawer .ant-drawer-body > form {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .preset-drawer .form-drawer__error {
+    margin: var(--space-3) var(--space-6) 0;
+  }
+
+  .preset-layout {
+    flex: 1;
+    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+    gap: 0;
+    min-height: 0;
+  }
+
+  .preset-layout__side,
+  .preset-layout__editor {
+    padding: var(--space-5) var(--space-6);
+    overflow-y: auto;
+  }
+
+  .preset-layout__editor {
+    border-top: 0;
+    border-left: 1px solid var(--color-divider);
+  }
+}
+
+/* 连通测试 */
+.probe-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.probe-panel__bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.probe-panel__note {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.probe-panel__detail {
+  margin-top: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.probe-panel__stale {
+  margin-top: var(--space-1);
+  color: var(--color-warning);
+  font-weight: 500;
+}
+
+body .probe-panel__add {
+  margin-top: var(--space-2);
+}
+
+/* 模型清单 */
+body .model-add-box {
+  width: 100%;
+}
+
+.model-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-right: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.model-row--selected {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-soft);
+}
+
+.model-row__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.model-row:not(.model-row--selected) .model-row__main:hover {
+  background: var(--color-hover);
+}
+
+.model-row__id {
+  font-weight: 500;
+}
+
+.model-row__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.model-row__default {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.model-row__default input {
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.model-list__empty,
+.model-editor__empty {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-5) var(--space-4);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  text-align: center;
+}
+
+.model-editor__empty {
+  margin-top: 0;
+  padding-block: var(--space-8);
+}

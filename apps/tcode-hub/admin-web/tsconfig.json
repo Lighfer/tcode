@@ -3,6 +3,9 @@
   "compilerOptions": {
     "outDir": "dist/tsc",
     "rootDir": ".",
+    // Ant Design 没有 exports 映射，nodenext 无法解析 antd/locale/* 等子路径；管理页由 Vite 打包，使用 bundler 解析。
+    "module": "esnext",
+    "moduleResolution": "bundler",
     "lib": ["es2025", "dom", "dom.iterable"],
     "jsx": "react-jsx",
     "noEmit": true,

@@ -36,7 +36,8 @@
         "test/**/*.test.ts",
         "admin-web/test/**/*.test.ts"
       ],
-      "ignore": ["admin-web/src/env.d.ts"]
+      "ignore": ["admin-web/src/env.d.ts"],
+      "ignoreDependencies": ["@fontsource-variable/inter"]
     }
   },
   "ignore": [".agents/**", "docs/**", "packages/ui/src/components/**"]

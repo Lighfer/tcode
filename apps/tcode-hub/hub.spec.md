@@ -207,6 +207,23 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
   不要填写个人或高权限 Key；模型服务无需鉴权时留空即可。管理接口与管理页不回显 Key：列表只返回 `hasApiKey` 与
   `apiKeyHint`（Key 不少于 12 个字符时为 `••••` 加末 4 位，否则只有 `••••`）；编辑时 `apiKey` 缺省表示保持原值。
   管理页在 Key 输入处给出同样的警告。
+- **上游探测**（管理页「测试连接并获取模型列表」）：`POST /admin/api/provider-presets/probe`，请求体
+  `{ apiType, baseUrl, apiKey?, presetId? }`。由 Hub 服务端向表单里的接口地址发**一次** `GET` 模型列表请求，
+  只在管理员点击时发出，没有定时与自动探测，也不发模型推理请求（不消耗 Token，没有模型「试运行」）。
+  - 地址与请求头沿用客户端取模型列表的约定：地址以 `/models` 结尾则原样使用；Anthropic 协议在地址未以 `/v1`
+    结尾时补 `/v1/models`；其余补 `/models`。有 Key 时 Anthropic 协议带 `x-api-key` 与 `anthropic-version`，
+    其余带 `Authorization: Bearer`；无 Key 不带鉴权头。
+  - 不跟随重定向（收到 3xx 按失败返回，避免把 Key 带到未登记的地址）、不配置代理、不读取任何终端数据；
+    超时 15 秒，响应体最多读取 2 MiB，超出按失败处理。
+  - 响应正文不原样返回，只提取模型 ID、上下文长度（`context_length`、`context_window`、`max_model_len`）与
+    最大输出（`max_output_tokens`、`max_completion_tokens`），最多 1000 项（超出时 `truncated: true`）。
+  - `apiKey` 缺省且给出 `presetId` 时使用该配置已保存的 Key，但只在提交的地址（规范化后）与已保存地址相同时；
+    地址不同返回 400，防止借已保存的 Key 探测其他地址。Key 不写入日志与响应。
+  - 成功信封的 `data` 为 `{ ok, status, latencyMs, url, kind, message, models, truncated }`，`kind` 取
+    `ok`、`auth`、`not-found`、`redirect`、`http-error`、`timeout`、`network`、`tls`、`invalid-response` 之一；
+    探测失败仍是 HTTP 200（结果就是失败原因），输入非法 400，`presetId` 不存在 404。
+  - 结果反映 Hub 所在网络，不代表终端网络可达。这是 Hub 向管理员显式填写并点击测试的模型服务地址发出的请求，
+    属于允许的运行时访问范围，不访问任何其他地址；测试只对回环地址上的模拟上游进行。
 - 本版欢迎页读取既有 Host 的本地 View，不等待 Hub 网络请求；无缓存、空快照或 Hub 故障时静默保留手动表单。
   持续同步与最后有效缓存由安装级控制监督器拥有，详见 `packages/provider/hub-managed-models.spec.md` 与
   `packages/ui/src/login/loginHubPresets.spec.md`；旧接口的兼容响应由 `test/providerPresetsClientContract.test.ts` 固定。
@@ -327,8 +344,9 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
   其主机必须是请求自身的 `Host`、反向代理声明的 `X-Forwarded-Host` 或 `HUB_PUBLIC_URL` 的主机之一，
   否则返回 403；Bearer 凭据不受此限。
 - `/admin/api/*` 响应一律 `Cache-Control: no-store`；管理页入口带 `Content-Security-Policy`
-  （`default-src 'self'; img-src 'self' data:; frame-ancestors 'none'`）、`X-Content-Type-Options: nosniff`
-  与 `Referrer-Policy: no-referrer`。
+  （`default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`）、
+  `X-Content-Type-Options: nosniff` 与 `Referrer-Policy: no-referrer`。`style-src` 放开内联样式，
+  因为管理页组件库在运行时向文档插入样式；脚本仍只允许同源，不放开 `unsafe-inline` 与 `unsafe-eval`。
 - 令牌、会话标识与上传内容不进入日志；访问日志格式不变（方法、路径、状态码、耗时）。
 - 传输安全：内网默认是 http，令牌与会话 Cookie 明文经过网络，同网段可被嗅探。需要防嗅探时在前面放 TLS 反向代理
   并设置 `HUB_PUBLIC_URL`，或只在受信任网络内使用。
@@ -336,18 +354,19 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 
 ### 管理页
 
-- 位置：`HUB_ADMIN_WEB_DIR` 下的 React 单页应用（源码 `apps/tcode-hub/admin-web`，构建产物 `dist/admin`）。
+- 位置：`HUB_ADMIN_WEB_DIR` 下的 React + Ant Design 单页应用（源码 `apps/tcode-hub/admin-web`，构建产物 `dist/admin`）。
   `GET|HEAD /admin` 与不带扩展名的 `/admin/*` 返回入口页（`no-cache`），`/admin/assets/*` 带哈希资源
   `immutable`；目录不存在时页面路由返回 404「管理页未部署」，`/admin/api/*` 不受影响。
 - 管理页由 `build:admin` 构建并检查同源资源；入口禁止内联脚本与样式，脚本中的外部地址只允许
   `http://www.w3.org/`（SVG 命名空间）与 `https://react.dev/errors/`（错误说明字符串），其余地址使构建失败。
-- 界面固定中文和亮色，忽略旧语言／主题偏好与系统深色设置，不提供语言／主题切换；视觉遵循仓库 `DESIGN.md`。
-- 页面：概览、客户端配置、场景模板、模型配置、插件市场、终端管理、消息推送、会话分享、更新源。
-  各页采用用途说明、业务选项与表单；JSON 只用于文件导入／导出，具体规则见 `admin-web/admin-ux.spec.md`。
-- 320px 起的窄屏不产生页面级横向滚动；页头操作按可用宽度换行，概览标签和值纵向排列，长状态提示完整换行。
+- 界面固定中文和亮色，忽略旧语言／主题偏好与系统深色设置，不提供语言／主题切换；视觉与交互规则见 `admin-web/admin-ux.spec.md`。
+- 页面（侧栏分组）：概览；客户端（模型配置、客户端配置、场景模板）；内容分发（技能市场、插件市场、更新源、会话分享）；
+  终端（终端管理、消息推送、使用统计）。页面只展示数据、操作、状态与必要的字段级说明，不放用途副标题；
+  JSON 只用于文件导入／导出，具体规则见 `admin-web/admin-ux.spec.md`。
+- 320px 起的窄屏不产生页面级横向滚动；960px 以下导航收入顶部菜单抽屉，页头操作按可用宽度换行，
+  概览的系统信息键值面板标签和值纵向排列，长状态提示完整换行。
   表格名称或路径列至少保留 160px，长名称可正常换行，不能压成逐字纵排；表格短状态标签保持单行。
-  表格可在自身容器内横向滚动，手机导航可展开和收起。
-  管理台不增加页脚，退出入口保留在框架中。
+  表格可在自身容器内横向滚动。管理台不增加页脚，退出入口位于侧栏底部的账户区。
 
 ### 管理接口
 
@@ -369,6 +388,9 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 | `POST /provider-presets`        | 请求体 `{ name, apiType, baseUrl, modelIds, defaultModelId?, apiKey? }`，返回 `{ preset }`；字段非法 400，名称重复 409                                                                                  |
 | `PUT /provider-presets/{id}`    | 字段同上，整体替换；`apiKey` 缺省保持原值、`null` 清除、字符串设置新值；不存在 404，名称与其它配置重复 409                                                                                              |
 | `DELETE /provider-presets/{id}` | 删除；不存在返回 404                                                                                                                                                                                    |
+| `POST /provider-presets/probe`  | 上游探测：向表单中的接口地址发一次模型列表 `GET`，返回连通结果与模型 ID，规则见「模型配置」                                                                                                             |
+| `POST /terminals/delete`        | 请求体 `{ ids, dryRun? }`，删除所选离线终端及其用量明细；含在线终端返回 409，规则见「持续控制、终端管理与消息推送」                                                                                     |
+| `POST /terminals/cleanup`       | 请求体 `{ offlineDays, dryRun? }`，清理超过天数未连接的终端及其用量明细                                                                                                                                 |
 | `GET /plugins`                  | 已发布插件：名称、版本、分类、大小、sha256、压缩包内目录、发布/更新时间、清单展示字段                                                                                                                   |
 | `POST /plugins?path=&category=` | 请求体为 zip 字节（`Content-Type: application/zip`），校验规则与 `plugin add` 一致；校验失败 400 并给出原因                                                                                             |
 | `DELETE /plugins/{名称}`        | 下架并删除包文件；未发布返回 404                                                                                                                                                                        |
@@ -437,6 +459,13 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 | 路径含 `..`、编码后的 `..`、反斜杠、隐藏段、超长                               | 400，未写入任何文件                                               |
 | 上传超过 `HUB_ADMIN_MAX_UPLOAD_MB`                                             | 413，无残留文件                                                   |
 | 管理页目录存在 / 不存在                                                        | `/admin` 返回入口页与安全头 / 404，接口仍可用                     |
+| 终端删除先 `dryRun` 再执行                                                     | 预览与实际计数一致；终端、用量明细、送达记录消失，消息保留        |
+| 删除列表含在线终端                                                             | 409，所有终端与用量保持不变                                       |
+| 清理超过阈值天数未连接的终端（含 `dryRun`）                                    | 只删早于阈值者；`dryRun` 不写库；天数越界 400                     |
+| 已删除的终端再次同步                                                           | 重新登记为新终端，首次登记时间为此刻                              |
+| 探测可用的模拟上游                                                             | `ok`，返回模型 ID 与上下文长度；请求只有一次 `GET` 且头符合约定   |
+| 探测遇到 401、404、3xx、超时、拒绝连接、超大响应、非 JSON                      | 依次归为 `auth`、`not-found`、`redirect`、`timeout`、`network`……  |
+| 探测使用已保存 Key 但地址与已保存地址不同 / `presetId` 不存在                  | 400 / 404，不发出任何请求                                         |
 
 ## 管理命令
 
@@ -504,6 +533,11 @@ CLI 是始终可用的管理入口（不依赖 `HUB_ADMIN_TOKEN`）；网页管�
   Windows 上若没有原生 docker，脚本改用 `wsl.exe -e docker`，并用 `wslpath` 转换构建上下文与输出路径；
   两种方式都不可用时直接报错，不静默降级。
 - 默认先执行 `pnpm --dir apps/tcode-hub bundle` 保证 `dist` 与源码一致；`--skip-bundle` 仅用于刚构建完的重复打包。
+- `dist/skills` 由环境变量 `TCODE_HUB_SKILLS_DIR` 指向的目录生成（`scripts/stage-skill-bundles.mjs`）：目录须含
+  `archify.tcode-skill`、`ui-ux-pro-max.tcode-skill` 与 `verification.json`，后者对每个技能记录与包文件一致的
+  `sha256`，且 `offlineExecution`、`originalFilesUnchanged` 均为 `true`，否则在接触 Docker 之前就报错停止。
+  脚本只核对摘要与这两个布尔值，不核对证据本身，因此它们只能由真实验证结果得出；生成与验证流程见
+  `docs/offline-skills.md`。
 
 ### 静态自检
 
@@ -514,7 +548,7 @@ CLI 是始终可用的管理入口（不依赖 `HUB_ADMIN_TOKEN`）；网页管�
 2. 镜像配置的 `architecture` 与 `os` 和目标平台一致，`Entrypoint` 为 `["node","hub.mjs"]`、`Cmd` 为 `["serve"]`、
    `WorkingDir` 为 `/app`，环境变量含 `HUB_HOST=0.0.0.0`、`HUB_PORT=51234`、`HUB_DATA_DIR=/data`；
 3. 层内 `usr/local/bin/node` 与 `bin/busybox` 的 ELF 头 `e_machine` 与目标平台一致（arm64 为 183，amd64 为 62）；
-4. 层内 `app/hub.mjs`、`app/web/**` 与 `app/admin/**` 逐文件的 SHA-256 与构建机 `dist/` 完全一致，无缺失也无多余文件。
+4. 层内 `app/hub.mjs`、`app/web/**`、`app/admin/**` 与 `app/skills/**` 逐文件的 SHA-256 与构建机 `dist/` 完全一致，无缺失也无多余文件。
 
 层按魔数区分 gzip 与未压缩 tar（实测 Docker 29.8.0 的 `buildx --output type=docker` 产出的层全部是 gzip），
 自检按流式解压后遍历，同一路径在后出现的层里覆盖先出现的层；tar 头支持 ustar 前缀、PAX 与 GNU 长文件名。
@@ -544,6 +578,10 @@ CLI 是始终可用的管理入口（不依赖 `HUB_ADMIN_TOKEN`）；网页管�
 10. 启用管理台后检查入口、CSP、脚本、未登录 401、令牌登录、概览与更新文件上传/下载/删除。
 11. 登记模型配置后，客户端响应含 Key 且禁止缓存，管理响应只含脱敏提示；修改名称时保留 Key，
     设置 `apiKey: null` 清除，重新设置后持久化；容器重启后配置与管理会话仍在，可继续管理。
+
+首次启动要先登记随包技能再开始监听（amd64 容器实测约 10 秒，耗时在校验与解码，与数据卷的磁盘无关；
+重启时摘要已处理过，约 1 秒），所以检查脚本先等待 Hub 开始监听，最长 120 秒；等待窗口短于首次启动耗时，
+首个检查就会在较慢的机器上误判失败（限制容器为 0.4 核可稳定复现）。
 
 冒烟状态顺序：管理接口写入 → SQLite 持久化 → 客户端读取 → 容器重启 → 原会话读取/删除 → 主动注销后拒绝 → 新会话可登录。
 SQLite 是推荐配置与管理会话摘要的唯一所有者；测试只经 HTTP 契约操作，不增加第二份业务状态。
@@ -612,6 +650,18 @@ arm64 包在构建机上无法运行（本项目不要求也不注册 QEMU）。
 - 管理接口继续受已有令牌与 CSRF 守卫保护；消息/终端信息不成为新的审计或互联网数据上报通道。
   `GET /admin/api/terminals` 返回最小终端列表与当前模型版本；`GET /admin/api/messages` 返回最近 200 条发布记录与确认计数；
   `POST /admin/api/messages` 发布上述纯文本消息。同样适用未登录拒绝、管理台关闭 404 和 Cookie 写请求守卫。
+- **终端删除与清理**：`POST /admin/api/terminals/delete` 请求体 `{ ids, dryRun? }`（1–200 个安装标识）；
+  `POST /admin/api/terminals/cleanup` 请求体 `{ offlineDays, dryRun? }`（整数 1–3650），选中 `last_seen_at`
+  早于「当前时间减去天数」的终端。两者都在成功信封里返回 `{ dryRun, terminals, usageRecords, deliveries }`：
+  将要（`dryRun: true`）或实际删除的终端数、其用量明细条数与消息送达记录条数；`dryRun` 只统计，不写库。
+  - 删除在同一事务内先删用量明细，再删终端；消息送达记录由外键级联删除，消息本身保留，其「已确认 x / y」
+    随收件人减少而变化。
+  - 在线终端（最近 45 秒有心跳）不能删除：`delete` 的 `ids` 含在线终端时返回 409 且不删除任何数据；
+    `cleanup` 的阈值天然排除在线终端。`ids` 里不存在的标识跳过，不报错。
+  - 删除不可恢复。仍在运行的客户端会在下一次心跳重新登记为新终端，并补传本地仍保留的用量；
+    因重装或多个配置目录而遗留、不会再连接的旧安装标识，删除后其用量明细同时消失。
+  - 终端表中同一安装标识始终只有一行（主键加 upsert）；同一台机器出现多行，是因为它持有多个安装标识
+    （各配置目录各有一份标识文件），Hub 不按 IP 合并，也不据此删除。
 
 ## 官方插件镜像与可视化管理
 
@@ -641,8 +691,9 @@ arm64 包在构建机上无法运行（本项目不要求也不注册 QEMU）。
 - 模型配置页展示连接凭据、模型能力参数和受管同步规则。
 - 配置、场景默认通过真实业务表单编辑；JSON 只用于文件导入/导出，不要求管理员手写。
 - 所有管理页固定中文和亮色，适配桌面与手机；旧语言／主题偏好不再生效。详细规则见 `admin-web/admin-ux.spec.md`。
-- 当前客户端确实消费的配置为 `desktopContextPrompt`（`enabled` 开关与可选 `config_version`，桌面端按最长一小时缓存刷新）。配置页展示用途、默认值和生效时机。
-  历史其他键保留导入/导出兼容但明确标为“当前客户端未消费”；不能将 pluginStoreOrder、账号或闲时配置描述为可用功能。
+- 当前客户端确实消费的配置为 `desktopContextPrompt`（`enabled` 开关与可选 `config_version`，桌面端按最长一小时缓存刷新）
+  与 `pluginStoreOrder`（公共市场目录顺序，客户端在打开市场或手动刷新时读取，见 `client-configuration-scope.spec.md`）。配置页展示用途、默认值和生效时机。
+  历史其他键保留导入/导出兼容但明确标为“当前客户端未消费”；不能将账号或闲时配置描述为可用功能。
   `desktopContextPrompt` 写入必须包含布尔 enabled，config_version 如存在须为有限长度文本，校验先于写入；既有错误值仍可删除恢复默认。
 - 导入文件校验对象保留键、有限数字和嵌套深度，失败保留未保存草稿。配置导入走 `PUT /admin/api/config`，
   请求体 `{ overrides }`；复用 ClientConfigStore 校验所有字段后原子合并，不删除未包含项。
@@ -656,7 +707,7 @@ arm64 包在构建机上无法运行（本项目不要求也不注册 QEMU）。
   ScenesStore 在事务内核对原版本、目标身份冲突与当前场景的有效引用，只修改该条，updated_at 单调递增。
   冲突返回 409 并保留草稿；结构校验返回 400，存储等未预期故障返回通用 500，不把内部故障误报为草稿错误；删除使用 `DELETE /admin/api/scenes/:namespace/:scene` 与已读版本核对。
   文件整体导入仍走原 replaceAll，并明确预览与确认整体替换，不将单条编辑变成旧列表的整体覆盖。
-- 终端页使用可搜索、可按在线状态筛选的终端卡片，展示 IP、系统/架构、TCode 版本、安装 ID、首次/最后在线和同步状态；
+- 终端页使用可搜索、可按在线状态、系统与架构筛选的多选表格，列出 IP、系统/架构、TCode 版本、安装 ID、首次/最后在线和同步状态；
   不要求手写筛选条件。消息页用选项切换指定/全部终端、勾选收件人、选择有效期、输入标题和纯文本正文。
   发布前预览实际内容、收件人数和到期时间；网络失败时保留同一发布请求便于幂等重试，内容变化才使用新请求 ID。
   等待发布响应期间禁用发送与关闭，包括原生 Esc 关闭，避免隐藏预览后无法继续重试；响应结束后恢复取消/重试。
@@ -664,6 +715,6 @@ arm64 包在构建机上无法运行（本项目不要求也不注册 QEMU）。
 
 # 0.0.10 功能变更
 
-模型目录发布功能退役：移除管理页、管理接口、CLI 命令、概览计数与自动下发的远端目录地址；客户端改为只用随包基础规则及受管模型参数。旧数据不自动删除但不再参与运行。思考深度、输出限制、图片上限等继续在具体受管模型配置。
+模型目录发布功能退役：移除管理页、管理接口、CLI 命令、概览计数与自动下发的远端目录地址；客户端改为只用客户端内置规则及受管模型参数。旧数据不自动删除但不再参与运行。思考深度、输出限制、图片上限等继续在具体受管模型配置。
 
 新增独立技能市场，协议与验收见 `offline-skills.spec.md`，分阶段计划见 `../../docs/release-010-plan.md`。个人模型密钥不进入 Hub。

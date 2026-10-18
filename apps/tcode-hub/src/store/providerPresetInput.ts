@@ -153,6 +153,35 @@ function parseApiKey(value: unknown): string | null | undefined {
   return value;
 }
 
+/** 上游探测的输入：地址与协议同模型配置的约束，Key 与保存时的 Key 约束一致。 */
+interface ProviderProbeInput {
+  apiType: ProviderPresetApiType;
+  baseUrl: string;
+  apiKey: string | null;
+  /** 未提交 Key 时改用该配置已保存的 Key，前提是地址没有改动。 */
+  presetId: string | null;
+}
+
+export function parseProviderProbeInput(body: unknown): ProviderProbeInput {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    throw new ProviderPresetInputError("请求体必须是 JSON 对象");
+  }
+  const fields = body as Record<string, unknown>;
+  if (
+    fields.presetId !== undefined &&
+    fields.presetId !== null &&
+    typeof fields.presetId !== "string"
+  ) {
+    throw new ProviderPresetInputError("presetId 必须是字符串");
+  }
+  return {
+    apiType: parseApiType(fields.apiType),
+    baseUrl: parseBaseUrl(fields.baseUrl),
+    apiKey: parseApiKey(fields.apiKey) ?? null,
+    presetId: fields.presetId ?? null,
+  };
+}
+
 export function parseProviderPresetInput(body: unknown): ProviderPresetInput {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new ProviderPresetInputError("请求体必须是 JSON 对象");

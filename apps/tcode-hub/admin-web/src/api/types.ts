@@ -1,12 +1,29 @@
 /** 管理接口的响应结构，与 Hub 的 `/admin/api/*` 保持一致。 */
-import type { PresetModelSettings } from "../../../src/contract.js";
+import type { HubSkillListing } from "@tcode/shared/hub-skills";
+import type { PresetModelSettings, TerminalRemovalSummary } from "../../../src/contract.js";
 
 export type {
   HubTerminalInfo as TerminalEntry,
   HubMessageView as MessageEntry,
   PublishHubMessageInput as MessagePayload,
   HubModelVersion as ModelVersion,
+  ProbeKind,
+  ProbeModel,
+  ProbeResult,
 } from "../../../src/contract.js";
+
+/** 删除或清理终端的结果；`dryRun` 为 true 时数量是预览，没有改动任何数据。 */
+export interface TerminalRemovalResult extends TerminalRemovalSummary {
+  dryRun: boolean;
+}
+
+/** 探测上游模型服务的请求：地址与协议取自表单，未输入 Key 时可指定已保存配置沿用其 Key。 */
+export interface ProviderProbePayload {
+  apiType: ProviderPresetApiType;
+  baseUrl: string;
+  apiKey?: string;
+  presetId?: string;
+}
 
 export interface HubOverview {
   dataDir: string;
@@ -113,3 +130,17 @@ export interface UploadedStaticFile {
 }
 export type { OfficialMirrorStatus } from "../../../src/contract.js";
 export type { SaveSceneItemInput } from "../../../src/contract.js";
+
+/** 技能市场：已发布、待发布、官方来源与准备任务。 */
+export interface SkillsView {
+  skills: HubSkillListing[];
+  drafts: HubSkillListing[];
+  sources: {
+    id: string;
+    name: string;
+    description: string;
+    repository: string;
+    runtime: string;
+  }[];
+  jobs: { id: string; status: string; stage: string; error?: string }[];
+}

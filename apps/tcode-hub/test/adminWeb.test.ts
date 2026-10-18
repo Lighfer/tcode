@@ -43,7 +43,12 @@ describe("管理页静态资源", () => {
       assert.equal(response.headers.get("referrer-policy"), "no-referrer");
       const policy = response.headers.get("content-security-policy") ?? "";
       assert.match(policy, /default-src 'self'/);
+      assert.match(policy, /style-src 'self' 'unsafe-inline'/);
       assert.match(policy, /frame-ancestors 'none'/);
+      // 只有样式放宽内联；脚本不得出现 unsafe-inline / unsafe-eval，也不得指向外部来源。
+      assert.doesNotMatch(policy, /script-src/);
+      assert.doesNotMatch(policy, /unsafe-eval/);
+      assert.doesNotMatch(policy, /https?:/);
     }
   });
 

@@ -1,0 +1,318 @@
+/* 概览页面：整体排版、指标卡、趋势与待处理。排行、分布、入口卡与系统信息在 overview-panels.css。
+   覆盖 Ant Design 组件内部结构的规则统一加 body 前缀，原因见 base.css。 */
+
+/* 面板内的加载与失败占位比整页的更紧凑，避免撑高一行。 */
+.overview-row .state-block {
+  padding: var(--space-6) var(--space-4);
+}
+
+/* 概览按内容区（而不是窗口）的宽度排版：侧栏展开或收起时，每一行都能铺满，不留空列。
+   各档位的卡片宽度都不小于 170px，足够容纳数字与说明。 */
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  container: overview / inline-size;
+}
+
+/* 五张指标卡：手机单列；两列时最后一张通栏；中等宽度上二下三；宽屏一行五张。 */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@container overview (width >= 440px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kpi-grid > .kpi-card:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container overview (width >= 640px) {
+  .kpi-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .kpi-grid > .kpi-card {
+    grid-column: span 2;
+  }
+
+  .kpi-grid > .kpi-card:nth-child(-n + 2) {
+    grid-column: span 3;
+  }
+
+  .kpi-grid > .kpi-card:last-child {
+    grid-column: span 2;
+  }
+}
+
+@container overview (width >= 1000px) {
+  .kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .kpi-grid > .kpi-card,
+  .kpi-grid > .kpi-card:nth-child(-n + 2),
+  .kpi-grid > .kpi-card:last-child {
+    grid-column: auto;
+  }
+}
+
+.kpi-card {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.kpi-card:hover {
+  border-color: var(--color-accent-border);
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.1);
+}
+
+.kpi-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 14px var(--space-4) var(--space-3);
+}
+
+.kpi-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.kpi-card__label {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.kpi-card__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 14px;
+}
+
+/* 数字较长、与走势线同行放不下时，走势线换到下一行靠右，数字不被挤出卡片。 */
+.kpi-card__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  min-height: 36px;
+}
+
+.kpi-card__value {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 36px;
+  letter-spacing: -0.01em;
+}
+
+.kpi-card__unit {
+  color: var(--color-text-tertiary);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.kpi-card__hint {
+  min-height: 18px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.kpi-card--warn {
+  border-color: var(--color-warning-border);
+}
+
+.kpi-card--warn .kpi-card__icon {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.kpi-card--warn .kpi-card__value {
+  color: var(--color-warning);
+}
+
+.sparkline {
+  display: block;
+  flex: 1 1 56px;
+  min-width: 56px;
+  max-width: 96px;
+  height: 32px;
+  margin-left: auto;
+}
+
+.sparkline__area {
+  fill: var(--color-accent-soft);
+  stroke: none;
+}
+
+.sparkline__line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kpi-card--warn .sparkline__area {
+  fill: var(--color-warning-soft);
+}
+
+.kpi-card--warn .sparkline__line {
+  stroke: var(--color-warning);
+}
+
+/* 同一行的面板等高：内容少的面板被拉伸，不在下方留白。 */
+.overview-row {
+  display: grid;
+  align-items: stretch;
+  gap: var(--space-4);
+}
+
+.overview-row--trend {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container overview (width >= 760px) {
+  .overview-row--trend {
+    grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  }
+}
+
+/* min(340px, 100%)：内容区不足 340px 的手机上取整行宽度，避免网格撑出横向滚动条。 */
+.overview-row--ranking {
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+}
+
+.overview-row > .panel,
+.overview-side > .panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.overview-row > .panel > .panel__body,
+.overview-side > .panel > .panel__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+/* 右侧一列：待处理按内容定高，版本分布占满余下高度，趋势图随行高伸缩。 */
+.overview-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.overview-side > .panel:last-child {
+  flex: 1;
+}
+
+.overview-row .usage-chart {
+  flex: 1;
+  height: auto;
+  min-height: 260px;
+  overflow: hidden;
+}
+
+.attention-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attention-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.attention-item + .attention-item {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-divider);
+}
+
+.attention-item__icon {
+  display: inline-flex;
+  flex: none;
+  padding-top: 4px;
+  font-size: 14px;
+}
+
+.attention-item__icon--error {
+  color: var(--color-danger);
+}
+
+.attention-item__icon--warning {
+  color: var(--color-warning);
+}
+
+.attention-item__icon--info {
+  color: var(--color-accent);
+}
+
+.attention-item__text {
+  flex: 1;
+  min-width: 0;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+body .attention-item .ant-btn {
+  flex: none;
+  height: 22px;
+  padding: 0;
+}
+
+.attention-empty {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 120px;
+  color: var(--color-success);
+}
+
+.attention-empty__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-success-soft);
+  font-size: 12px;
+}

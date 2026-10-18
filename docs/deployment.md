@@ -31,6 +31,8 @@ pnpm --dir apps/tcode-hub package:image                          # Linux ARM64�
 pnpm --dir apps/tcode-hub package:image --platform linux/amd64   # 服务器是 AMD64 时
 ```
 
+打包前需要设置环境变量 `TCODE_HUB_SKILLS_DIR`，指向已完成离线验证的技能包目录（含 `verification.json`、`archify.tcode-skill`、`ui-ux-pro-max.tcode-skill`，生成与验证方法见 [offline-skills.md](./offline-skills.md)「镜像随包技能的验证记录」）；缺少时脚本在构建镜像之前就会报错停止。构建 arm64 包时，Docker 要从 Docker Hub 拉取 `node:24-alpine` 的 arm64 变体，构建机需要能访问它。
+
 产物在 `apps/tcode-hub/dist/release/`：`tcode-hub-<版本>-linux-<arm64|amd64>.tar.gz` 与同名 `.sha256`。
 脚本会做静态自检，通过才生成压缩包。**arm64 包没有在 arm64 环境运行过**，首次部署后请按第 3 节的
 `/healthz` 与 `doctor` 步骤确认。
@@ -69,6 +71,7 @@ curl http://127.0.0.1:51234/healthz
 docker compose exec tcode-hub node hub.mjs doctor
 ```
 
+- 首次启动时 Hub 先登记随包的两个技能包再开始监听：amd64 容器里实测约 10 秒，期间 `curl /healthz` 会被拒绝连接，稍等再试；之后的重启约 1 秒（已处理过的包不再登记）。ARM 机器没有实测，可能更慢。
 - `compose.yaml` 使用固定容器名 `tcode-hub` 和 `restart: unless-stopped`：服务器重启后，Docker 服务启动即自动拉起 Hub。
 - 容器以 root 运行，它创建的 `hub.sqlite`、`plugins/`、`shares/` 属主是 root；`static/` 由你创建，可直接写入。
 - 不要在别的目录执行 `docker compose up -d`：固定容器名会导致冲突失败，这是有意的保护。
@@ -93,12 +96,15 @@ docker compose exec tcode-hub node hub.mjs doctor
 
 ### 4.1 可视化管理页
 
-在 `compose.yaml` 的服务 `environment` 中加入 `HUB_ADMIN_TOKEN: ${HUB_ADMIN_TOKEN}`，在部署目录的 `.env`
-设置至少 16 个字符的随机令牌，再执行 `docker compose up -d`。浏览器访问 `http://<Hub 地址>:51234/admin`，
-用该令牌登录。未设置令牌时 `/admin` 与 `/admin/api/*` 均返回 404；客户端接口、更新源与分享页仍免登录。
+安装包自带的 `compose.yaml` 已经把 `HUB_ADMIN_TOKEN` 与 `HUB_PUBLIC_URL` 从宿主环境或同目录 `.env` 传入容器，
+不要再往 `environment` 里重复添加这一行（重复的键会使 Compose 报错 `mapping key "HUB_ADMIN_TOKEN" already defined`）。
+在部署目录的 `.env` 设置至少 16 个字符的随机令牌，再执行 `docker compose up -d`。浏览器访问
+`http://<Hub 地址>:51234/admin`，用该令牌登录。未设置令牌时 `/admin` 与 `/admin/api/*` 均返回 404；
+客户端接口、更新源与分享页仍免登录。
 
-管理页固定中文、亮色，可管理概览、客户端配置、场景模板、模型配置、技能市场、插件市场、终端、消息、分享和更新文件。
+管理页固定中文、亮色，可管理概览、客户端配置、场景模板、模型配置、技能市场、插件市场、终端、消息、使用统计、分享和更新文件。
 开关、勾选、模板和业务选项优先，JSON 只用于导入导出；旧主题与语言偏好不再生效。`bundle` 已包含 `build:admin`。
+使用统计页的汇总表默认显示核心指标列，诊断类列可在「列设置」里增减，选择只保存在当前浏览器。
 `HUB_ADMIN_WEB_DIR` 默认是 `hub.mjs` 旁的 `admin/`；`HUB_ADMIN_MAX_UPLOAD_MB` 默认 2048，限制单次上传大小。
 容器内使用默认发行目录即可，无需额外挂载管理页。
 
@@ -112,13 +118,18 @@ docker compose exec tcode-hub node hub.mjs doctor
 
 客户端自动向当前 Hub 上报模型、次数、Token、耗时与结果，不上报对话内容、文件路径和密钥。统计页支持时间筛选、分组、排序与分页。终端、消息收件人和统计页通过管理接口实时查询内网 IP 人员对照；Hub 不缓存人名映射。固定内网人员接口按项目所有者授权允许私有证书；该例外仅作用于这一 HTTPS 连接，不改变其他请求的证书校验。
 
+终端管理以安装标识为唯一键，同一标识始终只有一条记录；重装或多个配置目录会各登记一个标识，同一 IP 下有多台时 IP 旁标注「同 IP × N」。
+在线终端（45 秒内有心跳）不能删除；删除离线终端会同时删除它的用量明细，不可恢复，仍在运行的客户端会重新登记。「清理长期离线终端」按未连接天数（默认 30 天）预览后批量删除。
+
 ### 4.2 模型配置
 
 在管理页「模型配置」添加模型服务。可复用已有配置，选择协议、可用模型和默认模型。
 名称可自动生成，接口地址由模型服务提供。支持 Chat Completions、Responses、Anthropic Messages；Key 选择保留、更新或清除。
 列表只显示 Key 是否存在与脱敏提示，客户端可单独设置自己的个人密钥，首个配置可作为默认模型。
 
-每个模型还可以选择图片能力及「图片数量上限」：常用数量、自定义 1～1000、继承或不限制。数量属于该模型，修改某个模型不会改写同一供应商的其他模型。未设置的字段继续继承客户端随包规则。
+管理页会识别模型是否命中客户端内置规则，并显示各字段的默认值，只保存与默认值不同的项，也可以用「快速配置」按系列套用思考方式与能力。
+每个模型可设置上下文容量、最大输出、思考档位与请求写法、图片能力及「图片数量上限」（常用数量或自定义 1～1000）。数量属于该模型，修改某个模型不会改写同一供应商的其他模型。未修改的字段使用客户端内置值。
+「测试连接并获取模型列表」由 Hub 在点击时向填写的地址发一次模型列表请求（不消耗 Token），结果反映 Hub 所在网络，可据此添加上游模型。
 
 图片数量字段由客户端能力协商下发：0.0.6 的原有响应结构保持兼容，0.0.8 才执行数量检查。旧管理请求未提交逐模型设置时保留原设置；删除模型时同步清理该模型的设置。应用设置、显示与通知、个人 Agent 参数和个人资源仍由每位使用者配置。
 
@@ -136,6 +147,10 @@ Hub 还能指定模型出口地址，应限制 Hub 写权限并保护网络，�
 2. 最后放 `latest.yml`（预览通道另有 `preview*.yml`；Linux ARM64 是 `latest-linux-arm64.yml`）。
 
 客户端以 `latest*.yml` 为发现依据，先放清单会让客户端在安装包就绪前开始下载。
+
+在管理页「更新源」可以一次选择（或拖入）安装包、`.blockmap` 与 `latest*.yml` / `preview*.yml` 全部文件批量上传：
+队列无论选择顺序，都按「安装包 → `.blockmap` → 其他 → 更新索引」排序后串行上传，更新索引总在最后，Hub 接收索引时会校验它引用的安装包已存在且摘要一致。
+某个文件失败即停止后续文件，修正后可「继续上传」，已成功的文件不会重复上传；覆盖已有的非索引文件前会先确认。
 
 兼容 0.0.6 时保留原地址 `http://192.168.9.164:51234` 与静态更新路径，先更新 Hub，保留其原有 `data/`，再发布 0.0.8。无需为旧客户端新增登录或改变更新协议。正式版使用 `latest.yml`；需要预览通道时同时发布对应 `preview*.yml`。旧版本的 `.blockmap` 可以保留以供差分尝试，Hub 不支持 Range 时客户端退回整包下载。
 

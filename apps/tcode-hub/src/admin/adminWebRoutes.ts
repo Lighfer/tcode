@@ -5,9 +5,14 @@ import { serveFileFromRoot } from "../http/staticFiles.js";
 const ADMIN_PAGE_PREFIX = "/admin";
 const HASHED_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
-/** 管理页只加载同源资源，禁止被嵌入其它页面，避免点击劫持。 */
+/**
+ * 管理页只加载同源资源，禁止被嵌入其它页面，避免点击劫持。
+ * 样式额外允许内联：界面组件库在运行时向页面注入 style 元素，无法预先写进静态文件；
+ * 脚本、字体与连接仍只允许同源（回退到 default-src），不因此放宽。
+ */
 const PAGE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
-  "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+  "Content-Security-Policy":
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
 };

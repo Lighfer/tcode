@@ -1,12 +1,11 @@
-import { RefreshCw } from "lucide-react";
-import { useI18n } from "../i18n/index.js";
+import { ReloadOutlined } from "./icons.js";
+import { Button } from "antd";
 
+/** 页头与工具栏通用的刷新按钮；加载中显示转圈并禁止重复点击。 */
 export function RefreshButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
-  const { t } = useI18n();
   return (
-    <button type="button" className="btn" disabled={loading} onClick={onClick}>
-      <RefreshCw size={14} className={loading ? "spinner" : undefined} />
-      {t("common.refresh")}
-    </button>
+    <Button icon={<ReloadOutlined />} loading={loading} onClick={onClick}>
+      刷新
+    </Button>
   );
 }

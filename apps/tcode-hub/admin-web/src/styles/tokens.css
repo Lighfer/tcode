@@ -1,50 +1,68 @@
-/* 语义色板与字号沿用仓库 DESIGN.md（亮色）；管理页不引入 Tailwind，只复刻同名 token。 */
+/* 设计令牌：高密度亮色。
+   中性灰承担结构与层级，仅用一个靛蓝强调色表达交互与选中状态，语义色只用于状态表达。
+   取值与 theme/antdTheme.ts 保持一致：Ant Design 组件读取主题令牌，自研组件读取这里的变量。 */
 :root {
   color-scheme: light;
 
-  --ui-font-size: 14px;
-  --text-ui-xl: calc(var(--ui-font-size) + 4px);
-  --text-ui-lg: calc(var(--ui-font-size) + 2px);
-  --text-ui-base: var(--ui-font-size);
-  --text-ui-caption: calc(var(--ui-font-size) - 1px);
-  --text-ui-sm: calc(var(--ui-font-size) - 2px);
-  --text-ui-xs: calc(var(--ui-font-size) - 4px);
-  --text-mobile-input-safe: 16px;
+  --color-bg: #fafafa;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f6f6f7;
+  --color-hover: #f4f4f5;
+  --color-active: #ececef;
+  --color-border: #e6e6e9;
+  --color-border-strong: #d4d4d8;
+  --color-divider: #efeff1;
+
+  --color-text: #18181b;
+  --color-text-secondary: #52525b;
+  --color-text-tertiary: #63636b;
+  --color-text-quaternary: #8b8b95;
+
+  --color-accent: #4f46e5;
+  --color-accent-hover: #4338ca;
+  --color-accent-soft: #eef2ff;
+  --color-accent-border: #c7d2fe;
+  --color-accent-ring: rgba(79, 70, 229, 0.18);
+
+  --color-success: #15803d;
+  --color-success-soft: #f0fdf4;
+  --color-success-border: #bbf7d0;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-warning-border: #fde68a;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-danger-border: #fecaca;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 999px;
+
+  --shadow-popup: 0 8px 24px rgba(24, 24, 27, 0.1), 0 0 0 1px rgba(24, 24, 27, 0.05);
+  --shadow-raised: 0 1px 2px rgba(24, 24, 27, 0.05);
 
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei",
-    "Noto Sans CJK SC", system-ui, sans-serif;
+    "Inter Variable", Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   --font-mono:
-    ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
-  --color-sidebar: #fafafa;
-  --color-background-alt: #f6f8fb;
-  --color-panel: #ffffff;
-  --color-card: #ffffff;
-  --color-input: #ffffff;
-  --color-popover: #ffffff;
-  --color-surface: rgba(13, 13, 13, 0.03);
-  --color-surface-hover: rgba(13, 13, 13, 0.05);
-  --color-hover: rgba(13, 13, 13, 0.05);
-  --color-selected: rgba(13, 13, 13, 0.06);
-  --color-border: rgba(13, 13, 13, 0.1);
-  --color-border-hover: rgba(13, 13, 13, 0.18);
-  --color-foreground: #262626;
-  /* 辅助说明和占位提示也需要在亮色卡片与页面背景上保持可读对比度。 */
-  --color-foreground-subtle: rgba(38, 38, 38, 0.72);
-  --color-foreground-subtlest: rgba(38, 38, 38, 0.66);
-  --color-primary: #000000;
-  --color-primary-foreground: #ffffff;
-  --color-link: #185fbb;
-  --color-success: #17652f;
-  --color-success-surface: #eaf7ee;
-  --color-warning: #884600;
-  --color-warning-surface: #fff4eb;
-  --color-destructive: #b42323;
-  --color-destructive-foreground: #ffffff;
-  --color-destructive-surface: #fdecec;
-  --color-info-surface: #ebf4ff;
-  --shadow-overlay: 0 4px 12px rgba(13, 13, 13, 0.12);
-  --shadow-attention: 0 8px 24px rgba(13, 13, 13, 0.16);
-  --scrim: rgba(13, 13, 13, 0.35);
+  --sidebar-width: 220px;
+  --sidebar-width-collapsed: 56px;
+  --topbar-height: 48px;
+  --page-padding: 24px;
+}
+
+@media (width < 1200px) {
+  :root {
+    --page-padding: 16px;
+  }
 }

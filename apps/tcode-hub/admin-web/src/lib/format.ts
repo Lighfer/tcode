@@ -13,7 +13,7 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(digits)} ${BYTE_UNITS[unitIndex]}`;
 }
 
-/** 把秒数换算成「3d 4h 5m」形式，所有语言共用同一种写法。 */
+/** 把秒数换算成「3d 4h 5m」形式。 */
 export function formatDuration(totalSeconds: number): string {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return "-";
   const seconds = Math.floor(totalSeconds);
@@ -27,9 +27,9 @@ export function formatDuration(totalSeconds: number): string {
 }
 
 /** 毫秒时间戳转成本地日期时间，无效值显示为「-」。 */
-export function formatDateTime(timestampMs: number, locale: string): string {
+export function formatDateTime(timestampMs: number): string {
   if (!Number.isFinite(timestampMs)) return "-";
-  return new Date(timestampMs).toLocaleString(locale, { hour12: false });
+  return new Date(timestampMs).toLocaleString("zh-CN", { hour12: false });
 }
 
 /** 缩短哈希等长字符串，只保留开头便于人工比对。 */
@@ -43,13 +43,28 @@ export function fileNameOf(path: string): string {
   return index === -1 ? path : path.slice(index + 1);
 }
 
-/** 用占位符 `{name}` 替换模板中的变量，缺失的变量原样保留。 */
-export function interpolate(
-  template: string,
-  params: Readonly<Record<string, string | number>> | undefined,
-): string {
-  if (!params) return template;
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in params ? String(params[name]) : match,
-  );
+const NUMBER_FORMAT = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 1 });
+const COMPACT_FORMAT = new Intl.NumberFormat("zh-CN", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+/** 千分位分组，最多一位小数。 */
+export function formatNumber(value: number): string {
+  return NUMBER_FORMAT.format(value);
+}
+
+/** 图表坐标轴使用的紧凑数字（如 1.2万）。 */
+export function formatCompactNumber(value: number): string {
+  return COMPACT_FORMAT.format(value);
+}
+
+/** 毫秒换算为秒。 */
+export function formatSeconds(milliseconds: number): string {
+  return `${formatNumber(milliseconds / 1000)} 秒`;
+}
+
+/** 0 到 1 的比例显示为百分比。 */
+export function formatPercent(ratio: number): string {
+  return `${formatNumber(ratio * 100)}%`;
 }

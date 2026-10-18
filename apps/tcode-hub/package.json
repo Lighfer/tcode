@@ -1,6 +1,6 @@
 {
   "name": "@tcode/hub",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "bin": {
     "tcode-hub": "./dist/hub.mjs"
@@ -27,13 +27,19 @@
     "zod": "4.6.5"
   },
   "devDependencies": {
+    "@ant-design/icons": "^6.3.4",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@tcode/model-option-map": "workspace:*",
+    "@tcode/provider": "workspace:*",
     "@tcode/provider-node": "workspace:*",
     "@types/node": "^25.5.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/yauzl": "^2.10.3",
     "@vitejs/plugin-react": "^6.0.1",
-    "lucide-react": "^1.17.0",
+    "antd": "^6.6.6",
+    "dayjs": "^1.11.23",
+    "echarts": "^6.1.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "tsup": "^8.4.0",

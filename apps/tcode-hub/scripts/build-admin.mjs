@@ -9,8 +9,9 @@ const HUB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TARGET = join(HUB_ROOT, "dist/admin");
 
 /**
- * 管理页由 Hub 以 `default-src 'self'` 的内容安全策略提供：
- * 入口页里的内联脚本、内联样式与事件属性都会被浏览器拦截，构建期先行发现。
+ * 管理页由 Hub 以同源为主的内容安全策略提供（脚本只允许同源）：
+ * 入口页里的内联脚本与事件属性会被浏览器拦截；内联样式虽被样式策略放行，
+ * 入口页同样不允许出现，样式统一由构建产物的样式表提供。构建期先行发现这些问题。
  */
 const INLINE_CODE_PATTERNS = [
   { pattern: /<script(?![^>]*\bsrc\s*=)[^>]*>/iu, description: "内联脚本" },
@@ -41,7 +42,9 @@ async function assertNoInlineCode(directory) {
     const content = await readFile(file, "utf8");
     for (const { pattern, description } of INLINE_CODE_PATTERNS) {
       if (pattern.test(content)) {
-        throw new Error(`管理页入口含有${description}，会被内容安全策略拦截: ${file}`);
+        throw new Error(
+          `管理页入口含有${description}，入口页不允许内联脚本、事件属性与内联样式: ${file}`,
+        );
       }
     }
   }

@@ -59,6 +59,22 @@ export function buildSchedule(value: ScheduleForm): string {
   return `${prefix} * * ${days.join(",")}`;
 }
 
+export const WEEKDAY_LABELS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** 调度的中文说明，用于列表展示；保留的复杂调度不暴露表达式。 */
+export function describeSchedule(value: ScheduleForm): string {
+  if (value.mode === "keep") return "保留原有复杂调度";
+  if (value.mode === "minutes") return `每隔 ${value.interval} 分钟`;
+  if (value.mode === "hours") return `每隔 ${value.interval} 小时`;
+  const clock = `${pad(value.hour)}:${pad(value.minute)}`;
+  if (value.mode === "daily") return `每天 ${clock}`;
+  if (value.mode === "workdays") return `工作日 ${clock}`;
+  if (value.mode === "monthly") return `每月 ${value.day} 日 ${clock}`;
+  const days = [...value.weekdays].sort((a, b) => a - b).map((day) => WEEKDAY_LABELS[day]);
+  return `每${days.join("、")} ${clock}`;
+}
 export function readSchedule(expression: string): ScheduleForm {
   const fields = expression.trim().split(/\s+/);
   const [minute, hour, day, month, weekday] = fields;

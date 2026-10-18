@@ -40,3 +40,25 @@ export function pluginChoices(entries: readonly PublicPluginChoice[]): PublicPlu
       });
   return [...choices.values()];
 }
+
+const MARKET_MODE_LABELS = { code: "开发界面", work: "办公界面" } as const;
+
+/** 当前公共市场顺序的一句话摘要；没有共享配置或无法解析时也给出明确说明。 */
+export function describeMarketOrder(value: unknown): string {
+  if (value === undefined) return "沿用客户端默认顺序";
+  let draft: SharedMarketOrder;
+  try {
+    draft = marketDraft(value);
+  } catch {
+    return "已有配置无法按当前表单解析，请核对后恢复默认";
+  }
+  const parts = (["code", "work"] as const).flatMap((mode) => {
+    const order = draft[mode];
+    return order
+      ? [
+          `${MARKET_MODE_LABELS[mode]}：分类 ${order.categoryOrder?.length ?? 0} 项，插件分组 ${Object.keys(order.pluginOrder ?? {}).length} 个`,
+        ]
+      : [];
+  });
+  return parts.length ? parts.join("；") : "已有配置，未指定顺序";
+}

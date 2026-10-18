@@ -1,0 +1,135 @@
+/* 更新包批量上传：文件拖放区与上传队列。 */
+.dropzone {
+  position: relative;
+}
+
+.dropzone--dragging {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: 6px;
+  border-radius: var(--radius-md);
+}
+
+.dropzone__picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.dropzone__hint {
+  margin: 0 0 var(--space-5);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.dropzone__overlay {
+  position: absolute;
+  inset: -6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: rgba(238, 242, 255, 0.92);
+  color: var(--color-accent);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.upload-empty {
+  margin: 0;
+  padding: var(--space-5) var(--space-4);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  text-align: center;
+}
+
+.upload-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.upload-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.upload-section__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.upload-queue {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  list-style: none;
+}
+
+.upload-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.upload-row:last-child {
+  border-bottom: 0;
+}
+
+.upload-row--done {
+  box-shadow: inset 3px 0 0 var(--color-success);
+}
+
+.upload-row--failed {
+  box-shadow: inset 3px 0 0 var(--color-danger);
+}
+
+.upload-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.upload-row__name {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.upload-row__state {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.upload-row__issue {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 12px;
+}
+
+.upload-row__result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 12px;
+}
+
+.upload-row__hash {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
