@@ -23,6 +23,14 @@ interface ControlHintTooltipProps {
   standalone?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /**
+   * 为 true 时指针离开触发器即关闭提示，不保留可悬停的宽限区，提示框也不参与命中测试。
+   * Radix 的宽限区在整个 Provider 内共享「指针正在前往提示」状态，会拦截相邻触发器的悬停；
+   * 触发器间距小于宽限区范围的密集排布（如热力图）需要开启。
+   * 提示框的入场 / 退场动画会盖住触发器上沿和上方的相邻触发器，命中提示框会让触发器立即关闭提示、
+   * 让相邻触发器收不到 pointermove，所以同时给提示内容打不命中标记，由 styles.css 取消它的命中。
+   */
+  disableHoverableContent?: boolean;
   side?: ComponentProps<typeof TooltipContent>["side"];
   align?: ComponentProps<typeof TooltipContent>["align"];
   sideOffset?: ComponentProps<typeof TooltipContent>["sideOffset"];
@@ -58,6 +66,7 @@ export function ControlHintTooltip({
   standalone = false,
   open,
   onOpenChange,
+  disableHoverableContent,
   side = "top",
   align = "center",
   sideOffset = 2,
@@ -103,12 +112,17 @@ export function ControlHintTooltip({
   // 大会话会为每条消息动作渲染大量 ControlHintTooltip，逐个创建 Provider
   // 会把 Radix 上下文树放大到消息数量级；共享 Provider 统一放在 Root。
   const tooltip = (
-    <Tooltip open={open} onOpenChange={onOpenChange}>
+    <Tooltip
+      open={open}
+      onOpenChange={onOpenChange}
+      disableHoverableContent={disableHoverableContent}
+    >
       <TooltipTrigger asChild>{trigger}</TooltipTrigger>
       <TooltipContent
         align={align}
         side={side}
         sideOffset={sideOffset}
+        data-tcode-tooltip-passthrough={disableHoverableContent ? "true" : undefined}
         className={cn(
           description
             ? "max-w-72 flex-col items-start gap-1.5 px-3 py-2 text-left"

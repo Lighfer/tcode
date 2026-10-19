@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 
+import { StickyTooltip, useStickyScrollerRef } from "../lib/stickyTooltipScope.js";
 import { cn } from "../lib/utils.js";
 
 function TooltipProvider({
@@ -19,6 +20,11 @@ function TooltipProvider({
 }
 
 function Tooltip({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
+  // 吸底作用域内的提示改用受控根节点，忽略声明的滚动容器触发的关闭；作用域之外保持 Radix 默认行为。
+  const stickyScrollerRef = useStickyScrollerRef();
+  if (stickyScrollerRef) {
+    return <StickyTooltip scrollerRef={stickyScrollerRef} {...props} />;
+  }
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
 }
 

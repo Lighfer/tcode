@@ -34,6 +34,9 @@ function getHeatmapCellStyle(level: number): CSSProperties {
   };
 }
 
+// 格子（周 / 累计视图为整列）之间只隔 1–4px，小于 Radix 提示宽限区的覆盖范围：
+// 指针离开一个格子时，宽限区会拦截相邻格子的悬停，提示就停留在上一个格子的内容上。
+// 热力图提示只展示文字、不需要鼠标移入，因此这里的提示统一关闭可悬停宽限区。
 export function HeatmapColumn({
   column,
   mode,
@@ -58,7 +61,11 @@ export function HeatmapColumn({
     return node;
   }
 
-  return <ControlHintTooltip title={column.tooltipTitle}>{node}</ControlHintTooltip>;
+  return (
+    <ControlHintTooltip title={column.tooltipTitle} disableHoverableContent>
+      {node}
+    </ControlHintTooltip>
+  );
 }
 
 function HeatmapCell({ cell }: { cell: HeatmapDisplayCell }) {
@@ -74,7 +81,11 @@ function HeatmapCell({ cell }: { cell: HeatmapDisplayCell }) {
   );
 
   if (cell.tooltipTitle) {
-    return <ControlHintTooltip title={cell.tooltipTitle}>{node}</ControlHintTooltip>;
+    return (
+      <ControlHintTooltip title={cell.tooltipTitle} disableHoverableContent>
+        {node}
+      </ControlHintTooltip>
+    );
   }
 
   return node;

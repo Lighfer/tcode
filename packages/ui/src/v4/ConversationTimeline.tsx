@@ -27,6 +27,7 @@ import type {
   QueueItem,
   SessionPhase,
 } from "@tcode/shared/tcode-protocol-v4";
+import { StickyTooltipScope } from "@/components/lib/stickyTooltipScope.js";
 import { cn } from "@/components/lib/utils.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
 import { Button } from "@/components/ui/button.js";
@@ -1970,7 +1971,11 @@ function ConversationTimelineImpl({
                       onClick={handleBackToBottom}
                     />
                   ) : null}
-                  {bottomDock}
+                  {/* 吸底 dock 相对视口不动，但生成期间每次提交都会补发合成 scroll，
+                      会让其中的 Radix 提示一显示就关闭；居中空态下 dock 随内容流动，保持默认行为。 */}
+                  <StickyTooltipScope scrollerRef={centeredEmptyLayout ? undefined : scrollRef}>
+                    {bottomDock}
+                  </StickyTooltipScope>
                 </div>
               </div>
             </div>

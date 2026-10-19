@@ -812,6 +812,16 @@ body {
   height: 0;
 }
 
+/*
+ * 不可悬停的提示（ControlHintTooltip 的 disableHoverableContent）不参与命中测试。
+ * 提示框的入场动画会下移并盖住触发器上沿，退场动画期间还停在上方相邻触发器之上；
+ * 指针命中提示框会让触发器立即关闭提示，或让被盖住的相邻触发器收不到 pointermove。
+ * Radix 的包装节点与提示框同尺寸，同样会命中，所以规则落在包装节点上，提示框经继承不可命中。
+ */
+[data-radix-popper-content-wrapper]:has([data-tcode-tooltip-passthrough="true"]) {
+  pointer-events: none;
+}
+
 @layer utilities {
   .button-gradient {
     background-image: linear-gradient(to bottom right, #191a1d, #747689);
