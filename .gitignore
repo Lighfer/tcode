@@ -74,9 +74,13 @@ packages/desktop/.e2e-network-capture/
 # TCode Hub 从源码运行或用 compose 启动时默认的数据目录（SQLite 数据库、分享与插件文件）。
 apps/tcode-hub/data/
 
-# desktop 源码只有 .ts。tsc -b tsconfig.main.json 会把跨 rootDir 的 import
+# desktop 源码主要为 .ts。tsc -b tsconfig.main.json 会把跨 rootDir 的 import
 #（例如 schedulerProtocol、armsRumShared）就地吐出 js/d.ts，正式产物在 out/。
 packages/desktop/src/**/*.js
 packages/desktop/src/**/*.js.map
 packages/desktop/src/**/*.d.ts
 packages/desktop/src/**/*.d.ts.map
+# 该运行时刻意保留 JavaScript 实现与手写类型声明，没有对应的 .ts 生成入口。
+!packages/desktop/src/renderer/src/plugin-sandbox/genUiTweakRuntime.js
+!packages/desktop/src/renderer/src/plugin-sandbox/genUiTweakRuntime.d.ts
+!packages/desktop/src/renderer/src/plugin-sandbox/genUiTweakHelpers.js

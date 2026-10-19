@@ -28,9 +28,9 @@ Electron Main 适配层，拥有沙箱内容、guest、端口和浏览器分区�
 
 Gen UI 的 CSS/inner kit 使用 Visualize 插件的同一份固定资源，构建复制到沙箱资源目录，Main 在返回文档时注入；不再在 guest 里执行另一套 Widgets。bridge/Tweak 先于作者片段，inner kit 后于片段。Floating UI、Lucide、D3 的固定 CDN script URL 在 Gen UI partition 请求闸门内映射到同一实例的随包文件，按 `vendor/manifest.json` 精确匹配，不扩大 CSP 或开放任意文件。缺失文件失败，不回退网络；保留现有脚本加载顺序，D3 仍按需。Tweak 的私有回调经现有 Gen UI 方法，不向页面开放 callTool。MCP 文档不加载或重定向这些资源。
 
-资源完整性由 Visualize 的 `assets/runtime-manifest.json` 维护，结构仅为 `files → 文件名 → sha256`，记录当前 CSS、inner kit、calendar 和 Tweak 文件的 SHA-256。桌面资源测试核对实际复制字节与清单；Tweak 注释变更也需要同步哈希。资源名称变更须同时更新 Desktop、CLI SEA、远程预构建、服务端远程部署与插件 seed 校验入口；缺少清单或必需文件仍按现有规则失败，不回退到旧名称。插件的许可入口统一为 `skills/visualize/LICENSE.md`，保留许可限制与第三方依赖声明。
+资源完整性由 Visualize 的 `assets/runtime-manifest.json` 维护，结构仅为 `files → 文件名 → sha256`，记录当前实际复制的 CSS、inner kit 和 calendar 文件的 SHA-256。Tweak 的 JavaScript 源码及手写类型声明纳入 Git，由沙箱入口编入 `gen-ui.js`，不再列入不存在的旧 `tweak.js` 静态资源。构建前核对静态资源字节与清单；资源变化同步更新哈希。资源名称变更须同时更新 Desktop、CLI SEA、远程预构建、服务端远程部署与插件 seed 校验入口；缺少清单或必需文件仍按现有规则失败，不回退到旧名称。插件的许可入口统一为 `skills/visualize/LICENSE.md`，保留许可限制与第三方依赖声明。
 
-离线依赖继续由 `assets/vendor/manifest.json` 记录固定 npm 版本、包完整性、脚本及许可文件哈希。更新时核对包完整性、提取声明的分发文件和许可证，再更新哈希；Desktop 与独立导出共用这些文件，导出脚本将其嵌入为 data URL。验收覆盖复制资源的哈希、各打包清单路径存在性与许可入口可解析性；交互和会话状态契约不变。
+离线依赖继续由 `assets/vendor/manifest.json` 记录固定 npm 版本、包完整性、脚本及许可文件哈希。更新时核对包完整性、提取声明的分发文件和许可证，再更新哈希；带 sourceMappingURL 的库复用现有打包清理函数移除映射注释，另存原始文件哈希与适配说明，防止 afterPack 改写后完整性失效。Desktop 与独立导出共用这些文件，导出脚本将其嵌入为 data URL。验收覆盖复制资源的哈希、各打包清单路径存在性与许可入口可解析性；交互和会话状态契约不变。
 
 Host preload enables state-preserving atomic moves only for explicitly marked sandbox webviews. The hook is installed before Electron registers its custom element; ordinary detach/disposal and unmarked webviews retain their original behavior. Main copy-image IPC validates sender owner, sandboxId/initId and bounded content/viewport geometry before and after native capture, crops using the actual image scale, and writes the native clipboard. It exposes neither arbitrary guest IDs nor image bytes to untrusted page code.
 

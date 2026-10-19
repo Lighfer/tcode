@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "ignorePatterns": [
+    "apps/tcode-cli/packages/visualize-plugin/skills/visualize/assets/vendor/**",
     "packages/tcode-cua/vendor/**",
     "THIRD-PARTY-NOTICES.md",
     "third-party/inventory.json",

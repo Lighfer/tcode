@@ -21,3 +21,6 @@ packages/**/tests/**/*.js.map
 packages/**/tests/**/*.d.ts.map
 .VSCodeCounter
 vendor
+# Visualize / Gen UI 的离线库快照属于源码输入，不是可清理的依赖缓存。
+!packages/visualize-plugin/skills/visualize/assets/vendor/
+!packages/visualize-plugin/skills/visualize/assets/vendor/**

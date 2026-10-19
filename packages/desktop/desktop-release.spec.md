@@ -4,6 +4,8 @@
 
 构建输出允许映射到本地运行目录。Electron Builder 使用实际输出路径并明确映射到包内 out/，不能把目录链接直接打成链接或漏掉主进程入口；内置插件也须复制文件本体。最终 app.asar 必须含 out/main/index.js，原裁剪、依赖闭包与入口校验不变。
 
+固定构建输入必须由 Git 提供，规则见 `scripts/source-assets.spec.md`。bootstrap 和桌面运行时准备先校验内置插件、Gen UI 离线库与许可证、Computer Use 固定归档；不得依赖 `.codex-runtime` 的历史产物或仓库外的提取目录。Computer Use 保持 Hub 独立分发，桌面打包不自动发布或安装它。
+
 桌面安装包在各目标系统的机器上离线构建，仓库不提供 CI 发布流水线。更新通过内网更新服务器 `http://192.168.9.164:51234/` 分发，打包应用只请求这个地址；更新源与通道规则见 `packages/desktop/src/main/desktop-auto-update.spec.md`。
 
 产品版本只写在仓库根 `package.json` 与 `packages/desktop/package.json`，两处必须一致。运行时版本来自编译期注入，不读 git。

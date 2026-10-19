@@ -7,7 +7,7 @@
 
 ## 命令与仓库结构
 
-开工前运行 `node scripts/check-workspace-freshness.mjs` 检查基线；它默认先 `git fetch origin`，`origin` 不可达时加 `--no-fetch`。Node 版本以 `mise.toml` 为准。
+开工前运行 `node scripts/check-workspace-freshness.mjs` 检查基线；它默认先 `git fetch origin`，`origin` 不可达时加 `--no-fetch`。Node / pnpm 版本以 `mise.toml` 和根 `package.json` 为准。
 
 以下命令从仓库根目录执行：
 
@@ -16,6 +16,7 @@
 | 类型检查         | `pnpm typecheck`                          |
 | Lint             | `pnpm lint` / `pnpm lint:fix`             |
 | 格式检查         | `pnpm fmt:check`                          |
+| 固定源码资源检查 | `pnpm verify:source-assets`               |
 | 桌面开发         | `pnpm dev:desktop`                        |
 | Web 开发         | `pnpm dev:web`                            |
 | 提交前检查       | `pnpm verify:pre-push`（Lint 与架构检查） |
@@ -39,6 +40,19 @@
 - `docs/`：使用、部署、开发手册与零外联验证方法；命令、流程或部署结构变化时同步更新。
 - `CONTEXT.md`：插件商店领域词汇；修改相关 UI 前阅读。
 - `DESIGN.md`：UI 设计规范；修改 UI 前阅读。
+
+## 源码还原与固定资源
+
+- 还原规则见 `scripts/source-assets.spec.md`。Git 必须包含构建、内置插件及完整包契约测试所需的固定资源；`.codex-runtime` 只存可再生工具链、缓存、解包、测试数据、日志和产物，不作为产品依赖来源，不整目录提交。新设备不应复制其他机器的运行目录。
+- 固定第三方／原生输入放在已有 `apps/tcode-cli/dependencies`，保留版本、来源、许可证、长度与 SHA-256 清单；解包目录和新构建产物仍忽略。Node、pnpm、系统编译器及普通依赖缓存按开发文档准备，不混入产品源码资源。
+- Computer Use 是 Hub 独立分发的 Windows x64 插件，不随桌面首装自动捆绑。`apps/tcode-cli/dependencies/computer-use` 中，原版最小输入用于重建，完整分发基线用于真实安装／升级契约，两者不能混用或以虚假原生文件替代。打包默认使用 Git 固定输入，保留显式 `--source`；测试默认使用固定分发包，不选择 `.codex-runtime` 中的“最新”包。构建和发布见 `docs/computer-use-release.md`。
+- Computer Use 桥接程序在 Windows x64 使用系统 .NET Framework / UI Automation 编译，原版 `ax_native.node` 不修改。已发布的同版本 ZIP 保持原字节，新修复用新版本，不以重建包覆盖既有分发基线。
+- Visualize / Gen UI 的 `apps/tcode-cli/packages/visualize-plugin/skills/visualize/assets/vendor` 中，离线库、许可证和版本清单均是固定源码资源，不是可忽略的下载缓存。
+- `packages/desktop/src/renderer/src/plugin-sandbox` 下的 `genUiTweakRuntime.js`、手写 `genUiTweakRuntime.d.ts` 和无状态 `genUiTweakHelpers.js` 没有对应的 TypeScript 生成入口，必须保留 Git 忽略规则中的精确例外；不能将桌面 `src` 下全部 `.js` / `.d.ts` 当作产物。
+- `assets/runtime-manifest.json` 只记录实际复制的 CSS、inner kit 与 calendar；Tweak 从源码编入 `gen-ui.js`，不恢复不存在的旧 `tweak.js`。固定字节资源保留 `.gitattributes` 的 `-text` 规则，不做格式化或换行转换。上游映射注释按既有打包策略处理，并在清单记录原始哈希与适配原因，确保 afterPack 不再改写已固定的字节；不只改清单来掩盖来源不明的差异。
+- `scripts/source-assets.mjs` 是固定资源清单解析与校验的唯一所有者，bootstrap 与桌面运行时准备先执行该门禁；未安装 npm 依赖时可直接运行 `node scripts/source-assets.mjs`。缺失、长度／哈希不符、路径无效或打包会改写固定资源时直接失败，不回退到旧缓存或联网补齐。
+- `pnpm-lock.yaml` 不登记 `.codex-runtime` 的临时 QA 工程。bootstrap 使用 `--frozen-lockfile`，还原环境时不重选依赖版本；确需调整依赖时显式安装并审核产品锁文件变更。
+- 还原验收使用仅含 Git 文件的隔离源码副本，按锁安装后执行 bootstrap、类型、Lint、架构检查及目标系统生产打包。检查 afterPack 后实际 `app.asar` 与额外资源中的库、许可证和清单，并验证随包 Agent 不借用工作目录依赖；仅源码检查通过或安装包生成不代表交付正确。各目标系统分别验证，Windows 结果不代替 macOS / Linux。
 
 ## 外联红线
 

@@ -890,5 +890,5 @@
       }
     }
   ],
-  "ignorePatterns": []
+  "ignorePatterns": ["packages/visualize-plugin/skills/visualize/assets/vendor/**"]
 }

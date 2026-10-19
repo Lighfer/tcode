@@ -1,6 +1,6 @@
 # Windows Computer Use 插件构建与发布
 
-本次客户端为 TCode 0.0.11，Hub 源码为 0.1.0，Computer Use 修复插件为 0.6.5。三者独立管理。0.6.4 是首次发布记录，不能用修复内容替换该同版本包。
+Computer Use 0.6.5 最初修复时的客户端为 TCode 0.0.11、Hub 为 0.1.0；当前客户端与 Hub 版本以各自 `package.json` 为准，三者独立管理。0.6.4 是首次发布记录，不能用修复内容替换该同版本包。
 
 ## 来源与运行条件
 
@@ -15,12 +15,15 @@
 恢复 `mise.toml` 指定的 Node 与 pnpm 依赖环境后，在 Windows x64 仓库根目录执行：
 
 ```powershell
-node scripts/computer-use/package-plugin.mjs --source "<已核验的 zcode-reverse 目录>" --version 0.6.5 --out .codex-runtime/artifacts/computer-use
+pnpm verify:source-assets
+node scripts/computer-use/package-plugin.mjs --version 0.6.5 --out .codex-runtime/artifacts/computer-use
 ```
 
-脚本校验原版 helper 的固定来源哈希，在受限位置应用修复，并使用本机 .NET Framework 编译器生成桥接程序。输出插件 zip、SHA-256、`computer-use-runtime.json`、`provenance.json` 和 `SOURCE-NOTICE.md`。来源记录区分原文件、适配文件、桥接源码和编译器哈希，不把分发版本写成原生模块的来源版本。
+默认输入为 Git 内 `apps/tcode-cli/dependencies/computer-use` 的原版最小资源归档；脚本校验长度与 SHA-256 后解到输出目录的隔离 `.inputs-*` 子目录，不读取另一台机器的缓存。仍可用 `--source "<已核验的 zcode-reverse 目录>"` 显式提供原有 `computer-use-extracted` 布局。
 
-完整包契约测试读取 `.codex-runtime/artifacts/computer-use` 中的历史 0.6.4 包和本次实际 0.6.5 包；它们是构建/发布证据，不进入源码。常规架构、类型和 Lint 检查依照 `docs/development.md`。临时脚本、截图、测试数据与日志均放在 `.codex-runtime`。
+脚本继续校验原版 helper 的固定来源哈希，在受限位置应用修复，并使用本机 .NET Framework 编译器生成桥接程序。输出插件 zip、SHA-256、`computer-use-runtime.json`、`provenance.json` 和 `SOURCE-NOTICE.md`。来源记录区分原文件、适配文件、桥接源码和编译器哈希，不把分发版本写成原生模块的来源版本。该重建命令只生成本地验证产物；已发布 0.6.5 的原字节基线不被覆盖，新功能或修复发布时须显式传入确认的新版本。
+
+完整包契约测试默认读取 Git 内的真实 0.6.5 分发基线，不依赖历史运行目录；更新场景在 `.codex-runtime/tests` 只修订版本元数据，保留真实原生文件和完整性校验。`TCODE_CUA_TEST_ARCHIVE` 可显式指定待验证 ZIP。原版最小构建输入与完整分发基线作为固定依赖入库，新增构建输出、测试解包、脚本、截图、测试数据与日志仍不入库。常规架构、类型和 Lint 检查依照 `docs/development.md`。
 
 ## Hub 与客户端发布
 

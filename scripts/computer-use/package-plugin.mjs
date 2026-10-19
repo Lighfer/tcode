@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -9,6 +9,7 @@ import { prepareOriginalRuntime } from "./prepare-original-runtime.mjs";
 import { adaptWindowsHelper } from "./adapt-windows-helper.mjs";
 import { buildWindowsAutomationBridge } from "./build-windows-bridge.mjs";
 import { fileURLToPath } from "node:url";
+import { extractComputerUseSource } from "./source-archive.mjs";
 
 const require = createRequire(new URL("../../packages/services/package.json", import.meta.url));
 const { ZipFile } = require("yazl");
@@ -18,8 +19,12 @@ export async function packageComputerUsePlugin({ source, output, version = "0.6.
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("插件版本必须为已确认的三段式版本号");
   if (version === "0.6.4")
     throw new Error("0.6.4 已发布；修复内容必须使用已确认的新版本，不能重建替换原包");
-  const extracted = resolve(source, "computer-use-extracted");
   const out = resolve(output);
+  await mkdir(out, { recursive: true });
+  // 换机后没有仓库外的提取目录；默认从 Git 固定输入还原，显式来源保留原有布局。
+  const sourceRoot =
+    source ?? (await extractComputerUseSource(await mkdtemp(join(out, ".inputs-"))));
+  const extracted = resolve(sourceRoot, "computer-use-extracted");
   const root = join(out, `computer-use-${version}`);
   await mkdir(root, { recursive: true });
   const records = [];
@@ -210,7 +215,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       out: { type: "string", default: ".codex-runtime/artifacts/computer-use" },
     },
   });
-  if (!values.source) throw new Error("请通过 --source 指定已核验的 zcode-reverse 目录");
   console.log(
     JSON.stringify(
       await packageComputerUsePlugin({

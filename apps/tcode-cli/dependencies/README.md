@@ -4,6 +4,20 @@ This directory contains versioned third-party artifacts required by TCode packag
 Keep the original archives in Git; extracted binaries and build caches belong in
 the existing ignored output directories.
 
+## Computer Use
+
+`computer-use/` contains the minimal original Windows x64 build inputs and the
+unchanged 0.6.5 distribution baseline. The input archive allows plugin assembly
+without a private extraction directory; the distribution baseline lets Hub and
+client contract tests use real native files on every build host. Their versions,
+sizes and SHA-256 pins are recorded in `computer-use/manifest.json`; source and
+license details are in `computer-use/SOURCE-NOTICE.md`.
+
+Run `pnpm verify:source-assets` before restoring a new development environment.
+Extracted inputs and test revisions remain under ignored `.codex-runtime`.
+The plugin is still distributed separately through Hub, not automatically
+installed or published by Desktop packaging.
+
 ## Native search
 
 `native-search/<tool>-<release>/<archive>` contains the 18 archives selected by

@@ -17,6 +17,7 @@
     "dep:graph": "node scripts/dependency-graph.mjs",
     "dep:refs": "node scripts/dep-refs.mjs",
     "verify:pre-push": "pnpm run lint && pnpm run architecture:check -- --changed",
+    "verify:source-assets": "node scripts/source-assets.mjs",
     "build": "pnpm -r build",
     "build:desktop-agent:bytecode": "node scripts/build-desktop-agent-bytecode.mjs",
     "build:tcode": "node scripts/build-tcode.mjs",

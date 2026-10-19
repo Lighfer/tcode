@@ -6,6 +6,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { runCommand } from "./spawn-command.mjs";
+import { verifySourceAssets } from "./source-assets.mjs";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(scriptDir, "..");
@@ -158,6 +159,8 @@ function runBootstrapWithRemoteBuild() {
   runBootstrapDesktopBuild();
 }
 
+await verifySourceAssets({ repoRoot: rootDir });
+
 const gitmodulesPath = resolve(rootDir, ".gitmodules");
 if (existsSync(gitmodulesPath) && readFileSync(gitmodulesPath, "utf8").includes("apps/tcode-cli")) {
   runGit(["submodule", "update", "--init", "--recursive", "apps/tcode-cli"]);
@@ -165,7 +168,12 @@ if (existsSync(gitmodulesPath) && readFileSync(gitmodulesPath, "utf8").includes(
   console.log("[bootstrap] skip submodule init; apps/tcode-cli is a regular directory");
 }
 
-runPnpm(withRemoteAssets ? ["install", "--config.confirmModulesPurge=false"] : ["install"]);
+// 初始化只还原已审核的锁定依赖；普通 install 曾因临时 QA importer 在换机时重选版本。
+runPnpm([
+  "install",
+  "--frozen-lockfile",
+  ...(withRemoteAssets ? ["--config.confirmModulesPurge=false"] : []),
+]);
 
 runPnpm(["prepare:desktop-runtime"], {
   env: withRemoteAssets

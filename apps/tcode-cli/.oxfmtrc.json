@@ -1,4 +1,7 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": ["packages/core/src/tool/handlers/generated/bash-command-registry.ts"]
+  "ignorePatterns": [
+    "packages/core/src/tool/handlers/generated/bash-command-registry.ts",
+    "packages/visualize-plugin/skills/visualize/assets/vendor/**"
+  ]
 }

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "ZCode",
+    "version": "3.14.5",
+    "componentVersion": "0.6.3",
+    "installerSha256": "50dd7533bc2f64ffd762465aa825072dd3f801e80027f3dc96a07cdf413f816e"
+  },
+  "archives": {
+    "upstream": {
+      "file": "zcode-3.14.5-computer-use-win32-x64-inputs.zip",
+      "bytes": 19911823,
+      "sha256": "292c815aafe270c4a691a0cc2dc2257d5837c985068557eb1b738c78fa8f70e9"
+    },
+    "distribution": {
+      "file": "computer-use-0.6.5-win32-x64.zip",
+      "version": "0.6.5",
+      "bytes": 19961244,
+      "sha256": "1d83c728bd7c3fc07d6f703ef58c97dd181929248358349dfe27e189239b9396"
+    }
+  }
+}

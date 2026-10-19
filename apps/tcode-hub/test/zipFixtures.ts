@@ -1,9 +1,10 @@
 import { crc32 } from "node:zlib";
 import { writeFile } from "node:fs/promises";
-import { mkdir, mkdtemp, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { dirname, join, resolve, isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
 import * as yauzl from "yauzl";
+import { importRepoModule } from "./repoModules.js";
 
 export interface ZipFixtureEntry {
   name: string;
@@ -87,14 +88,13 @@ export async function prepareComputerUseFixture(nextRevision = false): Promise<{
   version: string;
 }> {
   const repoRoot = resolve(import.meta.dirname, "../../..");
-  const artifacts = join(repoRoot, ".codex-runtime/artifacts/computer-use");
-  const candidates = (process.env.TCODE_CUA_TEST_ARCHIVE ? [] : await readdir(artifacts))
-    .filter((name) => /^computer-use-\d+\.\d+\.\d+-win32-x64\.zip$/.test(name))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  // 历史产物不会随 Git 检出；默认使用已入库且完整性校验过的真实分发基线。
+  const assets = await importRepoModule<{
+    resolveComputerUseArchive(kind: "distribution"): Promise<{ path: string }>;
+  }>("scripts/source-assets.mjs");
   const source =
     process.env.TCODE_CUA_TEST_ARCHIVE ??
-    (candidates.length ? join(artifacts, candidates.at(-1)!) : undefined);
-  if (!source) throw new Error("契约测试需要完整 Computer Use 包，请设置 TCODE_CUA_TEST_ARCHIVE");
+    (await assets.resolveComputerUseArchive("distribution")).path;
   const entries = await new Promise<ZipFixtureEntry[]>((resolveEntries, reject) => {
     yauzl.open(source, { lazyEntries: true }, (error, zip) => {
       if (error || !zip) return reject(error ?? new Error("无法读取 Computer Use 包"));
