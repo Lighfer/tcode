@@ -1,3 +1,4 @@
+import type { WorkspaceFileDragPayload } from "./lib/workspaceFileDrag.js";
 import type { MarkdownSelectionTarget } from "@/lib/conversationSelectionReference.js";
 /* eslint-disable max-lines -- PreviewPane 内容路由同时承载文本、图片、媒体、Office、PDF 和 PPTX 渲染。 */
 import type { BundledTheme } from "shiki";
@@ -33,6 +34,8 @@ interface PreviewPaneContentProps {
   loadingInitial: boolean;
   loadingImagePreview: boolean;
   imagePreview: FileMediaPreview | null;
+  imageFileReference?: WorkspaceFileDragPayload;
+  loadImageDownloadSource?: () => Promise<string>;
   mediaSource: MediaCodeViewerSource | null;
   loadingMediaPreview: boolean;
   mediaPreviewUrl: string | null;
@@ -94,6 +97,8 @@ export function PreviewPaneContent({
   loadingInitial,
   loadingImagePreview,
   imagePreview,
+  imageFileReference,
+  loadImageDownloadSource,
   mediaSource,
   loadingMediaPreview,
   mediaPreviewUrl,
@@ -215,7 +220,15 @@ export function PreviewPaneContent({
     }
 
     if (isSvgSource && svgViewMode === "preview") {
-      return <SvgPreviewContent title={source.title} svgContent={source.content} />;
+      return (
+        <SvgPreviewContent
+          title={source.title}
+          svgContent={source.content}
+          fileReference={imageFileReference}
+          sourcePath={source.path}
+          loadDownloadSource={loadImageDownloadSource}
+        />
+      );
     }
 
     return (
@@ -264,6 +277,7 @@ export function PreviewPaneContent({
       <ImagePreviewContent
         title={source.title}
         imageSource={`data:${imagePreview.mediaType};base64,${imagePreview.dataBase64}`}
+        fileReference={imageFileReference}
         sourcePath={source.path}
       />
     );
@@ -425,7 +439,15 @@ export function PreviewPaneContent({
   }
 
   if (source.type !== "code-review" && isSvgFile && svgViewMode === "preview") {
-    return <SvgPreviewContent title={source.title} svgContent={filePreview.content} />;
+    return (
+      <SvgPreviewContent
+        title={source.title}
+        svgContent={filePreview.content}
+        fileReference={imageFileReference}
+        sourcePath={source.path}
+        loadDownloadSource={loadImageDownloadSource}
+      />
+    );
   }
 
   return (

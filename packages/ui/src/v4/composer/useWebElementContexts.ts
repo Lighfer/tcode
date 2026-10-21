@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { buildComposerScopeKey } from "@/lib/composerScope.js";
+import {
+  readComposerPromptContexts,
+  updateComposerPromptContexts,
+  useComposerPromptContextStore,
+} from "@/store/composerPromptContextStore.js";
 import {
   WEB_ELEMENT_CONTEXT_ADD_TO_CHAT_EVENT,
   WEB_ELEMENT_CONTEXT_REMOVE_FROM_CHAT_EVENT,
@@ -61,20 +67,34 @@ export function useWebElementContexts({
   listenAddToChatEvents = true,
   scopeId = null,
 }: UseWebElementContextsOptions): UseWebElementContextsResult {
-  const [contexts, setContexts] = useState<readonly WebElementContextComposerAttachment[]>([]);
+  const scopeKey = buildComposerScopeKey(workspacePath, workspaceIdentity, scopeId ?? "__draft__");
+  const contexts = useComposerPromptContextStore(() => readComposerPromptContexts("web", scopeKey));
+  const setContexts = useCallback(
+    (
+      update:
+        | readonly WebElementContextComposerAttachment[]
+        | ((
+            items: readonly WebElementContextComposerAttachment[],
+          ) => readonly WebElementContextComposerAttachment[]),
+    ) => {
+      updateComposerPromptContexts("web", scopeKey, (items) =>
+        typeof update === "function" ? update(items) : update,
+      );
+    },
+    [scopeKey],
+  );
   const workspaceKey = getWebElementContextWorkspaceKey(workspacePath, workspaceIdentity);
 
-  useEffect(() => {
-    setContexts([]);
-  }, [scopeId, workspaceKey]);
-
-  const removeContext = useCallback((id: string) => {
-    setContexts((items) => items.filter((item) => item.id !== id));
-  }, []);
+  const removeContext = useCallback(
+    (id: string) => {
+      setContexts((items) => items.filter((item) => item.id !== id));
+    },
+    [setContexts],
+  );
 
   const clearContexts = useCallback(() => {
     setContexts([]);
-  }, []);
+  }, [setContexts]);
 
   useEffect(() => {
     if (!listenAddToChatEvents || typeof window === "undefined") {
@@ -93,7 +113,10 @@ export function useWebElementContexts({
         attachment.workspacePath,
         attachment.workspaceIdentity,
       );
-      if (eventWorkspaceKey !== workspaceKey) {
+      if (
+        eventWorkspaceKey !== workspaceKey ||
+        (attachment.draftScopeKey !== undefined && attachment.draftScopeKey !== scopeKey)
+      ) {
         return;
       }
       event.preventDefault();
@@ -130,7 +153,7 @@ export function useWebElementContexts({
       window.removeEventListener(WEB_ELEMENT_CONTEXT_ADD_TO_CHAT_EVENT, handleAdd);
       window.removeEventListener(WEB_ELEMENT_CONTEXT_REMOVE_FROM_CHAT_EVENT, handleRemove);
     };
-  }, [listenAddToChatEvents, removeContext, workspaceKey]);
+  }, [listenAddToChatEvents, removeContext, scopeKey, setContexts, workspaceKey]);
 
   return useMemo(
     () => ({

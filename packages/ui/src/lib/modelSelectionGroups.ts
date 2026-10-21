@@ -20,7 +20,7 @@ function supportsRegistryApiFormat(
 
 export function buildRegistryModelSelectGroups(
   selectedProvider: TCodeProvider,
-  view: ModelSelectionView,
+  view: Pick<ModelSelectionView, "providers">,
   _labels: ModelProviderGroupLabelOptions = {},
 ): ModelSelectGroup[] {
   return view.providers.flatMap((provider) => {
@@ -40,6 +40,7 @@ export function buildRegistryModelSelectGroups(
       {
         key: `registry-provider:${provider.providerId}`,
         label: provider.providerName?.trim() || provider.providerId,
+        ...(provider.config.logo ? { logo: provider.config.logo } : {}),
         items: provider.models.map(({ modelId, config }) => ({
           key: `registry-provider:${provider.providerId}:${modelId}`,
           value: encodeCustomModelValue(provider.providerId, modelId),

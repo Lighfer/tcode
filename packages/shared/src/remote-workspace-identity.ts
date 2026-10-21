@@ -111,3 +111,9 @@ export function parseRemoteWorkspaceIdentity(
 export function isRemoteWorkspaceIdentity(identity: string): boolean {
   return parseRemoteWorkspaceIdentity(identity) !== null;
 }
+
+/** 项目树以已有 authority 区分 Host；路径仍由完整 identity 隔离，不发明新的远端身份格式。 */
+export function getRemoteWorkspaceHostIdentity(identity: string): string | null {
+  const parsed = parseRemoteWorkspaceIdentity(identity);
+  return parsed ? identity.slice(0, identity.length - parsed.workspacePath.length) : null;
+}

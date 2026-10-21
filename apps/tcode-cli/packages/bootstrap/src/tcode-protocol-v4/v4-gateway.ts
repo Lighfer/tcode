@@ -128,6 +128,7 @@ import {
 import { AttachmentUploadRegistry } from "./attachment-upload-registry.js";
 import {
   ColdSessionResumeCoordinator,
+  createColdSessionReadyOperation,
   type ColdSessionResumeOutcome,
 } from "./cold-session-resume.js";
 import { CommandInbox } from "./command-inbox.js";
@@ -220,6 +221,7 @@ export interface V4GatewayHost {
     sessionId: string,
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
+    additionalDirectories?: string[],
   ): Promise<ColdSessionResumeOutcome>;
   /**
    * 下行物理帧出口（宿主负责投递：stdio notification / MessagePort / ws）。
@@ -1411,6 +1413,7 @@ export class ConversationV4Gateway {
             sessionId,
             params.resumeThoughtLevel,
             params.workspace,
+            params.additionalDirectories,
           )
         : await this.hydratePublisher(sessionId);
     const cliSessionRestoreMs = !isLiveConversation
@@ -2910,25 +2913,15 @@ export class ConversationV4Gateway {
     sessionId: string,
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
+    additionalDirectories?: string[],
   ): Promise<ConversationTopicPublisher> {
-    const existingFlight = this.readyFlights.get(sessionId);
-    if (existingFlight) return existingFlight;
     // 先登记同一个 READY，再开始所有耗时工作。
-    const operation = Promise.resolve().then(async () => {
-      const persistedMessages = await this.coldResume.ensureResumed(
-        sessionId,
-        resumeThoughtLevel,
-        workspace,
-      );
-      return this.hydratePublisher(sessionId, persistedMessages);
-    });
-    this.readyFlights.set(sessionId, operation);
-    // 成功和失败都由同一清理函数释放；不创建会重复传播 rejection 的派生 promise。
-    const clear = () => {
-      if (this.readyFlights.get(sessionId) === operation) this.readyFlights.delete(sessionId);
-    };
-    void operation.then(clear, clear);
-    return operation;
+    return createColdSessionReadyOperation(
+      this.coldResume,
+      [sessionId, resumeThoughtLevel, workspace, additionalDirectories],
+      (messages) => this.hydratePublisher(sessionId, messages),
+      this.readyFlights,
+    );
   }
 
   /**

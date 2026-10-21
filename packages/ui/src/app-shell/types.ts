@@ -1,3 +1,4 @@
+import type { FileManagerTarget } from "@/lib/workspaceSidePane.js";
 import type { RefObject } from "react";
 import type {
   TCodeProvider,
@@ -59,6 +60,8 @@ export interface WorkspaceShellTCodeState {
 }
 
 export interface CreateTaskOptions {
+  /** 新建任务的组织归属，文件操作仍使用 targetWorkspace 的真实目录和身份。 */
+  projectId?: string | null;
   /** 异步预填只能提交到解析 Skill 时的同一新任务目标。 */
   expectedWorkspaceKey?: string;
   provider?: TCodeProvider;
@@ -69,7 +72,12 @@ export interface CreateTaskOptions {
   /** 与 initialPrompt canonical 前缀对应的结构化 mention；仅用于编辑器展示。 */
   initialPromptMention?: ComposerMentionPrefill;
   /** 新任务落在哪个 workspace；缺省取活动 workspace。 */
-  targetWorkspace?: { workspacePath: string; workspaceIdentity?: string };
+  targetWorkspace?: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    remoteSessionId?: string;
+    remoteTarget?: RemoteTarget;
+  };
 }
 
 export type CreateTaskRequest = TCodeProvider | CreateTaskOptions;
@@ -246,6 +254,8 @@ export interface WorkspaceShellLayoutProps extends AppProps {
   handleOpenGitReview: (sourceId?: GitChangeSourceId) => void;
   handleToggleSidePane: () => void;
   handleOpenBrowserUrl: (url: string) => void;
+  handleOpenFileManager: (target?: FileManagerTarget) => void;
+  handleNavigateFileManager: (tabId: string, source: CodeViewerSource) => void;
   handleOpenCodeViewer: (source: CodeViewerSource) => void;
   handleAutoOpenAssistantPptx: (request: AssistantPreviewCardsAutoOpenRequest) => void;
   handleOpenBackgroundBash: (request: OpenBackgroundBashSideTabRequest) => void;

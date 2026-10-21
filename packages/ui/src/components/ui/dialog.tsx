@@ -44,11 +44,14 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  closeLabel = "Close",
   showOverlay = true,
   overlayClassName,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
+  /** 原关闭标签固定英文；调用方可提供本地化文字，基础弹窗不另存语言状态。 */
+  closeLabel?: string;
   showOverlay?: boolean;
   overlayClassName?: string;
 }) {
@@ -75,7 +78,7 @@ function DialogContent({
               size="icon-sm"
             >
               <XIcon />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{closeLabel}</span>
             </Button>
           </DialogPrimitive.Close>
         )}

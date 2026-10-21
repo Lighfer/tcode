@@ -128,6 +128,8 @@ export interface ComposerMentionPrefill {
 }
 
 export interface ComposerTextInsertRequest {
+  /** 外部预填绑定发起时的项目草稿。 */
+  draftScopeId?: string;
   requestId: number;
   text: string;
   mention?: ComposerMentionPrefill;
@@ -140,6 +142,8 @@ export interface TimelineBottomRequest {
 }
 
 export interface WorkspaceTCodeUIState {
+  /** 当前新建草稿的项目作用域；不参与工作区文件身份或路径解析。 */
+  draftProjectId?: string | null;
   /** 当前 workspace 激活中的 task */
   activeTaskId: string | null;
   /**
@@ -238,6 +242,7 @@ export interface TCodeSessionStoreState {
     workspaceIdentity?: string,
     mention?: ComposerMentionPrefill,
     mode?: "replace" | "prepend-if-missing",
+    draftScopeId?: string,
   ) => number;
   clearComposerTextInsertRequest: (
     workspacePath: string,
@@ -259,6 +264,7 @@ export interface TCodeSessionStoreState {
     provider?: TCodeProvider,
     workspaceIdentity?: string,
     options?: {
+      projectId?: string | null;
       groupedDraftPlacement?: GroupedDraftTaskPlacement;
       createSource?: SessionCreateSource;
     },
@@ -481,6 +487,7 @@ export function createDefaultWorkspaceState(
 ): WorkspaceTCodeUIState {
   return {
     activeTaskId: null,
+    draftProjectId: undefined,
     workspaceInit: { ...DEFAULT_WORKSPACE_INIT_STATE },
     draftRuntime: { status: "idle", error: null },
     draftSessionId: null,

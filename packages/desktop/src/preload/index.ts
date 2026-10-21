@@ -6,6 +6,7 @@ import type {
   EmbeddedBrowserSitePermissionsSnapshot,
 } from "@tcode/shared";
 import { installPluginSandboxHostBridge } from "./pluginSandbox/hostBridge.js";
+import { createSettingsChangedSubscription } from "./settingsChangedSubscription.js";
 import {
   databaseStartupControlSchema,
   databaseStartupStateSchema,
@@ -92,6 +93,12 @@ import {
   formatTCodeRendererProcessName,
   shouldEnableE2ETestBridge,
 } from "@tcode/shared";
+// 常规设置被多个组件读取，逐组件注册 IPC 监听会在正常订阅数量下触发上限警告。
+// 预加载入口共享一个底层监听，每次平台订阅仍有独立、幂等的释放函数。
+const subscribeSettingsChanged = createSettingsChangedSubscription((notify) => {
+  ipcRenderer.on(PlatformChannels.SettingsChanged, notify);
+  return () => ipcRenderer.removeListener(PlatformChannels.SettingsChanged, notify);
+});
 if (shouldEnableE2ETestBridge(process.env)) {
   contextBridge.exposeInMainWorld("__tcodeFinalArmsCustomEventsE2E", {
     read: (): Promise<FinalArmsCustomEventE2EEntry[]> =>
@@ -250,7 +257,8 @@ window.addEventListener("DOMContentLoaded", updateRendererProcessTitle, {
  * 凭据管理已迁移到 host process 的 ICredentialService，
  * 通过 MessagePort RPC 访问，不再经过此 bridge。
  */
-contextBridge.exposeInMainWorld("tcode", {
+// 平台类型直接来源于实际暴露的桥接对象，避免 Renderer 另写一份接口后发生漂移。
+const desktopPreloadApi = {
   connectRemote: (
     options: RemoteTarget,
     requestId?: string,
@@ -336,8 +344,10 @@ contextBridge.exposeInMainWorld("tcode", {
   /** 同步当前窗口里 Web 远程控制允许切换的 workspace */
   /** 同步当前窗口里 Web 远程控制可展示的 task 快照 */
   /** 同步当前窗口的未读 task 数到 main 进程 */
-  syncWindowUnreadCount: (count: number) =>
-    ipcRenderer.send(PlatformChannels.SyncWindowUnreadCount, count),
+  syncWindowUnreadCount: (
+    count: number,
+    projection?: import("@tcode/shared").WindowUnreadProjection,
+  ) => ipcRenderer.send(PlatformChannels.SyncWindowUnreadCount, projection ?? count),
   syncActiveTaskSession: (sessionId: string | null) =>
     ipcRenderer.send(PlatformChannels.SyncActiveTaskSession, sessionId),
   /** 同步需要 main 进程即时感知的应用设置 */
@@ -710,11 +720,7 @@ contextBridge.exposeInMainWorld("tcode", {
   getTCodeStdioTapDevState: (): Promise<TCodeStdioTapDevState> =>
     ipcRenderer.invoke(PlatformChannels.GetTCodeStdioTapDevState),
   /** 注册 main 进程修改 settings 后的通知，返回 disposer */
-  onSettingsChanged: (callback: () => void): (() => void) => {
-    const handler = () => callback();
-    ipcRenderer.on(PlatformChannels.SettingsChanged, handler);
-    return () => ipcRenderer.removeListener(PlatformChannels.SettingsChanged, handler);
-  },
+  onSettingsChanged: subscribeSettingsChanged,
   /** 注册应用语言变化，返回 disposer */
   onApplicationLocaleChanged: (callback: (locale: Locale) => void): (() => void) => {
     const handler = (_event: unknown, locale: Locale) => callback(locale);
@@ -834,7 +840,9 @@ contextBridge.exposeInMainWorld("tcode", {
     request: EmbeddedBrowserSitePermissionResetRequest,
   ): Promise<EmbeddedBrowserSitePermissionsSnapshot> =>
     ipcRenderer.invoke(PlatformChannels.ResetEmbeddedBrowserSitePermission, request),
-});
+};
+contextBridge.exposeInMainWorld("tcode", desktopPreloadApi);
+export type DesktopPreloadApi = typeof desktopPreloadApi;
 
 /**
  * MessagePort 不能通过 contextBridge 传递（contextBridge 会把它包成 Proxy，

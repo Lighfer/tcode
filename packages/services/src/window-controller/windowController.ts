@@ -26,7 +26,7 @@ export type WindowHostControllerMutation =
   | { kind: "delete" }
   | { kind: "delete-archived" }
   | { kind: "mark-read"; expectedUnreadAt?: number }
-  | { kind: "mark-unread" }
+  | { kind: "mark-unread"; expectedUpdatedAt?: number }
   | { kind: "open" }
   | { kind: "resume" };
 
@@ -56,6 +56,7 @@ export interface IWindowControllerService {
     taskIds: string[];
   }): Promise<TCodeArchivedTaskDeletionResult>;
   listTaskList(params: TCodeTaskListQuery): Promise<WindowHostControllerTaskListResult>;
+  /** 返回原任务服务的持久化结果；列表活动投影不作为数据库版本或未读比较依据。 */
   mutateTask(params: {
     address: WindowHostTaskAddress;
     mutation: WindowHostControllerMutation;

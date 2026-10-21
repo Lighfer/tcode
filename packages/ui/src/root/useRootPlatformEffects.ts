@@ -1,3 +1,4 @@
+import { useProjectDirectory } from "@/project-sidebar/index.js";
 /* oxlint-disable eslint(max-lines) -- 平台事件和分享导入共用同一生命周期。 */
 import { useEffect, useRef, useState } from "react";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
@@ -14,6 +15,8 @@ import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.j
 import { shouldPublishCompleteWorkspaceSnapshot } from "@/root/rootPlatformWorkspaceSync.js";
 import {
   createShareImportIntent,
+  resolveShareImportInput,
+  canNavigateToShareImport,
   isShareImportIntentSame,
   resolveShareImportFailurePresentation,
   type ShareImportIntent,
@@ -41,6 +44,7 @@ export function useRootPlatformEffects({
   activeWorkspacePath,
   activeWorkspaceIdentity,
   totalUnreadTaskCount,
+  unreadProjection,
   hasCompletedFullTabRestore = true,
   intl,
 }: {
@@ -73,11 +77,32 @@ export function useRootPlatformEffects({
   reconnectingRemoteWorkspaceKeys?: string[];
   remoteWorkspaceErrorByWorkspaceKey?: Record<string, string>;
   totalUnreadTaskCount: number;
+  unreadProjection?: import("@tcode/shared").WindowUnreadProjection;
   hasCompletedFullTabRestore?: boolean;
   intl: ReturnType<typeof import("@/i18n/IntlProvider.js").useTCodeIntl>["intl"];
 }) {
   const didBootstrapInitialWorkspaceRef = useRef(false);
   const baseServices = useOptionalBaseWorkspaceServices();
+  const projects = useProjectDirectory();
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+  const activeTabId = useTabStore((state) => state.activeTabId);
+  const navigation = useTCodeSessionStore((state) => {
+    const workspace = state.getWorkspaceState(
+      activeWorkspacePath ?? "",
+      activeWorkspaceIdentity ?? undefined,
+    );
+    const route = state.taskNavHistory.entries[state.taskNavHistory.cursor];
+    return JSON.stringify([
+      activeTabId,
+      activeWorkspaceIdentity || activeWorkspacePath,
+      route,
+      workspace.activeTaskId,
+      workspace.draftProjectId,
+    ]);
+  });
+  const navigationRef = useRef(navigation);
+  navigationRef.current = navigation;
   const pendingShareImportRef = useRef<ShareImportIntent | null>(null);
   const [shareImportRevision, setShareImportRevision] = useState(0);
   const activeShareImportRef = useRef<ShareImportIntent | null>(null);
@@ -169,13 +194,6 @@ export function useRootPlatformEffects({
       : () => {};
     const disposeShareImport = platform.onShareImport
       ? platform.onShareImport((payload) => {
-          const current = pendingShareImportRef.current ?? activeShareImportRef.current;
-          if (current && isShareImportIntentSame(current, payload)) {
-            logger.info("[Root] 忽略重复的 share import deep link", {
-              shareCodeLength: payload.shareCode.length,
-            });
-            return;
-          }
           const activeTab = tabs.find(
             (tab): tab is Extract<WindowTabState, { kind: "workspace" }> =>
               tab.kind === "workspace" &&
@@ -184,14 +202,42 @@ export function useRootPlatformEffects({
                 ? tab.workspaceIdentity === activeWorkspaceIdentity
                 : !tab.workspaceIdentity),
           );
-          pendingShareImportRef.current = createShareImportIntent(payload.shareCode, undefined, {
+          const state = useTCodeSessionStore.getState();
+          const workspace = state.getWorkspaceState(
+            activeWorkspacePath ?? "",
+            activeWorkspaceIdentity ?? undefined,
+          );
+          const remote = Boolean(
+            activeWorkspaceIdentity || activeTab?.remoteSessionId || activeTab?.remoteTarget,
+          );
+          const known =
+            workspace.activeTaskId && activeWorkspacePath
+              ? projectsRef.current?.findTask(
+                  activeWorkspacePath,
+                  activeWorkspaceIdentity ?? undefined,
+                  workspace.activeTaskId,
+                )
+              : undefined;
+          const projectId = remote
+            ? undefined
+            : workspace.activeTaskId
+              ? known?.task.projectId
+              : workspace.draftProjectId;
+          const intent = createShareImportIntent(payload.shareCode, undefined, {
             ...(activeWorkspacePath ? { targetWorkspacePath: activeWorkspacePath } : {}),
             ...(activeWorkspaceIdentity
               ? { targetWorkspaceIdentity: activeWorkspaceIdentity }
               : {}),
-            targetWorkspaceKind:
-              activeTab?.remoteSessionId || activeTab?.remoteTarget ? "remote" : "local",
+            targetWorkspaceKind: remote ? "remote" : "local",
+            targetProjectId: projectId,
+            ...(!remote && projectId === undefined && workspace.activeTaskId
+              ? { targetTaskId: workspace.activeTaskId }
+              : {}),
+            navigationStamp: navigationRef.current,
           });
+          const current = pendingShareImportRef.current ?? activeShareImportRef.current;
+          if (current && isShareImportIntentSame(current, intent)) return;
+          pendingShareImportRef.current = intent;
           setShareImportRevision((revision) => revision + 1);
           logger.info("[Root] 收到 share import deep link", {
             shareCodeLength: payload.shareCode.length,
@@ -349,51 +395,39 @@ export function useRootPlatformEffects({
       }
     });
 
-    void baseServices.conversationShareService
-      .importShare(
-        {
-          shareCode: pending.shareCode,
-          clientRequestId: pending.clientRequestId,
-          ...(pending.targetWorkspacePath
-            ? { targetWorkspacePath: pending.targetWorkspacePath }
-            : {}),
-          ...(pending.targetWorkspaceIdentity
-            ? { targetWorkspaceIdentity: pending.targetWorkspaceIdentity }
-            : {}),
-          ...(pending.targetWorkspaceKind
-            ? { targetWorkspaceKind: pending.targetWorkspaceKind }
-            : {}),
-          locale,
-        },
-        operationId,
-      )
+    void resolveShareImportInput(pending, baseServices.projectService, locale)
+      .then((input) => baseServices.conversationShareService.importShare(input, operationId))
       .then((result) => {
         pending.status = "complete";
         // 先准备实际落地工作区的独立草稿，再激活；复用导入不覆盖会话选择。
         seedImportedSessionDraft(result);
-        const activated = activateTabByPath(
-          result.workspacePath,
-          result.workspaceIdentity ? { workspaceIdentity: result.workspaceIdentity } : undefined,
-        );
-        if (!activated) {
-          addTab(result.workspacePath, {
-            ...(result.workspaceIdentity ? { workspaceIdentity: result.workspaceIdentity } : {}),
-            workspacePurpose: "conversation",
-          });
-        }
-        const sessionStore = useTCodeSessionStore.getState();
-        sessionStore.setActiveTaskId(
-          result.workspacePath,
-          result.sessionId,
-          result.workspaceIdentity,
-        );
-        // 导入可能复用当前已打开的 session；仅 setActiveTaskId 不会产生可观察的切换。
-        // 每次成功都显式发出一次定位请求，目标 pane 准备好分享内容后再消费。
-        sessionStore.requestTimelineBottom(
-          result.workspacePath,
-          result.sessionId,
-          result.workspaceIdentity,
-        );
+        const openImportedSession = () => {
+          const activated = activateTabByPath(
+            result.workspacePath,
+            result.workspaceIdentity ? { workspaceIdentity: result.workspaceIdentity } : undefined,
+          );
+          if (!activated) {
+            addTab(result.workspacePath, {
+              ...(result.workspaceIdentity ? { workspaceIdentity: result.workspaceIdentity } : {}),
+              workspacePurpose: "conversation",
+            });
+          }
+          const sessionStore = useTCodeSessionStore.getState();
+          sessionStore.setActiveTaskId(
+            result.workspacePath,
+            result.sessionId,
+            result.workspaceIdentity,
+          );
+          // 导入可能复用当前已打开的 session；仅 setActiveTaskId 不会产生可观察的切换。
+          // 每次成功都显式发出一次定位请求，目标 pane 准备好分享内容后再消费。
+          sessionStore.requestTimelineBottom(
+            result.workspacePath,
+            result.sessionId,
+            result.workspaceIdentity,
+          );
+        };
+        const navigateNow = canNavigateToShareImport(pending, navigationRef.current);
+        if (navigateNow) openImportedSession();
         // 回退过的导入会落在与用户当前所看不同的 workspace，必须讲清落在哪、为何回退，
         // 否则用户只会看到会话“跑到别处去了”。
         const resultMessage = result.fallbackReason
@@ -410,8 +444,8 @@ export function useRootPlatformEffects({
         const resultToastOptions = {
           durationMs: result.fallbackReason ? 7000 : 3000,
           variant: result.fallbackReason ? ("info" as const) : ("default" as const),
-          actionLabel: undefined,
-          onAction: undefined,
+          actionLabel: navigateNow ? undefined : intl.formatMessage({ id: "common.open" }),
+          onAction: navigateNow ? undefined : openImportedSession,
           dismissible: false,
         };
         if (importToastIdRef.current === null) {
@@ -560,12 +594,10 @@ export function useRootPlatformEffects({
   }, [isDesktop, locale, platform]);
 
   useEffect(() => {
-    // Dock badge 一期只统计“后台完成后还没点开”的 task 数。
-    // 失败态红点和 permission tag 仍留在各自 UI 语义里，避免把平台徽标混成泛化告警数。
-    platform.syncWindowUnreadCount(totalUnreadTaskCount);
-  }, [platform, totalUnreadTaskCount]);
+    // 数量保留旧平台兼容，当前桌面使用所属 Host 的身份投影跨窗口去重。
+    platform.syncWindowUnreadCount(totalUnreadTaskCount, unreadProjection);
+  }, [platform, totalUnreadTaskCount, unreadProjection]);
 
-  const activeTabId = useTabStore((state: TabStoreState) => state.activeTabId);
   const activeTabCandidate = useTabStore((state: TabStoreState) =>
     state.tabs.find((tab: WindowTabState) => tab.id === state.activeTabId),
   );

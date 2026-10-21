@@ -27,6 +27,7 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "@/components/lib/utils.js";
+import { buildComposerScopeKey } from "@/lib/composerScope.js";
 import { countImageAttachments, getModelImageLimitIssue } from "@tcode/shared/model-image-limit";
 import { toast } from "@/components/ui/toast.js";
 import {
@@ -360,6 +361,8 @@ function arePromptHistoryEntriesEqual(left: readonly string[], right: readonly s
 }
 
 interface ConversationComposerProps {
+  /** 新建项目草稿的完整作用域，真实 sessionId 存在时由会话作用域接管。 */
+  newTaskScopeId?: string;
   snapshot: ConversationSnapshot | null;
   /** 草稿 scope（sessionId；draft 态 null → "__draft__" scope）。 */
   sessionId?: string | null;
@@ -490,6 +493,7 @@ function formatAttachmentLineCount(attachment: ChatComposerAttachment, locale: s
 function ConversationComposerImpl({
   snapshot,
   sessionId = null,
+  newTaskScopeId = V4_DRAFT_SCOPE_ROOT,
   skillCatalogSessionId = sessionId,
   draftMode = false,
   draftConfig,
@@ -549,9 +553,13 @@ function ConversationComposerImpl({
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
     ...(remoteSessionId ? { remoteSessionId } : {}),
   });
-  const draftScopeId = sessionId ?? V4_DRAFT_SCOPE_ROOT;
+  const draftScopeId = sessionId ?? newTaskScopeId;
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
-  const configPickerScopeKey = `${workspaceKey}\0${draftScopeId}`;
+  const configPickerScopeKey = buildComposerScopeKey(
+    workspacePath,
+    workspaceIdentity,
+    draftScopeId,
+  );
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   const [configPickerState, setConfigPickerState] = useState<{
@@ -774,7 +782,11 @@ function ConversationComposerImpl({
     limitReason: conversationSelectionLimitReason,
     removeReference: removeConversationSelectionReference,
     clearReferences: clearConversationSelectionReferences,
-  } = useConversationSelectionReferences({ sessionId, workspaceKey });
+  } = useConversationSelectionReferences({
+    sessionId,
+    workspaceKey,
+    draftScopeKey: configPickerScopeKey,
+  });
   const hasConversationSelectionReferences = conversationSelectionReferences.length > 0;
 
   // ── 草稿 per-session 持久化（切会话/刷新不丢；mention pill 经 editorStateJson 保真）──
@@ -1199,6 +1211,9 @@ function ConversationComposerImpl({
       let cleanupRevision = contentRevisionRef.current;
       const submission = createSubmissionFromComposer?.() ?? null;
       const submittedAttachmentIds = attachmentsApi.attachments.map((item) => item.id);
+      const submittedAttachmentOperations = new Map(
+        attachmentsApi.attachments.map((item) => [item.id, item.operationId]),
+      );
       if (
         (!trimmed &&
           !hasPendingAttachments &&
@@ -1460,13 +1475,16 @@ function ConversationComposerImpl({
         }
         setHeldQueueConfirmation(null);
         // 暂存内容只有在发送成功后才移交给 task；失败仍保留为可重试草稿。
-        await attachmentsApi.adoptSentAttachments(submittedAttachmentIds);
+        await attachmentsApi.adoptSentAttachments(
+          submittedAttachmentIds,
+          submittedAttachmentOperations,
+        );
         // Bug 原因：发送等待期间产生的新正文属于下一次 Submission，旧 ACK 不能清除。
         if (contentRevisionRef.current === cleanupRevision) {
           inputApiRef.current?.clear();
           updateText("");
         }
-        attachmentsApi.clearAttachments(submittedAttachmentIds);
+        attachmentsApi.clearAttachments(submittedAttachmentIds, submittedAttachmentOperations);
         // 与附件相同，只移除本次冻结的引用；等待期间新加入的引用属于下一条消息。
         currentCodeCommentContexts.forEach(removeCodeCommentContext);
         currentWebElementContexts.forEach((context) => removeWebElementContext(context.id));
@@ -1639,7 +1657,11 @@ function ConversationComposerImpl({
       return;
     }
     const handleWorkspaceFileAddToChat = (event: Event) => {
-      if (!isWorkspaceFileAddToChatEvent(event)) {
+      if (
+        !isWorkspaceFileAddToChatEvent(event) ||
+        (event.detail.draftScopeKey !== undefined &&
+          event.detail.draftScopeKey !== configPickerScopeKey)
+      ) {
         return;
       }
       event.preventDefault();

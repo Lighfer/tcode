@@ -68,6 +68,7 @@ import {
   formatTCodeHostProcessName,
   formatZodError,
   buildRemoteWorkspaceIdentity,
+  sanitizeRemoteConnectionLog,
   buildRemoteEnvironmentKey,
   isRemoteWorkspaceIdentity,
   resolveWorkspaceKey,
@@ -295,6 +296,7 @@ const remoteConnectionProgressContext = createRemoteConnectionProgressContext({
 });
 
 function writeHostLog(level: HostLogLevel, ...args: unknown[]): void {
+  args = remoteConnectionProgressContext.redact(args);
   const prefix = formatLogPrefix("tcode-host", process.pid);
   const consoleFn =
     level === "error" ? rawConsole.error : level === "warn" ? rawConsole.warn : rawConsole.log;
@@ -312,6 +314,7 @@ const cronAutomationRepo = new AutomationRepo();
 const cronRunSubscriptions = new Map<string, { dispose(): void }>();
 
 interface CronRunDispatchRequest {
+  projectId?: string | null;
   automationId: string;
   runId: string;
   prompt: string;
@@ -516,6 +519,10 @@ async function dispatchCronRun(request: CronRunDispatchRequest): Promise<{
     const task = request.targetTaskId
       ? { taskId: request.targetTaskId }
       : await tcodeTaskService.createTask({
+          // 同目录项目由稳定 ID 区分；目录准备与固定快照由原任务创建入口完成。
+          projectId: request.projectId ?? null,
+          // runId 是调度台账的稳定执行身份；Host 重启后仍使用同一创建命令和目录预留。
+          creationCommand: { clientId: "tcode-automation", commandId: `create:${request.runId}` },
           workspacePath: request.workspacePath,
           workspaceIdentity: request.workspaceIdentity,
           model: formatModelPickerValue(submissionModelSelection),
@@ -563,6 +570,8 @@ async function dispatchCronRun(request: CronRunDispatchRequest): Promise<{
       taskId: task.taskId,
       traceId: promptTraceId,
       content: request.prompt,
+      // 输入与创建使用同一稳定客户端；Host 重启后的派发重试仍命中原输入账本。
+      clientId: "tcode-automation",
       clientMode: "desktop-continuous",
       automationId: request.automationId,
     });
@@ -604,6 +613,7 @@ async function dispatchManualAutomationRun(params: {
       automationId: params.automation.automationId,
       runId: params.run.runId,
       prompt: params.automation.prompt,
+      projectId: params.automation.projectId ?? null,
       targetTaskId: params.automation.targetTaskId,
       modelSelection: params.run.modelSelection ?? params.automation.modelSelection,
       mode: params.automation.mode,
@@ -1168,18 +1178,24 @@ function formatRemoteTargetForLog(target: RemoteTarget): string {
 }
 
 console.log = (...args: unknown[]) => {
+  // 同一连接上下文先过滤再写标准输出、结构化日志和界面，避免某个出口保留原文。
+  args = remoteConnectionProgressContext.redact(args);
   rawConsole.log(...args);
   reportHostLog("info", args);
   remoteConnectionProgressContext.report("info", args);
 };
 
 console.warn = (...args: unknown[]) => {
+  // 同一连接上下文先过滤再写标准输出、结构化日志和界面，避免某个出口保留原文。
+  args = remoteConnectionProgressContext.redact(args);
   rawConsole.warn(...args);
   reportHostLog("warn", args);
   remoteConnectionProgressContext.report("warn", args);
 };
 
 console.error = (...args: unknown[]) => {
+  // 同一连接上下文先过滤再写标准输出、结构化日志和界面，避免某个出口保留原文。
+  args = remoteConnectionProgressContext.redact(args);
   rawConsole.error(...args);
   // Electron 会把 Node warning 先走 console.error，而 process warning listener 随后还会
   // 结构化记录 warn；若这里继续上报，就会为同一个 warning 留下一条 error 和一条 warn。
@@ -1502,7 +1518,7 @@ function createControllerRoutedTaskService(
       | { kind: "archive"; archived: boolean }
       | { kind: "delete" }
       | { kind: "mark-read"; expectedUnreadAt?: number }
-      | { kind: "mark-unread" },
+      | { kind: "mark-unread"; expectedUpdatedAt?: number },
   ) =>
     windowHostControllerRuntime.service.mutateTask({
       address: await windowHostControllerRuntime.resolveTaskAddress({
@@ -1574,7 +1590,12 @@ function createControllerRoutedTaskService(
           const meta = await route(
             params,
             params.unread
-              ? { kind: "mark-unread" }
+              ? {
+                  kind: "mark-unread",
+                  ...(params.expectedUpdatedAt !== undefined
+                    ? { expectedUpdatedAt: params.expectedUpdatedAt }
+                    : {}),
+                }
               : {
                   kind: "mark-read",
                   ...(params.expectedUnreadAt != null
@@ -2138,15 +2159,24 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
     logger.info(
       `connecting window-scoped remote source, requestId=${msg.requestId}, target=${formatRemoteTargetForLog(msg.target)}`,
     );
+    const connectionLogSecrets =
+      msg.target.kind === "ssh"
+        ? [msg.target.password, msg.target.privateKeyPassphrase].filter((value): value is string =>
+            Boolean(value),
+          )
+        : [];
     void remoteConnectionProgressContext
-      .run(msg.requestId, () =>
-        windowRemoteConnectionRegistry.connect({
-          requestId: msg.requestId,
-          target: msg.target,
-          remoteAssets: msg.remoteAssets,
-          workspacePath,
-          workspaceIdentity,
-        }),
+      .run(
+        msg.requestId,
+        () =>
+          windowRemoteConnectionRegistry.connect({
+            requestId: msg.requestId,
+            target: msg.target,
+            remoteAssets: msg.remoteAssets,
+            workspacePath,
+            workspaceIdentity,
+          }),
+        connectionLogSecrets,
       )
       .then(async (descriptor) => {
         const replacedOfflineSessions = windowRemoteConnectionRegistry
@@ -2206,7 +2236,10 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
         parentPort.postMessage({
           type: HostResponseTypes.RemoteWorkspaceConnectFailed,
           requestId: msg.requestId,
-          error: error instanceof Error ? error.message : String(error),
+          error: sanitizeRemoteConnectionLog(
+            error instanceof Error ? error.message : String(error),
+            connectionLogSecrets,
+          ),
         });
       });
     return;
@@ -2507,6 +2540,7 @@ async function setupRemoteConnection(
     await import("@tcode/server/remote");
   const backend = await createRemoteBackend(target);
   const connection = await connectRemote(backend, {
+    identityTarget: target,
     ...remoteAssets,
     remoteAssetNetwork,
     remoteRuntimeNetwork,

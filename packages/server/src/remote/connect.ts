@@ -1,3 +1,5 @@
+import { createRemoteWorkspaceIdentityAccess } from "@tcode/services/node";
+import type { RemoteTarget } from "@tcode/shared";
 import { SocketProtocol, ChannelClient } from "@tcode/rpc";
 import type { IServiceAccessor } from "@tcode/services";
 import { RemoteServiceAccess } from "@tcode/client";
@@ -7,6 +9,7 @@ import {
   TCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
   TCODE_DYNAMIC_WORKFLOW_MODE_ENV,
   formatLogPrefix,
+  sanitizeRemoteConnectionLog,
   TCODE_REMOTE_HTTP_PROXY_ENV_KEY,
   TCODE_REMOTE_NO_PROXY_ENV_KEY,
   TCODE_REMOTE_RUNTIME_NETWORK_AUTHORITY_ENV_KEY,
@@ -23,6 +26,8 @@ import { formatWslProxyForLog } from "./wslProxy.js";
 const BACKEND_DISCONNECT_EXIT_CODE = -1;
 
 export interface ConnectOptions extends DeployOptions {
+  /** 由原连接调用者提供真实 target，保证旧任务投影不会落入本机或其他远端。 */
+  identityTarget?: RemoteTarget;
   /** Client identifier for handshake */
   clientId?: string;
   /** Handshake timeout in ms (default: 10000) */
@@ -161,8 +166,16 @@ async function connectRemoteUnchecked(
 ): Promise<RemoteConnection> {
   const clientId = options?.clientId ?? `desktop-${Date.now()}`;
 
+  // 不转储探测环境或配置对象；文本也在进入宿主控制台之前经过同一过滤边界。
   const log = (...args: unknown[]) =>
-    console.log(formatLogPrefix("connectRemote", process.pid), ...args);
+    console.log(
+      formatLogPrefix("connectRemote", process.pid),
+      ...args
+        .filter(
+          (arg) => typeof arg === "string" || typeof arg === "number" || typeof arg === "boolean",
+        )
+        .map((arg) => sanitizeRemoteConnectionLog(String(arg))),
+    );
 
   // 1. Detect remote environment
   log("detecting remote env...");
@@ -195,7 +208,7 @@ async function connectRemoteUnchecked(
   stream.stderr.on("data", (chunk: Buffer) => {
     // 远端 tcode-server 的服务日志走 stderr，直接写 host stderr 时可能被结构化日志中继吞掉。
     // 这里转成 host 的 console 日志，让 remote sqlite 初始化/锁冲突日志能稳定出现在连接日志面板和启动终端。
-    console.log(`[remote] ${chunk.toString().trimEnd()}`);
+    console.log(`[remote] ${sanitizeRemoteConnectionLog(chunk.toString().trimEnd())}`);
   });
 
   // 4. Handshake
@@ -214,7 +227,10 @@ async function connectRemoteUnchecked(
   const socket = wrapStdioStream(stream);
   const protocol = new SocketProtocol(socket);
   const client = new ChannelClient(protocol);
-  const services = new RemoteServiceAccess(client);
+  const rawServices = new RemoteServiceAccess(client);
+  const services = options?.identityTarget
+    ? createRemoteWorkspaceIdentityAccess(rawServices, options.identityTarget)
+    : rawServices;
   let hasReportedRemoteClose = false;
   let hasStreamClosed = false;
   let resolveStreamClosed!: () => void;

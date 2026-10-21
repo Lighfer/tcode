@@ -262,6 +262,7 @@ git ls-files -z --cached --others --exclude-standard -- 'packages/ui/*.test.ts' 
   的源码，没有专门做打包实测）。帮助菜单里的「TCode Endpoint」覆盖项只在 `TCODE_ENV=test` 的构建里出现，正式构建不显示。
 - 安装包默认不签名，签名所需环境变量见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 - 不要用 `pnpm dev:desktop` 之类的开发命令替代打包验证：开发态与打包态的更新源、数据目录、Preview 身份都不同。
+- 已安装 Electron 应用默认只运行自身 `resources/glm/tcode.cjs`，不因工作目录处于源码仓库内而改用仓库 CLI；包内资源缺失会明确失败。开发态保留工作区入口，显式 `TCODE_AGENT_SERVER_COMMAND` 继续作为原覆盖入口。包验收需记录真实 Agent 子进程路径和 SHA-256，不能只确认安装包生成或界面能发消息。
 
 ## 6. Hub 服务端与镜像包
 

@@ -43,6 +43,9 @@ import {
   applyBrowserTabResidencyEvent,
   BROWSER_USE_OPERATION_INDICATOR_DURATION_MS,
   openCodeViewerSidePane,
+  openFileManagerSidePane,
+  navigateFileManagerSidePane,
+  type FileManagerTarget,
   openCodeViewerSidePanes,
   activateGitSidePane,
   getActiveSidePaneTab,
@@ -348,6 +351,36 @@ export function useAppPanels(options: {
       return resolved.sidePaneState;
     });
   }, [activeTaskId, activeWorkspaceKey, commitSidePaneState, sidePaneOwnerId]);
+
+  /** 文件浏览只创建同一侧栏 owner 下的新实例，目标身份不随当前工作区刷新而改写。 */
+  const handleOpenFileManager = useCallback(
+    (target?: FileManagerTarget) => {
+      revealSidePaneForCurrentOwner();
+      commitOpenedSidePaneState((current) =>
+        openFileManagerSidePane(
+          current,
+          target ?? {
+            workspacePath: workspaceAbsPath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+            ...(workspaceRemoteSessionId ? { workspaceRemoteSessionId } : {}),
+          },
+        ),
+      );
+    },
+    [
+      commitOpenedSidePaneState,
+      revealSidePaneForCurrentOwner,
+      workspaceAbsPath,
+      workspaceIdentity,
+      workspaceRemoteSessionId,
+    ],
+  );
+  const handleNavigateFileManager = useCallback(
+    (tabId: string, source: CodeViewerSource) => {
+      commitSidePaneState((current) => navigateFileManagerSidePane(current, tabId, source));
+    },
+    [commitSidePaneState],
+  );
 
   const handleOpenCodeViewer = useCallback(
     (source: CodeViewerSource) => {
@@ -1612,6 +1645,8 @@ export function useAppPanels(options: {
     browserNavigationRequest,
     setBrowserNavigationRequest,
     // 回调
+    handleOpenFileManager,
+    handleNavigateFileManager,
     handleOpenCodeViewer,
     handleOpenCodeViewers,
     handleOpenBrowserUrl,

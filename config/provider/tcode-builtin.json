@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 31,
+  "revision": 32,
   "config": {
     "providerConfigRules": {
       "templateRules": [
@@ -162,8 +162,8 @@
         {
           "templateId": "xiaomi-mimo",
           "templateNameMap": {
-            "zh-CN": "Xiaomi MiMo",
-            "en-US": "Xiaomi MiMo"
+            "zh-CN": "Xiaomi MiMo API",
+            "en-US": "Xiaomi MiMo API"
           },
           "config": {
             "access": {
@@ -174,7 +174,7 @@
               "type": "anthropic-messages",
               "baseUrl": "https://api.xiaomimimo.com/anthropic"
             },
-            "builtinModelIds": ["mimo-v2.5-pro", "mimo-v2.5"],
+            "builtinModelIds": ["mimo-v2.6-pro", "mimo-v2.6-flash", "mimo-v2.5-pro", "mimo-v2.5"],
             "logo": {
               "type": "builtin",
               "key": "xiaomi-mimo"
@@ -546,6 +546,28 @@
             "logo": {
               "type": "builtin",
               "key": "opencode"
+            }
+          }
+        },
+        {
+          "templateId": "xiaomi-mimo-token-plan",
+          "templateNameMap": {
+            "zh-CN": "Xiaomi MiMo Token Plan",
+            "en-US": "Xiaomi MiMo Token Plan"
+          },
+          "config": {
+            "access": {
+              "type": "api-key",
+              "apiKeyManagementUrl": "https://platform.xiaomimimo.com/"
+            },
+            "api": {
+              "type": "anthropic-messages",
+              "baseUrl": "https://token-plan-cn.xiaomimimo.com/anthropic"
+            },
+            "builtinModelIds": ["mimo-v2.6-pro", "mimo-v2.6-flash"],
+            "logo": {
+              "type": "builtin",
+              "key": "xiaomi-mimo"
             }
           }
         }
@@ -2076,7 +2098,7 @@
           }
         },
         {
-          "modelMatch": ".*mimo-v2\\.5(?:[.\\-:/\\[].*)?",
+          "modelMatch": ".*mimo-v2\\.6-(?:pro|flash).*",
           "config": {
             "properties": {
               "contextWindow": 1000000,
@@ -2097,10 +2119,29 @@
           }
         },
         {
-          "modelMatch": ".*mimo-v2\\.5-pro(?:[.\\-:/\\[].*)?",
+          "modelMatch": ".*mimo-v2\\.5.*",
           "config": {
             "properties": {
-              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": true
+              }
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "enabled"]
+              },
+              "maxOutputTokens": {
+                "max": 131072
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mimo-v2\\.5-pro.*",
+          "config": {
+            "properties": {
               "inputFormat": {
                 "supportsImage": false,
                 "supportsVideo": false,
@@ -2118,10 +2159,9 @@
           }
         },
         {
-          "modelMatch": ".*mimo-v2-pro(?:[.\\-:/\\[].*)?",
+          "modelMatch": ".*mimo-v2-pro.*",
           "config": {
             "properties": {
-              "contextWindow": 1000000,
               "inputFormat": {
                 "supportsImage": false,
                 "supportsVideo": false
@@ -2135,7 +2175,7 @@
           }
         },
         {
-          "modelMatch": ".*mimo-v2-omni(?:[.\\-:/\\[].*)?",
+          "modelMatch": ".*mimo-v2-omni.*",
           "config": {
             "properties": {
               "contextWindow": 262144,
@@ -2152,7 +2192,7 @@
           }
         },
         {
-          "modelMatch": ".*mimo-v2-flash(?:[.\\-:/\\[].*)?",
+          "modelMatch": ".*mimo-v2-flash.*",
           "config": {
             "properties": {
               "contextWindow": 262144,
@@ -2766,72 +2806,6 @@
           }
         },
         {
-          "modelMatch": ".*mimo-v2\\.5(?:[.\\-:/\\[].*)?",
-          "apiTypeMatch": "anthropic-messages",
-          "config": {
-            "optionSpecs": {
-              "reasoningLevel": {
-                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
-              }
-            }
-          }
-        },
-        {
-          "modelMatch": ".*mimo-v2\\.5(?:[.\\-:/\\[].*)?",
-          "apiTypeMatch": "openai-chat-completions",
-          "config": {
-            "optionSpecs": {
-              "reasoningLevel": {
-                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
-              }
-            }
-          }
-        },
-        {
-          "modelMatch": ".*mimo-v2\\.5-pro(?:[.\\-:/\\[].*)?",
-          "apiTypeMatch": "anthropic-messages",
-          "config": {
-            "optionSpecs": {
-              "reasoningLevel": {
-                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
-              }
-            }
-          }
-        },
-        {
-          "modelMatch": ".*mimo-v2\\.5-pro(?:[.\\-:/\\[].*)?",
-          "apiTypeMatch": "openai-chat-completions",
-          "config": {
-            "optionSpecs": {
-              "reasoningLevel": {
-                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
-              }
-            }
-          }
-        },
-        {
-          "modelMatch": ".*mimo-v2-flash(?:[.\\-:/\\[].*)?",
-          "apiTypeMatch": "anthropic-messages",
-          "config": {
-            "optionSpecs": {
-              "reasoningLevel": {
-                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
-              }
-            }
-          }
-        },
-        {
-          "modelMatch": ".*mimo-v2-flash(?:[.\\-:/\\[].*)?",
-          "apiTypeMatch": "openai-chat-completions",
-          "config": {
-            "optionSpecs": {
-              "reasoningLevel": {
-                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
-              }
-            }
-          }
-        },
-        {
           "modelMatch": ".*gpt-6-astra(?:[.\\-:/\\[].*)?",
           "apiTypeMatch": "openai-responses",
           "config": {
@@ -2970,6 +2944,83 @@
             "optionSpecs": {
               "reasoningLevel": {
                 "map": "{\n  \"reasoning\": {\n    \"effort\": reasoningLevel\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mimo-v2\\.6-(?:pro|flash).*",
+          "apiTypeMatch": "anthropic-messages",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mimo-v2\\.5.*",
+          "apiTypeMatch": "anthropic-messages",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mimo-v2\\.5.*",
+          "apiTypeMatch": "openai-chat-completions",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mimo-v2\\.5-pro.*",
+          "apiTypeMatch": "anthropic-messages",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mimo-v2\\.5-pro.*",
+          "apiTypeMatch": "openai-chat-completions",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mimo-v2-flash.*",
+          "apiTypeMatch": "anthropic-messages",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*mimo-v2-flash.*",
+          "apiTypeMatch": "openai-chat-completions",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
               }
             }
           }
@@ -4391,20 +4442,6 @@
           }
         },
         {
-          "modelId": "mimo-v2.5-pro",
-          "templateId": "xiaomi-mimo",
-          "config": {
-            "enabled": true
-          }
-        },
-        {
-          "modelId": "mimo-v2.5",
-          "templateId": "xiaomi-mimo",
-          "config": {
-            "enabled": true
-          }
-        },
-        {
           "modelId": "gpt-5.6-sol",
           "templateId": "openai",
           "config": {
@@ -5333,6 +5370,48 @@
           "modelId": "qwen/qwen3.8-max-0902",
           "config": {
             "enabled": false
+          }
+        },
+        {
+          "modelId": "mimo-v2.6-pro",
+          "templateId": "xiaomi-mimo",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.6-flash",
+          "templateId": "xiaomi-mimo",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.6-pro",
+          "templateId": "xiaomi-mimo-token-plan",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.6-flash",
+          "templateId": "xiaomi-mimo-token-plan",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.5-pro",
+          "templateId": "xiaomi-mimo",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.5",
+          "templateId": "xiaomi-mimo",
+          "config": {
+            "enabled": true
           }
         }
       ],

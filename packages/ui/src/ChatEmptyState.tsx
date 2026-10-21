@@ -92,6 +92,9 @@ export function getWorkspaceTriggerTitle(path: string, homeLabel: string) {
 }
 
 export interface ChatEmptyWorkspaceMenuTab {
+  /** 可选逻辑项目，只影响选择与名称；文件操作仍使用原工作区身份。 */
+  projectId?: string | null;
+  hostId?: string;
   workspacePath: string;
   label: string;
   remoteSessionId?: string;
@@ -102,9 +105,12 @@ export interface ChatEmptyWorkspaceMenuTab {
 
 export function isWorkspaceMenuTabSelected(
   workspaceTab: ChatEmptyWorkspaceMenuTab,
-  current: { workspacePath: string; workspaceIdentity?: string },
+  current: { workspacePath: string; workspaceIdentity?: string; projectId?: string | null },
 ): boolean {
-  return resolveWorkspaceKey(workspaceTab) === resolveWorkspaceKey(current);
+  return (
+    resolveWorkspaceKey(workspaceTab) === resolveWorkspaceKey(current) &&
+    (workspaceTab.projectId ?? null) === (current.projectId ?? null)
+  );
 }
 
 function getRemoteWorkspaceSearchText(workspaceTab: ChatEmptyWorkspaceMenuTab) {
@@ -169,6 +175,7 @@ export function filterVisibleWorkspaceMenuTabs({
 export function ChatEmptyWorkspacePreviewMenu({
   workspacePath,
   workspaceIdentity,
+  projectId,
   isWindowsDesktop = false,
   compactForRemoteControl = false,
   workspaceTabs,
@@ -189,6 +196,7 @@ export function ChatEmptyWorkspacePreviewMenu({
 }: {
   workspacePath: string;
   workspaceIdentity?: string;
+  projectId?: string | null;
   isWindowsDesktop?: boolean;
   compactForRemoteControl?: boolean;
   workspaceTabs: ReadonlyArray<ChatEmptyWorkspaceMenuTab>;
@@ -227,6 +235,7 @@ export function ChatEmptyWorkspacePreviewMenu({
       isWorkspaceMenuTabSelected(workspaceTab, {
         workspacePath,
         workspaceIdentity,
+        projectId,
       }),
     ) ?? null;
   const isConversationWorkspace = currentWorkspaceTab?.workspacePurpose === "conversation";
@@ -257,7 +266,9 @@ export function ChatEmptyWorkspacePreviewMenu({
   );
   const currentWorkspaceTitle = isConversationWorkspace
     ? intl.formatMessage({ id: "chat.empty.selectProject" })
-    : getWorkspaceTriggerTitle(workspacePath, homeWorkspaceLabel);
+    : currentWorkspaceTab?.projectId
+      ? currentWorkspaceTab.label
+      : getWorkspaceTriggerTitle(workspacePath, homeWorkspaceLabel);
   const CurrentWorkspaceIcon = isCurrentRemoteWorkspace
     ? Cloud
     : homeWorkspacePath === workspacePath
@@ -349,10 +360,9 @@ export function ChatEmptyWorkspacePreviewMenu({
         </div>
         <div className="p-1">
           {visibleWorkspaceTabs.map((workspaceTab, index) => {
-            const workspaceTitle = getWorkspaceListTitle(
-              workspaceTab.workspacePath,
-              homeWorkspaceLabel,
-            );
+            const workspaceTitle = workspaceTab.projectId
+              ? workspaceTab.label
+              : getWorkspaceListTitle(workspaceTab.workspacePath, homeWorkspaceLabel);
             const isRemoteWorkspace = hasRemoteWorkspaceIdentity(workspaceTab);
             const WorkspaceIcon = isRemoteWorkspace
               ? Cloud
@@ -366,7 +376,9 @@ export function ChatEmptyWorkspacePreviewMenu({
                 checked={isWorkspaceMenuTabSelected(workspaceTab, {
                   workspacePath,
                   workspaceIdentity,
+                  projectId,
                 })}
+                title={workspaceTab.workspacePath}
                 onSelect={() => {
                   runUserAction({
                     input: {

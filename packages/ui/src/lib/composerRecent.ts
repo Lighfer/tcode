@@ -2,6 +2,7 @@ import { modelSelectionSchema, type ModelSelection } from "@tcode/shared/model-s
 import { submissionModeSchema, type SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
 import type { ModelSelectionView } from "@tcode/services";
 import { logger } from "@/logger.js";
+import { resolveComposerHostKey } from "./composerScope.js";
 
 // 沿用旧 key，读取时兼容只保存 ModelSelection 的历史记录。
 const COMPOSER_RECENT_KEY_PREFIX = "tcode-model-selection-recent-v1";
@@ -19,19 +20,29 @@ interface ComposerRecent {
 let submissionSequence = 0;
 const acceptedSequences = new WeakMap<StorageLike, Map<string, number>>();
 
-function resolveComposerRecentKey(workspacePath: string, workspaceIdentity?: string): string {
+function resolveComposerRecentKey(
+  workspacePath: string,
+  workspaceIdentity?: string,
+  projectId?: string | null,
+): string {
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
-  return `${COMPOSER_RECENT_KEY_PREFIX}:${workspaceKey}`;
+  // 历史无项目入口保留原 key；同目录多个项目分别记录已接纳的选择。
+  return projectId
+    ? `${COMPOSER_RECENT_KEY_PREFIX}:project:${JSON.stringify([resolveComposerHostKey(workspaceIdentity), projectId])}`
+    : `${COMPOSER_RECENT_KEY_PREFIX}:${workspaceKey}`;
 }
 
 export function readComposerRecent(
   workspacePath: string,
   workspaceIdentity?: string,
   storage: StorageLike | null = browserStorage(),
+  projectId?: string | null,
 ): ComposerRecent | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(resolveComposerRecentKey(workspacePath, workspaceIdentity));
+    const raw = storage.getItem(
+      resolveComposerRecentKey(workspacePath, workspaceIdentity, projectId),
+    );
     if (!raw) return null;
     const record: unknown = JSON.parse(raw);
     if (!record || typeof record !== "object" || Array.isArray(record)) return null;
@@ -56,9 +67,10 @@ export function captureComposerRecentSubmission(
   submission: { readonly modelSelection: ModelSelection; readonly mode: SubmissionMode },
   workspaceIdentity?: string,
   storage: StorageLike | null = browserStorage(),
+  projectId?: string | null,
 ): () => void {
   if (!storage) return () => {};
-  const key = resolveComposerRecentKey(workspacePath, workspaceIdentity);
+  const key = resolveComposerRecentKey(workspacePath, workspaceIdentity, projectId);
   const mode = submissionModeSchema.safeParse(submission.mode);
   const modelSelection = normalizeSparseModelSelection(submission.modelSelection);
   if (!mode.success || !modelSelection) {

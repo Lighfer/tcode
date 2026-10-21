@@ -1,3 +1,4 @@
+import { createPersistedSessionResumer } from "./resume-persisted-session.js";
 import { readBackgroundBashOutputFromOwner } from "./background-work-owner.js";
 // v4 网关 binder。
 // 定位：ConversationV4Gateway 是域无关的通道运行时，本文件把它绑到协议服务器上下文：
@@ -13,7 +14,6 @@ import {
   isConversationRealUserTurnStarter,
   parseRemoteWorkspaceIdentity,
   type TCodeSessionContextUsage,
-  type TCodeWorkspaceRef,
 } from "@tcode/shared";
 import { createExternalTurnFaultError } from "@tcode/core";
 import {
@@ -90,7 +90,6 @@ import {
 } from "./workspace-model-runtime.js";
 import {
   afterStateMutation,
-  activateSessionForResume,
   createSessionRecordForV4,
   ensureSessionModelAvailableForNextTurn,
   listSessionSubagents,
@@ -1101,6 +1100,14 @@ export function createConversationV4Gateway(
     // createSession op 内（半初始化 record 的回收顺序修过 bug，不重复实现）。
     // 语义决策（draft persistence / firstInput 走原生 prompt turn）在原生 handler。
     createSessionRecord: async ({
+      sessionId,
+      creationCommand,
+      additionalDirectories,
+      persistence,
+      parentSessionId,
+      toolAllowlist,
+      toolDenylist,
+      titleGenerationEnabled,
       workspaceId,
       mcpServers,
       offPeakToolEnabled,
@@ -1115,20 +1122,30 @@ export function createConversationV4Gateway(
       //   （workspaceKey = identity，sessions-index topic / 隔离语义不变）。
       // shared parser 统一兼容 WSL legacy 与显式 user identity；非远程格式继续按
       // 本地 workspacePath 处理。
-      const created = await createSessionRecordForV4(context, {
-        workspace: resolveWorkspaceRefFromId(workspaceId),
-        // 一律 deferred（draft 不进 sqlite）；提升时机归原生 prompt-turn。
-        persistence: "deferred",
-        // MCP 是 runtime 创建期配置；v4 createSession 必须与 legacy
-        // session/create 等价透传，否则创建的 session 永远不会启动这些工具。
-        mcpServers,
-        // Off-Peak 工具面 flag 同为 runtime 创建期配置，必须随 create 进入 record。
-        ...(offPeakToolEnabled === true ? { offPeakToolEnabled: true } : {}),
-        // 动态工作流灰度门同为 runtime 创建期配置：
-        // v4 createSession 必须与 legacy session/create 等价透传，否则无界面创建的会话
-        // 会绕过 Host 的灰度判定，只剩进程级缺省。
-        ...(dynamicWorkflowEnabled === true ? { dynamicWorkflowEnabled: true } : {}),
-      });
+      const created = await createSessionRecordForV4(
+        context,
+        {
+          sessionId,
+          additionalDirectories,
+          workspace: resolveWorkspaceRefFromId(workspaceId),
+          // UI 缺省 deferred；Host 兼容门面保留原策略，首发提升仍由原生运行时统一处理。
+          persistence: persistence ?? "deferred",
+          parentSessionId,
+          toolAllowlist,
+          toolDenylist,
+          titleGenerationEnabled,
+          // MCP 是 runtime 创建期配置；v4 createSession 必须与 legacy
+          // session/create 等价透传，否则创建的 session 永远不会启动这些工具。
+          mcpServers,
+          // Off-Peak 工具面 flag 同为 runtime 创建期配置，必须随 create 进入 record。
+          ...(offPeakToolEnabled === true ? { offPeakToolEnabled: true } : {}),
+          // 动态工作流灰度门同为 runtime 创建期配置：
+          // v4 createSession 必须与 legacy session/create 等价透传，否则无界面创建的会话
+          // 会绕过 Host 的灰度判定，只剩进程级缺省。
+          ...(dynamicWorkflowEnabled === true ? { dynamicWorkflowEnabled: true } : {}),
+        },
+        creationCommand,
+      );
       return { sessionId: created.sessionId };
     },
     createSelectionSideSession: async (sessionId, options) => {
@@ -1444,37 +1461,7 @@ export function createConversationV4Gateway(
         });
     },
     // Gateway 的单一 READY promise 负责并发与水位；binder 只恢复 runtime。
-    resumePersistedSession: async (
-      sessionId,
-      resumeThoughtLevel,
-      workspace?: TCodeWorkspaceRef,
-    ) => {
-      const persisted = await context.deps.sessionStore?.getSession(sessionId as SessionId);
-      if (!persisted) {
-        context.logger?.warn("TCode Protocol v4 cold resume has no persisted session", {
-          activeSessionCount: context.sessions.size,
-          event: "tcode_protocol.v4.resume_persisted_missing",
-          module: "bootstrap.tcode_protocol",
-          sessionId,
-        });
-        return { status: "notFound" };
-      }
-      const activated = await activateSessionForResume(
-        context,
-        {
-          sessionId,
-          // session.path 可能是规范化后的执行 cwd，不能覆盖当前 attachment
-          // 已知的 workspace 身份。旧 session 没有 attachment 上下文时仍走原有持久化回退。
-          ...(workspace ? { workspace } : {}),
-          ...(resumeThoughtLevel ? { thoughtLevel: resumeThoughtLevel } : {}),
-        },
-        { reusePersistedMessages: true },
-      );
-      return {
-        status: "resumed",
-        persistedMessages: activated.persistedMessages,
-      };
-    },
+    resumePersistedSession: createPersistedSessionResumer(context),
     emitWireFrame: (wire) =>
       context.notify({
         method: V4_NOTIFICATIONS.conversationFrame,

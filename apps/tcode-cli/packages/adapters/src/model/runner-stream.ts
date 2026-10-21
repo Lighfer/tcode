@@ -1,3 +1,8 @@
+import {
+  isCompactStaleStreamFailure,
+  readHeader,
+  resolveCompactHttpResponseStatus,
+} from "./compact-stream-diagnostics.js";
 import type { TextStreamPart, ToolSet } from "ai";
 import type { Logger, ModelStatusSink, ModelStreamEvent } from "@tcode/contracts";
 import {
@@ -10,26 +15,20 @@ import {
 } from "@tcode/contracts";
 import {
   classifyModelFailure,
-  findProviderBusinessError,
   inspectProviderFailure,
   type ClassifiedModelFailure,
 } from "./failure-classifier.js";
-import {
-  getErrorCode,
-  getHttpResponseStatus,
-  getResponseHeaders,
-  unwrapRetryError,
-} from "./failure-inspection.js";
+import { getResponseHeaders, unwrapRetryError } from "./failure-inspection.js";
 import { offPeakTicketExpiredMessage, resolveOffPeakFailureDecision } from "./offpeak-retry.js";
 import { isRetrySafePreludeStreamEvent } from "./stream-retry-boundary.js";
 import {
   createLinkedAbortController,
-  isModelStreamIdleTimeoutError,
   readNextWithStreamIdleTimeout,
   resolveModelStreamIdleTimeoutMs,
 } from "./stream-idle-timeout.js";
 import {
   createStreamDiagnostics,
+  createEmptyContextExceededError,
   isZeroOutputModelCompletion,
   isSuspiciousStreamDiagnostics,
   logIgnoredStreamChunk,
@@ -37,6 +36,7 @@ import {
   logStreamFailureDiagnostics,
   recordStreamChunkDiagnostic,
 } from "./runner-diagnostics.js";
+import { AiSdkModelAdapterError } from "./errors.js";
 import { canRetryEmptyCompletion, scheduleEmptyCompletionRetry } from "./empty-completion-retry.js";
 import { createStreamTextOptions } from "./runner-options.js";
 import {
@@ -376,12 +376,24 @@ export async function* runStreamText(input: {
           }
           throw error;
         }
+        if (event.visibleEvents.some((visibleEvent) => visibleEvent.type === "finish")) {
+          const contextError = createEmptyContextExceededError({
+            finishReason: diagnostics.finishReason,
+            rawFinishReason: diagnostics.rawFinishReason,
+            hasAssistantContent: diagnostics.textDeltaChars > 0 || diagnostics.hasReasoningContent,
+            toolCallCount: toolCallAssembler.snapshotNormalizedToolCalls().length,
+            usage: diagnostics.usage,
+          });
+          // 先于 yield finish 进入既有 catch，每个请求只发布一个失败终态。
+          if (contextError) throw contextError;
+        }
         const shouldHoldEmptyCompletionEvents =
           !event.emittedError &&
           event.visibleEvents.some((visibleEvent) => visibleEvent.type === "finish") &&
           input.request.preserveProviderStreamBoundaries !== true &&
           isZeroOutputModelCompletion({
             finishReason: diagnostics.finishReason,
+            rawFinishReason: diagnostics.rawFinishReason,
             reasoningLength: diagnostics.reasoningDeltaChars,
             textLength: diagnostics.textDeltaChars,
             toolCallCount: diagnostics.toolCallCount,
@@ -519,6 +531,7 @@ export async function* runStreamText(input: {
             input.request.preserveProviderStreamBoundaries !== true &&
             isZeroOutputModelCompletion({
               finishReason: diagnostics.finishReason,
+              rawFinishReason: diagnostics.rawFinishReason,
               reasoningLength: diagnostics.reasoningDeltaChars,
               textLength: diagnostics.textDeltaChars,
               toolCallCount: diagnostics.toolCallCount,
@@ -746,6 +759,7 @@ export async function* runStreamText(input: {
           ...modelFailureStatusFields(error, failure, errorPhase),
           timestamp: new Date(completedAt).toISOString(),
           type: "model_request_failed",
+          ...(error instanceof AiSdkModelAdapterError && error.usage ? { usage: error.usage } : {}),
         },
         {
           ...statusPublishOptions(input, admission),
@@ -1485,43 +1499,6 @@ function canRetryStreamFailure(input: {
   return (
     input.preserveProviderStreamBoundaries !== true || input.streamFailurePhase !== "response_body"
   );
-}
-
-function resolveCompactHttpResponseStatus(error: unknown): number | undefined {
-  const unwrapped = unwrapRetryError(error);
-  // ProviderBusinessError.responseStatus 是 fetch 层保留的 transport status；外层
-  // APICallError/statusCode 可能已被业务码覆盖，因此必须优先使用这一硬证据。
-  return findProviderBusinessError(unwrapped)?.responseStatus ?? getHttpResponseStatus(unwrapped);
-}
-
-function isCompactStaleStreamFailure(
-  error: unknown,
-  httpResponseStatus: number | undefined,
-): boolean {
-  const unwrapped = unwrapRetryError(error);
-  if (isModelStreamIdleTimeoutError(unwrapped)) {
-    return true;
-  }
-
-  if (isCompactStaleCode(getErrorCode(unwrapped))) {
-    return true;
-  }
-  if (httpResponseStatus !== undefined) {
-    return false;
-  }
-
-  const providerCode = findProviderBusinessError(unwrapped)?.providerCode;
-  return isCompactStaleCode(typeof providerCode === "number" ? String(providerCode) : providerCode);
-}
-
-function isCompactStaleCode(value: string | undefined): boolean {
-  const normalized = value?.trim().toUpperCase();
-  return normalized === "ECONNRESET" || normalized === "EPIPE" || normalized === "CONNECTIONCLOSED";
-}
-
-function readHeader(headers: Record<string, string>, name: string): string | undefined {
-  const normalizedName = name.toLowerCase();
-  return Object.entries(headers).find(([key]) => key.toLowerCase() === normalizedName)?.[1];
 }
 
 function streamChunkResult(

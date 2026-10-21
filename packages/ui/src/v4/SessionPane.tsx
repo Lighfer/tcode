@@ -1,3 +1,11 @@
+import { buildConversationShareItems } from "@/v4/conversationShareItems.js";
+import {
+  ConversationSharePreflightStatus,
+  type ConversationSharePreflightState,
+} from "@/conversation-share-interaction/ConversationSharePreflightStatus.js";
+import { ConversationSharePopover } from "@/conversation-share-interaction/ConversationSharePopover.js";
+import { createConversationSharePreflightResponseHandlers } from "@/conversation-share-interaction/conversationSharePreflightResponse.js";
+import { scheduleConversationSharePreflightRequest } from "@/conversation-share-interaction/conversationSharePreflightRequest.js";
 import { PluginUiSessionProvider } from "@/plugin-ui/index.js";
 import { useModelFallbackChainSync } from "@/v4/composer/useModelFallbackChainSync.js";
 import { isImageCountLimitError } from "@/lib/chatAttachmentErrors.js";
@@ -104,7 +112,6 @@ import {
   DEFAULT_CONVERSATION_SHARE_DOCK_STATE,
   getConversationShareDockState,
   getConversationShareSelectedProductTurnIds,
-  getConversationShareSelectedRowIds,
   useConversationShareSelectionStore,
   type ConversationShareDisplayWarnings,
 } from "@/store/conversationShareSelectionStore.js";
@@ -130,30 +137,18 @@ import { ConversationTimeline } from "@/v4/ConversationTimeline.js";
 import { ConversationShareImportNotice } from "@/v4/ConversationShareImportNotice.js";
 import { ConversationShareConfirmationDock } from "@/v4/ConversationShareConfirmationDock.js";
 import { ConversationShareSuccessDock } from "@/v4/ConversationShareSuccessDock.js";
-import {
-  ConversationShareSelectionDock,
-  type ConversationShareSelectionPreflightState,
-} from "@/v4/ConversationShareSelectionDock.js";
 import { ConversationShareSelectionPanel } from "@/v4/ConversationShareSelectionPanel.js";
-import { ConversationShareSelectionReopenTab } from "@/v4/ConversationShareSelectionReopenTab.js";
-import { ConversationShareSelectionScrim } from "@/v4/ConversationShareSelectionScrim.js";
 import {
-  buildConversationSharePreflightCacheEntries,
   conversationSharePreflightCacheKey,
   conversationShareTurnFingerprint,
   dedupeConversationShareIssues,
+  aggregateConversationShareBlockingIssues,
   getMissingConversationSharePreflightTurnIds,
 } from "@/v4/conversationSharePreflightCache.js";
 import { ConversationBottomDockTransition } from "@/v4/ConversationBottomDockTransition.js";
 import { ensureConversationShareAttempt } from "@/v4/conversationShareAttempt.js";
-import { useConversationShareSelectionOutsideDismiss } from "@/v4/useConversationShareSelectionOutsideDismiss.js";
-import {
-  resolveConversationSelectionTooltipEnabled,
-  resolveConversationShareBackgroundScrollLocked,
-  resolveConversationShareSelectionPanelVisible,
-} from "@/v4/conversationShareModePolicy.js";
+import { resolveConversationSelectionTooltipEnabled } from "@/v4/conversationShareModePolicy.js";
 import { buildConversationTurnRenderUnits } from "@/v4/conversationTurnRenderUnits.js";
-import { buildConversationTurnNavigatorItems } from "@/v4/conversationTurnNavigatorHelpers.js";
 import { SessionPluginReferenceIconBoundary } from "@/v4/SessionPluginReferenceIconProvider.js";
 import {
   resolveConversationStatusPanelVariant,
@@ -234,6 +229,7 @@ import type { TCodeUiError } from "@/lib/tcodeUiError.js";
 import { isProviderNotReadyError } from "@/lib/chatPrepareError.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
+import { useProjectDirectory, resolveProjectDraftScope } from "@/project-sidebar/index.js";
 import type {
   OpenPlanDetailSideTabRequest,
   OpenScopedPlanDetailSideTabRequest,
@@ -477,7 +473,83 @@ function shouldRestoreQueuedComposerFromAck(status: CommandAck["status"]): boole
  *   使回调在流式增量期间保持稳定引用，避免把新函数灌进 memo 子组件触发无谓重渲染；
  * - 模型表单的本地输入 state 下沉到对应子组件，输入时不牵动整个 pane。
  */
-export function SessionPane({
+export function SessionPane(props: SessionPaneProps) {
+  const draftProjectId = useTCodeSessionStore(
+    (store) => store.getWorkspaceState(props.workspacePath, props.workspaceIdentity).draftProjectId,
+  );
+  const directory = useProjectDirectory();
+  const projectId = props.sessionId
+    ? (directory?.findTask(props.workspacePath, props.workspaceIdentity, props.sessionId)?.task
+        .projectId ?? null)
+    : (draftProjectId ?? null);
+  const project = directory?.snapshots
+    .flatMap((snapshot) => snapshot.tree.projects)
+    .find((item) => item.id === projectId);
+  const primary = project?.roots.find((root) => root.isPrimary)?.rootPath;
+  const projectUnavailable = Boolean(
+    project &&
+    (project.deleted ||
+      project.primaryRootStatus !== "available" ||
+      primary !== props.workspacePath),
+  );
+  const ownerKey = JSON.stringify([
+    props.workspaceIdentity?.trim() || props.workspacePath,
+    draftProjectId,
+  ]);
+  const binding = useRef<{ ownerKey: string; sessionId: string | null } | null>(null);
+  binding.current = { ownerKey, sessionId: props.sessionId };
+  useEffect(() => {
+    binding.current = { ownerKey, sessionId: props.sessionId };
+    return () => {
+      binding.current = null;
+    };
+  }, [ownerKey, props.sessionId]);
+  const onSessionCreated = useCallback(
+    (id: string) => {
+      // 原请求继续由既有 owner 完成；用户已切项目/会话时，只禁止迟到结果抢回当前导航。
+      if (binding.current?.ownerKey === ownerKey && binding.current.sessionId === props.sessionId)
+        props.onSessionCreated?.(id);
+    },
+    [ownerKey, props.onSessionCreated, props.sessionId],
+  );
+  const { intl } = useTCodeIntl();
+  // 本机旧草稿先由根层完成唯一项目匹配，编辑器和预热不能抢先消费旧 scope。
+  if (
+    !props.sessionId &&
+    !props.workspaceIdentity &&
+    !props.readOnly &&
+    directory &&
+    draftProjectId === undefined
+  )
+    return (
+      <div
+        role="status"
+        className="flex h-full items-center justify-center text-ui-base text-foreground-subtle"
+      >
+        {intl.formatMessage({ id: "common.loading" })}
+      </div>
+    );
+  return (
+    <SessionPaneContent
+      key={ownerKey}
+      {...props}
+      onSessionCreated={onSessionCreated}
+      projectId={projectId}
+      newTaskScopeId={resolveProjectDraftScope(projectId)}
+      projectUnavailable={projectUnavailable}
+      projectDirectoriesKey={JSON.stringify(
+        project?.roots.map((root) => [root.rootPath, root.isPrimary]) ?? [],
+      )}
+    />
+  );
+}
+
+/** 项目切换单独卸载旧草稿 owner；其待确认命令仍能收口自己的持久草稿和附件。 */
+function SessionPaneContent({
+  projectId,
+  newTaskScopeId,
+  projectDirectoriesKey,
+  projectUnavailable,
   paneId,
   sessionId,
   openTrigger,
@@ -532,7 +604,12 @@ export function SessionPane({
   onConversationFindMatchStateChange,
   searchResultHighlightRequest,
   onSearchResultHighlightDone,
-}: SessionPaneProps) {
+}: SessionPaneProps & {
+  projectId: string | null;
+  newTaskScopeId: string;
+  projectDirectoriesKey: string;
+  projectUnavailable: boolean;
+}) {
   const {
     layer,
     sendCommand,
@@ -601,49 +678,58 @@ export function SessionPane({
   const publishedShareUrl = shareDock.publishedShareUrl;
   const shareError = shareDock.error;
   const shareWarnings = shareDock.warnings;
-  const shareActive = shareDraft?.scope === "partial";
-  const shareInSelectionStage = shareActive && (shareDraft?.stage ?? "selection") === "selection";
-  // 遮罩、选择面板和背景滚动锁定必须共用同一裁决，否则面板收起后遮罩会残留。
-  const shareSelectionPanelVisible = resolveConversationShareSelectionPanelVisible({
-    partialShareActive: shareActive,
-    stage: shareDraft?.stage ?? "selection",
-    view: shareDraft?.view,
-  });
-  const finishShare = useConversationShareSelectionStore((value) => value.finishSelection);
+  // 当前分享发布入口只向桌面开放；Web 仍使用匿名只读与现有导入能力。
+  const shareUnavailable = !isDesktop;
+  const shareActive = shareDraft?.open === true;
+  // pending 草稿存在即处于范围编辑，避免维护第二套 stage/view 状态。
+  const shareSelectionPanelVisible = shareActive && shareDraft?.pendingExcludedRowIds != null;
+  const closeShare = useConversationShareSelectionStore((value) => value.closeShare);
   const updateShareDockState = useConversationShareSelectionStore((value) => value.updateDockState);
-  const goToShareConfiguration = useConversationShareSelectionStore(
-    (value) => value.goToConfiguration,
+  const confirmShareSelection = useConversationShareSelectionStore(
+    (value) => value.confirmSelectionEdit,
   );
-  const goToShareSelection = useConversationShareSelectionStore((value) => value.goToSelection);
+  const beginShareSelection = useConversationShareSelectionStore(
+    (value) => value.beginSelectionEdit,
+  );
   const syncAvailableTurns = useConversationShareSelectionStore(
     (value) => value.syncAvailableTurns,
   );
-  const toggleShareRow = useConversationShareSelectionStore((value) => value.toggleRow);
+  const toggleShareRow = useConversationShareSelectionStore((value) => value.togglePendingRow);
+  const setAllPendingShareRows = useConversationShareSelectionStore(
+    (value) => value.setAllPendingRowsSelected,
+  );
   const deselectShareProductTurn = useConversationShareSelectionStore(
     (value) => value.deselectProductTurn,
   );
-  const setAllShareRowsSelected = useConversationShareSelectionStore(
-    (value) => value.setAllRowsSelected,
-  );
   const setShareAccessMode = useConversationShareSelectionStore((value) => value.setAccessMode);
-  const showShareTimeline = useConversationShareSelectionStore((value) => value.showTimeline);
-  const showShareSelectionPanel = useConversationShareSelectionStore(
-    (value) => value.showSelectionPanel,
+  const cancelShareSelection = useConversationShareSelectionStore(
+    (value) => value.cancelSelectionEdit,
   );
   const dismissShareSelectionPanel = useCallback(() => {
-    if (sessionId) showShareTimeline(sessionId);
-  }, [sessionId, showShareTimeline]);
-  useConversationShareSelectionOutsideDismiss({
-    enabled: shareSelectionPanelVisible,
-    onDismiss: dismissShareSelectionPanel,
-  });
+    if (sessionId) cancelShareSelection(sessionId);
+  }, [sessionId, cancelShareSelection]);
+  const pendingShareRowIds = useMemo(
+    () =>
+      new Set(
+        (shareDraft?.availableRowIds ?? []).filter(
+          (id) =>
+            !(shareDraft?.pendingExcludedRowIds ?? shareDraft?.excludedRowIds ?? []).includes(id),
+        ),
+      ),
+    [shareDraft],
+  );
+  const pendingShareTurnCount = useMemo(
+    () =>
+      new Set([...pendingShareRowIds].map((id) => shareDraft?.productTurnIdByRowId[id] ?? id)).size,
+    [pendingShareRowIds, shareDraft],
+  );
   const shareRenderUnits = useMemo(
     () => buildConversationTurnRenderUnits(snapshot?.rows.window ?? []),
     [snapshot?.rows.window],
   );
   const shareItems = useMemo(
     () =>
-      buildConversationTurnNavigatorItems(shareRenderUnits, {
+      buildConversationShareItems(shareRenderUnits, {
         assistantEmptyPreview: intl.formatMessage({
           id: "chat.turnNavigator.emptyAssistant",
         }),
@@ -660,10 +746,6 @@ export function SessionPane({
     () => shareItems.filter((item) => !item.isRunning),
     [shareItems],
   );
-  const eligibleShareRowIds = useMemo(
-    () => new Set(eligibleShareItems.map((item) => item.rowId)),
-    [eligibleShareItems],
-  );
   useEffect(() => {
     if (!sessionId || !shareActive) return;
     const rowsById = new Map((snapshot?.rows.window ?? []).map((row) => [row.rowId, row]));
@@ -675,24 +757,24 @@ export function SessionPane({
       }),
     );
   }, [eligibleShareItems, sessionId, shareActive, snapshot?.rows.window, syncAvailableTurns]);
-  const selectedShareRowIds = useMemo(
-    () =>
-      new Set(
-        sessionId
-          ? getConversationShareSelectedRowIds(
-              useConversationShareSelectionStore.getState(),
-              sessionId,
-            )
-          : [],
-      ),
-    [sessionId, shareDraft],
-  );
   const selectedShareProductTurnIds = useMemo(
     () =>
       sessionId
         ? getConversationShareSelectedProductTurnIds(
             useConversationShareSelectionStore.getState(),
             sessionId,
+          )
+        : [],
+    [sessionId, shareDraft],
+  );
+  const preflightShareProductTurnIds = useMemo(
+    // 选择器预检读取待确认草稿；取消后自动回到已确认范围，不提前提交选择。
+    () =>
+      sessionId
+        ? getConversationShareSelectedProductTurnIds(
+            useConversationShareSelectionStore.getState(),
+            sessionId,
+            "pending",
           )
         : [],
     [sessionId, shareDraft],
@@ -712,7 +794,7 @@ export function SessionPane({
   const selectedShareTurnFingerprints = useMemo(
     () =>
       new Map(
-        selectedShareProductTurnIds.map((productTurnId) => [
+        preflightShareProductTurnIds.map((productTurnId) => [
           productTurnId,
           conversationShareTurnFingerprint(
             snapshot?.rows.window ?? [],
@@ -731,7 +813,7 @@ export function SessionPane({
       ),
     [
       remoteSessionId,
-      selectedShareProductTurnIds,
+      preflightShareProductTurnIds,
       sessionId,
       sharePreflightVersion,
       snapshot?.logEpoch,
@@ -763,21 +845,21 @@ export function SessionPane({
     [sharePreflightScopeKey],
   );
   const retrySharePreflight = useCallback(() => {
-    for (const productTurnId of selectedShareProductTurnIds) {
+    for (const productTurnId of preflightShareProductTurnIds) {
       sharePreflightCacheRef.current.delete(sharePreflightCacheKey(productTurnId));
     }
     setSharePreflightRetryToken((token) => token + 1);
     setSharePreflightVersion((version) => version + 1);
-  }, [selectedShareProductTurnIds, sharePreflightCacheKey]);
+  }, [preflightShareProductTurnIds, sharePreflightCacheKey]);
   const shareHydratedSessionRef = useRef<string | null>(null);
-  const sharePreflight = useMemo<ConversationShareSelectionPreflightState>(() => {
-    if (!shareInSelectionStage || !sessionId) {
+  const sharePreflight = useMemo<ConversationSharePreflightState>(() => {
+    if (!shareActive || !sessionId || shareUnavailable) {
       return { status: "idle" };
     }
-    if (selectedShareProductTurnIds.length === 0) {
+    if (preflightShareProductTurnIds.length === 0) {
       return { status: "idle" };
     }
-    const entries = selectedShareProductTurnIds.map((productTurnId) => {
+    const entries = preflightShareProductTurnIds.map((productTurnId) => {
       const entry = sharePreflightCacheRef.current.get(sharePreflightCacheKey(productTurnId));
       return entry?.turnFingerprint === selectedShareTurnFingerprints.get(productTurnId)
         ? entry
@@ -792,9 +874,7 @@ export function SessionPane({
     return {
       status: "ready",
       ...sharePreflightMetaRef.current,
-      blockingIssues: dedupeConversationShareIssues(
-        resolvedEntries.flatMap((entry) => entry.blockingIssues),
-      ),
+      blockingIssues: aggregateConversationShareBlockingIssues(resolvedEntries),
       skippableWarnings: dedupeConversationShareIssues(
         resolvedEntries.flatMap((entry) => entry.skippableWarnings),
       ),
@@ -804,11 +884,12 @@ export function SessionPane({
       turnResults: resolvedEntries,
     };
   }, [
+    shareUnavailable,
     sessionId,
-    selectedShareProductTurnIds,
+    preflightShareProductTurnIds,
     selectedShareTurnFingerprints,
     sharePreflightCacheKey,
-    shareInSelectionStage,
+    shareActive,
     sharePreflightVersion,
   ]);
 
@@ -841,20 +922,25 @@ export function SessionPane({
     // 预检结果按 turn 缓存：选择/取消只重新聚合当前选中项，只有首次加入或 turn fingerprint
     // 变化才触发 RPC；发布阶段仍走独立的权威 stat/read/SHA 校验，不能把这里的缓存当成最终事实。
     const requestScopeKey = sharePreflightScopeKey;
-    if (!shareInSelectionStage || !sessionId || selectedShareProductTurnIds.length === 0) {
+    if (
+      !shareActive ||
+      !sessionId ||
+      shareUnavailable ||
+      preflightShareProductTurnIds.length === 0
+    ) {
       return undefined;
     }
     const missingProductTurnIds = getMissingConversationSharePreflightTurnIds(
       sharePreflightScopeKey,
-      selectedShareProductTurnIds,
+      preflightShareProductTurnIds,
       sharePreflightCacheRef.current,
       selectedShareTurnFingerprints,
     );
     if (missingProductTurnIds.length === 0) return undefined;
     const requestRows = snapshot?.rows.window ?? [];
-    const timer = setTimeout(() => {
-      void conversationShareService
-        .preflight({
+    return scheduleConversationSharePreflightRequest({
+      request: () =>
+        conversationShareService.preflight({
           workspacePath,
           ...(workspaceIdentity ? { workspaceIdentity } : {}),
           ...(remoteSessionId ? { remoteSessionId } : {}),
@@ -863,101 +949,33 @@ export function SessionPane({
             kind: "productTurns",
             productTurnIds: missingProductTurnIds,
           },
-        })
-        .then(
-          (result) => {
-            if (!shareActive || requestScopeKey !== sharePreflightScopeKeyRef.current) return;
-            sharePreflightMetaRef.current = {
-              revision: result.revision,
-              logEpoch: result.logEpoch,
-              capabilitiesFingerprint: result.capabilitiesFingerprint,
-              supportedArtifactTypes: result.supportedArtifactTypes,
-            };
-            // dev 下 host 进程不随 services 重建重启，老 host 返回的结果没有
-            // turnResults，直接 .map 会抛异常并被下游 catch 报成「服务端预检失败」。
-            // 拆条目的降级逻辑收敛在 helper 里，见 conversationSharePreflightCache。
-            const resultTurnFingerprints = new Map(
-              missingProductTurnIds.map((productTurnId) => [
-                productTurnId,
-                conversationShareTurnFingerprint(requestRows, productTurnId, workspacePath, {
-                  workspaceKey: workspaceIdentity?.trim() || workspacePath,
-                  remoteSessionId: remoteSessionId ?? "",
-                  sessionId,
-                  revision: result.revision,
-                  logEpoch: result.logEpoch,
-                  capabilitiesFingerprint: result.capabilitiesFingerprint,
-                }),
-              ]),
-            );
-            const entries = buildConversationSharePreflightCacheEntries(
-              result,
-              missingProductTurnIds,
-              resultTurnFingerprints,
-            );
-            for (const entry of entries) {
-              sharePreflightCacheRef.current.set(
-                sharePreflightCacheKey(entry.productTurnId),
-                entry,
-              );
-            }
-            setSharePreflightVersion((version) => version + 1);
-          },
-          (error: unknown) => {
-            // 只有 RPC / 服务端真实失败才走这里；成功回调里的渲染层异常由末尾 catch 兜住，
-            // 不再冒充预检结论。issues 缺失时兜底成 unknown，日志是唯一的定位入口。
-            const details = getConversationShareErrorDetails(error);
-            logger.warn("[v4-share] 会话分享预检失败", {
-              sessionId,
-              turnCount: missingProductTurnIds.length,
-              name: details.name,
-              kind: details.kind,
-              reasonCode: details.reasonCode,
-              issueCount: details.issueCount ?? 0,
-              message: error instanceof Error ? error.message : String(error),
-            });
-            if (!shareActive || requestScopeKey !== sharePreflightScopeKeyRef.current) return;
-            const issues =
-              details.issues && details.issues.length > 0
-                ? details.issues
-                : [
-                    {
-                      code: resolveConversationShareFallbackIssueCode(details),
-                      scope: "transport" as const,
-                    },
-                  ];
-            for (const productTurnId of missingProductTurnIds) {
-              sharePreflightCacheRef.current.set(sharePreflightCacheKey(productTurnId), {
-                productTurnId,
-                turnFingerprint: selectedShareTurnFingerprints.get(productTurnId),
-                blockingIssues: issues,
-                skippableWarnings: [],
-                deferredIssues: [],
-              });
-            }
-            setSharePreflightVersion((version) => version + 1);
-          },
-        )
-        .catch((error: unknown) => {
-          // 渲染层自身的异常：只记日志，不写进预检缓存，避免再次把前端 bug 展示成分享失败。
-          logger.error("[v4-share] 会话分享预检结果处理异常", {
-            sessionId,
-            message: error instanceof Error ? error.message : String(error),
-            stack: error instanceof Error ? error.stack : undefined,
-          });
-        });
-    }, 150);
-    return () => clearTimeout(timer);
+        }),
+      ...createConversationSharePreflightResponseHandlers({
+        sessionId,
+        workspacePath,
+        workspaceIdentity,
+        remoteSessionId,
+        missingProductTurnIds,
+        requestRows,
+        selectedShareTurnFingerprints,
+        sharePreflightCacheRef,
+        sharePreflightMetaRef,
+        sharePreflightCacheKey,
+        isCurrent: () => shareActive && requestScopeKey === sharePreflightScopeKeyRef.current,
+        onUpdated: () => setSharePreflightVersion((version) => version + 1),
+      }),
+    });
   }, [
+    shareUnavailable,
     conversationShareService,
     remoteSessionId,
-    selectedShareProductTurnIds,
+    preflightShareProductTurnIds,
     selectedShareTurnFingerprints,
     sharePreflightCacheKey,
     sharePreflightRetryToken,
     sharePreflightScopeKey,
     sessionId,
     shareActive,
-    shareInSelectionStage,
     snapshot?.rows.window,
     workspaceIdentity,
     workspacePath,
@@ -1245,6 +1263,8 @@ export function SessionPane({
     workspaceIdentity,
     provider,
     sessionId,
+    projectId,
+    newTaskScopeId,
     sessionConfig: snapshot?.sessionId === sessionId ? snapshot.config : null,
     agentStartupAllowed: draftAgentStartupAllowed,
     modelSelectionService,
@@ -1387,7 +1407,13 @@ export function SessionPane({
     ): Promise<CommandAck> => {
       const submission = submissionConfigFromCommand(type, payload);
       const acceptRecent = submission
-        ? captureComposerRecentSubmission(workspacePath, submission, workspaceIdentity)
+        ? captureComposerRecentSubmission(
+            workspacePath,
+            submission,
+            workspaceIdentity,
+            undefined,
+            projectId,
+          )
         : undefined;
       const acceptSelection =
         submission && (sessionId === null || targetSessionId === sessionId)
@@ -1396,7 +1422,12 @@ export function SessionPane({
       const envelope = createCommandEnvelope({
         type,
         sessionId: targetSessionId,
-        payload: payload as never,
+        payload: (type === "createSession"
+          ? {
+              ...payload,
+              projectId: Object.hasOwn(payload, "projectId") ? payload.projectId : projectId,
+            }
+          : payload) as never,
         ...(baseRevision !== undefined ? { baseRevision } : {}),
         ...(baseLogEpoch ? { baseLogEpoch } : {}),
       });
@@ -1415,6 +1446,7 @@ export function SessionPane({
                 workspacePath,
                 ...(workspaceIdentity ? { workspaceIdentity } : {}),
               },
+              draftScopeId: newTaskScopeId,
               ...(groupedDraftTask ? { groupedDraftTask } : {}),
               sessionCreateSource:
                 sessionCreateSource ??
@@ -1564,6 +1596,8 @@ export function SessionPane({
       conversationTelemetry,
       lease,
       provider,
+      projectId,
+      newTaskScopeId,
       sendCommand,
       sessionId,
       workspaceIdentity,
@@ -2264,9 +2298,9 @@ export function SessionPane({
   // pane 未绑定会话时后台建 phase=draft 会话作预热载体：配置写 CAS 直达、首发复用。
   // 对外绑定语义不变（shell activeTaskId 仍 null），预热会话只是 pane 内部 effective 订阅目标。
   const { binding: prewarmBinding } = useDraftSessionPrewarm({
-    enabled: sessionId === null && draftAgentStartupAllowed,
+    enabled: sessionId === null && draftAgentStartupAllowed && !projectUnavailable,
     workspaceKey,
-    paneId,
+    paneId: JSON.stringify([paneId, newTaskScopeId, projectDirectoriesKey]),
     invalidationVersion: draftRuntimeInvalidationVersion,
     // SessionDataLayer 来自 workspace connection registry：同 transport generation 的 pane/remount
     // 共享 identity；provider wrapper 重建产生的新 sendCommand 函数不能误判为 transport 换代。
@@ -2371,6 +2405,7 @@ export function SessionPane({
     subscriptionId: state.subscriptionId,
     workspacePath,
     workspaceIdentity,
+    draftScopeId: newTaskScopeId,
   });
 
   useEffect(() => {
@@ -4160,36 +4195,12 @@ export function SessionPane({
 
   const handleShareCancel = useCallback(() => {
     if (sharePublishing || !sessionId) return;
-    finishShare(sessionId);
-  }, [finishShare, sessionId, sharePublishing]);
+    closeShare(sessionId);
+  }, [closeShare, sessionId, sharePublishing]);
 
-  const handleShareNext = useCallback(() => {
-    if (sharePublishing || !sessionId) return;
-    if (
-      sharePreflight.status === "idle" ||
-      sharePreflight.status === "checking" ||
-      sharePreflight.status === "stale" ||
-      ("blockingIssues" in sharePreflight && sharePreflight.blockingIssues.length > 0)
-    ) {
-      return;
-    }
-    // 预检 warning 已由选择 Dock 的状态入口展示；shareWarnings 只接收发布最终结果，
-    // 避免把“分享已完成”文案提前带入尚未发布的确认阶段。
-    updateShareDockState(sessionId, { error: null });
-    goToShareConfiguration(sessionId);
-  }, [goToShareConfiguration, sessionId, sharePreflight, sharePublishing, updateShareDockState]);
-
-  const handleShareSelectAll = useCallback(() => {
-    if (!sessionId) return;
-    setAllShareRowsSelected(sessionId, true);
-    updateShareDockState(sessionId, { disclosureAccepted: false, error: null });
-  }, [sessionId, setAllShareRowsSelected, updateShareDockState]);
-
-  const handleShareDeselectAll = useCallback(() => {
-    if (!sessionId) return;
-    setAllShareRowsSelected(sessionId, false);
-    updateShareDockState(sessionId, { disclosureAccepted: false, error: null });
-  }, [sessionId, setAllShareRowsSelected, updateShareDockState]);
+  const handleConfirmShareSelection = useCallback(() => {
+    if (!sharePublishing && sessionId) confirmShareSelection(sessionId);
+  }, [confirmShareSelection, sessionId, sharePublishing]);
 
   const handleDismissShareError = useCallback(() => {
     if (sessionId) updateShareDockState(sessionId, { error: null });
@@ -4204,9 +4215,8 @@ export function SessionPane({
       // 按 product turn 身份整轮移除：service 的 issue 已带 productTurnId，
       // 不再用 turnOrdinal 索引 UI 的 per-query 列表（两套编号会错位）。
       deselectShareProductTurn(sessionId, productTurnId);
-      updateShareDockState(sessionId, { disclosureAccepted: false, error: null });
     },
-    [deselectShareProductTurn, sessionId, updateShareDockState],
+    [deselectShareProductTurn, sessionId],
   );
 
   const handleShareTitleChange = useCallback(
@@ -4247,25 +4257,33 @@ export function SessionPane({
     [sessionId, updateShareDockState],
   );
 
-  const handleShareBack = useCallback(() => {
+  const handleEditShareSelection = useCallback(() => {
     if (sharePublishing || publishedShareUrl || !sessionId) return;
     updateShareDockState(sessionId, { error: null });
-    goToShareSelection(sessionId);
-  }, [goToShareSelection, publishedShareUrl, sessionId, sharePublishing, updateShareDockState]);
+    beginShareSelection(sessionId);
+  }, [beginShareSelection, publishedShareUrl, sessionId, sharePublishing, updateShareDockState]);
 
   const handleShareConfirm = useCallback(() => {
-    if (!shareDisclosureAccepted) return;
+    if (
+      !shareDisclosureAccepted ||
+      shareSelectionPanelVisible ||
+      sharePreflight.status !== "ready" ||
+      sharePreflight.blockingIssues.length > 0
+    )
+      return;
     void handleConfirmShareDisclosure();
-  }, [handleConfirmShareDisclosure, shareDisclosureAccepted]);
+  }, [
+    handleConfirmShareDisclosure,
+    shareDisclosureAccepted,
+    shareSelectionPanelVisible,
+    sharePreflight,
+  ]);
 
   const handleShareSelectionToggle = useCallback(
     (rowId: number) => {
       if (sessionId) toggleShareRow(sessionId, rowId);
-      if (sessionId) {
-        updateShareDockState(sessionId, { disclosureAccepted: false, error: null });
-      }
     },
-    [sessionId, toggleShareRow, updateShareDockState],
+    [sessionId, toggleShareRow],
   );
 
   const handleShareSelectionInspect = useCallback(
@@ -4330,6 +4348,7 @@ export function SessionPane({
       // Snapshot 仍服务用量、路由与运行态；工具栏的 mode/model 只读下方 Composer Draft。
       snapshot={snapshot}
       sessionId={sessionId}
+      newTaskScopeId={newTaskScopeId}
       // 草稿 taskId 仍为 null，但 prewarm 已经拥有独立 AgentRuntime。
       // 只给 Skill catalog 下发 effective id，避免 UI 扫到 prewarm runtime 尚未加载的新 Skill。
       skillCatalogSessionId={effectiveSessionId}
@@ -4337,14 +4356,32 @@ export function SessionPane({
       draftConfig={draftConfig}
       composerDraft={composerDraft}
       replaceComposerDraft={replaceComposerDraft}
-      submissionReady={composerSubmissionReady}
+      submissionReady={composerSubmissionReady && (!isDraft || !projectUnavailable)}
       updateComposerContent={updateComposerContent}
       createSubmissionFromComposer={createSubmissionFromComposer}
-      contextHeader={isDraft ? draftComposerHeader : undefined}
+      contextHeader={
+        isDraft ? (
+          <>
+            {projectUnavailable ? (
+              <p role="alert" className="max-w-full break-words text-ui-sm text-destructive">
+                {intl.formatMessage({ id: "project.primaryMissing" })}
+              </p>
+            ) : null}
+            {draftComposerHeader}
+          </>
+        ) : undefined
+      }
       centered={isDraft}
       blockingRequestId={blockingInteractionId}
       listenAddToChatEvents={focused}
-      externalTextInsertRequest={focused && sessionId === null ? composerTextInsertRequest : null}
+      externalTextInsertRequest={
+        focused &&
+        sessionId === null &&
+        (!composerTextInsertRequest?.draftScopeId ||
+          composerTextInsertRequest.draftScopeId === newTaskScopeId)
+          ? composerTextInsertRequest
+          : null
+      }
       onExternalTextInsertApplied={handleExternalTextInsertApplied}
       autoFocusEnabled={focused}
       disabled={connecting || draftRuntimeRebuilding || queueEditActiveForCurrentComposer}
@@ -4388,23 +4425,27 @@ export function SessionPane({
       onDropTargetControllerChange={handleDropTargetControllerChange}
     />
   );
-  const pendingGuideProjection = snapshot ? projectPendingGuideQueue(snapshot.queue) : null;
-  const conversationBottomDockContent = readOnly ? null : shareActive && sessionId ? (
-    shareInSelectionStage ? (
-      <ConversationShareSelectionDock
-        selectedCount={selectedShareRowIds.size}
-        totalCount={eligibleShareItems.length}
-        pending={sharePublishing}
+  const sharePreflightContent = useMemo(
+    () => (
+      <ConversationSharePreflightStatus
         preflight={sharePreflight}
-        onCancel={handleShareCancel}
-        onNext={handleShareNext}
-        onSelectAll={handleShareSelectAll}
-        onDeselectAll={handleShareDeselectAll}
         onDeselectTurn={handleDeselectShareTurn}
         onRetryPreflight={retrySharePreflight}
       />
-    ) : publishedShareUrl ? (
+    ),
+    [sharePreflight, handleDeselectShareTurn, retrySharePreflight],
+  );
+  const handleSelectAllShareRows = useCallback(
+    (selected: boolean) => {
+      if (sessionId) setAllPendingShareRows(sessionId, selected);
+    },
+    [sessionId, setAllPendingShareRows],
+  );
+  const pendingGuideProjection = snapshot ? projectPendingGuideQueue(snapshot.queue) : null;
+  const sharePopoverContent =
+    readOnly || !sessionId ? null : publishedShareUrl ? (
       <ConversationShareSuccessDock
+        url={publishedShareUrl}
         title={shareTitle}
         warnings={shareWarnings}
         onOpen={handleOpenPublishedShare}
@@ -4413,6 +4454,16 @@ export function SessionPane({
       />
     ) : (
       <ConversationShareConfirmationDock
+        preflightChecking={
+          sharePreflight.status === "checking" ||
+          sharePreflight.status === "stale" ||
+          (sharePreflight.status === "idle" && preflightShareProductTurnIds.length > 0)
+        }
+        selectionEditing={shareSelectionPanelVisible}
+        publishDisabled={
+          sharePreflight.status !== "ready" || sharePreflight.blockingIssues.length > 0
+        }
+        preflightContent={sharePreflightContent}
         selectedCount={selectedShareProductTurnIds.length}
         totalCount={eligibleShareProductTurnIds.length}
         title={shareTitle}
@@ -4440,11 +4491,11 @@ export function SessionPane({
         disclosureAccepted={shareDisclosureAccepted}
         onDisclosureAcceptedChange={handleShareDisclosureAcceptedChange}
         onCancel={handleShareCancel}
-        onBack={handleShareBack}
+        onEditSelection={handleEditShareSelection}
         onConfirm={handleShareConfirm}
       />
-    )
-  ) : (
+    );
+  const conversationBottomDockContent = readOnly ? null : (
     <>
       {recoverableCommand ? (
         <PendingCommandRecoveryBanner
@@ -4512,7 +4563,7 @@ export function SessionPane({
   // 进入/退出分享时 chat dock 与分享 dock 高度不同；共享同一个 grid 单元做上下位移淡入淡出，
   // 避免父高度突变导致的硬跳。prefers-reduced-motion 由 transition 组件内部降级为立即切换。
   const conversationBottomDock = conversationBottomDockContent ? (
-    <ConversationBottomDockTransition mode={shareActive && sessionId ? "confirmation" : "chat"}>
+    <ConversationBottomDockTransition mode="chat">
       {conversationBottomDockContent}
     </ConversationBottomDockTransition>
   ) : null;
@@ -4587,23 +4638,31 @@ export function SessionPane({
           ref={conversationLayoutContainerRef}
           className="@container/conversation relative flex min-h-0 flex-1 flex-col"
         >
-          <ConversationShareSelectionScrim
-            visible={shareSelectionPanelVisible}
-            interactive
-            onBackdropClick={dismissShareSelectionPanel}
-          />
+          {sessionId && !shareUnavailable ? (
+            <ConversationSharePopover
+              key={sessionId}
+              sessionId={sessionId}
+              open={shareActive}
+              publishing={sharePublishing}
+              selecting={shareSelectionPanelVisible}
+              onClose={handleShareCancel}
+              onCancelSelection={dismissShareSelectionPanel}
+            >
+              {sharePopoverContent}
+            </ConversationSharePopover>
+          ) : null}
           <ConversationShareSelectionPanel
             visible={shareSelectionPanelVisible}
             items={shareItems}
-            selectedRowIds={selectedShareRowIds}
+            selectedRowIds={pendingShareRowIds}
+            selectedCount={pendingShareTurnCount}
+            preflight={sharePreflight}
+            onSelectAllChange={handleSelectAllShareRows}
             onToggle={handleShareSelectionToggle}
             onInspect={handleShareSelectionInspect}
+            onConfirm={handleConfirmShareSelection}
+            onCancel={dismissShareSelectionPanel}
           />
-          {shareActive && shareInSelectionStage && shareDraft?.view === "timeline" && sessionId ? (
-            <ConversationShareSelectionReopenTab
-              onOpen={() => showShareSelectionPanel(sessionId)}
-            />
-          ) : null}
           {!isDraft ? (
             <ConversationStatusPanel
               workspacePath={workspacePath}
@@ -4721,12 +4780,8 @@ export function SessionPane({
                 onLoadAllOlder={handleLoadAllOlder}
                 turnNavigatorDirectoryRevision={state.turnNavigatorDirectoryRevision}
                 bottomDock={conversationBottomDock}
-                hideTurnNavigator={shareActive && shareInSelectionStage}
-                backgroundScrollLocked={resolveConversationShareBackgroundScrollLocked({
-                  partialShareActive: shareActive,
-                  stage: shareDraft?.stage ?? "selection",
-                  view: shareDraft?.view,
-                })}
+                hideTurnNavigator={shareSelectionPanelVisible}
+                backgroundScrollLocked={shareSelectionPanelVisible}
                 headerSlot={
                   // unsupportedRowCount 也要开这个门：整份副本的行都被本 build 跳过时
                   // rows 为空，但只读块必须留下来显示「需要更新 TCode」，不能整块消失。
@@ -4734,6 +4789,7 @@ export function SessionPane({
                   (importedShare.rows.length > 0 || importedShare.unsupportedRowCount > 0) ? (
                     <ConversationShareImportNotice
                       rows={importedShare.rows}
+                      contentBlocks={importedShare.contentBlocks}
                       unsupportedRowCount={importedShare.unsupportedRowCount}
                       artifactNames={importedShareArtifactNames}
                       artifactWorkspaceRelativePaths={importedShareArtifactWorkspaceRelativePaths}
@@ -4769,18 +4825,7 @@ export function SessionPane({
                 searchResultHighlightRequest={isDraft ? null : searchResultHighlightRequest}
                 onSearchResultHighlightDone={onSearchResultHighlightDone}
                 sessionPhase={isDraft ? undefined : snapshot?.control.phase}
-                shareSelection={
-                  shareActive &&
-                  shareInSelectionStage &&
-                  shareDraft?.view === "timeline" &&
-                  sessionId
-                    ? {
-                        eligibleRowIds: eligibleShareRowIds,
-                        selectedRowIds: selectedShareRowIds,
-                        onToggle: handleShareSelectionToggle,
-                      }
-                    : undefined
-                }
+                shareSelection={undefined}
                 selectionActions={
                   !isDraft && sessionId && !readOnly && !selectionSideChat
                     ? {

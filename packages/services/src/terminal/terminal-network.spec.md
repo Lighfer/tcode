@@ -27,3 +27,9 @@ PowerShell 7 会在交互启动时自行查询更新及发送使用信息；这�
 - 解析拦截、捕获代理、进程树采样、NetLog 正向对照仍有效；记录采样局限。
 
 依据：Microsoft 的 [PowerShell 环境变量说明](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables)。
+
+## 无订阅期间的输出（ZCode 3.16.2 同步）
+
+PTY 输出仍只由 TerminalService 对应实例产生。RPC 返回终端 id 和客户端订阅之间没有监听者，此时保留最近不超过 1,048,576 个 UTF-16 字符；单个超大数据块也必须裁剪。首个监听者登记后立即按序回放，再转发实时输出，不能等待超时。回放中发生重入的新输出追加到回放末尾。最后一个监听者移除后重新缓冲；dispose 清空缓冲并停止投递。多个监听者沿既有 Emitter 广播语义。
+
+验收覆盖首提示符、断订阅重连、单大块、多块、回放时重入、dispose 和本地/远程真实终端。保留当前 PowerShell 离线环境策略。

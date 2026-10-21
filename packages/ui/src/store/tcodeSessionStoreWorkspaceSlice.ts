@@ -425,6 +425,7 @@ export function createWorkspaceSlice(set: SetFn) {
       workspaceIdentity?: string,
       mention?: ComposerMentionPrefill,
       mode?: "replace" | "prepend-if-missing",
+      draftScopeId?: string,
     ) => {
       let nextRequestId = 0;
       set((state) =>
@@ -438,6 +439,7 @@ export function createWorkspaceSlice(set: SetFn) {
               ...current,
               composerTextInsertVersion: requestId,
               composerTextInsertRequest: {
+                ...(draftScopeId ? { draftScopeId } : {}),
                 requestId,
                 text,
                 ...(mention ? { mention } : {}),
@@ -513,6 +515,7 @@ export function createWorkspaceSlice(set: SetFn) {
       provider?: TCodeProvider,
       workspaceIdentity?: string,
       options?: {
+        projectId?: string | null;
         groupedDraftPlacement?: GroupedDraftTaskPlacement;
         createSource?: SessionCreateSource;
       },
@@ -594,6 +597,8 @@ export function createWorkspaceSlice(set: SetFn) {
             return {
               ...current,
               activeTaskId: null,
+              draftProjectId:
+                options?.projectId === undefined ? current.draftProjectId : options.projectId,
               groupedDraftTask: nextGroupedDraftTask,
               draftCreateSource:
                 options?.createSource ?? (options?.groupedDraftPlacement ? "group" : "session"),

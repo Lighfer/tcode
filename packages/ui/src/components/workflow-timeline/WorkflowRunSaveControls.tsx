@@ -8,11 +8,7 @@
 // 返回 ReactNode 而不是渲染成组件：表头的两个插槽在结构上是分开的，但它们背后必须是同一次查询。
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, ArrowUpRightIcon, PlayIcon, SaveIcon } from "lucide-react";
-import {
-  resolveWorkspaceKey,
-  type TCodeSavedWorkflowEntry,
-  type TCodeWorkflowsForRunCandidate,
-} from "@tcode/shared";
+import { type TCodeSavedWorkflowEntry, type TCodeWorkflowsForRunCandidate } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Spinner } from "@/components/ui/spinner.js";
 import { toast } from "@/components/ui/toast.js";
@@ -22,9 +18,11 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useWorkflowRunSave } from "@/hooks/useWorkflowRunSave.js";
 import { useSavedWorkflowHub } from "@/v4/savedWorkflowHubContext.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
-import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
+import { useProjectDirectory } from "@/project-sidebar/index.js";
+import { useAutomationWorkspaceOptions } from "@/hooks/useAutomationWorkspaceOptions.js";
 import {
-  buildAutomationWorkspaceOptions,
+  resolveAutomationWorkspaceSelectionKey,
+  isLocalAutomationWorkspaceOption,
   type AutomationWorkspaceOption,
 } from "@/settings/automationWorkspaceOptions.js";
 import { SavedWorkflowLaunchDialog } from "@/settings/saved-workflows/SavedWorkflowLaunchDialog.js";
@@ -32,6 +30,8 @@ import { WorkflowSavePopover } from "./WorkflowSavePopover.js";
 import { buildWorkflowSaveRequestPrompt, type WorkflowSaveDraft } from "./workflowRunSave.js";
 
 export interface WorkflowRunSaveSlotsHost {
+  /** 原运行所属的父任务，用于读取其真实项目归属，不能取当前活动任务。 */
+  parentSessionId?: string;
   workspacePath: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;
@@ -66,12 +66,20 @@ export function useWorkflowRunSaveSlots(host: WorkflowRunSaveSlotsHost): Workflo
   const { intl, locale } = useTCodeIntl();
   const format = (id: string) => intl.formatMessage({ id });
   const hub = useSavedWorkflowHub();
+  const directory = useProjectDirectory();
+  const owner = host.parentSessionId
+    ? directory?.findTask(host.workspacePath, host.workspaceIdentity, host.parentSessionId)
+    : undefined;
+  const projectId = owner?.task.projectId ?? null;
+  // 有父任务地址但归属事实尚未到达时，不能把“未知”当成已确认的未归类。
+  const canRunAgain = !directory || !host.parentSessionId || Boolean(owner);
   const anchorRef = useRef<HTMLElement | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [launchEntry, setLaunchEntry] = useState<TCodeSavedWorkflowEntry | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
 
   const controller = useWorkflowRunSave({
+    projectId,
     workspacePath: host.workspacePath,
     ...(host.workspaceIdentity === undefined ? {} : { workspaceIdentity: host.workspaceIdentity }),
     ...(host.remoteSessionId === undefined ? {} : { remoteSessionId: host.remoteSessionId }),
@@ -83,18 +91,19 @@ export function useWorkflowRunSaveSlots(host: WorkflowRunSaveSlotsHost): Workflo
 
   // 全局档的「运行于」候选：与中枢全局组同一张表（本机项目，不含远程）。默认落在这次 run
   // 自己的项目上——从一张卡上按「再次运行」，最自然的落点就是它跑过的那个项目。
-  const tabs = useOptionalTabStore((store) => store.tabs);
+  const projects = useAutomationWorkspaceOptions();
   const localProjects = useMemo<AutomationWorkspaceOption[]>(
-    () => buildAutomationWorkspaceOptions(tabs).filter((project) => !project.remoteSessionId),
-    [tabs],
+    () => projects.filter(isLocalAutomationWorkspaceOption),
+    [projects],
   );
   const runProjectKey = useMemo(
     () =>
-      resolveWorkspaceKey({
+      resolveAutomationWorkspaceSelectionKey({
         workspacePath: host.workspacePath,
-        ...(host.workspaceIdentity ? { workspaceIdentity: host.workspaceIdentity } : {}),
+        workspaceIdentity: host.workspaceIdentity,
+        projectId,
       }),
-    [host.workspacePath, host.workspaceIdentity],
+    [projectId, host.workspacePath, host.workspaceIdentity],
   );
 
   const sendLead = host.sendLead;
@@ -115,7 +124,7 @@ export function useWorkflowRunSaveSlots(host: WorkflowRunSaveSlotsHost): Workflo
         };
 
   const handleRunAgain = () => {
-    if (entry === undefined || controller.launching) return;
+    if (entry === undefined || controller.launching || !canRunAgain) return;
     const hasArgs = entry.args !== undefined && Object.keys(entry.args).length > 0;
     // 全局档永远开窗：它需要一个「运行于」的项目，而那是用户的选择而不是卡片的推断。
     if (hasArgs || entry.scope === "global") {
@@ -142,6 +151,7 @@ export function useWorkflowRunSaveSlots(host: WorkflowRunSaveSlotsHost): Workflo
               hint: format("chat.toolCall.workflow.saveRun.chip.hint"),
               onOpen: () =>
                 hub.openWorkflow({
+                  projectId,
                   name: entry.name,
                   scope: entry.scope,
                   workspacePath: host.workspacePath,
@@ -186,7 +196,7 @@ export function useWorkflowRunSaveSlots(host: WorkflowRunSaveSlotsHost): Workflo
           aria-label={verb.label}
           data-icon="inline-start"
           data-testid={verb.testId}
-          disabled={controller.launching}
+          disabled={controller.launching || (entry !== undefined && !canRunAgain)}
           onClick={(event) => verb.onClick(event.currentTarget)}
           size="sm"
           type="button"
@@ -231,14 +241,10 @@ export function useWorkflowRunSaveSlots(host: WorkflowRunSaveSlotsHost): Workflo
         scope={launchEntry?.scope ?? "project"}
         projectLabel={
           localProjects.find(
-            (project) =>
-              resolveWorkspaceKey({
-                workspacePath: project.workspacePath,
-                ...(project.workspaceIdentity
-                  ? { workspaceIdentity: project.workspaceIdentity }
-                  : {}),
-              }) === runProjectKey,
-          )?.label ?? host.workspacePath
+            (project) => resolveAutomationWorkspaceSelectionKey(project) === runProjectKey,
+          )?.label ??
+          owner?.project?.name ??
+          host.workspacePath
         }
         // 这次 run 跑过的实参就是下一次最可能要跑的那一份（journal 给的）。
         {...(controller.runArgs === undefined ? {} : { initialArgs: controller.runArgs })}
@@ -249,6 +255,7 @@ export function useWorkflowRunSaveSlots(host: WorkflowRunSaveSlotsHost): Workflo
         error={controller.launchError}
         onOpenChange={(open) => (open ? undefined : setLaunchEntry(null))}
         onSubmit={(submitted, args, target) => {
+          if (!canRunAgain) return;
           void controller
             .launch(
               submitted,
@@ -256,6 +263,7 @@ export function useWorkflowRunSaveSlots(host: WorkflowRunSaveSlotsHost): Workflo
               target === undefined
                 ? undefined
                 : {
+                    projectId: target.projectId ?? null,
                     workspacePath: target.workspacePath,
                     ...(target.workspaceIdentity
                       ? { workspaceIdentity: target.workspaceIdentity }

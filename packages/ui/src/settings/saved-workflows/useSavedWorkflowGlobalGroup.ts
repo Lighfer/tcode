@@ -1,12 +1,13 @@
 // 全局工作流组的状态与动作。抽成 hook 让组件文件守住
-// max-lines 400；载体是 `useServices().tcodeAgentService`，RPC 一律带 `{ scope: "global" }`。
+// max-lines 400；载体是根 Host 的 agent service，RPC 一律带 `{ scope: "global" }`。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TCodeSavedWorkflowEntry, TCodeSavedWorkflowRun } from "@tcode/shared";
 import { toast } from "@/components/ui/toast.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
-import { useServices } from "@/hooks/useServices.js";
+import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { logger } from "@/logger.js";
+import { useProjectDirectory } from "@/project-sidebar/index.js";
 import type { AutomationWorkspaceOption } from "@/settings/automationWorkspaceOptions.js";
 import { useSavedWorkflowsDirectoryWatch } from "@/settings/saved-workflows/useSavedWorkflowsDirectoryWatch.js";
 import {
@@ -21,7 +22,7 @@ import { lastRunByWorkflowName } from "@/settings/saved-workflows/savedWorkflowR
 import {
   GLOBAL_SAVED_WORKFLOW_TARGET,
   buildGlobalRunProjectResolver,
-  findProjectByCwd,
+  resolveGlobalRunTarget,
   resolveGlobalActionTarget,
 } from "@/settings/saved-workflows/globalWorkflowGroupHelpers.js";
 import type { SavedWorkflowGroupMode } from "@/settings/saved-workflows/SavedWorkflowProjectGroup.js";
@@ -64,9 +65,10 @@ export function useSavedWorkflowGlobalGroup({
   activeProjectKey,
   onMoved,
 }: UseSavedWorkflowGlobalGroupParams) {
+  const directory = useProjectDirectory();
   const { intl, locale } = useTCodeIntl();
   const requestConfirmation = useConfirmDialog();
-  const { tcodeAgentService: agentService, fileWatcherService } = useServices();
+  const { tcodeAgentService: agentService, fileWatcherService } = useBaseWorkspaceServices();
 
   const state = useSavedWorkflowStore((store) =>
     selectSavedWorkflowState(store, GLOBAL_SAVED_WORKFLOW_TARGET),
@@ -112,8 +114,8 @@ export function useSavedWorkflowGlobalGroup({
 
   const lastRuns = useMemo(() => lastRunByWorkflowName(state.runs), [state.runs]);
   const resolveRunProject = useMemo(
-    () => buildGlobalRunProjectResolver(localProjects),
-    [localProjects],
+    () => buildGlobalRunProjectResolver(localProjects, directory?.findTask),
+    [directory?.findTask, localProjects],
   );
   const actionTarget = useMemo(
     () => resolveGlobalActionTarget(localProjects, activeProjectKey),
@@ -143,6 +145,7 @@ export function useSavedWorkflowGlobalGroup({
       if (!target) return;
       const result = await launcher.launch(
         {
+          projectId: target.projectId ?? null,
           workspacePath: target.workspacePath,
           ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
         },
@@ -240,8 +243,8 @@ export function useSavedWorkflowGlobalGroup({
   // 全局档的目标项目按 `run.cwd` 反查已打开项目；没打开就两个入口都关掉
   // （实例必须开在发起它的项目）。门与实参构造与项目档共用（产物不需要 toolCallId）。
   const resolveRunTarget = useCallback(
-    (run: TCodeSavedWorkflowRun) => findProjectByCwd(localProjects, run.cwd) ?? null,
-    [localProjects],
+    (run: TCodeSavedWorkflowRun) => resolveGlobalRunTarget(localProjects, run, directory?.findTask),
+    [directory?.findTask, localProjects],
   );
   const { handleOpenArtifact, handleOpenRun } = useSavedWorkflowRunOpeners({
     resolveTarget: resolveRunTarget,

@@ -14,6 +14,16 @@ function createDirectoryBrowserReadParams(
   return showHiddenDirectories ? { path, includeHidden: true } : { path };
 }
 
+/** 目录来自所属 Host，控制端不能按自己的系统猜路径；盘符根和共享根均不再向上跳。 */
+function directoryBrowserParentPath(path: string): string {
+  const normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (/^[a-zA-Z]:$/.test(normalized)) return `${normalized}/`;
+  if (/^\/\/[^/]+\/[^/]+$/.test(normalized)) return `${normalized}/`;
+  const parent = normalized.slice(0, normalized.lastIndexOf("/"));
+  if (/^[a-zA-Z]:$/.test(parent)) return `${parent}/`;
+  return parent || "/";
+}
+
 function filterDirectoryBrowserEntries(entries: FileEntry[]): FileEntry[] {
   return entries.filter((e) => e.type === "directory");
 }
@@ -51,12 +61,15 @@ export function DirectoryBrowser({
   onCancel,
   onPathChange,
   embedded = false,
+  showSelectionFooter = false,
 }: {
   services: IServiceAccessor;
   onSelect: (path: string) => void;
   onCancel: () => void;
   onPathChange?: (path: string) => void;
   embedded?: boolean;
+  /** 嵌在已有弹窗中时可保留原确认入口，不复制路径或加载状态到父组件。 */
+  showSelectionFooter?: boolean;
 }) {
   const [currentPath, setCurrentPath] = useState("");
   const [inputPath, setInputPath] = useState("");
@@ -122,7 +135,7 @@ export function DirectoryBrowser({
 
   const handleGoUp = () => {
     // 提取父目录路径
-    const parent = currentPath.replace(/\/[^/]+\/?$/, "") || "/";
+    const parent = directoryBrowserParentPath(currentPath);
     navigateTo(parent);
   };
 
@@ -144,7 +157,7 @@ export function DirectoryBrowser({
 
   const handleSelectCurrentPath = () => {
     const selectedPath = currentPath.trim();
-    if (!selectedPath || loading) {
+    if (!selectedPath || loading || error) {
       return;
     }
 
@@ -253,8 +266,43 @@ export function DirectoryBrowser({
     </div>
   );
 
+  const selectionFooter = (
+    <>
+      {/* 非嵌入模式之前只能继续进入子目录，没有确认当前目录的路径。
+            Web 目录浏览器作为独立选择器使用时因此永远拿不到 onSelect 结果。
+            这里把确认动作收口到弹窗 footer，选择当前浏览路径并交回上层。 */}
+      <div className="mt-3 flex shrink-0 justify-end gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="lg"
+          className="h-10 min-w-0 px-5 text-ui-base"
+          onClick={onCancel}
+        >
+          {intl.formatMessage({ id: "common.cancel" })}
+        </Button>
+        <Button
+          type="button"
+          size="lg"
+          className="h-10 min-w-0 px-5 text-ui-base"
+          disabled={!currentPath.trim() || loading || Boolean(error)}
+          onClick={handleSelectCurrentPath}
+        >
+          {intl.formatMessage({ id: "directoryBrowser.selectDir" })}
+        </Button>
+      </div>
+    </>
+  );
+
   if (embedded) {
-    return browserContent;
+    return showSelectionFooter ? (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {browserContent}
+        {selectionFooter}
+      </div>
+    ) : (
+      browserContent
+    );
   }
 
   return (
@@ -265,29 +313,7 @@ export function DirectoryBrowser({
     >
       <div className="flex h-[min(36rem,calc(100vh-4rem))] w-[min(44rem,calc(100vw-2rem))] flex-col rounded-xl border border-border bg-popover p-4 shadow-xl">
         {browserContent}
-        {/* 非嵌入模式之前只能继续进入子目录，没有确认当前目录的路径。
-            Web 目录浏览器作为独立选择器使用时因此永远拿不到 onSelect 结果。
-            这里把确认动作收口到弹窗 footer，选择当前浏览路径并交回上层。 */}
-        <div className="mt-3 flex shrink-0 justify-end gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            size="lg"
-            className="h-10 min-w-0 px-5 text-ui-base"
-            onClick={onCancel}
-          >
-            {intl.formatMessage({ id: "common.cancel" })}
-          </Button>
-          <Button
-            type="button"
-            size="lg"
-            className="h-10 min-w-0 px-5 text-ui-base"
-            disabled={!currentPath.trim() || loading}
-            onClick={handleSelectCurrentPath}
-          >
-            {intl.formatMessage({ id: "directoryBrowser.selectDir" })}
-          </Button>
-        </div>
+        {selectionFooter}
       </div>
     </div>
   );

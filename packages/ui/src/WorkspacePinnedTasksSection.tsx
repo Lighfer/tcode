@@ -1,3 +1,4 @@
+import type { IServiceAccessor } from "@tcode/services";
 /* eslint-disable max-lines -- pinned 列表现在同时承载本地查询、远端主动注入结果和任务操作分发，先集中保持交互一致。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
@@ -45,6 +46,8 @@ function PinnedTasksSectionTitle({ title }: { title: string }) {
 
 export function WorkspacePinnedTasksSection({
   workspaceTabs,
+  resolveProjectTaskServices,
+  projectItems,
   activeWorkspacePath,
   activeWorkspaceIdentity,
   activeTaskId,
@@ -54,6 +57,10 @@ export function WorkspacePinnedTasksSection({
   onOpenFileTree,
 }: {
   workspaceTabs: WorkspaceTabState[];
+  /** 逻辑项目可包含尚未打开的远端目录；修改时由原连接注册表准备对应 attachment。 */
+  resolveProjectTaskServices?: (identity?: string) => IServiceAccessor | null;
+  /** 项目树已持有权威 membership 时只复用此组件布局，不重复维护另一份行集合。 */
+  projectItems?: TCodeTaskMeta[];
   activeWorkspacePath: string;
   activeWorkspaceIdentity?: string;
   activeTaskId: string | null;
@@ -114,7 +121,7 @@ export function WorkspacePinnedTasksSection({
   setTaskUnreadIndicatorRef.current = setTaskUnreadIndicator;
   const { items: localItems } = useGlobalTaskList({
     kind: "pinned",
-    workspaceTabs: scopedWorkspaceTabs,
+    workspaceTabs: projectItems ? [] : scopedWorkspaceTabs,
     sortBy: taskSortBy,
     searchQuery: "",
     expanded: true,
@@ -137,22 +144,24 @@ export function WorkspacePinnedTasksSection({
     );
   }, [remotePinnedItemsByWorkspaceKey, workspaceTabs]);
   const sortedItems = useMemo(() => {
-    return [...localItems, ...remoteItems].sort((left, right) =>
+    return [...(projectItems ?? [...localItems, ...remoteItems])].sort((left, right) =>
       compareTCodeTaskListItems(left, right, taskSortBy),
     );
-  }, [localItems, remoteItems, taskSortBy]);
+  }, [localItems, projectItems, remoteItems, taskSortBy]);
   const items = showAllTasks ? sortedItems : sortedItems.slice(0, collapsedLimit);
   const total = sortedItems.length;
-  const syncingRemoteWorkspaces = workspaceTabs.some((tab) => {
-    if (!tab.workspaceIdentity && !tab.remoteTarget && !tab.remoteSessionId) {
-      return false;
-    }
-    return Boolean(
-      remotePinnedLoadingByWorkspaceKey[
-        buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity)
-      ],
-    );
-  });
+  const syncingRemoteWorkspaces =
+    !projectItems &&
+    workspaceTabs.some((tab) => {
+      if (!tab.workspaceIdentity && !tab.remoteTarget && !tab.remoteSessionId) {
+        return false;
+      }
+      return Boolean(
+        remotePinnedLoadingByWorkspaceKey[
+          buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity)
+        ],
+      );
+    });
   const canToggleExpanded = total > collapsedLimit;
   const sectionTitle = intl.formatMessage({ id: "taskList.pinnedSection" });
   const activeWorkspaceKey = buildTaskWorkspaceKey(activeWorkspacePath, activeWorkspaceIdentity);
@@ -175,12 +184,13 @@ export function WorkspacePinnedTasksSection({
 
   const resolveTaskServices = useCallback(
     (workspaceIdentity?: string) => {
+      if (resolveProjectTaskServices) return resolveProjectTaskServices(workspaceIdentity);
       if (!workspaceIdentity) {
         return baseServices;
       }
       return getRemoteWorkspaceServicesForIdentity(workspaceIdentity);
     },
-    [baseServices],
+    [baseServices, resolveProjectTaskServices],
   );
   const resolveTaskServicesRef = useRef(resolveTaskServices);
   resolveTaskServicesRef.current = resolveTaskServices;

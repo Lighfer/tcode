@@ -1,4 +1,13 @@
-import { beginLocalTurnPreparation, type LocalTtftDetail } from "@tcode/contracts";
+import { readTurnPreparationStage } from "./turn-preparation.js";
+import {
+  recordModelCreationFailure,
+  resolveTurnExecutionFailure,
+} from "./turn-creation-failure.js";
+import {
+  injectDateChangeReminderIntoMessageHistory,
+  injectReferencedSessionContextReminderIntoMessageHistory,
+} from "./turn-input-reminders.js";
+import { beginLocalTurnPreparation } from "@tcode/contracts";
 import { runtimeInputMetadata } from "../../agent/runtime-input-presentation.js";
 import {
   CoreErrorType,
@@ -12,7 +21,6 @@ import {
   runWithContextAsync,
   traceContextToLogContext,
   TurnMachineImpl,
-  formatLocalIsoDate,
 } from "../deps.js";
 import type {
   HookRunResult,
@@ -28,10 +36,8 @@ import {
   parseRewindCommand,
   createTurnAbortScope,
   throwIfTurnAborted,
-  createTurnFailureError,
   isTurnCancellationError,
   appendTurnOutcomeEvent,
-  buildDateChangeReminderBody,
   buildRuntimeUserEntriesFromTurn,
   buildUserContentFromTurn,
   logResolvedTurnAttachments,
@@ -46,7 +52,6 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import { createRuntimeCommandId } from "../command-queue.js";
 import type { PromptRuntimeCommand } from "../command-queue.js";
 import { enqueueCancellableRuntimeCommand } from "./runtime-command-submit.js";
-import { buildReferencedSessionContextReminderBody } from "../../session-context/read-session-context.js";
 import { runRegularTurnLoop } from "./turn-loop.js";
 import {
   maybeStartDeferredSessionTitleGeneration,
@@ -160,16 +165,8 @@ export async function executeTurnCommand(
   let turnPhase = "queued";
   let turnFailureHandled = false;
   let finishPreparation: () => void = () => {};
-  const preparationStages: Record<string, LocalTtftDetail["stage"]> = {
-    context_initialization: "context",
-    session_start_hooks: "hooks",
-    user_prompt_hooks: "hooks",
-    session_persistence: "persistence",
-    turn_started_event: "persistence",
-    target_accounting: "persistence",
-  };
   const startTurnPhase = (phase: string): number => {
-    const stage = preparationStages[phase];
+    const stage = readTurnPreparationStage(phase);
     finishPreparation =
       stage && stage !== "attempt" && stage !== "retry_wait" && stage !== "user_confirmation"
         ? beginLocalTurnPreparation(turnTraceContext, stage)
@@ -208,6 +205,8 @@ export async function executeTurnCommand(
       beginLocalTurnPreparation(turnTraceContext, "execution")();
       throwIfTurnAborted(turnAbortSignal);
       let admittedModel;
+      // 已接纳输入必须沿主生命周期保存，创建失败只暂存原始错误，不提前结束普通回合。
+      let creationFailure: { error: unknown } | undefined;
       try {
         admittedModel =
           rewindCommand === null
@@ -218,47 +217,55 @@ export async function executeTurnCommand(
             : undefined;
         assertModelPromptImageLimit(admittedModel, attachments);
       } catch (error) {
-        // 同步滞后/模型失效可在内层 Turn try 之前创建失败。只写日志会让已接纳输入
-        // 没有终态、桌面与手机都看不到错误；复用 outcome，不等待同步、不改原选择。
-        turnFailureHandled = true;
-        const coreError = createTurnFailureError(error, turnAbortSignal, "Model creation failed");
-        await appendTurnOutcomeEvent(this, {
-          coreError,
-          events,
-          durationMs: Date.now() - turnStartedAtMs,
-          turnPhase: "model_creation",
-          inputId: options?.inputId,
-          traceContext: turnTraceContext,
-          fallbackMessage: "Model creation failed",
-          logEvent: "turn.failed",
-          logLabel: "Turn",
-        });
-        throw coreError;
+        const imageLimitError =
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          error.code === "IMAGE_COUNT_LIMIT_EXCEEDED";
+        if (compactInstructions === null && rewindCommand === null && !imageLimitError) {
+          creationFailure = { error };
+        } else {
+          // compact 不产生普通用户消息，仍沿原命令错误路径结束。
+
+          turnFailureHandled = true;
+          throw await recordModelCreationFailure(this, {
+            error,
+            signal: turnAbortSignal,
+            events,
+            startedAt: turnStartedAtMs,
+            inputId: options?.inputId,
+            traceContext: turnTraceContext,
+          });
+        }
       }
-      let phaseStartedAt = startTurnPhase("context_initialization");
-      if (this.contextInitialized) {
-        // 每个后续 model step 都按该步骤实际持有的 Model 重新投影 Context；
-        // Session Selection 只决定未来创建哪个 Model，不能充当执行事实。
-        rebuildContextPrefix(this, { model: admittedModel });
-      } else {
-        // 首轮初始化已经用 admitted Model 构造并安装完整 Context，随后再 rebuild
-        // 会把同一 Prefix 连续构造两次。未初始化与已初始化分支互斥，每个 model step 只构造一次。
-        await this.ensureContextInitialized(turnTraceContext, admittedModel);
+      let phaseStartedAt: number;
+      // 创建失败时不执行一次性 SessionStart，也不让二次初始化异常覆盖原始错误。
+      if (!creationFailure) {
+        phaseStartedAt = startTurnPhase("context_initialization");
+        if (this.contextInitialized) {
+          // 每个后续 model step 都按该步骤实际持有的 Model 重新投影 Context；
+          // Session Selection 只决定未来创建哪个 Model，不能充当执行事实。
+          rebuildContextPrefix(this, { model: admittedModel });
+        } else {
+          // 首轮初始化已经用 admitted Model 构造并安装完整 Context，随后再 rebuild
+          // 会把同一 Prefix 连续构造两次。未初始化与已初始化分支互斥，每个 model step 只构造一次。
+          await this.ensureContextInitialized(turnTraceContext, admittedModel);
+        }
+        completeTurnPhase("context_initialization", phaseStartedAt);
+        throwIfTurnAborted(turnAbortSignal);
+        phaseStartedAt = startTurnPhase("session_start_hooks");
+        const sessionStartHookResult = await this.runSessionStartHooks(
+          "startup",
+          turnTraceContext,
+          turnAbortSignal,
+          admittedModel,
+        );
+        completeTurnPhase("session_start_hooks", phaseStartedAt);
+        this.injectHookAdditionalContextIntoMessageHistory(
+          HookEventName.SessionStart,
+          sessionStartHookResult.additionalContexts,
+        );
       }
-      completeTurnPhase("context_initialization", phaseStartedAt);
-      throwIfTurnAborted(turnAbortSignal);
-      phaseStartedAt = startTurnPhase("session_start_hooks");
-      const sessionStartHookResult = await this.runSessionStartHooks(
-        "startup",
-        turnTraceContext,
-        turnAbortSignal,
-        admittedModel,
-      );
-      completeTurnPhase("session_start_hooks", phaseStartedAt);
-      this.injectHookAdditionalContextIntoMessageHistory(
-        HookEventName.SessionStart,
-        sessionStartHookResult.additionalContexts,
-      );
 
       if (compactInstructions !== null) {
         const compactModel = await applySubmissionExecutionState(
@@ -292,7 +299,7 @@ export async function executeTurnCommand(
         turnId,
         turnTraceContext,
         "regular",
-        true,
+        creationFailure === undefined,
         options?.inputId === undefined ? {} : { inputId: options.inputId },
       );
       this.logger?.info("Turn started", {
@@ -303,98 +310,106 @@ export async function executeTurnCommand(
         status: "started",
       });
 
-      turnMachine = new TurnMachineImpl(turnMachine.start());
-      phaseStartedAt = startTurnPhase("session_persistence");
-      await this.ensureSessionPersisted(displayInput, turnTraceContext);
-      // execution-scoped 临时 Provider（例如闲时任务）拥有本轮自己的模型，不改写
-      // Session Selection；普通 Submission 才在真正开跑时应用其原子选择。
-      const submissionModel = await applySubmissionExecutionState(
-        this,
-        options?.intent,
-        turnTraceContext,
-        options?.modelExecution,
-        admittedModel,
-      );
-      startedTarget = await this.readSessionTargetForContext(turnTraceContext);
-      completeTurnPhase("target_read", phaseStartedAt);
-      if (startedTarget?.status !== "active") {
-        startedTarget = null;
-      }
-      userMessageId =
-        options?.skipInputRecord === true
-          ? (options.recordedInputMessageId ?? createMessageId())
-          : createMessageId();
-      // 附件展示元信息随 TurnStarted 下发（v4 投影 → userInput row.attachments）。
-      // workspace checkpoint 挂在 user messageId 上；先生成 id 再发 TurnStarted，
-      // v4 投影才能用 turn rowId 找回该轮文件 checkpoint，避免摘要有计数但展开查空。
-      const attachmentMetas = summarizeTurnAttachmentsForEvent(attachments);
-      const turnStartedEvent = this.createEvent(
-        SessionEventType.TurnStarted,
-        {
-          executionStartedAt,
-          turnNumber: this.turnNumber,
-          input: displayInput,
-          messageId: userMessageId,
-          inputId: options?.inputId,
-          ...(options?.automationId
-            ? { automationId: options.automationId }
-            : options?.offPeakTaskId
-              ? {
-                  offPeakTaskId: options.offPeakTaskId,
-                  ...(options.offPeakRunType ? { offPeakRunType: options.offPeakRunType } : {}),
-                }
-              : {}),
-          foregroundExecutionId: this.activeForegroundExecution?.foregroundExecutionId,
-          queryId,
-          inputSource: options?.inputSource,
-          inputVisibility: options?.inputVisibility,
-          originMeta: options?.originMeta,
-          ...(options?.epilogueStart === undefined ? {} : { epilogueStart: options.epilogueStart }),
-          ...(options?.backgroundSource ? { backgroundSource: options.backgroundSource } : {}),
-          targetId: options?.targetId,
-          ...(options?.intent ? { intent: options.intent } : {}),
-          ...(attachmentMetas ? { attachments: attachmentMetas } : {}),
-        },
-        turnTraceContext,
-      );
-      phaseStartedAt = startTurnPhase("turn_started_event");
-      await this.appendEvent(turnStartedEvent, turnTraceContext);
-      completeTurnPhase("turn_started_event", phaseStartedAt);
-      events.push(turnStartedEvent);
-      phaseStartedAt = startTurnPhase("target_accounting");
-      startedTarget = await this.startTargetTurnAccounting({
-        inputID: targetRunInputID,
-        startedAtMs: turnStartedAtMs,
-        startedTarget,
-        traceContext: turnTraceContext,
-      });
-      completeTurnPhase("target_accounting", phaseStartedAt);
-      if (startedTarget && this.sessionStore?.heartbeatTargetRun) {
-        targetRunHeartbeat = setInterval(() => {
-          void this.trackResidencyBlockingWork(
-            this.heartbeatTargetTurnAccounting({
-              inputID: targetRunInputID,
-              seenAtMs: Date.now(),
-              startedTarget,
-              traceContext: turnTraceContext,
-            }),
-          );
-        }, TARGET_RUN_HEARTBEAT_MS);
-        if (typeof targetRunHeartbeat === "object" && "unref" in targetRunHeartbeat) {
-          targetRunHeartbeat.unref();
-        }
-      }
-
+      // 输入落库与后续执行共用此 try，存储、附件和取消异常统一生成一个终态。
       try {
-        phaseStartedAt = startTurnPhase("user_prompt_hooks");
-        const userPromptHookResult: HookRunResult = options?.skipUserPromptSubmitHooks
-          ? { additionalContexts: [] }
-          : await this.runUserPromptSubmitHooks(
-              input,
-              attachments,
+        turnMachine = new TurnMachineImpl(turnMachine.start());
+        phaseStartedAt = startTurnPhase("session_persistence");
+        await this.ensureSessionPersisted(displayInput, turnTraceContext);
+        // execution-scoped 临时 Provider（例如闲时任务）拥有本轮自己的模型，不改写
+        // Session Selection；普通 Submission 才在真正开跑时应用其原子选择。
+        const submissionModel = creationFailure
+          ? undefined
+          : await applySubmissionExecutionState(
+              this,
+              options?.intent,
               turnTraceContext,
-              turnAbortSignal,
+              options?.modelExecution,
+              admittedModel,
             );
+        startedTarget = creationFailure
+          ? null
+          : await this.readSessionTargetForContext(turnTraceContext);
+        completeTurnPhase("target_read", phaseStartedAt);
+        if (startedTarget?.status !== "active") {
+          startedTarget = null;
+        }
+        userMessageId =
+          options?.skipInputRecord === true
+            ? (options.recordedInputMessageId ?? createMessageId())
+            : createMessageId();
+        // 附件展示元信息随 TurnStarted 下发（v4 投影 → userInput row.attachments）。
+        // workspace checkpoint 挂在 user messageId 上；先生成 id 再发 TurnStarted，
+        // v4 投影才能用 turn rowId 找回该轮文件 checkpoint，避免摘要有计数但展开查空。
+        const attachmentMetas = summarizeTurnAttachmentsForEvent(attachments);
+        const turnStartedEvent = this.createEvent(
+          SessionEventType.TurnStarted,
+          {
+            executionStartedAt,
+            turnNumber: this.turnNumber,
+            input: displayInput,
+            messageId: userMessageId,
+            inputId: options?.inputId,
+            ...(options?.automationId
+              ? { automationId: options.automationId }
+              : options?.offPeakTaskId
+                ? {
+                    offPeakTaskId: options.offPeakTaskId,
+                    ...(options.offPeakRunType ? { offPeakRunType: options.offPeakRunType } : {}),
+                  }
+                : {}),
+            foregroundExecutionId: this.activeForegroundExecution?.foregroundExecutionId,
+            queryId,
+            inputSource: options?.inputSource,
+            inputVisibility: options?.inputVisibility,
+            originMeta: options?.originMeta,
+            ...(options?.epilogueStart === undefined
+              ? {}
+              : { epilogueStart: options.epilogueStart }),
+            ...(options?.backgroundSource ? { backgroundSource: options.backgroundSource } : {}),
+            targetId: options?.targetId,
+            ...(options?.intent ? { intent: options.intent } : {}),
+            ...(attachmentMetas ? { attachments: attachmentMetas } : {}),
+          },
+          turnTraceContext,
+        );
+        phaseStartedAt = startTurnPhase("turn_started_event");
+        await this.appendEvent(turnStartedEvent, turnTraceContext);
+        completeTurnPhase("turn_started_event", phaseStartedAt);
+        events.push(turnStartedEvent);
+        phaseStartedAt = startTurnPhase("target_accounting");
+        startedTarget = await this.startTargetTurnAccounting({
+          inputID: targetRunInputID,
+          startedAtMs: turnStartedAtMs,
+          startedTarget,
+          traceContext: turnTraceContext,
+        });
+        completeTurnPhase("target_accounting", phaseStartedAt);
+        if (startedTarget && this.sessionStore?.heartbeatTargetRun) {
+          targetRunHeartbeat = setInterval(() => {
+            void this.trackResidencyBlockingWork(
+              this.heartbeatTargetTurnAccounting({
+                inputID: targetRunInputID,
+                seenAtMs: Date.now(),
+                startedTarget,
+                traceContext: turnTraceContext,
+              }),
+            );
+          }, TARGET_RUN_HEARTBEAT_MS);
+          if (typeof targetRunHeartbeat === "object" && "unref" in targetRunHeartbeat) {
+            targetRunHeartbeat.unref();
+          }
+        }
+
+        phaseStartedAt = startTurnPhase("user_prompt_hooks");
+        const userPromptHookResult: HookRunResult =
+          creationFailure || options?.skipUserPromptSubmitHooks
+            ? { additionalContexts: [] }
+            : await this.runUserPromptSubmitHooks(
+                input,
+                attachments,
+                turnTraceContext,
+                turnAbortSignal,
+              );
         completeTurnPhase("user_prompt_hooks", phaseStartedAt);
         if (userPromptHookResult.preventContinuation) {
           const response =
@@ -568,6 +583,12 @@ export async function executeTurnCommand(
                 : { epilogueStart: options.epilogueStart }),
             },
           );
+        }
+
+        // 用户正文和附件已沿原路径记录后，抛出先前的模型创建错误；不启动标题或模型请求。
+        if (creationFailure) {
+          turnPhase = "model_creation";
+          throw creationFailure.error;
         }
 
         // 配置读取曾早于输入展示/持久化，失败会让已发送消息从界面消失。
@@ -768,7 +789,12 @@ export async function executeTurnCommand(
         return result;
       } catch (error) {
         turnFailureHandled = true;
-        const coreError = createTurnFailureError(error, turnAbortSignal, "Turn execution failed");
+        const coreError = resolveTurnExecutionFailure(this, {
+          error,
+          creationFailure,
+          signal: turnAbortSignal,
+          traceContext: turnTraceContext,
+        });
         const preserveQueueAutoDrainOnCancel =
           coreError.type === CoreErrorType.TurnCancelled &&
           this.activeForegroundExecution?.preserveQueueAutoDrainOnCancel === true;
@@ -825,7 +851,7 @@ export async function executeTurnCommand(
           coreError,
           events,
           durationMs: Date.now() - turnMachine.state.startedAt.getTime(),
-          turnPhase: turnMachine.state.phase,
+          turnPhase: creationFailure ? "model_creation" : turnMachine.state.phase,
           inputId: options?.inputId,
           traceContext: turnTraceContext,
           fallbackMessage: "Turn execution failed",
@@ -897,30 +923,4 @@ export async function executeTurnCommand(
       });
     }
   });
-}
-
-function injectDateChangeReminderIntoMessageHistory(this: AgentRuntimeInternal): void {
-  const currentDate = formatLocalIsoDate(this.now());
-  const previousDate = this.lastEmittedLocalDate;
-  this.lastEmittedLocalDate = currentDate;
-
-  if (!previousDate || previousDate === currentDate) {
-    return;
-  }
-
-  this.messageHistory.addAttachment(
-    "date_change",
-    buildDateChangeReminderBody(previousDate, currentDate),
-  );
-}
-
-function injectReferencedSessionContextReminderIntoMessageHistory(
-  this: AgentRuntimeInternal,
-  input: string,
-  options?: ExecuteTurnOptions,
-): void {
-  if (options?.inputVisibility === "model-only") return;
-  const reminderBody = buildReferencedSessionContextReminderBody(input);
-  if (!reminderBody) return;
-  this.messageHistory.addAttachment("referenced_session_context", reminderBody);
 }

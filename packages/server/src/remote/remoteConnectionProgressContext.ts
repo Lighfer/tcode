@@ -1,3 +1,4 @@
+import { sanitizeRemoteConnectionLog } from "@tcode/shared";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export type RemoteConnectionProgressLevel = "info" | "warn" | "error";
@@ -11,6 +12,7 @@ export interface RemoteConnectionProgressEvent {
 interface RemoteConnectionProgressStore {
   requestId: string;
   active: boolean;
+  secrets: readonly string[];
 }
 
 /**
@@ -24,15 +26,33 @@ export function createRemoteConnectionProgressContext(options: {
   emit: (event: RemoteConnectionProgressEvent) => void;
 }) {
   const storage = new AsyncLocalStorage<RemoteConnectionProgressStore>();
+  const redact = (args: unknown[]): unknown[] => {
+    const store = storage.getStore();
+    if (!store) return args;
+    // 配置对象不进入任何日志出口，Error 只保留经过过滤的消息，不转储调用栈和属性。
+    return args.flatMap((arg) =>
+      typeof arg === "string" || typeof arg === "number" || typeof arg === "boolean"
+        ? [sanitizeRemoteConnectionLog(String(arg), store.secrets)]
+        : arg instanceof Error
+          ? [sanitizeRemoteConnectionLog(arg.message, store.secrets)]
+          : [],
+    );
+  };
 
   return {
-    async run<T>(requestId: string, task: () => Promise<T>): Promise<T> {
-      const store: RemoteConnectionProgressStore = { requestId, active: true };
+    redact,
+    async run<T>(
+      requestId: string,
+      task: () => Promise<T>,
+      secrets: readonly string[] = [],
+    ): Promise<T> {
+      const store: RemoteConnectionProgressStore = { requestId, active: true, secrets };
       return storage.run(store, async () => {
         try {
           return await task();
         } finally {
           store.active = false;
+          store.secrets = [];
         }
       });
     },
@@ -42,7 +62,13 @@ export function createRemoteConnectionProgressContext(options: {
       if (!store?.active) {
         return;
       }
-      options.emit({ requestId: store.requestId, level, args });
+      // 不序列化配置对象；只有流水线主动上报的可读文本允许越过用户日志边界。
+      const message = redact(args)
+        .filter((arg): arg is string => typeof arg === "string")
+        .map((arg) => sanitizeRemoteConnectionLog(arg))
+        .filter(Boolean)
+        .join(" ");
+      if (message) options.emit({ requestId: store.requestId, level, args: [message] });
     },
   };
 }

@@ -240,6 +240,8 @@ export interface AgentRuntimeConfig {
   language?: string;
   outputStyle?: OutputStylePromptConfig;
   agentName?: string; // Default: "tcode-agent"
+  /** 运行实例创建时固定的附加目录，供环境投影和能力发现使用。 */
+  additionalDirectories?: readonly string[];
   workingDirectory?: string; // Required for context builder
   /**
    * 调用方传入的实际工作区路径表示，用于 session 持久化与本地身份恢复。

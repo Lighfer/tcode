@@ -417,6 +417,7 @@ function resolveDeployedTCodeAgentBinaryCommand(
 
 function resolveElectronRuntimeTCodeAgentCommand(
   context: TCodeAgentCommandResolverContext,
+  packagedOnly = false,
 ): TCodeAgentCommand | null {
   // 桌面打包态：host 跑在 Electron utility process 里，process.execPath 指向 Electron Helper，
   // 它内置的 Node runtime 与 tcode-cli 目标版本一致（Electron 41 = Node 24.x）。
@@ -427,7 +428,7 @@ function resolveElectronRuntimeTCodeAgentCommand(
   if (!process.versions.electron) {
     return null;
   }
-  const bundlePath = findTCodeAgentRuntimeNodeBundle();
+  const bundlePath = findTCodeAgentRuntimeNodeBundle({ packagedOnly });
   if (!bundlePath) {
     return null;
   }
@@ -456,8 +457,18 @@ export function resolveDefaultTCodeAgentCommand(
     );
   }
 
-  // 顺序：env 显式覆盖 → monorepo dev 源码/dist（dev 改源码立刻生效，不会被远端历史装的 native binary
-  // 抢先匹配）→ 桌面打包态 Electron Node runtime 跑 tcode.cjs → 已部署 native binary（远端 SSH 兜底）。
+  // Main 按实际安装状态注入运行环境；安装包即使放在源码仓库内部，也只能运行自己的 Agent。
+  // 原先先向上查找工作区，会静默执行另一份旧 CLI，使已打包修复和创建期配置无法生效。
+  if (process.versions.electron && !isEffectiveDevelopmentNodeEnv()) {
+    const packaged = resolveElectronRuntimeTCodeAgentCommand(context, true);
+    if (!packaged) throw new Error("安装包中的 Agent 资源不完整，请重新安装应用");
+    return applyPresentationSurfaceToCommand(
+      { ...packaged, supportsStorageStartup: true },
+      context.presentationSurface,
+    );
+  }
+
+  // 开发态和普通 Node 服务保留工作区优先，其次查找 Electron 资源或原远端部署入口。
   const bundled =
     resolveBundledWorkspaceTCodeAgentCommand(context) ??
     resolveElectronRuntimeTCodeAgentCommand(context);

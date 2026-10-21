@@ -25,6 +25,8 @@ export interface AutomationRunsEntry {
 export type AutomationRunNowResult = "queued" | "duplicate" | "failed";
 
 export interface CreateAutomationInput {
+  /** 新建定义的明确项目归属；空值保留未归类。 */
+  projectId?: string | null;
   title: string;
   cronExpr: string;
   prompt: string;

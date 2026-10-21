@@ -1851,8 +1851,12 @@ export type TCodeSessionSubagentsResult = z.infer<typeof tcodeSessionSubagentsRe
 /** 服务端 feature key 的取值域在协议里的 zod 形态（packages/shared/src/dynamic-workflow-feature.ts）。 */
 export const tcodeDynamicWorkflowModeSchema = z.enum(DYNAMIC_WORKFLOW_MODES);
 
+// 普通任务门面在支持项目的 Host 中收口到 V4 创建；此协议保留历史导入和旧 Host 兼容。
+// sessionId 的导入或原生命令证明校验仍由创建所有者执行，不能通过添加宽松字段绕过。
 export const tcodeSessionCreateParamsSchema = z
   .object({
+    /** Host 为本次运行解析的附加目录，不构成新的文件授权。 */
+    additionalDirectories: z.array(nonEmptyString).max(256).optional(),
     sessionId: nonEmptyString.optional(),
     workspace: tcodeWorkspaceRefSchema,
     parentSessionId: nonEmptyString.optional(),
@@ -1881,6 +1885,8 @@ export type TCodeSessionCreateParams = z.infer<typeof tcodeSessionCreateParamsSc
 
 export const tcodeSessionResumeParamsSchema = z
   .object({
+    /** Host 为本次运行解析的附加目录，不构成新的文件授权。 */
+    additionalDirectories: z.array(nonEmptyString).max(256).optional(),
     sessionId: nonEmptyString,
     workspace: tcodeWorkspaceRefSchema.optional(),
     // 旧 session 尚无 runtime/model_selection entry 时，由同 task 的索引元数据提供迁移 hint。
@@ -2007,6 +2013,8 @@ export type TCodeModelContextBudgetStrategy = z.infer<typeof tcodeModelContextBu
 
 export const tcodeSessionRuntimePreferencesResultSchema = z
   .object({
+    /** Host 为本次运行解析的附加目录，不构成新的文件授权。 */
+    additionalDirectories: z.array(nonEmptyString).max(256).optional(),
     nativeSearchEnhancementsEnabled: z.boolean(),
     // 联网工具默认关闭；旧 Host 缺少字段时同样按关闭处理，避免会话意外获得联网能力。
     webFetchEnabled: z.boolean().default(false),

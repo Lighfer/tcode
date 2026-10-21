@@ -1,3 +1,4 @@
+import { resolveWorkspaceKey, connectionKey } from "./connection-config.js";
 import type {
   Logger,
   McpCallToolOptions,
@@ -409,6 +410,24 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     };
 
     return {
+      async waitForAppConnection(serverName) {
+        const key = leased.get(serverName);
+        if (!key) return null;
+        const entry = entries.get(key);
+        if (!entry) return null;
+        const connecting = entry.connecting;
+        await connecting;
+        const source = entry.adapter.waitForAppConnection
+          ? await entry.adapter.waitForAppConnection(serverName)
+          : (entry.adapter.appConnectionSnapshot?.(serverName) ?? null);
+        // 共享连接可能仍被其它会话持有；等待结束不能复活已释放或换源的本会话 lease。
+        return !leaseClosed &&
+          leased.get(serverName) === key &&
+          entries.get(key) === entry &&
+          entry.connecting === connecting
+          ? source
+          : null;
+      },
       appConnectionSnapshot(serverName) {
         const key = leased.get(serverName);
         return key ? (entries.get(key)?.adapter.appConnectionSnapshot?.(serverName) ?? null) : null;
@@ -615,35 +634,4 @@ function createConnectionContext(input: {
     ...(workspaceKey ? { workspaceKey } : {}),
     ...(mcpIsolation === "session" && input.sessionId ? { sessionId: input.sessionId } : {}),
   };
-}
-
-function resolveWorkspaceKey(connectOptions: McpConnectOptions): string | undefined {
-  return (
-    connectOptions.workspaceIdentity?.trim() || connectOptions.workingDirectory?.trim() || undefined
-  );
-}
-
-function connectionKey(input: {
-  config: McpServerConfig;
-  connectOptions: McpConnectOptions;
-  leaseId: string;
-  serverName: string;
-}): string {
-  // 默认 session isolation；只有明确声明 workspace 的无状态 server 才允许跨 session 复用。
-  const scope =
-    input.config.isolation === "workspace"
-      ? (resolveWorkspaceKey(input.connectOptions) ?? "")
-      : input.leaseId;
-  return [input.serverName, scope, stableStringify(input.config)].join("\u0000");
-}
-
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-  const record = value as Record<string, unknown>;
-  return `{${Object.keys(record)
-    .toSorted()
-    .filter((key) => record[key] !== undefined)
-    .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
-    .join(",")}}`;
 }

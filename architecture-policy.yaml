@@ -2,6 +2,36 @@ version: 1
 
 # 存量模块先标记为 legacy；新模块或完成迁移的模块设置 managed: true。
 modules:
+  - id: sqlite-migrations
+    roots: [packages/shared/src/sqlite-migrations]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      [
+        packages/shared/src/sqlite-migrations/index.ts,
+        packages/shared/src/sqlite-migrations/contract.ts,
+      ]
+    layers: { adapters: "." }
+    owner: storage
+  - id: project-storage
+    roots: [packages/services/src/project-storage]
+    managed: true
+    requires: [shared, sqlite-migrations, services, session]
+    publicEntrypoints:
+      [
+        packages/services/src/project-storage/index.ts,
+        packages/services/src/project-storage/contract.ts,
+      ]
+    layers: { adapters: "." }
+    owner: conversation
+  - id: project
+    roots: [packages/services/src/project]
+    managed: true
+    requires: [project-storage, services, shared, rpc]
+    publicEntrypoints:
+      [packages/services/src/project/index.ts, packages/services/src/project/contract.ts]
+    layers: { adapters: "." }
+    owner: conversation
   - id: rpc
     roots: [packages/rpc/src]
     managed: false
@@ -20,7 +50,7 @@ modules:
   - id: session
     roots: [packages/services/src/session]
     managed: false
-    requires: [shared]
+    requires: [shared, rpc]
     publicEntrypoints: [packages/services/src/session/contract.ts]
     owner: conversation
   - id: storage
@@ -40,6 +70,14 @@ modules:
   - id: tcode-server-cli
     roots: [packages/tcode-server-cli/src]
     managed: false
+  - id: project-sidebar
+    roots: [packages/ui/src/project-sidebar]
+    managed: true
+    requires: [project, services, shared, ui]
+    publicEntrypoints:
+      [packages/ui/src/project-sidebar/index.ts, packages/ui/src/project-sidebar/contract.ts]
+    layers: { contract: contract.ts, ui: "." }
+    owner: conversation
   - id: ui
     roots: [packages/ui/src]
     managed: false
@@ -180,6 +218,27 @@ modules:
       ui: components
     layerOrder: [domain, app, adapters, ui]
     owner: plugin
+
+  - id: conversation-share-interaction
+    roots:
+      - packages/ui/src/conversation-share-interaction
+    managed: true
+    requires:
+      - services
+      - shared
+      - ui
+    publicEntrypoints:
+      - packages/ui/src/conversation-share-interaction/index.ts
+      - packages/ui/src/conversation-share-interaction/contract.ts
+      - packages/ui/src/conversation-share-interaction/ConversationSharePopover.tsx
+      - packages/ui/src/conversation-share-interaction/ConversationSharePreflightStatus.tsx
+      - packages/ui/src/conversation-share-interaction/conversationSharePopoverActions.ts
+      - packages/ui/src/conversation-share-interaction/conversationSharePreflightRequest.ts
+      - packages/ui/src/conversation-share-interaction/conversationSharePreflightResponse.ts
+    layers:
+      contract: contract.ts
+      ui: .
+    owner: conversation
 
 global:
   maxFileLines: 400

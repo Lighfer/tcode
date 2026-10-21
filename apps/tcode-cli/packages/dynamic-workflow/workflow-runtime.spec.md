@@ -18,3 +18,7 @@ sequenceDiagram
 ```
 
 验收覆盖旧流程、多 hole、同 run 并发、跨 run 并行、编译/站点/模型失败、取消、进程退出、重启、journal一致、actor 模型与并发控制，工具及桌面/Web投影。测试位于 .codex-runtime/upstream-sync/qa。
+
+## ZCode 3.16.2 同步的失败结算
+
+并发治理器与工作流 driver 读取同一模型失败策略。不可重试且策略为 stop 的配额、认证等错误只结束当前尝试并释放槽位，不按 Retry-After 给整个 provider 桶施加长冷却。真实可重试限流仍按原节流规则处理，用户恢复额度或主动重试后可使用原桶。

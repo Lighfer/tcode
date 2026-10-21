@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import {
   captureExitedRootDescendantsSnapshot,
+  captureProcessGroupSnapshot,
   captureProcessTreeSnapshot,
   filterCurrentProcessIdentities,
 } from "#src/process/processTreeSnapshot.js";
@@ -10,6 +11,11 @@ import type {
   ProcessTreeTerminatorOptions,
 } from "#src/process/processTreeTypes.js";
 import { readWindowsProcessListAsync } from "#src/process/windowsProcessListAsync.js";
+import {
+  captureLinuxProcessGroupSnapshot,
+  captureLinuxProcessTreeSnapshot,
+  verifyLinuxProcessIdentities,
+} from "#src/process/linuxProcessListAsync.js";
 
 export { verifyWindowsProcessIdentityAsync } from "#src/process/windowsProcessListAsync.js";
 
@@ -54,6 +60,9 @@ export async function filterCurrentProcessIdentitiesAsync(
   identities: readonly ProcessIdentity[],
   options: ProcessTreeTerminatorOptions,
 ): Promise<ProcessIdentity[]> {
+  if (process.platform === "linux") {
+    return (await verifyLinuxProcessIdentities(identities)).identities;
+  }
   if (process.platform !== "win32") {
     return filterCurrentProcessIdentities(identities, options);
   }
@@ -74,6 +83,7 @@ export async function captureProcessTreeSnapshotAsync(
   child: ChildProcess,
   options: ProcessTreeTerminatorOptions = {},
 ): Promise<ProcessTreeSnapshot | undefined> {
+  if (process.platform === "linux") return await captureLinuxProcessTreeSnapshot(child, options);
   if (process.platform !== "win32") return captureProcessTreeSnapshot(child, options);
   if (child.pid == null) return undefined;
   const processList = await readWindowsProcessListAsync(options);
@@ -101,6 +111,16 @@ export async function captureProcessTreeSnapshotAsync(
       .map((identity) => identity.pid),
     identities,
   };
+}
+
+/** Linux 直接异步读取内核进程组；其他系统沿原有查询方式，不引入新的平台命令。 */
+export async function captureProcessGroupSnapshotAsync(
+  processGroupId: number,
+  options: ProcessTreeTerminatorOptions = {},
+): Promise<ProcessTreeSnapshot | undefined> {
+  return process.platform === "linux"
+    ? await captureLinuxProcessGroupSnapshot(processGroupId, options)
+    : captureProcessGroupSnapshot(processGroupId, options);
 }
 
 function collectExitedRootDescendants(

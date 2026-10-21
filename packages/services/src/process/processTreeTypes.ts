@@ -29,7 +29,7 @@ export interface ProcessTreeTerminatorOptions {
   ownedProcessGroupId?: number;
   /** Windows Host 发起 spawn 的时间；与退出时间共同约束 root 退出后的后代归属。 */
   ownedProcessStartedAtMs?: number;
-  /** Windows root 被观察到退出的时间；禁止认领此后由复用 PID 创建的新后代。 */
+  /** root 被观察到退出的时间；Windows 约束后代创建时间，Linux 排除同号新进程组长。 */
   ownedProcessExitedAtMs?: number;
   /** 异步查询完成时读取受管 ChildProcess 的真实 exit 事件时间。 */
   resolveOwnedProcessExitedAtMs?: () => number | undefined;
@@ -52,17 +52,22 @@ export interface ProcessTreeOwnershipResolution {
   childStillOwned: boolean;
   currentIdentities: ProcessIdentity[];
   knownIdentities: ProcessIdentity[];
+  /** Linux 的已知成员不可读时只保留诊断，不能作为信号目标。 */
+  identityVerification?: "unavailable";
+  unavailablePids?: readonly number[];
 }
 
 export interface ProcessTreeTerminationResult {
   remainingPids: number[];
+  /** 无法核验不等于退出；即使没有可列出的 PID，调用方也必须保留失败与重试。 */
+  identityVerification?: "unavailable";
 }
 
 export interface ProcessTreeSnapshot {
   rootPid: number;
   descendantPids: readonly number[];
   identities: readonly ProcessIdentity[];
-  /** Windows 进程表查询失败时，空 identities 不代表进程树已经退出。 */
+  /** 进程表查询失败时，空 identities 不代表进程树已经退出。 */
   identityVerification?: "verified" | "unavailable";
 }
 

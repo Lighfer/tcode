@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { GitChangeSourceId, WorkspacePurpose } from "@tcode/shared";
 import { resolveWorkspaceKey } from "@tcode/shared";
+import { resolveProjectDraftScope } from "@/project-sidebar/index.js";
 import type { SavedWorkflowHubTarget } from "@/v4/savedWorkflowHubContext.js";
 import type { SavedWorkflowsOpenTarget } from "@/settings/saved-workflows/SavedWorkflowsSection.js";
 import { useTCodeStore } from "@/store/StoreProvider.js";
@@ -206,7 +207,13 @@ export function App({
   const draftSessionId = useTCodeSessionStore(
     (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftSessionId,
   );
-  const sidePaneOwnerId = activeTaskId ?? draftSessionId ?? null;
+  const draftProjectId = useTCodeSessionStore(
+    (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftProjectId,
+  );
+  const sidePaneOwnerId =
+    activeTaskId ??
+    draftSessionId ??
+    (draftProjectId ? resolveProjectDraftScope(draftProjectId) : null);
   const [summaryPanelVariantOverride, setSummaryPanelVariantOverride] =
     useState<ChatViewSummaryPanelVariant | null>(null);
   const draftFocusVersion = workspaceShellTCodeState.draftFocusVersion;
@@ -220,6 +227,8 @@ export function App({
     isSidebarVisible,
     browserNavigationRequest,
     setBrowserNavigationRequest,
+    handleOpenFileManager,
+    handleNavigateFileManager,
     handleOpenCodeViewer,
     handleOpenCodeViewers,
     handleOpenBrowserUrl,
@@ -858,6 +867,7 @@ export function App({
           ? { scope: "global", name: target.name }
           : {
               scope: "project",
+              ...(target.projectId !== undefined ? { projectId: target.projectId } : {}),
               name: target.name,
               workspaceKey: resolveWorkspaceKey({
                 workspacePath: target.workspacePath,
@@ -1216,6 +1226,8 @@ export function App({
           handleToggleGit={handleToggleGitIfWritable}
           handleToggleSidePane={handleToggleSidePane}
           handleOpenBrowserUrl={handleOpenBrowserUrl}
+          handleOpenFileManager={handleOpenFileManager}
+          handleNavigateFileManager={handleNavigateFileManager}
           handleOpenCodeViewer={handleOpenCodeViewerIfWritable}
           handleAutoOpenAssistantPptx={handleAutoOpenAssistantPptx}
           handleOpenSubagentSession={handleOpenSubagentSession}

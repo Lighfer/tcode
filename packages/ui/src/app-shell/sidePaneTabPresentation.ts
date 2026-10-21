@@ -5,6 +5,7 @@ export interface SidePaneTabPresentationLabels {
   browserTitle: string;
   reviewTitle: string;
   codeViewerTitle: string;
+  fileManagerTitle: string;
   treemappingTitle: string;
   whiteboardTitle: string;
   modelTrajectoryTitle: string;
@@ -71,6 +72,8 @@ export function getSidePaneTabSearchHint(tab: WorkspaceSidePaneTab): string {
   }
   if (tab.type === "terminal" || tab.type === "bash-output")
     return `${tab.title} terminal shell command`;
+  if (tab.type === "file-manager")
+    return `${tab.target.workspacePath} ${tab.source?.path ?? ""} ${tab.source?.title ?? ""}`;
   return tab.source.path ?? tab.source.title;
 }
 
@@ -84,6 +87,7 @@ export function getLocalizedSidePaneTabTitle(
       "browser.permission.settings": labels.browserPermissionsTitle,
       "sidePane.review": labels.reviewTitle,
       "codeViewer.title": labels.codeViewerTitle,
+      "fileManager.title": labels.fileManagerTitle,
       "treemapping.title": labels.treemappingTitle,
       "whiteboard.title": labels.whiteboardTitle,
       "modelTrajectory.title": labels.modelTrajectoryTitle,

@@ -1,3 +1,4 @@
+import type { IServiceAccessor } from "@tcode/services";
 /* eslint-disable max-lines -- timeline 同时承载本地 scoped 查询、远端主动缓存和任务操作分发，先集中保持链路清晰。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
@@ -40,6 +41,8 @@ interface TimelineTaskItemHandlers {
 
 export function WorkspaceTimelineTasksSection({
   workspaceTabs,
+  resolveProjectTaskServices,
+  projectItems,
   activeWorkspacePath,
   activeWorkspaceIdentity,
   activeTaskId,
@@ -51,6 +54,10 @@ export function WorkspaceTimelineTasksSection({
   onSelectTask,
 }: {
   workspaceTabs: WorkspaceTabState[];
+  /** 逻辑项目可包含尚未打开的远端目录；修改时由原连接注册表准备对应 attachment。 */
+  resolveProjectTaskServices?: (identity?: string) => IServiceAccessor | null;
+  /** 项目树已持有权威 membership 时只复用此组件布局，不重复维护另一份行集合。 */
+  projectItems?: TCodeTaskMeta[];
   activeWorkspacePath: string;
   activeWorkspaceIdentity?: string;
   activeTaskId: string | null;
@@ -122,10 +129,19 @@ export function WorkspaceTimelineTasksSection({
   upsertOptimisticTaskListItemRef.current = upsertOptimisticTaskListItem;
   removeOptimisticTaskListItemRef.current = removeOptimisticTaskListItem;
   setTaskUnreadIndicatorRef.current = setTaskUnreadIndicator;
-  const workspaceServiceLookup = useMemo(
-    () => buildWorkspaceServiceLookup(workspaceTabs, baseServices, serviceResolverState),
-    [baseServices, serviceResolverState, workspaceTabs],
-  );
+  const workspaceServiceLookup = useMemo(() => {
+    const lookup = buildWorkspaceServiceLookup(workspaceTabs, baseServices, serviceResolverState);
+    if (resolveProjectTaskServices)
+      for (const tab of workspaceTabs) {
+        const services = resolveProjectTaskServices(tab.workspaceIdentity);
+        if (services)
+          lookup.set(buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity), {
+            services,
+            isRemoteWorkspace: Boolean(tab.workspaceIdentity),
+          });
+      }
+    return lookup;
+  }, [baseServices, resolveProjectTaskServices, serviceResolverState, workspaceTabs]);
   const activeWorkspaceKey = buildTaskWorkspaceKey(activeWorkspacePath, activeWorkspaceIdentity);
   const workspaceTabsSignature = useMemo(
     () =>
@@ -141,7 +157,7 @@ export function WorkspaceTimelineTasksSection({
     loading: localLoading,
   } = useGlobalTaskList({
     kind: "timeline",
-    workspaceTabs: scopedWorkspaceTabs,
+    workspaceTabs: projectItems ? [] : scopedWorkspaceTabs,
     sortBy: taskSortBy,
     searchQuery: "",
     expanded: false,
@@ -175,10 +191,10 @@ export function WorkspaceTimelineTasksSection({
     );
   }, [remoteTimelineItemsByWorkspaceKey, remoteWorkspaceKeys]);
   const sortedItems = useMemo(() => {
-    return [...localItems, ...remoteItems].sort((left, right) =>
+    return [...(projectItems ?? [...localItems, ...remoteItems])].sort((left, right) =>
       compareTCodeTaskListItems(left, right, taskSortBy),
     );
-  }, [localItems, remoteItems, taskSortBy]);
+  }, [localItems, projectItems, remoteItems, taskSortBy]);
   const items = sortedItems.slice(0, visibleTaskLimit);
   const itemByKey = useMemo(() => {
     const nextItemByKey = new Map<string, TCodeTaskMeta>();
@@ -228,18 +244,22 @@ export function WorkspaceTimelineTasksSection({
   const remoteHasMore = remoteWorkspaceKeys.some(
     (workspaceKey) => remoteTimelineHasMoreByWorkspaceKey[workspaceKey],
   );
-  const syncingRemoteWorkspaces = workspaceTabs.some((tab) => {
-    if (!tab.workspaceIdentity && !tab.remoteTarget && !tab.remoteSessionId) {
-      return false;
-    }
-    return Boolean(
-      remoteTimelineLoadingByWorkspaceKey[
-        buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity)
-      ],
-    );
-  });
-  const loading = localLoading || syncingRemoteWorkspaces;
-  const hasKnownMore = localHasMore || remoteHasMore || total > items.length;
+  const syncingRemoteWorkspaces =
+    !projectItems &&
+    workspaceTabs.some((tab) => {
+      if (!tab.workspaceIdentity && !tab.remoteTarget && !tab.remoteSessionId) {
+        return false;
+      }
+      return Boolean(
+        remoteTimelineLoadingByWorkspaceKey[
+          buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity)
+        ],
+      );
+    });
+  const loading = !projectItems && (localLoading || syncingRemoteWorkspaces);
+  const hasKnownMore = projectItems
+    ? sortedItems.length > items.length
+    : localHasMore || remoteHasMore || total > items.length;
   const currentLimitFilled = sortedItems.length >= visibleTaskLimit;
   // 远端/本地 hasMore 偶尔会在下一轮请求完成前保持旧值。
   // 如果当前已加载数量没有填满 limit，说明这轮已经到底了，不能继续显示 show more。
@@ -270,6 +290,7 @@ export function WorkspaceTimelineTasksSection({
   }, [remoteItems.length, scopedWorkspaceTabs, workspaceTabs]);
 
   useEffect(() => {
+    if (projectItems) return;
     const remoteTabs = workspaceTabs.filter(
       (tab) => tab.workspaceIdentity || tab.remoteTarget || tab.remoteSessionId,
     );
@@ -294,7 +315,7 @@ export function WorkspaceTimelineTasksSection({
         limit: visibleTaskLimit,
       });
     }
-  }, [taskSortBy, visibleTaskLimit, workspaceServiceLookup, workspaceTabs]);
+  }, [projectItems, taskSortBy, visibleTaskLimit, workspaceServiceLookup, workspaceTabs]);
 
   const handleCancelArchiveConfirm = useCallback(() => {
     setPendingArchiveItemKey(null);

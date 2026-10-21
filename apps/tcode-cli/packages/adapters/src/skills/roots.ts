@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { resolveAdditionalDirectoryNamespaces } from "@tcode/shared/node";
 import type { SkillRoot, SkillSource } from "@tcode/contracts";
 
 const GIT_MARKER = ".git";
@@ -11,6 +12,8 @@ const TCODE_DIR = ".tcode";
 const AGENTS_DIR = ".agents";
 
 export interface SkillRootResolutionOptions {
+  /** 已解析的附加目录；目录限定名只区分能力，不用作项目身份。 */
+  additionalDirectories?: readonly string[];
   homeDirectory?: string;
   extraRoots?: string[];
   extraResolvedRoots?: SkillRoot[];
@@ -51,6 +54,18 @@ export async function resolveDefaultSkillRoots(
     if (includeZcode) {
       roots.push(...skillRootsForBase(directory, "project", nextPriority));
     }
+  }
+
+  for (const { directory, namespace } of resolveAdditionalDirectoryNamespaces(
+    resolvedWorkingDirectory,
+    options.additionalDirectories,
+  )) {
+    roots.push(
+      ...skillRootsForBase(directory, "project", nextPriority).map((item) => ({
+        ...item,
+        namespace,
+      })),
+    );
   }
 
   roots.push(...(options.extraResolvedRoots ?? []));

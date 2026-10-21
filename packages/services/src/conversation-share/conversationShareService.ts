@@ -15,7 +15,9 @@ import type {
   Locale,
 } from "@tcode/shared";
 import {
+  projectShareToolDisplay,
   decodeConversationShareRows,
+  supportsConversationShareContent,
   buildConversationPreviewArtifactCandidates,
   CONVERSATION_PREVIEW_CARD_VISIBLE_LIMIT,
   extractConversationPreviewFileReferences,
@@ -68,6 +70,12 @@ import { materializeConversationShareInlineImages } from "./conversationShareInl
 import { buildConversationSharePublicProjection } from "./conversationSharePublicProjection.js";
 import type { ConversationShareArtifactSource } from "./conversationShareArtifactSource.js";
 import { formatSharedContextV1 } from "./sharedContextFormatter.js";
+
+import {
+  collectConversationShareWorkflowSnapshot,
+  isWorkflowShareFallbackRow,
+  type ShareWorkflowReader,
+} from "./conversationShareWorkflowSnapshot.js";
 
 const DEFAULT_CONFIRM_POLL_INTERVAL_MS = 5_000;
 const DEFAULT_CONFIRM_POLL_TIMEOUT_MS = 120_000;
@@ -178,13 +186,14 @@ export interface ConversationShareServiceOptions {
   logger?: ServiceLogger;
 }
 
-type ConversationShareAgentService = Pick<
-  ITCodeAgentService,
-  | "conversationRowsRangeV4"
-  | "conversationFileChangesV4"
-  | "conversationAttachmentReadV4"
-  | "conversationAttachmentStatV4"
->;
+type ConversationShareAgentService = ShareWorkflowReader &
+  Pick<
+    ITCodeAgentService,
+    | "conversationRowsRangeV4"
+    | "conversationFileChangesV4"
+    | "conversationAttachmentReadV4"
+    | "conversationAttachmentStatV4"
+  >;
 
 /** Symbol method 不可由 string-command ProxyChannel 调用，仅供 Desktop Host attachment 装配。 */
 export const conversationShareConnectionScopeFactory = Symbol(
@@ -211,8 +220,14 @@ function workspaceKeyOf(path: string | undefined, identity: string | undefined):
   return identity?.trim() || path?.trim() || "__default_conversation_workspace__";
 }
 
-function importDedupeKey(shareCode: string, workspaceKey: string): string {
-  return `${shareCode}\u0000${workspaceKey}`;
+function importDedupeKey(
+  shareCode: string,
+  workspaceKey: string,
+  projectId?: string | null,
+): string {
+  const base = `${shareCode}\u0000${workspaceKey}`;
+  // 未归类保留旧键，命名项目使用稳定 ID，改名不影响已有导入。
+  return projectId ? `${base}\u0000project:${projectId}` : base;
 }
 
 function previewPreflightKey(
@@ -268,6 +283,7 @@ const importedConversationShareFileSchema = z
     contextId: z.string().trim().min(1),
     title: z.string(),
     rows: z.array(z.unknown()),
+    content_blocks: z.array(z.unknown()).optional(),
     artifacts: z.array(
       z.object({
         artifactId: z.string().trim().min(1),
@@ -815,8 +831,50 @@ export class ConversationShareService implements IConversationShareService {
       capabilities,
       conversation.rows,
     );
-    const selectedRows = artifactSanitized.rows;
-    skippableWarnings.push(...inlineImages.warnings, ...artifactSanitized.warnings);
+    const workflowSnapshot = await collectConversationShareWorkflowSnapshot({
+      agent: agentService,
+      input,
+      rows: artifactSanitized.rows,
+      allRows: conversation.rows,
+      capabilities,
+      capturedAt: this.now(),
+      preflight: true,
+    });
+    if (!supportsConversationShareContent(capabilities, "tool-presentation")) {
+      for (const row of selected.rows) {
+        if (
+          row.kind === "toolCall" &&
+          (projectShareToolDisplay(row.output?.display) || row.display?.kind === "node_repl_images")
+        )
+          inlineImages.warnings.push({
+            code: "content_unavailable",
+            scope: "turn",
+            productTurnId: row.productTurnId,
+            rowId: row.rowId,
+          });
+      }
+    }
+    const selectedRows = workflowSnapshot.rows;
+    const contentWarnings: ConversationShareFailureIssue[] = workflowSnapshot.drafts.flatMap(
+      (draft) =>
+        draft.payload.unavailable ||
+        draft.payload.artifacts.some((artifact) => artifact.unavailable) ||
+        !supportsConversationShareContent(capabilities)
+          ? [
+              {
+                code: "content_unavailable",
+                scope: "turn",
+                productTurnId: draft.productTurnId,
+                turnOrdinal: turnOrdinalByProductTurn(conversation.rows).get(draft.productTurnId),
+              },
+            ]
+          : [],
+    );
+    skippableWarnings.push(
+      ...inlineImages.warnings,
+      ...artifactSanitized.warnings,
+      ...contentWarnings,
+    );
     blockingIssues.push(...collectShareStructureIssues(selectedRows, conversation.rows));
     let hasShareableContent = selectedRows.some((row) => {
       if (row.kind === "turnHeader" || row.kind === "timelineMarker") return false;
@@ -1004,6 +1062,9 @@ export class ConversationShareService implements IConversationShareService {
     const registeredProjection = buildConversationSharePublicProjection({
       rows: selectedRows,
       selectedProductTurnIds: selected.productTurnIds,
+      toolPresentation: supportsConversationShareContent(capabilities, "tool-presentation"),
+      toolImages: inlineImages.toolImages,
+      sourceRows: conversation.rows,
     });
     if (registeredProjection.rows.length > capabilities.max_rows) {
       blockingIssues.push({
@@ -1047,7 +1108,7 @@ export class ConversationShareService implements IConversationShareService {
       if (row.kind === "turnHeader" && row.productTurnId) {
         headersByProductTurnId.set(row.productTurnId, row);
       }
-      if (row.kind === "assistantText" && row.productTurnId) {
+      if (row.kind === "assistantText" && row.productTurnId && !isWorkflowShareFallbackRow(row)) {
         const texts = assistantTextByProductTurnId.get(row.productTurnId) ?? [];
         texts.push(row.text);
         assistantTextByProductTurnId.set(row.productTurnId, texts);
@@ -1355,6 +1416,7 @@ export class ConversationShareService implements IConversationShareService {
    */
   private resolveImportTarget(input: ImportConversationShareInput): {
     remoteTarget: boolean;
+    projectId: string | undefined;
     workspacePath: string;
     workspaceIdentity: string | undefined;
   } {
@@ -1362,6 +1424,7 @@ export class ConversationShareService implements IConversationShareService {
       input.targetWorkspaceKind === "remote" || Boolean(input.targetWorkspaceIdentity);
     return {
       remoteTarget,
+      projectId: remoteTarget ? undefined : input.targetProjectId || undefined,
       workspacePath:
         input.targetWorkspacePath && !remoteTarget
           ? input.targetWorkspacePath
@@ -1378,7 +1441,7 @@ export class ConversationShareService implements IConversationShareService {
     await this.completedImportsLoaded;
     const target = this.resolveImportTarget(input);
     const workspaceKey = workspaceKeyOf(target.workspacePath, target.workspaceIdentity);
-    const workspaceKeyedShare = importDedupeKey(input.shareCode, workspaceKey);
+    const workspaceKeyedShare = importDedupeKey(input.shareCode, workspaceKey, target.projectId);
     const key = `${workspaceKeyedShare}\u0000${input.clientRequestId}`;
     const completed =
       this.completedImports.get(key) ?? this.completedImportsByWorkspace.get(workspaceKeyedShare);
@@ -1434,9 +1497,17 @@ export class ConversationShareService implements IConversationShareService {
     // 所有老客户端算出不同的哈希，把纯 additive 的演进误报成「分享文件校验失败」。
     const continuation = await this.getContinuation(input);
 
-    const { remoteTarget, workspacePath, workspaceIdentity } = this.resolveImportTarget(input);
+    const { remoteTarget, workspacePath, workspaceIdentity, projectId } =
+      this.resolveImportTarget(input);
     const shareRoot = join(workspacePath, ".tcode-share");
-    const importRoot = join(shareRoot, sanitizeFileSegment(continuation.share.share_id));
+    // 项目共享物理目录时，文件也必须按项目分开，避免一个导入覆盖另一个任务的附件。
+    const projectSuffix = projectId
+      ? `-project-${createHash("sha256").update(projectId).digest("hex")}`
+      : "";
+    const importRoot = join(
+      shareRoot,
+      `${sanitizeFileSegment(continuation.share.share_id)}${projectSuffix}`,
+    );
     const markerPath = join(importRoot, ".tcode-share-import.json");
     const stagingPath = join(importRoot, ".share-import-staging");
     const finalArtifactsPath = join(importRoot, "shared-artifacts");
@@ -1456,10 +1527,16 @@ export class ConversationShareService implements IConversationShareService {
       >;
       if (
         existingMarker.shareCode === input.shareCode &&
+        (existingMarker.projectId ?? null) === (projectId ?? null) &&
         typeof existingMarker.sessionId === "string" &&
         existingMarker.sessionId.startsWith("share-import-")
       ) {
-        const sessions = await this.tcodeSessionService.listSessions({ workspacePath, limit: 100 });
+        const sessions = await this.tcodeSessionService.listSessions({
+          workspacePath,
+          sessionIds: [existingMarker.sessionId],
+          includeArchived: true,
+          limit: 1,
+        });
         const existingSession = sessions.find(
           (item) => item.sessionId === existingMarker.sessionId,
         );
@@ -1470,6 +1547,7 @@ export class ConversationShareService implements IConversationShareService {
         ) {
           return {
             workspacePath,
+            ...(projectId ? { projectId } : {}),
             ...(workspaceIdentity ? { workspaceIdentity } : {}),
             sessionId: existingSession.sessionId,
             contextId: existingMarker.contextId,
@@ -1507,6 +1585,7 @@ export class ConversationShareService implements IConversationShareService {
           contextId,
           shareUrl,
           workspaceKey: workspaceKeyOf(workspacePath, workspaceIdentity),
+          ...(projectId ? { projectId } : {}),
           phase: "preparing",
           createdAt: this.now(),
         }),
@@ -1539,6 +1618,7 @@ export class ConversationShareService implements IConversationShareService {
           contextId,
           shareUrl,
           workspaceKey: workspaceKeyOf(workspacePath, workspaceIdentity),
+          ...(projectId ? { projectId } : {}),
           phase: "downloading",
           createdAt: this.now(),
         }),
@@ -1624,6 +1704,7 @@ export class ConversationShareService implements IConversationShareService {
           contextId,
           shareUrl,
           workspaceKey: workspaceKeyOf(workspacePath, workspaceIdentity),
+          ...(projectId ? { projectId } : {}),
           phase: "installing",
           createdAt: this.now(),
         }),
@@ -1643,6 +1724,7 @@ export class ConversationShareService implements IConversationShareService {
           contextId,
           title: continuation.share.title,
           rows: continuation.rawRows,
+          ...(continuation.content_blocks ? { content_blocks: continuation.content_blocks } : {}),
           artifacts: continuation.artifacts.map((artifact) => ({
             artifactId: artifact.artifact_id,
             displayName: artifact.display_name,
@@ -1682,6 +1764,7 @@ export class ConversationShareService implements IConversationShareService {
           contextId,
           shareUrl,
           workspaceKey: workspaceKeyOf(workspacePath, workspaceIdentity),
+          ...(projectId ? { projectId } : {}),
           phase: "committing",
           createdAt: this.now(),
         }),
@@ -1689,6 +1772,7 @@ export class ConversationShareService implements IConversationShareService {
       );
       const snapshot = await this.tcodeSessionService.createSession({
         workspacePath,
+        ...(projectId ? { projectId } : {}),
         ...(workspaceIdentity ? { workspaceIdentity } : {}),
         sessionId,
         persistence: "immediate",
@@ -1730,6 +1814,7 @@ export class ConversationShareService implements IConversationShareService {
       return {
         workspacePath,
         workspaceIdentity,
+        ...(projectId ? { projectId } : {}),
         sessionId: snapshot.session.sessionId,
         contextId,
         shareUrl,
@@ -1804,6 +1889,7 @@ export class ConversationShareService implements IConversationShareService {
         contextId: validated.data.contextId,
         title: validated.data.title,
         rows: decoded.rows,
+        contentBlocks: validated.data.content_blocks,
         artifacts: validated.data.artifacts,
         unsupportedRowCount,
       };
@@ -1840,9 +1926,13 @@ export class ConversationShareService implements IConversationShareService {
       const workspaceKeyedShare = importDedupeKey(
         shareCode,
         workspaceKeyOf(record.workspacePath, record.workspaceIdentity),
+        typeof record.projectId === "string" ? record.projectId : undefined,
       );
       const result: ImportConversationShareResult = {
         workspacePath: record.workspacePath,
+        ...(typeof record.projectId === "string" && record.projectId
+          ? { projectId: record.projectId }
+          : {}),
         ...(record.workspaceIdentity ? { workspaceIdentity: record.workspaceIdentity } : {}),
         sessionId: record.sessionId,
         contextId: record.contextId,
@@ -1999,10 +2089,48 @@ export class ConversationShareService implements IConversationShareService {
       capabilities,
       conversation.rows,
     );
-    const selectedRows = artifactSanitized.rows;
+    const workflowSnapshot = await collectConversationShareWorkflowSnapshot({
+      agent: agentService,
+      input,
+      rows: artifactSanitized.rows,
+      allRows: conversation.rows,
+      capabilities,
+      capturedAt: this.now(),
+    });
+    if (!supportsConversationShareContent(capabilities, "tool-presentation")) {
+      for (const row of selected.rows) {
+        if (
+          row.kind === "toolCall" &&
+          (projectShareToolDisplay(row.output?.display) || row.display?.kind === "node_repl_images")
+        )
+          inlineImages.warnings.push({
+            code: "content_unavailable",
+            scope: "turn",
+            productTurnId: row.productTurnId,
+            rowId: row.rowId,
+          });
+      }
+    }
+    const selectedRows = workflowSnapshot.rows;
+    const contentWarnings: ConversationShareFailureIssue[] = workflowSnapshot.drafts.flatMap(
+      (draft) =>
+        draft.payload.unavailable ||
+        draft.payload.artifacts.some((artifact) => artifact.unavailable) ||
+        !supportsConversationShareContent(capabilities)
+          ? [
+              {
+                code: "content_unavailable",
+                scope: "turn",
+                productTurnId: draft.productTurnId,
+                turnOrdinal: turnOrdinalByProductTurn(conversation.rows).get(draft.productTurnId),
+              },
+            ]
+          : [],
+    );
     const publishWarnings: ConversationShareFailureIssue[] = [
       ...inlineImages.warnings,
       ...artifactSanitized.warnings,
+      ...contentWarnings,
     ];
     // 修复原因：此前公开投影遇到第一个不支持结构就直接退出，用户无法知道还有哪些轮次需要取消；
     // 现在先完成整组选中内容的结构预检，返回脱敏 issues 让 UI 给出逐项可操作建议。
@@ -2026,6 +2154,9 @@ export class ConversationShareService implements IConversationShareService {
     const registeredProjection = buildConversationSharePublicProjection({
       rows: selectedRows,
       selectedProductTurnIds: selected.productTurnIds,
+      toolPresentation: supportsConversationShareContent(capabilities, "tool-presentation"),
+      toolImages: inlineImages.toolImages,
+      sourceRows: conversation.rows,
     });
     this.validateArtifactManifest(capabilities, registeredProjection.artifacts);
     const preflightPreviewSnapshots = new Map<string, ConversationSharePreviewPreflightSnapshot>();
@@ -2041,7 +2172,10 @@ export class ConversationShareService implements IConversationShareService {
       input,
       selectedRows,
       registeredArtifacts: registeredProjection.artifacts,
-      inlineBytesBySourceRef: inlineImages.bytesBySourceRef,
+      inlineBytesBySourceRef: new Map([
+        ...inlineImages.bytesBySourceRef,
+        ...workflowSnapshot.bytes,
+      ]),
       capabilities,
       revision: conversation.revision,
       logEpoch: conversation.logEpoch,
@@ -2068,6 +2202,12 @@ export class ConversationShareService implements IConversationShareService {
       rows: artifactSnapshot.rows,
       selectedProductTurnIds: selected.productTurnIds,
       additionalArtifacts: artifactSnapshot.additionalArtifacts,
+      toolPresentation: supportsConversationShareContent(capabilities, "tool-presentation"),
+      toolImages: inlineImages.toolImages,
+      sourceRows: conversation.rows,
+      ...(supportsConversationShareContent(capabilities)
+        ? { contentDrafts: workflowSnapshot.drafts }
+        : {}),
     });
     this.validateArtifactManifest(capabilities, publicProjection.artifacts);
     if (publicProjection.rows.length > capabilities.max_rows) {
@@ -2089,7 +2229,12 @@ export class ConversationShareService implements IConversationShareService {
 
     const confirmRequest = buildConversationShareConfirmRequest({
       selected_product_turn_ids: publicProjection.selectedProductTurnIds,
-      projection: { rows: publicProjection.rows },
+      projection: {
+        rows: publicProjection.rows,
+        ...(publicProjection.contentBlocks
+          ? { content_blocks: publicProjection.contentBlocks }
+          : {}),
+      },
       artifacts: publicProjection.artifacts.map((artifact) => artifact.descriptor),
       disclosure_confirmation: {
         version: 1,
@@ -2238,6 +2383,7 @@ export class ConversationShareService implements IConversationShareService {
         shareCode?: unknown;
         clientRequestId?: unknown;
         workspaceKey?: unknown;
+        projectId?: unknown;
         contextId?: unknown;
         shareUrl?: unknown;
       };
@@ -2251,7 +2397,9 @@ export class ConversationShareService implements IConversationShareService {
       try {
         const sessions = await this.tcodeSessionService.listSessions({
           workspacePath: this.conversationWorkspaceRoot,
-          limit: 100,
+          sessionIds: [marker.sessionId],
+          includeArchived: true,
+          limit: 1,
         });
         const session = sessions.find((item) => item.sessionId === marker.sessionId);
         if (session) {
@@ -2266,9 +2414,13 @@ export class ConversationShareService implements IConversationShareService {
               typeof marker.workspaceKey === "string"
                 ? marker.workspaceKey
                 : this.conversationWorkspaceRoot,
+              typeof marker.projectId === "string" ? marker.projectId : undefined,
             );
             const result: ImportConversationShareResult = {
               workspacePath: this.conversationWorkspaceRoot,
+              ...(typeof marker.projectId === "string" && marker.projectId
+                ? { projectId: marker.projectId }
+                : {}),
               sessionId: session.sessionId,
               contextId: marker.contextId,
               shareUrl: marker.shareUrl,

@@ -7,6 +7,10 @@ import {
 /* off-peak 任务仓库：off_peak_tasks 的 sqlite schema、状态机守卫写入与调度认领。
    与 automation 共用 tasks-index.sqlite 与 Repo 模式，但表/状态机/常量全部独立，
    禁止往 automations 表或 TCodeAutomation 类型上加字段。 */
+import {
+  initializeTasksDatabase,
+  waitForTasksDatabaseInitialization,
+} from "#src/session/tasksDatabase/admission.js";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
@@ -168,12 +172,15 @@ export class OffPeakTaskRepo {
       this.close();
     }
     if (!this.initializePromise) {
-      this.initializePromise = this.initialize(path).catch((error) => {
-        this.close();
-        throw error;
-      });
+      this.initializePromise = initializeTasksDatabase(path, () => this.initialize(path)).catch(
+        (error) => {
+          this.close();
+          throw error;
+        },
+      );
     }
     await this.initializePromise;
+    await waitForTasksDatabaseInitialization(path);
   }
 
   close(options?: { throwOnError?: boolean }): void {

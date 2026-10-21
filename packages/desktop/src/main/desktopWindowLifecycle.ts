@@ -1,6 +1,8 @@
+import { release as readPlatformRelease } from "node:os";
+import { applyDesktopTrayUnreadBadge } from "./desktopTray.js";
 import { getDatabaseStartupPortPayload } from "./databaseStartupRelay.js";
 import { randomUUID } from "node:crypto";
-import { app, BrowserWindow, Menu, MessageChannelMain } from "electron";
+import { app, BrowserWindow, Menu, MessageChannelMain, nativeImage } from "electron";
 import type { UtilityProcess as ElectronUtilityProcess } from "electron";
 import { HostMessageTypes, InternalChannels, PlatformChannels, type Locale } from "@tcode/shared";
 import { scheduleArmsBrowserPerfLoadNudge } from "./armsBrowserPerfLoadNudge.js";
@@ -9,9 +11,11 @@ import type { HostInitMessage, WindowBootstrapOptions } from "./desktopHostProce
 import type { StartupWorkspaceWarmupTarget } from "./startupWorkspace.js";
 import { handleDarwinWindowCloseRequest } from "./desktopDarwinCloseBehavior.js";
 import {
-  parseWindowUnreadCount,
-  sumWindowUnreadCounts,
-  syncAppUnreadBadge,
+  parseWindowUnreadProjection,
+  countWindowUnreadProjections,
+  syncUnreadBadgeForPlatform,
+  createWindowsTaskbarOverlayApplier,
+  renderTaskbarStatusDotPixels,
 } from "./unreadBadge.js";
 import { attachDesktopWindowSizePersistence, type DesktopWindowSize } from "./desktopWindowSize.js";
 import {
@@ -313,25 +317,58 @@ export function focusWorkspaceInExistingWindow(
   return { activated: false };
 }
 
-export function syncApplicationUnreadBadge(windowUnreadCountMap: Map<number, number>) {
-  syncAppUnreadBadge({
+// Electron 只装配本机像素与窗口，数量仍来自原 Host 未读事实。
+const windowsTaskbarOverlayLayout =
+  Number.parseInt(readPlatformRelease().split(".")[2] ?? "0", 10) >= 22000
+    ? "windows-11"
+    : "windows-10";
+const applyWindowsTaskbarOverlay = createWindowsTaskbarOverlayApplier({
+  getAllWindows: () => BrowserWindow.getAllWindows(),
+  createBadgeImage: () => {
+    const image = nativeImage.createEmpty();
+    for (const scale of [1, 2] as const)
+      image.addRepresentation({
+        scaleFactor: scale,
+        width: 16 * scale,
+        height: 16 * scale,
+        buffer: Buffer.from(renderTaskbarStatusDotPixels(scale, windowsTaskbarOverlayLayout)),
+      });
+    return image;
+  },
+});
+const latestUnreadSourceProjections = new Map<
+  string,
+  import("@tcode/shared").WindowUnreadProjection["sources"][number]
+>();
+export function syncApplicationUnreadBadge(
+  windowUnreadCountMap: Map<number, number | import("@tcode/shared").WindowUnreadProjection>,
+  locale: "zh-CN" | "en-US" = "zh-CN",
+) {
+  const totalUnreadCount = countWindowUnreadProjections(
+    windowUnreadCountMap,
+    latestUnreadSourceProjections,
+  );
+  syncUnreadBadgeForPlatform({
     platform: process.platform,
-    totalUnreadCount: sumWindowUnreadCounts(windowUnreadCountMap),
+    totalUnreadCount,
     setBadgeCount: (count) => {
       app.setBadgeCount(count);
     },
+    applyOverlay: (label) => applyWindowsTaskbarOverlay(label, locale),
   });
+  applyDesktopTrayUnreadBadge(totalUnreadCount);
 }
 
 export function handleWindowUnreadCountSync(
   win: BrowserWindow | null,
   payload: unknown,
-  windowUnreadCountMap: Map<number, number>,
+  windowUnreadCountMap: Map<number, number | import("@tcode/shared").WindowUnreadProjection>,
   logger: { warn: (...args: unknown[]) => void },
+  locale: "zh-CN" | "en-US" = "zh-CN",
 ) {
-  const unreadCount = parseWindowUnreadCount(payload);
+  const unreadCount = parseWindowUnreadProjection(payload);
   if (unreadCount == null) {
-    logger.warn("[sync-window-unread-count] invalid payload:", payload);
+    logger.warn("[未读角标] 已忽略无效投影");
     return false;
   }
 
@@ -344,7 +381,7 @@ export function handleWindowUnreadCountSync(
   } else {
     windowUnreadCountMap.set(win.id, unreadCount);
   }
-  syncApplicationUnreadBadge(windowUnreadCountMap);
+  syncApplicationUnreadBadge(windowUnreadCountMap, locale);
   return true;
 }
 

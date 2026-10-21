@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- Windows 进程树清理需要集中维护跨阶段的安全边界与 deadline。 */
 import type { ChildProcess } from "node:child_process";
+import { terminateLinuxProcessTreeAndWait } from "#src/process/linuxProcessTreeTerminator.js";
 import {
   captureProcessGroupSnapshot,
   captureExitedRootDescendantsSnapshot,
@@ -29,6 +30,7 @@ export {
   captureProcessTreeSnapshot,
 } from "#src/process/processTreeSnapshot.js";
 export {
+  captureProcessGroupSnapshotAsync,
   captureExitedRootDescendantsSnapshotAsync,
   captureProcessTreeSnapshotAsync,
   filterCurrentProcessIdentitiesAsync,
@@ -415,6 +417,14 @@ export function terminateProcessTree(
     return;
   }
 
+  if (process.platform === "linux") {
+    // 非等待式关闭也使用同一异步 /proc 清理；异常必须可见，不能产生未处理的 Promise。
+    void terminateLinuxProcessTreeAndWait(child, options).catch((error) => {
+      warn(options, "Linux runtime 进程树回收失败", error);
+    });
+    return;
+  }
+
   if (process.platform === "win32") {
     terminateWindowsProcessTree(child, options);
     return;
@@ -426,6 +436,9 @@ export async function terminateProcessTreeAndWait(
   child: ChildProcess,
   options: ProcessTreeTerminatorWaitOptions = {},
 ): Promise<ProcessTreeTerminationResult> {
+  if (process.platform === "linux") {
+    return await terminateLinuxProcessTreeAndWait(child, { ...options, keepForceTimerRef: true });
+  }
   if (child.pid == null) return { remainingPids: [] };
   const cleanupSnapshot =
     options.snapshot?.rootPid === child.pid

@@ -9,6 +9,7 @@
 // 附件不入草稿（objectUrl/File 不可序列化，localPath 附件重启后归属难校验——
 // 与「v4 composer 不做附件草稿持久化」的裁决一致）。
 import { logger } from "@/logger.js";
+import { isProjectDraftScope, buildComposerScopeKey } from "@/lib/composerScope.js";
 import { modelSelectionSchema, type ModelSelection } from "@tcode/shared";
 import { submissionModeSchema, type SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
 import type { ComposerMentionPrefill } from "@/store/tcodeSessionStoreTypes.js";
@@ -58,8 +59,15 @@ function getStorage(): Storage | null {
   }
 }
 
-function getV4ComposerDraftStorageKey(workspacePath: string, workspaceIdentity?: string): string {
-  const workspaceKey = workspaceIdentity?.trim() || workspacePath;
+function getV4ComposerDraftStorageKey(
+  workspacePath: string,
+  workspaceIdentity?: string,
+  scopeId?: string,
+): string {
+  const workspaceKey =
+    scopeId && isProjectDraftScope(scopeId)
+      ? `project:${buildComposerScopeKey(workspacePath, workspaceIdentity, scopeId)}`
+      : workspaceIdentity?.trim() || workspacePath;
   return `${STORAGE_KEY_PREFIX}${encodeURIComponent(workspaceKey)}`;
 }
 
@@ -166,7 +174,7 @@ export function readV4ComposerDraft(
   workspaceIdentity: string | undefined,
   scopeId: string,
 ): V4ComposerDraft | null {
-  const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity);
+  const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity, scopeId);
   const draft = readDraftFile(key).scopes[scopeId];
   if (!draft || typeof draft.text !== "string") {
     return null;
@@ -180,7 +188,7 @@ export function persistV4ComposerDraft(
   scopeId: string,
   draft: Omit<V4ComposerDraft, "updatedAt">,
 ) {
-  const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity);
+  const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity, scopeId);
   const file = readDraftFile(key);
   if (
     !draft.text.trim() &&
@@ -202,7 +210,7 @@ export function clearV4ComposerDraft(
   workspaceIdentity: string | undefined,
   scopeId: string,
 ) {
-  const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity);
+  const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity, scopeId);
   const file = readDraftFile(key);
   if (!(scopeId in file.scopes)) {
     return true;

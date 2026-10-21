@@ -14,10 +14,21 @@ import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
+import {
+  useAutomationProjectId,
+  useAutomationWorkspaceOptions,
+} from "@/hooks/useAutomationWorkspaceOptions.js";
+import { useProjectDirectory } from "@/project-sidebar/index.js";
+import {
+  isSavedWorkflowProjectNavigationReady,
+  resolveSavedWorkflowProjectNavigation,
+} from "@/settings/saved-workflows/savedWorkflowProjectNavigation.js";
 import { useDynamicWorkflowAvailability } from "@/hooks/useDynamicWorkflowAvailability.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import {
+  resolveAutomationWorkspaceSelectionKey,
   buildAutomationWorkspaceOptions,
+  isLocalAutomationWorkspaceOption,
   type AutomationWorkspaceOption,
 } from "@/settings/automationWorkspaceOptions.js";
 import { AutomationRefreshIcon } from "@/settings/AutomationDesignPrimitives.js";
@@ -42,7 +53,7 @@ export type {
 
 /** 深链目标：默认 project（缺 scope 兼容旧调用），或 global（无 workspaceKey）。 */
 export type SavedWorkflowsOpenTarget =
-  | { scope?: "project"; workspaceKey: string; name: string }
+  | { scope?: "project"; workspaceKey: string; projectId?: string | null; name: string }
   | { scope: "global"; name: string };
 
 interface SavedWorkflowsSectionProps {
@@ -66,17 +77,20 @@ interface SavedWorkflowsSectionProps {
 
 type SavedWorkflowsView =
   | { mode: "list" }
-  | { mode: "detail"; scope: "project"; workspaceKey: string; name: string }
+  | {
+      mode: "detail";
+      scope: "project";
+      workspaceKey: string;
+      name: string;
+      legacyTarget?: AutomationWorkspaceOption;
+    }
   | { mode: "detail"; scope: "global"; name: string };
 
 /** 全局组的 readiness 用固定键 `"global"`，与项目组的 workspaceKey 同存一张表。 */
 const GLOBAL_READINESS_KEY = "global";
 
 function resolveOptionKey(option: AutomationWorkspaceOption): string {
-  return resolveWorkspaceKey({
-    workspacePath: option.workspacePath,
-    ...(option.workspaceIdentity ? { workspaceIdentity: option.workspaceIdentity } : {}),
-  });
+  return resolveAutomationWorkspaceSelectionKey(option);
 }
 
 /**
@@ -96,6 +110,11 @@ export function SavedWorkflowsSection({
 }: SavedWorkflowsSectionProps) {
   const { intl, locale } = useTCodeIntl();
   const tabs = useTabStore((store) => store.tabs);
+  const directory = useProjectDirectory();
+  const projectOptionsReady = isSavedWorkflowProjectNavigationReady(
+    directory?.snapshots,
+    openWorkflow,
+  );
   const openSettingsTab = useTabStore((store) => store.openSettingsTab);
   // launch.md「The hub page」「The user's choice」：标题行的「工作流设置」直达设置 › 常规的模式行，
   // 旁边写当前生效模式。中枢只在生效模式不是关闭时出现，所以这里不处理关闭态。
@@ -109,10 +128,11 @@ export function SavedWorkflowsSection({
     setPendingSettingsSectionIntent("general");
     openSettingsTab();
   }, [openSettingsTab]);
-  const projects = useMemo(() => buildAutomationWorkspaceOptions(tabs), [tabs]);
+  const projects = useAutomationWorkspaceOptions();
+  const activeProjectId = useAutomationProjectId(workspacePath, workspaceIdentity);
   // 全局组的运行 / 移动落点只能是本机项目：过滤掉远程 workspace。
   const localProjects = useMemo(
-    () => projects.filter((project) => !project.remoteSessionId),
+    () => projects.filter(isLocalAutomationWorkspaceOption),
     [projects],
   );
 
@@ -121,16 +141,15 @@ export function SavedWorkflowsSection({
   const [readiness, setReadiness] = useState<Record<string, SavedWorkflowGroupState>>({});
 
   // 活动 workspace（由调用方以 prop 传入）：打「当前」标记、全局组默认落点与全局空态的创建目标。
-  const activeKey = useMemo(
-    () =>
-      workspacePath
-        ? resolveWorkspaceKey({
-            workspacePath,
-            ...(workspaceIdentity ? { workspaceIdentity } : {}),
-          })
-        : null,
-    [workspaceIdentity, workspacePath],
-  );
+  const activeKey = useMemo(() => {
+    const active = projects.find(
+      (project) =>
+        (project.projectId ?? null) === activeProjectId &&
+        resolveWorkspaceKey(project) ===
+          resolveWorkspaceKey({ workspacePath: workspacePath ?? "", workspaceIdentity }),
+    );
+    return active ? resolveOptionKey(active) : null;
+  }, [activeProjectId, projects, workspaceIdentity, workspacePath]);
 
   const handleStateChange = useCallback((key: string, next: SavedWorkflowGroupState) => {
     setReadiness((current) => {
@@ -159,27 +178,37 @@ export function SavedWorkflowsSection({
       return;
     }
     if (consumedRef.current === openWorkflow) return;
+    // 项目树首次异步到达前不能消费深链，否则列表加载完成后已失去原导航意图。
+    if (openWorkflow.scope !== "global" && !projectOptionsReady) return;
     consumedRef.current = openWorkflow;
     if (openWorkflow.scope === "global") {
       setView({ mode: "detail", scope: "global", name: openWorkflow.name });
-    } else if (
-      projects.some((project) => resolveOptionKey(project) === openWorkflow.workspaceKey)
-    ) {
-      setView({
-        mode: "detail",
-        scope: "project",
-        workspaceKey: openWorkflow.workspaceKey,
-        name: openWorkflow.name,
-      });
+    } else {
+      const project = resolveSavedWorkflowProjectNavigation(
+        projects,
+        buildAutomationWorkspaceOptions(tabs),
+        openWorkflow,
+        intl.formatMessage({ id: "project.unclassified" }),
+      );
+      if (project) {
+        setView({
+          mode: "detail",
+          scope: "project",
+          workspaceKey: resolveOptionKey(project),
+          name: openWorkflow.name,
+          ...(!project.projectId ? { legacyTarget: project } : {}),
+        });
+      }
     }
     onOpenWorkflowConsumed?.();
-  }, [onOpenWorkflowConsumed, openWorkflow, projects]);
+  }, [intl, onOpenWorkflowConsumed, openWorkflow, projectOptionsReady, projects, tabs]);
 
   // 项目详情打开后项目被关闭：回退到列表（用 effect，不在渲染里 setState）。
   useEffect(() => {
     if (
       view.mode === "detail" &&
       view.scope === "project" &&
+      !view.legacyTarget &&
       !projects.some((project) => resolveOptionKey(project) === view.workspaceKey)
     ) {
       setView({ mode: "list" });
@@ -192,6 +221,7 @@ export function SavedWorkflowsSection({
     const target = active ?? projects[0];
     if (!target) return null;
     return {
+      projectId: target.projectId ?? null,
       workspacePath: target.workspacePath,
       ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
     };
@@ -226,7 +256,9 @@ export function SavedWorkflowsSection({
     );
   }
   if (view.mode === "detail") {
-    const project = projects.find((candidate) => resolveOptionKey(candidate) === view.workspaceKey);
+    const project =
+      projects.find((candidate) => resolveOptionKey(candidate) === view.workspaceKey) ??
+      view.legacyTarget;
     if (project) {
       return (
         <SavedWorkflowProjectGroup

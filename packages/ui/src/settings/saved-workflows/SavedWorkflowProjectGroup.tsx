@@ -4,7 +4,6 @@ import {
   TID_WORKFLOWS_CREATE_VIA_CHAT,
   TID_WORKFLOWS_LIST,
   TID_WORKFLOW_PROJECT_GROUP,
-  resolveWorkspaceKey,
   testId,
   type TCodeSavedWorkflowEntry,
 } from "@tcode/shared";
@@ -14,7 +13,12 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
 import { logger } from "@/logger.js";
-import type { AutomationWorkspaceOption } from "@/settings/automationWorkspaceOptions.js";
+import { useProjectDirectory } from "@/project-sidebar/index.js";
+import { selectProjectWorkflowRuns } from "@/settings/saved-workflows/workflowProjectRuns.js";
+import {
+  resolveAutomationWorkspaceSelectionKey,
+  type AutomationWorkspaceOption,
+} from "@/settings/automationWorkspaceOptions.js";
 import { useSavedWorkflowsDirectoryWatch } from "@/settings/saved-workflows/useSavedWorkflowsDirectoryWatch.js";
 import { SavedWorkflowCard } from "@/settings/saved-workflows/SavedWorkflowCard.js";
 import { SavedWorkflowDetailView } from "@/settings/saved-workflows/SavedWorkflowDetailView.js";
@@ -84,6 +88,7 @@ export function SavedWorkflowProjectGroup({
   onOpenWorkflowArtifact,
 }: SavedWorkflowProjectGroupProps) {
   const { intl, locale } = useTCodeIntl();
+  const directory = useProjectDirectory();
   const requestConfirmation = useConfirmDialog();
   const resolution = useWorkspaceServicesResolution(
     project.workspacePath,
@@ -96,12 +101,8 @@ export function SavedWorkflowProjectGroup({
   const fileWatcherService = services.fileWatcherService;
 
   const workspaceKey = useMemo(
-    () =>
-      resolveWorkspaceKey({
-        workspacePath: project.workspacePath,
-        ...(project.workspaceIdentity ? { workspaceIdentity: project.workspaceIdentity } : {}),
-      }),
-    [project.workspacePath, project.workspaceIdentity],
+    () => resolveAutomationWorkspaceSelectionKey(project),
+    [project.hostId, project.projectId, project.workspacePath, project.workspaceIdentity],
   );
 
   const { target, projectTarget, launchTarget } = useSavedWorkflowProjectTargets(
@@ -150,7 +151,11 @@ export function SavedWorkflowProjectGroup({
     onStateChange(workspaceKey, { loaded: state.loaded, empty, count });
   }, [count, empty, onStateChange, state.loaded, workspaceKey]);
 
-  const lastRuns = useMemo(() => lastRunByWorkflowName(state.runs), [state.runs]);
+  const projectRuns = useMemo(
+    () => selectProjectWorkflowRuns(state.runs, project, directory?.findTask),
+    [directory?.findTask, project, state.runs],
+  );
+  const lastRuns = useMemo(() => lastRunByWorkflowName(projectRuns), [projectRuns]);
 
   // GUI 直接启动器：载体 = 本项目解析出的 agent service；accepted 后切到新会话。
   const launcher = useSavedWorkflowLauncher({
@@ -326,7 +331,7 @@ export function SavedWorkflowProjectGroup({
         name={mode.name}
         projectLabel={project.label}
         entry={entry}
-        runs={state.runs.filter((run) => run.name === mode.name)}
+        runs={projectRuns.filter((run) => run.name === mode.name)}
         now={now}
         busy={busyName === mode.name}
         canOpenRun={Boolean(onOpenWorkflowRun)}

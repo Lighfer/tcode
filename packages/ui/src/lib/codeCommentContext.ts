@@ -9,6 +9,8 @@ export interface CodeCommentRange {
 }
 
 export interface CodeCommentPayload extends CodeCommentRange {
+  /** 发起引用时冻结的 Composer 作用域；缺省兼容旧的当前输入框动作。 */
+  draftScopeKey?: string;
   id?: string;
   workspacePath: string;
   workspaceIdentity?: string;

@@ -1,0 +1,34 @@
+import type { SessionId } from "@tcode/contracts";
+import type { V4GatewayHost } from "../tcode-protocol-v4/v4-gateway.js";
+import type { TCodeProtocolAgentServerContext } from "./server-types.js";
+import { activateSessionForResume } from "./server-operations.js";
+
+/** 恢复仍走原 activation；Gateway 持有 READY 水位和单飞，不在 binder 另建队列。 */
+export function createPersistedSessionResumer(
+  context: TCodeProtocolAgentServerContext,
+): NonNullable<V4GatewayHost["resumePersistedSession"]> {
+  return async (sessionId, resumeThoughtLevel, workspace, additionalDirectories) => {
+    const persisted = await context.deps.sessionStore?.getSession(sessionId as SessionId);
+    if (!persisted) {
+      context.logger?.warn("冷恢复未找到已持久化会话", {
+        activeSessionCount: context.sessions.size,
+        event: "tcode_protocol.v4.resume_persisted_missing",
+        module: "bootstrap.tcode_protocol",
+        sessionId,
+      });
+      return { status: "notFound" };
+    }
+    const activated = await activateSessionForResume(
+      context,
+      {
+        sessionId,
+        // 持久化 path 仅是执行 cwd，attachment 的身份必须保留原传入值。
+        ...(workspace ? { workspace } : {}),
+        ...(resumeThoughtLevel ? { thoughtLevel: resumeThoughtLevel } : {}),
+        ...(additionalDirectories !== undefined ? { additionalDirectories } : {}),
+      },
+      { reusePersistedMessages: true },
+    );
+    return { status: "resumed", persistedMessages: activated.persistedMessages };
+  };
+}

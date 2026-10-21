@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- task index 的 v4 帧摄入、snapshot upsert 和 workspace 广播必须共享同一份闭包状态。 */
 import { repairSubagentTaskIndex } from "#src/tcode-agent/repairSubagentTaskIndex.js";
 import {
+  isAuxiliarySessionKind,
   deriveTCodeTaskStatusFromSessionSnapshot,
   generateTraceId,
   getTCodeUserVisibleMessages,
@@ -1676,7 +1677,8 @@ export function createTCodeTaskIndexSyncer(
   ): Promise<TCodeTaskMeta> {
     const meta = buildMetaFromSnapshot(snapshot, options);
     // 旧 child 标签页的显式 resume 仍会同步快照；只读详情不能重新写成主任务。
-    if (snapshot.session.sessionKind === "subagent_child") return meta;
+    // 辅助会话不拥有项目组织事实；主列表只维护真正可独立导航的任务。
+    if (isAuxiliarySessionKind(snapshot.session.sessionKind)) return meta;
     // 同时把 snapshot.messages 里可见的聊天正文索引下去，
     // 让 TaskSearchDialog 正文搜索能命中；旧 sqlite 行下次到这里时自然回填。
     const searchableText = buildSearchableTextFromSnapshot(snapshot);

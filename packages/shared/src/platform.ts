@@ -553,6 +553,16 @@ export type CuaOsSupport =
  * 比如 native dialog、窗口生命周期控制等。
  * 业务服务（文件、终端、凭据等）走 IServiceAccessor 的 RPC 通道。
  */
+/** 系统角标的只读身份投影，不包含标题、文件内容或任务执行状态。 */
+export interface WindowUnreadProjection {
+  sources: Array<{
+    sourceKey: string;
+    /** 所属 Host 在任务或项目写事务中推进的事实版本；跨窗口据此拒绝旧投影。 */
+    snapshotVersion: number;
+    taskKeys: string[];
+  }>;
+}
+
 export interface IPlatformService {
   /** 当前平台的文件选择框是否能返回 agent 可访问的本地绝对路径 */
   canSelectFilePath?: boolean;
@@ -732,7 +742,7 @@ export interface IPlatformService {
   syncWindowTabs(paths: string[]): void;
 
   /** 同步当前窗口的未读 task 数给宿主环境，用于 Dock / 任务栏徽标聚合 */
-  syncWindowUnreadCount(count: number): void;
+  syncWindowUnreadCount(count: number, projection?: WindowUnreadProjection): void;
   /** 当前窗口 active task 变化；Main 只在该窗口前台时发布全局 PiP focus。 */
   syncActiveTaskSession(sessionId: string | null): void;
 

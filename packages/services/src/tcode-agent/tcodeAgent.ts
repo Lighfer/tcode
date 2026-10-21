@@ -176,6 +176,8 @@ export interface TCodeAgentSessionTarget extends TCodeAgentWorkspaceTarget {
 }
 
 export interface TCodeAgentResumeSessionParams extends TCodeAgentSessionTarget {
+  /** 当前执行实例的附加目录，由 Host 项目存储解析。 */
+  additionalDirectories?: string[];
   model?: ModelSelection;
   thoughtLevel?: string;
   mcpServers?: TCodeAgentMcpServer[];
@@ -220,6 +222,12 @@ export type TCodeAgentCuaPermissionObservation = CuaPermissionObservation &
   TCodeAgentWorkspaceTarget;
 
 export interface TCodeAgentCreateSessionParams extends TCodeAgentWorkspaceTarget {
+  /** Host 普通新建的幂等命令；由门面交给原生 V4，不作为 legacy RPC 凭据。 */
+  creationCommand?: { clientId: string; commandId: string };
+  /** 项目组织归属只供 Host 使用，不转发到 CLI wire。 */
+  projectId?: string | null;
+  /** 当前执行实例的附加目录，由 Host 项目存储解析。 */
+  additionalDirectories?: string[];
   sessionId?: string;
   sessionTraceId?: TraceId;
   parentSessionId?: string;
@@ -499,6 +507,8 @@ export interface TCodeAgentConversationFileRewindPreviewParams extends TCodeAgen
 }
 
 export interface TCodeAgentConversationCommandParams extends TCodeAgentWorkspaceTarget {
+  /** 项目组织归属只供 Host 使用，不转发到 CLI wire。 */
+  projectId?: string | null;
   envelope: CommandEnvelope;
   /** 仅 host 内部用于 Browser Use runtime 边界，不进入 v4 wire envelope。 */
   clientMode?: TCodeTaskClientMode;

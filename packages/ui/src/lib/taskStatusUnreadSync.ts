@@ -71,6 +71,7 @@ export function shouldMarkStatusEventTaskUnread(params: {
 
 export function syncTaskUnreadFromStatusWorkspaceEvent(params: {
   activeWorkspace: { workspacePath: string; workspaceIdentity?: string };
+  readActiveWorkspace?: () => { workspacePath: string; workspaceIdentity?: string } | null;
   event: TCodeWorkspaceTaskListChanged;
   service: TaskUnreadService;
 }): void {
@@ -134,28 +135,69 @@ export function syncTaskUnreadFromStatusWorkspaceEvent(params: {
   setTaskQueryCacheUnreadOverlay(targetTask, optimisticUnreadAt);
   // 兼容 Dock badge 的迁移期投影；侧栏蓝点的事实源仍只有 query row unreadAt。
   store.setTaskUnreadIndicator(event.workspacePath, taskId, true, event.workspaceIdentity);
-  void service
-    .setTaskUnread({
-      ...targetTask,
-      unread: true,
-    })
-    .then((meta) => {
+  const isViewed = () => {
+    const state = useTCodeSessionStore.getState();
+    const route = state.taskNavHistory.entries[state.taskNavHistory.cursor];
+    const workspace = params.readActiveWorkspace
+      ? params.readActiveWorkspace()
+      : params.activeWorkspace;
+    return Boolean(
+      workspace &&
+      route?.kind === "task" &&
+      route.taskId === taskId &&
+      buildTaskWorkspaceKey(workspace.workspacePath, workspace.workspaceIdentity) ===
+        buildTaskWorkspaceKey(event.workspacePath, event.workspaceIdentity) &&
+      buildTaskWorkspaceKey(route.workspacePath, route.workspaceIdentity) ===
+        buildTaskWorkspaceKey(event.workspacePath, event.workspaceIdentity) &&
+      state.getWorkspaceState(event.workspacePath, event.workspaceIdentity).activeTaskId === taskId,
+    );
+  };
+  let viewedWhileWriting = isViewed();
+  // 标记在途时一次“查看后立即离开”也算已查看；不能只在回包时检查当前页面。
+  const stopObserving = useTCodeSessionStore.subscribe(() => {
+    viewedWhileWriting ||= isViewed();
+  });
+  void Promise.resolve()
+    .then(() =>
+      service.setTaskUnread({
+        ...targetTask,
+        unread: true,
+      }),
+    )
+    .then(async (meta) => {
       // 服务端先更新 tasks-index 再回包；只对账 unreadAt 字段，禁止整份 meta
       // 覆盖 sessions-index activity，避免后台完成或未读写入改变 Updated 排序。
-      const committedUnreadAt = meta.unreadAt ?? optimisticUnreadAt;
+      if ((viewedWhileWriting || isViewed()) && meta.unreadAt !== undefined) {
+        // 后台写入可能晚于点击时的首次清除；只清除本次回包的版本，保留后来的新提醒。
+        meta = await service.setTaskUnread({
+          ...targetTask,
+          unread: false,
+          expectedUnreadAt: meta.unreadAt,
+        });
+      }
+      const committedUnreadAt = meta.unreadAt;
       reconcileTaskQueryCacheUnread(targetTask, committedUnreadAt);
-      store.setTaskUnreadIndicator(event.workspacePath, taskId, true, event.workspaceIdentity);
+      store.setTaskUnreadIndicator(
+        event.workspacePath,
+        taskId,
+        committedUnreadAt !== undefined,
+        event.workspaceIdentity,
+      );
     })
     .catch((error: unknown) => {
       // 持久化失败时不能留下 renderer-only 假未读。恢复提交前字段，
       // 再标脏精确 workspace，让下一轮 membership join 回到 tasks-index 事实。
-      rollbackTaskQueryCacheUnread(targetTask, previousUnreadAt);
-      store.setTaskUnreadIndicator(
-        event.workspacePath,
-        taskId,
-        previousLegacyUnread,
-        event.workspaceIdentity,
-      );
+      const stillOwned =
+        useTaskQueryCacheStore.getState().taskUnreadOverlayByEntityKey[taskEntityKey] ===
+        optimisticUnreadAt;
+      if (stillOwned) rollbackTaskQueryCacheUnread(targetTask, previousUnreadAt);
+      if (stillOwned)
+        store.setTaskUnreadIndicator(
+          event.workspacePath,
+          taskId,
+          previousLegacyUnread,
+          event.workspaceIdentity,
+        );
       markTaskQueryCacheScopesStale([targetTask]);
       bumpTaskListMembershipVersion();
       logger.warn(
@@ -167,7 +209,8 @@ export function syncTaskUnreadFromStatusWorkspaceEvent(params: {
         },
         error,
       );
-    });
+    })
+    .finally(stopObserving);
 }
 
 export function resetTaskStatusUnreadSyncForTest(): void {

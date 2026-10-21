@@ -231,6 +231,7 @@ export type {
   EmbeddedBrowserDataClearResult,
   EmbeddedBrowserOpenUrlRequest,
   IPlatformService,
+  WindowUnreadProjection,
   OpenInEditorRemoteTarget,
   OpenInEditorOptions,
   PostUpdateReleaseNotesPayload,
@@ -338,3 +339,8 @@ export * from "./attachment-source.js";
 export * from "./conversationSelection.js";
 
 export * from "./networkCapture.js";
+
+export { sanitizeRemoteConnectionLog } from "./remoteConnectionLog.js";
+
+export * from "./conversation-share-content.js";
+export * from "./conversation-share-tool-presentation.js";

@@ -14,6 +14,8 @@
 // 这里是治理器里**唯一**会碰时钟与定时器的地方：控制器只收 `now`；冷却到期要唤醒等待者，
 // 所以需要一个 setTimeout（可注入，unref）。
 
+import { resolveWorkflowModelFailurePolicy } from "@tcode/adapters/model";
+import { ModelErrorCode, type ModelRequestFailedStatusEvent } from "@tcode/contracts";
 import type {
   ModelNetworkStatusEvent,
   ModelRequestAdmission,
@@ -275,9 +277,14 @@ export function createWorkflowConcurrencyGovernor(
           case "model_request_failed":
             // retryable:true 的 failed 紧随一条 retry_scheduled——那条才是信号。
             if (event.retryable) return;
+            // 配额和认证的终止策略只结束尝试，不能把数小时 Retry-After 留在共享并发桶中。
+            if (isWorkflowStopFailure(event)) {
+              settle((at) => bucket.controller.ended(at));
+              return;
+            }
             // 不可重试的限流：
             // 主对话 / 工具侧撞上 3008 这类被分类器判终止的 429，仍是一次字面意义上的并发信号——
-            // 只当「链结束」会让 cap 从未因它降过。配额码也走这一支：多减一次半，run 随即停下，无害。
+            // 只当「链结束」会让 cap 从未因它降过。终止型配额错误已在上方按统一策略排除。
             if (event.reason === "rate_limited") {
               settle((at) =>
                 bucket.controller.throttled(at, epoch, "rate_limited", event.retryAfterMs),
@@ -442,4 +449,22 @@ export function getWorkflowConcurrencyGovernor(): WorkflowConcurrencyGovernor {
     defaultConcurrency: resolveWorkflowDefaultConcurrency(),
   });
   return processGovernor;
+}
+
+/**
+ * 不可重试的失败是否落在 workflow 策略表的 Stop 集里（docs/dynamic-workflow/concurrency.md
+ * 「Retry budget and the model-error policy」）。runner 与 driver 读的是同一个函数，三层对 Stop 集的
+ * 判断不会分叉；缺 `errorCode` 时按通用请求失败读，配额判定只看业务码。
+ */
+function isWorkflowStopFailure(event: ModelRequestFailedStatusEvent): boolean {
+  return (
+    resolveWorkflowModelFailurePolicy(
+      {
+        code: event.errorCode ?? ModelErrorCode.ModelRequestFailed,
+        reason: event.reason,
+        retryable: event.retryable,
+      },
+      event.providerErrorCode,
+    ).decision === "stop"
+  );
 }

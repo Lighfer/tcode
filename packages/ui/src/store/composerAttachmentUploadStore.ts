@@ -23,6 +23,8 @@ export interface ComposerAttachmentUploadItem extends ChatComposerAttachment {
   uploadErrorKind?: "transient" | "permanent" | "runtimeRestarted";
   attachmentRef?: AttachmentRef;
   operationId: string;
+  /** 上传引用的真实接收会话；项目目录变化后不能把旧预热会话的引用直接交给新会话。 */
+  uploadSessionId?: string | null;
   autoRetryCount: number;
   /**
    * 因 runtime 换代触发的重传次数，与上传失败重试分开计。

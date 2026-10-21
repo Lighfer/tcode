@@ -1,7 +1,10 @@
 /* eslint-disable max-lines -- 投影状态、V4 帧与离线替换属于同一个一致性边界。 */
 import { isDeepStrictEqual } from "node:util";
 import type { TCodeTaskMeta } from "@tcode/shared";
-import type { TCodeArchivedTaskDeletionResult } from "@tcode/services";
+import type {
+  WindowHostControllerMutation as PublicTaskMutation,
+  TCodeArchivedTaskDeletionResult,
+} from "@tcode/services";
 import {
   CONTROLLER_TASKS_INDEX_TOPIC,
   CONTROLLER_WORKSPACES_TOPIC,
@@ -49,18 +52,16 @@ export interface WindowHostControllerSessionOverlay {
   activity?: NonNullable<WindowHostControllerTaskRow["activity"]>;
 }
 
+/** 公共单任务操作沿服务合同，Host 只补充冻结选择的归档批次。 */
 export type WindowHostControllerMutation =
-  | { kind: "pin"; pinned: boolean }
-  | { kind: "archive"; archived: boolean }
-  | { kind: "delete" }
-  | { kind: "delete-archived" }
-  | { kind: "delete-archived-batch"; taskIds: string[] }
-  | { kind: "mark-read"; expectedUnreadAt?: number }
-  | { kind: "mark-unread" }
-  | { kind: "open" }
-  | { kind: "resume" };
+  | PublicTaskMutation
+  | { kind: "delete-archived-batch"; taskIds: string[] };
 
-export type WindowHostControllerMutationResult = void | boolean | TCodeArchivedTaskDeletionResult;
+export type WindowHostControllerMutationResult =
+  | void
+  | boolean
+  | TCodeTaskMeta
+  | TCodeArchivedTaskDeletionResult;
 
 interface ControllerSource {
   scope: WindowHostControllerSourceScope;

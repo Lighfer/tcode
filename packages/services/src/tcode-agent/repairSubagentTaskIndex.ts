@@ -1,10 +1,10 @@
-import { resolveWorkspaceKey, TCODE_AGENT_PROVIDER } from "@tcode/shared";
+import { isAuxiliarySessionKind, resolveWorkspaceKey, TCODE_AGENT_PROVIDER } from "@tcode/shared";
 import type { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
 import type { ITCodeAgentService, TCodeAgentWorkspaceTarget } from "#src/tcode-agent/tcodeAgent.js";
 
 const IDENTITY_QUERY_BATCH_SIZE = 64;
 
-/** 旧版本曾把冷恢复 child 写入主列表；只清理权威身份确认的派生索引，不删除 Agent 转录。 */
+/** 旧版本曾把冷恢复的辅助会话写入主列表；只清理权威身份确认的索引，不删除 Agent 转录。 */
 export async function repairSubagentTaskIndex(params: {
   target: TCodeAgentWorkspaceTarget;
   visibleSessionIds: ReadonlySet<string>;
@@ -31,7 +31,7 @@ export async function repairSubagentTaskIndex(params: {
     for (const session of sessions) {
       if (!isCurrent()) return;
       if (
-        session.sessionKind !== "subagent_child" ||
+        !isAuxiliarySessionKind(session.sessionKind) ||
         !batch.includes(session.sessionId) ||
         resolveWorkspaceKey(session.workspace) !== resolveWorkspaceKey(target)
       )

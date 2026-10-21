@@ -34,6 +34,8 @@ export interface TCodeTaskTarget extends TCodeSessionWorkspaceTarget {
 }
 
 export interface TCodeSessionCreateParams extends TCodeSessionWorkspaceTarget {
+  /** 项目归属由 Host 预留；执行目录从同一任务预留解析，不进入 CLI 组织状态。 */
+  projectId?: string | null;
   /** 仅导入事务使用的预分配 ID；普通新会话继续由 Agent 分配。 */
   sessionId?: string;
   sessionTraceId?: TraceId;
@@ -58,6 +60,8 @@ export interface TCodeSessionResumeParams extends TCodeTaskTarget {
 }
 
 export interface TCodeSessionListParams extends TCodeSessionWorkspaceTarget {
+  /** 导入恢复按 ID 精确读取，不能把分页未命中当成原会话已丢失。 */
+  sessionIds?: string[];
   includeArchived?: boolean;
   limit?: number;
 }

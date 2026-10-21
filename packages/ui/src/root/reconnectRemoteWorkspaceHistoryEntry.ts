@@ -117,6 +117,14 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   });
   let resolvedWorkspacePath = sessionEntry.workspacePath;
   let resolvedWorkspaceIdentity = fallbackWorkspaceIdentity;
+  const isCurrent = () =>
+    !shouldKeepReconnectedWorkspace ||
+    shouldKeepReconnectedWorkspace({
+      workspacePath: resolvedWorkspacePath,
+      workspaceIdentity: resolvedWorkspaceIdentity,
+    });
+  const commitIfCurrent = (mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>) =>
+    commitRemoteWorkspaceSessionMutation({ ...mutation, isCurrent });
   try {
     const sshCredentials = options?.sshCredentialsOverride ?? {
       password:
@@ -207,7 +215,7 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
         });
       }
     }
-    await commitRemoteWorkspaceSessionMutation(
+    await commitIfCurrent(
       buildRemoteWorkspaceSessionMutation({
         remoteSessions: getRemoteSessions(),
         workspacePath: resolvedWorkspacePath,
@@ -231,12 +239,14 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
       }),
     ]);
   } catch (error) {
+    // 取消或关闭的失败回包不写历史、不弹错误，也不能重新创建已移除入口。
+    if (!isCurrent()) return;
     const message = error instanceof Error ? error.message : String(error);
     logger.warn("[Root] 手动重连远程 workspace 失败", {
       workspacePath: resolvedWorkspacePath,
       error: message,
     });
-    await commitRemoteWorkspaceSessionMutation(
+    await commitIfCurrent(
       buildRemoteWorkspaceSessionMutation({
         remoteSessions: getRemoteSessions(),
         workspacePath: resolvedWorkspacePath,

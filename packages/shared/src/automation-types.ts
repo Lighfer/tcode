@@ -63,6 +63,8 @@ export type TCodeAutomationRunOutcome = "running" | "succeeded" | "failed" | "st
 /** 一条定时任务定义 + 调度状态。 */
 export interface TCodeAutomation {
   automationId: string;
+  /** 定义的逻辑项目；旧定义保持 NULL，不能根据物理目录自动补归属。 */
+  projectId?: string | null;
   title: string;
   /** 5 段 cron，本地时区。 */
   cronExpr: string;
@@ -146,6 +148,8 @@ export interface TCodeAutomationRun {
 
 /** 创建 automation 的入参（workspace 由调用方从 session 上下文注入）。 */
 export interface TCodeAutomationCreateParams {
+  /** 新执行任务由项目服务在创建时固定目录，定义只保存归属。 */
+  projectId?: string | null;
   title: string;
   cronExpr: string;
   /** 仅创建期使用：由服务层基于真实当前时间换算为 cronExpr，不写入数据库。 */

@@ -30,6 +30,7 @@ import {
 import { usePaneSessionPersistence } from "@/v4/usePaneSessionPersistence.js";
 import { requestV4ComposerDraftWorkspaceTransfer } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
 import { ChatEmptyWorkspacePreviewMenu } from "@/ChatEmptyState.js";
+import { ProjectDraftMenu } from "@/project-sidebar/index.js";
 import { DesktopTopOverlay } from "@/DesktopTopOverlay.js";
 import { DesktopWindowFrame } from "@/DesktopWindowFrame.js";
 import { WorkspacePluginPreview } from "@/WorkspacePluginPreview.js";
@@ -305,6 +306,8 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   handleOpenGitReview,
   handleToggleSidePane,
   handleOpenBrowserUrl,
+  handleOpenFileManager,
+  handleNavigateFileManager,
   handleOpenCodeViewer,
   handleAutoOpenAssistantPptx,
   handleOpenSubagentSession,
@@ -352,10 +355,6 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   const collapsedSidebarWidthPx = hasDesktopPanelInset ? 4 : 0;
   const [draftHeaderDropTargetController, setDraftHeaderDropTargetController] =
     useState<ConversationDropTargetController | null>(null);
-  const fileTreeOpenRequestIdRef = useRef(0);
-  const [fileTreeOpenRequest, setFileTreeOpenRequest] = useState<SidebarFileTreeOpenRequest | null>(
-    null,
-  );
   const [isSidebarFileTreeOpen, setIsSidebarFileTreeOpen] = useState(false);
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
   const screenshotSurfaceRequest = useBrowserScreenshotSurfaceRequest(sidePaneState?.tabs ?? []);
@@ -807,13 +806,13 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     },
     [workspaceIdentity, workspaceTabs],
   );
-  const openFileTreeRequest = useCallback((request: Omit<SidebarFileTreeOpenRequest, "id">) => {
-    fileTreeOpenRequestIdRef.current += 1;
-    setFileTreeOpenRequest({
-      id: fileTreeOpenRequestIdRef.current,
-      ...request,
-    });
-  }, []);
+  // 文件入口直接交给现有侧栏 owner，避免侧栏重新挂载后重放旧打开请求。
+  const openFileTreeRequest = useCallback(
+    (request: Omit<SidebarFileTreeOpenRequest, "id">) => {
+      handleOpenFileManager(request.target);
+    },
+    [handleOpenFileManager],
+  );
   const showChatMainView = useCallback(() => {
     onWorkspaceMainViewChange("chat");
   }, [onWorkspaceMainViewChange]);
@@ -850,12 +849,21 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
     [activeTaskId, workspaceAbsPath, workspaceIdentity, workspaceRemoteSessionId],
   );
   const handleCreateAutomationInChat = useCallback(
-    (prompt: string, targetWorkspace?: { workspacePath: string; workspaceIdentity?: string }) => {
+    (
+      prompt: string,
+      targetWorkspace?: {
+        workspacePath: string;
+        workspaceIdentity?: string;
+        projectId?: string | null;
+      },
+    ) => {
       // 带 target 时跳过活动 workspace 只读检查，交由 handleCreateTaskInChat / root 动作在
       // target 上校验；无 target 时形状不变。
       if (!targetWorkspace && workspaceReadOnlyReason) return;
       handleCreateTaskInChat({
         initialPrompt: prompt,
+        // 工作流修订与创建需要进入明确项目的草稿，不能沿用相同目录的活动草稿归属。
+        ...(targetWorkspace ? { projectId: targetWorkspace.projectId ?? null } : {}),
         ...(targetWorkspace ? { targetWorkspace } : {}),
       });
     },
@@ -1166,26 +1174,35 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   const draftComposerHeader = useMemo(
     () => (
       <>
-        <ChatEmptyWorkspacePreviewMenu
+        <ProjectDraftMenu
           workspacePath={workspaceAbsPath}
           workspaceIdentity={workspaceIdentity}
-          isWindowsDesktop={isWindowsDesktop}
-          workspaceTabs={workspaceTabs}
-          onSelectWorkspace={(workspaceTab) =>
-            handleStartDraftInWorkspaceInChat(
-              workspaceTab.workspacePath,
-              workspaceTab.workspaceIdentity,
-              workspaceTab.workspacePurpose,
-            )
-          }
-          onSelectConversationWorkspace={handleSelectConversationWorkspace}
+          onCreateTask={handleCreateTaskInChat}
           onOpenFolder={onOpenFolderFromWorkspaceMenu}
-          allowOpenWorkspace={allowOpenWorkspace}
-          allowRemoteWorkspace={allowRemoteWorkspace}
-          remoteWorkspaceSessions={remoteWorkspaceSessions}
-          onConnectRemote={onConnectRemote}
-          onSelectRemoteProject={onSelectRemoteProject}
-          onCancelRemoteProject={onCancelRemoteProject}
+          onOpenRemoteWorkspace={onOpenRemoteWorkspace}
+          fallback={
+            <ChatEmptyWorkspacePreviewMenu
+              workspacePath={workspaceAbsPath}
+              workspaceIdentity={workspaceIdentity}
+              isWindowsDesktop={isWindowsDesktop}
+              workspaceTabs={workspaceTabs}
+              onSelectWorkspace={(workspaceTab) =>
+                handleStartDraftInWorkspaceInChat(
+                  workspaceTab.workspacePath,
+                  workspaceTab.workspaceIdentity,
+                  workspaceTab.workspacePurpose,
+                )
+              }
+              onSelectConversationWorkspace={handleSelectConversationWorkspace}
+              onOpenFolder={onOpenFolderFromWorkspaceMenu}
+              allowOpenWorkspace={allowOpenWorkspace}
+              allowRemoteWorkspace={allowRemoteWorkspace}
+              remoteWorkspaceSessions={remoteWorkspaceSessions}
+              onConnectRemote={onConnectRemote}
+              onSelectRemoteProject={onSelectRemoteProject}
+              onCancelRemoteProject={onCancelRemoteProject}
+            />
+          }
         />
         {isOfficeMode ? (
           <WorkspacePluginPreview
@@ -1229,6 +1246,8 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       onConnectRemote,
       onOpenFolderFromWorkspaceMenu,
       onSelectRemoteProject,
+      onOpenRemoteWorkspace,
+      handleCreateTaskInChat,
       remoteWorkspaceSessions,
       workspaceAbsPath,
       workspaceIdentity,
@@ -1466,6 +1485,8 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
       onOpenSelectionSideConversation={handleOpenSelectionSideConversationLauncher}
       onRevealGitFileInTree={handleRevealGitFileInTree}
       onOpenBrowserUrl={handleOpenBrowserUrl}
+      onOpenFileManager={handleOpenFileManager}
+      onNavigateFileManager={handleNavigateFileManager}
       onOpenCodeViewer={handleOpenCodeViewer}
       onOpenFileLink={handleOpenMarkdownFileLink}
       onOpenBackgroundBash={handleOpenBackgroundBash}
@@ -1568,7 +1589,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                       onStartDraftInWorkspace={handleCreateProjectDraft}
                       onOpenCodeViewer={handleOpenCodeViewer}
                       onOpenBrowserUrl={handleOpenBrowserUrl}
-                      fileTreeOpenRequest={fileTreeOpenRequest}
+                      onOpenFiles={handleOpenFileManager}
                       onCreateTask={handleCreateTaskInChat}
                       onCreateConversationTask={onCreateConversationTask ?? handleCreateTaskInChat}
                       onOpenFolderFromWorkspaceMenu={onOpenFolderFromWorkspaceMenu}

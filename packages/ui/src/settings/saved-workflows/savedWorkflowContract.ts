@@ -3,6 +3,8 @@
 
 /** 工作流所属项目的坐标：发往对话（运行 / 修订 / 创建）与打开实例都用它，绝不取活动项目。 */
 export type SavedWorkflowProjectTarget = {
+  /** 新任务的组织归属；工作流文件仍按原物理目录共享。 */
+  projectId?: string | null;
   workspacePath: string;
   workspaceIdentity?: string;
 };

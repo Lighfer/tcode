@@ -82,6 +82,8 @@ export interface TCodeProtocolToolInputTransmissionState {
 }
 
 export interface TCodeProtocolSessionRecord {
+  /** 当前实例实际接纳的目录，派生会话继承；不是项目组织状态的副本。 */
+  additionalDirectories?: readonly string[];
   app: TCodeApp;
   subagentRuntimeConfigEnabled?: boolean;
   memoryEnabled: boolean;

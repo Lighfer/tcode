@@ -9,7 +9,7 @@ import type {
   TCodeProtocolTransportClosedEvent,
 } from "./tcodeProtocolTransport.js";
 import {
-  captureProcessGroupSnapshot,
+  captureProcessGroupSnapshotAsync,
   captureExitedRootDescendantsSnapshotAsync,
   captureProcessTreeSnapshotAsync,
   terminateProcessTree,
@@ -106,7 +106,10 @@ export class TCodeStdioTransport implements TCodeProtocolTransport {
       // Windows 和 POSIX 下 agent wrapper 可能继续拉起 runtime/MCP 子进程，
       // 只 kill 父进程会留下后代进程或短时间锁住 workspace cwd。
       const ownedProcessGroupId = this.options?.ownedProcessGroupId;
-      terminateProcessTree(this.child, ownedProcessGroupId ? { ownedProcessGroupId } : {});
+      terminateProcessTree(this.child, {
+        log: processTreeLogger,
+        ...(ownedProcessGroupId ? { ownedProcessGroupId } : {}),
+      });
     }
   }
 
@@ -146,6 +149,13 @@ export class TCodeStdioTransport implements TCodeProtocolTransport {
           PROCESS_TREE_WINDOWS_TASKKILL_TIMEOUT_MS +
           PROCESS_TREE_WINDOWS_EXIT_OBSERVATION_GRACE_MS
         : undefined;
+    // Linux 上次未能读取内核身份不代表树已退出；显式重试应重新取得快照，而不是永久复用空结果。
+    if (
+      process.platform === "linux" &&
+      this.cleanupProcessTreeSnapshot?.identityVerification === "unavailable"
+    ) {
+      this.cleanupProcessTreeSnapshot = undefined;
+    }
     this.cleanupProcessTreeSnapshot ??= await this.captureCleanupSnapshot(
       windowsCleanupDeadlineAtMs,
     );
@@ -198,11 +208,13 @@ export class TCodeStdioTransport implements TCodeProtocolTransport {
         ? undefined
         : Math.max(0, Math.min(EXIT_STDERR_DRAIN_MS, windowsCleanupDeadlineAtMs - Date.now())),
     );
-    if (remainingPids.length > 0) {
+    if (remainingPids.length > 0 || terminationResult.identityVerification === "unavailable") {
       // 只写 warning 后把 cleanup 当成功会让 manager 随即释放 ownership，
       // app quit 无法再次处理残留。这里把残留提升为失败并保留快照供最终重试。
       throw new Error(
-        `runtime process tree cleanup incomplete; remaining pid=${[...new Set(remainingPids)].join(",")}`,
+        `runtime 进程树回收未完成；剩余 pid=${[...new Set(remainingPids)].join(",")}${
+          terminationResult.identityVerification === "unavailable" ? "；进程身份无法核验" : ""
+        }`,
       );
     }
   }
@@ -353,6 +365,9 @@ export class TCodeStdioTransport implements TCodeProtocolTransport {
       ? undefined
       : await captureProcessTreeSnapshotAsync(this.child, {
           log: processTreeLogger,
+          ...(this.options?.ownedProcessGroupId
+            ? { ownedProcessGroupId: this.options.ownedProcessGroupId }
+            : {}),
           ...(windowsCleanupDeadlineAtMs === undefined ? {} : { windowsCleanupDeadlineAtMs }),
           ownedProcessStartedAtMs: this.options?.ownedProcessStartedAtMs,
           // root 可能在 WMIC/CIM 查询期间退出。查询开始时还没有退出时间，
@@ -375,7 +390,12 @@ export class TCodeStdioTransport implements TCodeProtocolTransport {
     }
     const processGroupId = this.options?.ownedProcessGroupId;
     if (processGroupId) {
-      return captureProcessGroupSnapshot(processGroupId);
+      return await captureProcessGroupSnapshotAsync(processGroupId, {
+        log: processTreeLogger,
+        ...(this.childExitedAtMs === undefined
+          ? {}
+          : { ownedProcessExitedAtMs: this.childExitedAtMs }),
+      });
     }
     const exitedTree = await captureExitedRootDescendantsSnapshotAsync(this.child.pid ?? 0, {
       log: processTreeLogger,

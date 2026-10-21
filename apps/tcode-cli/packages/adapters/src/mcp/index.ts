@@ -1,3 +1,4 @@
+import { createMcpAppConnectionIdentity } from "./connection-config.js";
 import {
   Client,
   ClientCredentialsProvider,
@@ -51,7 +52,7 @@ import {
   type OfficialMcpAuthFailureKind,
 } from "@tcode/shared";
 import { buildMcpAppsClientCapabilities } from "@tcode/shared/mcp-apps";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -2195,32 +2196,23 @@ class NodeMcpAdapter implements McpPort {
       if (!listeners.size) this.appConnectionListeners.delete(name);
     };
   }
+  async waitForAppConnection(
+    name: string,
+  ): Promise<{ identity: string; generation: number } | null> {
+    const record = this.records.get(name);
+    if (!record) return null;
+    const generation = this.connectionGenerations.get(name) ?? 0;
+    // 会话恢复先于 MCP 握手完成；复用已有连接任务，避免首次打开把 connecting 误判为失败。
+    await record.connecting;
+    return this.isCurrentConnection(name, generation) ? this.appConnectionSnapshot(name) : null;
+  }
+
   appConnectionSnapshot(name: string): { identity: string; generation: number } | null {
     const record = this.records.get(name);
     if (!record?.client || record.status.status !== "connected") return null;
     // 只向宿主输出摘要；配置中的凭据不进入协议或日志。属性排序避免配置序列化次序造成换源。
-    const canonical = (value: unknown): unknown => {
-      if (Array.isArray(value)) return value.map(canonical);
-      if (value && typeof value === "object")
-        return Object.fromEntries(
-          Object.entries(value)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([k, v]) => [k, canonical(v)]),
-        );
-      return value;
-    };
     return {
-      identity: createHash("sha256")
-        .update(
-          JSON.stringify([
-            process.platform,
-            process.execPath,
-            this.workingDirectory ?? "",
-            name,
-            canonical(record.config),
-          ]),
-        )
-        .digest("hex"),
+      identity: createMcpAppConnectionIdentity(name, record.config, this.workingDirectory),
       generation: this.connectionGenerations.get(name) ?? 0,
     };
   }

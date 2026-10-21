@@ -87,6 +87,8 @@ export const ServiceChannels = {
   MediaPreview: "media-preview",
   System: "system",
   Terminal: "terminal",
+  /** 所属 Host 的逻辑项目与目录准备，沿现有 RPC 路由。 */
+  Project: "project",
   /** Git 服务 */
   Git: "git",
   /** Git checkpoint 服务 */

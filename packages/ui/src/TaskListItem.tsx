@@ -53,6 +53,8 @@ type TaskListItemIntl = {
 interface TaskListItemProps {
   workspacePath: string;
   remoteSessionId?: string;
+  /** 复用同一任务拖动协议进行项目移动，不建立第二种任务身份。 */
+  allowProjectDrag?: boolean;
   task: TCodeTaskMeta;
   isPinned: boolean;
   isActive: boolean;
@@ -108,6 +110,7 @@ function areTaskListItemPropsEqual(left: TaskListItemProps, right: TaskListItemP
   return (
     left.workspacePath === right.workspacePath &&
     left.remoteSessionId === right.remoteSessionId &&
+    left.allowProjectDrag === right.allowProjectDrag &&
     areTaskListItemTaskFieldsEqual(left.task, right.task) &&
     left.isPinned === right.isPinned &&
     left.isActive === right.isActive &&
@@ -133,6 +136,7 @@ function areTaskListItemPropsEqual(left: TaskListItemProps, right: TaskListItemP
 export const MemoTaskItem = memo(function TaskListItem({
   workspacePath,
   remoteSessionId,
+  allowProjectDrag = false,
   task,
   isPinned,
   isActive,
@@ -221,7 +225,8 @@ export const MemoTaskItem = memo(function TaskListItem({
     Boolean(state.sessionIndex[taskWorkbenchSessionKey]),
   );
   const canDragToWorkbench =
-    !workspaceActionsDisabled && splitPaneEntryEnabled && !isSessionInWorkbenchGroup;
+    !workspaceActionsDisabled &&
+    (allowProjectDrag || (splitPaneEntryEnabled && !isSessionInWorkbenchGroup));
 
   // V4 runtime/interaction 已由 sessions-index 投影，旧 Zustand map 不再接收
   // 后台会话 delta。row 直接消费随列表条目到达的 activity sidecar，避免 spinner/attention 假静止。
@@ -259,7 +264,7 @@ export const MemoTaskItem = memo(function TaskListItem({
         event.preventDefault();
         return;
       }
-      event.dataTransfer.effectAllowed = "copy";
+      event.dataTransfer.effectAllowed = allowProjectDrag ? "copyMove" : "copy";
       const payload = {
         kind: "tcode/session" as const,
         workspacePath,
@@ -289,6 +294,7 @@ export const MemoTaskItem = memo(function TaskListItem({
       }
     },
     [
+      allowProjectDrag,
       canDragToWorkbench,
       remoteSessionId,
       task.taskId,

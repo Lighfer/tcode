@@ -185,6 +185,8 @@ export interface TCodeAgentResolveSuggestedPluginReferenceParams extends TCodeAg
 // ---- 定时任务(automation)管理参数 ----
 
 export interface TCodeAgentCreateAutomationParams extends TCodeAgentWorkspaceTarget {
+  /** GUI 明确选择的逻辑项目；会话工具的归属由 Host 读取父任务注入。 */
+  projectId?: string | null;
   title: string;
   cronExpr: string;
   relativeDelayMinutes?: number;

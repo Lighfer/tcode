@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { buildComposerScopeKey } from "@/lib/composerScope.js";
+import {
+  readComposerPromptContexts,
+  updateComposerPromptContexts,
+  useComposerPromptContextStore,
+} from "@/store/composerPromptContextStore.js";
 import {
   PPTX_ELEMENT_REFERENCE_ADD_TO_CHAT_EVENT,
   addPptxElementReference,
@@ -22,17 +28,31 @@ export function usePptxElementReferences(options: {
     listenAddToChatEvents = true,
     scopeId = null,
   } = options;
-  const [references, setReferences] = useState<readonly PptxElementReference[]>([]);
+  const scopeKey = buildComposerScopeKey(workspacePath, workspaceIdentity, scopeId ?? "__draft__");
+  const references = useComposerPromptContextStore(() =>
+    readComposerPromptContexts("pptx", scopeKey),
+  );
+  const setReferences = useCallback(
+    (
+      update:
+        | readonly PptxElementReference[]
+        | ((items: readonly PptxElementReference[]) => readonly PptxElementReference[]),
+    ) => {
+      updateComposerPromptContexts("pptx", scopeKey, (items) =>
+        typeof update === "function" ? update(items) : update,
+      );
+    },
+    [scopeKey],
+  );
   const workspaceKey = getPptxElementReferenceWorkspaceKey(workspacePath, workspaceIdentity);
 
-  useEffect(() => {
-    setReferences([]);
-  }, [remoteSessionId, scopeId, workspaceKey]);
-
-  const removeReference = useCallback((id: string) => {
-    setReferences((items) => items.filter((item) => item.id !== id));
-  }, []);
-  const clearReferences = useCallback(() => setReferences([]), []);
+  const removeReference = useCallback(
+    (id: string) => {
+      setReferences((items) => items.filter((item) => item.id !== id));
+    },
+    [setReferences],
+  );
+  const clearReferences = useCallback(() => setReferences([]), [setReferences]);
 
   useEffect(() => {
     if (!listenAddToChatEvents || typeof window === "undefined") {
@@ -43,6 +63,7 @@ export function usePptxElementReferences(options: {
         return;
       }
       const reference = event.detail;
+      if (reference.draftScopeKey !== undefined && reference.draftScopeKey !== scopeKey) return;
       if (
         !isPptxElementReferenceInWorkspaceScope(reference, {
           workspacePath,
@@ -57,7 +78,15 @@ export function usePptxElementReferences(options: {
     };
     window.addEventListener(PPTX_ELEMENT_REFERENCE_ADD_TO_CHAT_EVENT, handleAdd);
     return () => window.removeEventListener(PPTX_ELEMENT_REFERENCE_ADD_TO_CHAT_EVENT, handleAdd);
-  }, [listenAddToChatEvents, remoteSessionId, workspaceIdentity, workspaceKey, workspacePath]);
+  }, [
+    listenAddToChatEvents,
+    remoteSessionId,
+    scopeKey,
+    setReferences,
+    workspaceIdentity,
+    workspaceKey,
+    workspacePath,
+  ]);
 
   return useMemo(
     () => ({

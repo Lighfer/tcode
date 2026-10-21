@@ -12,6 +12,7 @@ import {
 import {
   coalesceConsecutiveTCodeAssistants,
   createSessionTraceId,
+  isAuxiliarySessionKind,
   decodeCustomModelValue,
   deriveTCodeTaskStatusFromSessionSnapshot,
   extractPlanStepsFromToolInput,
@@ -1381,7 +1382,8 @@ export function createTCodeTaskServiceAdapter(
   ): Promise<TCodeTaskMeta> {
     const meta = snapshotToMeta(snapshot);
     // 旧污染标签页的显式恢复不能把只读 child 再次写进主任务索引。
-    if (snapshot.session.sessionKind === "subagent_child") return meta;
+    // 与后台索引摄入使用同一分类，冷恢复工作流或选区对话不能生成主任务行。
+    if (isAuxiliarySessionKind(snapshot.session.sessionKind)) return meta;
     return syncTaskIndexMeta(meta);
   }
 
@@ -1789,7 +1791,7 @@ export function createTCodeTaskServiceAdapter(
       const draftSessionId = params.draftSessionId?.trim();
       const mcpServers = await resolveProductMcpServers(params.mcpServers, params);
       let snapshot: TCodeSessionStateSnapshot | null = null;
-      if (draftSessionId && !mcpServers) {
+      if (draftSessionId && !mcpServers && params.projectId === undefined) {
         try {
           snapshot = await options.tcodeAgentService.readSession({
             ...target,
@@ -1832,10 +1834,11 @@ export function createTCodeTaskServiceAdapter(
         }
       }
       if (!snapshot) {
-        // replayable createTask 需要 mcpServers/model/importedHistory 载荷与 snapshot 返回值
-        // （task index 同步依赖），v4 createSession 命令面均未建模，因此走 createSession。
+        // 门面保留完整创建配置和快照返回值；普通创建已在 Agent 服务收口到原生命令。
         snapshot = await options.tcodeAgentService.createSession({
           ...target,
+          ...(params.creationCommand ? { creationCommand: params.creationCommand } : {}),
+          ...(params.projectId !== undefined ? { projectId: params.projectId } : {}),
           sessionTraceId: createSessionTraceId(),
           mode: toTCodeMode(params.mode),
           model: requestedSelection,
@@ -2967,6 +2970,17 @@ export function createTCodeTaskServiceAdapter(
     },
 
     async setTaskUnread(params): Promise<TCodeTaskMeta> {
+      if (params.unread && params.expectedUpdatedAt !== undefined) {
+        const meta = await taskIndexRepo.updateTaskState({
+          ...params,
+          expectedUpdatedAt: params.expectedUpdatedAt,
+          patch: { unreadAt: Date.now() },
+        });
+        // 只有持库服务能判断旧完成是否仍有效，回包后再更新界面 overlay。
+        setOverlay(params, { unreadAt: meta.unreadAt });
+        emitWorkspaceTaskListChanged(params, meta, "task_meta_changed");
+        return meta;
+      }
       if (!params.unread && typeof params.expectedUnreadAt === "number") {
         const result = await taskIndexRepo.clearTaskUnreadIfMatches({
           taskId: params.taskId,

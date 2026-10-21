@@ -69,7 +69,7 @@ export function registerPlatformIpcHandlers(options: {
     extra?: { skipWindowId?: number },
   ) => { activated: boolean; winId?: number };
   windowWorkspaceMap: Map<number, Set<string>>;
-  windowUnreadCountMap: Map<number, number>;
+  windowUnreadCountMap: Map<number, number | import("@tcode/shared").WindowUnreadProjection>;
   currentApplicationLocale: () => Locale;
   executeDesktopCommand: (
     command: DesktopCommandId,
@@ -266,6 +266,7 @@ export function registerPlatformIpcHandlers(options: {
       payload,
       options.windowUnreadCountMap,
       options.logger,
+      options.currentApplicationLocale(),
     );
   });
   registerCuaPipActiveSessionIpc({

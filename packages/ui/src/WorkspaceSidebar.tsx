@@ -46,7 +46,22 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import type { Locale, RemoteTarget, TCodeTaskMeta } from "@tcode/shared";
+import {
+  getRemoteWorkspaceHostIdentity,
+  type Locale,
+  type RemoteTarget,
+  type TCodeTaskMeta,
+} from "@tcode/shared";
+import {
+  LogicalProjects,
+  ProjectArchivedTasksSection,
+  ProjectGlobalTaskSection,
+  ProjectUnclassifiedTasksSection,
+  hasProjectSourceTree,
+  resolveProjectCreationSource,
+  useProjectDirectory,
+} from "@/project-sidebar/index.js";
+import { toast } from "@/components/ui/toast.js";
 import type { UserInfo } from "@/lib/userInfo.js";
 import {
   TID_CONVERSATION_NEW_TASK,
@@ -227,6 +242,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onOpenCodeViewer,
   onOpenBrowserUrl,
   fileTreeOpenRequest,
+  onOpenFiles,
   onCreateTask,
   onCreateConversationTask,
   onOpenFolderFromWorkspaceMenu,
@@ -274,6 +290,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onOpenCodeViewer?: (source: CodeViewerSource) => void;
   onOpenBrowserUrl?: (url: string) => void;
   fileTreeOpenRequest?: SidebarFileTreeOpenRequest | null;
+  onOpenFiles?: (target: SidebarFileTreeTarget) => void;
   onCreateTask: (request?: CreateTaskRequest) => void;
   onCreateConversationTask: () => void;
   onOpenFolderFromWorkspaceMenu: () => void;
@@ -312,6 +329,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onFileTreeOpenChange?: (open: boolean) => void;
 }) {
   const { intl, localePreference, setLocalePreference } = useTCodeIntl();
+  const projectDirectoryState = useProjectDirectory();
+  const logicalDirectory = projectDirectoryState?.snapshots.some(hasProjectSourceTree)
+    ? projectDirectoryState
+    : null;
   const handleTaskRowSelect = useCallback(
     (
       targetWorkspacePath: string,
@@ -321,6 +342,29 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     ) => {
       // Shell 第四个参数是远程 session 路由，任务行的 unreadAt 不能复用该位置。
       // Sidebar 行选择显式留空 remoteSessionId，再把用户看到的未读版本传给已读事务。
+      const knownTask = projectDirectoryState?.findTask(
+        targetWorkspacePath,
+        targetWorkspaceIdentity,
+        taskId,
+      );
+      if (knownTask && projectDirectoryState) {
+        void projectDirectoryState
+          .navigateWorkspace(
+            knownTask.source.key,
+            targetWorkspacePath,
+            targetWorkspaceIdentity,
+            (target) =>
+              onSelectTask(
+                target.workspacePath,
+                taskId,
+                target.workspaceIdentity,
+                target.remoteSessionId,
+                expectedUnreadAt,
+              ),
+          )
+          .catch(() => toast(intl.formatMessage({ id: "project.actionFailed" })));
+        return;
+      }
       onSelectTask(
         targetWorkspacePath,
         taskId,
@@ -329,7 +373,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
         expectedUnreadAt,
       );
     },
-    [onSelectTask],
+    [intl, onSelectTask, projectDirectoryState],
   );
   const workspaceIdentity = useTabStore((state) => {
     if (!state.activeTabId) {
@@ -364,9 +408,45 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   const collapseAllWorkspaceTabs = useTabStore((state) => state.collapseAllWorkspaceTabs);
 
   const workspaceTabs = useMemo(() => tabs.filter(isWorkspaceTab), [tabs]);
+  const legacyArchiveTabs = useMemo(
+    () =>
+      workspaceTabs.filter((tab) => {
+        const sourceKey = tab.workspaceIdentity
+          ? getRemoteWorkspaceHostIdentity(tab.workspaceIdentity)
+          : "local";
+        const snapshot = logicalDirectory?.snapshots.find((item) => item.source.key === sourceKey);
+        return !hasProjectSourceTree(snapshot);
+      }),
+    [logicalDirectory?.snapshots, workspaceTabs],
+  );
   const { conversationWorkspaceTabs, projectWorkspaceTabs } = useMemo(
     () => partitionWorkspaceTabsByPurpose(workspaceTabs),
     [workspaceTabs],
+  );
+  // conversation 目录也属于同一 Host 的任务树，不能在项目树之外再次按目录展示。
+  const legacyConversationWorkspaceTabs = useMemo(
+    () =>
+      conversationWorkspaceTabs.filter((tab) => {
+        const sourceKey = tab.workspaceIdentity
+          ? getRemoteWorkspaceHostIdentity(tab.workspaceIdentity)
+          : "local";
+        const snapshot = logicalDirectory?.snapshots.find((item) => item.source.key === sourceKey);
+        return !hasProjectSourceTree(snapshot);
+      }),
+    [logicalDirectory?.snapshots, conversationWorkspaceTabs],
+  );
+  // 已由项目服务呈现的目录不再重复显示为旧 workspace 项目；旧远端合同仍保留原入口。
+  const legacyProjectWorkspaceTabs = useMemo(
+    () =>
+      projectWorkspaceTabs.filter((tab) => {
+        const sourceKey = tab.workspaceIdentity
+          ? getRemoteWorkspaceHostIdentity(tab.workspaceIdentity)
+          : "local";
+        const snapshot = logicalDirectory?.snapshots.find((item) => item.source.key === sourceKey);
+        // 未归类和没有逻辑项目的目录也由所属 Host 的树覆盖，不能按 cwd 再生成一份列表。
+        return !hasProjectSourceTree(snapshot);
+      }),
+    [logicalDirectory?.snapshots, projectWorkspaceTabs],
   );
   const workspacePaths = useMemo(
     () => projectWorkspaceTabs.map((tab) => tab.workspacePath),
@@ -536,9 +616,13 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     if (!fileTreeOpenRequest) {
       return;
     }
+    if (onOpenFiles) {
+      onOpenFiles(fileTreeOpenRequest.target);
+      return;
+    }
     setFileTreeTarget(fileTreeOpenRequest.target);
     setIsFileTreeOpen(true);
-  }, [fileTreeOpenRequest]);
+  }, [fileTreeOpenRequest, onOpenFiles]);
   useEffect(() => {
     onFileTreeOpenChange?.(isFileTreeOpen);
   }, [isFileTreeOpen, onFileTreeOpenChange]);
@@ -644,10 +728,17 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       increaseWorkspaceTaskVisibleLimit(current, workspaceKey),
     );
   }, []);
-  const handleOpenWorkspaceFileTree = useCallback((target: SidebarFileTreeTarget) => {
-    setFileTreeTarget(target);
-    setIsFileTreeOpen(true);
-  }, []);
+  const handleOpenWorkspaceFileTree = useCallback(
+    (target: SidebarFileTreeTarget) => {
+      if (onOpenFiles) {
+        onOpenFiles(target);
+        return;
+      }
+      setFileTreeTarget(target);
+      setIsFileTreeOpen(true);
+    },
+    [onOpenFiles],
+  );
   const workspaceScrollMaskStyle = useMemo<CSSProperties>(() => {
     const baseStyle: CSSProperties = { overflowAnchor: "none" };
     if (!showWorkspaceTopMask && !showWorkspaceBottomMask) {
@@ -1344,30 +1435,64 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               {shouldShowPinnedTasks ? (
                 // 归档切换主任务区时不应隐藏 pinned。
                 // pinned 是全局置顶区，归档态保持置顶区可见。
-                <WorkspacePinnedTasksSection
-                  workspaceTabs={workspaceTabs}
-                  activeWorkspacePath={workspacePath}
-                  activeWorkspaceIdentity={workspaceIdentity}
-                  activeTaskId={activeTaskId}
-                  taskSortBy={taskSortBy}
-                  onSelectTask={handleTaskRowSelect}
-                  onOpenFileTree={(target) => {
-                    setFileTreeTarget(target);
-                    setIsFileTreeOpen(true);
-                  }}
-                />
-              ) : null}
-              <div className="flex min-h-0 flex-col gap-3 px-2">
-                {taskViewMode === "archived" ? (
-                  <WorkspaceArchivedTasksFlatSection
-                    actionsContainer={archivedActionsContainer}
-                    workspaceTabs={workspaceTabs}
+                logicalDirectory ? (
+                  <ProjectGlobalTaskSection
+                    kind="pinned"
+                    retainedTabs={workspaceTabs}
                     activeWorkspacePath={workspacePath}
                     activeWorkspaceIdentity={workspaceIdentity}
                     activeTaskId={activeTaskId}
                     sortBy={taskSortBy}
-                    onSelectTask={onSelectTask}
+                    onSelectTask={handleTaskRowSelect}
+                    onOpenFileTree={handleOpenWorkspaceFileTree}
                   />
+                ) : (
+                  <WorkspacePinnedTasksSection
+                    workspaceTabs={workspaceTabs}
+                    activeWorkspacePath={workspacePath}
+                    activeWorkspaceIdentity={workspaceIdentity}
+                    activeTaskId={activeTaskId}
+                    taskSortBy={taskSortBy}
+                    onSelectTask={handleTaskRowSelect}
+                    onOpenFileTree={handleOpenWorkspaceFileTree}
+                  />
+                )
+              ) : null}
+              <div className="flex min-h-0 flex-col gap-3 px-2">
+                {taskViewMode === "archived" ? (
+                  logicalDirectory ? (
+                    <>
+                      <ProjectArchivedTasksSection
+                        actionsContainer={archivedActionsContainer}
+                        activeWorkspacePath={workspacePath}
+                        activeWorkspaceIdentity={workspaceIdentity}
+                        activeTaskId={activeTaskId}
+                        sortBy={taskSortBy}
+                        onSelectTask={handleTaskRowSelect}
+                      />
+                      {legacyArchiveTabs.length ? (
+                        <WorkspaceArchivedTasksFlatSection
+                          workspaceTabs={legacyArchiveTabs}
+                          activeWorkspacePath={workspacePath}
+                          activeWorkspaceIdentity={workspaceIdentity}
+                          activeTaskId={activeTaskId}
+                          sortBy={taskSortBy}
+                          onSelectTask={onSelectTask}
+                          readOnlyReason={intl.formatMessage({ id: "project.loadFailed" })}
+                        />
+                      ) : null}
+                    </>
+                  ) : (
+                    <WorkspaceArchivedTasksFlatSection
+                      actionsContainer={archivedActionsContainer}
+                      workspaceTabs={workspaceTabs}
+                      activeWorkspacePath={workspacePath}
+                      activeWorkspaceIdentity={workspaceIdentity}
+                      activeTaskId={activeTaskId}
+                      sortBy={taskSortBy}
+                      onSelectTask={onSelectTask}
+                    />
+                  )
                 ) : taskViewMode === "grouped" ? (
                   <WorkspaceGroupedTasksSection
                     workspaceTabs={workspaceTabs}
@@ -1376,10 +1501,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     activeTaskId={activeTaskId}
                     onSelectTask={onSelectTask}
                     onCreateTask={onCreateTask}
-                    onOpenFileTree={(target) => {
-                      setFileTreeTarget(target);
-                      setIsFileTreeOpen(true);
-                    }}
+                    onOpenFileTree={handleOpenWorkspaceFileTree}
                     onCreateGroupActionChange={handleCreateGroupActionChange}
                     onCreateDraftTaskActionChange={handleCreateDraftTaskActionChange}
                     collapsedGroupIds={collapsedGroupedTaskGroupIds}
@@ -1389,14 +1511,26 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     onOpenAutomations={handleOpenAutomationsMain}
                   />
                 ) : taskViewMode === "timeline" ? (
-                  <WorkspaceTimelineTasksSection
-                    workspaceTabs={workspaceTabs}
-                    activeWorkspacePath={workspacePath}
-                    activeWorkspaceIdentity={workspaceIdentity}
-                    activeTaskId={activeTaskId}
-                    taskSortBy={taskSortBy}
-                    onSelectTask={handleTaskRowSelect}
-                  />
+                  logicalDirectory ? (
+                    <ProjectGlobalTaskSection
+                      kind="timeline"
+                      retainedTabs={workspaceTabs}
+                      activeWorkspacePath={workspacePath}
+                      activeWorkspaceIdentity={workspaceIdentity}
+                      activeTaskId={activeTaskId}
+                      sortBy={taskSortBy}
+                      onSelectTask={handleTaskRowSelect}
+                    />
+                  ) : (
+                    <WorkspaceTimelineTasksSection
+                      workspaceTabs={workspaceTabs}
+                      activeWorkspacePath={workspacePath}
+                      activeWorkspaceIdentity={workspaceIdentity}
+                      activeTaskId={activeTaskId}
+                      taskSortBy={taskSortBy}
+                      onSelectTask={handleTaskRowSelect}
+                    />
+                  )
                 ) : (
                   <DndContext
                     sensors={purposeSectionSensors}
@@ -1451,6 +1585,27 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                     </DropdownMenuTrigger>
                                   </ControlHintTooltip>
                                   <DropdownMenuContent align="end" className="min-w-44">
+                                    {logicalDirectory ? (
+                                      <DropdownMenuItem
+                                        disabled={
+                                          !resolveProjectCreationSource(
+                                            logicalDirectory.snapshots,
+                                            workspaceIdentity,
+                                          )
+                                        }
+                                        onSelect={() => {
+                                          const source = resolveProjectCreationSource(
+                                            logicalDirectory.snapshots,
+                                            workspaceIdentity,
+                                          );
+                                          if (source)
+                                            logicalDirectory.editProject(source.source.key);
+                                        }}
+                                      >
+                                        <Plus className="size-4" />
+                                        {intl.formatMessage({ id: "project.create" })}
+                                      </DropdownMenuItem>
+                                    ) : null}
                                     <DropdownMenuItem onSelect={onOpenFolderFromWorkspaceMenu}>
                                       <FolderOpen className="size-4" />
                                       {intl.formatMessage({
@@ -1469,12 +1624,36 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                 </DropdownMenu>
                               }
                             >
-                              {projectWorkspaceTabs.length === 0 ? (
-                                <div className="px-3 py-2 text-ui-base text-foreground-subtle">
-                                  {intl.formatMessage({
-                                    id: "workspaceSidebar.noProjects",
-                                  })}
-                                </div>
+                              {logicalDirectory ? (
+                                <LogicalProjects
+                                  activeWorkspacePath={workspacePath}
+                                  activeWorkspaceIdentity={workspaceIdentity}
+                                  activeTaskId={activeTaskId}
+                                  sortBy={taskSortBy}
+                                  onCreateTask={onCreateTask}
+                                  onSelectTask={handleTaskRowSelect}
+                                  onOpenFiles={(path, identity) =>
+                                    handleOpenWorkspaceFileTree({
+                                      workspacePath: path,
+                                      workspaceIdentity: identity,
+                                      workspaceName:
+                                        path
+                                          .replace(/\\/g, "/")
+                                          .split("/")
+                                          .filter(Boolean)
+                                          .at(-1) || path,
+                                    })
+                                  }
+                                />
+                              ) : null}
+                              {legacyProjectWorkspaceTabs.length === 0 ? (
+                                !logicalDirectory ? (
+                                  <div className="px-3 py-2 text-ui-base text-foreground-subtle">
+                                    {intl.formatMessage({
+                                      id: "workspaceSidebar.noProjects",
+                                    })}
+                                  </div>
+                                ) : null
                               ) : (
                                 <DndContext
                                   sensors={workspaceSensors}
@@ -1485,11 +1664,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                   onDragCancel={handleWorkspaceDragCancel}
                                 >
                                   <SortableContext
-                                    items={projectWorkspaceTabs.map((tab) => tab.id)}
+                                    items={legacyProjectWorkspaceTabs.map((tab) => tab.id)}
                                     strategy={workspaceVerticalListSortingStrategy}
                                   >
                                     <ul data-testid={TID_WORKSPACE_LIST} className="space-y-2 pb-4">
-                                      {projectWorkspaceTabs.map((tab) => {
+                                      {legacyProjectWorkspaceTabs.map((tab) => {
                                         const workspaceKey = buildTaskWorkspaceKey(
                                           tab.workspacePath,
                                           tab.workspaceIdentity,
@@ -1599,20 +1778,46 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                 </ControlHintTooltip>
                               }
                             >
-                              <WorkspaceTimelineTasksSection
-                                workspaceTabs={conversationWorkspaceTabs}
-                                activeWorkspacePath={workspacePath}
-                                activeWorkspaceIdentity={workspaceIdentity}
-                                activeTaskId={activeTaskId}
-                                taskSortBy={taskSortBy}
-                                groupByDate={false}
-                                // conversation backing workspace 只是内部执行路径；用户文案改成“任务”不改变 purpose 语义。
-                                taskRowVariant="default"
-                                emptyMessage={intl.formatMessage({
-                                  id: "workspaceSidebar.noConversations",
-                                })}
-                                onSelectTask={handleTaskRowSelect}
-                              />
+                              {logicalDirectory ? (
+                                <ProjectUnclassifiedTasksSection
+                                  activeWorkspacePath={workspacePath}
+                                  activeWorkspaceIdentity={workspaceIdentity}
+                                  activeTaskId={activeTaskId}
+                                  sortBy={taskSortBy}
+                                  onCreateTask={onCreateTask}
+                                  onSelectTask={handleTaskRowSelect}
+                                  onOpenFiles={(path, identity) =>
+                                    handleOpenWorkspaceFileTree({
+                                      workspacePath: path,
+                                      workspaceIdentity: identity,
+                                      workspaceName: path,
+                                    })
+                                  }
+                                  emptyMessage={
+                                    legacyConversationWorkspaceTabs.length === 0
+                                      ? intl.formatMessage({
+                                          id: "workspaceSidebar.noConversations",
+                                        })
+                                      : undefined
+                                  }
+                                />
+                              ) : null}
+                              {legacyConversationWorkspaceTabs.length > 0 || !logicalDirectory ? (
+                                <WorkspaceTimelineTasksSection
+                                  workspaceTabs={legacyConversationWorkspaceTabs}
+                                  activeWorkspacePath={workspacePath}
+                                  activeWorkspaceIdentity={workspaceIdentity}
+                                  activeTaskId={activeTaskId}
+                                  taskSortBy={taskSortBy}
+                                  groupByDate={false}
+                                  // conversation backing workspace 只是内部执行路径；用户文案改成“任务”不改变 purpose 语义。
+                                  taskRowVariant="default"
+                                  emptyMessage={intl.formatMessage({
+                                    id: "workspaceSidebar.noConversations",
+                                  })}
+                                  onSelectTask={handleTaskRowSelect}
+                                />
+                              ) : null}
                             </WorkspacePurposeSection>
                           ),
                         )}

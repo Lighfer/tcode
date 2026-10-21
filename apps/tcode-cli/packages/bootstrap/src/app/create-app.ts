@@ -1,3 +1,4 @@
+import { loadAppSubagentProfiles } from "./subagent-profiles.js";
 import { subagentProfilesFromSnapshot } from "../subagent-runtime-config.js";
 import { isAbsolute, join, resolve } from "node:path";
 import {
@@ -103,11 +104,7 @@ import { resolveTCodeCustomCommandPrompt } from "../custom-command-prompt.js";
 import { resolveTCodeBuiltinPromptCommandInvocation } from "../builtin-prompt-command.js";
 import { BUILTIN_WORKFLOW_COMMAND_NAME } from "../builtin-workflow-command.js";
 import { collectDisabledPaths } from "../skill-command-overrides.js";
-import {
-  loadPluginAgentTemplates,
-  resolvePluginAgentProfiles,
-  loadTCodeAgentProfiles,
-} from "../subagents.js";
+import { loadPluginAgentTemplates, resolvePluginAgentProfiles } from "../subagents.js";
 import { createRuntimeAiSdkModelExecutionConfig } from "../model-config.js";
 import { ApiProviderModelRuntime } from "./provider-registry-model-runtime.js";
 import {
@@ -222,13 +219,13 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       resolveTCodeRuntimeEnv(options.env ?? process.env) === "development",
     );
     // 初始化与父轮必须使用同一 Host 来源，避免 CLI storage.dir 的另一份定义在首轮消失。
-    const hostSubagentSnapshot = await options.readSubagentRuntimeConfig?.({
-      signal: new AbortController().signal,
-      traceContext,
-    });
-    const tcodeSubagentProfileOutcome = hostSubagentSnapshot
-      ? subagentProfilesFromSnapshot(hostSubagentSnapshot)
-      : await loadTCodeAgentProfiles({ logger, storageRoot, workingDirectory });
+    const { snapshot: hostSubagentSnapshot, outcome: tcodeSubagentProfileOutcome } =
+      await loadAppSubagentProfiles(options, {
+        logger,
+        storageRoot,
+        workingDirectory,
+        traceContext,
+      });
     const tcodeSubagentProfiles = tcodeSubagentProfileOutcome.profiles;
     const pluginOutcome = resolveStartupPlugins({
       cliStorageRoot,
@@ -861,6 +858,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         configResult.config.features.skill && configResult.config.skills.enabled
           ? (options.skillPort ??
             createNodeSkillAdapter({
+              additionalDirectories: options.additionalDirectories,
               extraRoots: configResult.config.skills.roots,
               extraResolvedRoots: [...pluginOutcome.skillRoots, ...bundledSkillRoots],
               disabledPaths: [
@@ -927,6 +925,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
           return builtin.prompt;
         }
         return await resolveTCodeCustomCommandPrompt(text, {
+          additionalDirectories: options.additionalDirectories,
           env: options.env,
           executionPort,
           logger,

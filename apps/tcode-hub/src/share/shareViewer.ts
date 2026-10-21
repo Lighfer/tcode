@@ -28,6 +28,9 @@ export class ShareViewer {
       schema_version: SHARE_SCHEMA_VERSION,
       share: this.publicMetadata(share),
       rows: JSON.parse(share.rowsJson!) as unknown[],
+      ...(share.contentBlocksJson === null
+        ? {}
+        : { content_blocks: JSON.parse(share.contentBlocksJson) as unknown[] }),
       artifacts: this.artifactsWithUrls(share, origin, expiresAt, "url"),
       integrity: this.integrity(share),
     };
@@ -46,6 +49,9 @@ export class ShareViewer {
       import_grant_expires_at: expiresAt,
       share: { ...this.publicMetadata(share), share_id: share.id },
       rows: JSON.parse(share.rowsJson!) as unknown[],
+      ...(share.contentBlocksJson === null
+        ? {}
+        : { content_blocks: JSON.parse(share.contentBlocksJson) as unknown[] }),
       artifacts: this.artifactsWithUrls(share, origin, expiresAt, "download_url"),
       integrity: this.integrity(share),
     };
@@ -100,6 +106,9 @@ export class ShareViewer {
   private integrity(share: ShareRecord) {
     return {
       projection_sha256: share.projectionSha256!,
+      ...(share.contentBlocksSha256 === null
+        ? {}
+        : { content_blocks_sha256: share.contentBlocksSha256 }),
       artifact_set_sha256: share.artifactSetSha256!,
     };
   }

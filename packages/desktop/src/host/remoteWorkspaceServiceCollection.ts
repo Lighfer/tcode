@@ -14,6 +14,7 @@ import {
   ITCodeAgentService,
   ITCodeSessionService,
   IConversationShareService,
+  IProjectService,
   IFileWatcherService,
   IModelSelectionService,
   IProviderSettingsService,
@@ -245,6 +246,8 @@ export function createRemoteWorkspaceServiceCollection(params: {
     .register(ITCodeAgentService, params.connectionServices.tcodeAgentService)
     .register(ITCodeSessionService, remoteTCodeSessionService)
     .register(IConversationShareService, conversationShareService)
+    // 项目组织属于远端 Host，沿现有 attachment 透传；旧端缺少能力时由 UI 保留只读单目录视图。
+    .register(IProjectService, params.connectionServices.projectService)
     .register(IFileWatcherService, params.connectionServices.fileWatcherService)
     // Provider/Model 事实属于目标 Environment。远端 workspace 的选择和设置视图
     // 必须直接读取远端 Registry，不能继续显示 Desktop 本地 Provider。

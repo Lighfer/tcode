@@ -14,6 +14,8 @@ export interface ShareRecord {
   artifactCount: number;
   status: ShareStatus;
   rowsJson: string | null;
+  contentBlocksJson: string | null;
+  contentBlocksSha256: string | null;
   projectionSha256: string | null;
   artifactSetSha256: string | null;
   createdAt: number;
@@ -28,7 +30,7 @@ export interface ShareArtifactRecord {
   descriptorJson: string;
 }
 
-interface ShareSummary extends Omit<ShareRecord, "rowsJson"> {
+interface ShareSummary extends Omit<ShareRecord, "rowsJson" | "contentBlocksJson"> {
   uploadedArtifacts: number;
 }
 
@@ -43,6 +45,8 @@ interface ShareRow {
   artifact_count: number;
   status: ShareStatus;
   rows_json: string | null;
+  content_blocks_json: string | null;
+  content_blocks_sha256: string | null;
   projection_sha256: string | null;
   artifact_set_sha256: string | null;
   created_at: number;
@@ -62,6 +66,8 @@ function toRecord(row: ShareRow): ShareRecord {
     artifactCount: row.artifact_count,
     status: row.status,
     rowsJson: row.rows_json,
+    contentBlocksJson: row.content_blocks_json,
+    contentBlocksSha256: row.content_blocks_sha256,
     projectionSha256: row.projection_sha256,
     artifactSetSha256: row.artifact_set_sha256,
     createdAt: row.created_at,
@@ -86,6 +92,8 @@ type NewPreparation = Pick<
 
 interface ShareConfirmation {
   rowsJson: string;
+  contentBlocksJson?: string | null;
+  contentBlocksSha256?: string | null;
   projectionSha256: string;
   artifactSetSha256: string;
   confirmedAt: number;
@@ -143,13 +151,15 @@ export class ShareStore {
     const result = this.db
       .prepare(
         `UPDATE shares SET status = 'confirmed', rows_json = ?, projection_sha256 = ?,
-           artifact_set_sha256 = ?, confirmed_at = ?, expires_at = ?
+           artifact_set_sha256 = ?, content_blocks_json = ?, content_blocks_sha256 = ?, confirmed_at = ?, expires_at = ?
          WHERE id = ? AND status = 'preparing'`,
       )
       .run(
         confirmation.rowsJson,
         confirmation.projectionSha256,
         confirmation.artifactSetSha256,
+        confirmation.contentBlocksJson ?? null,
+        confirmation.contentBlocksSha256 ?? null,
         confirmation.confirmedAt,
         confirmation.expiresAt,
         id,
@@ -216,7 +226,11 @@ export class ShareStore {
       )
       .all() as unknown as Array<ShareRow & { uploaded: number }>;
     return rows.map((row) => {
-      const { rowsJson: _rowsJson, ...record } = toRecord(row);
+      const {
+        rowsJson: _rowsJson,
+        contentBlocksJson: _contentBlocksJson,
+        ...record
+      } = toRecord(row);
       return { ...record, uploadedArtifacts: row.uploaded };
     });
   }

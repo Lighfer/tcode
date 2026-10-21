@@ -24,6 +24,7 @@ import {
 import {
   tcodeBrowserAmbientContextSchema,
   tcodeProtocolMcpServerSchema,
+  tcodeSessionPersistenceSchema,
 } from "../tcode-protocol/index.js";
 import { sharedContextRefSchema } from "./shared-context-ref.js";
 export type { SharedContextRef } from "./shared-context-ref.js";
@@ -46,7 +47,17 @@ const createSessionRequestedConfigSchema = z.object({
 export const commandPayloadSchemas = {
   // firstInput 缺省 → phase=draft 空会话；携带 → 直接 turnHeader+userInput rows。
   createSession: z.object({
+    // 仅由 Host 消费的组织归属；Host 在交给 CLI 前剥离该字段。
+    projectId: z.string().min(1).nullable().optional(),
+    sessionId: z.string().min(1).optional(),
+    additionalDirectories: z.array(z.string().min(1)).max(256).optional(),
     workspaceId: z.string(),
+    // 兼容 Host 任务门面的原创建配置；普通 UI 缺省继续创建 deferred 草稿。
+    persistence: tcodeSessionPersistenceSchema.optional(),
+    parentSessionId: z.string().min(1).optional(),
+    toolAllowlist: z.array(z.string().min(1)).optional(),
+    toolDenylist: z.array(z.string().min(1)).optional(),
+    titleGenerationEnabled: z.boolean().optional(),
     firstInput: z
       .object({
         text: z.string(),

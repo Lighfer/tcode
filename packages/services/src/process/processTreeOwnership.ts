@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import { resolveLinuxProcessOwnership } from "#src/process/linuxProcessOwnership.js";
 import {
   captureProcessTreeSnapshot,
   filterCurrentProcessIdentities,
@@ -135,6 +136,9 @@ export async function resolveCurrentOwnedIdentitiesAsync(
   options: ProcessTreeTerminatorOptions,
   allowRootDiscovery = true,
 ): Promise<ProcessTreeOwnershipResolution> {
+  if (process.platform === "linux") {
+    return await resolveLinuxProcessOwnership(child, knownIdentities, options, allowRootDiscovery);
+  }
   if (process.platform !== "win32") {
     return resolveCurrentOwnedIdentities(child, knownIdentities, options, allowRootDiscovery);
   }

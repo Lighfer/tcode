@@ -1,7 +1,8 @@
 /* eslint-disable max-lines -- HTTP、WebSocket 与静态资源路由集中注册，保持同一鉴权顺序。 */
 import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { basename, extname, relative, resolve, sep } from "node:path";
+import * as nodePath from "node:path";
+import { basename, extname, resolve } from "node:path";
 import { hostname } from "node:os";
 import { Hono, type Context } from "hono";
 import { serve } from "@hono/node-server";
@@ -252,9 +253,20 @@ function isStaticFallbackAllowed(pathname: string): boolean {
   return !isTokenProtectedPath(pathname);
 }
 
-function isInsideDirectory(root: string, candidate: string): boolean {
-  const diff = relative(root, candidate);
-  return diff === "" || (!diff.startsWith("..") && !diff.includes(`..${sep}`));
+/** 盘符限定路径会绕过 Windows 当前根目录，必须在 resolve 前拒绝。 */
+export function isPathDriveQualified(pathname: string): boolean {
+  return /^[a-zA-Z]:/.test(pathname);
+}
+
+/** 跨盘 relative 会返回绝对路径，不能仅用上级目录前缀判断是否越界。 */
+export function isInsideDirectory(
+  root: string,
+  candidate: string,
+  pathApi: Pick<typeof nodePath, "relative" | "isAbsolute" | "sep"> = nodePath,
+): boolean {
+  const diff = pathApi.relative(root, candidate);
+  if (pathApi.isAbsolute(diff)) return false;
+  return diff === "" || (!diff.startsWith("..") && !diff.includes(`..${pathApi.sep}`));
 }
 
 async function resolveStaticFile(
@@ -265,6 +277,8 @@ async function resolveStaticFile(
   const root = resolve(staticRoot);
   const normalizedPathname = pathname === "/" ? "/index.html" : pathname;
   const relativePath = decodeURIComponent(normalizedPathname).replace(/^\/+/, "");
+  // 解码后的盘符相对路径也会切换磁盘，拒绝后不进入 SPA 首页兜底。
+  if (isPathDriveQualified(relativePath)) return null;
   let candidate = resolve(root, relativePath);
   if (!isInsideDirectory(root, candidate)) {
     return null;
@@ -368,7 +382,7 @@ export function createHttpServer(
 
     try {
       const backend = await createRemoteBackend(body);
-      const connection = await connectRemote(backend);
+      const connection = await connectRemote(backend, { identityTarget: body });
       if (closing) {
         await connection.disposeAndWait();
         return c.json({ error: "服务端正在退出" }, 503);

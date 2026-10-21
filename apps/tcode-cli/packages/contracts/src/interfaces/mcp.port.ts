@@ -427,6 +427,10 @@ export interface McpPort {
   /** 可信配置派生的稳定来源与现有连接代际。断线时不签发新页面凭证。 */
   onAppConnectionInvalidated?(serverName: string, listener: () => void): () => void;
   appConnectionSnapshot?(serverName: string): { identity: string; generation: number } | null;
+  /** 仅等待已有连接，返回前校验原连接与租约仍有效；不会重建或提升权限。 */
+  waitForAppConnection?(
+    serverName: string,
+  ): Promise<{ identity: string; generation: number } | null>;
 
   connectConfiguredServers(
     servers: Record<string, McpServerConfig>,

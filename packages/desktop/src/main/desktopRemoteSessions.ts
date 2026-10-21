@@ -4,6 +4,7 @@ import { BrowserWindow, MessageChannelMain } from "electron";
 import type { MessagePortMain, UtilityProcess as ElectronUtilityProcess } from "electron";
 import {
   buildRemoteWorkspaceIdentity,
+  sanitizeRemoteConnectionLog,
   buildRemoteEnvironmentKey,
   buildSshRemoteHostKey,
   HostMessageTypes,
@@ -157,7 +158,7 @@ export function createRemoteWorkspaceSessionManager(options: {
       sessionId: payload.sessionId,
       level: payload.level,
       source: "window-host-controller",
-      message: payload.message,
+      message: sanitizeRemoteConnectionLog(payload.message),
       // 改造曾把完整 ISO 时间直接交给连接日志 UI，长时间戳会挤压 flex 日志列并换行。
       // 这里恢复既有的紧凑时钟展示契约，Host 的 requestId 路由和原始日志内容保持不变。
       timestamp: new Date().toLocaleTimeString(undefined, {

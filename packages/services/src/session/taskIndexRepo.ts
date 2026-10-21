@@ -1,8 +1,14 @@
+import { Emitter } from "@tcode/rpc";
+import { resolveRemoteTaskStorageRef, expandRemoteWorkspaceScopes } from "./remoteTaskIdentity.js";
 import {
   isTasksStorageMigrated,
   isTasksStoragePrepared,
 } from "#src/session/tasksDatabase/prepared.js";
 /* eslint-disable max-lines -- task 索引仓库集中维护 sqlite schema、查询和状态写入，迁移稳定后再按读写职责拆分。 */
+import {
+  initializeTasksDatabase,
+  waitForTasksDatabaseInitialization,
+} from "#src/session/tasksDatabase/admission.js";
 import { mkdir } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
@@ -53,7 +59,7 @@ function appendTCodeAgentIndexedProviderFilter(
 }
 type DatabaseSyncInstance = InstanceType<typeof DatabaseSync>;
 
-interface TaskIndexRow {
+export interface TaskIndexRow {
   workspace_key: string;
   workspace_path: string;
   workspace_identity: string | null;
@@ -202,7 +208,7 @@ function resolveTaskIndexRowWorkspaceIdentity(row: TaskIndexRow): string | undef
   return undefined;
 }
 
-function rowToMeta(row: TaskIndexRow): TCodeTaskMeta {
+export function rowToMeta(row: TaskIndexRow): TCodeTaskMeta {
   const workspaceIdentity = resolveTaskIndexRowWorkspaceIdentity(row);
   try {
     const parsed = tcodeTaskMetaSchema.safeParse(JSON.parse(row.meta_json));
@@ -482,7 +488,26 @@ export class TaskIndexRepo {
   constructor(
     private readonly startupDbPath?: string,
     private readonly startupBusyTimeoutMs = 5000,
+    /** 仅原远端持库服务接纳空身份历史行，本机保持严格 key 查询。 */
+    private readonly legacyRemoteIdentity = false,
   ) {}
+  private readonly changeEmitter = new Emitter<void>();
+  /** 仅通知权威索引发生变化，读取者不能把该事件当作任务事实副本。 */
+  readonly onDidChange = this.changeEmitter.event;
+  private projectStorageHooks?: {
+    prepare(db: DatabaseSyncInstance): Promise<void>;
+    admitTask(
+      db: DatabaseSyncInstance,
+      task: { workspacePath: string; workspaceIdentity?: string; taskId: string },
+    ): void;
+  };
+  /** 启动装配注入同库组织适配，所有业务读取和写入先等待迁移完成。 */
+  configureProjectStorage(hooks: NonNullable<TaskIndexRepo["projectStorageHooks"]>): void {
+    if (this.projectStorageHooks && this.projectStorageHooks !== hooks)
+      throw new Error("项目存储重复配置");
+    if (this.initializePromise) throw new Error("项目存储必须在索引初始化前配置");
+    this.projectStorageHooks = hooks;
+  }
   private db: DatabaseSyncInstance | null = null;
   private dbPath: string | null = null;
   private initializePromise: Promise<void> | null = null;
@@ -494,13 +519,16 @@ export class TaskIndexRepo {
       this.close();
     }
     if (!this.initializePromise) {
-      this.initializePromise = this.initialize(path).catch((error) => {
-        // 释放失败连接；迁移后修复可能已部分提交，重试仍走原幂等初始化。
-        this.close();
-        throw error;
-      });
+      this.initializePromise = initializeTasksDatabase(path, () => this.initialize(path)).catch(
+        (error) => {
+          // 释放失败连接；迁移后修复可能已部分提交，重试仍走原幂等初始化。
+          this.close();
+          throw error;
+        },
+      );
     }
     await this.initializePromise;
+    await waitForTasksDatabaseInitialization(path);
   }
 
   close(options?: { throwOnError?: boolean }): void {
@@ -530,11 +558,15 @@ export class TaskIndexRepo {
       this.db.exec("PRAGMA synchronous = NORMAL");
     }
     // Worker 已完成该路径的原始准备，业务连接不再重复全表修复。
-    if (isTasksStoragePrepared(path, this.db)) return;
+    if (isTasksStoragePrepared(path, this.db)) {
+      await this.projectStorageHooks?.prepare(this.db);
+      return;
+    }
     if (!isTasksStorageMigrated(path, this.db)) runTasksDatabaseMigrations(this.db);
     this.backfillOffPeakTaskMarkers();
     this.backfillOffPeakGroupMemberships();
     this.cleanupDeletedTaskGroupingReferences();
+    await this.projectStorageHooks?.prepare(this.db);
   }
 
   /**
@@ -643,6 +675,11 @@ export class TaskIndexRepo {
     }
   }
 
+  /** 项目组织适配器只借用同一连接；初始化与关闭仍由此仓库拥有。 */
+  getProjectStorageConnection(): DatabaseSyncInstance {
+    return this.getDatabase();
+  }
+
   private getDatabase(): DatabaseSyncInstance {
     if (!this.db) {
       throw new Error("task index sqlite 尚未初始化");
@@ -650,12 +687,30 @@ export class TaskIndexRepo {
     return this.db;
   }
 
+  /** 每次读写由原库解析历史主键，不能靠 UI 缓存猜测旧任务归属。 */
+  private storageTaskRef<
+    T extends { workspacePath: string; workspaceIdentity?: string; taskId: string },
+  >(ref: T): T {
+    return this.legacyRemoteIdentity ? resolveRemoteTaskStorageRef(this.getDatabase(), ref) : ref;
+  }
+  private storageWorkspaceKey(ref: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    taskId?: string;
+  }): string {
+    return workspaceKey(ref.taskId ? this.storageTaskRef({ ...ref, taskId: ref.taskId }) : ref);
+  }
+  private storageWorkspaceScopes<T extends { workspacePath: string; workspaceIdentity?: string }>(
+    scopes: readonly T[],
+  ): T[] {
+    return this.legacyRemoteIdentity ? expandRemoteWorkspaceScopes(scopes) : [...scopes];
+  }
   private writeKey(params: {
     workspacePath: string;
     workspaceIdentity?: string;
     taskId: string;
   }): string {
-    return `${workspaceKey(params)}\u0000${params.taskId}`;
+    return `${this.storageWorkspaceKey(params)}\u0000${params.taskId}`;
   }
 
   private enqueueWrite<T>(
@@ -664,7 +719,19 @@ export class TaskIndexRepo {
   ): Promise<T> {
     const key = this.writeKey(params);
     const previous = this.writeChains.get(key) ?? Promise.resolve();
-    const result = previous.catch(() => undefined).then(operation);
+    const result = previous
+      .catch(() => undefined)
+      .then(async () => {
+        // 排队期间可能有另一连接开始升级；真正写 SQL 前再次等待，避免旧队列卡住异步备份。
+        await waitForTasksDatabaseInitialization(
+          this.dbPath ?? this.startupDbPath ?? getTasksIndexDatabasePath(),
+        );
+        return operation();
+      });
+    void result.then(
+      () => this.changeEmitter.fire(),
+      () => undefined,
+    );
     const completion = result.then(
       () => undefined,
       () => undefined,
@@ -712,7 +779,7 @@ export class TaskIndexRepo {
         FROM tasks
         WHERE workspace_key = ? AND task_id = ?`,
       )
-      .get(workspaceKey(params), params.taskId) as TaskIndexRow | undefined;
+      .get(this.storageWorkspaceKey(params), params.taskId) as TaskIndexRow | undefined;
     return row ?? null;
   }
 
@@ -814,7 +881,7 @@ export class TaskIndexRepo {
   ): void {
     const missingTasks = tasks
       .filter((task) => {
-        const member = memberByTaskKey.get(taskNodeKey(task));
+        const member = memberByTaskKey.get(taskNodeKey(this.storageTaskRef(task)));
         return Boolean(member) && member?.sort_order === null;
       })
       .sort((left, right) => {
@@ -847,7 +914,7 @@ export class TaskIndexRepo {
     this.getDatabase().exec("BEGIN IMMEDIATE");
     try {
       for (const task of missingTasks) {
-        const memberKey = taskNodeKey(task);
+        const memberKey = taskNodeKey(this.storageTaskRef(task));
         const member = memberByTaskKey.get(memberKey);
         if (!member) {
           continue;
@@ -879,7 +946,7 @@ export class TaskIndexRepo {
     const normalizedDays = Math.max(1, Math.floor(params.olderThanDays));
     const cutoff = Date.now() - normalizedDays * 24 * 60 * 60 * 1000;
     const where = [
-      "workspace_key = ?",
+      "workspace_key IN (SELECT value FROM json_each(?))",
       "deleted = 0",
       "archived = 0",
       "pinned = 0",
@@ -887,7 +954,10 @@ export class TaskIndexRepo {
       "updated_at < ?",
       "task_status = 'completed'",
     ];
-    const args: Array<string | number> = [workspaceKey(params), cutoff];
+    const args: Array<string | number> = [
+      JSON.stringify(this.storageWorkspaceScopes([params]).map(workspaceKey)),
+      cutoff,
+    ];
     if (params.provider) {
       appendTCodeAgentIndexedProviderFilter(where, args, params.provider);
     }
@@ -929,7 +999,7 @@ export class TaskIndexRepo {
     const archiveTask = this.getDatabase().prepare(
       `UPDATE tasks
       SET archived = 1
-      WHERE workspace_key = ? AND task_id = ?`,
+      WHERE workspace_key IN (SELECT value FROM json_each(?)) AND task_id = ?`,
     );
     this.getDatabase().exec("BEGIN IMMEDIATE");
     try {
@@ -940,6 +1010,14 @@ export class TaskIndexRepo {
     } catch (error) {
       this.getDatabase().exec("ROLLBACK");
       throw error;
+    }
+    if (this.legacyRemoteIdentity && params.workspacePath && params.workspaceIdentity) {
+      for (const row of rows)
+        this.storageTaskRef({
+          workspacePath: params.workspacePath,
+          workspaceIdentity: params.workspaceIdentity,
+          taskId: row.task_id,
+        });
     }
     return rows.map(rowToMeta);
   }
@@ -1139,6 +1217,8 @@ export class TaskIndexRepo {
   }
 
   private writeRecord(record: TaskIndexWriteRecord): TCodeTaskMeta {
+    // 运行态继续使用完整身份，持久化仍写原历史行，不能在索引同步时另插副本。
+    record = { ...record, meta: this.storageTaskRef(record.meta) };
     // searchable_text 传 undefined 表示"不动现有值"。读一次 row 拿到当前值，
     // 否则 ON CONFLICT 时 excluded.searchable_text 会被赋成空字符串，把已索引正文清空。
     const existing =
@@ -1235,7 +1315,7 @@ export class TaskIndexRepo {
           meta_json = excluded.meta_json`,
       )
       .run({
-        workspace_key: workspaceKey(record.meta),
+        workspace_key: this.storageWorkspaceKey(record.meta),
         workspace_path: record.meta.workspacePath,
         workspace_identity: record.meta.workspaceIdentity ?? null,
         task_id: record.meta.taskId,
@@ -1262,6 +1342,8 @@ export class TaskIndexRepo {
         searchable_text: searchableText,
         meta_json: serializeMetaJson(record.meta),
       });
+    // CLI 事实与首次组织归属沿同一原写入事务提交，不另插虚假 task。
+    this.projectStorageHooks?.admitTask(this.getDatabase(), record.meta);
     const persisted = this.getTaskRow(record.meta);
     if (!persisted) {
       throw new Error(`task index 写入后缺少 task: ${record.meta.taskId}`);
@@ -1308,6 +1390,7 @@ export class TaskIndexRepo {
   ): Promise<{ meta: TCodeTaskMeta; initializedGroupedOrder: boolean }> {
     await this.ensureReady();
     return this.enqueueWrite(params.meta, () => {
+      params = { ...params, meta: this.storageTaskRef(params.meta) };
       const database = this.getDatabase();
       if (initializeGroupedAtTop) database.exec("BEGIN IMMEDIATE");
       try {
@@ -1451,7 +1534,7 @@ export class TaskIndexRepo {
       )
       .run(
         params.groupId,
-        workspaceKey(meta),
+        this.storageWorkspaceKey(meta),
         meta.workspacePath,
         meta.workspaceIdentity ?? null,
         meta.taskId,
@@ -1568,6 +1651,8 @@ export class TaskIndexRepo {
     workspaceIdentity?: string;
     taskId: string;
     patch: TaskIndexStatePatch;
+    /** 前台完成补写只消费对应事实版本，防止旧完成把新运行标为未读。 */
+    expectedUpdatedAt?: number;
   }): Promise<TCodeTaskMeta> {
     await this.ensureReady();
     return this.enqueueWrite(params, () => {
@@ -1586,6 +1671,17 @@ export class TaskIndexRepo {
           throw new Error(`task index 中不存在 task: ${params.taskId}`);
         }
         const current = rowToMeta(row);
+        if (
+          params.expectedUpdatedAt !== undefined &&
+          (row.updated_at !== params.expectedUpdatedAt ||
+            !isTerminalTaskStatus(current.status) ||
+            row.archived === 1 ||
+            row.unread_at !== null)
+        ) {
+          // 已有提醒不重新分配 marker，多个窗口看到同一完成也不能反复推高版本。
+          if (transactional) database.exec("COMMIT");
+          return current;
+        }
         // 毫秒时间戳可能让同一 task 的两个逻辑未读得到相同版本，
         // 且清除 unreadAt 后只看当前值会再次复用旧版本。必须在 SQLite 写锁内
         // 基于不会随清除重置的持久 watermark 分配严格递增 marker。
@@ -1676,11 +1772,10 @@ export class TaskIndexRepo {
     await this.ensureReady();
     // listTaskMetas 支持不传 workspacePath 查询全部任务，但 workspaceKey 只接受必填路径。
     // 先把可选入参收窄成明确的 workspace target，避免类型层把全量查询和 workspace 查询混在一起。
-    const targetWorkspaceKey = params.workspacePath
-      ? workspaceKey({
-          workspacePath: params.workspacePath,
-          workspaceIdentity: params.workspaceIdentity,
-        })
+    const targetWorkspaceKeys = params.workspacePath
+      ? this.storageWorkspaceScopes([
+          { workspacePath: params.workspacePath, workspaceIdentity: params.workspaceIdentity },
+        ]).map(workspaceKey)
       : null;
     const rows = this.getDatabase()
       .prepare(
@@ -1708,7 +1803,7 @@ export class TaskIndexRepo {
           searchable_text,
           meta_json
         FROM tasks
-        WHERE (@workspace_key IS NULL OR workspace_key = @workspace_key)
+        WHERE (@workspace_keys IS NULL OR workspace_key IN (SELECT value FROM json_each(@workspace_keys)))
           AND (@include_deleted = 1 OR deleted = 0)
           -- 按请求指定的 runtime provider 过滤；迁移来源另存于 migration_source。
           AND (@provider IS NULL OR provider = @provider)
@@ -1717,7 +1812,7 @@ export class TaskIndexRepo {
         ORDER BY updated_at DESC, created_at DESC, task_id DESC`,
       )
       .all({
-        workspace_key: targetWorkspaceKey,
+        workspace_keys: targetWorkspaceKeys ? JSON.stringify(targetWorkspaceKeys) : null,
         include_deleted: params.includeDeleted ? 1 : 0,
         provider: params.provider ?? null,
         pinned: typeof params.pinned === "boolean" ? (params.pinned ? 1 : 0) : null,
@@ -1738,21 +1833,18 @@ export class TaskIndexRepo {
     provider?: TCodeProvider;
   }): Promise<string[]> {
     await this.ensureReady();
-    const workspaceKeyValue = workspaceKey({
-      workspacePath: params.workspacePath,
-      workspaceIdentity: params.workspaceIdentity,
-    });
+    const workspaceKeysValue = this.storageWorkspaceScopes([params]).map(workspaceKey);
     const rows = this.getDatabase()
       .prepare(
         `SELECT task_id
         FROM tasks
-        WHERE workspace_key = @workspace_key
+        WHERE workspace_key IN (SELECT value FROM json_each(@workspace_keys))
           AND deleted = 1
           AND (@provider IS NULL OR provider = @provider)
         ORDER BY task_id`,
       )
       .all({
-        workspace_key: workspaceKeyValue,
+        workspace_keys: JSON.stringify(workspaceKeysValue),
         provider: params.provider ?? null,
       }) as Array<{ task_id: string }>;
     return rows.map((row) => row.task_id);
@@ -1802,7 +1894,9 @@ export class TaskIndexRepo {
     params: TCodeTaskListQuery & { provider?: TCodeProvider },
   ): Promise<TCodeTaskListResult> {
     await this.ensureReady();
-    const workspaceKeys = normalizeWorkspaceKeys(params.workspaceScopes);
+    const workspaceKeys = normalizeWorkspaceKeys(
+      this.storageWorkspaceScopes(params.workspaceScopes),
+    );
     if (workspaceKeys.length === 0) {
       return { items: [], total: 0, hasMore: false };
     }
@@ -1878,7 +1972,9 @@ export class TaskIndexRepo {
       .all(...listArgs) as unknown as TaskIndexRow[];
     const workspacePurposeByKey = new Map(
       params.workspaceScopes.flatMap((scope) =>
-        scope.workspacePurpose ? [[workspaceKey(scope), scope.workspacePurpose] as const] : [],
+        scope.workspacePurpose
+          ? [[this.storageWorkspaceKey(scope), scope.workspacePurpose] as const]
+          : [],
       ),
     );
 
@@ -2031,6 +2127,7 @@ export class TaskIndexRepo {
   }
 
   private initializeGroupedTaskAtTopReady(params: TCodeGroupedTaskRef): boolean {
+    params = this.storageTaskRef(params);
     const row = this.getTaskRow(params);
     if (!row || row.deleted === 1 || row.archived === 1 || row.pinned === 1) {
       return false;
@@ -2043,7 +2140,7 @@ export class TaskIndexRepo {
         WHERE workspace_key = ? AND task_id = ?
         LIMIT 1`,
       )
-      .get(workspaceKey(params), params.taskId) as { found: number } | undefined;
+      .get(this.storageWorkspaceKey(params), params.taskId) as { found: number } | undefined;
     const nodeKey = taskOrderNodeKey(params);
     const existingTopOrder = database
       .prepare(
@@ -2078,7 +2175,9 @@ export class TaskIndexRepo {
     await this.ensureReady();
     const includeAllWorkspaces = params.includeAllWorkspaces === true;
     const requestedWorkspaceScopes = normalizeWorkspaceBootstrapScopes(params.workspaceScopes);
-    const workspaceKeys = normalizeWorkspaceKeys(params.workspaceScopes);
+    const workspaceKeys = normalizeWorkspaceKeys(
+      this.storageWorkspaceScopes(params.workspaceScopes),
+    );
     const activeTaskWhere = [
       "deleted = 0",
       "archived = 0",
@@ -2226,7 +2325,7 @@ export class TaskIndexRepo {
         groupTasks.sort((left, right) => compareGroupTasks(left, right, memberByTaskKey));
       }
       for (const task of groupTasks) {
-        groupedVisibleTaskKeys.add(taskNodeKey(task));
+        groupedVisibleTaskKeys.add(taskNodeKey(this.storageTaskRef(task)));
       }
       const order = orderByNodeKey.get(`group:${group.id}`);
       return {
@@ -2238,7 +2337,7 @@ export class TaskIndexRepo {
     });
 
     for (const task of activeTaskByKey.values()) {
-      const key = taskNodeKey(task);
+      const key = taskNodeKey(this.storageTaskRef(task));
       if (memberByTaskKey.has(key) || groupedVisibleTaskKeys.has(key)) {
         continue;
       }
@@ -2265,7 +2364,9 @@ export class TaskIndexRepo {
     workspaceScopes: Array<{ workspacePath: string; workspaceIdentity?: string }>;
   }): Promise<TCodeGroupedTaskViewStructure> {
     await this.ensureReady();
-    const visibleWorkspaceKeys = new Set(normalizeWorkspaceKeys(params.workspaceScopes));
+    const visibleWorkspaceKeys = new Set(
+      normalizeWorkspaceKeys(this.storageWorkspaceScopes(params.workspaceScopes)),
+    );
     const bootstrapRows = this.getDatabase()
       .prepare(
         `SELECT workspace_key, group_id
@@ -2366,7 +2467,19 @@ export class TaskIndexRepo {
     params: TCodeGroupedTaskViewOrderInput & { provider?: TCodeProvider },
   ): Promise<TCodeGroupedTaskView> {
     await this.ensureReady();
-    const workspaceKeys = new Set(normalizeWorkspaceKeys(params.workspaceScopes));
+    params = {
+      ...params,
+      topLevelNodes: params.topLevelNodes.map((node) =>
+        node.type === "task" ? { ...node, task: this.storageTaskRef(node.task) } : node,
+      ),
+      groups: params.groups.map((group) => ({
+        ...group,
+        taskRefs: group.taskRefs.map((task) => this.storageTaskRef(task)),
+      })),
+    };
+    const workspaceKeys = new Set(
+      normalizeWorkspaceKeys(this.storageWorkspaceScopes(params.workspaceScopes)),
+    );
     const now = Date.now();
     const database = this.getDatabase();
 
@@ -2378,7 +2491,7 @@ export class TaskIndexRepo {
       ).map((row) => row.group_id),
     );
     const validateTaskRef = (task: TCodeGroupedTaskRef): string | null => {
-      const key = workspaceKey(task);
+      const key = this.storageWorkspaceKey(task);
       if (!workspaceKeys.has(key)) {
         throw new Error("Grouped task order 包含当前 scope 外的 task");
       }
@@ -2497,7 +2610,7 @@ export class TaskIndexRepo {
       }
       for (const group of visibleGroups) {
         group.taskRefs.forEach((taskRef, index) => {
-          const targetWorkspaceKey = workspaceKey(taskRef);
+          const targetWorkspaceKey = this.storageWorkspaceKey(taskRef);
           upsertMembership.run(
             group.groupId,
             targetWorkspaceKey,

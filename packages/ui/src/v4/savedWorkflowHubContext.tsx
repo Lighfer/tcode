@@ -13,6 +13,8 @@ import type { TCodeSavedWorkflowScope } from "@tcode/shared";
 import type { SavedWorkflowLaunchTarget } from "@/settings/saved-workflows/useSavedWorkflowLauncher.js";
 
 export interface SavedWorkflowHubTarget {
+  /** 旧调用缺省时保持无项目来源，新调用由父任务的持库归属提供。 */
+  projectId?: string | null;
   name: string;
   scope: TCodeSavedWorkflowScope;
   /** 项目档所属的项目；全局档忽略它（中枢的全局组不按项目分）。 */

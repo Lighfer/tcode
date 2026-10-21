@@ -77,6 +77,8 @@ export function useSavedWorkflowPromote(params: {
             type: "createSession",
             payload: {
               workspaceId: launchWorkspaceId(target),
+              // 提升通过首条输入创建新任务，必须沿用被提升工作流所属的逻辑项目。
+              projectId: target.projectId ?? null,
               firstInput: { text: buildSavedWorkflowPromotePrompt(request) },
             },
             sessionId: null,

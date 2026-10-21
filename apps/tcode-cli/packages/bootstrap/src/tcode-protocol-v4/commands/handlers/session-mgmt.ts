@@ -22,8 +22,8 @@ import {
 /**
  * createSession：回落面最后一项的原生化。
  * 语义决策（原生层持有）：
- * - draft 语义：新会话一律 deferred（不进 sqlite），首条发送时由 prompt-turn 提升
- *   immediate——record 创建钩子固定传 deferred，提升逻辑不在钩子里。
+ * - draft 语义：UI 缺省新会话 deferred，首条发送时由 prompt-turn 提升 immediate。
+ *   Host 兼容门面可显式传递原有持久化策略；提升仍由同一运行时拥有。
  * - firstInput 可选：有则经原生 prompt turn 提交（与 sendText 同一条写路径——
  *   draft 提升/提交即返/ready 边界三个语义免费获得），不再经旧 sendPrompt op。
  * - workspaceId：本地工作区 = workspacePath（Workspace Identity 约束的本地 fallback）；
@@ -48,7 +48,17 @@ async function createSession(
     throw new V4InputAdmissionRejectedError("proto.invalidPayload", "input must not be empty");
   }
   const { sessionId } = await host.createSessionRecord({
+    ...(payload.sessionId ? { sessionId: payload.sessionId } : {}),
+    creationCommand: { clientId: envelope.clientId, commandId: envelope.commandId },
+    ...(payload.additionalDirectories
+      ? { additionalDirectories: payload.additionalDirectories }
+      : {}),
     workspaceId: payload.workspaceId,
+    persistence: payload.persistence,
+    parentSessionId: payload.parentSessionId,
+    toolAllowlist: payload.toolAllowlist,
+    toolDenylist: payload.toolDenylist,
+    titleGenerationEnabled: payload.titleGenerationEnabled,
     mcpServers: payload.mcpServers,
     offPeakToolEnabled: payload.offPeakToolEnabled,
     dynamicWorkflowEnabled: payload.dynamicWorkflowEnabled,

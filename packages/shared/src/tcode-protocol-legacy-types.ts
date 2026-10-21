@@ -91,6 +91,15 @@ export const tcodeSessionKindSchema = z.enum([
   "subagent_child",
   "nested_workflow_child",
 ]);
+/** 辅助会话不拥有主任务组织状态，目录范围从其持久化父链解析。 */
+export function isAuxiliarySessionKind(kind: string | undefined): boolean {
+  return isReadonlyAgentSessionKind(kind) || kind === "selection_side_chat";
+}
+
+/** 由 Agent 或工作流驱动的子会话只读；选区辅助对话仍可继续输入。 */
+export function isReadonlyAgentSessionKind(kind: string | undefined): boolean {
+  return kind === "subagent_child" || kind === "workflow_child" || kind === "nested_workflow_child";
+}
 export const tcodeSessionGoalSchema = z
   .object({
     sessionId: nonEmptyString,

@@ -1,3 +1,4 @@
+import { createMcpAppAccess } from "./mcp-app-access.js";
 import { updateUiLocaleInFileConfig, type ConfigResult } from "@tcode/adapters/config";
 import {
   McpResourceSubscribeUnsupportedError,
@@ -57,6 +58,7 @@ type SessionFacade = Pick<
   | "close"
   | "callMcpToolForUi"
   | "getMcpAppConnectionSnapshot"
+  | "waitForMcpAppConnection"
   | "onMcpAppConnectionInvalidated"
   | "replaceMcpAppProvidedTools"
   | "connectMcpServer"
@@ -458,9 +460,7 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       if (!deps.mcpPort?.unsubscribeResourcesBySubscriber) return 0;
       return deps.mcpPort.unsubscribeResourcesBySubscriber(subscriberKeyPrefix);
     },
-    onMcpAppConnectionInvalidated: (name, listener) =>
-      deps.mcpPort?.onAppConnectionInvalidated?.(name, listener) ?? (() => {}),
-    getMcpAppConnectionSnapshot: (name) => deps.mcpPort?.appConnectionSnapshot?.(name) ?? null,
+    ...createMcpAppAccess(deps.mcpPort),
     callMcpToolForUi: async (serverName, toolName, args, options) => {
       if (!deps.mcpPort) {
         throw new Error("MCP is disabled");

@@ -6,6 +6,7 @@ import { logger } from "@/logger.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useTCodeSessionStore, selectWorkspaceTCodeState } from "@/store/tcodeSessionStore.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
+import { useTabStoreApi } from "@/store/TabStoreProvider.js";
 import {
   buildTaskEntityKey,
   buildTaskListCacheDescriptor,
@@ -201,6 +202,8 @@ export function useWorkspaceTaskLists(params: {
   defaultVisibleLimit: number;
 }) {
   const baseServices = useBaseWorkspaceServices();
+  const tabStoreApi = useTabStoreApi();
+  const baseHostIdentity = useRemoteWorkspaceSessionStore((state) => state.baseHostIdentity);
   const sessionsById = useRemoteWorkspaceSessionStore((state) => state.sessionsById);
   const sessionIdByWorkspaceIdentity = useRemoteWorkspaceSessionStore(
     (state) => state.sessionIdByWorkspaceIdentity,
@@ -211,10 +214,11 @@ export function useWorkspaceTaskLists(params: {
   const serviceResolverState = useMemo(
     () => ({
       sessionsById,
+      baseHostIdentity,
       sessionIdByWorkspaceIdentity,
       sessionIdByWorkspacePath,
     }),
-    [sessionIdByWorkspaceIdentity, sessionIdByWorkspacePath, sessionsById],
+    [baseHostIdentity, sessionIdByWorkspaceIdentity, sessionIdByWorkspacePath, sessionsById],
   );
   const setQueryResults = useTaskQueryCacheStore((state) => state.setQueryResults);
   const resultsByQueryKey = useTaskQueryCacheStore((state) => state.resultsByQueryKey);
@@ -691,6 +695,13 @@ export function useWorkspaceTaskLists(params: {
           }
           syncTaskUnreadFromStatusWorkspaceEvent({
             activeWorkspace: activeWorkspaceRef.current,
+            readActiveWorkspace: () => {
+              const state = tabStoreApi.getState();
+              const tab = state.tabs.find((item) => item.id === state.activeTabId);
+              return tab?.kind === "workspace"
+                ? { workspacePath: tab.workspacePath, workspaceIdentity: tab.workspaceIdentity }
+                : null;
+            },
             event,
             service: shard.services.tcodeTaskService,
           });
@@ -720,7 +731,7 @@ export function useWorkspaceTaskLists(params: {
         disposable.dispose();
       }
     };
-  }, [workspaceEventSubscriptionSignature]);
+  }, [tabStoreApi, workspaceEventSubscriptionSignature]);
 
   const groups = useMemo(() => {
     const result = buildWorkspaceTaskListDisplayGroups({

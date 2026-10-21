@@ -2,6 +2,8 @@ import type { SessionCreateSource } from "@tcode/shared";
 import type { GroupedDraftTaskState } from "@/store/tcodeSessionStoreTypes.js";
 
 export interface PendingCommandClientContext {
+  /** 首发恢复线索保留项目草稿作用域，不能在同 cwd 的另一项目展示或消费。 */
+  draftScopeId?: string;
   workspace?: {
     workspacePath: string;
     workspaceIdentity?: string;
@@ -37,6 +39,11 @@ export function isPendingCommandForWorkspace(
   entry: WorkspaceScopedPendingCommand,
   workspacePath: string,
   workspaceIdentity?: string,
+  draftScopeId?: string,
 ): boolean {
-  return resolvePendingCommandWorkspaceKey(entry) === (workspaceIdentity?.trim() || workspacePath);
+  return (
+    resolvePendingCommandWorkspaceKey(entry) === (workspaceIdentity?.trim() || workspacePath) &&
+    (draftScopeId === undefined ||
+      (entry.clientContext?.draftScopeId ?? "__draft__") === draftScopeId)
+  );
 }

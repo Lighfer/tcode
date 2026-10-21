@@ -1,3 +1,4 @@
+import { createBufferedTerminalOutputEmitter } from "./terminalOutputBuffer.js";
 import { accessSync, chmodSync, constants, existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, release } from "node:os";
@@ -378,7 +379,8 @@ export function createTerminalService(dependencies: {
       });
       const nodePty = await loadNodePtyModule();
       ensureNodePtySpawnHelperExecutable();
-      const dataEmitter = new Emitter<string>();
+      const terminalOutput = createBufferedTerminalOutputEmitter();
+      const dataEmitter = terminalOutput.emitter;
       const exitEmitter = new Emitter<number>();
 
       let p: IPty;
@@ -397,7 +399,7 @@ export function createTerminalService(dependencies: {
         );
       }
 
-      p.onData((data) => dataEmitter.fire(data));
+      p.onData((data) => terminalOutput.push(data));
       p.onExit(({ exitCode }) => {
         exitEmitter.fire(exitCode);
         dataEmitter.dispose();

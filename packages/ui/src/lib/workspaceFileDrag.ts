@@ -5,6 +5,8 @@ export const WORKSPACE_FILE_ADD_TO_CHAT_EVENT = "tcode:add-workspace-file-to-cha
 export const WORKSPACE_FILE_DRAG_STATE_EVENT = "tcode:workspace-file-drag-state";
 
 export interface WorkspaceFileDragPayload {
+  /** 可选的目标输入框作用域，异步预览动作不能注入另一个项目。 */
+  draftScopeKey?: string;
   type: "file" | "directory";
   workspacePath: string;
   workspaceIdentity?: string;
@@ -74,6 +76,7 @@ function parseWorkspaceFileDragPayload(
       ...(typeof workspaceIdentity === "string" && workspaceIdentity.trim()
         ? { workspaceIdentity }
         : {}),
+      ...(typeof parsed.draftScopeKey === "string" ? { draftScopeKey: parsed.draftScopeKey } : {}),
     };
   } catch {
     return null;

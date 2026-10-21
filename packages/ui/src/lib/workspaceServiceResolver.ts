@@ -1,3 +1,4 @@
+import { getRemoteWorkspaceHostIdentity } from "@tcode/shared";
 import type { IServiceAccessor } from "@tcode/services";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 
@@ -9,6 +10,8 @@ interface WorkspaceServiceTarget {
 }
 
 export interface WorkspaceServiceResolverState<TServices = IServiceAccessor> {
+  /** Web 根服务自己确认的远端来源；桌面本机根服务没有此标记。 */
+  baseHostIdentity?: string | null;
   sessionsById: Record<string, { services: TServices }>;
   sessionIdByWorkspaceIdentity: Record<string, string>;
   sessionIdByWorkspacePath: Record<string, string>;
@@ -61,7 +64,13 @@ export function resolveWorkspaceServices(
   // 这种状态不能落回 baseServices，否则会用本机 sqlite 查询远端 workspace 并缓存空结果；
   // 这里统一要求远端目标必须解析到远端 session 后才返回 services。
   if (isRemoteWorkspace) {
-    const services = remoteSessionId ? state.sessionsById[remoteSessionId]?.services : undefined;
+    const services = remoteSessionId
+      ? state.sessionsById[remoteSessionId]?.services
+      : state.baseHostIdentity &&
+          target.workspaceIdentity &&
+          getRemoteWorkspaceHostIdentity(target.workspaceIdentity) === state.baseHostIdentity
+        ? baseServices
+        : undefined;
     return services
       ? {
           services,

@@ -1,3 +1,5 @@
+import { createUuid } from "@tcode/shared";
+import { buildComposerScopeKey } from "@/lib/composerScope.js";
 /* oxlint-disable eslint(max-lines) -- 附件采集、分 scope 上传调度和生命周期必须在同一 hook 中原子收口。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast.js";
@@ -71,6 +73,7 @@ interface UploadTarget {
 interface UploadQueueEntry {
   scopeKey: string;
   attachmentId: string;
+  operationId: string;
 }
 
 export interface ComposerAttachmentsApi {
@@ -93,13 +96,19 @@ export interface ComposerAttachmentsApi {
   removeAttachment: (id: string) => void;
   retryAttachment: (id: string) => void;
   /** 发送成功只清冻结的附件 id；不传表示用户主动清空整个附件区。 */
-  clearAttachments: (attachmentIds?: readonly string[]) => void;
+  clearAttachments: (
+    attachmentIds?: readonly string[],
+    operationIds?: ReadonlyMap<string, string>,
+  ) => void;
   /** 把已由 session 接管的 queue refs 原样恢复为 ready chips；不触发 upload/adopt。 */
   restoreSessionOwnedAttachments: (attachments: readonly AttachmentRef[]) => boolean;
   /** 只返回已 ready ref；任一附件未就绪时返回 null 作 submit 二次门禁。 */
   prepareForSend: () => Promise<AttachmentRef[] | null>;
   /** sendText accepted 后才移交远端暂存内容，发送失败时仍由草稿持有。 */
-  adoptSentAttachments: (attachmentIds: readonly string[]) => Promise<void>;
+  adoptSentAttachments: (
+    attachmentIds: readonly string[],
+    operationIds?: ReadonlyMap<string, string>,
+  ) => Promise<void>;
   setAttachmentError: (message: string | null) => void;
 }
 
@@ -141,7 +150,7 @@ function buildScopeKey(
   workspaceIdentity: string | undefined,
   scopeId: string,
 ): string {
-  return `${workspaceIdentity?.trim() || workspacePath}\u0000${scopeId}`;
+  return buildComposerScopeKey(workspacePath, workspaceIdentity, scopeId);
 }
 
 function isAbortError(error: unknown): boolean {
@@ -262,15 +271,30 @@ export function useComposerAttachments(
   );
 
   const enqueueUpload = useCallback((targetScopeKey: string, attachmentId: string) => {
-    const exists = uploadQueueRef.current.some(
-      (entry) => entry.scopeKey === targetScopeKey && entry.attachmentId === attachmentId,
+    const item = readComposerAttachmentScope(targetScopeKey).find(
+      (candidate) => candidate.id === attachmentId,
     );
-    if (!exists) uploadQueueRef.current.push({ scopeKey: targetScopeKey, attachmentId });
+    if (!item) return;
+    const exists = uploadQueueRef.current.some(
+      (entry) =>
+        entry.scopeKey === targetScopeKey &&
+        entry.attachmentId === attachmentId &&
+        entry.operationId === item.operationId,
+    );
+    if (!exists)
+      uploadQueueRef.current.push({
+        scopeKey: targetScopeKey,
+        attachmentId,
+        operationId: item.operationId,
+      });
     queueMicrotask(() => pumpQueueRef.current());
   }, []);
 
   const finishWithReady = useCallback(
     (targetScopeKey: string, attachmentId: string, ref: AttachmentRef, staged: boolean) => {
+      const completedOperationId = readComposerAttachmentScope(targetScopeKey).find(
+        (item) => item.id === attachmentId,
+      )?.operationId;
       updateItem(targetScopeKey, attachmentId, (item) => ({
         ...item,
         uploadStatus: "ready",
@@ -286,10 +310,14 @@ export function useComposerAttachments(
       if (previousTimer !== undefined) window.clearTimeout(previousTimer);
       const timer = window.setTimeout(() => {
         completeTimersRef.current.delete(timerKey);
-        updateItem(targetScopeKey, attachmentId, (item) => ({
-          ...item,
-          showComplete: false,
-        }));
+        updateItem(targetScopeKey, attachmentId, (item) =>
+          item.operationId !== completedOperationId
+            ? item
+            : {
+                ...item,
+                showComplete: false,
+              },
+        );
       }, COMPOSER_ATTACHMENT_COMPLETE_VISIBLE_MS);
       completeTimersRef.current.set(timerKey, timer);
     },
@@ -298,12 +326,31 @@ export function useComposerAttachments(
 
   const runUpload = useCallback(
     async (targetScopeKey: string, attachmentId: string, target: UploadTarget) => {
+      const original = readComposerAttachmentScope(targetScopeKey).find(
+        (item) => item.id === attachmentId,
+      );
+      if (
+        !original ||
+        !target.sessionId ||
+        (original.uploadStatus !== "queued" && original.uploadStatus !== "waitingSession") ||
+        (original.uploadSessionId && original.uploadSessionId !== target.sessionId)
+      )
+        return;
+      const operationId = original.operationId;
+      const isCurrentUpload = () =>
+        readComposerAttachmentScope(targetScopeKey).some(
+          (item) =>
+            item.id === attachmentId &&
+            item.operationId === operationId &&
+            item.uploadSessionId === target.sessionId,
+        );
       const controllerKey = `${targetScopeKey}\u0000${attachmentId}`;
       const controller = new AbortController();
       controllersRef.current.set(controllerKey, controller);
       updateItem(targetScopeKey, attachmentId, (item) => ({
         ...item,
         uploadStatus: "uploading",
+        uploadSessionId: target.sessionId,
         uploadProgress: Math.min(item.uploadProgress, 99),
         uploadError: undefined,
         uploadErrorKind: undefined,
@@ -324,7 +371,8 @@ export function useComposerAttachments(
           }
           progressSubscription = target.transferService.onDynamicProgress(item.operationId)(
             (progress) => {
-              if (controllersRef.current.get(controllerKey) !== controller) return;
+              if (controllersRef.current.get(controllerKey) !== controller || !isCurrentUpload())
+                return;
               updateItem(targetScopeKey, attachmentId, (current) => ({
                 ...current,
                 uploadStatus: progress.phase === "committing" ? "committing" : current.uploadStatus,
@@ -346,7 +394,8 @@ export function useComposerAttachments(
             mime: item.mimeType,
             sizeBytes: item.sizeBytes,
           });
-          if (controllersRef.current.get(controllerKey) !== controller) return;
+          if (controllersRef.current.get(controllerKey) !== controller || !isCurrentUpload())
+            return;
           // 远端 ServiceAccessor 曾错误注入本地 transfer service，并返回
           // staged:false + host localPath。远端 Agent 无法读取该路径，因此必须阻止发送。
           if (!result.staged) {
@@ -381,7 +430,8 @@ export function useComposerAttachments(
           {
             signal: controller.signal,
             onProgress(progress) {
-              if (controllersRef.current.get(controllerKey) !== controller) return;
+              if (controllersRef.current.get(controllerKey) !== controller || !isCurrentUpload())
+                return;
               updateItem(targetScopeKey, attachmentId, (current) => ({
                 ...current,
                 uploadStatus: progress.phase === "committing" ? "committing" : "uploading",
@@ -394,10 +444,14 @@ export function useComposerAttachments(
           },
         );
         if (!ref) throw new Error("附件缺少可读取内容");
-        if (controllersRef.current.get(controllerKey) !== controller) return;
+        if (controllersRef.current.get(controllerKey) !== controller || !isCurrentUpload()) return;
         finishWithReady(targetScopeKey, attachmentId, ref, false);
       } catch (error) {
-        if (controllersRef.current.get(controllerKey) !== controller || controller.signal.aborted) {
+        if (
+          controllersRef.current.get(controllerKey) !== controller ||
+          controller.signal.aborted ||
+          !isCurrentUpload()
+        ) {
           return;
         }
         const current = readComposerAttachmentScope(targetScopeKey).find(
@@ -445,7 +499,7 @@ export function useComposerAttachments(
           const timerKey = `${targetScopeKey}\u0000${attachmentId}`;
           const timer = window.setTimeout(() => {
             retryTimersRef.current.delete(timerKey);
-            enqueueUpload(targetScopeKey, attachmentId);
+            if (isCurrentUpload()) enqueueUpload(targetScopeKey, attachmentId);
           }, COMPOSER_ATTACHMENT_AUTO_RETRY_DELAY_MS);
           retryTimersRef.current.set(timerKey, timer);
         } else {
@@ -484,13 +538,18 @@ export function useComposerAttachments(
       const item = readComposerAttachmentScope(entry.scopeKey).find(
         (candidate) => candidate.id === entry.attachmentId,
       );
-      if (!item || (item.uploadStatus !== "queued" && item.uploadStatus !== "waitingSession")) {
+      if (
+        !item ||
+        item.operationId !== entry.operationId ||
+        (item.uploadStatus !== "queued" && item.uploadStatus !== "waitingSession")
+      ) {
         continue;
       }
       const target = targetsRef.current.get(entry.scopeKey);
       const waitingForRemoteSession = Boolean(
         target && item.localPath && isRemoteAttachmentTarget(target) && !target.remoteSessionId,
       );
+      if (item.uploadSessionId && item.uploadSessionId !== target?.sessionId) continue;
       if (!target?.sessionId || waitingForRemoteSession) {
         updateItem(entry.scopeKey, entry.attachmentId, (current) => ({
           ...current,
@@ -506,10 +565,39 @@ export function useComposerAttachments(
 
   useEffect(() => {
     const current = readComposerAttachmentScope(scopeKey);
+    // 新的预热会话不能复用旧会话上传引用；保留 File 和 object URL，换操作 ID 后重新上传。
+    for (const item of current) {
+      if (
+        item.referenceOwnership === "session" ||
+        item.localZeroCopy ||
+        item.adopted ||
+        item.uploadSessionId === attachmentSessionId ||
+        (item.uploadSessionId == null && item.uploadStatus === "waitingSession")
+      )
+        continue;
+      const key = scopeKey + "\u0000" + item.id;
+      controllersRef.current.get(key)?.abort();
+      controllersRef.current.delete(key);
+      if (item.staged)
+        void promptAttachmentTransferService.cleanup(item.operationId).catch(() => {});
+      updateItem(scopeKey, item.id, (candidate) => ({
+        ...candidate,
+        operationId: "prompt-attachment-" + item.id + "-" + createUuid(),
+        uploadSessionId: attachmentSessionId,
+        uploadStatus: "waitingSession",
+        uploadProgress: 0,
+        uploadError: undefined,
+        uploadErrorKind: undefined,
+        attachmentRef: undefined,
+        staged: false,
+        adopted: false,
+        showComplete: false,
+      }));
+    }
     const remoteTargetReady =
       !isRemoteAttachmentTarget({ remoteSessionId, workspaceIdentity }) || Boolean(remoteSessionId);
     if (attachmentSessionId && remoteTargetReady) {
-      for (const item of current) {
+      for (const item of readComposerAttachmentScope(scopeKey)) {
         if (item.uploadStatus === "waitingSession") {
           updateItem(scopeKey, item.id, (candidate) => ({
             ...candidate,
@@ -576,6 +664,8 @@ export function useComposerAttachments(
           updateItem(targetScopeKey, item.id, (current) => ({
             ...current,
             uploadStatus: "waitingSession",
+            // 同一 sessionId 的运行时恢复也换操作身份，使旧 owner 的进度和完成回包失效。
+            operationId: "prompt-attachment-" + current.id + "-" + createUuid(),
             uploadProgress: 0,
             ...(silent
               ? { uploadError: undefined, uploadErrorKind: undefined }
@@ -652,6 +742,7 @@ export function useComposerAttachments(
           ...attachment,
           referenceOwnership: "composer",
           operationId: `prompt-attachment-${attachment.id}`,
+          uploadSessionId: target?.sessionId,
           uploadStatus: localZeroCopy ? "ready" : target?.sessionId ? "queued" : "waitingSession",
           uploadProgress: localZeroCopy ? 100 : 0,
           ...(localZeroCopy && attachment.localPath
@@ -966,10 +1057,12 @@ export function useComposerAttachments(
   );
 
   const clearAttachments = useCallback(
-    (attachmentIds?: readonly string[]) => {
+    (attachmentIds?: readonly string[], operationIds?: ReadonlyMap<string, string>) => {
       const ids = attachmentIds ? new Set(attachmentIds) : null;
       const current = readComposerAttachmentScope(scopeKey).filter(
-        (item) => !ids || ids.has(item.id),
+        (item) =>
+          (!ids || ids.has(item.id)) &&
+          (!operationIds || operationIds.get(item.id) === item.operationId),
       );
       const target = targetsRef.current.get(scopeKey);
       for (const item of current) {
@@ -994,9 +1087,14 @@ export function useComposerAttachments(
       }
       // ACK 到达后清空整个 scope，会顺手删除等待期间新加入的附件。
       uploadQueueRef.current = uploadQueueRef.current.filter(
-        (entry) => entry.scopeKey !== scopeKey || (ids !== null && !ids.has(entry.attachmentId)),
+        (entry) =>
+          entry.scopeKey !== scopeKey ||
+          !current.some(
+            (item) => item.id === entry.attachmentId && item.operationId === entry.operationId,
+          ),
       );
-      commitScope(scopeKey, (items) => (ids ? items.filter((item) => !ids.has(item.id)) : []));
+      const cleared = new Set(current.map((item) => item.id));
+      commitScope(scopeKey, (items) => items.filter((item) => !cleared.has(item.id)));
       setAttachmentError(null);
     },
     [commitScope, scopeKey],
@@ -1040,17 +1138,33 @@ export function useComposerAttachments(
 
   const prepareForSend = useCallback(async (): Promise<AttachmentRef[] | null> => {
     const current = readComposerAttachmentScope(scopeKey);
-    if (current.some((item) => item.uploadStatus !== "ready" || !item.attachmentRef)) {
+    const target = targetsRef.current.get(scopeKey);
+    if (
+      current.some(
+        (item) =>
+          item.uploadStatus !== "ready" ||
+          !item.attachmentRef ||
+          (item.referenceOwnership === "composer" &&
+            !item.localZeroCopy &&
+            item.uploadSessionId !== target?.sessionId),
+      )
+    ) {
       return null;
     }
     return current.flatMap((item) => (item.attachmentRef ? [item.attachmentRef] : []));
   }, [scopeKey]);
 
   const adoptSentAttachments = useCallback(
-    async (attachmentIds: readonly string[]): Promise<void> => {
+    async (
+      attachmentIds: readonly string[],
+      operationIds?: ReadonlyMap<string, string>,
+    ): Promise<void> => {
       const ids = new Set(attachmentIds);
       // 移交边界必须与本次 Submission 一致，不把下一条消息的附件提前交给 Session。
-      const current = readComposerAttachmentScope(scopeKey).filter((item) => ids.has(item.id));
+      const current = readComposerAttachmentScope(scopeKey).filter(
+        (item) =>
+          ids.has(item.id) && (!operationIds || operationIds.get(item.id) === item.operationId),
+      );
       const target = targetsRef.current.get(scopeKey);
       for (const item of current) {
         if (item.staged && !item.adopted) {
@@ -1062,7 +1176,7 @@ export function useComposerAttachments(
           }
           updateItem(scopeKey, item.id, (candidate) => ({
             ...candidate,
-            adopted: true,
+            adopted: candidate.operationId === item.operationId ? true : candidate.adopted,
           }));
         }
       }
@@ -1076,7 +1190,13 @@ export function useComposerAttachments(
       attachmentError,
       composerDragKind,
       hasAttachments: attachments.length > 0,
-      hasUnreadyAttachments: attachments.some((item) => item.uploadStatus !== "ready"),
+      hasUnreadyAttachments: attachments.some(
+        (item) =>
+          item.uploadStatus !== "ready" ||
+          (item.referenceOwnership === "composer" &&
+            !item.localZeroCopy &&
+            item.uploadSessionId !== attachmentSessionId),
+      ),
       isDraggingOverComposer,
       attachmentInputRef,
       openAttachmentPicker,
@@ -1100,6 +1220,7 @@ export function useComposerAttachments(
       attachmentError,
       adoptSentAttachments,
       attachments,
+      attachmentSessionId,
       composerDragKind,
       clearAttachments,
       restoreSessionOwnedAttachments,

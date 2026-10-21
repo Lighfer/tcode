@@ -36,3 +36,9 @@
 - View 报 `account-connection-unavailable` 且没有 effectiveSelection 时，发送按钮不可用。
 - 回合进行中再切模发送：不调用 `switchModelConfig`；新消息随 sendText 排队，当前回合模型不变。
 - 发送前 CAS 连续 stale 或 dispatch 失败：正文照常发出，不把草稿还回输入框。
+
+## 合并模型和思考选择（ZCode 3.16.2）
+
+Composer 使用单一菜单显示供应商、模型和思考档位，沿现有 onSelectModel/onSelectThought 更新同一草稿所有者。菜单不维护第二份选择；滑杆的每一格对应模型真实 option 值，按目录顺序展示，不能按名称推断等级。无模型也保留管理入口，单档位不展示可调滑杆。键盘、焦点恢复、窄屏供应商导航沿既有组件。
+
+同一 Host 重新解析期间只保留可展示的目录，不把旧 effectiveSelection 视为新请求 ready。提交门禁维持等待当前解析结果；正文、附件和新的显式选择不因目录刷新回滚。不同 Host 不共享目录缓存。本轮不接入官方账号切换、团队套餐或加速卡。

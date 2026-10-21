@@ -219,8 +219,16 @@ export async function openMcpUiInstance(
 ) {
   const params = parseParams(tcodeMcpUiOpenInstanceParamsSchema, rawParams);
   const record = requireSession(context, params.sessionId, { operation: "mcp/uiOpenInstance" });
-  const source = record.app.getMcpAppConnectionSnapshot(params.serverName);
-  if (!source) throw new ProtocolRequestError(-32001, "MCP App connection is unavailable");
+  // 会话 ready 可能早于 MCP 握手；初次等待之后再次验证，不复活被关闭或换代的来源。
+  const source = await record.app.waitForMcpAppConnection(params.serverName);
+  const current = record.app.getMcpAppConnectionSnapshot(params.serverName);
+  if (
+    context.sessions.get(params.sessionId) !== record ||
+    !source ||
+    current?.identity !== source.identity ||
+    current.generation !== source.generation
+  )
+    throw new ProtocolRequestError(-32001, "MCP 应用连接不可用");
   const lease = mcpUiInstances.open(
     {
       workspace: params.workspace.workspaceIdentity?.trim() || params.workspace.workspacePath,

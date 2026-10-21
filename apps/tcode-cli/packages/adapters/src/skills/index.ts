@@ -1,3 +1,4 @@
+import { resolveSkillAlias } from "./alias.js";
 import { resolveHubSkillContent } from "@tcode/shared/node";
 // ============================================================
 // Node Skill Adapter
@@ -221,7 +222,7 @@ export class NodeSkillAdapter implements SkillPort {
 
     // 第三方/旧版 skill 常带 version、homepage 等扩展字段。
     // 这些字段不影响加载，不再作为 warning 暴露，只保留 safeToAutoLoad 的保守判断。
-    const pluginAlias = await this.resolvePluginSkillAlias(name, root);
+    const pluginAlias = await resolveSkillAlias(name, root, (path) => this.resolvePluginName(path));
 
     return {
       name,
@@ -250,21 +251,6 @@ export class NodeSkillAdapter implements SkillPort {
     // UI 可能把 symlink 目标真实路径写入 config，而 agent 从 ~/.tcode/skills 的链接路径扫描。
     // 同时比对扫描路径和真实路径，避免同一个 SKILL.md 因路径形态不同绕过禁用开关。
     return this.disabledPaths.has(canonicalPath);
-  }
-
-  private async resolvePluginSkillAlias(
-    skillName: string,
-    root: SkillRoot,
-  ): Promise<Pick<SkillMetadata, "pluginId" | "pluginName" | "qualifiedName"> | undefined> {
-    if (root.source !== "plugin") return undefined;
-    const pluginName = await this.resolvePluginName(root.path);
-    if (!pluginName) return undefined;
-
-    return {
-      ...(root.pluginId ? { pluginId: root.pluginId } : {}),
-      pluginName,
-      qualifiedName: `${pluginName}:${skillName}`,
-    };
   }
 
   private async resolvePluginName(skillRootPath: string): Promise<string | undefined> {

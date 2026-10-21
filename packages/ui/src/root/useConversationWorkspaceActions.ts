@@ -52,7 +52,7 @@ export function useConversationWorkspaceActions({
       // “对话 +”是显式目标，不应被当前 split pane / workbench group 的项目绑定覆盖。
       useWorkbenchGroupStore.getState().deactivateActiveGroup();
       usePaneLayoutStore.getState().resetToPrimaryPane();
-      useTCodeSessionStore.getState().startDraft(path);
+      useTCodeSessionStore.getState().startDraft(path, undefined, undefined, { projectId: null });
     } catch {
       // handleResolveConversationWorkspace 已记录错误并保留当前 workspace。
     }

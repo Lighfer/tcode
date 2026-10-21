@@ -30,6 +30,8 @@ import {
 } from "@/settings/saved-workflows/useSavedWorkflowLauncher.js";
 
 export interface WorkflowRunSaveTarget {
+  /** 再次运行时的新任务归属，与磁盘工作流文件地址分开传递。 */
+  projectId?: string | null;
   workspacePath: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;
@@ -89,11 +91,12 @@ export function useWorkflowRunSave(host: WorkflowRunSaveHost): WorkflowRunSaveCo
 
   const target = useMemo<WorkflowRunSaveTarget>(
     () => ({
+      projectId: host.projectId ?? null,
       workspacePath: host.workspacePath,
       ...(host.workspaceIdentity ? { workspaceIdentity: host.workspaceIdentity } : {}),
       ...(resolution.remoteSessionId ? { remoteSessionId: resolution.remoteSessionId } : {}),
     }),
-    [host.workspacePath, host.workspaceIdentity, resolution.remoteSessionId],
+    [host.projectId, host.workspacePath, host.workspaceIdentity, resolution.remoteSessionId],
   );
   const workspaceKey = useMemo(
     () =>
@@ -184,6 +187,7 @@ export function useWorkflowRunSave(host: WorkflowRunSaveHost): WorkflowRunSaveCo
       const destination = launchTarget ?? target;
       const result = await launcher.launch(
         {
+          projectId: destination.projectId ?? null,
           workspacePath: destination.workspacePath,
           ...(destination.workspaceIdentity
             ? { workspaceIdentity: destination.workspaceIdentity }

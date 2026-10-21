@@ -9,7 +9,7 @@ import {
 
 /** 独立 CLI 的磁盘 loader 复用共享纯解析器，保留原文件配置来源。 */
 export function parseRuntimeSubagentConfig(configuration: {
-  documents: { content: string; path: string; source: "user" | "project" }[];
+  documents: { content: string; path: string; source: "user" | "project"; namespace?: string }[];
   state: SubagentRuntimeState;
 }) {
   const profiles: AgentProfile[] = [];
@@ -18,7 +18,12 @@ export function parseRuntimeSubagentConfig(configuration: {
     const result = parseAgentProfileFromMarkdown(document);
     if (result.diagnostic) diagnostics.push(result.diagnostic);
     if (!result.profile) continue;
-    profiles.push(result.profile);
+    // 附加目录使用限定名称；权限过滤仍由共享 Markdown 解析器按 project 来源执行。
+    profiles.push(
+      document.namespace
+        ? { ...result.profile, name: `${document.namespace}/${result.profile.name}` }
+        : result.profile,
+    );
   }
   return {
     ...resolveSubagentRuntimeProfiles(profiles, configuration.state),

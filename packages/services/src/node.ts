@@ -1,3 +1,7 @@
+import { projectRemoteTaskIndex } from "./session/remoteTaskIndexProjection.js";
+export { createRemoteWorkspaceIdentityAccess } from "./remoteWorkspaceIdentityAccess.js";
+import { createProjectService, IProjectService } from "./project/index.js";
+import { createProjectStorage } from "./project-storage/index.js";
 import { createDynamicWorkflowClientConfig, normalizeDynamicWorkflowMode } from "@tcode/shared";
 export { localRuntimeNetworkCapture } from "./tcode-agent/localRuntimeNetworkCapture.js";
 import { IGenUiService } from "./gen-ui/contract.js";
@@ -31,7 +35,7 @@ import {
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
   HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME,
 } from "@tcode/provider-node";
-import { getAppConfigDir as resolveAppConfigDir } from "./paths.js";
+import { getAppConfigDir as resolveAppConfigDir, getTCodeDataRootDir } from "./paths.js";
 export {
   HubClientControlSupervisor,
   type HubClientControlOptions,
@@ -1901,6 +1905,62 @@ export function createLocalServices(options: {
     },
   };
   const tcodeAgentService = createTCodeAgentService({
+    legacyRemoteTaskIdentity: isDesktopAttachedRemote,
+    // 仅组织预留经过此回调；CLI 持久任务事实仍由原同步器落库。
+    prepareSessionCreation: async (target) => {
+      const repository = await projectStorage.repository();
+      const task = {
+        workspacePath: target.workspacePath,
+        workspaceIdentity: target.workspaceIdentity,
+        taskId: target.sessionId,
+      };
+      const existing = repository.resolveSessionDirectories(task);
+      // 首发预留是原请求的事实；任务移动或项目删除后，重复接纳仍复用原执行快照。
+      if (existing.creationProjectId !== undefined) {
+        if (existing.creationProjectId !== target.projectId)
+          throw new Error("同一新建请求不能改选所属项目");
+        return existing.additionalDirectories;
+      }
+      if (target.projectId && existing.projectId === target.projectId)
+        return existing.additionalDirectories;
+      // 首次创建以所属 Host 的当前主目录为准，不能只靠 Renderer 点击时的存在性检查。
+      // 已预留的重试复用原配置，项目软删除或后续编辑不能改变同一 command 的结果。
+      const prepared = target.projectId
+        ? await projectService.prepareSession({ projectId: target.projectId })
+        : null;
+      if (prepared && prepared.workspacePath !== target.workspacePath)
+        throw new Error("项目主目录已变化，请重新进入新任务");
+      return repository.reserveCreatedTask({
+        task,
+        projectId: target.projectId,
+        additionalDirectories: prepared?.additionalDirectories ?? target.additionalDirectories,
+      }).additionalDirectories;
+    },
+    resolveSessionDirectories: async (target) =>
+      (await projectStorage.repository()).resolveSessionDirectories({
+        ...target,
+        taskId: target.sessionId,
+      }).additionalDirectories,
+    resolveAutomationProject: async (target) => {
+      const repository = await projectStorage.repository();
+      if (target.targetTaskId) {
+        // CronCreate 只能继承真正绑定的父任务；不能让模型提交任意项目 ID。
+        const task = await taskIndexRepo.getTaskMeta({ ...target, taskId: target.targetTaskId });
+        const directories = repository.resolveSessionDirectories({
+          ...target,
+          taskId: target.targetTaskId,
+        });
+        // 首轮工具调用可能早于索引投影落库；同一 Host 的首发预留已经能够证明归属。
+        if (!task && directories.creationProjectId === undefined)
+          throw new Error("定时任务绑定的原任务不存在");
+        return directories.projectId;
+      }
+      if (!target.projectId) return null;
+      const prepared = await projectService.prepareSession({ projectId: target.projectId });
+      if (prepared.workspacePath !== target.workspacePath)
+        throw new Error("定时任务所属项目主目录已变化，请重新选择项目");
+      return target.projectId;
+    },
     resolveDynamicWorkflowClientConfig: async () =>
       createDynamicWorkflowClientConfig("onDemand", "default"),
     ...(!isDesktopAttachedRemote
@@ -2150,7 +2210,20 @@ export function createLocalServices(options: {
   // mapServiceEvent 路径，导致 task_complete 永远不会写回 sqlite，侧边栏 spinner 不停。
   // 在 services 层装配一个共享的 taskIndexRepo + syncer，session 任意入口都会唤醒
   // shadow 订阅，把 runtime 终态收敛进 sqlite。
-  const taskIndexRepo = new TaskIndexRepo();
+  const taskIndexRepo = isDesktopAttachedRemote
+    ? projectRemoteTaskIndex(new TaskIndexRepo(undefined, 5000, true))
+    : new TaskIndexRepo();
+  const projectStorage = createProjectStorage({
+    database: taskIndexRepo,
+    // 控制端设置不能在远端变成本地目录项目；远端目录仍经所属 attachment 显式选择。
+    settings: () =>
+      isDesktopAttachedRemote
+        ? Promise.resolve({ lastWorkspaceSession: [] })
+        : settingService.get(),
+    backupDirectory: join(getTCodeDataRootDir(), "backup"),
+    remoteSingleRoot: isDesktopAttachedRemote,
+    warn: (message) => createServiceLogger("project-storage").warn(undefined, message),
+  });
   const tcodeTaskIndexSyncer = createTCodeTaskIndexSyncer({
     agentService: tcodeAgentService,
     taskIndexRepo,
@@ -2218,6 +2291,13 @@ export function createLocalServices(options: {
   const fileService = createFileService({
     workspaceFileSearchFilter: options?.workspaceFileSearchFilter,
   });
+  const projectService = createProjectService({
+    repository: projectStorage.repository,
+    workspaceDirectory: join(getTCodeDataRootDir(), "workspace"),
+    remoteSingleRoot: isDesktopAttachedRemote,
+    onDidChangeTasks: taskIndexRepo.onDidChange,
+    directories: { home: async () => homedir(), read: (params) => fileService.readdir(params) },
+  });
   const mediaPreviewService = createMediaPreviewService({
     fileService,
     authorizeLocalMediaPreviewPath: options?.authorizeLocalMediaPreviewPath,
@@ -2244,6 +2324,7 @@ export function createLocalServices(options: {
   // services 集合建好后在 return 前统一登记进 sharedSqliteRepos 侧表
   const sqliteReposToClose: Array<{ close(): void }> = [];
   const services = new ServiceCollection()
+    .register(IProjectService, projectService)
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)
     .register(IGitService, gitService)

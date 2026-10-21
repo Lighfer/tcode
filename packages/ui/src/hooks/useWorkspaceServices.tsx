@@ -1,3 +1,4 @@
+import { getRemoteWorkspaceHostIdentity } from "@tcode/shared";
 import type { IServiceAccessor } from "@tcode/services";
 import { Event, ProxyChannel, type IChannel } from "@tcode/rpc";
 import { useMemo } from "react";
@@ -57,12 +58,15 @@ function resolveWorkspaceServicesForTarget(params: {
   baseServices: IServiceAccessor | null;
   sessionsById: Record<string, Pick<RemoteWorkspaceSession, "services">>;
   isRemoteTarget: boolean;
+  baseRemoteReady?: boolean;
 }): IServiceAccessor {
   const resolvedServices = params.resolvedRemoteSessionId
     ? (params.sessionsById[params.resolvedRemoteSessionId]?.services ?? null)
-    : params.isRemoteTarget
-      ? getDisconnectedRemoteServices()
-      : params.baseServices;
+    : params.baseRemoteReady
+      ? params.baseServices
+      : params.isRemoteTarget
+        ? getDisconnectedRemoteServices()
+        : params.baseServices;
 
   if (params.isRemoteTarget && !resolvedServices) {
     return getDisconnectedRemoteServices();
@@ -182,6 +186,15 @@ export function useWorkspaceServicesResolution(
       workspaceTabs: state.tabs.filter(isWorkspaceTab),
     }),
   );
+  const baseHostIdentity = useRemoteWorkspaceSessionStore((state) => state.baseHostIdentity);
+  // 只有根服务自己确认的相同 authority 才可复用；桌面本机根服务没有此标记。
+  const baseRemoteReady = Boolean(
+    baseHostIdentity &&
+    !resolvedRemoteSessionId &&
+    (!workspaceIdentity
+      ? !remoteTarget && !preferredRemoteSessionId
+      : getRemoteWorkspaceHostIdentity(workspaceIdentity) === baseHostIdentity),
+  );
   const resolvedServices = useRemoteWorkspaceSessionStore((state) =>
     resolveWorkspaceServicesForTarget({
       currentContextServices,
@@ -189,10 +202,11 @@ export function useWorkspaceServicesResolution(
       baseServices: state.baseServices,
       sessionsById: state.sessionsById,
       isRemoteTarget,
+      baseRemoteReady,
     }),
   );
   const connectionKind = isRemoteTarget
-    ? resolvedRemoteSessionId
+    ? resolvedRemoteSessionId || baseRemoteReady
       ? "remote-ready"
       : "remote-waiting"
     : "local-ready";

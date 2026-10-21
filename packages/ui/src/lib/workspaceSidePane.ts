@@ -47,6 +47,23 @@ export interface GitSidePaneTab {
   openedAt?: number;
 }
 
+export interface FileManagerTarget {
+  workspacePath: string;
+  workspaceName?: string;
+  workspaceIdentity?: string;
+  workspaceRemoteSessionId?: string;
+  revealPath?: string;
+  temporaryExternalDirectory?: boolean;
+}
+export interface FileManagerSidePaneTab {
+  id: string;
+  type: "file-manager";
+  ownerTaskId?: string | null;
+  workspaceKey?: string | null;
+  openedAt?: number;
+  target: FileManagerTarget;
+  source: CodeViewerSource | null;
+}
 export interface CodeViewerSidePaneTab {
   id: string;
   type: "code-viewer";
@@ -532,6 +549,7 @@ export type WorkspaceSidePaneTab =
   | BrowserSidePaneTab
   | BrowserPermissionsSidePaneTab
   | GitSidePaneTab
+  | FileManagerSidePaneTab
   | CodeViewerSidePaneTab
   | TreemappingSidePaneTab
   | WhiteboardSidePaneTab
@@ -2408,4 +2426,53 @@ export function openBackgroundBashSidePane(
       openedAt: Date.now(),
     },
   );
+}
+
+export function openFileManagerSidePane(
+  current: WorkspaceSidePaneState | null,
+  target: FileManagerTarget,
+): WorkspaceSidePaneState {
+  return activateSidePaneTab(current, {
+    id: `file-manager:${createUuid()}`,
+    type: "file-manager",
+    target,
+    source: null,
+    openedAt: Date.now(),
+  });
+}
+export function navigateFileManagerSidePane(
+  current: WorkspaceSidePaneState | null,
+  tabId: string,
+  source: CodeViewerSource,
+): WorkspaceSidePaneState | null {
+  if (!current) return current;
+  const normalizedSource = normalizeCodeViewerSource(source);
+  return {
+    ...current,
+    // 导航只更新目标实例，不激活其他 Tab，也不改变实例 id 和任务归属。
+    tabs: current.tabs.map((tab) => {
+      if (tab.id !== tabId) return tab;
+      if (tab.type === "file-manager") {
+        // 实例冻结所属目录和连接；另一 Host 或旧 attachment 的迟到结果不能替换本实例。
+        const targetKey = tab.target.workspaceIdentity?.trim() || tab.target.workspacePath;
+        const sourceKey =
+          normalizedSource.workspaceIdentity?.trim() || normalizedSource.workspacePath || targetKey;
+        if (
+          sourceKey !== targetKey ||
+          (normalizedSource.workspaceRemoteSessionId &&
+            normalizedSource.workspaceRemoteSessionId !== tab.target.workspaceRemoteSessionId)
+        )
+          return tab;
+        return { ...tab, source: normalizedSource };
+      }
+      if (tab.type === "code-viewer") {
+        return {
+          ...tab,
+          source: normalizedSource,
+          sourceKey: getCodeViewerTabSourceKey(normalizedSource),
+        };
+      }
+      return tab;
+    }),
+  };
 }

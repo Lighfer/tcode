@@ -48,6 +48,7 @@ export const TaskList = memo(function TaskList({
   onSetTaskUnread,
   mobileActiveTaskKey,
   readOnlyReason,
+  allowProjectDrag = false,
 }: {
   workspacePath: string;
   remoteSessionId?: string;
@@ -70,6 +71,8 @@ export const TaskList = memo(function TaskList({
   onSetTaskUnread: (taskId: string, unread: boolean) => Promise<TCodeTaskMeta | null>;
   mobileActiveTaskKey?: string | null;
   readOnlyReason?: string;
+  /** 项目归属拖动不要求任务可以加入新的分屏。 */
+  allowProjectDrag?: boolean;
 }) {
   const { intl } = useTCodeIntl();
   const pinnedTaskIdSet = useMemo(
@@ -361,6 +364,7 @@ export const TaskList = memo(function TaskList({
         key={task.taskId}
         workspacePath={workspacePath}
         remoteSessionId={remoteSessionId}
+        allowProjectDrag={allowProjectDrag}
         task={task}
         isPinned={isPinned}
         isActive={isWorkspaceActive && task.taskId === activeTaskId}

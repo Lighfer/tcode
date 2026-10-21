@@ -30,6 +30,7 @@ export function WorkspaceArchivedTasksFlatSection({
   mobileActiveTaskKey,
   actionsContainer,
   onSelectTask,
+  readOnlyReason,
 }: {
   workspaceTabs: WorkspaceTabState[];
   activeWorkspacePath: string;
@@ -38,6 +39,8 @@ export function WorkspaceArchivedTasksFlatSection({
   sortBy: "created" | "updated";
   mobileActiveTaskKey?: string | null;
   actionsContainer?: HTMLElement | null;
+  /** 项目服务不可用时保留历史阅读，写入等待所属 Host 恢复。 */
+  readOnlyReason?: string;
   onSelectTask: (
     targetWorkspacePath: string,
     taskId: string,
@@ -99,7 +102,7 @@ export function WorkspaceArchivedTasksFlatSection({
       <DeleteAllArchivedTasksButton
         actionsContainer={actionsContainer}
         count={total}
-        disabled={loading || total === 0}
+        disabled={loading || total === 0 || Boolean(readOnlyReason)}
         workspaces={workspaceTabs.map((tab) => ({
           workspacePath: tab.workspacePath,
           workspaceIdentity: tab.workspaceIdentity,
@@ -223,6 +226,7 @@ export function WorkspaceArchivedTasksFlatSection({
                     size="icon-sm"
                     className="shrink-0 text-foreground-subtle hover:text-foreground"
                     aria-label={unarchiveLabel}
+                    disabled={Boolean(readOnlyReason)}
                     onMouseDown={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
@@ -271,7 +275,7 @@ export function WorkspaceArchivedTasksFlatSection({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      disabled={isDeleting}
+                      disabled={isDeleting || Boolean(readOnlyReason)}
                       className="shrink-0 text-destructive hover:text-destructive"
                       aria-label={deleteLabel}
                       onMouseDown={(event) => {

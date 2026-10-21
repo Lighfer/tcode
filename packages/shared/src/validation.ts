@@ -364,6 +364,8 @@ export const hostCronRunMessageSchema = z.object({
   workspaceIdentity: z.string().optional(),
   prompt: nonEmptyStringSchema,
   targetTaskId: nonEmptyStringSchema.optional(),
+  // 只在 Host 创建新任务时消费，不能传到 CLI 当作文件系统路径。
+  projectId: nonEmptyStringSchema.nullable().optional(),
   modelSelection: modelSelectionSchema.optional(),
   mode: z.string().optional(),
 });

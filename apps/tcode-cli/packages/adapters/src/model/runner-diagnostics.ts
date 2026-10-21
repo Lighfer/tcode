@@ -1,3 +1,8 @@
+import { isSuspiciousModelCompletion } from "./completion-diagnostics.js";
+export {
+  createEmptyContextExceededError,
+  isZeroOutputModelCompletion,
+} from "./completion-diagnostics.js";
 import type { LanguageModelUsage } from "ai";
 import type { Logger, ModelUsage } from "@tcode/contracts";
 import { ModelFailureReason as ModelFailureReasonValue } from "@tcode/contracts";
@@ -30,6 +35,7 @@ interface StreamDiagnostics {
   lastFinishChunk?: unknown;
   rawFinishReason?: unknown;
   reasoningDeltaChars: number;
+  hasReasoningContent: boolean;
   textDeltaChars: number;
   toolCallCount: number;
   usage?: ModelUsage;
@@ -40,6 +46,7 @@ export function createStreamDiagnostics(): StreamDiagnostics {
     chunkCounts: {},
     errorChunkCount: 0,
     reasoningDeltaChars: 0,
+    hasReasoningContent: false,
     textDeltaChars: 0,
     toolCallCount: 0,
   };
@@ -56,8 +63,14 @@ export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chun
     return;
   }
 
+  if (chunkType.startsWith("reasoning-")) {
+    // 空文本可能携带有效的 reasoning 签名，不能当作空超窗丢弃。
+    diagnostics.hasReasoningContent ||= Object.keys(asRecord(record.providerMetadata)).length > 0;
+  }
   if (chunkType === "reasoning-delta") {
     diagnostics.reasoningDeltaChars += stringProperty(record, "text")?.length ?? 0;
+    diagnostics.hasReasoningContent ||=
+      (stringProperty(record, "delta") ?? stringProperty(record, "text") ?? "").length > 0;
     return;
   }
 
@@ -68,7 +81,8 @@ export function recordStreamChunkDiagnostic(diagnostics: StreamDiagnostics, chun
 
   if (chunkType === "finish") {
     diagnostics.finishReason = stringProperty(record, "finishReason") ?? diagnostics.finishReason;
-    diagnostics.rawFinishReason = record.rawFinishReason;
+    diagnostics.rawFinishReason =
+      record.rawFinishReason ?? asRecord(record.providerMetadata).rawFinishReason;
     diagnostics.lastFinishChunk = chunk;
     diagnostics.usage = normalizeUsage(
       (record.totalUsage ?? record.usage) as Partial<LanguageModelUsage> | undefined,
@@ -405,59 +419,6 @@ export function isSuspiciousStreamDiagnostics(diagnostics: StreamDiagnostics): b
     toolCallCount: diagnostics.toolCallCount,
     usage: diagnostics.usage,
   });
-}
-
-export function isZeroOutputModelCompletion(input: {
-  finishReason?: string;
-  reasoningLength: number;
-  textLength: number;
-  toolCallCount: number;
-  usage?: ModelUsage;
-}): boolean {
-  return (
-    input.finishReason !== undefined &&
-    input.reasoningLength === 0 &&
-    isSuspiciousModelCompletion({
-      finishReason: input.finishReason,
-      textLength: input.textLength,
-      toolCallCount: input.toolCallCount,
-      usage: input.usage,
-    })
-  );
-}
-
-function isSuspiciousModelCompletion(input: {
-  finishReason?: string;
-  textLength: number;
-  toolCallCount: number;
-  usage?: ModelUsage;
-}): boolean {
-  return (
-    input.textLength === 0 &&
-    input.toolCallCount === 0 &&
-    isNonStopFinish(input.finishReason) &&
-    isZeroUsage(input.usage)
-  );
-}
-
-function isNonStopFinish(finishReason?: string): boolean {
-  const normalized = finishReason?.trim().toLowerCase();
-  return normalized !== "stop" && normalized !== "tool-calls" && normalized !== "tool_calls";
-}
-
-function isZeroUsage(usage?: ModelUsage): boolean {
-  if (!usage) return true;
-  const serverToolUse =
-    (usage.serverToolUse?.webSearchRequests ?? 0) + (usage.serverToolUse?.webFetchRequests ?? 0);
-  if (serverToolUse > 0) return false;
-  const total =
-    usage.totalTokens ??
-    (usage.inputTokens ?? 0) +
-      (usage.outputTokens ?? 0) +
-      (usage.cacheReadTokens ?? 0) +
-      (usage.cacheWriteTokens ?? 0) +
-      (usage.reasoningTokens ?? 0);
-  return total === 0;
 }
 
 function toLogError(error: unknown): Error {

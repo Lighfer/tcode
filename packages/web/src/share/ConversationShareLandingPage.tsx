@@ -1,4 +1,4 @@
-/* eslint-disable max-lines -- share 公开页的状态文案、Row allow-list 和登录态需保持同一安全边界。 */
+/* eslint-disable max-lines -- 分享公开页的状态文案、只读投影和设备凭据需保持同一安全边界。 */
 import {
   useCallback,
   useEffect,
@@ -46,14 +46,13 @@ interface Copy {
   brand: string;
   loading: string;
   loadingDescription: string;
-  loginTitle: string;
-  loginDescription: string;
-  login: string;
+  authorizationTitle: string;
+  authorizationDescription: string;
   expiredTitle: string;
   expiredDescription: string;
   notFoundTitle: string;
   notFoundDescription: string;
-  notFoundAccountHint: string;
+  notFoundAccessHint: string;
   networkTitle: string;
   networkDescription: string;
   invalidTitle: string;
@@ -78,14 +77,15 @@ const COPY: Record<ConversationShareLandingLocale, Copy> = {
     brand: "TCode 会话分享",
     loading: "正在加载分享内容",
     loadingDescription: "请稍候，我们正在验证分享链接。",
-    loginTitle: "无法在网页中登录查看",
-    loginDescription: "TCode 不再提供网页官方账号登录。请在桌面端打开此分享，或使用公开链接。",
-    login: "登录",
+    authorizationTitle: "此分享需要发布设备验证",
+    authorizationDescription:
+      "私有分享只允许发布它的设备访问。请在发布设备的 TCode 中打开，或请分享者提供公开链接。",
     expiredTitle: "分享已过期",
     expiredDescription: "这个分享链接已经过期，请让分享者重新生成链接。",
     notFoundTitle: "找不到分享内容",
     notFoundDescription: "链接可能无效、分享已被移除，或当前访问者无法查看。",
-    notFoundAccountHint: "如果这是私有分享，请让分享者重新生成链接，或在 TCode 客户端中打开。",
+    notFoundAccessHint:
+      "如果这是私有分享，请在发布它的设备上使用 TCode 打开，或请分享者提供公开链接。",
     networkTitle: "暂时无法加载分享",
     networkDescription: "请检查网络后重试。",
     invalidTitle: "分享格式无效",
@@ -93,7 +93,7 @@ const COPY: Record<ConversationShareLandingLocale, Copy> = {
     outdatedTitle: "需要更新 TCode",
     outdatedDescription: "这个分享由更新版本的 TCode 创建，请升级后再查看。",
     unavailableTitle: "分享不可访问",
-    unavailableDescription: "当前账号没有权限，或者分享内容已不存在。",
+    unavailableDescription: "当前设备无法访问此分享，或者分享内容已不存在。",
     retry: "重试",
     continueInTCode: "去 TCode 继续",
     switchToDarkTheme: "切换到深色主题",
@@ -107,17 +107,16 @@ const COPY: Record<ConversationShareLandingLocale, Copy> = {
     brand: "TCode Conversation Share",
     loading: "Loading shared conversation",
     loadingDescription: "Please wait while we verify this share link.",
-    loginTitle: "Sign-in is not available in the browser",
-    loginDescription:
-      "TCode no longer offers official account sign-in on the web. Open this share in the desktop app, or use a public link.",
-    login: "Sign in",
+    authorizationTitle: "This share requires the publishing device",
+    authorizationDescription:
+      "Private shares are available only on the device that published them. Open it in TCode on that device, or ask the author for a public link.",
     expiredTitle: "Share expired",
     expiredDescription: "This share link has expired. Ask the author to create a new one.",
     notFoundTitle: "Share not found",
     notFoundDescription:
       "The link may be invalid, the share may have been removed, or this visitor may not have access.",
-    notFoundAccountHint:
-      "If this is a private share, ask the author to create a new link or open it in the TCode app.",
+    notFoundAccessHint:
+      "If this is a private share, open it in TCode on the device that published it, or ask the author for a public link.",
     networkTitle: "Unable to load share",
     networkDescription: "Check your network connection and try again.",
     invalidTitle: "Invalid share content",
@@ -126,8 +125,7 @@ const COPY: Record<ConversationShareLandingLocale, Copy> = {
     outdatedDescription:
       "This share was created by a newer version of TCode. Please update to view it.",
     unavailableTitle: "Share unavailable",
-    unavailableDescription:
-      "This account is not allowed to view the share, or it no longer exists.",
+    unavailableDescription: "This device cannot access the share, or the share no longer exists.",
     retry: "Try again",
     continueInTCode: "Continue in TCode",
     switchToDarkTheme: "Switch to dark theme",
@@ -516,6 +514,7 @@ export function ConversationShareLandingPage({
         ) : null}
         <ConversationShareReadonlyTimeline
           rows={preview.rows}
+          contentBlocks={preview.content_blocks}
           unsupportedRowCount={preview.unsupportedRowCount}
           locale={resolvedLocale}
           theme={theme}
@@ -559,7 +558,7 @@ export function ConversationShareLandingStatus({
     state.kind === "loading"
       ? { title: copy.loading, description: copy.loadingDescription }
       : state.kind === "login_required"
-        ? { title: copy.loginTitle, description: copy.loginDescription }
+        ? { title: copy.authorizationTitle, description: copy.authorizationDescription }
         : state.error === "expired"
           ? { title: copy.expiredTitle, description: copy.expiredDescription }
           : state.error === "not_found"
@@ -569,22 +568,22 @@ export function ConversationShareLandingStatus({
               : state.error === "invalid_contract"
                 ? { title: copy.invalidTitle, description: copy.invalidDescription }
                 : state.error === "authentication_required"
-                  ? { title: copy.loginTitle, description: copy.loginDescription }
+                  ? { title: copy.authorizationTitle, description: copy.authorizationDescription }
                   : { title: copy.networkTitle, description: copy.networkDescription };
-  const showLogin =
+  const requiresAuthorization =
     state.kind === "login_required" ||
     (state.kind === "error" && state.error === "authentication_required");
   const isNotFound = state.kind === "error" && state.error === "not_found";
   /**
    * 只在「重发同一个请求有可能得到不同结果」时给重试。
    *
-   * 需要登录时该做的是登录，重发未授权请求结果不变；已过期不会自己变回未过期；载荷版本
+   * 缺少发布设备凭据时，重发相同未授权请求结果不变；已过期不会自己变回未过期；载荷版本
    * 高于本 build 得升级客户端。这几种给重试等于给一个必然无效的动作。
    */
   const canRetry =
     Boolean(onRetry) &&
     state.kind !== "loading" &&
-    !showLogin &&
+    !requiresAuthorization &&
     !(
       state.kind === "error" &&
       (state.error === "expired" || state.error === "unsupported_schema_version")
@@ -595,10 +594,10 @@ export function ConversationShareLandingStatus({
         <div className="mb-4 text-ui-sm font-medium text-brand">{copy.brand}</div>
         <h1 className="text-ui-xl font-semibold">{content.title}</h1>
         <p className="mt-3 text-ui-base leading-6 text-foreground-subtle">{content.description}</p>
-        {/* 服务端会隐匿无权限分享的存在性，账号提示仅作排查建议，不能断言用户登录错了。 */}
+        {/* 服务端可能隐匿无权限分享的存在性，设备访问建议不代表已经确认该链接存在。 */}
         {isNotFound ? (
           <p className="mt-4 text-ui-base leading-6 text-foreground-subtle">
-            {copy.notFoundAccountHint}
+            {copy.notFoundAccessHint}
           </p>
         ) : null}
         {canRetry ? (
@@ -650,9 +649,8 @@ export function ConversationShareLandingLoader({
   }, [activeTheme]);
   const load = useCallback(async () => {
     setState({ kind: "loading" });
-    // 有登录态就第一次直接带上：private 分享匿名请求必然被服务端按存在性隐匿判 404，
-    // 先发一次注定失败的匿名请求只是白跑一个往返。没有登录态时仍然匿名试——公开分享
-    // 不需要登录，不能因为没 token 就先弹登录。
+    // 已有设备凭据随第一次预览请求发送；没有凭据时仍匿名读取公开分享。
+    // 404 不能证明分享存在或要求鉴权，必须保留服务端的错误分类和中性提示。
     const initialToken = getAccessToken?.() ?? null;
     try {
       const preview = await client.getPreview(shareCode, initialToken ?? undefined);
@@ -663,18 +661,10 @@ export function ConversationShareLandingLoader({
           ? (error as ConversationSharePreviewClientError).kind
           : "network";
       logPreviewLoadFailure(initialToken ? "authenticated" : "anonymous", error, kind);
-      if (kind === "authentication_required" || kind === "not_found") {
-        // 带过 token 还失败就没有第二次机会了：要么本地登录态已失效（让宿主清理并重新登录），
-        // 要么服务端确实不认这个访问者。
-        if (initialToken) {
-          setState({ kind: "error", error: kind });
-          if (kind === "authentication_required") onLogout?.();
-          return;
-        }
-        setState({ kind: "login_required" });
-        return;
-      }
       setState({ kind: "error", error: kind });
+      // 旧回调名保持调用兼容，只清理已经被服务端拒绝的设备凭据，不引导账号登录。
+      // 错误状态先交给页面，凭据存储清理不能让界面停留在加载状态。
+      if (kind === "authentication_required" && initialToken) onLogout?.();
     }
   }, [client, getAccessToken, onLogout, shareCode]);
   useEffect(() => {

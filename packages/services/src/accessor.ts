@@ -1,3 +1,4 @@
+import type { IProjectService } from "./project/contract.js";
 import type { IFileService } from "./file/file.js";
 import type { IMediaPreviewService } from "./media-preview/mediaPreview.js";
 import type { IGenUiService } from "./gen-ui/index.js";
@@ -44,6 +45,8 @@ import type { IConversationShareService } from "./conversation-share/conversatio
 
 /** UI 层消费的统一服务接口 */
 export interface IServiceAccessor {
+  /** 旧远端可能缺少此服务，界面保留原单目录读取兼容。 */
+  readonly projectService?: IProjectService;
   readonly fileService: IFileService;
   readonly mediaPreviewService?: IMediaPreviewService;
   readonly gitService: IGitService;

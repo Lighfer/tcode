@@ -145,10 +145,20 @@ export function findTCodeAgentRuntimeBinary(): string | null {
  * 候选目录与 findTCodeAgentRuntimeBinary 完全平行，只是入口换成平台无关的 nodeBundleEntryFile。
  * 不查 GLM_BINARY_PATH——那个 env 指向原生二进制，语义不同。
  */
-export function findTCodeAgentRuntimeNodeBundle(): string | null {
+export function findTCodeAgentRuntimeNodeBundle(options?: {
+  packagedOnly?: boolean;
+}): string | null {
   const runtime = TCODE_AGENT_RUNTIME;
   const entrySegments = runtime.resolveNodeBundleSegments();
   const resourceSegments = [runtime.bundledResourceDir, ...entrySegments];
+
+  // 安装包必须使用自身资源，缺失时不能借 cwd 或用户目录中的旧版本掩盖安装不完整。
+  // 开发与普通 Node 部署调用不传此选项，继续使用下方既有候选链。
+  if (options?.packagedOnly) {
+    return resolveExistingPath([
+      packagedResourcesPath ? resolvePath(packagedResourcesPath, ...resourceSegments) : null,
+    ]);
+  }
 
   // 与 findTCodeAgentRuntimeBinary 一致，打包后的 CJS bundle 里 import.meta.dirname 为 undefined，
   // 这里做空值保护后再构建仓库内候选路径。

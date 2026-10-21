@@ -1,3 +1,10 @@
+import { projectRemoteTaskIndex } from "../session/remoteTaskIndexProjection.js";
+import { createSessionViaCommand } from "./createSessionViaCommand.js";
+import { resolveSessionDirectoryTarget } from "./sessionDirectoryLineage.js";
+import {
+  resolveAutomationProjectId,
+  type AutomationProjectScope,
+} from "./automationProjectScope.js";
 import { createDynamicWorkflowClientConfig } from "@tcode/shared";
 import { tcodeWorkflowsForRunResultSchema, tcodeWorkflowsSaveResultSchema } from "@tcode/shared";
 import type {
@@ -52,6 +59,7 @@ import {
 } from "@tcode/shared";
 /* oxlint-disable eslint(max-lines) -- TCode Protocol transport、通知 wiring 和 app-facing session 方法必须共享同一个 client/emitter 上下文。 */
 import { randomUUID } from "node:crypto";
+import { deriveSessionCreationId } from "@tcode/shared/node";
 import { ensureIndependentPlanSupport } from "./independentPlanSupport.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -384,6 +392,7 @@ interface PendingProviderRuntimeHeadersRequest extends PendingPermissionRequest 
 }
 
 interface PendingSessionRuntimePreferencesRequest extends PendingPermissionRequest {
+  workspace: TCodeAgentWorkspaceTarget;
   request: TCodeAgentSessionRuntimePreferencesRequest;
   timeout: ReturnType<typeof setTimeout>;
   workspaceKey: string;
@@ -660,6 +669,9 @@ function buildSessionCreateParams(
 ) {
   return {
     sessionId: params.sessionId,
+    ...(params.additionalDirectories !== undefined
+      ? { additionalDirectories: params.additionalDirectories }
+      : {}),
     workspace: buildWorkspaceRef(params),
     parentSessionId: params.parentSessionId,
     mode: params.mode,
@@ -711,6 +723,9 @@ function buildSessionResumeParams(
 ) {
   return {
     sessionId: params.sessionId,
+    ...(params.additionalDirectories !== undefined
+      ? { additionalDirectories: params.additionalDirectories }
+      : {}),
     workspace: buildWorkspaceRef(params),
     ...(params.thoughtLevel !== undefined && !omittedFields.has("thoughtLevel")
       ? { thoughtLevel: params.thoughtLevel }
@@ -906,6 +921,20 @@ interface CreateTCodeAgentServiceOptions extends Omit<
   TCodeAgentProcessManagerOptions,
   "idleTimeoutMs"
 > {
+  /** 原远端持库服务允许按精确任务归属解析旧路径主键。 */
+  legacyRemoteTaskIdentity?: boolean;
+  /** 创建前由组织存储预留稳定会话身份，返回同一次执行的目录配置。 */
+  prepareSessionCreation?: (
+    input: TCodeAgentWorkspaceTarget & {
+      sessionId: string;
+      projectId: string | null;
+      additionalDirectories?: string[];
+    },
+  ) => Promise<string[]>;
+  /** 恢复和运行时创建读取同一任务目录，不能由 Renderer 自行推断。 */
+  resolveSessionDirectories?: (input: TCodeAgentSessionTarget) => Promise<string[]>;
+  /** GUI 显式归属由项目服务校验；会话工具的归属只能从绑定父任务读取。 */
+  resolveAutomationProject?: (input: AutomationProjectScope) => Promise<string | null>;
   /** 仅供 MCP 状态探测进程使用，不能把空闲回收传给 chat。 */
   mcpStatusIdleTimeoutMs?: number;
   accountProviderConfigSource?: ProviderSource<AccountProviderConfigSnapshot>;
@@ -1032,7 +1061,9 @@ export function createTCodeAgentService(
   // AutomationRepo 也持有 tasks-index.sqlite 连接，disposeAll 需一并收口（见下方 disposeAll 注释）
   const automationRepo = new AutomationRepo();
   const automationService = new AutomationService(automationRepo);
-  const automationTaskIndexRepo = new TaskIndexRepo();
+  const automationTaskIndexRepo = options?.legacyRemoteTaskIdentity
+    ? projectRemoteTaskIndex(new TaskIndexRepo(undefined, 5000, true))
+    : new TaskIndexRepo();
   const pluginProcessManager = new TCodeAgentProcessManager({
     lane: "plugin-management",
     commandResolver: options?.commandResolver,
@@ -2102,6 +2133,15 @@ export function createTCodeAgentService(
                     memoryEnabled: false,
                   },
                 );
+                if (
+                  options?.resolveSessionDirectories &&
+                  parsed.data.scope === "runtime-materialization"
+                ) {
+                  preferences.additionalDirectories = await options.resolveSessionDirectories({
+                    ...workspace,
+                    sessionId: parsed.data.sessionId,
+                  });
+                }
               } catch (error) {
                 await client.respondError(request.id, {
                   code: -32603,
@@ -2122,6 +2162,7 @@ export function createTCodeAgentService(
             requestId,
           };
           pendingSessionRuntimePreferences.set(requestId, {
+            workspace: { ...workspace },
             client,
             protocolRequestId: request.id,
             request: dynamicRequest,
@@ -2460,6 +2501,14 @@ export function createTCodeAgentService(
           void (async () => {
             try {
               const automation = await automationService.create({
+                projectId: await resolveAutomationProjectId(
+                  {
+                    workspacePath: workspace.workspacePath,
+                    workspaceIdentity: workspace.workspaceIdentity,
+                    targetTaskId: parsed.data.targetTaskId,
+                  },
+                  options?.resolveAutomationProject,
+                ),
                 title: parsed.data.title ?? "",
                 cronExpr: parsed.data.cronExpr,
                 relativeDelayMinutes: parsed.data.relativeDelayMinutes,
@@ -3153,24 +3202,40 @@ export function createTCodeAgentService(
       }
     }
     if (envelope.type === "createSession") {
-      // V4 createSession 绕过 legacy session/create 的参数构造，工具面 flag 必须在
-      // 信封处同源注入；门禁 false 时不写字段（缺省即 fail-closed，与 legacy 一致）。
-      const dynamicWorkflowFlags = await resolveDynamicWorkflowSessionFlags();
-      const { dynamicWorkflowEnabled } = dynamicWorkflowFlags;
-      const offPeakToolEnabled = false;
-      if (!offPeakToolEnabled && !dynamicWorkflowEnabled) return envelope;
+      // 同一工作区与 command/client 身份稳定映射到会话；丢失 ACK 后重发不能创建第二个任务。
       const payload = commandPayloadSchemas.createSession.parse(envelope.payload);
+      const projectId = params.projectId !== undefined ? params.projectId : payload.projectId;
+      const { projectId: _projectId, ...executionPayload } = payload;
+      const sessionId = options?.prepareSessionCreation
+        ? deriveSessionCreationId(
+            resolveWorkspaceKey(params),
+            envelope.clientId,
+            envelope.commandId,
+          )
+        : payload.sessionId;
+      if (projectId !== undefined && !options?.prepareSessionCreation)
+        throw new Error("当前 Host 不支持项目任务创建");
+      const directories = options?.prepareSessionCreation
+        ? await options.prepareSessionCreation({
+            ...params,
+            sessionId: sessionId!,
+            projectId: projectId ?? null,
+            additionalDirectories: payload.additionalDirectories,
+          })
+        : payload.additionalDirectories;
+      const dynamicWorkflowFlags = await resolveDynamicWorkflowSessionFlags();
       return {
         ...envelope,
         payload: {
-          ...payload,
-          ...(offPeakToolEnabled ? { offPeakToolEnabled: true } : {}),
-          // 动态工作流灰度：V4 createSession 是桌面新会话的实际创建路径，不透传则九个工具
-          // 永不注册。
+          ...executionPayload,
+          workspaceId: resolveWorkspaceKey(params),
+          ...(sessionId ? { sessionId } : {}),
+          ...(directories !== undefined ? { additionalDirectories: directories } : {}),
           ...dynamicWorkflowFlags,
         },
       };
     }
+
     if (envelope.type !== "sendText") return envelope;
 
     const payload = commandPayloadSchemas.sendText.parse(envelope.payload);
@@ -3201,7 +3266,7 @@ export function createTCodeAgentService(
     return envelope;
   }
 
-  return {
+  const service: ITCodeAgentService & { disposeAllAndWait(): Promise<void> } = {
     async prepareStorage(params) {
       const client = await processManager.getClient(params);
       wireClient(client, params, "chat");
@@ -3292,6 +3357,18 @@ export function createTCodeAgentService(
     },
 
     async createSession(params: TCodeAgentCreateSessionParams) {
+      if (options?.prepareSessionCreation && !params.importedHistory) {
+        return createSessionViaCommand(params, service);
+      }
+      if (options?.prepareSessionCreation) {
+        const sessionId = params.sessionId ?? `session_${randomUUID()}`;
+        const directories = await options.prepareSessionCreation({
+          ...params,
+          sessionId,
+          projectId: params.projectId ?? null,
+        });
+        params = { ...params, sessionId, additionalDirectories: directories };
+      } else if (params.projectId !== undefined) throw new Error("当前 Host 不支持项目任务创建");
       const startedAt = Date.now();
       const client = await getClient(params);
       await ensureAccountProviderConfigSynced({
@@ -3406,6 +3483,11 @@ export function createTCodeAgentService(
     },
 
     async resumeSession(params: TCodeAgentResumeSessionParams) {
+      if (options?.resolveSessionDirectories)
+        params = {
+          ...params,
+          additionalDirectories: await options.resolveSessionDirectories(params),
+        };
       const startedAt = Date.now();
       const client = await getClient(params);
       await ensureAccountProviderConfigSynced({
@@ -4151,6 +4233,7 @@ export function createTCodeAgentService(
 
     async createAutomation(params: TCodeAgentCreateAutomationParams) {
       return automationService.create({
+        projectId: await resolveAutomationProjectId(params, options?.resolveAutomationProject),
         title: params.title,
         cronExpr: params.cronExpr,
         relativeDelayMinutes: params.relativeDelayMinutes,
@@ -4644,6 +4727,24 @@ export function createTCodeAgentService(
         });
         return;
       }
+      // 远端设置响应只提供设置；执行目录仍由运行所在 Host 解析，不能从控制端传入本机路径。
+      if (
+        options?.resolveSessionDirectories &&
+        pending.request.scope === "runtime-materialization"
+      ) {
+        try {
+          preferences.additionalDirectories = await options.resolveSessionDirectories({
+            ...pending.workspace,
+            sessionId: pending.request.sessionId,
+          });
+        } catch (error) {
+          await pending.client.respondError(pending.protocolRequestId, {
+            code: -32603,
+            message: error instanceof Error ? error.message : String(error),
+          });
+          return;
+        }
+      }
       // 发送失败表示 transport 已关闭，不能误判为偏好校验失败并发送第二个响应。
       await pending.client.respond(pending.protocolRequestId, preferences);
       logger.info(undefined, "运行时偏好响应已回传 Agent", responseContext);
@@ -4898,6 +4999,17 @@ export function createTCodeAgentService(
           });
           return undefined;
         });
+      const directoryTarget = options?.resolveSessionDirectories
+        ? await resolveSessionDirectoryTarget(params, async (sessionId) => {
+            const { sessions } = await client.request(
+              tcodeProtocolMethods.sessionList,
+              { workspace: buildWorkspaceRef(params), sessionIds: [sessionId] },
+              tcodeSessionListResultSchema,
+            );
+            return sessions.find((session) => session.sessionId === sessionId);
+          })
+        : params;
+      const additionalDirectories = await options?.resolveSessionDirectories?.(directoryTarget);
       const taskMetaReadMs = Math.max(0, Math.round(performance.now() - taskMetaStartedAt));
       const cliRequestStartedAt = performance.now();
       const result = await client.request(
@@ -4914,6 +5026,7 @@ export function createTCodeAgentService(
           // workspace 身份；该路径已可能被 path.resolve 改写。当前 attachment 才是权威来源。
           workspace: buildWorkspaceRef(params),
           ...(resumeThoughtLevel ? { resumeThoughtLevel } : {}),
+          ...(additionalDirectories !== undefined ? { additionalDirectories } : {}),
           ...(params.base ? { base: params.base } : {}),
           ...(params.visibility ? { visibility: params.visibility } : {}),
         },
@@ -5943,4 +6056,5 @@ export function createTCodeAgentService(
       );
     },
   };
+  return service;
 }

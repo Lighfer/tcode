@@ -118,6 +118,9 @@ const MIGRATIONS: readonly string[] = [
      PRIMARY KEY(terminal_id, event_id)
    );
    CREATE INDEX client_usage_started ON client_usage(started_at, terminal_id);`,
+  // 仅追加分享静态快照列；旧分享保持空值，原始 rows 和摘要不重新计算。
+  `ALTER TABLE shares ADD COLUMN content_blocks_json TEXT;
+   ALTER TABLE shares ADD COLUMN content_blocks_sha256 TEXT;`,
 ];
 
 function migrate(db: HubDatabase): void {

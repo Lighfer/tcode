@@ -1,3 +1,4 @@
+import type { McpAppAccess } from "./mcp-app-access.js";
 import type { DynamicWorkflowRunArtifactItemsResult } from "@tcode/contracts";
 import type { DynamicWorkflowRunEventsResult } from "@tcode/contracts";
 
@@ -134,6 +135,8 @@ export type RevokeWorkspaceHookTrustInput =
 export type TCodeAppRuntimeConfigInput = AgentRuntimeConfig;
 
 export interface TCodeAppOptions {
+  /** 运行实例创建时固定的附加目录，供环境投影和能力发现使用。 */
+  additionalDirectories?: readonly string[];
   sessionId?: SessionId;
   resume?: boolean;
   version?: string;
@@ -313,7 +316,7 @@ export interface SetLocaleResult {
   traceId: TraceContext["traceId"];
 }
 
-export interface TCodeApp {
+export interface TCodeApp extends McpAppAccess {
   readonly sessionId: SessionId;
   readonly traceId: string;
   readonly runtime: AgentRuntime;
@@ -756,8 +759,6 @@ export interface TCodeApp {
     uri: string,
     options?: { signal?: AbortSignal },
   ): Promise<McpReadResourceResult>;
-  onMcpAppConnectionInvalidated(serverName: string, listener: () => void): () => void;
-  getMcpAppConnectionSnapshot(serverName: string): { identity: string; generation: number } | null;
   callMcpToolForUi(
     serverName: string,
     toolName: string,

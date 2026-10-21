@@ -1,3 +1,4 @@
+import { getRemoteWorkspaceHostIdentity } from "@tcode/shared";
 import { create } from "zustand";
 import type { RemoteTarget } from "@tcode/shared";
 import type { IServiceAccessor } from "@tcode/services";
@@ -13,12 +14,15 @@ export interface RemoteWorkspaceSession {
 
 interface RemoteWorkspaceSessionState {
   baseServices: IServiceAccessor | null;
+  /** Web 根服务可直接属于现有远端，不伪造桌面 logical session。 */
+  baseHostIdentity: string | null;
+  bindBaseHostIdentity(services: IServiceAccessor, hostIdentity: string): void;
   sessionsById: Record<string, RemoteWorkspaceSession>;
   sessionIdByWorkspacePath: Record<string, string>;
   // 之前只按 workspacePath 建索引，同路径不同远端会互相覆盖。
   // 这里补充 workspaceIdentity -> session 的映射，保证远程会话按“主机+路径”唯一绑定。
   sessionIdByWorkspaceIdentity: Record<string, string>;
-  registerBaseServices: (services: IServiceAccessor) => void;
+  registerBaseServices: (services: IServiceAccessor, workspaceIdentity?: string) => void;
   registerSession: (session: RemoteWorkspaceSession) => void;
   unregisterSession: (sessionId: string) => void;
   bindWorkspacePath: (workspacePath: string, sessionId: string) => void;
@@ -29,13 +33,21 @@ interface RemoteWorkspaceSessionState {
 
 export const useRemoteWorkspaceSessionStore = create<RemoteWorkspaceSessionState>()((set) => ({
   baseServices: null,
+  baseHostIdentity: null,
+  bindBaseHostIdentity: (services, hostIdentity) =>
+    set((state) => (state.baseServices === services ? { baseHostIdentity: hostIdentity } : {})),
   sessionsById: {},
   sessionIdByWorkspacePath: {},
   sessionIdByWorkspaceIdentity: {},
-  registerBaseServices: (services) =>
-    set({
+  registerBaseServices: (services, workspaceIdentity) =>
+    set((state) => ({
       baseServices: services,
-    }),
+      baseHostIdentity: workspaceIdentity
+        ? getRemoteWorkspaceHostIdentity(workspaceIdentity)
+        : state.baseServices === services
+          ? state.baseHostIdentity
+          : null,
+    })),
   registerSession: (session) =>
     set((state) => ({
       sessionsById: {
@@ -132,8 +144,11 @@ export function registerRemoteWorkspaceSession(session: RemoteWorkspaceSession):
   useRemoteWorkspaceSessionStore.getState().registerSession(session);
 }
 
-export function registerBaseWorkspaceServices(services: IServiceAccessor): void {
-  useRemoteWorkspaceSessionStore.getState().registerBaseServices(services);
+export function registerBaseWorkspaceServices(
+  services: IServiceAccessor,
+  workspaceIdentity?: string,
+): void {
+  useRemoteWorkspaceSessionStore.getState().registerBaseServices(services, workspaceIdentity);
 }
 
 export function unregisterRemoteWorkspaceSession(sessionId: string): void {
@@ -190,7 +205,10 @@ export function getRemoteWorkspaceServicesForIdentity(
   const state = useRemoteWorkspaceSessionStore.getState();
   const sessionId = state.sessionIdByWorkspaceIdentity[workspaceIdentity];
   if (!sessionId) {
-    return null;
+    return state.baseHostIdentity &&
+      state.baseHostIdentity === getRemoteWorkspaceHostIdentity(workspaceIdentity)
+      ? state.baseServices
+      : null;
   }
 
   return state.sessionsById[sessionId]?.services ?? null;
@@ -205,10 +223,7 @@ export function resolveRegisteredWorkspaceServices(params: {
   workspaceIdentity?: string;
 }): IServiceAccessor | null {
   if (params.workspaceIdentity?.trim()) {
-    return (
-      getRemoteWorkspaceServicesForIdentity(params.workspaceIdentity) ??
-      getRegisteredBaseWorkspaceServices()
-    );
+    return getRemoteWorkspaceServicesForIdentity(params.workspaceIdentity);
   }
 
   if (params.workspacePath?.trim()) {

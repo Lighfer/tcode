@@ -289,3 +289,14 @@ export type {
 } from "./prompt-attachment-transfer/promptAttachmentTransfer.js";
 export { IClientConfigService } from "./client-config/clientConfig.js";
 export { IHubMessagesService } from "./hub-control/hubMessages.js";
+
+export { IProjectService } from "./project/contract.js";
+export type {
+  ProjectTree,
+  ProjectTask,
+  ProjectTaskRef,
+  VirtualProject,
+  ProjectRoot,
+  SaveProjectInput,
+  ProjectDirectories,
+} from "./project/contract.js";

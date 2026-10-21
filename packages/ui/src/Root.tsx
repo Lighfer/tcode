@@ -67,6 +67,7 @@ import { usePostUpdateReleaseNotes } from "@/hooks/usePostUpdateReleaseNotes.js"
 import { useSettings } from "@/hooks/useSettingService.js";
 import { CLOSE_ACTIVE_CONTEXT_REQUEST_EVENT } from "@/lib/closeActiveContext.js";
 import { AssistantCodeCommentFeatureProvider } from "@/AssistantCodeCommentFeatureProvider.js";
+import { ProjectDirectoryProvider, useProjectDirectory } from "@/project-sidebar/index.js";
 import {
   disposeConversationTelemetrySupervisors,
   reconcileConversationTelemetryWorkspaceScopes,
@@ -106,7 +107,9 @@ export function Root(props: RootProps) {
                     <AssistantCodeCommentFeatureProvider
                       enabled={props.assistantCodeCommentCardsEnabled}
                     >
-                      <RootInner {...props} />
+                      <ProjectDirectoryProvider>
+                        <RootInner {...props} />
+                      </ProjectDirectoryProvider>
                     </AssistantCodeCommentFeatureProvider>
                   </DiffsWorkerPoolProvider>
                 </TabStoreProvider>
@@ -322,9 +325,15 @@ function RootInner({
     }
     return activeTab.workspacePath;
   });
-  const totalUnreadTaskCount = useTCodeSessionStore((state) =>
+  const cachedUnreadTaskCount = useTCodeSessionStore((state) =>
     countAllUnreadTasks(state.workspaces),
   );
+  const projectDirectory = useProjectDirectory();
+  const totalUnreadTaskCount = projectDirectory?.snapshots.some(
+    (snapshot) => !snapshot.loading && !snapshot.error,
+  )
+    ? projectDirectory.unreadCount
+    : cachedUnreadTaskCount;
   const addTab = useTabStore((state) => state.addTab);
   const activateTabByPath = useTabStore((state) => state.activateTabByPath);
   const tabStoreApi = useTabStoreApi();
@@ -342,8 +351,8 @@ function RootInner({
     // 跨 workspace 任务列表需要一个稳定的“本地/root services”入口。
     // 桌面端 renderer 启动时会注册一次，但 Web 和测试入口也会直接挂 Root；
     // 这里再以 Root props 兜底注册，避免当前激活远端 workspace 时本地列表误用远端 host。
-    registerBaseWorkspaceServices(services);
-  }, [services]);
+    registerBaseWorkspaceServices(services, initialWorkspaceIdentity);
+  }, [services, initialWorkspaceIdentity]);
 
   const handleOpenRemoteConnection = useCallback((preference?: RemoteConnectionOpenPreference) => {
     setRemoteConnectionOpenPreference(preference ?? null);
@@ -532,6 +541,7 @@ function RootInner({
     reconnectingRemoteWorkspaceKeys,
     remoteWorkspaceErrorByWorkspaceKey,
     totalUnreadTaskCount,
+    unreadProjection: projectDirectory?.unreadProjection,
     hasCompletedFullTabRestore: hasCompletedFullRestore,
     intl,
   });

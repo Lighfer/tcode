@@ -255,10 +255,20 @@ export function formatConversationShareErrorSummary(error: unknown): {
 }
 
 const ISSUE_MESSAGE_IDS: Readonly<Record<ConversationShareFailureIssue["code"], string>> = {
+  authentication_required: "conversationShare.error.authenticationRequired",
+  network: "conversationShare.error.network",
+  service_unavailable: "conversationShare.error.serviceUnavailable",
+  rate_limited: "conversationShare.error.rateLimited",
+  feature_disabled: "conversationShare.error.featureDisabled",
+  connection_unavailable: "conversationShare.error.connectionUnavailable",
+  invalid_contract: "conversationShare.issue.invalidServiceResponse",
+  disclosure_required: "conversationShare.error.disclosureRequired",
+
   artifact_type_not_allowed: "conversationShare.issue.artifactTypeNotAllowed",
   artifact_extension_missing: "conversationShare.issue.artifactExtensionMissing",
   artifact_outside_workspace: "conversationShare.issue.artifactOutsideWorkspace",
   artifact_changed: "conversationShare.issue.artifactChanged",
+  content_unavailable: "conversationShare.issue.contentUnavailable",
   artifact_read_failed: "conversationShare.issue.artifactReadFailed",
   input_attachment: "conversationShare.issue.inputAttachment",
   input_attachment_unavailable: "conversationShare.issue.inputAttachmentUnavailable",

@@ -22,6 +22,7 @@ export interface ColdSessionResumeHost {
     sessionId: string,
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
+    additionalDirectories?: string[],
   ): Promise<ColdSessionResumeOutcome>;
   onDebug?(message: string): void;
   onError?(scope: string, error: unknown, context?: Record<string, unknown>): void;
@@ -50,6 +51,7 @@ export class ColdSessionResumeCoordinator {
     sessionId: string,
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
+    additionalDirectories?: string[],
   ): Promise<MessageWithParts[] | undefined> {
     const inFlight = this.flights.get(sessionId);
     if (inFlight) {
@@ -57,7 +59,12 @@ export class ColdSessionResumeCoordinator {
       return inFlight;
     }
     this.host.onDebug?.(`cold resume flight created session=${sessionId}`);
-    const flight = this.resume(sessionId, resumeThoughtLevel, workspace).finally(() => {
+    const flight = this.resume(
+      sessionId,
+      resumeThoughtLevel,
+      workspace,
+      additionalDirectories,
+    ).finally(() => {
       this.flights.delete(sessionId);
       this.host.onDebug?.(`cold resume flight cleared session=${sessionId}`);
     });
@@ -73,6 +80,7 @@ export class ColdSessionResumeCoordinator {
     sessionId: string,
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
+    additionalDirectories?: string[],
   ): Promise<MessageWithParts[] | undefined> {
     const resume = this.host.resumePersistedSession;
     if (!resume) {
@@ -84,9 +92,13 @@ export class ColdSessionResumeCoordinator {
     }
     let outcome: ColdSessionResumeOutcome;
     try {
-      outcome = workspace
-        ? await resume.call(this.host, sessionId, resumeThoughtLevel, workspace)
-        : await resume.call(this.host, sessionId, resumeThoughtLevel);
+      outcome = await resume.call(
+        this.host,
+        sessionId,
+        resumeThoughtLevel,
+        workspace,
+        additionalDirectories,
+      );
     } catch (error) {
       this.host.onError?.("v4.subscribe.resume", error, {
         phase: "resumePersistedSession",
@@ -110,4 +122,26 @@ export class ColdSessionResumeCoordinator {
     }
     return outcome.persistedMessages;
   }
+}
+
+/** 延迟到微任务再恢复，确保 Gateway 先登记完整 READY Promise，避免同步 activation 越过水位。 */
+export function createColdSessionReadyOperation<T>(
+  coordinator: ColdSessionResumeCoordinator,
+  params: Parameters<ColdSessionResumeCoordinator["ensureResumed"]>,
+  hydrate: (messages: MessageWithParts[] | undefined) => Promise<T>,
+  flights?: Map<string, Promise<T>>,
+): Promise<T> {
+  const sessionId = params[0];
+  const existing = flights?.get(sessionId);
+  if (existing) return existing;
+  const operation = Promise.resolve().then(async () =>
+    hydrate(await coordinator.ensureResumed(...params)),
+  );
+  flights?.set(sessionId, operation);
+  // 成功和失败释放同一条记录；避免 finally 产生无人消费的拒绝 Promise。
+  const clear = () => {
+    if (flights?.get(sessionId) === operation) flights.delete(sessionId);
+  };
+  void operation.then(clear, clear);
+  return operation;
 }

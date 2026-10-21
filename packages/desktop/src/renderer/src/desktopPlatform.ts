@@ -82,7 +82,8 @@ export function createDesktopPlatform(options: {
     onOpenHubMessageInbox: (callback) =>
       window.tcode.onOpenHubMessageInbox?.(callback) ?? (() => {}),
     syncWindowTabs: (paths) => window.tcode.syncWindowTabs(paths),
-    syncWindowUnreadCount: (count) => window.tcode.syncWindowUnreadCount(count),
+    syncWindowUnreadCount: (count, projection) =>
+      window.tcode.syncWindowUnreadCount(count, projection),
     syncActiveTaskSession: (sessionId) => window.tcode.syncActiveTaskSession(sessionId),
     syncAppSettings: (patch) => window.tcode.syncAppSettings?.(patch),
     setShortcutRecordingActive: (active) => window.tcode.setShortcutRecordingActive?.(active),

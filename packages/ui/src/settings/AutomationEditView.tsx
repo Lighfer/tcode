@@ -15,7 +15,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  resolveWorkspaceKey,
   testId,
   TID_AUTOMATION_CUSTOM_CONFIRM,
   TID_AUTOMATION_CUSTOM_INTERVAL_DECREMENT,
@@ -126,6 +125,7 @@ import {
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useAutomationProjectOptions } from "@/hooks/useAutomationProjectOptions.js";
+import { useAutomationProjectId } from "@/hooks/useAutomationWorkspaceOptions.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { resolveModelThoughtOption } from "@/lib/modelThoughtOption.js";
 import { decodeCustomModelValue, encodeCustomModelValue } from "@/lib/tcodeCustomModelValue.js";
@@ -1061,6 +1061,7 @@ export interface AutomationEditSubmit {
   /** 目标项目(创建时可能不同于当前列表项目)。 */
   workspacePath: string;
   workspaceIdentity?: string;
+  projectId?: string | null;
 }
 
 export interface AutomationEditViewProps {
@@ -1257,8 +1258,15 @@ export function AutomationEditView({
   const localWorkspaceOptions = useAutomationProjectOptions({
     includeConversationWorkspace: true,
   });
+  const defaultProjectId = useAutomationProjectId(defaultWorkspacePath, defaultWorkspaceIdentity);
+  // 项目树晚于表单到达时只修正目标选择；不能因此清空用户已经填写的标题和指令。
+  const defaultProjectIdRef = useRef(defaultProjectId);
+  defaultProjectIdRef.current = defaultProjectId;
   const editingWorkspaceOption = editing
-    ? findAutomationWorkspaceOptionByKey(localWorkspaceOptions, editing.workspaceKey)
+    ? findAutomationWorkspaceOptionByKey(
+        localWorkspaceOptions,
+        resolveAutomationWorkspaceSelectionKey(editing),
+      )
     : undefined;
   const workspaceOptions = useMemo<AutomationWorkspaceOption[]>(
     () =>
@@ -1267,7 +1275,8 @@ export function AutomationEditView({
             {
               workspacePath: editing.workspacePath,
               workspaceIdentity: editing.workspaceIdentity,
-              label: workspaceLabelFromPath(editing.workspacePath),
+              projectId: editing.projectId ?? null,
+              label: editingWorkspaceOption?.label ?? workspaceLabelFromPath(editing.workspacePath),
               ...(editingWorkspaceOption?.remoteSessionId
                 ? { remoteSessionId: editingWorkspaceOption.remoteSessionId }
                 : {}),
@@ -1313,9 +1322,10 @@ export function AutomationEditView({
       setBuilder(initialBuilder(editing, initialDraft));
       setEndAt(editing.endAt);
       setWorkspaceKey(
-        resolveWorkspaceKey({
+        resolveAutomationWorkspaceSelectionKey({
           workspacePath: editing.workspacePath,
           workspaceIdentity: editing.workspaceIdentity,
+          projectId: editing.projectId ?? null,
         }),
       );
     } else {
@@ -1338,6 +1348,7 @@ export function AutomationEditView({
         reconcileAutomationWorkspaceSelectionKey(workspaceOptionsRef.current, null, {
           workspacePath: defaultWorkspacePath,
           workspaceIdentity: defaultWorkspaceIdentity,
+          projectId: defaultProjectIdRef.current,
         }),
       );
     }
@@ -1366,9 +1377,10 @@ export function AutomationEditView({
       reconcileAutomationWorkspaceSelectionKey(workspaceOptions, currentWorkspaceKey, {
         workspacePath: defaultWorkspacePath,
         workspaceIdentity: defaultWorkspaceIdentity,
+        projectId: defaultProjectId,
       }),
     );
-  }, [defaultWorkspaceIdentity, defaultWorkspacePath, editing, workspaceOptions]);
+  }, [defaultProjectId, defaultWorkspaceIdentity, defaultWorkspacePath, editing, workspaceOptions]);
 
   const markFieldTouched = useCallback((field: AutomationEditDirtyField) => {
     if (touchedFieldBaselinesRef.current[field] === undefined) {
@@ -1441,6 +1453,7 @@ export function AutomationEditView({
       ? {
           workspacePath: editing.workspacePath,
           workspaceIdentity: editing.workspaceIdentity,
+          projectId: editing.projectId ?? null,
           label: workspaceLabelFromPath(editing.workspacePath),
         }
       : null);
@@ -1450,6 +1463,8 @@ export function AutomationEditView({
       workspaceOptions.map((option) => ({
         workspacePath: option.workspacePath,
         label: option.label,
+        projectId: option.projectId ?? null,
+        ...(option.hostId ? { hostId: option.hostId } : {}),
         ...(option.workspaceIdentity ? { workspaceIdentity: option.workspaceIdentity } : {}),
         ...(option.workspacePurpose ? { workspacePurpose: option.workspacePurpose } : {}),
       })),
@@ -1770,11 +1785,13 @@ export function AutomationEditView({
         ? {
             workspacePath: editing.workspacePath,
             workspaceIdentity: editing.workspaceIdentity,
+            projectId: editing.projectId ?? null,
           }
         : selectedWorkspace
           ? {
               workspacePath: selectedWorkspace.workspacePath,
               workspaceIdentity: selectedWorkspace.workspaceIdentity,
+              projectId: selectedWorkspace.projectId ?? null,
             }
           : null;
       // 只禁用按钮无法覆盖快捷键或异步回调；提交边界也必须拒绝无有效项目的新建。
@@ -1813,6 +1830,7 @@ export function AutomationEditView({
       thoughtLevel,
       selectedWorkspace?.workspaceIdentity,
       selectedWorkspace?.workspacePath,
+      selectedWorkspace?.projectId,
     ],
   );
 
@@ -2578,6 +2596,8 @@ export function AutomationEditView({
                       // Automations 工具条与会话 composer 控件统一使用 rounded-lg，普通会话 chip 不变。
                       <ChatEmptyWorkspacePreviewMenu
                         workspacePath={selectedWorkspacePath}
+                        workspaceIdentity={selectedWorkspaceIdentity}
+                        projectId={selectedWorkspace?.projectId ?? null}
                         workspaceTabs={workspaceMenuTabs}
                         // 定时任务允许选择 canonical conversation backing，但不提供 chip 上的快捷 X；
                         // 菜单展示统一复用会话侧「不在项目中工作」文案和 MessageCircle 图标。

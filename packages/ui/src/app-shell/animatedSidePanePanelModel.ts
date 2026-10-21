@@ -1,6 +1,7 @@
 export const MIN_PREVIEW_PANE_HEAVY_CONTENT_VISIBLE_INLINE_SIZE_PX = 96;
 
 export type OpenTabLauncherItemId =
+  | "files"
   | "selection-side-conversation"
   | "review"
   | "terminal"
@@ -18,7 +19,7 @@ export function resolveOpenTabLauncherItemIds({
   canOpenSelectionSideConversation?: boolean;
   supportsEmbeddedBrowser?: boolean;
 }): OpenTabLauncherItemId[] {
-  const itemIds: OpenTabLauncherItemId[] = [];
+  const itemIds: OpenTabLauncherItemId[] = ["files"];
 
   if (canOpenSelectionSideConversation) {
     itemIds.push("selection-side-conversation");

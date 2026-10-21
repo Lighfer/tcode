@@ -21,7 +21,11 @@ const PPTX_ELEMENT_COMMENT_BLOCK_PATTERN = new RegExp(
 const PPTX_ELEMENT_LEGACY_BLOCK_PATTERN =
   /(?:^|\n\n)# Presentation elements:\s*\n\n```json\n([\s\S]*?)\n```\s*$/u;
 
+import { updateComposerPromptContexts } from "@/store/composerPromptContextStore.js";
+
 export interface PptxElementReference extends PresentationPageElement {
+  /** 仅用于 Renderer 草稿投递，不参与文件或元素身份。 */
+  draftScopeKey?: string;
   id: string;
   workspacePath: string;
   workspaceIdentity?: string;
@@ -36,6 +40,7 @@ export interface PptxElementReference extends PresentationPageElement {
 }
 
 export interface PptxElementReferenceSource {
+  draftScopeKey?: string;
   workspacePath: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;
@@ -152,6 +157,7 @@ export async function sha256Fingerprint(value: ArrayBuffer | string): Promise<st
 
 export async function createPptxElementReference(options: {
   element: PresentationPageElement;
+  draftScopeKey?: string;
   workspacePath: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;
@@ -166,6 +172,7 @@ export async function createPptxElementReference(options: {
   return {
     ...options.element,
     id: createPptxElementReferenceId(),
+    ...(options.draftScopeKey ? { draftScopeKey: options.draftScopeKey } : {}),
     workspacePath: options.workspacePath,
     ...(options.workspaceIdentity ? { workspaceIdentity: options.workspaceIdentity } : {}),
     ...(options.remoteSessionId ? { remoteSessionId: options.remoteSessionId } : {}),
@@ -260,6 +267,12 @@ export function isPptxElementReferenceAddToChatEvent(
 }
 
 export function dispatchPptxElementReferenceAddToChat(reference: PptxElementReference) {
+  if (reference.draftScopeKey) {
+    updateComposerPromptContexts("pptx", reference.draftScopeKey, (items) =>
+      addPptxElementReference(items, reference),
+    );
+    return;
+  }
   window.dispatchEvent(
     new CustomEvent(PPTX_ELEMENT_REFERENCE_ADD_TO_CHAT_EVENT, {
       detail: reference,

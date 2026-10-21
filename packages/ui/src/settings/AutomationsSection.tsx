@@ -554,6 +554,7 @@ export function AutomationsSection({
       input,
       workspacePath: targetPath,
       workspaceIdentity: targetIdentity,
+      projectId: targetProjectId,
     }: AutomationEditSubmit) => {
       if (view.mode === "edit") {
         const ok = await updateAutomation(view.automation.automationId, input, tcodeAgentService);
@@ -577,6 +578,7 @@ export function AutomationsSection({
           ...(input as Parameters<typeof createAutomation>[0]),
           workspacePath: targetPath,
           workspaceIdentity: targetIdentity,
+          projectId: targetProjectId ?? null,
         },
         tcodeAgentService,
       );

@@ -12,6 +12,8 @@ import { isWorkspaceTab } from "@/store/tabStore.js";
 const REMOTE_WORKSPACE_SESSION_LIMIT = 20;
 
 interface RemoteWorkspaceSessionMutation {
+  /** 本地异步意图守卫，不通过 RPC 或持久化传递。 */
+  isCurrent?: () => boolean;
   entry: RemoteWorkspaceSessionEntry;
   nextRemoteSessions: RemoteWorkspaceSessionEntry[];
   credentialsToSave: {
@@ -253,7 +255,7 @@ export function createRemoteTargetFromSnapshot(
   }
 }
 
-function upsertRemoteWorkspaceSessionEntries(
+export function upsertRemoteWorkspaceSessionEntries(
   sessions: RemoteWorkspaceSessionEntry[],
   nextEntry: RemoteWorkspaceSessionEntry,
 ): RemoteWorkspaceSessionEntry[] {

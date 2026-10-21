@@ -1,71 +1,48 @@
+import type {
+  ToolCallInput,
+  ReasoningContentInput,
+  ModelInputMessage,
+  RuntimeMessageMetadata,
+  RuntimeMessageMessageEntry,
+  RuntimeAttachmentEntry,
+  RuntimeMessageEntry,
+} from "./message-history-entry-types.js";
+export type {
+  ToolCallInput,
+  ReasoningContentInput,
+  ModelInputMessage,
+  RuntimeMessageSource,
+  RuntimeMessageMetadata,
+  RuntimeMessageMessageEntry,
+  RuntimeAttachmentEntry,
+  RuntimeMessageEntry,
+} from "./message-history-entry-types.js";
+import { systemReminderAttachmentEntry } from "./user-message-entry-metadata.js";
+export {
+  realUserRuntimeMetadata,
+  systemReminderRuntimeMetadata,
+  systemReminderAttachmentEntry,
+} from "./user-message-entry-metadata.js";
+export type { UserMessageAttachment } from "./user-message-entries.js";
+export {
+  buildUserMessageEntries,
+  isPastedInlineImageAttachment,
+  promptAttachmentInputForResolvedAttachment,
+  isFailedTextAttachmentPlaceholder,
+} from "./user-message-entries.js";
 // ============================================================
 // Message History - Maintains conversation context across turns
 // ============================================================
 
 import {
-  type RuntimeInputPresentation,
   modelMessageContentToText,
-  type ModelCacheControl,
   type ModelMessageContent,
   type ModelMessageContentBlock,
   type Model,
-  type ModelReasoningContentBlock,
   type TokenUsageInfo,
 } from "@tcode/contracts";
-import { parseAgentListingDelta, type AgentListingDelta } from "./agent-listing-metadata.js";
+import { parseAgentListingDelta } from "./agent-listing-metadata.js";
 import { SYSTEM_REMINDER_SOURCES, type SystemReminderSource } from "../system-reminder/source.js";
-
-// Tool call from model (simple type, no brand)
-export interface ToolCallInput {
-  id: string;
-  name: string;
-  input: unknown;
-}
-
-export type ReasoningContentInput = ModelReasoningContentBlock;
-
-export interface ModelInputMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  content: ModelMessageContent;
-  cacheControl?: ModelCacheControl;
-  toolCalls?: ToolCallInput[];
-  toolCallId?: string;
-  toolName?: string;
-  isError?: boolean;
-  providerId?: Model["providerId"];
-  modelId?: Model["modelId"];
-}
-
-export type RuntimeMessageSource =
-  | SystemReminderSource
-  | "shared_context"
-  | "real_user"
-  | "legacy_synthetic";
-
-export interface RuntimeMessageMetadata {
-  source: RuntimeMessageSource;
-  agentListingDelta?: AgentListingDelta;
-  inputPresentation?: RuntimeInputPresentation;
-}
-
-export interface RuntimeMessageMessageEntry {
-  kind?: "message";
-  message: ModelInputMessage;
-  metadata?: RuntimeMessageMetadata;
-  /** 已提交 assistant 自己的 provider tokens；不会发送到 provider。 */
-  tokens?: TokenUsageInfo;
-  /** 仅在当前 query 内生效；不得进入 canonical history 或 Session persistence。 */
-  queryScope?: "output_token_continuation";
-}
-
-export interface RuntimeAttachmentEntry {
-  kind: "attachment";
-  content: string;
-  cacheControl?: ModelCacheControl;
-  metadata: RuntimeMessageMetadata;
-}
-
-export type RuntimeMessageEntry = RuntimeMessageMessageEntry | RuntimeAttachmentEntry;
 
 export interface CacheStats {
   totalMessages: number;
@@ -307,33 +284,12 @@ function isMetaUserContext(content: ModelMessageContent): boolean {
   return modelMessageContentToText(content).trimStart().startsWith("<system-reminder>");
 }
 
-export function systemReminderRuntimeMetadata(
-  source: SystemReminderSource,
-): RuntimeMessageMetadata {
-  return { source };
-}
-
-export function realUserRuntimeMetadata(): RuntimeMessageMetadata {
-  return { source: "real_user" };
-}
-
 export function legacySyntheticRuntimeMetadata(): RuntimeMessageMetadata {
   return { source: "legacy_synthetic" };
 }
 
 export function todoReminderRuntimeMetadata(): RuntimeMessageMetadata {
   return { source: "todo_reminder" };
-}
-
-export function systemReminderAttachmentEntry(
-  source: SystemReminderSource,
-  content: string,
-): RuntimeAttachmentEntry {
-  return {
-    kind: "attachment",
-    content,
-    metadata: systemReminderRuntimeMetadata(source),
-  };
 }
 
 export function createRuntimeUserEntry(

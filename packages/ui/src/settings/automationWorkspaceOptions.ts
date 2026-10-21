@@ -1,7 +1,13 @@
 import { resolveWorkspaceKey, type RemoteTarget, type WorkspacePurpose } from "@tcode/shared";
 import { isWorkspaceTab, isWorkspaceTabReadOnly, type WindowTabState } from "@/store/tabStore.js";
+import type { ProjectSourceSnapshot } from "@/project-sidebar/contract.js";
+import { resolveComposerHostKey } from "@/lib/composerScope.js";
 
 export interface AutomationWorkspaceOption {
+  /** 只表示任务组织归属，不能代替用于服务路由和文件操作的工作区身份。 */
+  projectId?: string | null;
+  /** 当前项目树的来源，用于区分不同 Host 中名称相同的旧项目 ID。 */
+  hostId?: string;
   workspacePath: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;
@@ -10,10 +16,30 @@ export interface AutomationWorkspaceOption {
   workspacePurpose?: WorkspacePurpose;
 }
 
+/** Web 根服务也可能属于远端；是否为本机候选不能只根据桌面连接 ID 判断。 */
+export function isLocalAutomationWorkspaceOption(option: AutomationWorkspaceOption): boolean {
+  return (
+    !option.workspaceIdentity?.trim() &&
+    !option.remoteSessionId &&
+    !option.remoteTarget &&
+    (option.hostId === undefined || option.hostId === "local")
+  );
+}
+
 export function resolveAutomationWorkspaceSelectionKey(
-  workspace: Pick<AutomationWorkspaceOption, "workspacePath" | "workspaceIdentity">,
+  workspace: Pick<
+    AutomationWorkspaceOption,
+    "workspacePath" | "workspaceIdentity" | "projectId" | "hostId"
+  >,
 ): string {
-  return resolveWorkspaceKey(workspace);
+  // 同一物理目录可属于多个逻辑项目；旧无项目入口继续保持原 key，不能悄悄改绑项目。
+  return workspace.projectId
+    ? JSON.stringify([
+        "project",
+        workspace.hostId ?? resolveComposerHostKey(workspace.workspaceIdentity),
+        workspace.projectId,
+      ])
+    : resolveWorkspaceKey(workspace);
 }
 
 export function findAutomationWorkspaceOptionByKey(
@@ -30,7 +56,10 @@ export function findAutomationWorkspaceOptionByKey(
 export function reconcileAutomationWorkspaceSelectionKey(
   options: readonly AutomationWorkspaceOption[],
   currentWorkspaceKey: string | null,
-  preferredWorkspace?: Pick<AutomationWorkspaceOption, "workspacePath" | "workspaceIdentity">,
+  preferredWorkspace?: Pick<
+    AutomationWorkspaceOption,
+    "workspacePath" | "workspaceIdentity" | "projectId" | "hostId"
+  >,
 ): string | null {
   const current = findAutomationWorkspaceOptionByKey(options, currentWorkspaceKey);
   if (current) return resolveAutomationWorkspaceSelectionKey(current);
@@ -56,7 +85,50 @@ function workspaceLabelFromPath(path: string): string {
  */
 export function buildAutomationWorkspaceOptions(
   tabs: readonly WindowTabState[],
+  snapshots?: readonly ProjectSourceSnapshot[],
 ): AutomationWorkspaceOption[] {
+  // 根层已有项目服务时只消费其投影，不从标签页反向创建另一份“项目列表”。
+  // undefined 表示旧载体没有此能力；空数组表示仍在首次加载，不能回退到目录候选。
+  if (snapshots !== undefined) {
+    return snapshots.flatMap(({ source, tree, online, error }) => {
+      if (!online || error) return [];
+      return tree.projects.flatMap((project): AutomationWorkspaceOption[] => {
+        const primary = project.roots.find((root) => root.isPrimary);
+        if (
+          project.deleted ||
+          !primary ||
+          (project.primaryRootStatus && project.primaryRootStatus !== "available")
+        )
+          return [];
+        const workspaceIdentity = primary.workspaceIdentity;
+        // 远端只读列表不为全部目录提前建连，也不能借用同 Host 另一目录的 attachment。
+        if (source.key !== "local" && !workspaceIdentity) return [];
+        const tab = tabs.find(
+          (entry) =>
+            isWorkspaceTab(entry) &&
+            entry.workspacePath === primary.rootPath &&
+            resolveWorkspaceKey(entry) ===
+              resolveWorkspaceKey({ workspacePath: primary.rootPath, workspaceIdentity }),
+        );
+        if (tab && isWorkspaceTabReadOnly(tab)) return [];
+        if (source.remoteSessionId && (!tab || !isWorkspaceTab(tab) || !tab.remoteSessionId))
+          return [];
+        return [
+          {
+            projectId: project.id,
+            hostId: source.key,
+            workspacePath: primary.rootPath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+            ...(tab && isWorkspaceTab(tab) && tab.remoteSessionId
+              ? { remoteSessionId: tab.remoteSessionId }
+              : {}),
+            ...(source.target ? { remoteTarget: source.target } : {}),
+            label: project.name,
+          },
+        ];
+      });
+    });
+  }
   const byKey = new Map<string, AutomationWorkspaceOption>();
   for (const tab of tabs) {
     if (

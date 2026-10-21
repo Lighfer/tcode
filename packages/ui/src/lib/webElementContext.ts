@@ -21,7 +21,11 @@ export interface WebElementStyleSummary {
   display?: string;
 }
 
+import { updateComposerPromptContexts } from "@/store/composerPromptContextStore.js";
+
 export interface WebElementContextPayload {
+  /** 开始选择时冻结的输入作用域，异步返回不能投到同目录的另一项目。 */
+  draftScopeKey?: string;
   id?: string;
   workspacePath: string;
   workspaceIdentity?: string;
@@ -340,6 +344,14 @@ export function parsePromptWebElementContexts(
 }
 
 export function dispatchWebElementContextAddToChat(payload: WebElementContextPayload) {
+  if (payload.draftScopeKey) {
+    const context = { ...payload, id: payload.id ?? createWebElementContextId() };
+    updateComposerPromptContexts("web", payload.draftScopeKey, (items) => [
+      ...items.filter((item) => item.id !== context.id),
+      context,
+    ]);
+    return;
+  }
   window.dispatchEvent(
     new CustomEvent(WEB_ELEMENT_CONTEXT_ADD_TO_CHAT_EVENT, {
       detail: payload,

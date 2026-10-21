@@ -43,6 +43,7 @@ import {
   type SshReconnectCredentials,
 } from "@/root/reconnectRemoteWorkspaceHistoryEntry.js";
 import { useRemoteConnectionEntryVisibility } from "@/hooks/useRemoteConnectionEntryVisibility.js";
+import { commitRemoteWorkspaceHistory } from "@/root/commitRemoteWorkspaceHistory.js";
 import { markRemoteWorkspaceRunningTasksFailed } from "@/lib/remoteWorkspaceSessionRuntime.js";
 
 export { reconnectRemoteWorkspaceHistoryEntry };
@@ -299,15 +300,20 @@ function shouldKeepRemoteWorkspaceInTabs(params: {
   tabStoreApi: RemoteWorkspaceTabStoreReader;
   workspacePath: string;
   workspaceIdentity?: string;
+  expectedTabId?: string;
+  requestId?: string;
+  pendingRequests?: ReadonlyMap<string, string>;
 }): boolean {
   const reconnectWorkspaceKey = params.workspaceIdentity?.trim() || params.workspacePath;
+  if (params.requestId && params.pendingRequests?.get(reconnectWorkspaceKey) !== params.requestId)
+    return false;
   return params.tabStoreApi
     .getState()
     .tabs.some(
       (tab): tab is import("@/store/tabStore.js").WorkspaceTabState =>
         isWorkspaceTab(tab) &&
-        ((tab.workspaceIdentity?.trim() || tab.workspacePath) === reconnectWorkspaceKey ||
-          tab.workspacePath === params.workspacePath),
+        (!params.expectedTabId || tab.id === params.expectedTabId) &&
+        (tab.workspaceIdentity?.trim() || tab.workspacePath) === reconnectWorkspaceKey,
     );
 }
 
@@ -415,11 +421,14 @@ export async function openRemoteWorkspaceFromHistoryEntry({
       getRemoteSessions,
       logger,
       toast,
-      shouldKeepReconnectedWorkspace: ({ workspacePath, workspaceIdentity }) =>
+      shouldKeepReconnectedWorkspace: () =>
         shouldKeepRemoteWorkspaceInTabs({
           tabStoreApi,
-          workspacePath,
-          workspaceIdentity,
+          workspacePath: sessionEntry.workspacePath,
+          workspaceIdentity: sessionEntry.workspaceIdentity,
+          expectedTabId: existingWorkspaceTab?.id,
+          requestId,
+          pendingRequests: pendingReconnectRequestIds,
         }),
       onWorkspaceActivated: (target) => {
         logger.debug("[Root] 远程历史 workspace ready，提交 tab 与 draft 激活", target);
@@ -669,6 +678,14 @@ export function useRemoteWorkspaceHistory({
       pendingReconnectRequestIdsRef.current.get(workspaceKey) ?? null,
   });
 
+  // 所有历史和凭据操作串行复用同一入口，排队中的修改使用执行时的最新历史。
+  const historyMutationTail = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueueHistoryMutation = useCallback(<T>(operation: () => Promise<T>): Promise<T> => {
+    const flight = historyMutationTail.current.catch(() => undefined).then(operation);
+    historyMutationTail.current = flight.catch(() => undefined);
+    return flight;
+  }, []);
+
   const syncPersistedWorkspaceSession = useCallback(
     async (nextRemoteSessions: readonly RemoteWorkspaceSessionEntry[]) => {
       setRemoteWorkspaceSessions([...nextRemoteSessions]);
@@ -686,26 +703,16 @@ export function useRemoteWorkspaceHistory({
   );
 
   const commitRemoteWorkspaceSessionMutation = useCallback(
-    async (mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>) => {
-      for (const credentialKey of mutation.credentialKeysToDelete) {
-        try {
-          await services.credentialService.delete(credentialKey);
-        } catch (error) {
-          logger.warn("[Root] 删除远程 workspace 凭据失败", {
-            credentialKey,
-            error,
-          });
-        }
-      }
-
-      for (const credential of mutation.credentialsToSave) {
-        await services.credentialService.save(credential.key, credential.value);
-      }
-
-      await syncPersistedWorkspaceSession(mutation.nextRemoteSessions);
-      return mutation.entry;
-    },
-    [services.credentialService, syncPersistedWorkspaceSession],
+    async (mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>) =>
+      enqueueHistoryMutation(() =>
+        commitRemoteWorkspaceHistory(mutation, {
+          entries: () => remoteWorkspaceSessionsRef.current,
+          credentials: services.credentialService,
+          persist: syncPersistedWorkspaceSession,
+          cleanupFailed: (error) => logger.warn("[Root] 删除远程凭据失败", { error }),
+        }),
+      ),
+    [enqueueHistoryMutation, services.credentialService, syncPersistedWorkspaceSession],
   );
 
   const waitForRemoteWorkspaceSessionReady = useCallback(async (sessionId: string) => {
@@ -860,11 +867,14 @@ export function useRemoteWorkspaceHistory({
           getRemoteSessions: () => remoteWorkspaceSessionsRef.current,
           logger,
           toast,
-          shouldKeepReconnectedWorkspace: ({ workspacePath, workspaceIdentity }) =>
+          shouldKeepReconnectedWorkspace: () =>
             shouldKeepRemoteWorkspaceInTabs({
               tabStoreApi,
-              workspacePath,
-              workspaceIdentity,
+              workspacePath: sessionEntry.workspacePath,
+              workspaceIdentity: sessionEntry.workspaceIdentity,
+              expectedTabId: workspaceTab.id,
+              requestId,
+              pendingRequests: pendingReconnectRequestIdsRef.current,
             }),
           onWorkspaceActivated: (target) => {
             logger.debug("[Root] 远程 workspace ready，提交 tab 与 draft 激活", target);
@@ -1211,7 +1221,7 @@ export function useRemoteWorkspaceHistory({
       void (async () => {
         // 关闭断连态 remote tab 时，tab 上还没有 remoteSessionId，但 main 进程可能已经在上传 remote runtime。
         // 这里用重连 requestId 精准取消 pending host，避免 UI 已移除而后台 upload 继续跑。
-        await cancelPendingRemoteReconnectsForWorkspaceKeys({
+        const cancellation = cancelPendingRemoteReconnectsForWorkspaceKeys({
           workspaceKeys,
           pendingRequestIds: pendingReconnectRequestIdsRef.current,
           cancelPendingRemoteConnection: platform.cancelPendingRemoteConnection
@@ -1224,35 +1234,38 @@ export function useRemoteWorkspaceHistory({
           currentKeys.filter((key) => !workspaceKeySet.has(key)),
         );
 
-        const removal = removeRemoteWorkspaceSessionEntries(
-          remoteWorkspaceSessionsRef.current,
-          workspaceKeys,
-        );
-        if (
-          removal.nextRemoteSessions.length === remoteWorkspaceSessionsRef.current.length &&
-          removal.credentialKeysToDelete.length === 0
-        ) {
-          return;
-        }
-
-        // 用户在侧栏“移除”远程 workspace 后，只删 tab 不够：
-        // remoteWorkspaceSessionsRef 仍被持久化补丁合并回 setting.json，
-        // 所以下次启动又会恢复同一个断连项。这里把显式移除视为删除远程历史，
-        // 同时清理该历史独占的 SSH 凭据，避免留下不可达的 credential key。
-        await syncPersistedWorkspaceSession(removal.nextRemoteSessions);
-        for (const credentialKey of removal.credentialKeysToDelete) {
-          try {
-            await services.credentialService.delete(credentialKey);
-          } catch (error) {
-            logger.warn("[Root] 删除已移除远程 workspace 凭据失败", {
-              credentialKey,
-              error,
-            });
+        await enqueueHistoryMutation(async () => {
+          const removal = removeRemoteWorkspaceSessionEntries(
+            remoteWorkspaceSessionsRef.current,
+            workspaceKeys,
+          );
+          if (
+            removal.nextRemoteSessions.length === remoteWorkspaceSessionsRef.current.length &&
+            removal.credentialKeysToDelete.length === 0
+          ) {
+            return;
           }
-        }
-      })();
+
+          // 用户在侧栏“移除”远程 workspace 后，只删 tab 不够：
+          // remoteWorkspaceSessionsRef 仍被持久化补丁合并回 setting.json，
+          // 所以下次启动又会恢复同一个断连项。这里把显式移除视为删除远程历史，
+          // 同时清理该历史独占的 SSH 凭据，避免留下不可达的 credential key。
+          await syncPersistedWorkspaceSession(removal.nextRemoteSessions);
+          for (const credentialKey of removal.credentialKeysToDelete) {
+            try {
+              await services.credentialService.delete(credentialKey);
+            } catch (error) {
+              logger.warn("[Root] 删除已移除远程 workspace 凭据失败", {
+                credentialKey,
+                error,
+              });
+            }
+          }
+        });
+        await cancellation;
+      })().catch((error) => logger.warn("[Root] 移除远程项目失败", { error }));
     },
-    [platform, services.credentialService, syncPersistedWorkspaceSession],
+    [enqueueHistoryMutation, platform, services.credentialService, syncPersistedWorkspaceSession],
   );
 
   const remoteWorkspaceErrorByWorkspaceKey = useMemo(

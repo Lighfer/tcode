@@ -28,7 +28,12 @@ import {
 import { resolveWorkbenchNewTaskTarget } from "@/v4/workbenchNewTaskTarget.js";
 import type { WorkbenchNewTaskTarget } from "@/v4/workbenchNewTaskTarget.js";
 import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
-import { persistV4ComposerDraft, V4_DRAFT_SCOPE_ROOT } from "@/v4/composer/composerDraftStore.js";
+import { persistV4ComposerDraft } from "@/v4/composer/composerDraftStore.js";
+import {
+  useProjectDirectory,
+  resolveProjectDraftScope,
+  useInitialProjectDraft,
+} from "@/project-sidebar/index.js";
 
 export interface OpenRemoteConnectionPreference {
   preferredKind?: RemoteTarget["kind"];
@@ -39,6 +44,8 @@ export interface OpenRemoteConnectionPreference {
 export interface NewTaskTargetResolution {
   workspacePath: string;
   workspaceIdentity: string | null;
+  remoteSessionId?: string;
+  remoteTarget?: RemoteTarget;
 }
 
 /**
@@ -55,6 +62,10 @@ export function resolveNewTaskTargetFromRequest(
     return {
       workspacePath: targetWorkspace.workspacePath,
       workspaceIdentity: targetWorkspace.workspaceIdentity ?? null,
+      ...(targetWorkspace.remoteSessionId
+        ? { remoteSessionId: targetWorkspace.remoteSessionId }
+        : {}),
+      ...(targetWorkspace.remoteTarget ? { remoteTarget: targetWorkspace.remoteTarget } : {}),
     };
   }
   const fallback = resolveFallback();
@@ -106,6 +117,7 @@ export function useRootWorkspaceActions({
   workbenchGroupClientMode?: TCodeTaskClientMode;
 }) {
   const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
+  const projectDirectory = useProjectDirectory();
   const requestConfirmation = useConfirmDialog();
   const {
     handleSelectConversationWorkspace,
@@ -144,18 +156,20 @@ export function useRootWorkspaceActions({
   }, [workbenchGroupClientMode]);
 
   const startDraftInWorkspace = useCallback(
-    (workspacePath: string, workspaceIdentity?: string) => {
+    (workspacePath: string, workspaceIdentity?: string, projectId?: string | null) => {
       if (workbenchGroupClientMode === "desktop-continuous") {
         useWorkbenchGroupStore.getState().deactivateActiveGroup();
         usePaneLayoutStore.getState().resetToPrimaryPane();
       }
-      useTCodeSessionStore.getState().startDraft(workspacePath, undefined, workspaceIdentity);
+      useTCodeSessionStore
+        .getState()
+        .startDraft(workspacePath, undefined, workspaceIdentity, { projectId });
     },
     [workbenchGroupClientMode],
   );
 
   const startNewTaskFromActiveWorkspace = useCallback(
-    (source: string, request?: CreateTaskRequest) => {
+    function startNewTask(source: string, request?: CreateTaskRequest) {
       const state = tabStoreApi.getState();
       const {
         activeWorkspacePath: currentActiveWorkspacePath,
@@ -198,6 +212,63 @@ export function useRootWorkspaceActions({
         return;
       }
 
+      const previousWorkspace = useTCodeSessionStore
+        .getState()
+        .getWorkspaceState(
+          newTaskTarget.workspacePath,
+          newTaskTarget.workspaceIdentity ?? undefined,
+        );
+      const previousTask = previousWorkspace.activeTaskId
+        ? projectDirectory?.findTask(
+            newTaskTarget.workspacePath,
+            newTaskTarget.workspaceIdentity ?? undefined,
+            previousWorkspace.activeTaskId,
+          )
+        : undefined;
+      const projectId =
+        typeof request === "object" && Object.hasOwn(request, "projectId")
+          ? (request.projectId ?? null)
+          : previousTask
+            ? previousTask.task.projectId
+            : previousWorkspace.draftProjectId;
+      const suppliedPreparedTarget =
+        typeof request === "object" && request.projectId !== undefined && request.targetWorkspace;
+      const projectSource = projectId
+        ? projectDirectory?.snapshots.find((snapshot) =>
+            snapshot.tree.projects.some((project) => project.id === projectId),
+          )
+        : undefined;
+      const project = projectSource?.tree.projects.find((item) => item.id === projectId);
+      const primary = project?.roots.find((root) => root.isPrimary)?.rootPath;
+      if (
+        projectId &&
+        projectDirectory &&
+        !suppliedPreparedTarget &&
+        (primary !== newTaskTarget.workspacePath || project?.primaryRootStatus !== "available")
+      ) {
+        if (!projectSource) {
+          setWorkspaceActionError(intl.formatMessage({ id: "project.actionFailed" }));
+          return;
+        }
+        // 从历史任务新建时，执行 cwd 仍属于历史任务；新任务必须重新准备项目当前主目录。
+        const frozenRequest =
+          typeof request === "object" ? structuredClone(request) : { provider: request };
+        void projectDirectory
+          .openProjectDraft(projectSource.source.key, projectId, (prepared) => {
+            if (typeof prepared === "object")
+              startNewTask(source, {
+                ...prepared,
+                ...frozenRequest,
+                projectId,
+                targetWorkspace: prepared.targetWorkspace,
+              });
+          })
+          .catch(() =>
+            setWorkspaceActionError(intl.formatMessage({ id: "project.primaryMissing" })),
+          );
+        return;
+      }
+
       // 仅禁用按钮无法覆盖桌面菜单和快捷键；启动期失效 workspace
       // 必须在动作边界再次校验，避免历史只读页被隐式切回可发送草稿态。
       if (
@@ -210,20 +281,17 @@ export function useRootWorkspaceActions({
         return;
       }
 
-      if (
-        !focusWorkspace(
-          newTaskTarget.workspacePath,
-          newTaskTarget.workspaceIdentity
-            ? { workspaceIdentity: newTaskTarget.workspaceIdentity }
-            : undefined,
-        )
-      ) {
-        addTab(
-          newTaskTarget.workspacePath,
-          newTaskTarget.workspaceIdentity
-            ? { workspaceIdentity: newTaskTarget.workspaceIdentity }
-            : undefined,
-        );
+      const targetOptions = {
+        ...(newTaskTarget.workspaceIdentity
+          ? { workspaceIdentity: newTaskTarget.workspaceIdentity }
+          : {}),
+        ...(newTaskTarget.remoteSessionId
+          ? { remoteSessionId: newTaskTarget.remoteSessionId }
+          : {}),
+        ...(newTaskTarget.remoteTarget ? { remoteTarget: newTaskTarget.remoteTarget } : {}),
+      };
+      if (!focusWorkspace(newTaskTarget.workspacePath, targetOptions)) {
+        addTab(newTaskTarget.workspacePath, targetOptions);
       }
 
       setWorkspaceActionError(null);
@@ -248,6 +316,7 @@ export function useRootWorkspaceActions({
           provider,
           newTaskTarget.workspaceIdentity ?? undefined,
           {
+            projectId,
             groupedDraftPlacement,
             createSource: typeof request === "string" ? undefined : request?.createSource,
           },
@@ -259,7 +328,7 @@ export function useRootWorkspaceActions({
         persistV4ComposerDraft(
           newTaskTarget.workspacePath,
           newTaskTarget.workspaceIdentity ?? undefined,
-          V4_DRAFT_SCOPE_ROOT,
+          resolveProjectDraftScope(projectId),
           {
             text: initialPrompt,
             ...(initialPromptMention ? { mention: initialPromptMention } : {}),
@@ -272,10 +341,16 @@ export function useRootWorkspaceActions({
             initialPrompt,
             newTaskTarget.workspaceIdentity ?? undefined,
             initialPromptMention,
+            undefined,
+            resolveProjectDraftScope(projectId),
           );
       }
     },
-    [addTab, intl, tabStoreApi, workbenchGroupClientMode],
+    [addTab, intl, projectDirectory, tabStoreApi, workbenchGroupClientMode],
+  );
+
+  useInitialProjectDraft(activeWorkspacePath, activeWorkspaceIdentity, (request) =>
+    startNewTaskFromActiveWorkspace("initial project draft", request),
   );
 
   const handleLogout = useCallback(async () => {
@@ -371,11 +446,27 @@ export function useRootWorkspaceActions({
           return;
         }
 
+        // 明确打开目录只创建该目录的项目；已有多个项目共用目录时保留未归类选择，交由项目菜单决定。
+        let projectId: string | null | undefined;
+        if (services.projectService) {
+          const projects = await services.projectService.readProjects();
+          const matches = projects.filter((project) =>
+            project.roots.some((root) => root.rootPath === path),
+          );
+          projectId =
+            matches.length === 1
+              ? matches[0]!.id
+              : matches.length === 0
+                ? (await services.projectService.saveProject({ roots: [path], primaryRoot: path }))
+                    .id
+                : null;
+          await projectDirectory?.refresh("local");
+        }
         // 新增 tab（如果已在本窗口打开则激活它）
         addTab(path);
         // 打开 workspace 是 workspace-only 意图，不是“继续上次会话”。
         // 即使命中已存在 tab，也必须清掉该 workspace 的 activeTaskId 并回到单 pane 草稿。
-        startDraftInWorkspace(path);
+        startDraftInWorkspace(path, undefined, projectId);
         setWorkspaceActionError(null);
 
         // 更新最近项目列表
@@ -405,6 +496,8 @@ export function useRootWorkspaceActions({
       platform,
       requestConfirmation,
       services.settingService,
+      services.projectService,
+      projectDirectory,
       startDraftInWorkspace,
       supportsSettings,
     ],

@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  readComposerPromptContexts,
+  updateComposerPromptContexts,
+  useComposerPromptContextStore,
+} from "@/store/composerPromptContextStore.js";
 import {
   CODE_COMMENT_ADD_TO_CHAT_EVENT,
   CODE_COMMENT_REMOVE_FROM_CHAT_EVENT,
@@ -46,22 +51,27 @@ export function useCodeCommentContexts({
   requestFocus,
   scopeKey,
 }: UseCodeCommentContextsOptions): UseCodeCommentContextsResult {
-  const [contexts, setContexts] = useState<readonly CodeCommentComposerAttachment[]>([]);
+  const contexts = useComposerPromptContextStore(() =>
+    readComposerPromptContexts("code", scopeKey),
+  );
   const contextsRef = useRef(contexts);
+  contextsRef.current = contexts;
   const callbacksRef = useRef({ onContextRemoved, requestFocus });
-  const scopeKeyRef = useRef(scopeKey);
   callbacksRef.current = { onContextRemoved, requestFocus };
 
-  const commitContexts = useCallback((next: readonly CodeCommentComposerAttachment[]) => {
-    const nextKeys = new Set(next.map(contextKey));
-    for (const context of contextsRef.current) {
-      if (!nextKeys.has(contextKey(context))) {
-        callbacksRef.current.onContextRemoved?.(context);
+  const commitContexts = useCallback(
+    (next: readonly CodeCommentComposerAttachment[]) => {
+      const nextKeys = new Set(next.map(contextKey));
+      for (const context of contextsRef.current) {
+        if (!nextKeys.has(contextKey(context))) {
+          callbacksRef.current.onContextRemoved?.(context);
+        }
       }
-    }
-    contextsRef.current = next;
-    setContexts(next);
-  }, []);
+      contextsRef.current = next;
+      updateComposerPromptContexts("code", scopeKey, () => next);
+    },
+    [scopeKey],
+  );
 
   const removeContext = useCallback(
     (target: Pick<CodeCommentComposerAttachment, "id" | "workspaceIdentity" | "workspacePath">) => {
@@ -83,18 +93,13 @@ export function useCodeCommentContexts({
   const getContexts = useCallback(() => contextsRef.current, []);
 
   useEffect(() => {
-    if (scopeKeyRef.current === scopeKey) return;
-    scopeKeyRef.current = scopeKey;
-    clearContexts();
-  }, [clearContexts, scopeKey]);
-
-  useEffect(() => {
     if (!listenAddToChatEvents || typeof window === "undefined") return;
 
     const handleAdd = (event: Event) => {
       if (
         !isCodeCommentAddToChatEvent(event) ||
         !isCodeCommentPayload(event.detail) ||
+        (event.detail.draftScopeKey !== undefined && event.detail.draftScopeKey !== scopeKey) ||
         event.defaultPrevented ||
         !event.cancelable
       ) {
@@ -133,7 +138,7 @@ export function useCodeCommentContexts({
       window.removeEventListener(CODE_COMMENT_ADD_TO_CHAT_EVENT, handleAdd);
       window.removeEventListener(CODE_COMMENT_REMOVE_FROM_CHAT_EVENT, handleRemove);
     };
-  }, [commitContexts, listenAddToChatEvents, removeContext]);
+  }, [commitContexts, listenAddToChatEvents, removeContext, scopeKey]);
 
   return useMemo(
     () => ({

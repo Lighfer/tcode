@@ -19,3 +19,4 @@ TCode Web 不再提供官方 Z.ai / BigModel 登录、OAuth callback 页或分�
 
 - 带 `state` + `code` 的 `/share/callback` 不再进入官方 token 交换
 - 分享页 `login_required` 不出现官方 OAuth 按钮
+- 历史 `login_required` 状态只兼容为设备凭据说明；新的分享预览错误保留服务端分类，匿名 404 不转换成该历史状态。中英文均不提示网页登录或账号权限。

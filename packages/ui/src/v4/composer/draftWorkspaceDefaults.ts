@@ -23,7 +23,7 @@ export function resolveDraftDisplayedConfig(
 export function resolveDraftModelThoughtOption(
   providerId: string,
   modelId: string,
-  modelSelectionView: ModelSelectionView | null,
+  modelSelectionView: Pick<ModelSelectionView, "providers"> | null,
 ): TCodeConfigOption | null {
   if (!modelSelectionView) return null;
   return resolveModelThoughtOption({

@@ -1,3 +1,4 @@
+import { CONVERSATION_SHARE_CONTENT_VERSIONS } from "@tcode/shared/conversation-share-content";
 import { z } from "zod";
 import type { ShareLimits } from "../config.js";
 
@@ -59,6 +60,7 @@ export function buildCapabilities(limits: ShareLimits) {
     max_artifact_bytes: limits.maxArtifactBytes,
     max_total_artifact_bytes: limits.maxTotalArtifactBytes,
     schema_version: SHARE_SCHEMA_VERSION,
+    content_block_versions: CONVERSATION_SHARE_CONTENT_VERSIONS,
     access_modes: [...ACCESS_MODES],
     allowed_artifacts: ALLOWED_ARTIFACTS,
   };
@@ -104,9 +106,11 @@ export const confirmRequestSchema = z.looseObject({
   selected_product_turn_ids: z.array(nonEmptyText).min(1),
   projection: z.looseObject({
     rows: z.array(z.looseObject({ kind: nonEmptyText })).min(1),
+    content_blocks: z.array(z.unknown()).max(200).optional(),
   }),
   integrity: z.looseObject({
     projection_sha256: sha256Schema,
+    content_blocks_sha256: sha256Schema.optional(),
     artifact_set_sha256: sha256Schema,
   }),
 });

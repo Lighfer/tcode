@@ -4,6 +4,10 @@ import {
 } from "#src/session/tasksDatabase/prepared.js";
 /* eslint-disable max-lines -- automation 仓库集中维护 automations / automation_runs 的 sqlite schema、
    调度状态机写入与运行历史，稳定后再按读写职责拆分。 */
+import {
+  initializeTasksDatabase,
+  waitForTasksDatabaseInitialization,
+} from "#src/session/tasksDatabase/admission.js";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
@@ -52,6 +56,7 @@ export class AutomationCreateLimitError extends Error {
 }
 
 interface AutomationRow {
+  project_id: string | null;
   automation_id: string;
   title: string;
   cron_expr: string;
@@ -112,6 +117,7 @@ function rowToAutomation(row: AutomationRow): TCodeAutomation {
   const modelSelection = readAutomationModelSelection(row);
   return {
     automationId: row.automation_id,
+    projectId: row.project_id ?? null,
     title: row.title,
     cronExpr: row.cron_expr,
     prompt: row.prompt,
@@ -249,12 +255,15 @@ export class AutomationRepo {
       this.close();
     }
     if (!this.initializePromise) {
-      this.initializePromise = this.initialize(path).catch((error) => {
-        this.close();
-        throw error;
-      });
+      this.initializePromise = initializeTasksDatabase(path, () => this.initialize(path)).catch(
+        (error) => {
+          this.close();
+          throw error;
+        },
+      );
     }
     await this.initializePromise;
+    await waitForTasksDatabaseInitialization(path);
   }
 
   close(options?: { throwOnError?: boolean }): void {
@@ -333,7 +342,7 @@ export class AutomationRepo {
       db.prepare(
         `INSERT INTO automations (
           automation_id, title, cron_expr, prompt, model, provider, model_selection,
-          workspace_key, workspace_path, workspace_identity, target_task_id, location_kind,
+          workspace_key, workspace_path, workspace_identity, project_id, target_task_id, location_kind,
           recurring, max_runs, end_at, schedule_rule, schedule_edited_by_user,
           run_count, enabled, lifecycle_status,
           next_run_at, last_run_at, running, claimed_at,
@@ -342,7 +351,7 @@ export class AutomationRepo {
           created_at, updated_at
         ) VALUES (
           @automation_id, @title, @cron_expr, @prompt, @model, @provider, @model_selection,
-          @workspace_key, @workspace_path, @workspace_identity, @target_task_id, 'local',
+          @workspace_key, @workspace_path, @workspace_identity, @project_id, @target_task_id, 'local',
           @recurring, @max_runs, @end_at, @schedule_rule, 0,
           0, @enabled, @lifecycle_status,
           @next_run_at, NULL, 0, NULL,
@@ -364,6 +373,7 @@ export class AutomationRepo {
         workspace_key: workspaceKey,
         workspace_path: params.workspacePath,
         workspace_identity: params.workspaceIdentity ?? null,
+        project_id: params.projectId ?? null,
         target_task_id: params.targetTaskId ?? null,
         recurring: params.recurring ? 1 : 0,
         max_runs: params.maxRuns ?? null,
@@ -777,6 +787,7 @@ export class AutomationRepo {
             a.workspace_key AS a_workspace_key,
             a.workspace_path AS a_workspace_path,
             a.workspace_identity AS a_workspace_identity,
+            a.project_id AS a_project_id,
             a.target_task_id AS a_target_task_id,
             a.location_kind AS a_location_kind,
             a.recurring AS a_recurring,
@@ -853,6 +864,7 @@ export class AutomationRepo {
             workspace_key: row["a_workspace_key"] as string,
             workspace_path: row["a_workspace_path"] as string,
             workspace_identity: (row["a_workspace_identity"] as string | null) ?? null,
+            project_id: (row["a_project_id"] as string | null) ?? null,
             target_task_id: (row["a_target_task_id"] as string | null) ?? null,
             location_kind: row["a_location_kind"] as string,
             recurring: row["a_recurring"] as number,

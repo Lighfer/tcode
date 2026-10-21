@@ -1,7 +1,40 @@
+function resolveToolStatusLabel(
+  status: ToolCallRow["status"],
+  formatMessage: (descriptor: { id: string }) => string,
+) {
+  const compactState =
+    status === "inputStreaming" || status === "pendingApproval"
+      ? "input-streaming"
+      : status === "running"
+        ? "input-available"
+        : status === "success"
+          ? "output-available"
+          : "output-error";
+  return formatMessage({
+    id: getCompactToolCallStatusMessageId(
+      compactState,
+      status === "cancelled" ? "stopped" : undefined,
+    ),
+  });
+}
+function readToolInputSummary(input: unknown, keys: readonly string[]): string | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const record = input as Record<string, unknown>;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
 /* oxlint-disable eslint(max-lines) -- Share 与 Desktop 共用的只读 Row/turn presentation 需要保持在同一安全边界。
  * 安全边界约束：本文件被匿名公开分享页（packages/web/src/share）直接引用，新增依赖必须考虑
  * 公开页 bundle 体积与无 Desktop 宿主（window.tcode / PlatformProvider / tab store）的运行环境；
  * Desktop 专属能力（如 open-with 子树）一律由消费方经组件注入，不得静态 import。 */
+import {
+  useToolPresentationCapabilities,
+  ToolPresentationCapabilitiesProvider,
+} from "@/ToolCallBlocks/presentationCapabilities.js";
+import type { ShareToolPresentationPayload } from "@tcode/shared";
 import {
   createContext,
   Fragment,
@@ -16,8 +49,8 @@ import {
 } from "react";
 import {
   ChevronRightIcon,
-  FilePenLineIcon,
   FileTextIcon,
+  FilePenLineIcon,
   FilesIcon,
   InfoIcon,
   MonitorIcon,
@@ -25,7 +58,14 @@ import {
   SquareTerminalIcon,
   WrenchIcon,
 } from "lucide-react";
-import { getCompactToolCallStatusMessageId, type Locale } from "@tcode/shared";
+import { getCompactToolCallStatusMessageId } from "@tcode/shared";
+import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
+import { resolveToolCallIdentity } from "@/lib/toolIdentity.js";
+import {
+  conversationShareContentEnvelopeSchema,
+  decodeConversationShareContentBlocks,
+  type Locale,
+} from "@tcode/shared";
 import type {
   ArtifactRow,
   AssistantTextRow,
@@ -47,7 +87,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible.js";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
-import { ToolLayout } from "@/ToolCallBlocks/ToolLayout.js";
 import { ConversationUserInputBody } from "@/v4/ConversationUserInputBody.js";
 import { ConversationUserInputContent } from "@/v4/ConversationUserInputContent.js";
 import { PluginReferenceIconProvider } from "@/v4/pluginReferenceIconContext.js";
@@ -64,7 +103,6 @@ import type { AssistantWorkRow, ConversationTurnFlowItem } from "@/v4/conversati
 import type { ConversationTurnWorkSegment } from "@/v4/conversationTurnWorkSegments.js";
 import { formatConversationWorkDuration } from "@/v4/conversationWorkDuration.js";
 import { normalizeConversationShareMarkdown } from "@/v4/conversationShareMarkdown.js";
-import { resolveToolCallIdentity } from "@/lib/toolIdentity.js";
 import {
   DEFAULT_CODE_PREVIEW_SETTINGS,
   type CodePreviewSettings,
@@ -80,7 +118,11 @@ import { isAbsoluteFilePath, joinFilePath } from "@/lib/path.js";
 // 公开页 bundle，因此打开动作组件改由 Desktop 消费方经 artifactOpenAction 注入。
 import type { OpenSplitButtonTarget } from "@/OpenSplitButton.js";
 
+import { ConversationShareContent } from "@/v4/ConversationShareContent.js";
+import { logger } from "@/logger.js";
+
 export interface ConversationShareReadonlyTimelineProps {
+  contentBlocks?: readonly unknown[];
   rows: readonly ConversationRow[];
   locale?: Locale;
   theme?: Theme;
@@ -193,6 +235,64 @@ function resolveImportedArtifactPath(
   return joinFilePath(workspacePath, segments.join("/"));
 }
 
+function UserInputAttachment({
+  attachment,
+  artifactUrls,
+}: {
+  attachment: NonNullable<UserInputRow["attachments"]>[number];
+  artifactUrls: ReadonlyMap<string, string>;
+}) {
+  const [failedPreviewUrl, setFailedPreviewUrl] = useState<string>();
+  const url = artifactUrls.get(attachment.ref.split("/").at(-1) ?? "");
+  const previewUrl = attachment.previewRef
+    ? artifactUrls.get(attachment.previewRef.split("/").at(-1) ?? "")
+    : undefined;
+  const imageSrc = attachment.mime.startsWith("image/") ? (previewUrl ?? url) : undefined;
+  // Bug 根因：只读分享把所有输入附件都画成文件 pill，丢失了已上传图片的展示。
+  // 复用公开 manifest 地址取图；不读取原宿主文件，失败时仍保留原附件下载入口。
+  if (imageSrc && failedPreviewUrl !== imageSrc) {
+    return (
+      <a
+        href={url}
+        target={url ? "_blank" : undefined}
+        rel={url ? "noopener noreferrer" : undefined}
+        aria-disabled={url ? undefined : "true"}
+        title={attachment.fileName}
+        className="block size-24 max-w-full overflow-hidden rounded-lg border border-border bg-surface hover:border-border-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+      >
+        <img
+          src={imageSrc}
+          alt={attachment.fileName}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="size-full object-contain"
+          onError={() => {
+            setFailedPreviewUrl(imageSrc);
+            // 签名下载地址可能含凭据，诊断仅记录 MIME，不输出 URL 或附件名。
+            logger.warn("[share-input-image] preview failed", { mime: attachment.mime });
+          }}
+        />
+      </a>
+    );
+  }
+  return (
+    <a
+      href={url}
+      target={url ? "_blank" : undefined}
+      rel={url ? "noopener noreferrer" : undefined}
+      aria-disabled={url ? undefined : "true"}
+      className="flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-ui-sm text-foreground hover:bg-surface-hover"
+      data-v4-user-input-attachment-pill="true"
+    >
+      <FileTextIcon aria-hidden="true" className="size-4 shrink-0" />
+      <span className="min-w-0 max-w-64 truncate">{attachment.fileName}</span>
+      <span className="shrink-0 text-foreground-subtlest">
+        {formatAttachmentSize(attachment.bytes)}
+      </span>
+    </a>
+  );
+}
+
 function UserInputPresentation({
   row,
   artifactUrls,
@@ -200,33 +300,20 @@ function UserInputPresentation({
   row: UserInputRow;
   artifactUrls: ReadonlyMap<string, string>;
 }) {
-  const attachments = (row.attachments ?? []).map((attachment) => {
-    const artifactId = attachment.ref.split("/").at(-1) ?? "";
-    return { attachment, url: artifactUrls.get(artifactId) };
-  });
+  const attachments = row.attachments ?? [];
   return (
     <div className="flex flex-col items-end" data-conversation-share-row-kind="userInput">
       {attachments.length > 0 ? (
         <div
-          className="mb-2 flex max-w-xl flex-wrap justify-end gap-2"
+          className="mb-2 flex w-full max-w-xl flex-wrap items-start justify-end gap-2"
           data-v4-user-input-attachments="true"
         >
-          {attachments.map(({ attachment, url }) => (
-            <a
-              key={attachment.ref}
-              href={url}
-              target={url ? "_blank" : undefined}
-              rel={url ? "noopener noreferrer" : undefined}
-              aria-disabled={url ? undefined : "true"}
-              className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-ui-sm text-foreground hover:bg-surface-hover"
-              data-v4-user-input-attachment-pill="true"
-            >
-              <FileTextIcon aria-hidden="true" className="size-4 shrink-0" />
-              <span className="min-w-0 max-w-64 truncate">{attachment.fileName}</span>
-              <span className="shrink-0 text-foreground-subtlest">
-                {formatAttachmentSize(attachment.bytes)}
-              </span>
-            </a>
+          {attachments.map((attachment, index) => (
+            <UserInputAttachment
+              key={`${attachment.ref}-${index}`}
+              attachment={attachment}
+              artifactUrls={artifactUrls}
+            />
           ))}
         </div>
       ) : null}
@@ -299,35 +386,9 @@ const ReasoningPresentation = memo(function ReasoningPresentation({ row }: { row
   );
 });
 
-function resolveToolStatusLabel(
-  status: ToolCallRow["status"],
-  formatMessage: (descriptor: { id: string }) => string,
-) {
-  const compactState =
-    status === "inputStreaming" || status === "pendingApproval"
-      ? "input-streaming"
-      : status === "running"
-        ? "input-available"
-        : status === "success"
-          ? "output-available"
-          : "output-error";
-  return formatMessage({
-    id: getCompactToolCallStatusMessageId(
-      compactState,
-      status === "cancelled" ? "stopped" : undefined,
-    ),
-  });
-}
-
-function readToolInputSummary(input: unknown, keys: readonly string[]): string | null {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const record = input as Record<string, unknown>;
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return null;
-}
+const ToolSnapshotContext = createContext<ReadonlyMap<number, ShareToolPresentationPayload>>(
+  new Map(),
+);
 
 const ToolCallPresentation = memo(function ToolCallPresentation({
   row,
@@ -343,6 +404,13 @@ const ToolCallPresentation = memo(function ToolCallPresentation({
   onOpenExternalUrl: (url: string) => void;
 }) {
   const { intl } = useTCodeIntl();
+  const snapshot = useContext(ToolSnapshotContext).get(row.rowId);
+  const { resourceUrl } = useToolPresentationCapabilities();
+  const images =
+    snapshot?.images?.flatMap((image) => {
+      const src = resourceUrl?.(image.resource_id);
+      return src ? [{ src, mediaType: image.mime_type }] : [];
+    }) ?? [];
   const output = row.output?.text?.trim();
   const markdown = useMemo(
     () => (output ? normalizeConversationShareMarkdown(output, artifactNames) : ""),
@@ -409,8 +477,21 @@ const ToolCallPresentation = memo(function ToolCallPresentation({
         kindLabel={presentation.kindLabel}
         primaryText={presentation.primaryText}
         isRunning={isRunning}
-        canToggle={Boolean(markdown)}
-        content={content}
+        canToggle={Boolean(markdown) || images.length > 0}
+        content={
+          <div className="flex min-w-0 flex-col gap-2">
+            {content}
+            {images.map((image, index) => (
+              <img
+                key={`${row.rowId}:${index}`}
+                src={image.src}
+                alt={intl.formatMessage({ id: "conversationShare.readonly.toolImage" })}
+                className="max-h-96 max-w-full object-contain"
+                loading="lazy"
+              />
+            ))}
+          </div>
+        }
         disableSummaryContentAnimation
       />
     </div>
@@ -1068,8 +1149,17 @@ function ReadonlyTurn({
   );
 }
 
-export function ConversationShareReadonlyTimeline({
+export function ConversationShareReadonlyTimeline(props: ConversationShareReadonlyTimelineProps) {
+  return (
+    <TCodeIntlProvider initialLocale={props.locale ?? "zh-CN"}>
+      <ConversationShareReadonlyTimelineContent {...props} />
+    </TCodeIntlProvider>
+  );
+}
+
+function ConversationShareReadonlyTimelineContent({
   rows,
+  contentBlocks,
   locale = "zh-CN",
   theme = "system",
   codePreviewSettings = DEFAULT_CODE_PREVIEW_SETTINGS,
@@ -1084,40 +1174,87 @@ export function ConversationShareReadonlyTimeline({
   artifactOpenAction,
   unsupportedRowCount = 0,
 }: ConversationShareReadonlyTimelineProps) {
-  const units = buildConversationTurnRenderUnits(rows);
+  const { intl } = useTCodeIntl();
+  const rowsById = new Map(rows.map((row) => [row.rowId, row] as const));
+  const allBlocks = decodeConversationShareContentBlocks(contentBlocks).filter((block) => {
+    const row = rowsById.get(block.fallback_row_id);
+    return (
+      row?.productTurnId === block.product_turn_id &&
+      row.kind === (block.type === "tool-presentation" ? "toolCall" : "assistantText")
+    );
+  });
+  const toolSnapshots = new Map(
+    allBlocks.flatMap((block) =>
+      block.type === "tool-presentation" &&
+      rows.some(
+        (row) =>
+          row.kind === "toolCall" &&
+          row.rowId === block.fallback_row_id &&
+          row.productTurnId === block.product_turn_id,
+      )
+        ? [[block.fallback_row_id, block.payload] as const]
+        : [],
+    ),
+  );
+  const blocks = allBlocks
+    .filter((block) => block.type === "workflow")
+    .filter((block) =>
+      rows.some(
+        (row) =>
+          row.rowId === block.fallback_row_id &&
+          row.kind === "assistantText" &&
+          row.productTurnId === block.product_turn_id,
+      ),
+    );
+  const envelopes = (contentBlocks ?? []).flatMap((raw) => {
+    const parsed = conversationShareContentEnvelopeSchema.safeParse(raw);
+    return parsed.success &&
+      rows.some(
+        (row) =>
+          row.kind === "assistantText" &&
+          row.rowId === parsed.data.fallback_row_id &&
+          row.productTurnId === parsed.data.product_turn_id,
+      )
+      ? [parsed.data]
+      : [];
+  });
+  const claimed = new Set(envelopes.map((block) => block.fallback_row_id));
+  const claimedResources = new Set(allBlocks.flatMap((block) => block.resource_ids));
+  const fallbacks = new Map(
+    rows.flatMap((row) => (row.kind === "assistantText" ? [[row.rowId, row.text] as const] : [])),
+  );
+  const allUnits = buildConversationTurnRenderUnits(rows);
+  const units = new Map(
+    buildConversationTurnRenderUnits(
+      rows.filter(
+        (row) =>
+          !claimed.has(row.rowId) &&
+          !(row.kind === "artifact" && claimedResources.has(row.artifactVersionId)),
+      ),
+    ).map((unit) => [unit.key, unit]),
+  );
+
   const openShareExternalUrl = useCallback((url: string) => {
     try {
       const parsed = new URL(url);
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return;
+      if (/^(localhost|127\..*|0\.0\.0\.0|\[::1\])$/iu.test(parsed.hostname)) return;
       window.open(parsed.toString(), "_blank", "noopener,noreferrer");
     } catch {
       // 外链来自不可信 Markdown；解析失败时保持不可操作，不交给浏览器未知协议。
     }
   }, []);
-  const labels: ReadonlyLabels =
-    locale === "zh-CN"
-      ? {
-          history: "思考过程",
-          computerUse: "电脑操作",
-          explore: "探索",
-          execute: "执行",
-          changes: "修改",
-          artifactPreview: "下载文件",
-          markerCompact: "上下文已压缩",
-          markerModelChange: "模型已切换",
-          unsupportedRows: "部分内容需要更新 TCode 查看",
-        }
-      : {
-          history: "Reasoning",
-          computerUse: "Computer use",
-          explore: "Explore",
-          execute: "Execute",
-          changes: "Changes",
-          artifactPreview: "Download file",
-          markerCompact: "Context compacted",
-          markerModelChange: "Model switched",
-          unsupportedRows: "Some content requires a newer version of TCode",
-        };
+  const labels: ReadonlyLabels = {
+    history: intl.formatMessage({ id: "conversationShare.readonly.history" }),
+    computerUse: intl.formatMessage({ id: "conversationShare.readonly.computerUse" }),
+    explore: intl.formatMessage({ id: "conversationShare.readonly.explore" }),
+    execute: intl.formatMessage({ id: "conversationShare.readonly.execute" }),
+    changes: intl.formatMessage({ id: "conversationShare.readonly.changes" }),
+    artifactPreview: intl.formatMessage({ id: "conversationShare.readonly.artifactPreview" }),
+    markerCompact: intl.formatMessage({ id: "conversationShare.readonly.markerCompact" }),
+    markerModelChange: intl.formatMessage({ id: "conversationShare.readonly.markerModelChange" }),
+    unsupportedRows: intl.formatMessage({ id: "conversationShare.readonly.unsupportedRows" }),
+  };
   const artifactOpenContext = useMemo<ArtifactOpenContextValue | null>(() => {
     if (
       !workspacePath ||
@@ -1147,38 +1284,105 @@ export function ConversationShareReadonlyTimeline({
     workspaceRemoteSessionId,
   ]);
   return (
-    <TooltipProvider delayDuration={0}>
-      <TCodeIntlProvider initialLocale={locale}>
-        <PluginReferenceIconProvider value={null}>
-          <ArtifactOpenContext.Provider value={artifactOpenContext}>
-            <div className="@container/conversation flex flex-col" data-conversation-share-timeline>
-              {unsupportedRowCount > 0 ? (
-                // 中性信息语义，不用黄色 warning：分享本身没出错，只是这个 build 认不出其中几行。
-                <div
-                  data-conversation-share-unsupported-notice="true"
-                  className="mx-4 mb-2 flex items-center gap-2 rounded-md border border-border/60 px-3 py-2 text-ui-xs text-foreground-subtle"
-                >
-                  <InfoIcon aria-hidden="true" className="size-3.5 shrink-0" />
-                  <span className="min-w-0 break-words">{labels.unsupportedRows}</span>
-                </div>
-              ) : null}
-              {units.map((unit) => (
-                <ReadonlyTurn
-                  key={unit.key}
-                  unit={unit}
-                  locale={locale}
-                  theme={theme}
-                  codePreviewSettings={codePreviewSettings}
-                  artifactUrls={artifactUrls}
-                  artifactNames={artifactNames}
-                  labels={labels}
-                  onOpenExternalUrl={openShareExternalUrl}
-                />
-              ))}
-            </div>
-          </ArtifactOpenContext.Provider>
-        </PluginReferenceIconProvider>
-      </TCodeIntlProvider>
-    </TooltipProvider>
+    <ToolSnapshotContext.Provider value={toolSnapshots}>
+      <ToolPresentationCapabilitiesProvider
+        value={{
+          readonly: true,
+          resourceUrl: (ref) => artifactUrls.get(ref),
+          normalizeOutputText: (text) => normalizeConversationShareMarkdown(text, artifactNames),
+        }}
+      >
+        <TooltipProvider delayDuration={0}>
+          <PluginReferenceIconProvider value={null}>
+            <ArtifactOpenContext.Provider value={artifactOpenContext}>
+              <div
+                className="@container/conversation flex flex-col"
+                data-conversation-share-timeline
+              >
+                {unsupportedRowCount > 0 ? (
+                  // 中性信息语义，不用黄色 warning：分享本身没出错，只是这个 build 认不出其中几行。
+                  <div
+                    data-conversation-share-unsupported-notice="true"
+                    className="mx-4 mb-2 flex items-center gap-2 rounded-md border border-border/60 px-3 py-2 text-ui-xs text-foreground-subtle"
+                  >
+                    <InfoIcon aria-hidden="true" className="size-3.5 shrink-0" />
+                    <span className="min-w-0 break-words">{labels.unsupportedRows}</span>
+                  </div>
+                ) : null}
+                {allUnits.map((original) => {
+                  const unit = units.get(original.key);
+                  const turnBlocks = blocks.filter(
+                    (block) => block.product_turn_id === original.header?.productTurnId,
+                  );
+                  // 已知块由卡片展示，包括来源不可用状态；未知类型才使用原摘要作为 fallback。
+                  const fallbackBlocks = envelopes.filter(
+                    (block) =>
+                      block.product_turn_id === original.header?.productTurnId &&
+                      !blocks.some((known) => known.id === block.id),
+                  );
+                  return (
+                    <Fragment key={original.key}>
+                      {unit ? (
+                        <ReadonlyTurn
+                          unit={unit}
+                          locale={locale}
+                          theme={theme}
+                          codePreviewSettings={codePreviewSettings}
+                          artifactUrls={artifactUrls}
+                          artifactNames={artifactNames}
+                          labels={labels}
+                          onOpenExternalUrl={openShareExternalUrl}
+                        />
+                      ) : null}
+                      {turnBlocks.length ? (
+                        <div className="min-w-0 px-4 pb-5 @md/conversation:px-6">
+                          <ConversationShareContent
+                            blocks={turnBlocks}
+                            fallbacks={fallbacks}
+                            artifactUrls={artifactUrls}
+                            locale={locale}
+                            onOpenResource={
+                              artifactOpenContext && onOpenFileLink
+                                ? (id) => {
+                                    const path = workspacePath
+                                      ? resolveImportedArtifactPath(
+                                          workspacePath,
+                                          artifactWorkspaceRelativePaths.get(id),
+                                        )
+                                      : null;
+                                    if (path && workspacePath)
+                                      onOpenFileLink({
+                                        path,
+                                        label: artifactNames.get(id) ?? path,
+                                        workspacePath,
+                                        workspaceIdentity,
+                                        workspaceRemoteSessionId,
+                                      });
+                                  }
+                                : undefined
+                            }
+                          />
+                        </div>
+                      ) : null}
+                      {fallbackBlocks.map((block) => (
+                        <div
+                          key={block.id}
+                          className="px-4 pb-5 @md/conversation:px-6"
+                          data-share-content-fallback={block.id}
+                        >
+                          <MessageResponse>
+                            {fallbacks.get(block.fallback_row_id) ?? ""}
+                          </MessageResponse>
+                        </div>
+                      ))}
+                    </Fragment>
+                  );
+                })}
+              </div>
+            </ArtifactOpenContext.Provider>
+          </PluginReferenceIconProvider>
+        </TooltipProvider>
+      </ToolPresentationCapabilitiesProvider>
+    </ToolSnapshotContext.Provider>
   );
 }

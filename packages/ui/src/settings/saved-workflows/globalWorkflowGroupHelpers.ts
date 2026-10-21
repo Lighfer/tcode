@@ -1,10 +1,12 @@
 // 全局工作流组的纯逻辑。与组件分文件以守住 max-lines 400，
 // 也便于单测这些无 React 的判定。
-import { resolveWorkspaceKey, type TCodeSavedWorkflowRun } from "@tcode/shared";
+import type { TCodeSavedWorkflowRun } from "@tcode/shared";
 import type { TCodeAgentSavedWorkflowTarget } from "@tcode/services";
 import type { AutomationWorkspaceOption } from "@/settings/automationWorkspaceOptions.js";
+import { resolveAutomationWorkspaceSelectionKey } from "@/settings/automationWorkspaceOptions.js";
 import type { SavedWorkflowProjectTarget } from "@/settings/saved-workflows/savedWorkflowContract.js";
 import type { SavedWorkflowRunProject } from "@/settings/saved-workflows/SavedWorkflowRunHistoryPanel.js";
+import type { ProjectDirectoryView } from "@/project-sidebar/contract.js";
 
 /** 全局档的 RPC 载体常量：不带 workspace，services 层自选本机运行时。 */
 export const GLOBAL_SAVED_WORKFLOW_TARGET: TCodeAgentSavedWorkflowTarget = { scope: "global" };
@@ -25,10 +27,13 @@ export function resolveGlobalActionTarget(
   localProjects: readonly AutomationWorkspaceOption[],
   activeProjectKey: string | null,
 ): SavedWorkflowProjectTarget | null {
-  const active = localProjects.find((project) => resolveWorkspaceKey(project) === activeProjectKey);
+  const active = localProjects.find(
+    (project) => resolveAutomationWorkspaceSelectionKey(project) === activeProjectKey,
+  );
   const target = active ?? localProjects[0];
   if (!target) return null;
   return {
+    projectId: target.projectId ?? null,
     workspacePath: target.workspacePath,
     ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
   };
@@ -40,7 +45,27 @@ export function findProjectByCwd(
   cwd: string | undefined,
 ): AutomationWorkspaceOption | null {
   if (!cwd) return null;
-  return localProjects.find((project) => project.workspacePath === cwd) ?? null;
+  const matches = localProjects.filter((project) => project.workspacePath === cwd);
+  return matches.length === 1 ? matches[0]! : null;
+}
+
+/** 全局运行记录使用确切父任务；旧载体没有项目事实时仅接受唯一目录候选。 */
+export function resolveGlobalRunTarget(
+  localProjects: readonly AutomationWorkspaceOption[],
+  run: TCodeSavedWorkflowRun,
+  findTask?: ProjectDirectoryView["findTask"],
+): AutomationWorkspaceOption | null {
+  if (!run.cwd) return null;
+  if (!findTask) return findProjectByCwd(localProjects, run.cwd);
+  const owner = run.parentSessionId ? findTask(run.cwd, undefined, run.parentSessionId) : undefined;
+  if (!owner) return null;
+  return {
+    workspacePath: owner.task.workspacePath,
+    ...(owner.task.workspaceIdentity ? { workspaceIdentity: owner.task.workspaceIdentity } : {}),
+    projectId: owner.task.projectId,
+    hostId: owner.source.key,
+    label: owner.project?.name ?? basenameOfPath(run.cwd),
+  };
 }
 
 /**
@@ -49,10 +74,11 @@ export function findProjectByCwd(
  */
 export function buildGlobalRunProjectResolver(
   localProjects: readonly AutomationWorkspaceOption[],
+  findTask?: ProjectDirectoryView["findTask"],
 ): (run: TCodeSavedWorkflowRun) => SavedWorkflowRunProject | null {
   return (run) => {
     if (!run.cwd) return null;
-    const project = findProjectByCwd(localProjects, run.cwd);
+    const project = resolveGlobalRunTarget(localProjects, run, findTask);
     if (project) {
       return { label: project.label, title: run.cwd, canOpen: true };
     }

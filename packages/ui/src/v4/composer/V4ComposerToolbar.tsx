@@ -32,7 +32,7 @@ import type {
 import { ModelConfigSelect, type ModelSelectGroup } from "@/ModelConfigSelect.js";
 import { Button } from "@/components/ui/button.js";
 import { ChatContextUsage } from "@/chat-input-toolbar/display.js";
-import { ThoughtLevelCycleControl } from "@/chat-input-toolbar/ThoughtLevelCycleControl.js";
+import { getThoughtLevelLabel } from "@/chat-input-toolbar/thoughtLevelOptions.js";
 import { getNextThoughtLevelValue } from "@/chat-input-toolbar/thoughtLevelOptions.js";
 import type { V4ComposerConfigPicker } from "@/v4/composer/configPickerState.js";
 import { useToolbarShortcutBindings } from "@/v4/composer/toolbarShortcuts.js";
@@ -134,6 +134,11 @@ function V4ComposerModelControlsImpl({
 }: V4ComposerToolbarProps) {
   const { intl, locale } = useTCodeIntl();
   const displayProvider = provider ?? TCODE_AGENT_PROVIDER;
+  // 同 Host 加载期间只借目录展示，提交仍等待当前选择的 ready View。
+  const modelCatalog =
+    modelSelectionView ??
+    (modelSelectionState.status === "loading" ? modelSelectionState.catalog : null) ??
+    null;
   // 配置面读取：workspace 缺省目录（taskId=null），不读旧会话态。
   const { error: configOptionsError } = useToolbarConfigOptions(
     workspacePath,
@@ -142,7 +147,6 @@ function V4ComposerModelControlsImpl({
   );
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const modelTriggerRef = useRef<HTMLSpanElement | null>(null);
-  const thoughtTriggerRef = useRef<HTMLSpanElement | null>(null);
   const [modelMenuOpenRequestKey, setModelMenuOpenRequestKey] = useState(0);
   const [recoveryPending, setRecoveryPending] = useState(false);
   const handleOpenModelMenuShortcut = useCallback(() => {
@@ -154,13 +158,7 @@ function V4ComposerModelControlsImpl({
     },
     [onConfigPickerOpenChange],
   );
-  const handleThoughtPickerOpenChange = useCallback(
-    (open: boolean) => {
-      onConfigPickerOpenChange("thought", open);
-    },
-    [onConfigPickerOpenChange],
-  );
-  const modelOption = modelSelectionView?.providers.some((candidate) => candidate.models.length > 0)
+  const modelOption = modelCatalog?.providers.some((candidate) => candidate.models.length > 0)
     ? ({
         id: "model",
         name: "Model",
@@ -186,14 +184,14 @@ function V4ComposerModelControlsImpl({
   }, [draftMode, effectiveConfig, modelSelectionView?.revision]);
 
   const modelSelectGroups = useMemo<ModelSelectGroup[]>(() => {
-    if (!modelSelectionView) return [];
-    return buildRegistryModelSelectGroups(displayProvider, modelSelectionView, {
+    if (!modelCatalog) return [];
+    return buildRegistryModelSelectGroups(displayProvider, modelCatalog, {
       apiKeyLabel: intl.formatMessage({ id: "settings.modelProvider.apiKey" }),
       apiKeyBadgeLabel: intl.formatMessage({
         id: "settings.modelProvider.connectionMode.apiKeyBadge",
       }),
     });
-  }, [displayProvider, intl, modelSelectionView]);
+  }, [displayProvider, intl, modelCatalog]);
 
   // 修复：恢复「管理模型」入口（老版 onManageModels = 打开设置页并定位模型供应商区）。
   const handleOpenModelProviderSettings = useCallback(() => {
@@ -208,14 +206,14 @@ function V4ComposerModelControlsImpl({
   // 当前投影模型的编码值：provider 命中目录则按自定义模型编码，否则回落裸 model id。
   const rawModelValue = useMemo(() => {
     if (!effectiveConfig || !effectiveConfig.model) return "";
-    const providerExists = modelSelectionView?.providers.some(
+    const providerExists = modelCatalog?.providers.some(
       (candidate) => candidate.providerId === effectiveConfig.provider,
     );
     if (providerExists) {
       return encodeCustomModelValue(effectiveConfig.provider, effectiveConfig.model);
     }
     return effectiveConfig.model;
-  }, [effectiveConfig, modelSelectionView]);
+  }, [effectiveConfig, modelCatalog]);
 
   // 触发器显示兜底——`<synthetic>`（Claude SDK 恢复合成模型）或当前模型
   // 不在可选组（失效/下线/退登）→ 回落占位/默认「选择模型」，不直显协议内部占位符或失效
@@ -237,7 +235,7 @@ function V4ComposerModelControlsImpl({
     const fallbackLabel =
       triggerDisplay.placeholder ?? intl.formatMessage({ id: "chat.toolbar.model.label" });
     const providerName =
-      modelSelectionView?.providers.find(
+      modelCatalog?.providers.find(
         (candidate) => candidate.providerId === effectiveConfig?.provider,
       )?.providerName ?? undefined;
     return resolveV4ModelTriggerDisplay({
@@ -250,7 +248,7 @@ function V4ComposerModelControlsImpl({
   }, [
     effectiveConfig?.provider,
     intl,
-    modelSelectionView,
+    modelCatalog,
     modelSelectGroups,
     normalizedModelValue,
     triggerDisplay.placeholder,
@@ -275,9 +273,7 @@ function V4ComposerModelControlsImpl({
         draftMode,
       });
       const selectedRegistryProvider = decoded?.providerId
-        ? modelSelectionView?.providers.find(
-            (candidate) => candidate.providerId === decoded.providerId,
-          )
+        ? modelCatalog?.providers.find((candidate) => candidate.providerId === decoded.providerId)
         : undefined;
       const customRecoveryEligible = isApiKeyAccess(selectedRegistryProvider?.config.access);
       if (
@@ -319,7 +315,7 @@ function V4ComposerModelControlsImpl({
       effectiveConfig?.provider,
       onRecoverCustomModelSelection,
       onSelectModel,
-      modelSelectionView,
+      modelCatalog,
       workspaceIdentity,
       workspacePath,
     ],
@@ -331,10 +327,10 @@ function V4ComposerModelControlsImpl({
         ? resolveDraftModelThoughtOption(
             effectiveConfig.provider,
             effectiveConfig.model,
-            modelSelectionView,
+            modelCatalog,
           )
         : null,
-    [effectiveConfig, modelSelectionView],
+    [effectiveConfig, modelCatalog],
   );
 
   // 候选档位只来自目标 Host 的 ModelSelectionView，已选档位只来自 Composer。
@@ -477,9 +473,24 @@ function V4ComposerModelControlsImpl({
         </span>
       ) : modelMenuVisible ? (
         <ModelConfigSelect
+          // 模型与思考共用现有草稿回调，菜单只展示真实目录，不拥有独立选择。
+          composerOptions={{
+            providerLabel: intl.formatMessage({ id: "chat.toolbar.combined.provider" }),
+            modelsLabel: intl.formatMessage({ id: "chat.toolbar.combined.models" }),
+            effortLabel: intl.formatMessage({ id: "chat.toolbar.combined.effort" }),
+            effortShortcutLabel: thoughtShortcutLabel,
+            selectModelLabel: intl.formatMessage({ id: "chat.toolbar.combined.selectModel" }),
+            levels:
+              thoughtOption?.options?.map((entry) => ({
+                value: entry.value,
+                label: getThoughtLevelLabel(intl, displayProvider, thoughtOption, entry),
+              })) ?? [],
+            value: String(thoughtOption?.currentValue ?? ""),
+            onValueChange: handleThoughtValueChange,
+          }}
           modelGroups={modelSelectGroups}
           normalizedValue={normalizedModelValue}
-          triggerLabel={modelTriggerDisplay.fullLabel}
+          triggerLabel={modelTriggerDisplay.modelLabel}
           triggerLabelPrefix={modelTriggerDisplay.providerPrefix}
           triggerLabelValue={modelTriggerDisplay.modelLabel}
           triggerLabelPrefixClassName="composer-provider-prefix inline group-data-[composer-provider-compact=true]/toolbar:hidden"
@@ -491,11 +502,11 @@ function V4ComposerModelControlsImpl({
           })}
           isItemLocked={isModelOptionLocked}
           onValueChange={handleModelValueChange}
-          disabled={disabled || recoveryPending || modelSelectionState.status !== "ready"}
+          disabled={disabled || recoveryPending || !modelCatalog}
           tooltipTitle={modelTriggerDisplay.fullLabel}
           shortcutLabel={modelShortcutLabel}
           triggerRef={modelTriggerRef}
-          open={activeConfigPicker === "model"}
+          open={activeConfigPicker === "model" || activeConfigPicker === "thought"}
           onOpenChange={handleModelPickerOpenChange}
           openRequestKey={modelMenuOpenRequestKey}
           labelVisibilityClassName="hidden @sm/composer:inline-flex"
@@ -505,23 +516,6 @@ function V4ComposerModelControlsImpl({
           triggerIconClassName="hidden group-data-[composer-model-icon=true]/toolbar:inline-flex"
           focusSelectorOnClose={V4_COMPOSER_INPUT_SELECTOR}
           providerSubmenuClassName={providerSubmenuClassName}
-        />
-      ) : null}
-      {thoughtOption ? (
-        <ThoughtLevelCycleControl
-          composerCollapsePriority={3}
-          labelVisibilityClassName="inline-flex"
-          indicatorClassName="block"
-          option={thoughtOption}
-          onValueChange={handleThoughtValueChange}
-          disabled={disabled || recoveryPending}
-          intl={intl}
-          provider={displayProvider}
-          shortcutLabel={thoughtShortcutLabel}
-          triggerRef={thoughtTriggerRef}
-          open={activeConfigPicker === "thought"}
-          onOpenChange={handleThoughtPickerOpenChange}
-          restoreFocusSelector={V4_COMPOSER_INPUT_SELECTOR}
         />
       ) : null}
     </>

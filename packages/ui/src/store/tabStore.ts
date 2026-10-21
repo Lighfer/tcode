@@ -247,6 +247,9 @@ interface StorageLike {
 }
 
 export function createTabStore(storage: StorageLike | null | undefined = undefined) {
+  // 关闭记录属于当前窗口的用户意图，不持久化，也不因旧恢复快照清空。
+  // 主动 addTab 仍允许重开；恢复只合并该窗口没有明确关闭过的身份。
+  const closedWorkspaceKeys = new Set<string>();
   return create<TabStoreState>()((set, get) => ({
     tabs: [],
     activeTabId: null,
@@ -351,6 +354,8 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
       }
 
       const closingTab = tabs[index] ?? null;
+      if (closingTab && isWorkspaceTab(closingTab))
+        closedWorkspaceKeys.add(closingTab.workspaceIdentity?.trim() || closingTab.workspacePath);
       const newTabs = tabs.filter((t) => t.id !== tabId);
 
       // 如果关闭的是当前激活的 tab，需要切换到相邻 tab
@@ -583,7 +588,14 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
           availability: normalized.availability,
         });
       });
-      const safeIndex = Math.min(Math.max(activeIndex, 0), tabs.length - 1);
+      // 旧 settings 回包晚于显式关闭时也不能复活；只保留仍然可恢复的身份。
+      const requestedActive = tabs[Math.min(Math.max(activeIndex, 0), tabs.length - 1)];
+      const permittedTabs = tabs.filter(
+        (tab) => !closedWorkspaceKeys.has(tab.workspaceIdentity?.trim() || tab.workspacePath),
+      );
+      const requestedIndex = permittedTabs.findIndex((tab) => tab.id === requestedActive?.id);
+      tabs.splice(0, tabs.length, ...permittedTabs);
+      const safeIndex = Math.max(requestedIndex, 0);
       const activeWorkspaceTab = tabs[safeIndex];
       if (!activeWorkspaceTab || !isWorkspaceTab(activeWorkspaceTab)) {
         return;
@@ -605,28 +617,33 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
       if (tabsInput.length === 0) return;
       set((state) => {
         const consumedTabIds = new Set<TabId>();
-        const completedTabs = tabsInput.map((tabInput) => {
-          const normalized = normalizeRestorableWorkspaceTab(tabInput);
-          const options: WorkspaceTabOptions = {
-            remoteSessionId: normalized.remoteSessionId,
-            remoteTarget: normalized.remoteTarget,
-            workspaceIdentity: normalized.workspaceIdentity,
-            localWorkspacePath: normalized.localWorkspacePath,
-            workspacePurpose: normalized.workspacePurpose,
-            availability: normalized.availability,
-          };
-          const existing = state.tabs.find(
-            (tab): tab is WorkspaceTabState =>
-              isWorkspaceTab(tab) &&
-              !consumedTabIds.has(tab.id) &&
-              isSameWorkspaceTab(tab, normalized.workspacePath, options),
-          );
-          if (existing) {
-            consumedTabIds.add(existing.id);
-            return mergeWorkspaceTabOptions(existing, options);
-          }
-          return createWorkspaceTab(normalized.workspacePath, options);
-        });
+        const completedTabs = tabsInput
+          .filter((input) => {
+            const tab = normalizeRestorableWorkspaceTab(input);
+            return !closedWorkspaceKeys.has(tab.workspaceIdentity?.trim() || tab.workspacePath);
+          })
+          .map((tabInput) => {
+            const normalized = normalizeRestorableWorkspaceTab(tabInput);
+            const options: WorkspaceTabOptions = {
+              remoteSessionId: normalized.remoteSessionId,
+              remoteTarget: normalized.remoteTarget,
+              workspaceIdentity: normalized.workspaceIdentity,
+              localWorkspacePath: normalized.localWorkspacePath,
+              workspacePurpose: normalized.workspacePurpose,
+              availability: normalized.availability,
+            };
+            const existing = state.tabs.find(
+              (tab): tab is WorkspaceTabState =>
+                isWorkspaceTab(tab) &&
+                !consumedTabIds.has(tab.id) &&
+                isSameWorkspaceTab(tab, normalized.workspacePath, options),
+            );
+            if (existing) {
+              consumedTabIds.add(existing.id);
+              return mergeWorkspaceTabOptions(existing, options);
+            }
+            return createWorkspaceTab(normalized.workspacePath, options);
+          });
         const extraWorkspaceTabs = state.tabs.filter(
           (tab): tab is WorkspaceTabState => isWorkspaceTab(tab) && !consumedTabIds.has(tab.id),
         );

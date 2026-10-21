@@ -1,7 +1,12 @@
+import { readFile, readdir, stat } from "node:fs/promises";
 import { parseRuntimeSubagentConfig } from "./subagent-runtime-config.js";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { migrateUserSubagentMarkdown, migrateSubagentStateFile } from "@tcode/shared/node";
+import {
+  migrateUserSubagentMarkdown,
+  migrateSubagentStateFile,
+  resolveAdditionalDirectoryNamespaces,
+} from "@tcode/shared/node";
 import {
   parseAgentProfileFromMarkdown,
   type AgentProfile,
@@ -20,6 +25,8 @@ interface LoadTCodeAgentProfilesInput {
   logger?: Logger;
   storageRoot: string;
   workingDirectory: string;
+  /** Host 固定的附加目录，额外 profile 以目录名限定，避免覆盖主目录定义。 */
+  additionalDirectories?: readonly string[];
 }
 
 interface LoadTCodeAgentProfilesResult {
@@ -50,10 +57,16 @@ export async function loadTCodeAgentProfiles(
 ): Promise<LoadTCodeAgentProfilesResult> {
   const migration = await migrateUserSubagentMarkdown(join(input.storageRoot, "agents"));
   await migrateSubagentStateFile(join(input.storageRoot, "v2", "agents-state.json"));
-  const roots = [
+  const roots: Array<{ path: string; source: "user" | "project"; namespace?: string }> = [
     { path: join(input.storageRoot, "agents"), source: "user" as const },
     { path: join(input.workingDirectory, ".tcode", "agents"), source: "project" as const },
   ];
+  for (const { directory, namespace } of resolveAdditionalDirectoryNamespaces(
+    input.workingDirectory,
+    input.additionalDirectories,
+  )) {
+    roots.push({ path: join(directory, ".tcode", "agents"), source: "project", namespace });
+  }
   const diagnostics: AgentProfileParseDiagnostic[] = [];
   for (const failure of migration.failures) {
     diagnostics.push({
@@ -67,14 +80,22 @@ export async function loadTCodeAgentProfiles(
       error: String(failure.error),
     });
   }
-  const agentState = readAgentState(input.storageRoot);
-  const documents = roots.flatMap((root) =>
-    listMarkdownFiles(root.path).map((path) => ({
-      path,
-      source: root.source,
-      content: readFileSync(path, "utf8"),
-    })),
-  );
+  const agentState = await readAgentState(input.storageRoot);
+  // 额外目录与主目录一起异步读取，不能把多个仓库扫描阻塞在协议事件循环。
+  const documents = (
+    await Promise.all(
+      roots.map(async (root) =>
+        Promise.all(
+          (await listMarkdownFiles(root.path)).map(async (path) => ({
+            path,
+            source: root.source,
+            namespace: root.namespace,
+            content: await readFile(path, "utf8"),
+          })),
+        ),
+      ),
+    )
+  ).flat();
   const parsed = parseRuntimeSubagentConfig({
     documents,
     state: {
@@ -228,13 +249,13 @@ function countBareProfileNames(
   return counts;
 }
 
-function readAgentState(storageRoot: string): {
+async function readAgentState(storageRoot: string): Promise<{
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   disabledAgentIds: Set<string>;
-} {
+}> {
   try {
-    const raw = readFileSync(join(storageRoot, "v2", "agents-state.json"), "utf8");
+    const raw = await readFile(join(storageRoot, "v2", "agents-state.json"), "utf8");
     const parsed = JSON.parse(raw) as {
       builtInModelSelectionOverrides?: unknown;
       pluginAgentModelSelectionOverrides?: unknown;
@@ -276,17 +297,16 @@ function normalizeBuiltInSelectionOverrides(
   return result;
 }
 
-function listMarkdownFiles(root: string): string[] {
-  if (!existsSync(root)) return [];
-  if (!statSync(root).isDirectory()) return [];
-
-  const result: string[] = [];
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    const path = join(root, entry.name);
-    // 与 Host / Settings 一致，只加载根目录直接文件；插件使用独立发现入口。
-    if (entry.isFile() && /\.(md|markdown)$/iu.test(entry.name)) {
-      result.push(path);
-    }
+/** 与 Host 设置中的根目录发现范围一致，未找到目录时不影响其它已配置目录。 */
+async function listMarkdownFiles(root: string): Promise<string[]> {
+  try {
+    if (!(await stat(root)).isDirectory()) return [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
   }
-  return result.sort((left, right) => left.localeCompare(right));
+  return (await readdir(root, { withFileTypes: true }))
+    .filter((entry) => entry.isFile() && /\.(md|markdown)$/iu.test(entry.name))
+    .map((entry) => join(root, entry.name))
+    .sort((a, b) => a.localeCompare(b));
 }

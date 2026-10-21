@@ -26,6 +26,8 @@ export type SkillDiagnosticCode =
   | "skill_not_found";
 
 export interface SkillRoot {
+  /** 附加目录能力的目录限定名，不改变执行目录和项目身份。 */
+  namespace?: string;
   path: string;
   scope: SkillScope;
   source: SkillSource;

@@ -1,3 +1,4 @@
+import { validateShareContentBlocks } from "./shareContentValidation.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ShareRecord } from "../store/shares.js";
 import { sha256CanonicalJson } from "./canonicalJson.js";
@@ -145,19 +146,28 @@ export class SharePublisher {
         `已上传 ${artifacts.length} 个附件，准备时声明了 ${preparation.artifactCount} 个`,
       );
     }
+    // 先校验公开结构与附件归属，再对原始请求验证摘要，不能靠删字段通过校验。
+    const descriptors = artifacts.map(
+      (artifact) => JSON.parse(artifact.descriptorJson) as ArtifactDescriptor,
+    );
+    validateShareContentBlocks(payload.projection.content_blocks, rows, descriptors);
     this.verifyIntegrity({
       body,
       rows,
-      descriptors: artifacts.map(
-        (artifact) => JSON.parse(artifact.descriptorJson) as ArtifactDescriptor,
-      ),
+      descriptors,
       declared: payload.integrity,
+      contentBlocks: payload.projection.content_blocks,
       expectedPayloadSha256: preparation.payloadSha256,
     });
 
     const now = this.deps.now();
     store.confirm(preparation.id, {
       rowsJson: JSON.stringify(rows),
+      contentBlocksJson:
+        payload.projection.content_blocks === undefined
+          ? null
+          : JSON.stringify(payload.projection.content_blocks),
+      contentBlocksSha256: payload.integrity.content_blocks_sha256 ?? null,
       projectionSha256: payload.integrity.projection_sha256,
       artifactSetSha256: payload.integrity.artifact_set_sha256,
       confirmedAt: now,
@@ -169,8 +179,13 @@ export class SharePublisher {
   private verifyIntegrity(input: {
     body: unknown;
     rows: unknown[];
+    contentBlocks?: unknown[];
     descriptors: ArtifactDescriptor[];
-    declared: { projection_sha256: string; artifact_set_sha256: string };
+    declared: {
+      projection_sha256: string;
+      artifact_set_sha256: string;
+      content_blocks_sha256?: string;
+    };
     expectedPayloadSha256: string;
   }): void {
     const sortedDescriptors = [...input.descriptors].sort((left, right) =>
@@ -185,6 +200,13 @@ export class SharePublisher {
       };
     } catch {
       throw shareErrors.payloadMismatch("确认请求包含无法规范化的内容");
+    }
+    if (
+      input.contentBlocks === undefined
+        ? input.declared.content_blocks_sha256 !== undefined
+        : sha256CanonicalJson(input.contentBlocks) !== input.declared.content_blocks_sha256
+    ) {
+      throw shareErrors.payloadMismatch("工作流或工具快照与声明的摘要不一致");
     }
     if (actual.payload !== input.expectedPayloadSha256) {
       throw shareErrors.payloadMismatch("确认请求体与准备时声明的 payload_sha256 不一致");

@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { resolvePreviewPaneImageFileReference } from "./lib/previewImageFileReference.js";
 import type { MarkdownSelectionTarget } from "@/lib/conversationSelectionReference.js";
 /* eslint-disable max-lines -- PreviewPane 当前同时承载文件读取、图片与 Office 预览、markdown/code 渲染和顶部路径面包屑；后续需按 header/body 边界继续拆分。 */
 import {
@@ -479,6 +481,7 @@ function buildCodeViewerBreadcrumb(
 
 export function PreviewPane({
   source: rawSource,
+  headerContainer,
   workspacePath,
   onOpenBrowserUrl,
   onOpenCodeViewer,
@@ -486,6 +489,8 @@ export function PreviewPane({
   markdownSelectionTarget,
 }: {
   source: CodeViewerSource | null;
+  /** 文件浏览器提供共享表头容器；正文与文件预览仍由本组件拥有。 */
+  headerContainer?: HTMLElement | null;
   onClose: () => void;
   workspacePath?: string;
   onOpenBrowserUrl?: (url: string) => void;
@@ -502,6 +507,21 @@ export function PreviewPane({
     [rawSource],
   );
   const sourceWorkspacePath = source?.workspacePath ?? workspacePath;
+  const imageFileReference = useMemo(
+    () =>
+      resolvePreviewPaneImageFileReference(
+        source,
+        workspacePath,
+        markdownSelectionTarget?.workspaceKey,
+        markdownSelectionTarget?.draftScopeKey,
+      ),
+    [
+      source,
+      workspacePath,
+      markdownSelectionTarget?.workspaceKey,
+      markdownSelectionTarget?.draftScopeKey,
+    ],
+  );
   const matchedOpenContext = useWorkspaceOpenInEditorTarget({
     workspacePath: sourceWorkspacePath,
     workspaceIdentity: source?.workspaceIdentity,
@@ -519,6 +539,12 @@ export function PreviewPane({
     source?.workspaceRemoteSessionId,
     source?.workspaceIdentity,
   );
+  // 回调捕获本次来源和所属 Host；SVG 下载保留原编码，不能使用文本重编码的预览替代。
+  const loadImageDownloadSource = useCallback(async () => {
+    if (!source?.path) throw new Error("图片来源路径不可用");
+    const original = await fileService.readMediaPreview({ path: source.path });
+    return `data:${original.mediaType};base64,${original.dataBase64}`;
+  }, [fileService, source?.path]);
   const [filePreview, setFilePreview] = useState<FileTextSlice | null>(null);
   const [fileTooLarge, setFileTooLarge] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(false);
@@ -714,6 +740,7 @@ export function PreviewPane({
       const normalizedComment = params.comment.trim();
       const commentId = nanoid();
       dispatchCodeCommentAddToChat({
+        draftScopeKey: markdownSelectionTarget?.draftScopeKey,
         id: commentId,
         workspacePath: sourceWorkspacePath,
         workspaceIdentity: source.workspaceIdentity,
@@ -754,7 +781,13 @@ export function PreviewPane({
         },
       });
     },
-    [addCodeCommentPreview, intl, source, sourceWorkspacePath],
+    [
+      addCodeCommentPreview,
+      intl,
+      markdownSelectionTarget?.draftScopeKey,
+      source,
+      sourceWorkspacePath,
+    ],
   );
 
   const handleDeleteCodeComment = useCallback(
@@ -801,7 +834,7 @@ export function PreviewPane({
     return () => {
       cancelAnimationFrame(frameId);
     };
-  }, [breadcrumb]);
+  }, [breadcrumb, headerContainer]);
 
   useLayoutEffect(() => {
     const viewport = breadcrumbScrollRef.current;
@@ -868,7 +901,7 @@ export function PreviewPane({
       window.removeEventListener("resize", debouncedUpdate);
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [breadcrumb]);
+  }, [breadcrumb, headerContainer]);
 
   useEffect(() => {
     let disposed = false;
@@ -1521,211 +1554,216 @@ export function PreviewPane({
         }
       : undefined;
 
+  const header = (
+    <div
+      className={cn(
+        "flex h-10 min-w-0 w-full items-center gap-8",
+        !headerContainer && "bg-surface/30",
+        !headerContainer && showDocumentHeaderDivider && "border-b border-border",
+      )}
+    >
+      <div
+        ref={breadcrumbScrollRef}
+        className={cn(
+          "min-w-0 flex-1 overflow-x-auto !scrollbar-hide",
+          BREADCRUMB_MASK_CLASS_BY_STATE[breadcrumbMaskState],
+        )}
+      >
+        <div
+          ref={breadcrumbContentRef}
+          className="flex min-w-max items-center px-3 gap-0.5 text-ui-base text-foreground-subtle"
+        >
+          {breadcrumb?.rootLabel ? (
+            <span className="shrink-0 text-foreground-subtle">{breadcrumb.rootLabel}</span>
+          ) : null}
+          {breadcrumb?.rootLabel ? (
+            <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtlest" />
+          ) : null}
+          {breadcrumb?.parentSegments.map((segment, index) => (
+            <Fragment key={`${segment}-${index}`}>
+              <span className="shrink-0">{segment}</span>
+              <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtlest" />
+            </Fragment>
+          ))}
+
+          <span className="inline-flex min-w-0 items-center gap-1 text-foreground">
+            {breadcrumb?.fileIconSrc ? (
+              <FileDisplayIcon src={breadcrumb.fileIconSrc} size={14} className="shrink-0" />
+            ) : null}
+            <span className="truncate">{breadcrumb?.fileLabel ?? source.title}</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 pr-1.5 items-center gap-2">
+        {canOpenDiffFilePreview ? (
+          <Button
+            type="button"
+            size="default"
+            variant="ghost"
+            className="shrink-0 rounded-lg text-foreground-subtle hover:text-foreground"
+            data-diff-source-preview-trigger
+            onClick={handleOpenDiffFilePreview}
+            title={intl.formatMessage({
+              id: "codeViewer.openSourcePreview",
+            })}
+            aria-label={intl.formatMessage({
+              id: "codeViewer.openSourcePreview",
+            })}
+          >
+            <FileCode2Icon className="size-3.5" data-icon="inline-start" />
+            <span>
+              {intl.formatMessage({
+                id: "codeViewer.openSourcePreview",
+              })}
+            </span>
+          </Button>
+        ) : null}
+        {/* 图片和 patch 这类预览没有任何显示选项，继续渲染触发器会打开空菜单，所以只在存在菜单项时显示更多按钮。*/}
+        {hasMoreMenu || source.path ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="icon-md"
+                variant="ghost"
+                className="shrink-0 text-foreground-subtle hover:text-foreground"
+                aria-label={intl.formatMessage({ id: "common.more" })}
+                title={intl.formatMessage({ id: "common.more" })}
+              >
+                <Ellipsis className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {canToggleMarkdownView ? (
+                <>
+                  <DropdownMenuLabel>
+                    {intl.formatMessage({ id: "codeViewer.markdownMode" })}
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={markdownViewMode}
+                    onValueChange={(value) => {
+                      setMarkdownViewMode(value as "preview" | "code");
+                    }}
+                  >
+                    <DropdownMenuRadioItem value="preview">
+                      <EyeIcon className="size-4" />
+                      {intl.formatMessage({
+                        id: "codeViewer.markdownPreview",
+                      })}
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="code">
+                      <FileCode2Icon className="size-4" />
+                      {intl.formatMessage({
+                        id: "codeViewer.markdownSource",
+                      })}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </>
+              ) : null}
+              {canToggleSvgView ? (
+                <>
+                  {canToggleMarkdownView ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuLabel>
+                    {intl.formatMessage({ id: "codeViewer.svgMode" })}
+                  </DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={svgViewMode}
+                    onValueChange={(value) => {
+                      setSvgViewMode(value as "preview" | "code");
+                    }}
+                  >
+                    <DropdownMenuRadioItem value="preview">
+                      <EyeIcon className="size-4" />
+                      {intl.formatMessage({ id: "codeViewer.svgPreview" })}
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="code">
+                      <FileCode2Icon className="size-4" />
+                      {intl.formatMessage({ id: "codeViewer.svgSource" })}
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </>
+              ) : null}
+              {canToggleCodeWrap ? (
+                <>
+                  {canToggleMarkdownView || canToggleSvgView ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuCheckboxItem
+                    checked={wrapLongLines}
+                    onCheckedChange={(checked) => {
+                      setWrapLongLinesOverride(Boolean(checked));
+                    }}
+                  >
+                    <FileCode2Icon className="size-4" />
+                    {intl.formatMessage({ id: "codeViewer.wrapLines" })}
+                  </DropdownMenuCheckboxItem>
+                </>
+              ) : null}
+              {source.path ? (
+                <>
+                  {hasMoreMenu ? <DropdownMenuSeparator /> : null}
+                  <DropdownMenuItem
+                    onSelect={() => void fileActions.copyAbsolutePath({ path: source.path! })}
+                  >
+                    <CopyIcon className="size-4" />
+                    {intl.formatMessage({ id: "fileActions.copyAbsolutePath" })}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      void fileActions.copyRelativePath({
+                        path: source.path!,
+                        relativePath: sourceWorkspacePath
+                          ? getWorkspaceFileRelativePath(sourceWorkspacePath, source.path!)
+                          : source.path!,
+                      })
+                    }
+                  >
+                    <CopyIcon className="size-4" />
+                    {intl.formatMessage({ id: "fileActions.copyRelativePath" })}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+        {/* 第一期 PPTX 明确为只读预览，不展示任何编辑入口。 */}
+        <Button
+          type="button"
+          size="icon-md"
+          variant="ghost"
+          className="shrink-0 text-foreground-subtle hover:text-foreground disabled:text-foreground-subtlest"
+          onClick={() => {
+            void handleOpenInEditor();
+          }}
+          disabled={!canOpenInEditor}
+          title={
+            selectedEditor
+              ? intl.formatMessage(
+                  { id: "appHeader.openInEditor" },
+                  { editor: selectedEditor.name },
+                )
+              : intl.formatMessage({ id: "chat.changeSummary.openInEditor" })
+          }
+          aria-label={
+            selectedEditor
+              ? intl.formatMessage(
+                  { id: "appHeader.openInEditor" },
+                  { editor: selectedEditor.name },
+                )
+              : intl.formatMessage({ id: "chat.changeSummary.openInEditor" })
+          }
+        >
+          <ExternalLinkIcon className="size-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+
   return (
     <aside
       data-testid={TID_PREVIEW_PANE}
       className="flex h-full flex-col overflow-hidden bg-background"
     >
-      <div
-        className={cn(
-          "flex h-10 items-center gap-8 bg-surface/30",
-          showDocumentHeaderDivider && "border-b border-border",
-        )}
-      >
-        <div
-          ref={breadcrumbScrollRef}
-          className={cn(
-            "min-w-0 flex-1 overflow-x-auto !scrollbar-hide",
-            BREADCRUMB_MASK_CLASS_BY_STATE[breadcrumbMaskState],
-          )}
-        >
-          <div
-            ref={breadcrumbContentRef}
-            className="flex min-w-max items-center px-3 gap-0.5 text-ui-base text-foreground-subtle"
-          >
-            {breadcrumb?.rootLabel ? (
-              <span className="shrink-0 text-foreground-subtle">{breadcrumb.rootLabel}</span>
-            ) : null}
-            {breadcrumb?.rootLabel ? (
-              <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtlest" />
-            ) : null}
-            {breadcrumb?.parentSegments.map((segment, index) => (
-              <Fragment key={`${segment}-${index}`}>
-                <span className="shrink-0">{segment}</span>
-                <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-subtlest" />
-              </Fragment>
-            ))}
-
-            <span className="inline-flex min-w-0 items-center gap-1 text-foreground">
-              {breadcrumb?.fileIconSrc ? (
-                <FileDisplayIcon src={breadcrumb.fileIconSrc} size={14} className="shrink-0" />
-              ) : null}
-              <span className="truncate">{breadcrumb?.fileLabel ?? source.title}</span>
-            </span>
-          </div>
-        </div>
-
-        <div className="flex shrink-0 pr-1.5 items-center gap-2">
-          {canOpenDiffFilePreview ? (
-            <Button
-              type="button"
-              size="default"
-              variant="ghost"
-              className="shrink-0 rounded-lg text-foreground-subtle hover:text-foreground"
-              data-diff-source-preview-trigger
-              onClick={handleOpenDiffFilePreview}
-              title={intl.formatMessage({
-                id: "codeViewer.openSourcePreview",
-              })}
-              aria-label={intl.formatMessage({
-                id: "codeViewer.openSourcePreview",
-              })}
-            >
-              <FileCode2Icon className="size-3.5" data-icon="inline-start" />
-              <span>
-                {intl.formatMessage({
-                  id: "codeViewer.openSourcePreview",
-                })}
-              </span>
-            </Button>
-          ) : null}
-          {/* 图片和 patch 这类预览没有任何显示选项，继续渲染触发器会打开空菜单，所以只在存在菜单项时显示更多按钮。*/}
-          {hasMoreMenu || source.path ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="icon-md"
-                  variant="ghost"
-                  className="shrink-0 text-foreground-subtle hover:text-foreground"
-                  aria-label={intl.formatMessage({ id: "common.more" })}
-                  title={intl.formatMessage({ id: "common.more" })}
-                >
-                  <Ellipsis className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                {canToggleMarkdownView ? (
-                  <>
-                    <DropdownMenuLabel>
-                      {intl.formatMessage({ id: "codeViewer.markdownMode" })}
-                    </DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={markdownViewMode}
-                      onValueChange={(value) => {
-                        setMarkdownViewMode(value as "preview" | "code");
-                      }}
-                    >
-                      <DropdownMenuRadioItem value="preview">
-                        <EyeIcon className="size-4" />
-                        {intl.formatMessage({
-                          id: "codeViewer.markdownPreview",
-                        })}
-                      </DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="code">
-                        <FileCode2Icon className="size-4" />
-                        {intl.formatMessage({
-                          id: "codeViewer.markdownSource",
-                        })}
-                      </DropdownMenuRadioItem>
-                    </DropdownMenuRadioGroup>
-                  </>
-                ) : null}
-                {canToggleSvgView ? (
-                  <>
-                    {canToggleMarkdownView ? <DropdownMenuSeparator /> : null}
-                    <DropdownMenuLabel>
-                      {intl.formatMessage({ id: "codeViewer.svgMode" })}
-                    </DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={svgViewMode}
-                      onValueChange={(value) => {
-                        setSvgViewMode(value as "preview" | "code");
-                      }}
-                    >
-                      <DropdownMenuRadioItem value="preview">
-                        <EyeIcon className="size-4" />
-                        {intl.formatMessage({ id: "codeViewer.svgPreview" })}
-                      </DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="code">
-                        <FileCode2Icon className="size-4" />
-                        {intl.formatMessage({ id: "codeViewer.svgSource" })}
-                      </DropdownMenuRadioItem>
-                    </DropdownMenuRadioGroup>
-                  </>
-                ) : null}
-                {canToggleCodeWrap ? (
-                  <>
-                    {canToggleMarkdownView || canToggleSvgView ? <DropdownMenuSeparator /> : null}
-                    <DropdownMenuCheckboxItem
-                      checked={wrapLongLines}
-                      onCheckedChange={(checked) => {
-                        setWrapLongLinesOverride(Boolean(checked));
-                      }}
-                    >
-                      <FileCode2Icon className="size-4" />
-                      {intl.formatMessage({ id: "codeViewer.wrapLines" })}
-                    </DropdownMenuCheckboxItem>
-                  </>
-                ) : null}
-                {source.path ? (
-                  <>
-                    {hasMoreMenu ? <DropdownMenuSeparator /> : null}
-                    <DropdownMenuItem
-                      onSelect={() => void fileActions.copyAbsolutePath({ path: source.path! })}
-                    >
-                      <CopyIcon className="size-4" />
-                      {intl.formatMessage({ id: "fileActions.copyAbsolutePath" })}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() =>
-                        void fileActions.copyRelativePath({
-                          path: source.path!,
-                          relativePath: sourceWorkspacePath
-                            ? getWorkspaceFileRelativePath(sourceWorkspacePath, source.path!)
-                            : source.path!,
-                        })
-                      }
-                    >
-                      <CopyIcon className="size-4" />
-                      {intl.formatMessage({ id: "fileActions.copyRelativePath" })}
-                    </DropdownMenuItem>
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-          {/* 第一期 PPTX 明确为只读预览，不展示任何编辑入口。 */}
-          <Button
-            type="button"
-            size="icon-md"
-            variant="ghost"
-            className="shrink-0 text-foreground-subtle hover:text-foreground disabled:text-foreground-subtlest"
-            onClick={() => {
-              void handleOpenInEditor();
-            }}
-            disabled={!canOpenInEditor}
-            title={
-              selectedEditor
-                ? intl.formatMessage(
-                    { id: "appHeader.openInEditor" },
-                    { editor: selectedEditor.name },
-                  )
-                : intl.formatMessage({ id: "chat.changeSummary.openInEditor" })
-            }
-            aria-label={
-              selectedEditor
-                ? intl.formatMessage(
-                    { id: "appHeader.openInEditor" },
-                    { editor: selectedEditor.name },
-                  )
-                : intl.formatMessage({ id: "chat.changeSummary.openInEditor" })
-            }
-          >
-            <ExternalLinkIcon className="size-3.5" />
-          </Button>
-        </div>
-      </div>
+      {headerContainer ? createPortal(header, headerContainer) : header}
       <div className="min-h-0 flex-1">
         {renderHeavyContent ? (
           <PreviewPaneContent
@@ -1735,6 +1773,8 @@ export function PreviewPane({
             loadingInitial={loadingInitial}
             loadingImagePreview={loadingImagePreview}
             imagePreview={imagePreview}
+            imageFileReference={imageFileReference}
+            loadImageDownloadSource={source?.path ? loadImageDownloadSource : undefined}
             mediaSource={mediaSource}
             loadingMediaPreview={loadingMediaPreview}
             mediaPreviewUrl={mediaPreviewUrl}
@@ -1752,6 +1792,7 @@ export function PreviewPane({
             pptxReferenceSource={
               pptxSource && sourceWorkspacePath
                 ? {
+                    draftScopeKey: markdownSelectionTarget?.draftScopeKey,
                     workspacePath: sourceWorkspacePath,
                     ...(pptxSource.workspaceIdentity
                       ? { workspaceIdentity: pptxSource.workspaceIdentity }

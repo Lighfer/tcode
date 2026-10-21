@@ -11,6 +11,8 @@ export type SchedulerToMainMessage =
       runId: string;
       prompt: string;
       targetTaskId?: string;
+      /** 定义的项目归属，旧记录缺省时保持未归类。 */
+      projectId?: string | null;
       modelSelection?: ModelSelection;
       mode?: string;
       workspacePath: string;

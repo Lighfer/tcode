@@ -229,6 +229,16 @@ export interface V4CommandCoreHost {
    * 语义决策（draft persistence / firstInput 提交）留在原生 handler，不进钩子。
    */
   createSessionRecord?(params: {
+    sessionId?: string;
+    /** 只在原生命令内部传递，用于核对 Host 预留的 ID，不接收 legacy RPC 的同名字段。 */
+    creationCommand?: { clientId: string; commandId: string };
+    additionalDirectories?: string[];
+    /** 兼容 Host 创建门面的策略；缺省仍是原生草稿。 */
+    persistence?: CommandPayloadMap["createSession"]["persistence"];
+    parentSessionId?: string;
+    toolAllowlist?: string[];
+    toolDenylist?: string[];
+    titleGenerationEnabled?: boolean;
     workspaceId: string;
     mcpServers?: CommandPayloadMap["createSession"]["mcpServers"];
     /** host 判定的 Off-Peak 工具面门禁；缺省不注册工具。 */

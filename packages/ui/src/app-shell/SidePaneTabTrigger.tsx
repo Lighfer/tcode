@@ -7,6 +7,7 @@ import {
   BotMessageSquareIcon,
   BugIcon,
   FileCode2Icon,
+  FolderOpenIcon,
   FileDiffIcon,
   MapIcon,
   MessageSquareTextIcon,
@@ -266,6 +267,7 @@ function isDiffPreviewTab(tab: WorkspaceSidePaneTab): boolean {
 }
 
 export function SidePaneTabIcon({ tab }: { tab: WorkspaceSidePaneTab }) {
+  if (tab.type === "file-manager") return <FolderOpenIcon className="size-3.5" />;
   // plan-detail tab 由 switch-mode（ExitPlanMode）工具调用卡片打开，来源卡片
   // 用 NotepadTextIcon；tab 必须与来源一致，避免点击后图标跳变。不用 ListChecksIcon：
   // 那会与状态面板 Todo section 撞图标，语义上也偏向 todo 而非计划方案文档。
@@ -564,5 +566,7 @@ export function getSidePaneTabTitle(
     return tab.title.trim() || formatMessage({ id: "sidePane.pluginUi" });
   }
 
+  if (tab.type === "file-manager")
+    return tab.source?.title || formatMessage({ id: "fileManager.title" });
   return tab.source.title || formatMessage({ id: "codeViewer.title" });
 }

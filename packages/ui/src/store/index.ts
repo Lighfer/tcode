@@ -52,6 +52,25 @@ export interface LoginEntryAttempt {
   status: LoginEntryAttemptStatus;
 }
 
+export const FILE_MANAGER_NAVIGATION_PREFERENCES_STORAGE_KEY =
+  "tcode-file-manager-navigation-preferences";
+function loadFileManagerNavigationPreferences(): Record<string, boolean> {
+  try {
+    const raw = readSafeLocalStorage(FILE_MANAGER_NAVIGATION_PREFERENCES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, boolean] =>
+          entry[0].trim().length > 0 && typeof entry[1] === "boolean",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
 const CODE_PREVIEW_SETTINGS_KEY = "tcode-code-preview-settings";
 const PERFORMANCE_MODE_STORAGE_KEY = "tcode-performance-mode";
 
@@ -96,6 +115,10 @@ export interface TCodeState {
   /** 当前语言 */
   locale: string;
   setLocale: (locale: string) => void;
+
+  /** 文件目录栏的显隐偏好归全局 store 持有；临时紧凑显示仍归当前面板。 */
+  fileManagerNavigationOpenByWorkspace: Record<string, boolean>;
+  setFileManagerNavigationOpen: (workspaceKey: string, open: boolean) => void;
 
   /** 代码预览设置 */
   codePreviewSettings: CodePreviewSettings;
@@ -204,6 +227,19 @@ export function createTCodeStore(broadcastService: IBroadcastService) {
       set({ locale });
     },
 
+    fileManagerNavigationOpenByWorkspace: loadFileManagerNavigationPreferences(),
+    setFileManagerNavigationOpen: (workspaceKey, open) => {
+      const key = workspaceKey.trim();
+      if (!key) return;
+      set((state) => {
+        const next = { ...state.fileManagerNavigationOpenByWorkspace, [key]: open };
+        writeSafeLocalStorage(
+          FILE_MANAGER_NAVIGATION_PREFERENCES_STORAGE_KEY,
+          JSON.stringify(next),
+        );
+        return { fileManagerNavigationOpenByWorkspace: next };
+      });
+    },
     codePreviewSettings: loadCodePreviewSettings(),
     setCodePreviewSettings: (patch: Partial<CodePreviewSettings>) =>
       set((state) => {

@@ -625,7 +625,10 @@ let appQuitPreparationInFlight: Promise<void> | null = null;
 let hasPreparedAppQuit = false;
 const windowWorkspaceMap = new Map<number, Set<string>>();
 const windowTaskRealtimeHostIdMap = new Map<number, string>();
-const windowUnreadCountMap = new Map<number, number>();
+const windowUnreadCountMap = new Map<
+  number,
+  number | import("@tcode/shared").WindowUnreadProjection
+>();
 const windowHostProcessMap = new Map<number, ElectronUtilityProcess>();
 const cuaPipFocusRouter = createCuaPipFocusRouter({
   send: (windowId, event) => {
@@ -2070,6 +2073,8 @@ app.whenReady().then(async () => {
     },
     applyApplicationLocale: async (locale) => {
       currentApplicationLocale = locale;
+      // 语言只改变原生角标说明，任务事实仍来自原窗口未读投影。
+      syncApplicationUnreadBadge(windowUnreadCountMap, currentApplicationLocale);
       windowsCuaOperationIndicator.refreshContent();
       rebuildMenu();
       for (const win of getApplicationWindowsExcludingCuaIndicator()) {
@@ -2281,7 +2286,7 @@ app.on("browser-window-created", (_, win) => {
     windowWorkspaceMap.delete(win.id);
     windowTaskRealtimeHostIdMap.delete(win.id);
     if (windowUnreadCountMap.delete(win.id)) {
-      syncApplicationUnreadBadge(windowUnreadCountMap);
+      syncApplicationUnreadBadge(windowUnreadCountMap, currentApplicationLocale);
     }
     // Electron 进入 closed 回调时，win.webContents 可能已经被销毁。
     // 之前这里现取 win.webContents.id，会在关窗收尾阶段抛出 "Object has been destroyed"。

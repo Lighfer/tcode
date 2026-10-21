@@ -34,3 +34,5 @@ export {
 } from "./node/hubSkillRuntime.js";
 
 export * from "./node/networkCapture.js";
+export { resolveAdditionalDirectoryNamespaces } from "./node/additionalDirectoryNamespaces.js";
+export { deriveSessionCreationId } from "./node/sessionCreationId.js";

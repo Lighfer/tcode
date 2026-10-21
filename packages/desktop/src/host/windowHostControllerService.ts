@@ -242,15 +242,13 @@ export function createWindowHostControllerRuntime(options: {
     const base = mutationParams(address);
     switch (mutation.kind) {
       case "pin":
-        await service.setTaskPinned({ ...base, pinned: mutation.pinned });
-        break;
+        return service.setTaskPinned({ ...base, pinned: mutation.pinned });
       case "archive":
         if (mutation.archived) {
-          await service.archiveTask(base);
+          return service.archiveTask(base);
         } else {
-          await service.unarchiveTask(base);
+          return service.unarchiveTask(base);
         }
-        break;
       case "delete":
         await service.deleteTask(base);
         break;
@@ -267,17 +265,21 @@ export function createWindowHostControllerRuntime(options: {
           taskIds: mutation.taskIds,
         });
       case "mark-read":
-        await service.setTaskUnread({
+        return service.setTaskUnread({
           ...base,
           unread: false,
           ...(mutation.expectedUnreadAt != null
             ? { expectedUnreadAt: mutation.expectedUnreadAt }
             : {}),
         });
-        break;
       case "mark-unread":
-        await service.setTaskUnread({ ...base, unread: true });
-        break;
+        return service.setTaskUnread({
+          ...base,
+          unread: true,
+          ...(mutation.expectedUpdatedAt !== undefined
+            ? { expectedUpdatedAt: mutation.expectedUpdatedAt }
+            : {}),
+        });
       case "open":
       case "resume":
         // open/resume 的 Controller 职责是验证唯一 source；conversation 随后仍走 scoped facade。
@@ -593,7 +595,7 @@ export function createWindowHostControllerRuntime(options: {
           return { deletedTaskIds: [], skippedTaskIds: [], failedTaskIds: [] };
         }
         const result = await projection.mutate(address, { kind: "delete-archived-batch", taskIds });
-        if (!result || typeof result === "boolean") {
+        if (!result || typeof result !== "object" || !("deletedTaskIds" in result)) {
           throw new Error("归档删除批次未返回逐项目标结果");
         }
         const resolved = options.resolveSource({
@@ -623,7 +625,7 @@ export function createWindowHostControllerRuntime(options: {
         return deleted === true;
       },
       async mutateTask({ address, mutation }) {
-        await projection.mutate(address, mutation as WindowHostControllerMutation);
+        const result = await projection.mutate(address, mutation as WindowHostControllerMutation);
         const resolved = options.resolveSource({
           workspacePath: address.workspacePath,
           ...(address.workspaceIdentity ? { workspaceIdentity: address.workspaceIdentity } : {}),
@@ -631,6 +633,9 @@ export function createWindowHostControllerRuntime(options: {
         if (resolved) {
           await refreshSource(resolved, true);
         }
+        // 活动投影的 updatedAt 来自 sessions-index，可能早于数据库的完成或标题版本。
+        // 修改结果必须保留原任务服务返回的持久化版本和未读 marker，供调用方精确比较。
+        if (result && typeof result === "object" && "taskId" in result) return result;
         return (
           projection
             .getTasks()

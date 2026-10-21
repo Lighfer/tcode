@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- TCode Protocol 的 session/workspace 方法共享同一个 server context 与 snapshot helpers，迁移期先集中维护。 */
 import { observeSessionDebug } from "./session-debug.js";
+import { deriveSessionCreationId } from "@tcode/shared/node";
 import { abortMcpUiToolCallsForSession, clearMcpUiAppToolsForSession } from "./mcp-ui/index.js";
 import {
   TASK_LIST_SESSION_TYPES,
@@ -142,6 +143,7 @@ type TCodeSessionRecordParams = (
 ) & { taskType?: SessionTaskType };
 
 interface SessionStartupPreferences {
+  additionalDirectories?: readonly string[];
   memoryEnabled: boolean;
   modelContextBudgetStrategy: TCodeModelContextBudgetStrategy;
   nativeSearchEnhancementsEnabled: boolean;
@@ -1231,10 +1233,17 @@ export async function createSession(
 export async function createSessionRecordForV4(
   context: TCodeProtocolAgentServerContext,
   rawParams: unknown,
+  creationCommand?: { clientId: string; commandId: string },
 ) {
-  return createSessionWithProjection(context, rawParams, undefined, async (record) => ({
-    value: { sessionId: record.app.sessionId },
-  }));
+  return createSessionWithProjection(
+    context,
+    rawParams,
+    undefined,
+    async (record) => ({
+      value: { sessionId: record.app.sessionId },
+    }),
+    creationCommand,
+  );
 }
 
 async function createSessionWithProjection<T>(
@@ -1244,16 +1253,34 @@ async function createSessionWithProjection<T>(
   project: (
     record: TCodeProtocolSessionRecord,
   ) => Promise<{ value: T; phaseDurationsMs?: SnapshotPhaseDurationsMs; messageCount?: number }>,
+  creationCommand?: { clientId: string; commandId: string },
 ): Promise<T> {
   const params = parseParams(tcodeSessionCreateParamsSchema, rawParams);
   const startedAt = Date.now();
   if (params.sessionId && !params.importedHistory) {
     // 普通 session/create 若允许外部指定 id，会覆盖 context.sessions 里的 active record，
     // 造成运行中会话被接管、runtime 泄漏或后续 setModel/sendPrompt 路由错位。
-    throw new ProtocolRequestError(
-      -32602,
-      "sessionId is only supported for imported history creates",
-    );
+    if (
+      !creationCommand ||
+      params.sessionId !==
+        deriveSessionCreationId(
+          params.workspace.workspaceKey,
+          creationCommand.clientId,
+          creationCommand.commandId,
+        )
+    ) {
+      throw new ProtocolRequestError(
+        -32602,
+        "sessionId is only supported for imported history creates or verified V4 creation commands",
+      );
+    }
+    // 校验只授予新建权；原命令账本负责重试，不允许创建钩子覆盖已有运行态或持久会话。
+    if (
+      context.sessions.has(params.sessionId) ||
+      (await context.deps.sessionStore?.getSession(params.sessionId as SessionId))
+    ) {
+      throw new ProtocolRequestError(-32602, "创建目标会话已经存在，必须沿原命令账本恢复");
+    }
   }
   const sessionId = (params.sessionId ?? createSessionId()) as SessionId;
   const workspace = params.workspace;
@@ -3241,6 +3268,7 @@ async function resolveSessionStartupPreferences(
   if (source.kind === "inherit") {
     const inheritedShellSelection = source.parent.app.runtime.getSessionShellSelection();
     return {
+      additionalDirectories: source.parent.additionalDirectories,
       memoryEnabled: source.parent.memoryEnabled,
       modelContextBudgetStrategy: DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
       nativeSearchEnhancementsEnabled: source.parent.nativeSearchEnhancementsEnabled,
@@ -3260,6 +3288,7 @@ async function resolveSessionStartupPreferences(
     runtimePreferences.askUserQuestionAutoResolutionEnabled,
   );
   return {
+    additionalDirectories: runtimePreferences.additionalDirectories,
     memoryEnabled: runtimePreferences.memoryEnabled,
     modelContextBudgetStrategy: DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
     nativeSearchEnhancementsEnabled: runtimePreferences.nativeSearchEnhancementsEnabled,
@@ -3335,6 +3364,7 @@ async function createRecord(
     env: context.deps.env,
     eventStore,
     resume,
+    additionalDirectories: params.additionalDirectories ?? startupPreferences.additionalDirectories,
     runtimeConfig: {
       mode: "mode" in params ? params.mode : undefined,
       modelSelection: "model" in params ? toRuntimeModelSelection(initialModel) : undefined,
@@ -3416,6 +3446,7 @@ async function createRecord(
     app,
     createdAt: now,
     eventStore,
+    additionalDirectories: params.additionalDirectories ?? startupPreferences.additionalDirectories,
     memoryEnabled: startupPreferences.memoryEnabled,
     modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
     nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,

@@ -3,14 +3,14 @@ import { InternalChannels, PlatformChannels } from "@tcode/shared";
 import type { PluginSandboxCaptureRequest } from "@tcode/shared/mcp-apps";
 import { enableSandboxRetainedMoves } from "./retainedMoves.js";
 
-export function installPluginSandboxHostBridge(): void {
+export function installPluginSandboxHostBridge() {
   const supportsRetainedMove =
     contextBridge.executeInMainWorld({ func: enableSandboxRetainedMoves }) === true;
   /**
    * 插件 UI 沙箱：独立命名空间，不进 window.tcode。只暴露明确的沙箱操作；
    * 端口不能过 contextBridge，走下面的 window.postMessage transfer。
    */
-  contextBridge.exposeInMainWorld("tcodePluginSandbox", {
+  const pluginSandboxPreloadApi = {
     supportsRetainedMove,
     onBrowserDataCleared: (handler: () => void) => {
       const listener = () => handler();
@@ -37,7 +37,8 @@ export function installPluginSandboxHostBridge(): void {
         PlatformChannels.PluginSandboxConsumeUserGesture,
         sandboxId,
       ) as Promise<boolean>,
-  });
+  };
+  contextBridge.exposeInMainWorld("tcodePluginSandbox", pluginSandboxPreloadApi);
 
   ipcRenderer.on(
     InternalChannels.PluginSandboxPorts,
@@ -56,4 +57,8 @@ export function installPluginSandboxHostBridge(): void {
       );
     },
   );
+  return pluginSandboxPreloadApi;
 }
+
+/** 沙箱全局类型沿实际安装结果派生，不扩大桥接能力。 */
+export type PluginSandboxPreloadApi = ReturnType<typeof installPluginSandboxHostBridge>;

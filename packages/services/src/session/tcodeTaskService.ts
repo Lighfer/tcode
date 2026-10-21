@@ -212,6 +212,10 @@ export interface ITCodeTaskService {
 
   /** 创建 TCode session 并同步 task 索引。 */
   createTask(params: {
+    /** 自动化等可恢复创建复用稳定命令，重试不能生成另一任务或目录快照。 */
+    creationCommand?: { clientId: string; commandId: string };
+    /** 显式组织归属由 Host 预留；缺省保留旧调用语义。 */
+    projectId?: string | null;
     workspacePath: string;
     workspaceIdentity?: string;
     provider?: TCodeProvider;
@@ -673,6 +677,8 @@ export interface ITCodeTaskService {
     unread: boolean;
     /** 仅用于已读 compare-and-clear；缺省时保持既有无条件写入语义。 */
     expectedUnreadAt?: number;
+    /** 前台完成离开补写的事实版本，由 Host 在写事务内核验。 */
+    expectedUpdatedAt?: number;
   }): Promise<TCodeTaskMeta>;
 
   /** 归档 task，使其从默认任务列表中隐藏 */

@@ -45,3 +45,9 @@ electron-updater checkForUpdates / downloadUpdate
 - 未开 preview 时 channel 为 `latest`；开启后为 `preview`；两种通道下 `allowDowngrade` 都为 false
 - 正式包传入更新源覆盖时被忽略并打 warn
 - 未打包开发构建可以使用 generic URL 覆盖
+
+## 安装交接的唯一状态
+
+Main 使用 idle、preparing、installing、recovering 表示安装接纳与退出交接。接纳已下载包时立即锁定目标，迟到的检查结果、进度、下载完成及检查错误不能替换该目标；原生 staging 错误仍应使失败包失效。下载的 ready 仅在 downloadUpdate 成功后发布，不能把同步到达的事件误当作缓存写入成功。
+
+退出准备必须完成后才交给安装器。安装入口返回不表示进程已退出，成功交接后保留 installing，防止 macOS before-quit 再次触发安装。准备或安装失败后，若服务已进入退出链路则只安排一次重启恢复，不能留下没有 Host/Agent 的窗口。源地址和通道仍由现有 TCode Hub 入口持有。本轮测试只能使用替身安装器和隔离应用，不执行真实安装或覆盖用户安装。

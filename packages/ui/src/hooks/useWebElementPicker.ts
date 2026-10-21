@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
+import { buildComposerScopeKey, resolveProjectDraftScope } from "@/lib/composerScope.js";
 import { logger } from "@/logger.js";
 import {
   dispatchWebElementContextAddToChat,
@@ -86,6 +88,15 @@ export function useWebElementPicker({
   }, []);
 
   const startPicking = useCallback(async () => {
+    const owner = useTCodeSessionStore
+      .getState()
+      .getWorkspaceState(workspacePath, workspaceIdentity);
+    // 选择脚本可能等待用户数分钟，必须在等待前固定接收任务或项目草稿。
+    const draftScopeKey = buildComposerScopeKey(
+      workspacePath,
+      workspaceIdentity,
+      owner.activeTaskId ?? resolveProjectDraftScope(owner.draftProjectId),
+    );
     const runId = activePickerRunRef.current + 1;
     activePickerRunRef.current = runId;
     setIsPicking(true);
@@ -119,7 +130,7 @@ export function useWebElementPicker({
         return;
       }
 
-      dispatchWebElementContextAddToChat(payload);
+      dispatchWebElementContextAddToChat({ ...payload, draftScopeKey });
       logger.info("[UnifiedBrowserView] 网页元素上下文已加入聊天", {
         tagName: payload.tagName,
         url: sanitizeUrlForLog(payload.pageUrl),

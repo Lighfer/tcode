@@ -1,3 +1,4 @@
+import { describePluginFromStorage } from "./plugin-description.js";
 import { rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -16,7 +17,6 @@ import {
 import {
   addMarketplace,
   comparePluginUpdate,
-  describeMarketplacePlugin,
   enrichCachedClaudeMarketplaceIcons,
   ensureDefaultPluginMarketplaces,
   discoverNodePluginsSync,
@@ -223,6 +223,8 @@ export interface ValidateTCodePluginOptions extends ResolveTCodePluginsOptions {
 }
 
 export interface DescribeTCodePluginOptions extends ResolveTCodePluginsOptions {
+  /** 缺失 manifest 的写入沿协议层现有存储锁串行。 */
+  withWriteLock?: <T>(write: () => Promise<T>) => Promise<T>;
   marketplace: string;
   pluginName: string;
 }
@@ -1021,12 +1023,9 @@ export async function validateTCodePlugin(
 export async function describeTCodePlugin(
   options: DescribeTCodePluginOptions,
 ): Promise<DescribeMarketplacePluginResult> {
-  const { pluginStorageRoot } = resolvePluginContext(options);
-  ensureDefaultPluginMarketplaces(pluginStorageRoot);
-  return describeMarketplacePlugin({
-    marketplace: options.marketplace,
-    name: options.pluginName,
-    storageRoot: pluginStorageRoot,
+  return describePluginFromStorage({
+    ...options,
+    pluginStorageRoot: resolvePluginContext(options).pluginStorageRoot,
   });
 }
 

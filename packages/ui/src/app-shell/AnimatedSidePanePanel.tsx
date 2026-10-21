@@ -1,3 +1,5 @@
+import { buildComposerScopeKey, resolveProjectDraftScope } from "@/lib/composerScope.js";
+import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 /* eslint-disable max-lines -- Side pane 当前集中承载 tabs、browser/git/code-viewer 内容；完整拆分需按 pane 功能边界继续推进。 */
 import { ServiceProvider } from "@/hooks/useServices.js";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
@@ -15,7 +17,8 @@ import {
 } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
 import type { BrowserViewScreenshotSurfacePreparePayload, GitChangeSourceId } from "@tcode/shared";
-import { PreviewPane } from "@/PreviewPane.js";
+import { FileManagerPane } from "@/WorkspaceFileTree.js";
+import type { FileManagerTarget } from "@/lib/workspaceSidePane.js";
 import { SidePaneTerminalPane } from "@/SidePaneTerminalPane.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
@@ -96,6 +99,7 @@ import {
   BugIcon,
   FileDiffIcon,
   GlobeIcon,
+  FolderOpenIcon,
   MessageSquareTextIcon,
   PlusIcon,
   SquareTerminalIcon,
@@ -308,7 +312,7 @@ export function AnimatedSidePanePanel({
   fileChangeFindNavigationRequestId,
   fileChangeFindQuery,
   onFileChangeFindMatchCountChange,
-  onCloseCodeViewer,
+  onCloseCodeViewer: _onCloseCodeViewer,
   onCloseGit,
   onActivateTab,
   onReorderTab,
@@ -320,6 +324,8 @@ export function AnimatedSidePanePanel({
   onOpenBrowserPermissionSettings,
   onOpenWhiteboard: _onOpenWhiteboard,
   onOpenDeveloperTools,
+  onOpenFileManager,
+  onNavigateFileManager,
   onOpenTerminalTab,
   onOpenReviewTab,
   onOpenSelectionSideConversation,
@@ -389,6 +395,8 @@ export function AnimatedSidePanePanel({
   onOpenBrowserPermissionSettings?: (origin: string) => void;
   onOpenWhiteboard: () => void;
   onOpenDeveloperTools: () => void;
+  onOpenFileManager: (target?: FileManagerTarget) => void;
+  onNavigateFileManager: (tabId: string, source: CodeViewerSource) => void;
   onOpenTerminalTab: () => void;
   onOpenReviewTab: () => void;
   onOpenSelectionSideConversation: () => void;
@@ -422,6 +430,14 @@ export function AnimatedSidePanePanel({
   const isDragCollapsible = !isVisible;
   const isResizeDisabled = !isVisible;
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
+  const draftProjectId = useTCodeSessionStore(
+    (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftProjectId,
+  );
+  const composerDraftScopeKey = buildComposerScopeKey(
+    workspaceAbsPath,
+    workspaceIdentity,
+    activeTaskId ?? resolveProjectDraftScope(draftProjectId),
+  );
   const tabs = sidePaneState?.tabs ?? EMPTY_SIDE_PANE_TABS;
   const screenshotSurfaceRequest = screenshotSurfaceRequestProp;
   const isScreenshotSurfaceActive = Boolean(screenshotSurfaceRequest);
@@ -713,6 +729,10 @@ export function AnimatedSidePanePanel({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem data-side-pane-add-item="files" onSelect={() => onOpenFileManager()}>
+          <FolderOpenIcon className="size-4" />
+          <span>{intl.formatMessage({ id: "fileManager.title" })}</span>
+        </DropdownMenuItem>
         {canOpenSelectionSideConversation ? (
           <DropdownMenuItem
             data-side-pane-add-item="selection-side-conversation"
@@ -789,6 +809,12 @@ export function AnimatedSidePanePanel({
     </DropdownMenu>
   );
   const openTabLauncherItemById: Record<OpenTabLauncherItemId, OpenTabLauncherItem> = {
+    files: {
+      id: "files",
+      label: intl.formatMessage({ id: "fileManager.title" }),
+      icon: FolderOpenIcon,
+      onOpen: () => onOpenFileManager(),
+    },
     "selection-side-conversation": {
       id: "selection-side-conversation",
       label: intl.formatMessage({ id: "sidePane.selectionChat" }),
@@ -915,6 +941,7 @@ export function AnimatedSidePanePanel({
         browserTitle: intl.formatMessage({ id: "browser.title" }),
         reviewTitle: intl.formatMessage({ id: "sidePane.review" }),
         codeViewerTitle: intl.formatMessage({ id: "codeViewer.title" }),
+        fileManagerTitle: intl.formatMessage({ id: "fileManager.title" }),
         treemappingTitle: intl.formatMessage({ id: "treemapping.title" }),
         whiteboardTitle: intl.formatMessage({ id: "whiteboard.title" }),
         modelTrajectoryTitle: intl.formatMessage({
@@ -1239,11 +1266,31 @@ export function AnimatedSidePanePanel({
                               ? {}
                               : { onRevealFileInTree: onRevealGitFileInTree })}
                           />
-                        ) : tab.type === "code-viewer" ? (
-                          <PreviewPane
-                            markdownSelectionTarget={{ sessionId: activeTaskId, workspaceKey }}
+                        ) : tab.type === "code-viewer" || tab.type === "file-manager" ? (
+                          <FileManagerPane
+                            markdownSelectionTarget={{
+                              sessionId: activeTaskId,
+                              workspaceKey,
+                              draftScopeKey: composerDraftScopeKey,
+                            }}
                             source={tab.source}
-                            onClose={onCloseCodeViewer}
+                            target={
+                              tab.type === "file-manager"
+                                ? tab.target
+                                : {
+                                    workspacePath: tab.source.workspacePath ?? workspaceAbsPath,
+                                    workspaceIdentity: tab.source.workspacePath
+                                      ? tab.source.workspaceIdentity
+                                      : workspaceIdentity,
+                                    workspaceRemoteSessionId: tab.source.workspacePath
+                                      ? tab.source.workspaceRemoteSessionId
+                                      : (workspaceRemoteSessionId ?? undefined),
+                                  }
+                            }
+                            mobileOverlay={mobileOverlay}
+                            canOpenLocalFileManager={Boolean(isDesktop)}
+                            onNavigate={(source) => onNavigateFileManager(tab.id, source)}
+                            onClose={() => onCloseTab(tab.id)}
                             workspacePath={workspaceAbsPath}
                             onOpenBrowserUrl={onOpenBrowserUrl}
                             onOpenCodeViewer={onOpenCodeViewer}
@@ -1254,8 +1301,8 @@ export function AnimatedSidePanePanel({
                               // video/audio 原生全屏会触发 resize，resize settling
                               // 期间必须保持当前媒体节点挂载，否则浏览器会立即退出全屏。
                               isMediaPreview:
-                                tab.source.type === "media" ||
-                                (tab.source.type === "file" &&
+                                tab.source?.type === "media" ||
+                                (tab.source?.type === "file" &&
                                   inferMediaPreview(tab.source.path) !== null),
                               isMobileOverlay: mobileOverlay,
                               isResizeSettling: isWindowResizeSettling,

@@ -19,6 +19,8 @@ import { logger } from "@/logger.js";
 
 /** 目标项目坐标（工作流所属项目，绝不取活动项目；不变式 7）；remoteSessionId 决定连接 endpoint。 */
 export interface SavedWorkflowLaunchTarget {
+  /** Host 创建时固定该项目的目录快照；旧入口缺省时保持未归类。 */
+  projectId?: string | null;
   workspacePath: string;
   workspaceIdentity?: string;
   remoteSessionId?: string;
@@ -158,7 +160,7 @@ export function useSavedWorkflowLauncher(params: {
         const createAck = await lease.transport.sendCommand(
           createCommandEnvelope({
             type: "createSession",
-            payload: { workspaceId },
+            payload: { workspaceId, projectId: target.projectId ?? null },
             sessionId: null,
           }),
         );

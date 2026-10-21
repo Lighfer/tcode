@@ -13,6 +13,7 @@ interface UsePendingCommandRecoveryOptions {
   subscriptionId: string | null;
   workspacePath: string;
   workspaceIdentity?: string;
+  draftScopeId?: string;
 }
 
 /**
@@ -27,6 +28,7 @@ export function usePendingCommandRecovery({
   subscriptionId,
   workspacePath,
   workspaceIdentity,
+  draftScopeId,
 }: UsePendingCommandRecoveryOptions): readonly PendingCommandEntry[] {
   const [version, setVersion] = useState(0);
 
@@ -54,7 +56,9 @@ export function usePendingCommandRecovery({
   const scoped = pendingCommandRegistry.listRecoverable(sessionId);
   const recoverableCreates = pendingCommandRegistry
     .listRecoverable(null)
-    .filter((entry) => isPendingCommandForWorkspace(entry, workspacePath, workspaceIdentity));
+    .filter((entry) =>
+      isPendingCommandForWorkspace(entry, workspacePath, workspaceIdentity, draftScopeId),
+    );
   // null bucket 只表示 createSession 尚未绑定 session，不表示它没有 workspace。
   // 每个 pane 都订阅同一 registry，因此必须在展示/消费前按 workspace identity 隔离。
   return sessionId === null ? recoverableCreates : [...scoped, ...recoverableCreates];

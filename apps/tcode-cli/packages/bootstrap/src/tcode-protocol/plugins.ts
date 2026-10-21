@@ -495,14 +495,14 @@ export async function describePlugin(
 ): Promise<TCodePluginsDescribeResult> {
   const params = parseParams(tcodePluginsDescribeParamsSchema, rawParams);
   const pluginStorageRoot = resolvePluginStorageRoot(params.workspace.workspacePath);
-  const result = await withPluginStorageLock(pluginStorageRoot, async () =>
-    describeTCodePlugin({
-      logger: context.logger,
-      marketplace: params.marketplace,
-      pluginName: params.pluginName,
-      workingDirectory: params.workspace.workspacePath,
-    }),
-  );
+  // 缓存详情不占安装写锁；锁只注入可能创建 manifest 的分支。
+  const result = await describeTCodePlugin({
+    logger: context.logger,
+    marketplace: params.marketplace,
+    pluginName: params.pluginName,
+    workingDirectory: params.workspace.workspacePath,
+    withWriteLock: (write) => withPluginStorageLock(pluginStorageRoot, write),
+  });
   const components: TCodePluginComponentGroup[] = result.components.map((group) => ({
     kind: group.kind,
     items: group.items.map((item) => ({

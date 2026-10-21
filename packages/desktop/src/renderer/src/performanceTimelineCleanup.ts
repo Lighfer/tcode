@@ -1,6 +1,7 @@
 const PERFORMANCE_TIMELINE_CLEANUP_INTERVAL_MS = 10_000;
 
-let cleanupTimer: ReturnType<typeof window.setInterval> | undefined;
+// Window 接口使用浏览器定时器编号，避免全局 Node 重载把返回值误判为 Timeout。
+let cleanupTimer: ReturnType<Window["setInterval"]> | undefined;
 
 export function startPerformanceTimelineCleanup(): void {
   if (!import.meta.env.DEV || cleanupTimer != null) {

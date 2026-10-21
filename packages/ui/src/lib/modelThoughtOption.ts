@@ -3,7 +3,7 @@ import type { ModelSelectionView } from "@tcode/services";
 
 /** 从 Registry 的 ModelConfig Option Specs 读取思考档位。 */
 export function resolveModelThoughtOption(params: {
-  modelSelectionView: ModelSelectionView;
+  modelSelectionView: Pick<ModelSelectionView, "providers">;
   providerId: string;
   modelId: string;
   currentValue?: string;
