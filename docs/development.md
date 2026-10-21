@@ -183,11 +183,14 @@ pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/test/turnM
 含别名的测试会在加载阶段报 `Cannot find package '@/lib'`（这是测试文件没能加载，不是断言失败），
 所以 UI 测试要加 `--tsconfig packages/ui/tsconfig.json` 单独运行。
 
+部分 `.test.mjs` 会复用 TypeScript 夹具，也需要加载 `tsx`；仅用 `node --test` 不能把夹具中的
+`.js` 引用解析到对应 `.ts` 源文件。
+
 下面是实际使用过的 PowerShell 写法：
 
 ```powershell
 $mjs = @(git ls-files --cached --others --exclude-standard -- "*.test.mjs" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
-node --test @mjs
+node --import tsx --test @mjs
 
 $ts = @(git ls-files --cached --others --exclude-standard -- "*.test.ts" "*.test.tsx" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
 $ui = @($ts | Where-Object { $_ -like "packages/ui/*" })
@@ -202,7 +205,7 @@ pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test @ui
 bash 等价写法（未实测）：
 
 ```bash
-git ls-files -z --cached --others --exclude-standard -- '*.test.mjs' | xargs -0 node --test
+git ls-files -z --cached --others --exclude-standard -- '*.test.mjs' | xargs -0 node --import tsx --test
 git ls-files -z --cached --others --exclude-standard -- '*.test.ts' '*.test.tsx' ':!packages/ui' | xargs -0 -n 40 pnpm exec tsx --test
 git ls-files -z --cached --others --exclude-standard -- 'packages/ui/*.test.ts' 'packages/ui/*.test.tsx' | xargs -0 pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test
 ```
@@ -244,7 +247,9 @@ git ls-files -z --cached --others --exclude-standard -- 'packages/ui/*.test.ts' 
    node packages/desktop/scripts/collect-release-assets.mjs <产物目录> <发布目录> [--notes-file <说明.md>]
    ```
 
-   更新说明用 Markdown（按 `## 新功能` / `## 问题修复` 分组），不传则这一版没有更新说明。
+   更新说明用 Markdown（按 `## 新功能` / `## 问题修复` 分组）。当前版本默认读取
+   `packages/desktop/src/main/clientReleaseNotes.json`，与安装包内的客户端说明保持一致；不需要另传
+   `--notes-file`。该参数只在明确需要覆盖时使用。纯 Hub 管理、用量统计、构建与测试记录不写进客户端说明。
 
 5. 发布：把发布目录的文件复制到 Hub 的 `static/`，**先复制安装包与 `.blockmap`，最后复制 `latest*.yml`
    与 `preview*.yml`**。历史安装包与 `.blockmap` 保留；Hub 不实现 `Range`，差分更新会自动退回整包下载。

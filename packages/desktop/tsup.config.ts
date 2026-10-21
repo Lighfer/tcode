@@ -123,7 +123,8 @@ export default defineConfig([
   {
     name: "main",
     entry: {
-      "main/index": "src/main/index.ts",
+      // 最小入口先检查 Windows 本机通信，再以顶层 await 加载主实现；输出路径保持包契约不变。
+      "main/index": "src/main/bootstrap.ts",
       "main/browserWebmRecorder": "src/main/browserView/electronBrowserWebmRecorder.ts",
       "main/tcodeDataSizeWorker": "src/main/tcodeDataSizeWorker.ts",
       // 资源管理器「存储」tab 的扫描 Worker：main 持有 StorageService，遍历放独立线程，供 new Worker(new URL()) 解析。
