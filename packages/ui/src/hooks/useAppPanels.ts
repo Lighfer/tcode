@@ -470,6 +470,7 @@ export function useAppPanels(options: {
               ...(sourceRemoteSessionId ? { remoteSessionId: sourceRemoteSessionId } : {}),
               activate: isCurrentOwner,
               agentOpened,
+              popupSessionStorageTransferId: payload.popupSessionStorageTransferId,
             }),
       );
     },

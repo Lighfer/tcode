@@ -231,6 +231,10 @@ export const PlatformChannels = {
   CloseActiveContextRequest: "tcode:close-active-context-request",
   /** Main → Renderer：内置 webview 请求打开新的浏览器 tab */
   OpenBrowserUrl: "tcode:open-browser-url",
+  /** 可信 guest preload → Main：一次性领取本 guest 的同源会话副本。 */
+  EmbeddedBrowserPopupSessionStorage: "tcode:embedded-browser-popup-session-storage",
+  /** 可信 preload → Main：补充链接未随 Electron popup 事件传递的断开来源策略。 */
+  EmbeddedBrowserPopupOpenerPolicy: "tcode:embedded-browser-popup-opener-policy",
   /** Main → Renderer：agent 首次 browser 命令建好受控 view，通知 renderer 自动开 browser-use tab */
   BrowserViewReady: "tcode:browser-view-ready",
   /** Main → Renderer：agent 正在操作某个 browser-use tab，renderer 临时显示状态图标 */
@@ -1042,6 +1046,14 @@ export interface PlatformChannelMap {
       handled: boolean;
       value?: boolean;
     };
+  };
+  [PlatformChannels.EmbeddedBrowserPopupSessionStorage]: {
+    request: { transferId: string };
+    response: { origin: string; entries: [string, string][] } | undefined;
+  };
+  [PlatformChannels.EmbeddedBrowserPopupOpenerPolicy]: {
+    request: { kind: "mark"; targetUrl: string } | { kind: "clear"; policyId: string };
+    response: string | undefined;
   };
   [PlatformChannels.UpdateReady]: {
     request: string;

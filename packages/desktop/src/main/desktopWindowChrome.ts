@@ -2,6 +2,7 @@ import { getPluginSandboxHost, isPluginSandboxSrc } from "./pluginSandbox/index.
 /* eslint-disable max-lines -- 桌面窗口 chrome、webview 安全策略和 popup 路由共享同一 BrowserWindow 生命周期上下文。 */
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, screen, shell } from "electron";
 import { installEmbeddedBrowserBluetoothDeviceGuard } from "./embeddedBrowserBluetoothGuard.js";
+import { embeddedBrowserPopupSessionStorage } from "./embeddedBrowserPopupSessionStorage.js";
 import { getEmbeddedBrowserDevicePicker } from "./embeddedBrowserPermissionUiBridge.js";
 import { join } from "node:path";
 import type {
@@ -290,20 +291,42 @@ function attachEmbeddedBrowserWindowOpenHandler(options: {
     }
 
     const owner = options.resolveBrowserViewOwner?.(options.guestWebContents.id);
-    options.hostWebContents.send(PlatformChannels.OpenBrowserUrl, {
-      disposition,
-      url,
-      ...(owner
-        ? {
-            workspaceKey: owner.workspaceKey,
-            ...(owner.remoteSessionId ? { remoteSessionId: owner.remoteSessionId } : {}),
-            sessionId: owner.sessionId,
-            browserId: owner.browserId,
-            browserGeneration: owner.browserGeneration,
-            sourceTabId: owner.tabId,
-          }
-        : {}),
-    });
+    // 独立 webview 不具备 Chromium 原生 popup 的会话副本。先准备副本再创建目标，
+    // 防止目标系统首次执行登录检查时已经退回登录页；Renderer 只接收一次性标识。
+    void (async () => {
+      let popupSessionStorageTransferId: string | undefined;
+      try {
+        popupSessionStorageTransferId = await embeddedBrowserPopupSessionStorage.prepare(
+          options.guestWebContents,
+          options.hostWebContents.id,
+          url,
+          details.features,
+        );
+      } catch {
+        options.logger.warn("内置浏览器无法准备派生页会话副本，按普通新标签打开");
+      }
+      if (options.hostWebContents.isDestroyed() || options.guestWebContents.isDestroyed()) {
+        if (options.hostWebContents.isDestroyed()) {
+          embeddedBrowserPopupSessionStorage.releaseHost(options.hostWebContents.id);
+        }
+        return;
+      }
+      options.hostWebContents.send(PlatformChannels.OpenBrowserUrl, {
+        disposition,
+        url,
+        ...(popupSessionStorageTransferId ? { popupSessionStorageTransferId } : {}),
+        ...(owner
+          ? {
+              workspaceKey: owner.workspaceKey,
+              ...(owner.remoteSessionId ? { remoteSessionId: owner.remoteSessionId } : {}),
+              sessionId: owner.sessionId,
+              browserId: owner.browserId,
+              browserGeneration: owner.browserGeneration,
+              sourceTabId: owner.tabId,
+            }
+          : {}),
+      });
+    })().catch(() => options.logger.warn("内置浏览器派生页创建失败"));
     return { action: "deny" };
   });
 }
@@ -441,8 +464,13 @@ export function createBrowserWindow(options: {
   attachWindowsWindowRepaint(win);
 
   const pendingGuestKinds: Array<
-    { kind: "browser" } | { kind: "pluginSandbox"; sandboxId: string }
+    | { kind: "browser"; popupSessionStorageTransferId?: string }
+    | { kind: "pluginSandbox"; sandboxId: string }
   > = [];
+  const hostWebContentsId = win.webContents.id;
+  win.webContents.once("destroyed", () => {
+    embeddedBrowserPopupSessionStorage.releaseHost(hostWebContentsId);
+  });
   win.webContents.once("did-finish-load", () => {
     // 生产包使用 loadFile(file://...) 导航时，Chromium 可能在页面加载完成后重放
     // origin 级 zoom 状态，把窗口创建阶段设置的持久化缩放覆盖回默认值。
@@ -494,6 +522,26 @@ export function createBrowserWindow(options: {
     webPreferences.nodeIntegrationInSubFrames = true;
     webPreferences.sandbox = true;
 
+    // webpreferences 在 guest 创建时送到 main；网页无法给自己追加可信 preload 参数。
+    // 只接受本宿主尚未绑定的标识，删除原始自定义字段，避免它成为不受控的 Electron 偏好。
+    const popupPreferences = webPreferences as typeof webPreferences & {
+      tcodepopupinheritance?: unknown;
+    };
+    const requestedTransferId = popupPreferences.tcodepopupinheritance;
+    delete popupPreferences.tcodepopupinheritance;
+    const popupSessionStorageTransferId =
+      typeof requestedTransferId === "string" &&
+      embeddedBrowserPopupSessionStorage.canAttach(requestedTransferId, hostWebContentsId)
+        ? requestedTransferId
+        : undefined;
+    const argumentPrefix = "--tcode-popup-session-storage=";
+    webPreferences.additionalArguments = (webPreferences.additionalArguments ?? []).filter(
+      (argument) => !argument.startsWith(argumentPrefix),
+    );
+    if (popupSessionStorageTransferId) {
+      webPreferences.additionalArguments.push(argumentPrefix + popupSessionStorageTransferId);
+    }
+
     delete params.preload;
     delete params.nodeintegration;
     // nodeIntegrationInSubFrames 是 guest 创建期偏好；派生 WebPreferences 与原始 attach
@@ -514,7 +562,7 @@ export function createBrowserWindow(options: {
       event.preventDefault();
       return;
     }
-    pendingGuestKinds.push({ kind: "browser" });
+    pendingGuestKinds.push({ kind: "browser", popupSessionStorageTransferId });
   });
 
   win.webContents.on("did-attach-webview", (_event, guestWebContents) => {
@@ -526,6 +574,13 @@ export function createBrowserWindow(options: {
         sandboxId: kind.sandboxId,
       });
       return;
+    }
+    if (kind?.popupSessionStorageTransferId) {
+      embeddedBrowserPopupSessionStorage.bindGuest(
+        kind.popupSessionStorageTransferId,
+        hostWebContentsId,
+        guestWebContents,
+      );
     }
     installEmbeddedBrowserBluetoothDeviceGuard(guestWebContents, options.logger.warn, {
       devicePicker: getEmbeddedBrowserDevicePicker(),

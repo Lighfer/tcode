@@ -20,6 +20,8 @@ export interface BrowserSidePaneTab {
   initialUrl?: string | null;
   /** 由 Agent 控制的页面触发的 popup；不应套用人类浏览器的持久化显示偏好。 */
   agentOpened?: boolean;
+  /** 派生 guest 创建期使用的一次性会话继承标识，不包含存储内容。 */
+  popupSessionStorageTransferId?: string;
   openedAt?: number;
   title?: string | null;
   residency?: BrowserTabResidencyState;
@@ -661,6 +663,7 @@ function createBrowserSidePaneTab(options?: {
   workspaceKey?: string | null;
   remoteSessionId?: string | null;
   agentOpened?: boolean;
+  popupSessionStorageTransferId?: string;
 }): BrowserSidePaneTab {
   return {
     id: options?.tabId ?? `browser:${createUuid()}`,
@@ -675,6 +678,9 @@ function createBrowserSidePaneTab(options?: {
     faviconUrl: null,
     initialUrl: options?.initialUrl ?? null,
     ...(options?.agentOpened ? { agentOpened: true } : {}),
+    ...(options?.popupSessionStorageTransferId
+      ? { popupSessionStorageTransferId: options.popupSessionStorageTransferId }
+      : {}),
     openedAt: Date.now(),
     title: null,
   };
@@ -1241,6 +1247,7 @@ export function activateBrowserSidePane(
     workspaceKey?: string | null;
     remoteSessionId?: string | null;
     agentOpened?: boolean;
+    popupSessionStorageTransferId?: string;
   },
 ): WorkspaceSidePaneState {
   if (!options?.forceNew && !options?.tabId && !options?.initialUrl) {
@@ -1290,6 +1297,7 @@ export function openBrowserSidePane(
     remoteSessionId?: string | null;
     activate?: boolean;
     agentOpened?: boolean;
+    popupSessionStorageTransferId?: string;
   },
 ): WorkspaceSidePaneState {
   const next = activateBrowserSidePane(current, {

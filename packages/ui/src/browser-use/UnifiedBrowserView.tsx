@@ -57,6 +57,7 @@ export function UnifiedBrowserView({
   isSelected = isVisible,
   isCurrentTask = isSelected,
   initialUrl,
+  popupSessionStorageTransferId,
   faviconUrl,
   navigationRequest,
   onUrlChange,
@@ -89,6 +90,8 @@ export function UnifiedBrowserView({
   isCurrentTask?: boolean;
   /** 挂载时导航到的初始/恢复 URL（human tab 恢复态）。 */
   initialUrl?: string | null;
+  /** 仅首次 guest 创建时使用；真实会话键值留在 Desktop main 中。 */
+  popupSessionStorageTransferId?: string;
   /** tab shell 当前 favicon；随 residency report 持久化。 */
   faviconUrl?: string | null;
   /** 外部请求把该 tab 导航到某 URL（{id,url}）；消费后回执 onNavigationRequestHandled。 */
@@ -1090,6 +1093,7 @@ export function UnifiedBrowserView({
         browserState={browserState}
         desktopZoomFactor={desktopZoomFactor}
         isResidencyRestore={isResidencyRestore}
+        popupSessionStorageTransferId={popupSessionStorageTransferId}
         formatMessage={intl.formatMessage}
         isEmptyBrowserState={isEmptyBrowserState}
         isComposed={isVisible || shouldComposeSurface}

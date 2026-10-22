@@ -25,7 +25,10 @@ import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.j
 import { DesktopWindowControls } from "@/DesktopWindowControls.js";
 import { BrowserUseSidePaneContent } from "@/browser-use/BrowserUseSidePaneContent.js";
 import { BrowserSitePermissionsPage } from "@/browser-use/BrowserSitePermissionsPage.js";
-import { findScreenshotSurfaceTabForRender } from "@/browser-use/useBrowserScreenshotSurfaceRequest.js";
+import {
+  findScreenshotSurfaceTabForRender,
+  resolveBrowserScreenshotSurfacePresentation,
+} from "@/browser-use/browserScreenshotSurface.js";
 import { HumanBrowserView } from "@/browser-use/HumanBrowserView.js";
 import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
 import { GitPane } from "@/GitPane.js";
@@ -1131,6 +1134,14 @@ export function AnimatedSidePanePanel({
 
                 <div className={cn("relative min-h-0 flex-1 isolate", mobileOverlay && "min-w-0")}>
                   {tabs.map((tab) => {
+                    const tabScreenshotSurfaceRequest =
+                      tab.type === "browser" && screenshotSurfaceTab?.id === tab.id
+                        ? screenshotSurfaceRequest
+                        : null;
+                    const browserSurfacePresentation = resolveBrowserScreenshotSurfacePresentation(
+                      tab.id === visibleActiveTabId,
+                      tabScreenshotSurfaceRequest,
+                    );
                     if (
                       (tab.type === "browser" || tab.type === "browser-use") &&
                       !shouldMountBrowserTabGuest(tab)
@@ -1170,9 +1181,18 @@ export function AnimatedSidePanePanel({
                         value={tab.id}
                         forceMount
                         className={cn(
-                          "relative z-10 h-full min-h-0 bg-background data-[state=inactive]:hidden",
+                          "h-full min-h-0 bg-background",
+                          tab.type === "browser"
+                            ? browserSurfacePresentation.className
+                            : "relative z-10 data-[state=inactive]:hidden",
                           mobileOverlay && "min-w-0",
                         )}
+                        style={
+                          tab.type === "browser" ? browserSurfacePresentation.style : undefined
+                        }
+                        data-browser-screenshot-surface-state={
+                          tabScreenshotSurfaceRequest ? "preparing" : undefined
+                        }
                       >
                         {tab.type === "bash-output" ? (
                           <BackgroundBashOutputSidePane
@@ -1376,7 +1396,9 @@ export function AnimatedSidePanePanel({
                           <HumanBrowserView
                             browserKey={tab.id}
                             onOpenPermissionSettings={onOpenBrowserPermissionSettings}
+                            screenshotSurfaceRequest={tabScreenshotSurfaceRequest}
                             agentOpened={tab.agentOpened}
+                            popupSessionStorageTransferId={tab.popupSessionStorageTransferId}
                             deferEmptyGuest
                             isResidencyRestore={tab.residency === "restoring"}
                             isVisible={isVisible && isBrowserOpen && tab.id === visibleActiveTabId}

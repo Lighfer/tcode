@@ -479,6 +479,8 @@ export interface EmbeddedBrowserOpenUrlRequest {
   browserId?: string;
   browserGeneration?: number;
   sourceTabId?: string;
+  /** 同源派生页首次导航的会话继承标识；不含存储键值，只在当前进程有效。 */
+  popupSessionStorageTransferId?: string;
 }
 
 export interface ConnectRemoteRequest {

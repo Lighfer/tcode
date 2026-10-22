@@ -27,6 +27,7 @@ export function BrowserViewportSurface({
   browserState,
   desktopZoomFactor,
   isResidencyRestore,
+  popupSessionStorageTransferId,
   formatMessage,
   isEmptyBrowserState,
   isComposed,
@@ -47,6 +48,8 @@ export function BrowserViewportSurface({
   browserState: BrowserState;
   desktopZoomFactor: number;
   isResidencyRestore: boolean;
+  /** 创建参数只携带一次性标识，由 main 决定是否允许继承。 */
+  popupSessionStorageTransferId?: string;
   formatMessage: (descriptor: { id: string }, values?: Record<string, number | string>) => string;
   isEmptyBrowserState: boolean;
   isComposed: boolean;
@@ -149,6 +152,11 @@ export function BrowserViewportSurface({
             allowpopups={"" as unknown as boolean}
             src={isResidencyRestore ? BROWSER_VIEW_RESTORE_BOOTSTRAP_URL : DEFAULT_BROWSER_URL}
             partition="persist:tcode-embedded-browser"
+            webpreferences={
+              popupSessionStorageTransferId
+                ? `tcodepopupinheritance=${popupSessionStorageTransferId}`
+                : undefined
+            }
             nodeintegrationinsubframes="true"
             data-browser-compositor-scale={isResponsiveMode ? desktopZoomFactor : undefined}
             data-browser-layout-scale={isResponsiveMode ? responsiveGuestLayoutScale : undefined}

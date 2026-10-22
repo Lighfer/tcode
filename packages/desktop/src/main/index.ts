@@ -39,6 +39,7 @@ import {
 import { createDesktopBrowserScreenshotSurfaceCoordinator } from "./browserView/browserScreenshotSurfaceCoordinatorWiring.js";
 import { EMBEDDED_BROWSER_PARTITION } from "./browserDataManager.js";
 import { EmbeddedBrowserJavaScriptDialogController } from "./embeddedBrowserJavaScriptDialog.js";
+import { embeddedBrowserPopupSessionStorage } from "./embeddedBrowserPopupSessionStorage.js";
 import {
   browserOperationResetsResizeBaseline,
   resolveBrowserOperationTabId,
@@ -334,6 +335,39 @@ ipcMain.on(PlatformChannels.EmbeddedBrowserJavaScriptDialog, (event, payload: un
     event.senderFrame?.url ?? "",
     payload,
   );
+});
+// 副本只交给已经绑定的同源主 frame。网页主世界没有此 IPC；不暴露读取任意 guest 的入口。
+ipcMain.on(PlatformChannels.EmbeddedBrowserPopupSessionStorage, (event, payload: unknown) => {
+  // 同步 IPC 的 returnValue 赋值会立即发送答复，必须完成校验后只赋值一次。
+  // 提前赋 undefined 再覆盖会让 preload 先收到空答复，丢失网页首屏需要的会话副本。
+  event.returnValue = (() => {
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return undefined;
+    if (!payload || typeof payload !== "object") return undefined;
+    const transferId = (payload as { transferId?: unknown }).transferId;
+    if (typeof transferId !== "string") return undefined;
+    return embeddedBrowserPopupSessionStorage.consume(
+      transferId,
+      event.sender.id,
+      event.senderFrame.url,
+    );
+  })();
+});
+ipcMain.on(PlatformChannels.EmbeddedBrowserPopupOpenerPolicy, (event, payload: unknown) => {
+  event.returnValue = (() => {
+    if (event.sender.getType() !== "webview" || !event.senderFrame) return undefined;
+    if (!payload || typeof payload !== "object") return undefined;
+    const request = payload as { kind?: unknown; targetUrl?: unknown; policyId?: unknown };
+    if (request.kind === "clear" && typeof request.policyId === "string") {
+      embeddedBrowserPopupSessionStorage.clearOpenerExclusion(request.policyId, event.sender.id);
+      return undefined;
+    }
+    if (request.kind !== "mark" || typeof request.targetUrl !== "string") return undefined;
+    return embeddedBrowserPopupSessionStorage.markOpenerExcluded(
+      event.sender.id,
+      event.senderFrame.url,
+      request.targetUrl,
+    );
+  })();
 });
 // browser-use CDP-on-guest pivot：main 进程按 key 管理 `<webview>` guest 的
 // webContents + CDP，为 executor 提供 ControlledView。所有 execute/attach 出口都走这里。
