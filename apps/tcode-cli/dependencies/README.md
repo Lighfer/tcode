@@ -18,6 +18,15 @@ Extracted inputs and test revisions remain under ignored `.codex-runtime`.
 The plugin is still distributed separately through Hub, not automatically
 installed or published by Desktop packaging.
 
+## Hub offline plugins
+
+`offline-plugins/` retains the pinned original distribution archives for video2code,
+Excalidraw, the nine Craft editors and the MCP App development skill.
+Their provenance, licenses, lengths and SHA-256 values are recorded in its manifest
+and source notice. Preparation uses `scripts/source-assets.mjs` and does not fetch
+missing inputs. Extracted files and newly prepared archives remain under
+`.codex-runtime`; the Hub continues to publish plugins independently.
+
 ## Native search
 
 `native-search/<tool>-<release>/<archive>` contains the 18 archives selected by

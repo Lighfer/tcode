@@ -73,7 +73,32 @@ export type ShouldEnqueueBackgroundTaskNotification = (
   input: BackgroundTaskNotificationPolicyInput,
 ) => boolean;
 
+/** 代审只返回本次允许或人工确认，不携带改写输入、持久权限或模式切换。 */
+export interface ToolPermissionReviewResult {
+  decision: "allow" | "ask";
+  reason: string;
+}
+
+/** 执行器传入当前回合的实际模型和不可变输入文本，运行时补充真实用户上下文。 */
+export interface ToolPermissionReviewInput {
+  model?: Model;
+  toolName: string;
+  toolDescription: string;
+  inputJson: string;
+  workingDirectory: string;
+  workspaceRoot: string;
+  riskLevel: string;
+  sideEffectScope?: string;
+  traceContext: TraceContext;
+  signal?: AbortSignal;
+}
+
+export type ToolPermissionReviewer = (
+  input: ToolPermissionReviewInput,
+) => Promise<ToolPermissionReviewResult>;
+
 export interface ToolExecutorOptions {
+  reviewPermission?: ToolPermissionReviewer;
   agentTelemetry?: AgentExecutionTelemetryPort;
   agentTelemetryActorKind?: AgentTelemetryActorKind;
   registry: ToolRegistry;
@@ -188,6 +213,7 @@ export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
 }
 
 export interface ToolExecutorDeps {
+  reviewPermission?: ToolPermissionReviewer;
   agentTelemetry?: AgentExecutionTelemetryPort;
   agentTelemetryActorKind?: AgentTelemetryActorKind;
   registry: ToolRegistry;

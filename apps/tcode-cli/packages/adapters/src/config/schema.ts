@@ -42,9 +42,12 @@ const memorySchema = z.object({
   use: z.boolean().optional(),
 });
 
+/** 插件清单与普通 MCP 配置共用协议枚举，避免一个入口静默丢弃已有协议选择。 */
+export const mcpProtocolVersionSchema = z.enum(["auto", "legacy", "2026-07-28"]);
+
 const mcpServerBaseSchema = {
   // 设置页和 MCP adapter 已支持协议选择；配置入口漏掉该字段会因 strict 校验丢弃整个 server。
-  protocolVersion: z.enum(["auto", "legacy", "2026-07-28"]).optional(),
+  protocolVersion: mcpProtocolVersionSchema.optional(),
   enabled: z.boolean().optional(),
   timeoutMs: positiveNumberSchema.optional(),
 };

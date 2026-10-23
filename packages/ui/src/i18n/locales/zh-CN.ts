@@ -5106,7 +5106,7 @@ const zhCN: Record<string, string> = {
   "mode.label.glm.plan": "计划模式",
   "mode.label.glm.yolo": "完全访问权限",
   "mode.description.glm.build": "编辑外部文件和使用互联网时始终询问",
-  "mode.description.glm.edit": "仅对检测到的风险操作请求批准",
+  "mode.description.glm.edit": "由当前模型代为批准常规操作，有风险或无法判断时询问",
   "mode.description.glm.plan": "编辑前先出计划。",
   "mode.description.glm.yolo": "可不受限制地访问互联网和电脑上的任何文件",
   "todo.panel.title": "待办",

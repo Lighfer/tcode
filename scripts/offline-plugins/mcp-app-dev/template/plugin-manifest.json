@@ -1,0 +1,25 @@
+{
+  "name": "tcode-local-mcp-app",
+  "version": "1.0.0",
+  "description": "使用随包 SDK 离线构建的本地 MCP 页面示例。",
+  "mcpServers": {
+    "local": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${TCODE_PLUGIN_ROOT}/dist/server.mjs"],
+      "cwd": "${TCODE_PROJECT_DIR}"
+    }
+  },
+  "ui": {
+    "surfaces": [
+      {
+        "id": "local",
+        "title": { "zh-CN": "本地示例", "en-US": "Local example" },
+        "icon": "code",
+        "server": "local",
+        "resourceUri": "ui://tcode-local-mcp-app/panel.html",
+        "availability": "session"
+      }
+    ]
+  }
+}

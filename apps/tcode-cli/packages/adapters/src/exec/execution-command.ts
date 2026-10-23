@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { extname } from "node:path";
 import { sanitizeTCodeRuntimeEnvInPlace } from "@tcode/shared";
+import { resolveHostNodeRuntime, withHostNodeRuntimeEnv } from "../host-node-runtime.js";
 import { applyNetworkEgressEnv, type NetworkEgressEnvPolicy } from "../network/subprocess-env.js";
 import {
   resolveEffectiveBashShellSelection,
@@ -65,7 +66,10 @@ export function buildExecutionEnv(
     setEnvKey(env, key, value, platform);
   }
 
-  return env;
+  // 入口由当前 Host 计算，不能继承另一台设备的路径，也不能被调用方的残留变量覆盖。
+  return overlay?.base === "empty"
+    ? env
+    : withHostNodeRuntimeEnv(env, resolveHostNodeRuntime());
 }
 
 export function resolveExecutionCommand(

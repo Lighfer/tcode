@@ -14,3 +14,7 @@ apps/tcode-cli/packages/visualize-plugin/skills/visualize/assets/vendor/** -text
 apps/tcode-cli/packages/visualize-plugin/skills/visualize/assets/visualize.css -text -whitespace
 apps/tcode-cli/packages/visualize-plugin/skills/visualize/assets/visualize.html -text -whitespace
 apps/tcode-cli/packages/visualize-plugin/skills/visualize/assets/calendar.js -text -whitespace
+# Hub 离线插件原版归档保留固定字节，避免检出时转换或格式化。
+apps/tcode-cli/dependencies/offline-plugins/*.zip -text
+apps/tcode-cli/dependencies/offline-plugins/*.whl -text
+apps/tcode-cli/dependencies/offline-plugins/*.tgz -text

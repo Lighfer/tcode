@@ -19,8 +19,7 @@ import {
 } from "../input-normalization.js";
 import { hasOfficialCuaFrameAuthority } from "../../mcp/image-normalization.js";
 import type { SkillTelemetryMetadata } from "@tcode/contracts";
-import type { ToolExecutionContext, ToolExecutionResult } from "../types.js";
-import type { ToolEntry } from "../types.js";
+import type { ToolEntry, ToolExecutionContext, ToolExecutionResult } from "../types.js";
 import type { BackgroundTaskTracker } from "./background-tasks.js";
 import {
   createErrorResult,
@@ -326,6 +325,7 @@ async function executeToolCallImpl(
           ? {}
           : { workingDirectory: guardedWorkingDirectory }),
       },
+      model,
     );
     if (!permissionResult.allowed) {
       const result = appendPreToolAdditionalContextsToErrorResult(

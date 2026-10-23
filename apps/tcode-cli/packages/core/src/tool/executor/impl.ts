@@ -28,6 +28,7 @@ export class ToolExecutorImpl implements ToolExecutor {
 
   constructor(options: ToolExecutorOptions) {
     this.deps = {
+      reviewPermission: options.reviewPermission,
       agentTelemetry: options.agentTelemetry,
       agentTelemetryActorKind: options.agentTelemetryActorKind,
       registry: options.registry,
@@ -132,6 +133,9 @@ export class ToolExecutorImpl implements ToolExecutor {
       mode,
       trace,
       options?.signal,
+      undefined,
+      undefined,
+      options?.model,
     );
     options?.signal?.throwIfAborted();
     if (!decision.allowed)

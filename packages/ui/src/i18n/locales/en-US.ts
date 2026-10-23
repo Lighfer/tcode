@@ -5319,7 +5319,8 @@ const enUS: Record<string, string> = {
   "mode.label.glm.plan": "Plan mode",
   "mode.label.glm.yolo": "Full access",
   "mode.description.glm.build": "Always ask when editing files or using the internet",
-  "mode.description.glm.edit": "Only ask about detected risky actions",
+  "mode.description.glm.edit":
+    "Let the current model approve routine actions; ask when risky or uncertain",
   "mode.description.glm.plan": "Plan before editing.",
   "mode.description.glm.yolo": "Unrestricted access to the internet and any files on this computer",
   "todo.panel.title": "Todo",

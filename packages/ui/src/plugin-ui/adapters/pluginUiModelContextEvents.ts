@@ -28,23 +28,27 @@ export function dispatchPluginUiModelContextAdd(
 }
 
 export function usePluginUiModelContexts(
-  input: Omit<PluginUiSessionScope, "sessionId"> & { sessionId: string | null },
+  input: Omit<PluginUiSessionScope, "sessionId"> & {
+    sessionId: string | null;
+    /** 输入框不可编辑或不是当前接收者时暂停登记，不清空已有草稿上下文。 */
+    enabled?: boolean;
+  },
 ): {
   contexts: readonly PluginUiModelContext[];
   hasContexts: boolean;
-  removeContext: (id: string) => void;
+  removeContext: (id: string, expected?: PluginUiModelContext) => void;
   clearContexts: () => void;
 } {
   const [contexts, setContexts] = useState<readonly PluginUiModelContext[]>([]);
   const key = input.sessionId
     ? buildPluginUiSessionKey({ ...input, sessionId: input.sessionId })
     : null;
-  const { sessionId, workspacePath, workspaceIdentity } = input;
+  const { sessionId, workspacePath, workspaceIdentity, enabled = true } = input;
   useEffect(() => {
     setContexts([]);
   }, [key]);
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || !enabled) return;
     return registerPluginUiModelContextReceiver(
       { workspacePath, workspaceIdentity, sessionId },
       (context) => {
@@ -56,9 +60,13 @@ export function usePluginUiModelContexts(
         });
       },
     );
-  }, [sessionId, workspacePath, workspaceIdentity]);
+  }, [sessionId, workspacePath, workspaceIdentity, enabled]);
   const removeContext = useCallback(
-    (id: string) => setContexts((items) => items.filter((item) => item.id !== id)),
+    // 发送接纳只清理冻结的原对象；同来源在等待期间更新后的对象属于下一次输入。
+    (id: string, expected?: PluginUiModelContext) =>
+      setContexts((items) =>
+        items.filter((item) => item.id !== id || (expected !== undefined && item !== expected)),
+      ),
     [],
   );
   const clearContexts = useCallback(() => setContexts([]), []);

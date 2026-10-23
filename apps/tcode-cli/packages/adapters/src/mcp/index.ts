@@ -1,4 +1,5 @@
 import { createMcpAppConnectionIdentity } from "./connection-config.js";
+import { resolveHostNodeRuntime, resolvePluginNodeCommand } from "../host-node-runtime.js";
 import {
   Client,
   ClientCredentialsProvider,
@@ -1555,7 +1556,8 @@ class NodeMcpAdapter implements McpPort {
 
       const connectStartedAt = Date.now();
       await withTimeout(
-        client.connect(transport),
+        // 外层长预算不能替代 SDK 初始化请求的预算；完整离线环境冷启动可能超过 SDK 默认期限。
+        client.connect(transport, { timeout: timeoutMs, signal }),
         timeoutMs,
         `MCP server ${name} connection timed out after ${timeoutMs}ms`,
         signal,
@@ -1565,7 +1567,7 @@ class NodeMcpAdapter implements McpPort {
       failureKind = "tool_list_failed";
       const listToolsStartedAt = Date.now();
       const listed = await withTimeout(
-        client.listTools(),
+        client.listTools(undefined, { timeout: timeoutMs, signal }),
         timeoutMs,
         `MCP server ${name} tool listing timed out after ${timeoutMs}ms`,
         signal,
@@ -1916,16 +1918,18 @@ class NodeMcpAdapter implements McpPort {
     signal?: AbortSignal,
   ): Promise<{ transport: McpTransport }> {
     if (config.type === "stdio") {
+      // Hub 插件与内置插件共用当前 Host 的解释器；无需终端另装 Node。
+      const launch = resolvePluginNodeCommand(config, resolveHostNodeRuntime());
       return {
         transport: new ProcessTreeStdioClientTransport({
-          command: config.command,
-          args: config.args ?? [],
+          command: launch.command,
+          args: launch.args ?? [],
           cwd: config.cwd
             ? resolve(workingDirectory ?? this.workingDirectory ?? process.cwd(), config.cwd)
             : (workingDirectory ?? this.workingDirectory),
           env: {
             ...buildMcpStdioEnv({ env: this.env, network: this.network }),
-            ...config.env,
+            ...launch.env,
           },
           stderr: "pipe",
           ...(isOfficialAuthConfig(config) && config.official

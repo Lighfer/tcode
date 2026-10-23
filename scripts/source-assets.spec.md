@@ -35,3 +35,11 @@ Git 固定资源 → source-assets 校验 → bootstrap / desktop runtime 构建
 4. Hub 完整包发布／下载／安装／重装／升级／篡改回滚契约及 `tcode-cua` 的完整性检查实际执行，默认不需要测试输入环境变量。
 5. 隔离源码按锁文件安装依赖，执行 bootstrap、类型、Lint、架构检查和 Windows x64 生产打包；检查真实包中的 Agent、内置插件、Gen UI 离线资源。其他系统由对应设备复验，不以 Windows 结果代替。
 6. 文档给出新设备命令、网络和系统工具边界，区分 npm / Electron 构建缓存与必须由 Git 提供的产品资源。
+
+# Hub 离线插件固定输入
+
+`apps/tcode-cli/dependencies/offline-plugins/manifest.json` 记录 video2code 和指定界面插件的原版完整分发包，
+以及离线运行所需的第三方输入。来源、版本、许可证、文件名、字节数和 SHA-256 必须完整。
+`scripts/source-assets.mjs` 是解析与完整性校验的唯一入口，插件准备脚本复用它返回的已验证路径。
+缺少归档、清单结构或路径非法、长度或摘要不符立即失败；不扫描 `.codex-runtime`，不联网补齐。
+第三方输入按原字节保留，新组装包及解包目录仍位于 `.codex-runtime`。

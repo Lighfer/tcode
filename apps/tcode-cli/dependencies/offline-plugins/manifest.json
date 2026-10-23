@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/zai-org/zcode-plugins",
+  "commit": "a92f7ce079fd7d3cc15b428dbd87522d3576a5b4",
+  "archives": [
+    {
+      "name": "video2code",
+      "version": "0.6.1",
+      "file": "video2code-0.6.1.zip",
+      "bytes": 383012,
+      "sha256": "60d7711d7572e17bbb74aeb0d36a1cf1c86622aa18e657c8c8969203cef05969",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/video2code/0.6.1/plugin.zip",
+      "license": "MIT",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "excalidraw",
+      "version": "0.3.4",
+      "file": "excalidraw-0.3.4.zip",
+      "bytes": 16278945,
+      "sha256": "3ff2bbe7bfbf906bc19ee79cbbd3797daa5b6fb2f8b60513ca7793b7914ed7f3",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/excalidraw/0.3.4/plugin.zip",
+      "license": "MIT",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "zcode-mcp-app-dev",
+      "version": "0.1.1",
+      "file": "zcode-mcp-app-dev-0.1.1.zip",
+      "bytes": 5763,
+      "sha256": "b721811b450b98f3551cd678b2f81685a810855e918e0b2b1c66fd776083777f",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/zcode-mcp-app-dev/0.1.1/plugin.zip",
+      "license": "MIT",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "photocraft",
+      "version": "0.2.4",
+      "file": "photocraft-0.2.4.zip",
+      "bytes": 24380789,
+      "sha256": "9a3556ae59e713ad8afde56e0de337c16d4d25c64d2c71448427881a413de67b",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/photocraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "vectorcraft",
+      "version": "0.2.4",
+      "file": "vectorcraft-0.2.4.zip",
+      "bytes": 45831731,
+      "sha256": "74ff6754c08bfdd3ab12621c78dc6c22877108871e581d16e0dda9c1297ebeee",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/vectorcraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "pdfcraft",
+      "version": "0.2.4",
+      "file": "pdfcraft-0.2.4.zip",
+      "bytes": 40238274,
+      "sha256": "5e21ce2dac7bf214f35dede866aa91fbc8f0669454f63ec478311a993f9f827e",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/pdfcraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "designcraft",
+      "version": "0.2.4",
+      "file": "designcraft-0.2.4.zip",
+      "bytes": 40882942,
+      "sha256": "15097e8ea35462e3bfcb4246facd86237a7687fe13a29b1e7df3ffc7df364cf9",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/designcraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "wordcraft",
+      "version": "0.2.4",
+      "file": "wordcraft-0.2.4.zip",
+      "bytes": 39952738,
+      "sha256": "dabfc1214336a72faa4d304a09b0ad58fc19e276f401a7176a79f6467a73061e",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/wordcraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "gridcraft",
+      "version": "0.2.4",
+      "file": "gridcraft-0.2.4.zip",
+      "bytes": 20115340,
+      "sha256": "19ab6cc7ea58f4f74a6cfb252be7b1827fe367e9fa7b5782dd39b4656af90e1d",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/gridcraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "deckcraft",
+      "version": "0.2.4",
+      "file": "deckcraft-0.2.4.zip",
+      "bytes": 34802023,
+      "sha256": "f91953fa95142affe4d9dffae50df1eec75f1ab894371430dbcada00bf6eb1f7",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/deckcraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "cadcraft",
+      "version": "0.2.4",
+      "file": "cadcraft-0.2.4.zip",
+      "bytes": 33535730,
+      "sha256": "999b48110bd694bbedd968197aa0597ce76471daf77725d84e3b520cac0d07dd",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/cadcraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "soundcraft",
+      "version": "0.2.4",
+      "file": "soundcraft-0.2.4.zip",
+      "bytes": 18879198,
+      "sha256": "a74dfcdb406338ad95b3611cedf6e18edbccaadd4fb1e82f6d06fea5b781aa23",
+      "source": "https://cdn-zcode.z.ai/zcode/official-plugin/plugins/soundcraft/0.2.4/plugin.zip",
+      "license": "MIT OR Apache-2.0",
+      "kind": "upstream-plugin"
+    },
+    {
+      "name": "python",
+      "version": "3.13.17",
+      "file": "python-3.13.17-embed-amd64.zip",
+      "source": "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
+      "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+      "bytes": 11441267,
+      "license": "PSF-2.0",
+      "kind": "runtime"
+    },
+    {
+      "name": "ffmpeg",
+      "version": "9.0.2",
+      "file": "ffmpeg-9.0.2-runtime-win-x64.zip",
+      "source": "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+      "sha256": "7e19b4e556e7f2b32cad11983c4a891960d0a84c71556521b9d8dd3b4adde839",
+      "bytes": 79251813,
+      "license": "GPL-3.0-or-later",
+      "kind": "runtime",
+      "originalArchive": {
+        "file": "ffmpeg-9.0.2-essentials.zip",
+        "bytes": 114768076,
+        "sha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+      },
+      "adaptation": "从官方原 ZIP 保留 ffmpeg、ffprobe、许可证与说明；不改动二进制字节，去除不使用的 ffplay 和文档，固定输入小于 100 MiB。"
+    },
+    {
+      "name": "node-runtime",
+      "version": "24.14.0",
+      "file": "node-v24.14.0-win-x64.zip",
+      "source": "https://nodejs.org/dist/v24.14.0/node-v24.14.0-win-x64.zip",
+      "sha256": "313fa40c0d7b18575821de8cb17483031fe07d95de5994f6f435f3b345f85c66",
+      "bytes": 36217529,
+      "license": "MIT",
+      "kind": "runtime"
+    },
+    {
+      "name": "video2code-python-wheels",
+      "file": "video2code-python-wheels-win32-x64.zip",
+      "version": "0.6.1",
+      "source": "https://pypi.org/",
+      "license": "各依赖原许可证见 wheel 归档和 manifest.json",
+      "bytes": 78714334,
+      "sha256": "946f3d19feac6432c4ee47a78b5ea9ec8bdc1c9b0e964634e5c93f83d7131069",
+      "kind": "runtime"
+    },
+    {
+      "name": "video2code-web-deps",
+      "file": "video2code-web-deps-win32-x64.zip",
+      "version": "0.6.1",
+      "source": "https://registry.npmjs.org/",
+      "license": "各依赖原许可证见 node_modules 和 package-lock.json",
+      "bytes": 73229381,
+      "sha256": "4265dbec902ecf89e8eec846666bad17b8c114e0bf7602329e4c4a66511c8798",
+      "kind": "runtime"
+    },
+    {
+      "name": "mcp-app-dev-deps",
+      "file": "mcp-app-dev-deps-win32-x64.zip",
+      "version": "0.1.1",
+      "source": "https://registry.npmjs.org/",
+      "license": "各依赖原许可证见 node_modules 和 package-lock.json",
+      "bytes": 11893136,
+      "sha256": "96845df87e83cf0732e23b8068fb07017064e726c18295ac071902ded68c0081",
+      "kind": "runtime"
+    }
+  ]
+}

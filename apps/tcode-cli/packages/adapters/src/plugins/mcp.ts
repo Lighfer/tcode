@@ -4,7 +4,6 @@ import { findOfficialMcpReservedHeaders } from "@tcode/shared";
 import type {
   McpOAuthConfig,
   McpServerConfig,
-  McpServerRuntimeSource,
   PluginDiagnostic,
   PluginManifest,
   PluginOptionValues,
@@ -14,6 +13,8 @@ import { TCODE_PLUGIN_ID_ENV_KEY } from "@tcode/shared";
 import type { LoadedPlugin } from "./types.js";
 import { isNotFoundError, isPluginOptionValue, isRecord, resolveInside } from "./helpers.js";
 import { buildOfficialProvenance, parseTCodeOfficialAuth } from "./mcp-official-auth.js";
+import { createPluginPathEnvironment } from "./mcp-path-environment.js";
+import { createPluginMcpRuntimeBase } from "./mcp-protocol-version.js";
 
 const SUPPORTED_MCP_TYPES = new Set(["stdio", "http", "sse"]);
 const TEMPLATE_PATTERN = /\$\{([^}]+)\}/g;
@@ -183,9 +184,9 @@ function resolveMcpServerConfig(
   if (!SUPPORTED_MCP_TYPES.has(type)) throw new Error(`Unsupported MCP transport: ${type}`);
   // TCode 官方市场同时包含随应用装载的 Builtin Plugin 与按需安装的 CDN Plugin；后者运行时
   // source 为 `cache`，因此必须按 marketplace 身份归类，不能只看 loader source。
-  const source: McpServerRuntimeSource = {
+  const runtimeBase = createPluginMcpRuntimeBase(server.protocolVersion, {
     kind: context.loaded.marketplace === TCODE_OFFICIAL_PLUGIN_MARKETPLACE ? "builtin" : "plugin",
-  };
+  });
 
   // tcode_official 允许 http 与 stdio，sse 出现即禁用该 MCP，不静默忽略——静默会让配置作者以为鉴权已生效。
   //
@@ -208,12 +209,11 @@ function resolveMcpServerConfig(
     }
     const env = resolveStringRecord(
       {
-        CLAUDE_PROJECT_DIR: context.workingDirectory,
-        TCODE_PLUGIN_DATA: context.dataPath,
-        TCODE_PLUGIN_ROOT: context.loaded.rootPath,
-        TCODE_PROJECT_DIR: context.workingDirectory,
-        CLAUDE_PLUGIN_DATA: context.dataPath,
-        CLAUDE_PLUGIN_ROOT: context.loaded.rootPath,
+        ...createPluginPathEnvironment({
+          pluginRoot: context.loaded.rootPath,
+          dataPath: context.dataPath,
+          workingDirectory: context.workingDirectory,
+        }),
         ...(isRecord(server.env) ? server.env : {}),
       },
       context,
@@ -237,7 +237,7 @@ function resolveMcpServerConfig(
           : undefined,
       enabled: typeof server.enabled === "boolean" ? server.enabled : undefined,
       env,
-      source,
+      ...runtimeBase,
       timeoutMs: typeof server.timeoutMs === "number" ? server.timeoutMs : undefined,
       ...(officialAuth
         ? {
@@ -276,7 +276,7 @@ function resolveMcpServerConfig(
       enabled: typeof server.enabled === "boolean" ? server.enabled : undefined,
       headers,
       auth: officialAuth,
-      source,
+      ...runtimeBase,
       // provenance 由宿主生成；即便 .mcp.json 里写了 official 字段也会被此处覆盖。
       official: buildOfficialProvenance(identity),
       timeoutMs: typeof server.timeoutMs === "number" ? server.timeoutMs : undefined,
@@ -289,7 +289,7 @@ function resolveMcpServerConfig(
     enabled: typeof server.enabled === "boolean" ? server.enabled : undefined,
     headers,
     oauth,
-    source,
+    ...runtimeBase,
     timeoutMs: typeof server.timeoutMs === "number" ? server.timeoutMs : undefined,
   } as McpServerConfig;
 }
@@ -387,7 +387,8 @@ function resolveTemplate(
   options: { allowSensitive: boolean },
 ): string {
   return value.replace(TEMPLATE_PATTERN, (match, name: string) => {
-    switch (name) {
+    // 上游 ZCODE 同义名沿用 TCODE 的上下文约束；未知变量仍按原始名称走后续环境查找。
+    switch (name.startsWith("ZCODE_") ? `TCODE_${name.slice(6)}` : name) {
       case "CLAUDE_PLUGIN_ROOT":
       case "TCODE_PLUGIN_ROOT":
         return context.loaded.rootPath;
@@ -400,6 +401,7 @@ function resolveTemplate(
       case "CLAUDE_CODE_SESSION_ID":
       case "CLAUDE_SESSION_ID":
       case "TCODE_SESSION_ID":
+        // 静态插件配置没有会话上下文；兼容命名不能借同名环境变量绕过原有约束。
         throw new PluginVariableError(
           `Plugin variable requires a runtime session context: ${name}`,
         );

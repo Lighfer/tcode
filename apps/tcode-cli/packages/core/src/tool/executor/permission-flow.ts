@@ -8,6 +8,7 @@ import {
   type PermissionRuleset,
   type TraceContext,
   type ToolExecutionSpanWriter,
+  type Model,
 } from "@tcode/contracts";
 import type { HookRunResult } from "../../hooks/index.js";
 import type {
@@ -25,6 +26,8 @@ import {
   resolveRuntimePermissionContext,
 } from "./permission-capability.js";
 import { preparePermissionInput } from "./permission-input.js";
+import { snapshotPermissionInput } from "./permission-input.js";
+import { reviewPermissionDecision } from "./permission-model-review.js";
 import { applyPermissionInputAdjustments } from "./permission-input-adjustments.js";
 import { recheckPermissionHookModifiedInput } from "./permission-input-recheck.js";
 import { requestPermissionResponse } from "./permission-request.js";
@@ -52,6 +55,7 @@ export async function resolveToolPermission(
   signal?: AbortSignal,
   telemetry?: ToolExecutionSpanWriter,
   preparedContext?: ToolRuntimePermissionCapabilityContext,
+  model?: Model,
 ): Promise<PermissionFlowResult> {
   const context = {
     ...resolveRuntimePermissionContext(deps),
@@ -60,6 +64,8 @@ export async function resolveToolPermission(
     workingDirectory: preparedContext?.workingDirectory ?? deps.getWorkingDirectory(),
     workspaceRoot: preparedContext?.workspaceRoot ?? deps.getWorkspaceRoot(),
   };
+  // edit 会跨一次模型请求等待；评估与执行共用不可变输入，避免等待期间原对象被修改。
+  if (mode === "edit") executionInput = snapshotPermissionInput(executionInput);
   let projectRules: PermissionRuleset | null;
   try {
     projectRules = await loadProjectPermissionRuleset(deps);
@@ -118,6 +124,31 @@ export async function resolveToolPermission(
       workingDirectory: context.workingDirectory,
       workspaceRoot: context.workspaceRoot,
     });
+    decision = await reviewPermissionDecision({
+      deps,
+      decision,
+      entry,
+      executionInput,
+      hooks: preToolHookResult,
+      workingDirectory: context.workingDirectory,
+      model: model ?? deps.model,
+      toolName: toolCall.name,
+      traceContext,
+      signal,
+    });
+    if (
+      mode === "edit" &&
+      (deps.getMode() !== mode || deps.getWorkingDirectory() !== context.workingDirectory)
+    )
+      return {
+        allowed: false,
+        result: createErrorResult(
+          toolCall,
+          createCoreError(CoreErrorType.ToolCancelled, "审批期间会话模式或工作目录已变化", {
+            recoverable: true,
+          }),
+        ),
+      };
     // 修复原因：统一审批流程曾丢失原日志合同；恢复关联字段，输入仍只记录结构摘要。
     deps.logger?.debug("Tool permission evaluated", {
       ...traceContextToLogContext(traceContext),
