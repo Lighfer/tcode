@@ -1,4 +1,5 @@
-export type InterfaceMode = "office" | "coding";
+export type { WorkMode as InterfaceMode } from "@tcode/shared";
+import type { WorkMode as InterfaceMode } from "@tcode/shared";
 
 export const INTERFACE_MODE_STORAGE_KEY = "tcode-interface-mode";
 

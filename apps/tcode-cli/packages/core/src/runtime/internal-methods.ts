@@ -74,6 +74,7 @@ export interface AgentRuntimeCoreMethods {
   ): boolean;
   getSessionShellSelection(): ExecutionShellSelection | undefined;
   getMode(): CollaborationMode;
+  getWorkMode(): import("@tcode/shared").WorkMode | undefined;
   getPlanEnabled(): boolean;
   grantPermissionFullAccess(interactionId: string, signal?: AbortSignal): Promise<string>;
   setExecutionState(

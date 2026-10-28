@@ -103,7 +103,7 @@ export class ContextBuilder {
     // 只对脚本说话、可能连读文件工具都没有的子代理是错的身份，且走在正确身份段前面。
     // 受管 system-role 已经是真 system 身份，再前置这句会把它压成附属说明。
     if (!isWorkflowActor && !hasCustomSystemPrompt) {
-      sections.push(buildCliPrefixSection());
+      sections.push(buildCliPrefixSection(this.config.workMode));
     }
 
     // 2. Stable agent behavior or custom prompt body
@@ -120,7 +120,7 @@ export class ContextBuilder {
     } else if (workflowActor !== undefined) {
       sections.push(buildWorkflowActorIdentitySection(workflowActor));
     } else {
-      sections.push(buildIdentitySection(activeOutputStyle));
+      sections.push(buildIdentitySection(activeOutputStyle, this.config.workMode));
     }
 
     // 3. Dynamic system context
@@ -136,7 +136,7 @@ export class ContextBuilder {
 
       // behaviour part right after stable sp...
       if (!isWorkflowActor) {
-        sections.push(buildDynamicBehaviorSection());
+        sections.push(buildDynamicBehaviorSection(this.config.workMode));
       }
 
       // Session-specific guidance

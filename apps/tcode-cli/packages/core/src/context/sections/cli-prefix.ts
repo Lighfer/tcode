@@ -7,8 +7,11 @@ import { estimateTokens } from "../utils.js";
 
 const CLI_PREFIX_PROMPT = "You are TCode, an interactive coding agent";
 
-export function buildCliPrefixSection(): ContextSection {
-  const content = CLI_PREFIX_PROMPT;
+export function buildCliPrefixSection(workMode?: import("@tcode/shared").WorkMode): ContextSection {
+  const content =
+    workMode === "office"
+      ? "You are TCode, an interactive assistant for knowledge work"
+      : CLI_PREFIX_PROMPT;
 
   return {
     name: "CLI Prefix",

@@ -96,6 +96,12 @@ export function getMode(this: AgentRuntimeInternal): CollaborationMode {
   return this.config.mode ?? "build";
 }
 
+export function getWorkMode(
+  this: AgentRuntimeInternal,
+): import("@tcode/shared").WorkMode | undefined {
+  return this.config.workMode;
+}
+
 export function getPlanEnabled(this: AgentRuntimeInternal): boolean {
   return resolveExecutionState(this.config).planEnabled;
 }

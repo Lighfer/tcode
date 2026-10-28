@@ -253,7 +253,9 @@ export interface WorkspaceShellLayoutProps extends AppProps {
   handleToggleGit: () => void;
   handleOpenGitReview: (sourceId?: GitChangeSourceId) => void;
   handleToggleSidePane: () => void;
-  handleOpenBrowserUrl: (url: string) => void;
+  handleOpenBrowserUrl: (
+    url: string | import("@tcode/shared").EmbeddedBrowserOpenUrlRequest,
+  ) => void;
   handleOpenFileManager: (target?: FileManagerTarget) => void;
   handleNavigateFileManager: (tabId: string, source: CodeViewerSource) => void;
   handleOpenCodeViewer: (source: CodeViewerSource) => void;

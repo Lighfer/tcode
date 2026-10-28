@@ -404,7 +404,7 @@ export function AnimatedSidePanePanel({
   onOpenReviewTab: () => void;
   onOpenSelectionSideConversation: () => void;
   onRevealGitFileInTree?: (path: string) => void;
-  onOpenBrowserUrl: (url: string) => void;
+  onOpenBrowserUrl: (url: string | import("@tcode/shared").EmbeddedBrowserOpenUrlRequest) => void;
   onOpenCodeViewer: (source: CodeViewerSource) => void;
   onOpenFileLink?: (target: MessageFileLinkTarget) => void;
   onOpenBackgroundBash?: (request: OpenBackgroundBashSideTabRequest) => void;
@@ -1309,6 +1309,17 @@ export function AnimatedSidePanePanel({
                             }
                             mobileOverlay={mobileOverlay}
                             canOpenLocalFileManager={Boolean(isDesktop)}
+                            onOpenLocalHtmlPreview={
+                              supportsEmbeddedBrowser && isDesktop
+                                ? (url) =>
+                                    onOpenBrowserUrl({
+                                      url,
+                                      disposition: "foreground-tab",
+                                      workspaceKey: tab.workspaceKey ?? workspaceKey,
+                                      sessionId: tab.ownerTaskId ?? undefined,
+                                    })
+                                : undefined
+                            }
                             onNavigate={(source) => onNavigateFileManager(tab.id, source)}
                             onClose={() => onCloseTab(tab.id)}
                             workspacePath={workspaceAbsPath}

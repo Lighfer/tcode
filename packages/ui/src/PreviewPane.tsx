@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { nanoid } from "nanoid";
 import { Button } from "@/components/ui/button.js";
+import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
 import type { FileBinaryPreview, FileMediaPreview, FileTextSlice } from "@tcode/shared";
@@ -67,6 +68,7 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { readLastSelectedEditorId } from "@/lib/editorPreference.js";
 import { PreviewPaneContent } from "@/previewPaneContent.js";
+import { resolveHtmlFilePreview } from "@/lib/htmlFilePreview.js";
 import {
   dispatchCodeCommentAddToChat,
   dispatchCodeCommentRemoveFromChat,
@@ -484,6 +486,7 @@ export function PreviewPane({
   headerContainer,
   workspacePath,
   onOpenBrowserUrl,
+  onOpenLocalHtmlPreview,
   onOpenCodeViewer,
   renderHeavyContent = true,
   markdownSelectionTarget,
@@ -494,6 +497,8 @@ export function PreviewPane({
   onClose: () => void;
   workspacePath?: string;
   onOpenBrowserUrl?: (url: string) => void;
+  /** 由所属文件标签固定任务/工作区，不能回退到系统浏览器。 */
+  onOpenLocalHtmlPreview?: (url: string) => void;
   onOpenCodeViewer?: (source: CodeViewerSource) => void;
   renderHeavyContent?: boolean;
   markdownSelectionTarget?: MarkdownSelectionTarget;
@@ -654,6 +659,18 @@ export function PreviewPane({
   const selectedEditor = editorSelection.selectedEditor;
   const canOpenInEditor = Boolean(source?.path && selectedEditor);
   const canOpenDiffFilePreview = Boolean(diffFilePreviewSource && onOpenCodeViewer);
+  const htmlPreview = source
+    ? resolveHtmlFilePreview({
+        ...source,
+        workspacePath: sourceWorkspacePath,
+        supportsBrowser: Boolean(onOpenLocalHtmlPreview),
+        isRemote: isRemoteSource,
+      })
+    : null;
+  const htmlPreviewLabel = intl.formatMessage({ id: "preview.html.open" });
+  const htmlPreviewHint = htmlPreview?.reason
+    ? intl.formatMessage({ id: `preview.html.unavailable.${htmlPreview.reason}` })
+    : htmlPreviewLabel;
   const wrapLongLines = wrapLongLinesOverride ?? codePreviewSettings.wrapLongLines;
   const canCreateCodeComment = Boolean(
     source?.type !== "code-review" && source?.path && sourceWorkspacePath,
@@ -668,6 +685,9 @@ export function PreviewPane({
   );
   const { canToggleCodeWrap, canToggleMarkdownView, canToggleSvgView, hasMoreMenu } =
     displayOptions;
+  // 图片的局部变换需要跨折叠/切签保留；源码重型子树的卸载优化不能清掉它。
+  const keepImagePreviewMounted =
+    Boolean(imageSource) || (canToggleSvgView && svgViewMode === "preview");
   const codeCommentLabels = useMemo(
     () => ({
       addComment: intl.formatMessage({ id: "codeViewer.comment.add" }),
@@ -1596,6 +1616,30 @@ export function PreviewPane({
       </div>
 
       <div className="flex shrink-0 pr-1.5 items-center gap-2">
+        {htmlPreview ? (
+          <ControlHintTooltip title={htmlPreviewHint}>
+            <span
+              tabIndex={htmlPreview.reason ? 0 : undefined}
+              aria-label={htmlPreview.reason ? htmlPreviewHint : undefined}
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="default"
+                className="gap-1.5 rounded-lg text-foreground-subtle"
+                data-html-visual-preview
+                disabled={!htmlPreview.url}
+                aria-label={htmlPreviewHint}
+                onClick={() => {
+                  if (htmlPreview.url) onOpenLocalHtmlPreview?.(htmlPreview.url);
+                }}
+              >
+                <EyeIcon className="size-3.5" />
+                <span className="hidden @sm:inline">{htmlPreviewLabel}</span>
+              </Button>
+            </span>
+          </ControlHintTooltip>
+        ) : null}
         {canOpenDiffFilePreview ? (
           <Button
             type="button"
@@ -1764,8 +1808,17 @@ export function PreviewPane({
       className="flex h-full flex-col overflow-hidden bg-background"
     >
       {headerContainer ? createPortal(header, headerContainer) : header}
+      {htmlPreview?.reason ? (
+        // 手机不能依靠悬停禁用按钮获知原因；同一提示在正文中保持可读、可换行。
+        <div
+          data-html-preview-unavailable
+          className="shrink-0 border-b border-border px-3 py-2 text-ui-sm text-foreground-subtle break-words"
+        >
+          <span>{htmlPreviewHint}</span>
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1">
-        {renderHeavyContent ? (
+        {renderHeavyContent || keepImagePreviewMounted ? (
           <PreviewPaneContent
             source={pptxSource ?? imageSource ?? pdfSource ?? mediaSource ?? source}
             filePreview={filePreview}

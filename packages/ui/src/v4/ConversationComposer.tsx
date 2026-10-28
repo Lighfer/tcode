@@ -108,6 +108,10 @@ import {
   type ChatComposerAttachment,
 } from "@/lib/chatAttachments.js";
 import { resolveChatPlaceholderKey } from "@/lib/chatPlaceholder.js";
+import {
+  resolveComposerFollowup,
+  followupFallbackMessageKey,
+} from "@/v4/composer/followupDelivery.js";
 import { resolveChatEnterShortcut } from "@/lib/mobileTextInput.js";
 import { appendPromptHistoryEntry } from "@/lib/promptHistory.js";
 import {
@@ -366,6 +370,7 @@ function arePromptHistoryEntriesEqual(left: readonly string[], right: readonly s
 }
 
 interface ConversationComposerProps {
+  appFollowupMode?: "queue" | "guide" | null;
   /** 新建项目草稿的完整作用域，真实 sessionId 存在时由会话作用域接管。 */
   newTaskScopeId?: string;
   snapshot: ConversationSnapshot | null;
@@ -497,6 +502,7 @@ function formatAttachmentLineCount(attachment: ChatComposerAttachment, locale: s
 
 function ConversationComposerImpl({
   snapshot,
+  appFollowupMode,
   sessionId = null,
   newTaskScopeId = V4_DRAFT_SCOPE_ROOT,
   skillCatalogSessionId = sessionId,
@@ -1162,6 +1168,15 @@ function ConversationComposerImpl({
     isWebRemoteControl: false,
   });
   const canStop = Boolean(snapshot?.control.canStop);
+  const followupPreference = appFollowupMode ?? snapshot?.config.followupMode ?? "queue";
+  const followupPreferenceRef = useRef(followupPreference);
+  followupPreferenceRef.current = followupPreference;
+  const followup = resolveComposerFollowup({
+    preference: followupPreference,
+    processing: canStop,
+    hasAttachments: attachmentsApi.attachments.length > 0,
+    routingReason: snapshot?.inputRouting.reasonCode,
+  });
   const modifiedEnterReversesDelivery = modifiedEnterSubmits && canStop;
   const hasText = text.trim().length > 0;
   const hasDraftToSubmit =
@@ -1215,6 +1230,9 @@ function ConversationComposerImpl({
       requestedDelivery?: "startNow" | "queue" | "guide",
     ) => {
       const trimmed = textRef.current.trim();
+      // 旧发送只依赖 best-effort CAS 后的投影，快切配置或 CAS 失败会静默排错车道。
+      // 在任何 await 前固定用户偏好；Core 仍负责附件和维护阶段的真实转投。
+      requestedDelivery ??= followupPreferenceRef.current;
       const submittedQueueItemIds =
         snapshotRef.current?.queue.items.map((item) => item.queueItemId) ?? [];
       const hasPendingAttachments = attachmentsApi.attachments.length > 0;
@@ -1609,7 +1627,7 @@ function ConversationComposerImpl({
       textRef.current = value;
       const reverseDelivery = reversePointerDeliveryRef.current;
       reversePointerDeliveryRef.current = false;
-      const followupMode = snapshotRef.current?.config.followupMode;
+      const followupMode = followupPreferenceRef.current;
       void submit(
         undefined,
         undefined,
@@ -1623,7 +1641,7 @@ function ConversationComposerImpl({
 
   const handleModifiedEditorSubmit = useCallback(
     (value: string) => {
-      const followupMode = snapshotRef.current?.config.followupMode;
+      const followupMode = followupPreferenceRef.current;
       textRef.current = value;
       // inputRouting 在 turn 启动初期可能仍为 startNow，不能用它
       // 推断空闲。组合键始终表达单次反向 delivery；空闲时 CLI 自然 startNow。
@@ -1718,16 +1736,21 @@ function ConversationComposerImpl({
       hasHistoryMessages: (snapshot?.rows.totalCount ?? 0) > 0,
       isTaskProcessing: canStop,
       compactNewTask: false,
+      followupDelivery: followup.delivery,
     }),
   });
   const sendTooltipTitle = intl.formatMessage({
-    id: mode === "enqueue" ? "chat.queue.enqueue" : "chat.send",
+    id: canStop
+      ? followup.delivery === "guide"
+        ? "chat.followup.guideCurrent"
+        : "chat.queue.enqueue"
+      : "chat.send",
   });
   const modifierTooltip = resolveFollowupModifierTooltip({
     enabled: modifiedEnterReversesDelivery,
     canSend,
     modifierPressed: primaryModifierPressed,
-    followupMode: snapshot?.config.followupMode,
+    followupMode: followupPreference,
     isApplePlatform: appleKeyboardPlatform,
   });
   const resolvedSendTooltipTitle = modifierTooltip
@@ -2462,6 +2485,15 @@ function ConversationComposerImpl({
           onWhiteboardMentionSelected={attachmentsApi.handleWhiteboardMentionSelected}
           onPaste={attachmentsApi.handlePaste}
         />
+        {followup.reasonCode ? (
+          <p
+            role="status"
+            data-followup-fallback={followup.reasonCode}
+            className="px-3 pb-2 text-ui-caption text-foreground-subtle"
+          >
+            {intl.formatMessage({ id: followupFallbackMessageKey(followup.reasonCode) })}
+          </p>
+        ) : null}
         {attachmentsApi.attachmentError ? (
           <p className="flex items-start gap-2 p-3 text-ui-base text-warning">
             <InfoIcon className="mt-0.5 size-4 shrink-0" />

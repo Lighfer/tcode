@@ -373,7 +373,6 @@ export class AgentRuntime {
 
 export interface AgentRuntime {
   lastPermissionGrantId?: string;
-  beginShutdown(): void;
   closeBrowserSession(): Promise<void>;
   updateConfig(
     patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "language" | "outputStyle">,
@@ -383,6 +382,7 @@ export interface AgentRuntime {
   ): boolean;
   getSessionShellSelection(): ExecutionShellSelection | undefined;
   getMode(): CollaborationMode;
+  getWorkMode(): import("@tcode/shared").WorkMode | undefined;
   getPlanEnabled(): boolean;
   grantPermissionFullAccess(interactionId: string, signal?: AbortSignal): Promise<string>;
   setExecutionState(

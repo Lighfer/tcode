@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
+import { followupFallbackMessageKey } from "@/v4/composer/followupDelivery.js";
 
 interface ConversationQueuePanelProps {
   queue: QueueState;
@@ -204,7 +205,22 @@ const QueueRow = memo(function QueueRow({
         )}
         title={item.text}
       >
-        <span className="truncate">{isCompact ? "/compact" : item.text}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate">{isCompact ? "/compact" : item.text}</span>
+          {item.delivery.fallbackReasonCode ? (
+            <span
+              data-followup-fallback={item.delivery.fallbackReasonCode}
+              className="truncate text-ui-caption text-foreground-subtle"
+              title={intl.formatMessage({
+                id: followupFallbackMessageKey(item.delivery.fallbackReasonCode),
+              })}
+            >
+              {intl.formatMessage({
+                id: followupFallbackMessageKey(item.delivery.fallbackReasonCode),
+              })}
+            </span>
+          ) : null}
+        </span>
       </span>
       {onSendNow ? (
         <Button

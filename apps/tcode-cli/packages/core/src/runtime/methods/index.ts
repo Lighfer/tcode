@@ -7,7 +7,7 @@ import {
   updateConfig,
   setExecutionState,
 } from "./config.js";
-import { getMode, getPlanEnabled } from "./config.js";
+import { getMode, getWorkMode, getPlanEnabled } from "./config.js";
 import {
   getSessionModelSelection,
   setModelFallbackChain,
@@ -210,8 +210,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.grantPermissionFullAccess = grantPermissionFullAccess;
   proto.initializeSessionShellEnvironmentIfNeeded = initializeSessionShellEnvironmentIfNeeded;
   proto.getSessionShellSelection = getSessionShellSelection;
-  proto.getMode = getMode;
-  proto.getPlanEnabled = getPlanEnabled;
+  Object.assign(proto, { getMode, getWorkMode, getPlanEnabled });
   proto.getSessionModelSelection = getSessionModelSelection;
   proto.validatePromptImageAttachments = validatePromptImageAttachments;
   proto.setSessionModelSelection = setSessionModelSelection;

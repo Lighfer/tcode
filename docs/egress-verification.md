@@ -34,7 +34,8 @@
 1. 使用打包产物（Windows：`packages/desktop/dist/win-unpacked/TCode.exe`；macOS / Linux 用对应的解包产物），
    不用开发态：开发态的更新、数据目录和身份都不同。
 2. 隔离数据：用第 5 节的环境变量把数据目录、用户目录都指到一个临时目录，避免污染真实数据，
-   也避免和已安装的 TCode 争用 Electron 单实例锁。
+   也避免和已安装的 TCode 争用 Electron 单实例锁。另显式设置 `TCODE_SKIP_SYSTEM_INTEGRATION=1`，
+   阻止测试启动及切换语言时注册协议、Explorer 菜单和 Finder 服务；独立数据目录本身不会隔离这些系统入口。
 3. 启动三个本机辅助进程（脚本见第 6 节）：捕获代理（默认端口 9556）、Hub 桩（任选端口）、连接采样。
 4. 内网模型：验证对话链路时可以使用真实内网模型，它的地址属于允许清单，要在报告里列出。
 
@@ -104,6 +105,7 @@ Chromium 参数：
 | `TCODE_DESKTOP_USER_DATA_DIR`                                          | `$root\userdata`                            | Electron userData                                  |
 | `TCODE_DESKTOP_HOME_DIR`、`TCODE_DATA_BASE_DIR`、`USERPROFILE`、`HOME` | `$root\home`                                | 用户目录与业务数据根                               |
 | `TCODE_HOME`                                                           | `$root\home\.tcode`                         | 业务数据目录                                       |
+| `TCODE_SKIP_SYSTEM_INTEGRATION`                                        | `1`                                         | 测试进程不注册系统入口；正常运行默认仍注册         |
 | `APPDATA`、`LOCALAPPDATA`                                              | `$root\home\AppData\Roaming` / `...\Local`  | 避免写入真实用户配置                               |
 | `HTTP_PROXY`、`HTTPS_PROXY`（大小写各设一份）                          | `http://127.0.0.1:9556`                     | 指向捕获代理（覆盖范围见第 2 节的局限）            |
 | `NO_PROXY`（大小写各设一份）                                           | `127.0.0.1,localhost`                       | 回环地址不经代理                                   |

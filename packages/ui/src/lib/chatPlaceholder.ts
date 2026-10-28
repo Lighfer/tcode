@@ -4,24 +4,30 @@ type ChatPlaceholderMessageKey =
   | "chat.placeholder.newTask"
   | "chat.placeholder.newTaskMobile"
   | "chat.placeholder.followUpAsk"
-  | "chat.placeholder.followUpQueue";
+  | "chat.placeholder.followUpQueue"
+  | "chat.placeholder.followUpGuide";
 
 export function resolveChatPlaceholderKey(options: {
   hasHistoryMessages: boolean;
   isTaskProcessing: boolean;
   compactNewTask?: boolean;
+  followupDelivery?: "queue" | "guide";
 }): ChatPlaceholderMessageKey {
   const { compactNewTask = false, hasHistoryMessages, isTaskProcessing } = options;
 
   // 按语义分流：
   // 1) 无历史 -> newTask
   // 2) 有历史且空闲 -> followUpAsk
-  // 3) 有历史且处理中 -> followUpQueue
+  // 3) 处理中按实际投递语义分流；旧逻辑忽略引导设置，始终误提示排队。
   if (!hasHistoryMessages) {
     return compactNewTask ? "chat.placeholder.newTaskMobile" : "chat.placeholder.newTask";
   }
 
-  return isTaskProcessing ? "chat.placeholder.followUpQueue" : "chat.placeholder.followUpAsk";
+  return isTaskProcessing
+    ? options.followupDelivery === "guide"
+      ? "chat.placeholder.followUpGuide"
+      : "chat.placeholder.followUpQueue"
+    : "chat.placeholder.followUpAsk";
 }
 
 export function shouldDeferChatPlaceholder(options: {

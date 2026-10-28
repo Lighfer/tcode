@@ -34,6 +34,7 @@ export function buildPersistedConversationInputIntent(
     ...(intent.modelSelection ? { modelSelection: intent.modelSelection } : {}),
     ...(intent.mode ? { mode: intent.mode } : {}),
     ...(intent.planEnabled !== undefined ? { planEnabled: intent.planEnabled } : {}),
+    ...(intent.workMode ? { workMode: intent.workMode } : {}),
     ...(intent.source ? { source: structuredClone(intent.source) } : {}),
     ...(intent.outputStyleSnapshot !== undefined
       ? {

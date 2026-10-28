@@ -107,6 +107,26 @@ const enUS: Record<string, string> = {
   "conversationShare.workflowSnapshot": "Snapshot at tool execution; does not update live",
   "preview.image.copy": "Copy image",
   "preview.image.actions": "Image actions",
+  "preview.image.zoom": "Preview zoom",
+  "preview.image.zoomOut": "Zoom out",
+  "preview.image.zoomIn": "Zoom in",
+  "preview.image.reset": "Reset and fit to view",
+  "preview.html.open": "Visual preview",
+  "preview.html.unavailable.desktop": "Visual preview requires the desktop built-in browser",
+  "preview.html.unavailable.remote":
+    "Remote files cannot be previewed in the local browser yet; view the source instead",
+  "preview.html.unavailable.path": "Save a local HTML file before opening a visual preview",
+  "chat.placeholder.followUpGuide": "Keep typing to guide the current task",
+  "chat.followup.fallback.attachments":
+    "Input with attachments will be queued until the current task finishes.",
+  "chat.followup.fallback.compacting":
+    "Context is being compacted; follow-up input will be queued.",
+  "chat.followup.fallback.verifying":
+    "Task results are being verified; follow-up input will be queued.",
+  "chat.followup.fallback.interrupted":
+    "The current task was interrupted. This input is queued and has not been lost.",
+  "chat.followup.fallback.boundary":
+    "No safe guide step is available in the current task. This input is queued.",
   "preview.image.added": "Added to chat",
   "preview.image.addFailed":
     "Could not add the image. Open an editable chat in this workspace first.",
@@ -1858,7 +1878,7 @@ const enUS: Record<string, string> = {
   "settings.interfaceMode.office": "Office mode",
   "settings.interfaceMode.coding": "Coding mode",
   "settings.interfaceMode.description":
-    "Office mode focuses on summaries and results. Coding mode shows commands, output, and code changes.",
+    "Office mode focuses on documents, spreadsheets, presentations, and research; Coding mode on software development. The interface changes immediately; prompts change only for new conversations. Existing conversations keep their original mode. An enabled, non-empty custom system role takes precedence.",
   "chat.toolCall.execute.conciseCompleted": "Ran a command",
   "chat.contextOptimization.started": "Optimizing conversation",
   "chat.contextOptimization.skipped": "No conversation optimization needed",

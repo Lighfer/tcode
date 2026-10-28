@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import type { Locale } from "@tcode/shared";
+import { isDesktopSystemIntegrationEnabled } from "./desktopSystemIntegrationPolicy.js";
 
 const MENU_KEY_NAME = "TCode.OpenInTCode";
 const DIRECTORY_MENU_KEY = `HKCU\\Software\\Classes\\Directory\\shell\\${MENU_KEY_NAME}`;
@@ -83,7 +84,7 @@ export async function installWindowsOpenFolderContextMenu(options: {
   locale: Locale;
   logger: Logger;
 }): Promise<void> {
-  if (options.platform !== "win32") {
+  if (options.platform !== "win32" || !isDesktopSystemIntegrationEnabled()) {
     return;
   }
 

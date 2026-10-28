@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveExecutionState, type ExecutionState } from "@tcode/shared";
-import { buildExecutionStateEntry, readRuntimeExecutionState } from "../execution-state.js";
+import { readRuntimeExecutionState } from "../execution-state.js";
+import { persistForkSessionConfig, buildForkSessionConfigEntries } from "../fork-session-config.js";
 import {
   createModelId,
   createModelProviderId,
@@ -749,7 +750,7 @@ async function commitAtomicConversationFork(
     entries: [
       ...clonedEntries.map((item) => item.entry),
       modelSelectionEntry,
-      buildExecutionStateEntry(childSessionId, executionState),
+      ...buildForkSessionConfigEntries(runtime, childSessionId, executionState),
     ],
     ...(goal ? { goal } : {}),
     ...(options.initialInput ? { initialInput: options.initialInput } : {}),
@@ -878,14 +879,13 @@ export async function createForkedSession(
       input,
       options.stableForkMetadata,
     );
+    await persistForkSessionConfig(runtime.sessionStore, runtime, persisted.id);
     return persisted.id;
   } else {
     await runtime.sessionStore.createSession(input);
   }
 
-  await runtime.sessionStore.saveSessionEntry?.(
-    buildExecutionStateEntry(forkedSessionId, readRuntimeExecutionState(runtime)),
-  );
+  await persistForkSessionConfig(runtime.sessionStore, runtime, forkedSessionId);
   return forkedSessionId;
 }
 

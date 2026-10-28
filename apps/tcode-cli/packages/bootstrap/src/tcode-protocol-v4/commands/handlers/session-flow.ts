@@ -5,12 +5,9 @@ import type {
   CommandEnvelope,
   CommandPayloadMap,
   CommandResult,
-  SubmissionMode,
 } from "@tcode/shared/tcode-protocol-v4";
-import type { ModelSelection } from "@tcode/shared";
 import { createModelExecutionContext } from "../../../tcode-protocol/model-execution.js";
 import type { SteerTurnOptions } from "../../../app/types.js";
-import { parseProviderQualifiedModelSelection } from "../../../app/provider-registry-selection.js";
 import type { TurnAttachment } from "@tcode/core";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { inputIntentMetadata } from "../input-intent.js";
@@ -130,53 +127,10 @@ export async function applyHeldQueueDisposition(
   }
 }
 
-/**
- * 兼容 admission：新发送端显式提交 Selection/Mode；旧发送端在 CLI 接收边界把
- * 当前 Session 值固定进 canonical intent。固定完成后 Queue/Guide 不再读取可变 Session。
- */
-export function resolveSubmittedExecutionState(
-  record: V4SessionRecordView,
-  payload: {
-    modelSelection?: ModelSelection;
-    mode?: SubmissionMode;
-    planEnabled?: boolean;
-  },
-): { modelSelection: ModelSelection; mode: SubmissionMode; planEnabled: boolean } {
-  let modelSelection = payload.modelSelection;
-  if (!modelSelection) {
-    const runtimeSelection = record.app.runtime?.getSessionModelSelection?.();
-    const entrySelection = runtimeSelection
-      ? undefined
-      : parseProviderQualifiedModelSelection(record.app.getModel());
-    if (!runtimeSelection && !entrySelection) {
-      throw new Error(`Session model must be provider-qualified: ${record.app.getModel()}`);
-    }
-    // getThoughtLevel() 是 Active Model 的 effective 展示事实。把它补回
-    // canonical intent 会把 Config 默认值伪装成显式 pin；旧发送端只能固定 Session
-    // 已经持有的稀疏 Selection，不能在 admission 时重新解释它。
-    modelSelection = runtimeSelection
-      ? {
-          providerId: runtimeSelection.providerId,
-          modelId: runtimeSelection.modelId,
-          ...(runtimeSelection.options ? { options: { ...runtimeSelection.options } } : {}),
-        }
-      : {
-          providerId: entrySelection!.providerId,
-          modelId: entrySelection!.modelId,
-          ...(entrySelection!.options ? { options: { ...entrySelection!.options } } : {}),
-        };
-  }
-  const current = resolveExecutionState({
-    mode: record.app.getMode?.(),
-    planEnabled: record.app.runtime?.getPlanEnabled?.(),
-  });
-  const state = resolveExecutionState(payload, current);
-  return {
-    modelSelection,
-    mode: state.mode === "auto" ? "build" : state.mode,
-    planEnabled: state.planEnabled,
-  };
-}
+// 发送、队列提升与编辑重试共用同一份执行配置解析。
+export { resolveSubmittedExecutionState } from "../input-admission.js";
+import { resolveSubmittedExecutionState } from "../input-admission.js";
+
 /**
  * sendText：只做协议/held/model/附件校验，start/queue 交给同一 session 的 Core admission。
  * held（choice）时仍按 heldQueueDisposition 裁决。
@@ -256,9 +210,6 @@ async function sendText(
       requestedDelivery:
         payload.requestedDelivery ??
         (routingMode === "guide" ? "guide" : routingMode === "enqueue" ? "queue" : "startNow"),
-      ...(routingMode === "guide" && attachments?.length
-        ? { fallbackReasonCode: "guide.attachmentsUnsupported" }
-        : {}),
       attachmentRefs: payload.attachments,
       sharedContextRefs: payload.context_refs,
     });
@@ -437,4 +388,3 @@ export async function preemptActiveTurnAndWait(
 }
 
 export const sessionFlowHandlers = { sendText, stop };
-import { resolveExecutionState } from "@tcode/shared";

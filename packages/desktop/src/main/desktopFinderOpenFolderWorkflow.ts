@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import type { Locale } from "@tcode/shared";
+import { isDesktopSystemIntegrationEnabled } from "./desktopSystemIntegrationPolicy.js";
 
 const WORKFLOW_NAME = "Open in TCode.workflow";
 const WORKFLOW_BUNDLE_ID = "dev.tcode.app.finder-open-workflow";
@@ -252,7 +253,7 @@ export function installFinderOpenFolderWorkflow(options: {
   logger: { info: (...args: unknown[]) => void; warn: (...args: unknown[]) => void };
   refreshServicesIndex?: () => void;
 }): void {
-  if (options.platform !== "darwin") {
+  if (options.platform !== "darwin" || !isDesktopSystemIntegrationEnabled()) {
     return;
   }
 

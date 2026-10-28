@@ -5,6 +5,7 @@ import type { SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
 import { commandAdmissionOf } from "./executor.js";
 
 interface CanonicalCommandIntent {
+  workMode?: TurnInputIntentMetadata["workMode"];
   outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
   source?: TurnInputIntentMetadata["source"];
   kind: "sendText" | "sendGoalCommand";
@@ -34,6 +35,7 @@ export function inputIntentMetadata(
     modelSelection?: ModelSelection;
     mode?: SubmissionMode;
     planEnabled?: boolean;
+    workMode?: TurnInputIntentMetadata["workMode"];
     sharedContextRefs?: TurnInputIntentMetadata["sharedContextRefs"];
   },
 ): TurnInputIntentMetadata {
@@ -76,6 +78,7 @@ export function inputIntentMetadata(
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
     ...(options.mode ? { mode: options.mode } : {}),
     ...(options.planEnabled !== undefined ? { planEnabled: options.planEnabled } : {}),
+    ...(options.workMode ? { workMode: options.workMode } : {}),
     admissionSeq: admission.admissionSeq,
     admittedAt: admission.admittedAt,
     requestedDelivery: options.requestedDelivery,
@@ -107,6 +110,7 @@ export function inputIntentMetadataFromCanonical(
     clientId: envelope.clientId || canonical.clientId || "cli",
     kind: canonical.kind,
     text,
+    ...(canonical.workMode ? { workMode: canonical.workMode } : {}),
     ...(canonical.source ? { source: structuredClone(canonical.source) } : {}),
     ...(canonical.outputStyleSnapshot !== undefined
       ? {
@@ -147,6 +151,7 @@ export function inputIntentMetadataFromQueueItem(
     clientId: item.clientId,
     kind: item.kind,
     text: canonicalText,
+    ...(item.workMode ? { workMode: item.workMode } : {}),
     ...(item.source ? { source: structuredClone(item.source) } : {}),
     ...(item.outputStyleSnapshot !== undefined
       ? {

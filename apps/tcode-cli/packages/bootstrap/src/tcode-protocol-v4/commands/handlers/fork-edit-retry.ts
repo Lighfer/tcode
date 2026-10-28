@@ -359,19 +359,9 @@ async function startCanonicalIntent(
   const intent = inputIntentMetadataFromCanonical(
     envelope,
     {
-      kind: editTarget.intent.kind,
-      text: editTarget.intent.text,
-      sourceCommandId: editTarget.intent.sourceCommandId,
-      clientId: editTarget.intent.clientId,
-      queueItemId: editTarget.intent.queueItemId,
-      requestedDelivery: editTarget.intent.requestedDelivery,
-      admittedDelivery: editTarget.intent.admittedDelivery,
-      fallbackReasonCode: editTarget.intent.fallbackReasonCode,
-      modelSelection: editTarget.intent.modelSelection,
-      mode: editTarget.intent.mode,
-      planEnabled: editTarget.intent.planEnabled,
+      // 手工挑字段曾丢掉工作模式、来源和风格；重发必须复用原 canonical 事实。
+      ...editTarget.intent,
       attachmentRefs,
-      provenance: editTarget.intent.provenance,
     },
     text,
   );

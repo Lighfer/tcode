@@ -134,6 +134,7 @@ export function createContextBuilderFromSnapshot(
   }
 
   const contextConfig: ContextBuilderConfig = {
+    workMode: this.config.workMode,
     workingDirectory: snapshot.workingDirectory,
     additionalDirectories: this.config.additionalDirectories,
     envInfo,

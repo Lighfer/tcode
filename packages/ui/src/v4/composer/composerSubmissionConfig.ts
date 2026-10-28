@@ -4,6 +4,7 @@ import type { ModelSelectionView } from "@tcode/services";
 import { validateModelSelectionOptions } from "@tcode/provider";
 
 export interface ComposerSubmissionConfig {
+  workMode?: import("@tcode/shared").WorkMode;
   modelSelection: ModelSelection;
   mode: SubmissionMode;
   planEnabled: boolean;
@@ -40,6 +41,7 @@ export function createComposerSubmissionConfig(
     | null
     | undefined,
   view: ModelSelectionView | null,
+  workMode?: import("@tcode/shared").WorkMode,
 ): ComposerSubmissionConfig | null {
   // 只读子会话和未挂载 Composer 的 SessionPane 不提供草稿；这类场景没有可提交配置，
   // 不能因为渲染提交门禁而读取 undefined 并让整个会话区域崩溃。
@@ -57,6 +59,7 @@ export function createComposerSubmissionConfig(
     return null;
   // 不读取 Session 或显示别名；复制所有选择叶子，防止 await 后用户切模改变本次请求。
   return Object.freeze({
+    ...(workMode ? { workMode } : {}),
     mode: mode.data === "plan" ? "build" : mode.data,
     planEnabled: resolveExecutionState(composer).planEnabled,
     modelSelection: Object.freeze({

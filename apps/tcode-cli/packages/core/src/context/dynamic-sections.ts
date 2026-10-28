@@ -78,15 +78,18 @@ export function buildSessionGuidanceSection(
   return createDynamicSection("Session-specific guidance", "session_guidance", lines.join("\n"));
 }
 
-export function buildDynamicBehaviorSection(): ContextSection {
+export function buildDynamicBehaviorSection(
+  workMode?: import("@tcode/shared").WorkMode,
+): ContextSection {
   return createDynamicSection(
     "Dynamic Behavior",
     "dynamic_behavior",
     [
       COMMUNICATION_PROMPTS.additional.beforeDefault,
       "",
-      COMMUNICATION_PROMPTS.default,
-      COMMUNICATION_PROMPTS.additional.afterDefault,
+      ...(workMode === "office"
+        ? []
+        : [COMMUNICATION_PROMPTS.default, COMMUNICATION_PROMPTS.additional.afterDefault]),
       "",
       "For actions that are hard to reverse or outward-facing, confirm first unless durably authorized or explicitly told to proceed without asking; approval in one context doesn't extend to the next. Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target \u2014 if what you find contradicts how it was described, or you didn't create it, surface that instead of proceeding. Report outcomes faithfully: if tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.",
     ].join("\n"),

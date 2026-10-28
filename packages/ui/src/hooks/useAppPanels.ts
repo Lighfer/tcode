@@ -427,6 +427,7 @@ export function useAppPanels(options: {
         (sourceRemoteSessionId ?? "") === (workspaceRemoteSessionId ?? "") &&
         sourceSessionId === sidePaneOwnerIdRef.current;
       if (!supportsEmbeddedBrowser) {
+        if (/^file:/iu.test(payload.url)) return;
         // Web 端没有内置浏览器面板，这里退回浏览器新标签，至少保证外链是可访问的。
         window.open(payload.url, "_blank", "noopener,noreferrer");
         return;
@@ -435,7 +436,18 @@ export function useAppPanels(options: {
       // 交互说明：消息区只负责抛出"打开这个 URL"的意图，
       // 真正的 webview 导航、地址校验和面板显隐仍统一收口在浏览器面板一侧处理。
       const isShareUrl = /^https?:\/\/[^/]+\/(?:cn\/)?share\/[^/]+$/u.test(payload.url);
-      const targetTabId = `browser:${createUuid()}`;
+      const isLocalHtml = /^file:.*\.html?(?:[?#].*)?$/iu.test(payload.url);
+      if (isLocalHtml && (sourceRemoteSessionId || sourceWorkspaceKey?.startsWith("remote:"))) {
+        return;
+      }
+      const existingFileTab = isLocalHtml
+        ? findBrowserSidePaneTabByUrl(latestSidePaneMemoryRef.current.sidePaneState, {
+            initialUrl: payload.url,
+            ownerTaskId: sourceSessionId,
+            workspaceKey: sourceWorkspaceKey,
+          })
+        : undefined;
+      const targetTabId = existingFileTab?.id ?? `browser:${createUuid()}`;
       // Agent 控制的 guest 触发 popup 时，新的页面仍属于模型操作链路；不能把它
       // 当作人类新开的 Browser tab，继承 setting.json 中保存的自由尺寸/缩放偏好。
       const agentOpened = isAgentOpenedBrowserPopup(payload);
@@ -453,9 +465,10 @@ export function useAppPanels(options: {
         `[App] ${isCurrentOwner ? "切换" : "后台挂载"}右侧面板 mode=browser workspace=${sourceWorkspaceKey} sessionId=${sourceSessionId} url=${payload.url}`,
       );
       commitOpenedSidePaneState((current) =>
-        isShareUrl
+        isShareUrl || isLocalHtml
           ? openOrActivateBrowserSidePaneByUrl(current, {
               initialUrl: payload.url,
+              tabId: targetTabId,
               ownerTaskId: sourceSessionId,
               workspaceKey: sourceWorkspaceKey,
               ...(sourceRemoteSessionId ? { remoteSessionId: sourceRemoteSessionId } : {}),

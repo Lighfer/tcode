@@ -100,6 +100,7 @@ export interface OutputStylePromptConfig {
 // -----------------------------------------------
 
 export interface ContextBuilderConfig {
+  workMode?: import("@tcode/shared").WorkMode;
   workingDirectory: string;
   /** 当前运行已解析的附加目录，仅作环境投影，不增加权限。 */
   additionalDirectories?: readonly string[];

@@ -1,6 +1,7 @@
 // CLI admission 后的自包含输入事实。
 // queue / guide / runtime / transcript 只能携带同一个 intent，不允许各层重建字段。
 import { z } from "zod";
+import { workModeSchema } from "../work-mode.js";
 import { outputStyleSnapshotSchema } from "../output-style.js";
 import { timestampSchema } from "./core.js";
 import { attachmentRefSchema } from "./attachment-ref.js";
@@ -70,6 +71,7 @@ export const conversationInputIntentSchema = z
     modelSelection: modelSelectionSchema.optional(),
     mode: submissionModeSchema.optional(),
     planEnabled: z.boolean().optional(),
+    workMode: workModeSchema.optional(),
     outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
     sharedContextRefs: z.array(sharedContextRefSchema).max(1).optional(),
     delivery: conversationInputDeliverySchema,

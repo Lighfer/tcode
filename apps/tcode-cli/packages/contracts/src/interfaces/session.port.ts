@@ -312,6 +312,8 @@ export type TurnInputSourceMetadata =
   | { kind: "genUi"; path: string; title?: string };
 
 export interface TurnInputIntentMetadata {
+  /** 首发锁定的会话工作模式；后续提交不能改写会话角色。 */
+  workMode?: import("@tcode/shared").WorkMode;
   /** Host 在提交时捕获；null 表示本轮使用默认风格。 */
   outputStyleSnapshot?: import("@tcode/shared").OutputStyleSnapshot | null;
   planEnabled?: boolean;

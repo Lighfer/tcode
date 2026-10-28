@@ -1,7 +1,7 @@
 import { sanitizeRemoteConnectionLog } from "@tcode/shared";
 import type { CSSProperties, SyntheticEvent } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Copy, Download, Ellipsis, MessageSquarePlus } from "lucide-react";
+import { Copy, Download, Ellipsis, MessageSquarePlus, Minus, Plus, RotateCcw } from "lucide-react";
 import { downloadImagePreview } from "@/components/ai-elements/image-preview-dialog.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -25,12 +25,14 @@ import {
 } from "@/lib/workspaceFileDrag.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { logger } from "@/logger.js";
+import { useImagePreviewTransform } from "@/hooks/useImagePreviewTransform.js";
 
 interface ImagePreviewContentProps {
   title: string;
   imageSource: string;
   fitToContainer?: boolean;
   sourcePath?: string;
+  sourceIdentity?: string;
   fileReference?: WorkspaceFileDragPayload;
   loadDownloadSource?: () => Promise<string>;
 }
@@ -89,12 +91,17 @@ export function ImagePreviewContent({
   fitToContainer = false,
   imageSource,
   sourcePath,
+  sourceIdentity,
   fileReference,
   loadDownloadSource,
 }: ImagePreviewContentProps) {
   const { intl } = useTCodeIntl();
   const platform = useOptionalPlatform();
   const imageRef = useRef<HTMLImageElement>(null);
+  const view = useImagePreviewTransform(
+    imageRef,
+    `${imageSource}\0${sourceIdentity ?? fileReference?.workspaceIdentity ?? ""}\0${sourcePath ?? title}`,
+  );
   const actionPendingRef = useRef(false);
   const [actionPending, setActionPending] = useState(false);
   const [naturalSize, setNaturalSize] = useState<ImageNaturalSize | null>(null);
@@ -177,14 +184,14 @@ export function ImagePreviewContent({
   const handleLoad = useCallback(
     (event: SyntheticEvent<HTMLImageElement>) => {
       const image = event.currentTarget;
-
+      view.reset();
       setNaturalSize({
         source: imageSource,
         width: image.naturalWidth,
         height: image.naturalHeight,
       });
     },
-    [imageSource],
+    [imageSource, view.reset],
   );
   const imageClassName = fitToContainer
     ? "h-full max-h-full w-full max-w-full object-contain"
@@ -195,10 +202,23 @@ export function ImagePreviewContent({
       <ContextMenuTrigger asChild>
         <div
           data-image-preview
+          ref={view.viewportRef}
+          data-image-preview-scale={view.transform.scale}
+          onPointerDown={view.onPointerDown}
+          onPointerMove={view.onPointerMove}
+          onPointerUp={view.onPointerUp}
+          onPointerCancel={view.onPointerCancel}
+          onLostPointerCapture={view.onLostPointerCapture}
           aria-busy={actionPending || undefined}
           tabIndex={0}
           aria-label={title}
           onKeyDown={(event) => {
+            if (event.target === event.currentTarget && ["+", "=", "-", "0"].includes(event.key)) {
+              event.preventDefault();
+              if (event.key === "0") view.reset();
+              else view.zoom(event.key === "-" ? -1 : 1);
+              return;
+            }
             if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
             event.preventDefault();
             // Radix 只监听 contextmenu；Chromium/Electron 不会始终为聚焦的 div 派发键盘菜单事件。
@@ -212,17 +232,66 @@ export function ImagePreviewContent({
               }),
             );
           }}
-          className={`relative flex h-full min-h-0 items-center justify-center overflow-hidden p-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${IMAGE_PREVIEW_CHECKERBOARD_CLASS}`}
+          className={`relative flex h-full min-h-0 touch-none select-none items-center justify-center overflow-hidden p-10 ${view.dragging ? "cursor-grabbing" : "cursor-grab"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${IMAGE_PREVIEW_CHECKERBOARD_CLASS}`}
         >
           <img
             ref={imageRef}
             alt={title}
+            draggable={false}
             className={imageClassName}
             onLoad={handleLoad}
-            onError={() => setNaturalSize(null)}
+            onError={() => {
+              setNaturalSize(null);
+              view.reset();
+            }}
             src={imageSource}
-            style={imageStyle}
+            style={{
+              ...imageStyle,
+              transform: `translate(${view.transform.x}px, ${view.transform.y}px) scale(${view.transform.scale})`,
+            }}
           />
+          <div
+            className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-menu p-1 text-ui-sm shadow-sm"
+            role="group"
+            aria-label={intl.formatMessage({ id: "preview.image.zoom" })}
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="max-sm:min-h-11 max-sm:min-w-11"
+              disabled={naturalSize?.source !== imageSource || view.transform.scale <= 0.1}
+              aria-label={intl.formatMessage({ id: "preview.image.zoomOut" })}
+              onClick={() => view.zoom(-1)}
+            >
+              <Minus className="size-4" />
+            </Button>
+            <output
+              className="min-w-12 text-center tabular-nums"
+              aria-label={intl.formatMessage({ id: "preview.image.zoom" })}
+            >
+              {Math.round(view.transform.scale * 100)}%
+            </output>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="max-sm:min-h-11 max-sm:min-w-11"
+              disabled={naturalSize?.source !== imageSource || view.transform.scale >= 8}
+              aria-label={intl.formatMessage({ id: "preview.image.zoomIn" })}
+              onClick={() => view.zoom(1)}
+            >
+              <Plus className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="max-sm:min-h-11 max-sm:min-w-11"
+              disabled={naturalSize?.source !== imageSource}
+              aria-label={intl.formatMessage({ id: "preview.image.reset" })}
+              onClick={view.reset}
+            >
+              <RotateCcw className="size-4" />
+            </Button>
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -301,12 +370,14 @@ export function SvgPreviewContent({
   svgContent,
   fileReference,
   sourcePath,
+  sourceIdentity,
   loadDownloadSource,
 }: {
   title: string;
   svgContent: string;
   fileReference?: WorkspaceFileDragPayload;
   sourcePath?: string;
+  sourceIdentity?: string;
   loadDownloadSource?: () => Promise<string>;
 }) {
   return (
@@ -315,6 +386,7 @@ export function SvgPreviewContent({
       title={title}
       fileReference={fileReference}
       sourcePath={sourcePath}
+      sourceIdentity={sourceIdentity}
       loadDownloadSource={loadDownloadSource}
       imageSource={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgContent)}`}
     />

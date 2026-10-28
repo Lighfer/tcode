@@ -4,6 +4,7 @@ import { localTtftContextSchema, localTtftClockSchema } from "../localTtft.js";
 // conversation rewind 无独立命令（裁决：= editUserQuery 的 UI 入口）；
 // workspace-only 文件撤销走 applyFileRewind，不截断聊天历史。
 import { z } from "zod";
+import { workModeSchema } from "../work-mode.js";
 import { outputStyleSnapshotSchema } from "../output-style.js";
 import { conversationRowTargetSchema, timestampSchema } from "./core.js";
 import { attachmentRefSchema } from "./attachment-ref.js";
@@ -65,6 +66,7 @@ export const commandPayloadSchemas = {
         modelSelection: modelSelectionSchema.optional(),
         mode: submissionModeSchema.optional(),
         planEnabled: z.boolean().optional(),
+        workMode: workModeSchema.optional(),
         outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
         source: conversationInputSourceSchema.optional(),
       })
@@ -98,6 +100,7 @@ export const commandPayloadSchemas = {
     .object({
       text: z.string(),
       outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
+      workMode: workModeSchema.optional(),
       source: conversationInputSourceSchema.optional(),
       attachments: z.array(attachmentRefSchema).optional(),
       // Desktop Cmd/Ctrl+Enter 只覆盖本次 busy input，不改 session followupMode。
@@ -149,6 +152,7 @@ export const commandPayloadSchemas = {
       }
     }),
   sendGoalCommand: z.object({
+    workMode: workModeSchema.optional(),
     text: z.string(),
     outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
     source: conversationInputSourceSchema.optional(),

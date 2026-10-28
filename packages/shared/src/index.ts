@@ -333,6 +333,7 @@ export * from "./hub-usage.js";
 export * from "./memory.js";
 
 export * from "./output-style.js";
+export * from "./work-mode.js";
 
 export * from "./attachment-source.js";
 

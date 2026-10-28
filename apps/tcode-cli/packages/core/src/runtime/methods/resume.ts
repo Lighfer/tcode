@@ -1,4 +1,5 @@
 import { restorePermissionGrantMarker } from "../helpers/permission-grant-resume.js";
+import { restoreSessionWorkMode } from "../session-work-mode.js";
 import { executionStateSchema, resolveExecutionState } from "@tcode/shared";
 import { SESSION_ENTRY_EXECUTION_STATE } from "@tcode/contracts";
 import {
@@ -23,8 +24,6 @@ import type {
   TodoItem,
   TraceContext,
   TurnId,
-  TurnState,
-  ToolSchedule,
 } from "../deps.js";
 import { getLatestActiveSessionMessageId } from "../helpers/index.js";
 import type { ResumeSessionOptions, ResumeSessionResult } from "../types.js";
@@ -43,20 +42,7 @@ import {
 } from "./workspace-checkpoint-persistence.js";
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
 
-export function toScheduleState(
-  this: AgentRuntimeInternal,
-  schedule: ToolSchedule,
-): TurnState["scheduledTools"] {
-  return {
-    items: schedule.items.map((item) => ({
-      toolCallId: item.toolCallId,
-      dependencies: item.dependencies,
-      canRunParallel: item.canRunParallel,
-    })),
-    parallelGroups: schedule.parallelGroups,
-    executionOrder: schedule.executionOrder,
-  };
-}
+export { toScheduleState } from "./runtime-schedule-state.js";
 
 export async function resumeFromStore(
   this: AgentRuntimeInternal,
@@ -113,6 +99,7 @@ export async function resumeFromStore(
       sessionId: this.sessionId,
     });
   }
+  await restoreSessionWorkMode(this);
   const persistedEnvInfo = extractPersistedEnvInfo(messages);
   if (persistedEnvInfo) {
     this.config.envInfo = persistedEnvInfo;

@@ -391,7 +391,8 @@ async function injectHoistedRuntimeModulesIntoAsar(context) {
         // 所以在 afterPack 阶段直接重写 app.asar，先把这些运行时包补进去，再交给后续签名和出包。
         mkdirSync(dirname(targetModulePath), { recursive: true });
         rmSync(targetModulePath, { force: true, recursive: true });
-        cpSync(sourceModulePath, targetModulePath, { recursive: true });
+        // 运行时补包必须复制本体，不能保留构建机链接或要求 Windows 创建符号链接。
+        cpSync(sourceModulePath, targetModulePath, { recursive: true, dereference: true });
       }
     });
 

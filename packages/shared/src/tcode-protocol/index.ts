@@ -31,6 +31,7 @@ import { bashOutputDisplaySchema } from "../bash-output-display.js";
 export * from "../background-bash-output.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
 import { z } from "zod";
+export { workModeSchema, type WorkMode } from "../work-mode.js";
 export * from "../process-diagnostic.js";
 import { errorAttributionSchema } from "../tcode-protocol-v4/snapshot.js";
 import { modelSelectionSchema } from "../model-selection.js";

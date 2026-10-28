@@ -1294,9 +1294,17 @@ function SessionPaneContent({
     // 回收并按最新选择事实重建，已显式选择和正式会话仍保持冻结。
     useTCodeSessionStore.getState().invalidateDraftRuntime(workspacePath, workspaceIdentity);
   }, [draftConfigRef, modelSelectionView?.revision, sessionId, workspaceIdentity, workspacePath]);
+  const interfaceWorkMode = useTCodeStoreWithDefault((state) => state.interfaceMode, "coding");
+  const submissionWorkMode =
+    sessionId === null ? interfaceWorkMode : (snapshot?.config.workMode ?? "coding");
   const createSubmissionFromComposer = useCallback(
-    () => createComposerSubmissionConfig(draftConfigRef.current, modelSelectionView),
-    [draftConfigRef, modelSelectionView],
+    () =>
+      createComposerSubmissionConfig(
+        draftConfigRef.current,
+        modelSelectionView,
+        submissionWorkMode,
+      ),
+    [draftConfigRef, modelSelectionView, submissionWorkMode],
   );
   const composerSubmissionReady = useMemo(
     () => createComposerSubmissionConfig(draftConfig, modelSelectionView) !== null,
@@ -4347,6 +4355,7 @@ function SessionPaneContent({
       key="conversation-composer"
       // Snapshot 仍服务用量、路由与运行态；工具栏的 mode/model 只读下方 Composer Draft。
       snapshot={snapshot}
+      appFollowupMode={appFollowupMode}
       sessionId={sessionId}
       newTaskScopeId={newTaskScopeId}
       // 草稿 taskId 仍为 null，但 prewarm 已经拥有独立 AgentRuntime。

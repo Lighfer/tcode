@@ -19,6 +19,7 @@ import type { ControlOnlyTurnRuntimeCommand } from "../command-queue.js";
 import { buildProjectionAnchor } from "./projection-anchor.js";
 import { maybeStartGoalSummaryTitleGeneration } from "./goal-summary-title.js";
 import { maybeStartSessionTitleGeneration } from "./session-title.js";
+import { bindSessionWorkMode } from "../session-work-mode.js";
 
 /**
  * controlOnly 用户轮的公共边界（`/goal` 外部 query 与中枢直接启动工作流共用）。
@@ -53,6 +54,7 @@ export async function emitControlOnlyUserTurn(
   },
 ): Promise<void> {
   const { messageId, traceContext } = options;
+  bindSessionWorkMode(this, options.intent);
   // /goal 入口可能早于首次 turn 写入 runtime history；如果先 addUser，
   // 后续 lazy context init 会重建 messageHistory 并冲掉这条真实用户 query。
   await this.ensureContextInitialized(traceContext);

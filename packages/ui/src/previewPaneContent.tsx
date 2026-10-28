@@ -222,6 +222,7 @@ export function PreviewPaneContent({
     if (isSvgSource && svgViewMode === "preview") {
       return (
         <SvgPreviewContent
+          sourceIdentity={`${source.workspaceIdentity ?? source.workspacePath ?? workspacePath ?? ""}\0${source.workspaceRemoteSessionId ?? ""}`}
           title={source.title}
           svgContent={source.content}
           fileReference={imageFileReference}
@@ -275,6 +276,7 @@ export function PreviewPaneContent({
 
     return (
       <ImagePreviewContent
+        sourceIdentity={`${source.workspaceIdentity ?? source.workspacePath ?? workspacePath ?? ""}\0${source.workspaceRemoteSessionId ?? ""}`}
         title={source.title}
         imageSource={`data:${imagePreview.mediaType};base64,${imagePreview.dataBase64}`}
         fileReference={imageFileReference}
@@ -441,6 +443,7 @@ export function PreviewPaneContent({
   if (source.type !== "code-review" && isSvgFile && svgViewMode === "preview") {
     return (
       <SvgPreviewContent
+        sourceIdentity={`${source.workspaceIdentity ?? source.workspacePath ?? workspacePath ?? ""}\0${source.workspaceRemoteSessionId ?? ""}`}
         title={source.title}
         svgContent={filePreview.content}
         fileReference={imageFileReference}

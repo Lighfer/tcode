@@ -120,8 +120,14 @@ export function resolveSubmittedExecutionState(
     modelSelection?: ModelSelection;
     mode?: SubmissionMode;
     planEnabled?: boolean;
+    workMode?: import("@tcode/shared").WorkMode;
   },
-): { modelSelection: ModelSelection; mode: SubmissionMode; planEnabled: boolean } {
+): {
+  modelSelection: ModelSelection;
+  mode: SubmissionMode;
+  planEnabled: boolean;
+  workMode: import("@tcode/shared").WorkMode;
+} {
   let modelSelection = payload.modelSelection;
   if (!modelSelection) {
     const runtimeSelection = record.app.runtime?.getSessionModelSelection?.();
@@ -153,6 +159,7 @@ export function resolveSubmittedExecutionState(
   const state = resolveExecutionState(payload, current);
   return {
     modelSelection,
+    workMode: record.app.runtime?.getWorkMode?.() ?? payload.workMode ?? "coding",
     mode: state.mode === "auto" ? "build" : state.mode,
     planEnabled: state.planEnabled,
   };

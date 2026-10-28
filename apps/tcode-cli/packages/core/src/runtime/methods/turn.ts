@@ -49,9 +49,6 @@ import {
 import type { ActiveTurnSteeringState, ExecuteTurnOptions, TurnResult } from "../types.js";
 import type { ActiveTurnStartReservation } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { createRuntimeCommandId } from "../command-queue.js";
-import type { PromptRuntimeCommand } from "../command-queue.js";
-import { enqueueCancellableRuntimeCommand } from "./runtime-command-submit.js";
 import { runRegularTurnLoop } from "./turn-loop.js";
 import {
   maybeStartDeferredSessionTitleGeneration,
@@ -70,41 +67,12 @@ import { appendBrowserTurnScreenshot } from "./browser-turn-screenshot.js";
 import { clearBrowserTurnState } from "../../repl/browser-turn-state.js";
 import { applySubmissionExecutionState, createTurnModel } from "./turn-model.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
-import {
-  assertModelPromptImageLimit,
-  validatePromptImageAttachments,
-} from "./prompt-image-limit.js";
+import { bindSessionWorkMode } from "../session-work-mode.js";
+import { assertModelPromptImageLimit } from "./prompt-image-limit.js";
 
 const TARGET_RUN_HEARTBEAT_MS = 15_000;
 
-export async function executeTurn(
-  this: AgentRuntimeInternal,
-  input: string,
-  attachments?: TurnState["attachments"],
-  options?: ExecuteTurnOptions,
-): Promise<TurnResult> {
-  validatePromptImageAttachments.call(
-    this,
-    attachments,
-    options?.intent?.modelSelection,
-    options?.modelExecution?.requestDependencies,
-  );
-  return await enqueueCancellableRuntimeCommand<TurnResult, PromptRuntimeCommand>(this, {
-    abortSignal: options?.abortSignal,
-    createCommand: ({ reject, resolve }) => ({
-      attachments,
-      createdAt: new Date(),
-      id: createRuntimeCommandId(),
-      input,
-      mode: "prompt",
-      options,
-      priority: "next",
-      reject,
-      resolve,
-      traceContext: options?.traceContext ?? this.rootTraceContext,
-    }),
-  });
-}
+export { executeTurn } from "./execute-turn-submit.js";
 
 export async function executeTurnCommand(
   this: AgentRuntimeInternal,
@@ -113,6 +81,7 @@ export async function executeTurnCommand(
   options?: ExecuteTurnOptions,
   startReservation?: ActiveTurnStartReservation,
 ): Promise<TurnResult> {
+  bindSessionWorkMode(this, options?.intent);
   // 普通 Turn 过去在异步初始化完成后才读取 Session Selection/输出样式，
   // 初始化期间发生的切模会越过 admission 边界，错误影响已经开始的 Turn。
   // 这里在任何 await 之前冻结本轮事实；后续配置变化只作用于下一轮。

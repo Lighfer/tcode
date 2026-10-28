@@ -5,6 +5,7 @@ import { createRuntimeCommandId } from "../command-queue.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { enqueueCancellableRuntimeCommand } from "./runtime-command-submit.js";
 import { validatePromptImageAttachments } from "./prompt-image-limit.js";
+import { bindSessionWorkMode } from "../session-work-mode.js";
 import type {
   ActiveTurnStartReservation,
   ExecuteTurnOptions,
@@ -51,6 +52,36 @@ export async function admitPrompt(
     }
 
     const activeTurn = this.activeTurn;
+    bindSessionWorkMode(this, options?.intent);
+    const activeKind = activeTurn?.kind ?? this.activeTurnStartReservation?.kind;
+    const guideFallback =
+      options?.queueDelivery !== "guide"
+        ? undefined
+        : attachments?.length
+          ? "guide.attachmentsUnsupported"
+          : activeKind === "compact"
+            ? "guide.compacting"
+            : activeKind === "rewind"
+              ? "guide.noToolBoundary"
+              : !activeTurn && !this.activeTurnStartReservation
+                ? "guide.noToolBoundary"
+                : undefined;
+    // 显式 guide 不能绕过附件或维护工作门禁；保留请求意图并记录实际转投原因。
+    if (guideFallback) {
+      options = {
+        ...options,
+        queueDelivery: "queue",
+        ...(options?.intent
+          ? {
+              intent: {
+                ...options.intent,
+                fallbackReasonCode: guideFallback,
+                admittedDelivery: "queue",
+              },
+            }
+          : {}),
+      };
+    }
     const canSteer =
       attachments === undefined &&
       activeTurn?.steerable === true &&
@@ -92,6 +123,9 @@ export async function admitPrompt(
     });
   }
 
+  bindSessionWorkMode(this, options?.intent);
+  if (options?.intent)
+    options = { ...options, intent: { ...options.intent, admittedDelivery: "startNow" } };
   const queryId = options?.queryId ?? (options?.inputId as QueryId | undefined) ?? createQueryId();
   const turnId = createTurnId();
   const turnTraceContext = createChildTraceContext(options?.traceContext ?? this.rootTraceContext, {

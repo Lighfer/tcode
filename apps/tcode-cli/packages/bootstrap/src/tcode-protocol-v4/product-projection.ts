@@ -8,6 +8,7 @@ import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@tcode/shared/tcode-protocol-v
 // 权限交互、turn-steer 队列、usage、错误态、迟到终态拒收、
 // compact marker、goal 状态机、fork marker。传输外壳（TopicFrame/subscribe）在后续片。
 import { cloneInputPresentationMetadata } from "./input-presentation-metadata.js";
+import type { ConversationEditTarget } from "./user-intent-fact.js";
 import {
   projectToolActivity,
   clearSettledOutputPreviews,
@@ -236,16 +237,8 @@ function hookExecutionDisplayName(
  * 与事件写入路径（ModelSelected / SessionModeChanged）的关系：种子只填「事件尚未
  * 触碰」的字段——日志重放值永远优先（"最终值以日志为准"）。
  */
-export interface SessionConfigSeed {
-  permissionGrant?: { interactionId: string };
-  planEnabled?: boolean;
-  modelSelection?: ModelSelectedPayload["modelSelection"];
-  provider?: string;
-  model?: string;
-  thought?: string;
-  thoughtLevels?: readonly string[];
-  mode?: string;
-}
+import { projectLockedWorkMode, type SessionConfigSeed } from "./session-config-seed.js";
+export type { SessionConfigSeed } from "./session-config-seed.js";
 
 export interface SessionUsageSeed {
   contextWindow: Omit<NonNullable<SessionUsageState["contextWindow"]>, "maxTokens"> & {
@@ -306,31 +299,7 @@ export type StableForkCandidateResolution =
         | "guard.compactOperationLock";
     };
 
-export interface ConversationEditTarget {
-  entityId: string;
-  productTurnId: string;
-  transcriptMessageId: string;
-  coveredByStableCompact: boolean;
-  intent: {
-    source?: TurnInputIntentMetadata["source"];
-    outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
-    kind: "sendText" | "sendGoalCommand";
-    text: string;
-    sourceCommandId?: string;
-    clientId?: string;
-    attachments?: CanonicalUserIntentFact["attachments"];
-    queueItemId?: string;
-    admissionSeq?: number;
-    admittedAt?: number;
-    requestedDelivery?: "auto" | "startNow" | "queue" | "guide";
-    admittedDelivery?: "startNow" | "queue" | "guide";
-    fallbackReasonCode?: string;
-    modelSelection?: TurnInputIntentMetadata["modelSelection"];
-    mode?: TurnInputIntentMetadata["mode"];
-    planEnabled?: boolean;
-    provenance?: CanonicalUserIntentFact["provenance"];
-  };
-}
+export type { ConversationEditTarget } from "./user-intent-fact.js";
 
 export type ConversationRowTargetAction =
   | "forkAssistant"
@@ -602,6 +571,10 @@ export class ProductProjection {
   seedConfig(seed: SessionConfigSeed): void {
     const config = { ...this.snapshot.config };
     let changed = false;
+    if (seed.workMode && config.workMode !== seed.workMode) {
+      config.workMode = seed.workMode;
+      changed = true;
+    }
     if (!config.permissionGrant && seed.permissionGrant) {
       config.permissionGrant = seed.permissionGrant;
       changed = true;
@@ -1513,6 +1486,8 @@ export class ProductProjection {
         return this.onFollowupModeChanged(event);
       case SessionEventType.SessionModeChanged:
         return this.onSessionModeChanged(event);
+      case SessionEventType.SessionWorkModeLocked:
+        return projectLockedWorkMode(this.snapshot.config, event.payload);
       case SessionEventType.TurnComplete:
         return this.onTurnComplete(event);
       case SessionEventType.TurnError:
@@ -3563,6 +3538,7 @@ export class ProductProjection {
       clientId: payload.intent?.clientId ?? existing?.clientId ?? "cli",
       attachments: payload.intent?.attachmentRefs ?? existing?.attachments ?? [],
       ...cloneInputPresentationMetadata({
+        workMode: payload.intent?.workMode ?? existing?.workMode,
         source: payload.intent?.source ?? existing?.source,
         outputStyleSnapshot:
           payload.intent?.outputStyleSnapshot === undefined
@@ -3704,6 +3680,7 @@ export class ProductProjection {
           clientId: queueItem.clientId,
           kind: queueItem.kind,
           text: queueItem.text,
+          ...cloneInputPresentationMetadata(queueItem),
           ...(queueItem.modelSelection ? { modelSelection: queueItem.modelSelection } : {}),
           ...(queueItem.mode ? { mode: queueItem.mode } : {}),
           ...(queueItem.planEnabled !== undefined ? { planEnabled: queueItem.planEnabled } : {}),
@@ -3773,6 +3750,7 @@ export class ProductProjection {
               intent: {
                 kind: item.intent?.kind === "sendGoalCommand" ? "sendGoalCommand" : "sendText",
                 text: item.intent?.text ?? item.text,
+                ...cloneInputPresentationMetadata(item.intent),
                 ...(item.intent?.sourceCommandId
                   ? { sourceCommandId: item.intent.sourceCommandId }
                   : {}),

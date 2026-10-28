@@ -1,13 +1,10 @@
 import { cloneInputPresentationMetadata } from "./input-presentation-metadata.js";
 import type {
-  BackgroundResultOriginMeta,
   ModelStreamingPayload,
   SessionEvent,
   SyntheticUserMessageSource,
   TurnAttachmentMeta,
-  TurnInputIntentMetadata,
   TurnStartedPayload,
-  WorkflowLaunchMeta,
 } from "@tcode/contracts";
 import { SessionEventType } from "@tcode/contracts";
 
@@ -34,7 +31,7 @@ export interface ConversationNormalizationDiagnostic {
   eventId: string;
 }
 
-interface CanonicalConversationFactBase {
+export interface CanonicalConversationFactBase {
   event: SessionEvent;
   entityId: string;
   productTurnId: string;
@@ -46,57 +43,8 @@ interface CanonicalConversationFactBase {
   diagnostics: readonly ConversationNormalizationDiagnostic[];
 }
 
-export interface CanonicalUserIntentFact extends CanonicalConversationFactBase {
-  source?: TurnInputIntentMetadata["source"];
-  outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
-  semanticKind: "userIntent";
-  visibility: "visible" | "modelOnly";
-  origin:
-    | "realUser"
-    | "backgroundResult"
-    | "goalContinuation"
-    | "mailbox"
-    | "synthetic"
-    | "workflowLaunch";
-  input: string;
-  intentText: string;
-  intentKind: "sendText" | "sendGoalCommand";
-  turnNumber: number;
-  executionKind: "agent" | "controlOnly";
-  turnHeaderOrigin:
-    | "userInput"
-    | "backgroundResult"
-    | "goalContinuation"
-    | "editRerun"
-    | "workflowLaunch";
-  originMeta?: BackgroundResultOriginMeta;
-  /**
-   * 中枢直接启动已保存工作流的启动轮元数据（`inputSource === "workflow_launch"` 时在场）。
-   * 活投影据它在 turnHeader / userInput 两行上画启动卡；与消息 metadata 里的同一份对齐（冷热同形）。
-   */
-  workflowLaunch?: WorkflowLaunchMeta;
-  /** `input` 从此下标起是引擎附加文本。 */
-  epilogueStart?: number;
-  sourceCommandId?: string;
-  foregroundExecutionId?: string;
-  clientId?: string;
-  attachments?: readonly CanonicalTurnAttachment[];
-  queueItemId?: string;
-  admissionSeq?: number;
-  admittedAt?: number;
-  requestedDelivery?: "auto" | "startNow" | "queue" | "guide";
-  admittedDelivery?: "startNow" | "queue" | "guide";
-  sharedContextRefs?: readonly { kind: "shared_context_import"; context_id: string }[];
-  fallbackReasonCode?: string;
-  modelSelection?: TurnInputIntentMetadata["modelSelection"];
-  mode?: TurnInputIntentMetadata["mode"];
-  planEnabled?: boolean;
-  provenance?: {
-    sourceCommandId: string;
-    queueItemId?: string;
-    clientId?: string;
-  };
-}
+import type { CanonicalUserIntentFact } from "./user-intent-fact.js";
+export type { CanonicalUserIntentFact } from "./user-intent-fact.js";
 
 export interface CanonicalTurnAttachment {
   ref?: string;
