@@ -146,6 +146,7 @@ export const tcodeSessionGoalVerificationTimelineSchema = z
 export const tcodeSessionInfoSchema = z
   .object({
     sessionId: nonEmptyString,
+    directorySessionId: nonEmptyString.optional(),
     workspace: tcodeWorkspaceRefSchema,
     parentSessionId: nonEmptyString.optional(),
     traceId: nonEmptyString.optional(),

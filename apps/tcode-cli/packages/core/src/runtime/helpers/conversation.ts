@@ -1,3 +1,4 @@
+import { getConversationModelOnlyTurnTriggerSource } from "@tcode/shared";
 import { activeSessionMessages, modelMessageContentToText } from "../deps.js";
 import { buildPromptAttachmentBlocks } from "../../system-reminder/prompt-attachment.js";
 import {
@@ -15,6 +16,21 @@ import type {
 } from "../deps.js";
 import type { ResolvedTurnAttachment, RunModelTextRequestOptions } from "../types.js";
 
+/**
+ * 隐藏提醒记录：公告、批次提示、中断标记等只给模型看的 system_reminder 记录。它是模型上下文，
+ * 不是对话消息：rewind 锚点回溯、turnNumber、对话指针和 fork 选型回退都跳过它
+ * （meta-user-context.md）。会开启一轮的 model-only 输入（goal continuation 等）不算。
+ */
+export function isHiddenReminderMessage(message: MessageWithParts): boolean {
+  const semantics = message.info.semantics;
+  return (
+    message.info.role === "user" &&
+    semantics?.kind === "system_reminder" &&
+    semantics.uiVisibility === "hidden" &&
+    getConversationModelOnlyTurnTriggerSource(message) === null
+  );
+}
+
 export function getLatestActiveSessionMessageId(
   messages: MessageWithParts[],
   options: {
@@ -31,6 +47,7 @@ export function getLatestActiveSessionMessageId(
 
   for (let index = activeMessages.length - 1; index >= 0; index--) {
     const message = activeMessages[index]!;
+    if (isHiddenReminderMessage(message)) continue;
     if (message.info.role === "user" || message.info.role === "assistant") {
       return message.info.id;
     }

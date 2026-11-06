@@ -73,6 +73,8 @@ import {
   isRemoteWorkspaceIdentity,
   resolveWorkspaceKey,
   formatModelPickerValue,
+  normalizeUnknownError,
+  isRemoteConnectionErrorCode,
   type TCodePromptAttachment,
   type TCodeStreamEvent,
   type TCodeTaskMeta,
@@ -224,7 +226,9 @@ const pluginSandboxRegistrationBridge = createPluginSandboxRegistrationBridge({
   },
 });
 
+let browserBackendIdentity: { id: string; generation: number } | undefined;
 const browserControlMainBridge = createBrowserControlMainBridge({
+  getBackendIdentity: () => browserBackendIdentity,
   postToMain: (message) => {
     if (!parentPort) {
       throw new Error("parentPort unavailable");
@@ -2233,9 +2237,11 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
         logWindowHostTopology("remote-connected");
       })
       .catch((error) => {
+        const code = normalizeUnknownError(error).code;
         parentPort.postMessage({
           type: HostResponseTypes.RemoteWorkspaceConnectFailed,
           requestId: msg.requestId,
+          ...(isRemoteConnectionErrorCode(code) ? { errorCode: code } : {}),
           error: sanitizeRemoteConnectionLog(
             error instanceof Error ? error.message : String(error),
             connectionLogSecrets,
@@ -2376,6 +2382,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
   }
 
   if (msg.type === HostMessageTypes.InitLocal) {
+    browserBackendIdentity = msg.browserBackendIdentity;
     if (!port) {
       logger.error("init-local message missing MessagePort");
       return;

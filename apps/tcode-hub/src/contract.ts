@@ -25,7 +25,11 @@ export {
   isPersonalClientConfigKey,
   isUnpublishedClientConfigKey,
 } from "./store/clientConfigInput.js";
-export { parseSharedHelpConfig, parseSharedMarketOrder } from "./store/sharedClientConfigInput.js";
+export {
+  parseSharedHelpConfig,
+  parseSharedMarketOrder,
+  parseSharedUiRecommendations,
+} from "./store/sharedClientConfigInput.js";
 export type { SharedHelpConfig, SharedMarketOrder } from "./store/sharedClientConfigInput.js";
 export type {
   HubSkillManifest,

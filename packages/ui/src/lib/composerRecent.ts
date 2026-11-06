@@ -54,7 +54,10 @@ export function readComposerRecent(
     if (!selection.success && !mode.success) return null;
     return {
       ...(selection.success ? { modelSelection: selection.data } : {}),
-      ...(mode.success ? { mode: mode.data } : {}),
+      // Recent是历史偏好，不是当前任务的新权限选择；宽松值不能跨新任务自动重新授权。
+      ...(mode.success
+        ? { mode: mode.data === "yolo" || mode.data === "edit" ? ("build" as const) : mode.data }
+        : {}),
     };
   } catch {
     return null;

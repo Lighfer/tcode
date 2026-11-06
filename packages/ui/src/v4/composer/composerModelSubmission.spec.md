@@ -9,6 +9,7 @@
 - View 已就绪但 `effectiveSelection` 为空（`selectionIssue`：账号连接不可用 / provider 或模型找不到）时，不得回落到未解析草稿去发送。
 - 已有会话在 `running` / `prewarming` 时，发送前不得 `switchModelConfig`。进行中的回合已冻结 admitted Selection；共享 Session 选型被改掉会污染 subagent、标题生成和 compact。下一回合由 `sendText` 携带的 Submission 应用。
 - 空闲已有会话仍可在发送前 best-effort 对齐 runtime。CAS 失败只记日志，不阻断 `sendText`：冻结意图已经足够，且部分成功后抛错会留下「Session 已切、正文被还回输入框」。
+- `/compact`与上下文用量面板的压缩按钮均在点击时取得同一冻结Submission，只把其中modelSelection传给compact命令；不带草稿mode、Plan或workMode。无法解析当前选型时不提交。排队后的持久化/立即执行仍由CLI原intent持有，后来切模不改变已受理压缩。
 
 ## 所有者
 
@@ -29,7 +30,7 @@
 
 ## 验收
 
-本次上游同步的补充规则：配置顺序屏障只合并尚未发送的配置意图，点击发送时封住此前配置槽；发送之后的新选择影响后续输入。模型、响应风格和其他执行配置由本次准入快照决定，旧异步结果不能回填新草稿。响应风格失效时明确阻止提交，不默默换用其他样式。CommandInbox 仍是唯一已接受队列；Desktop continuous 与 Web replayable 分别验证。新增测试位于 .codex-runtime/upstream-sync/qa。
+本次上游同步的补充规则：配置顺序屏障只合并尚未发送的配置意图，点击发送时封住此前配置槽；发送之后的新选择影响后续输入。模型、响应风格和其他执行配置由本次准入快照决定，旧异步结果不能回填新草稿。响应风格失效时明确阻止提交，不默默换用其他样式。CommandInbox 仍是唯一已接受队列；Desktop continuous 与 Web replayable 分别验证。新增测试位于 .agent-runtime/upstream-sync/qa。
 
 - 草稿仍是 `account:zai-individual-coding-plan/glm-4.6`，当前唯一账号是 team 套餐时，提交使用 team 的 providerId。
 - 用户刚切到另一供应商、View 仍在加载时，不拿上一份 effectiveSelection 覆盖草稿，发送被挡住。

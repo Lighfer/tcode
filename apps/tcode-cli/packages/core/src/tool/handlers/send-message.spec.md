@@ -1,0 +1,9 @@
+# 子代理消息输入边界
+
+SendMessage使用同一运行时输入schema在执行器的Hook与权限检查之前校验；空白正文、非字符串及额外伪造会话字段不得触发Hook、审批或交付。Hook修改输入后仍复用执行器的输入重判；初始合法正文不能使修改后的空白正文获准交付。
+
+合法正文保留原文本，由当前执行器注入sessionId、turnId与执行目录，收件人只使用Agent返回的本地agentId。权限deny不调用消息端口，旧闲时上下文继续由惰性守卫拒绝。有效消息按原RuntimeTaskRegistry和child owner路由到活动轮或后台恢复，不新增独立消息队列。上游defer metadata在TCode没有消费入口，保立即注册及原低风险会话副作用合同。
+
+summary仅用于预览，不拼入活动子会话的模型正文；实际交付保持message原文本。终态子会话通过原持久childSessionId后台恢复，保留原任务description及已保存历史；另一Runtime即使cwd相同也不能凭agentId向不属于自己的任务交付，workspaceIdentity隔离不退化为路径匹配。
+
+定向验证保留空白输入前置校验的官方用例，并补充真实工具执行器的正常正文、额外字段、权限拒绝、Hook改写与闲时拒绝计数；这些受控端口测试不替代真实子Runtime恢复验证。

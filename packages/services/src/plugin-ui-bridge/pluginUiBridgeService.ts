@@ -71,7 +71,7 @@ export interface PluginUiBridgeServiceDependencies {
   registerSandbox?: (input: PluginSandboxRegisterInput) => Promise<PluginSandboxHandle>;
   /** 工作区级 `plugins/listUiSurfaces`。 */
   listPluginUiSurfaces?: (
-    params: PluginUiWorkspaceTarget,
+    params: PluginUiWorkspaceTarget & { includeDisabled?: boolean },
   ) => Promise<TCodePluginsListUiSurfacesResult>;
   /** 由 display.ui 提供的 CSP / prefersBorder 在 prepare 时随 params 传入；这里只做透传。 */
 }
@@ -173,6 +173,9 @@ export function createPluginUiBridgeService(
         ...(meta?.heightHint !== undefined ? { heightHint: meta.heightHint } : {}),
         ...(meta?.minFrameHeight !== undefined ? { minFrameHeight: meta.minFrameHeight } : {}),
         ...(meta?.showInline !== undefined ? { showInline: meta.showInline } : {}),
+        ...(meta?.backgroundRetention !== undefined
+          ? { backgroundRetention: meta.backgroundRetention }
+          : {}),
       });
       log.info("prepareSandbox registered", {
         scopeId: params.scopeId,

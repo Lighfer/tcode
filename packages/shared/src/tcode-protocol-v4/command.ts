@@ -11,7 +11,7 @@ import { attachmentRefSchema } from "./attachment-ref.js";
 import { v4ConversationFileRewindPreviewResultSchema } from "./transport.js";
 import { modelFallbackChainSchema, modelSelectionSchema } from "../model-selection.js";
 import { modelExecutionSchema } from "../model-execution.js";
-import { submissionModeSchema } from "./submission.js";
+import { submissionModeSchema, permissionModeSelectionSchema } from "./submission.js";
 import {
   amendWorkflowRunSettingsPayloadSchema,
   amendWorkflowRunSettingsResultSchema,
@@ -65,6 +65,7 @@ export const commandPayloadSchemas = {
         attachments: z.array(attachmentRefSchema).optional(),
         modelSelection: modelSelectionSchema.optional(),
         mode: submissionModeSchema.optional(),
+        permissionModeSelection: permissionModeSelectionSchema.optional(),
         planEnabled: z.boolean().optional(),
         workMode: workModeSchema.optional(),
         outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
@@ -118,6 +119,7 @@ export const commandPayloadSchemas = {
       // canonical intent。Renderer 切换完成后，第一方用户提交始终显式携带这两项。
       modelSelection: modelSelectionSchema.optional(),
       mode: submissionModeSchema.optional(),
+      permissionModeSelection: permissionModeSelectionSchema.optional(),
       planEnabled: z.boolean().optional(),
       // 本次执行仍使用上面的标准 Selection；这里只携带不持久化语义、动态鉴权和 child 策略。
       // 仅 idle startNow 接受，防止 Secret/Ticket 进入普通 CommandInbox。
@@ -159,6 +161,7 @@ export const commandPayloadSchemas = {
     displayText: z.string().optional(),
     modelSelection: modelSelectionSchema.optional(),
     mode: submissionModeSchema.optional(),
+    permissionModeSelection: permissionModeSelectionSchema.optional(),
     planEnabled: z.boolean().optional(),
     heldQueueDisposition: z.enum(["clearQueueAndSend", "keepQueueAndSend"]).optional(),
     expectedHeldQueueItemIds: z.array(z.string().min(1)).optional(),
@@ -169,7 +172,7 @@ export const commandPayloadSchemas = {
   }),
   // compact 是输入型维护命令：idle 时立即执行，busy/held 时进入 FIFO。
   // 因为 admission 与当前 revision 无关，不走 CAS；sourceCommandId 提供幂等边界。
-  compact: z.object({}),
+  compact: z.object({ modelSelection: modelSelectionSchema.optional() }),
   // running 时对稳定 assistant row 可用。
   forkAssistant: z.object({ target: conversationRowTargetSchema }),
   applyFileRewind: z.object({ target: conversationRowTargetSchema }),

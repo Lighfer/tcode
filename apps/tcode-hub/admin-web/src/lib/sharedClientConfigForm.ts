@@ -6,6 +6,10 @@ export interface PublicPluginChoice {
   category: string;
 }
 export const BUILTIN_PUBLIC_PLUGIN_CHOICES: readonly PublicPluginChoice[] = [
+  { id: "documents@tcode-plugins-official", name: "Word文档", category: "productivity" },
+  { id: "pdf@tcode-plugins-official", name: "PDF文档", category: "productivity" },
+  { id: "presentations@tcode-plugins-official", name: "演示文稿", category: "productivity" },
+  { id: "spreadsheets@tcode-plugins-official", name: "电子表格", category: "productivity" },
   { id: "browser-use@tcode-plugins-official", name: "浏览器操作", category: "productivity" },
   { id: "document-skills@tcode-plugins-official", name: "文档技能", category: "productivity" },
   { id: "plugin-creator@tcode-plugins-official", name: "插件创建器", category: "utilities" },

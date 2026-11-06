@@ -1,0 +1,234 @@
+{
+  "upstream": "ZCode",
+  "sourceCommit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "plugin": "documents",
+  "version": "0.2.1",
+  "productionSkills": "保留固定a9官方生产能力及既有离线适配；本轮额外修复统一本地预检/入口脚本，逐文件原始及适配哈希见files。",
+  "adaptations": [
+    "本地依赖检查与禁止自动安装",
+    "当前配置模型的视觉检查",
+    "既有PDF外联拦截与离线字体/浏览器",
+    "LibreOffice隔离配置与有界进程",
+    "Quick Setup与实际离线检查一致，明确不安装/下载",
+    "本地预检识别用户项目已有Node依赖，真实缺项/成功退出，不自动安装"
+  ],
+  "files": [
+    {
+      "path": "skills/docx/env_setup/env_check.sh",
+      "bytes": 157,
+      "sha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6"
+    },
+    {
+      "path": "skills/docx/env_setup/font_list.txt",
+      "bytes": 4682,
+      "sha256": "7ed6413cf9a17f739fd98776858e4b467301d9cc863097e4e681eb9ffaaa6906"
+    },
+    {
+      "path": "skills/docx/env_setup/setup.md",
+      "bytes": 536,
+      "sha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59"
+    },
+    {
+      "path": "skills/docx/env_setup/setup_mac_linux.sh",
+      "bytes": 186,
+      "sha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
+    },
+    {
+      "path": "skills/docx/env_setup/setup_windows.ps1",
+      "bytes": 165,
+      "sha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47"
+    },
+    {
+      "path": "skills/docx/LICENSE.txt",
+      "bytes": 549,
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
+    },
+    {
+      "path": "skills/docx/references/chart-templates.md",
+      "bytes": 13319,
+      "sha256": "38abaf161f0cf9033212680bbdf634d169d490536ecbc166f31022b99ee450ba"
+    },
+    {
+      "path": "skills/docx/references/common-rules.md",
+      "bytes": 24449,
+      "sha256": "6f59abd233ec73aca8fc1404ed53c7a24ad04e731db5eb45bb4f17cbb5831f44"
+    },
+    {
+      "path": "skills/docx/references/decorations.md",
+      "bytes": 20006,
+      "sha256": "73176f05ea0fa003ee712646f5c76cf063bf3fc6ab3533c619082df8a94b66c7"
+    },
+    {
+      "path": "skills/docx/references/design-system.md",
+      "bytes": 78731,
+      "sha256": "52a476d7bf94ba8f1f77574cd60876393cac76a32069c5df625d230c6cc7c738"
+    },
+    {
+      "path": "skills/docx/references/docx-js-advanced.md",
+      "bytes": 9658,
+      "sha256": "894df6903e7bb51fe1e13096d8053d303f0fe6440eb4890032c51e00435f07c0"
+    },
+    {
+      "path": "skills/docx/references/docx-js-core.md",
+      "bytes": 9730,
+      "sha256": "5d064f57f65d4bd93777890c82f8581f51907c79f57e993452355c69fcdc5474"
+    },
+    {
+      "path": "skills/docx/references/faq.md",
+      "bytes": 11919,
+      "sha256": "4d3d0ff068b525500c0152c3ad2d2f5d509f00efd01996dde71500602c0790ac"
+    },
+    {
+      "path": "skills/docx/references/math-formulas.md",
+      "bytes": 7841,
+      "sha256": "82caec1fc7d98fb421be56ef30910af7d01ecd39334fd13aa2a02abbcba86f5c"
+    },
+    {
+      "path": "skills/docx/references/ooxml.md",
+      "bytes": 9533,
+      "sha256": "18544de408e85f3122ed2ceeb74e0bfe2dbb19596ff93e6061f31163065653b2"
+    },
+    {
+      "path": "skills/docx/references/toc.md",
+      "bytes": 11062,
+      "sha256": "9faa92483107ce1bcd8dd9c6abc9631d382463630324b0979f1d78a4d69f54fb"
+    },
+    {
+      "path": "skills/docx/routes/comment.md",
+      "bytes": 2876,
+      "sha256": "f5909d5ff2ee1716d4eb7a9af0be35bb2d5595c745a10da26613c32f23217f3f"
+    },
+    {
+      "path": "skills/docx/routes/create.md",
+      "bytes": 11823,
+      "sha256": "e6b41c02e0b788723e6c8529d37c34f3f51a1759ab3ad989c0d4cf4bf52b9dc0"
+    },
+    {
+      "path": "skills/docx/routes/edit.md",
+      "bytes": 5271,
+      "sha256": "bd60ea401a9d886a3863c5ca259e6cd4e17c7dd460c1853d9f00cd3c51109f76"
+    },
+    {
+      "path": "skills/docx/routes/format.md",
+      "bytes": 4728,
+      "sha256": "e73ca9e0eda9fabfd15561d1391e3a197e75d5c3a69b38dcda00d7293bc47beb"
+    },
+    {
+      "path": "skills/docx/routes/read.md",
+      "bytes": 3840,
+      "sha256": "77e5e0cdef83831ebb6a4913cf7f2cdc191b0b71057729210e9657035db25a9e"
+    },
+    {
+      "path": "skills/docx/scenes/academic.md",
+      "bytes": 33308,
+      "sha256": "9e4685e7c0679c8872ce46d4e5d853bd766f0d38be2d02088eeed69beae82d41"
+    },
+    {
+      "path": "skills/docx/scenes/contract.md",
+      "bytes": 20278,
+      "sha256": "d654599c0bebfa595f64e185f753fed4d8a0ecd03aeb0eedad793c36a2c84262"
+    },
+    {
+      "path": "skills/docx/scenes/copywriting.md",
+      "bytes": 5504,
+      "sha256": "0cad3fcb0cbf4ee6701c3abcb74c630155837e78d5b52addfe3e3564dbc2dafa"
+    },
+    {
+      "path": "skills/docx/scenes/exam.md",
+      "bytes": 25694,
+      "sha256": "fba41f30631965e6ceb0d0454b913d128a71e52c96bcf75ed66aa1b3f08b4085"
+    },
+    {
+      "path": "skills/docx/scenes/official-doc.md",
+      "bytes": 15625,
+      "sha256": "e7c2702b26c6d869cf7fe5c42d3cf4fdf8f702940448e71922c5483890c2cf46"
+    },
+    {
+      "path": "skills/docx/scenes/report.md",
+      "bytes": 15051,
+      "sha256": "93306045fff076387e39919612b6580267996bed9862de1b9b81d846b05db31a"
+    },
+    {
+      "path": "skills/docx/scenes/resume.md",
+      "bytes": 21683,
+      "sha256": "1ac3669d0b2ce017cf368bc5932b3e3da37dc4deb1c10d4e2c0748319af51e8d"
+    },
+    {
+      "path": "skills/docx/scripts/add_toc_placeholders.py",
+      "bytes": 27948,
+      "sha256": "329dff233d5ce06749facd0dda9af92a7b74febd804117d5e9532e5fcc5405e0"
+    },
+    {
+      "path": "skills/docx/scripts/document.py",
+      "bytes": 53052,
+      "sha256": "76a58eaed95d85d2389d25b51fb1e6ed21e4e53fe608bae3c2d6cb6507074808"
+    },
+    {
+      "path": "skills/docx/scripts/fix_footer_fields.py",
+      "bytes": 9999,
+      "sha256": "67b6e7f44c5dae9ad3a5687e1276619efc3283e7eb94ecd7427f6a17f2ae1095"
+    },
+    {
+      "path": "skills/docx/scripts/postcheck.py",
+      "bytes": 31006,
+      "sha256": "5fe34427fd2d790e09ecf58e5fb6c22482fbc8ddf47c9fb86027649fda65fbce"
+    },
+    {
+      "path": "skills/docx/scripts/templates/comments.xml",
+      "bytes": 2635,
+      "sha256": "87e218a3a295016ec855f2cd74495c416072f29c4846e86b527aec0a4d93ba21"
+    },
+    {
+      "path": "skills/docx/scripts/templates/commentsExtended.xml",
+      "bytes": 2643,
+      "sha256": "86bf401354c111102033ed147763faccb82479598f17777a3384c2f3e9fa0014"
+    },
+    {
+      "path": "skills/docx/scripts/templates/commentsExtensible.xml",
+      "bytes": 2739,
+      "sha256": "af5d057e16462ca172cea845e502bafb4f3e1b474a8d5848ffe92214853a4935"
+    },
+    {
+      "path": "skills/docx/scripts/templates/commentsIds.xml",
+      "bytes": 2651,
+      "sha256": "20168f7b237af091332f8348c548eb7f755f583185bb198359c5978155099d67"
+    },
+    {
+      "path": "skills/docx/scripts/templates/people.xml",
+      "bytes": 147,
+      "sha256": "61db9900b579acd4c4f84ff7f40df47e77e9e780c40d5f5ef6a7beba41d62ec5"
+    },
+    {
+      "path": "skills/docx/scripts/utilities.py",
+      "bytes": 13644,
+      "sha256": "d87a5a2d1cd0859d554c832613b7b19e2bb6cd1987411c405d24429ef4ae49e7"
+    },
+    {
+      "path": "skills/docx/scripts/__init__.py",
+      "bytes": 65,
+      "sha256": "83e262a425814b72add701272b99ddcf9635251c5d4672bf9fc38d2b03f00d85"
+    },
+    {
+      "path": "skills/docx/setup.sh",
+      "bytes": 422,
+      "sha256": "74dd4931f6de1056cb604e6fab1cc42ca5b70cc82a1bd7fe40f13a0119627c30",
+      "adaptation": "只转交统一离线能力检查并透传真实退出码，缺Node返回127，不自动安装",
+      "previousAdaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86",
+      "sourceSha256": "64b769645c2ed7f280f10dd315d759eda1fbfb15e77be5609c15a25b62d1a1e3"
+    },
+    {
+      "path": "skills/docx/SKILL.md",
+      "bytes": 20446,
+      "sha256": "f2cb55d36b24f7cc7c24f63a9690a5734cc659a918e92c4a34ef934802267089",
+      "upstreamSha256": "48b5737f2ffd30fdec1332f1b7183161d09a70ff0b19ba524356edaf78bd13c5",
+      "adaptation": "Quick Setup与实际离线检查一致，明确不安装/下载"
+    },
+    {
+      "path": "scripts/check-offline-env.mjs",
+      "bytes": 3355,
+      "sha256": "7972dd18fb5474e4494afa0ddacf8ab5970d606f14df0fd8965cb6cccd861b41",
+      "adaptation": "本地预检优先解析当前项目Node依赖，保留插件和显式NODE_PATH回退；官方Word新建必须具备docx npm，受修订编辑/批注独立检查defusedxml；不下载/安装",
+      "source": "TCode本地依赖检查"
+    }
+  ]
+}

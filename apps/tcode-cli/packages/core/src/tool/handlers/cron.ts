@@ -29,12 +29,35 @@ import {
   type CronListOutput,
   type CronUpdateInput,
   type CronUpdateOutput,
-  type ToolPermissionSpec,
 } from "@tcode/contracts";
 import type { ToolEntry, ToolExecutionContext, ToolHandler } from "../types.js";
+import {
+  assertAutomationPort,
+  cronPermission,
+  cronResultBudget,
+  cronTimeout,
+  CRON_TOOL_TIMEOUT_MS,
+  CRON_MODEL_BYTES,
+} from "./cron-policy.js";
 
-const CRON_TOOL_TIMEOUT_MS = 30_000;
-const CRON_MODEL_BYTES = 32_000;
+function toModelAutomation(automation: CronAutomation): CronAutomation {
+  return {
+    automationId: automation.automationId,
+    title: automation.title,
+    cronExpr: automation.cronExpr,
+    prompt: automation.prompt,
+    enabled: automation.enabled,
+    lifecycleStatus: automation.lifecycleStatus,
+    nextRunAt: automation.nextRunAt,
+    lastRunAt: automation.lastRunAt,
+    runCount: automation.runCount,
+    recurring: automation.recurring,
+    maxRuns: automation.maxRuns,
+    // 工具输出曾在此处重新投影 automation 时遗漏 scheduleRule，导致 CronCreate /
+    // CronUpdate / CronList 虽收到真实间隔仍只展示兼容 cron，错误显示成每小时或每天。
+    scheduleRule: automation.scheduleRule,
+  };
+}
 
 function assertNotAutomationTurn(
   context: ToolExecutionContext,
@@ -55,45 +78,6 @@ function assertNotAutomationTurn(
       retryable: false,
     },
   );
-}
-
-function assertAutomationPort(
-  context: ToolExecutionContext,
-  toolName: "CronCreate" | "CronList" | "CronUpdate" | "CronDelete",
-): asserts context is ToolExecutionContext & {
-  automationPort: NonNullable<ToolExecutionContext["automationPort"]>;
-} {
-  if (context.automationPort) return;
-  throw createCoreError(
-    CoreErrorType.ConfigurationError,
-    `AutomationPort is not configured for ${toolName}`,
-    {
-      context: {
-        toolCallId: context.toolCallId,
-        toolName,
-      },
-      recoverable: false,
-    },
-  );
-}
-
-function toModelAutomation(automation: CronAutomation): CronAutomation {
-  return {
-    automationId: automation.automationId,
-    title: automation.title,
-    cronExpr: automation.cronExpr,
-    prompt: automation.prompt,
-    enabled: automation.enabled,
-    lifecycleStatus: automation.lifecycleStatus,
-    nextRunAt: automation.nextRunAt,
-    lastRunAt: automation.lastRunAt,
-    runCount: automation.runCount,
-    recurring: automation.recurring,
-    maxRuns: automation.maxRuns,
-    // 工具输出曾在此处重新投影 automation 时遗漏 scheduleRule，导致 CronCreate /
-    // CronUpdate / CronList 虽收到真实间隔仍只展示兼容 cron，错误显示成每小时或每天。
-    scheduleRule: automation.scheduleRule,
-  };
 }
 
 export const cronCreateHandler: ToolHandler = async (input, context) => {
@@ -150,39 +134,6 @@ export const cronDeleteHandler: ToolHandler = async (input, context) => {
   } satisfies CronDeleteOutput;
 };
 
-function cronPermission(
-  permission: string,
-  reason: string,
-  needsApproval: boolean,
-): ToolPermissionSpec {
-  return {
-    permission,
-    reason,
-    riskLevel: "medium" as const,
-    sideEffectScope: "workspace" as const,
-    needsApproval,
-    patternSources: ["toolName", "input"],
-    alwaysAllowPatternSources: needsApproval ? undefined : ["toolName"],
-    denyPriority: "beforeAsk" as const,
-  };
-}
-
-const cronResultBudget = {
-  maxInlineBytes: CRON_MODEL_BYTES,
-  maxModelBytes: CRON_MODEL_BYTES,
-  strategy: "truncate" as const,
-  preview: {
-    maxBytes: CRON_MODEL_BYTES,
-    direction: "head" as const,
-  },
-};
-
-const cronTimeout = {
-  defaultMs: CRON_TOOL_TIMEOUT_MS,
-  maxMs: CRON_TOOL_TIMEOUT_MS,
-  allowCallOverride: false,
-};
-
 export const cronCreateToolEntry: ToolEntry = {
   capability: "Create a scheduled automation for the current workspace",
   metadata: {
@@ -212,6 +163,8 @@ export const cronCreateToolEntry: ToolEntry = {
       "Always set title and preserve the user's natural-language schedule phrase verbatim in it. The title may be concise, but must not omit timing such as '每20分钟', '每天早上9点', or 'every Friday'.",
       "Write prompt as a complete instruction that can run later without relying on unstated conversation context.",
       "Write the final work directly in prompt. Never ask the scheduled run to create, schedule, or configure another automation, and never ask it to call CronCreate.",
+      // 执行轮只能通过 CronPauseSelf 自暂停；停止条件必须写进 prompt，否则模型没有判定依据。
+      "If the user describes a condition under which the automation should stop, write that stop condition into prompt and tell the run to call CronPauseSelf once the condition is met. The run cannot edit or delete the automation itself.",
     ],
     readOnly: false,
     destructive: false,
@@ -381,3 +334,5 @@ export const cronDeleteToolEntry: ToolEntry = {
     recordOutput: "summary",
   },
 };
+
+export { cronPauseSelfHandler, cronPauseSelfToolEntry } from "./cron-pause-self.js";

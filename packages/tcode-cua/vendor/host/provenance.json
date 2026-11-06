@@ -1,39 +1,58 @@
 {
-  "source": "ZCode 3.14.5",
+  "source": "ZCode 3.17.2",
   "entry": "original-0-index.mjs",
   "exports": [
     "CuaHelperLifecycleManager",
-    "CuaProductHelperWorkspaceRegistry",
     "createCuaProductMcpServerResolver",
     "waitForCuaHelperStartup",
     "markCuaProductHelperAgentEnvUnavailable",
     "hasCuaProductHelperAgentEnvUnavailable",
-    "clearCuaProductHelperAgentEnvUnavailable",
     "callBrokerMethod",
     "probeHelperHealth",
     "mintBrokerSocketPath",
     "resolveBrokerSocketPath",
     "cuaBrokerRefreshMarkerPath",
-    "publishCuaBrokerRefreshMarker"
+    "publishCuaBrokerRefreshMarker",
+    "pendingCuaProductHelperRecoveryGeneration",
+    "commitCuaProductHelperRecoveryGeneration"
   ],
   "files": [
     {
-      "source": "C:/Users/WorkStation/Projects/Demo/zcode-reverse/_work/extract/asar/out/host/index.js",
-      "sourceSha256": "a3473b147101ee29f53394bcbe90f4a121c570e2bdf1a5e0a19b938f19b174e5",
+      "source": ".agent-runtime/zcode-3.17.2/zcode-reverse/extracted/app-asar/out/host/index.js",
+      "sourceSha256": "31a0ba2d15641d17818e851ef74e04772130ebc5e89911c8c7793c5c1f84608d",
       "output": "original-0-index.mjs",
-      "sha256": "3af09fccc684152769239733f764a7091290c4a3323a0697a9362196d7098e2d"
+      "sha256": "c74301153dbb06e3b0019ceb7cf29768720b6b2beb7ab4443fa88421f4a919c4",
+      "recoveredSha256": "7d8519d192ea3f903dcd8c0bcdb93cbf947afc2390fd1c0bed72f1942492b8e1",
+      "adaptation": {
+        "reason": "为共享 node_repl 生命周期候选公开稳定协议别名，原协议值不变",
+        "bindings": {
+          "_x": "OFFICIAL_PLUGIN_ID_ENV",
+          "Ug": "OFFICIAL_PLUGIN_ID",
+          "yJ": "OFFICIAL_PLUGIN_AUTHORITY_ENV",
+          "Tx": "OFFICIAL_MCP_SERVER_NAME"
+        }
+      }
     },
     {
-      "source": "C:/Users/WorkStation/Projects/Demo/zcode-reverse/_work/extract/asar/out/host/chunk-TVWDPSHD.js",
-      "sourceSha256": "e896096d9cee128cd7f132504218b6612a66e4bbd8cfee51926161a3a61cb098",
-      "output": "original-1-chunk-TVWDPSHD.mjs",
-      "sha256": "636f00bb44ad20468a8abdaef37c8f6d4416f548d0657f45b73a3400f859c91d"
+      "source": ".agent-runtime/zcode-3.17.2/zcode-reverse/extracted/app-asar/out/host/chunk-NTRLNFQR.js",
+      "sourceSha256": "de3a593594503a10d4920ed8c9fa6c48498a0f0fd9e82c59c995c2cb9b84b7b7",
+      "output": "original-1-chunk-NTRLNFQR.mjs",
+      "sha256": "f704b111ccc6ea998a4bda8423edb88575969163a9921a2a38c580207d9cb63b",
+      "recoveredSha256": "f704b111ccc6ea998a4bda8423edb88575969163a9921a2a38c580207d9cb63b"
     },
     {
-      "source": "C:/Users/WorkStation/Projects/Demo/zcode-reverse/_work/extract/asar/out/host/chunk-IYVG6UP7.js",
+      "source": ".agent-runtime/zcode-3.17.2/zcode-reverse/extracted/app-asar/out/host/chunk-IYVG6UP7.js",
       "sourceSha256": "9d397efaa06a283c0405296d97b0e2420983c1c49bd8eb52196e9a7cdeffd29a",
       "output": "original-2-chunk-IYVG6UP7.mjs",
-      "sha256": "92e19d9fdb4c9b0cf4ebbb3c367434cfa0b10d86dcb6276c053263618625d2c0"
+      "sha256": "d3adbc7e427c991dc3818dd63adc75d9a52b37ffdfbf1ace2de7d3cf753a542c",
+      "recoveredSha256": "d3adbc7e427c991dc3818dd63adc75d9a52b37ffdfbf1ace2de7d3cf753a542c"
     }
-  ]
+  ],
+  "distribution": {
+    "version": "3.17.2",
+    "platform": "win32-x64",
+    "bytes": 233839504,
+    "sha256": "41edab524e9636451ba9db3f4d78b68d166e5602401267a14e63317f89c43e48",
+    "authenticode": "Valid"
+  }
 }

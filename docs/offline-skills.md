@@ -24,29 +24,31 @@ Python 依赖默认从内网仓库的标准索引 `http://192.168.9.164:8081/rep
 
 ## 镜像随包技能的验证记录
 
-`package:image` 只接受 `TCODE_HUB_SKILLS_DIR` 指向的目录：`archify.tcode-skill`、`ui-ux-pro-max.tcode-skill` 与 `verification.json`。后者按技能 ID 记录 `sha256`（必须等于包文件的摘要）、`offlineExecution` 与 `originalFilesUnchanged`（都必须为 `true`），其余字段（版本、源提交、验证方法、已覆盖与未覆盖的范围、限制）供人审阅。打包脚本只核对摘要与两个布尔值，不核对证据本身，所以这两个值只能由真实验证结果得出，不能手写。
+`package:image` 默认使用 Git 中的 `apps/tcode-cli/dependencies/hub-skills`，不需要复制其他构建机的运行目录。目录内保留两个真实已发布包、来源与许可证清单及实际执行生成的 `verification.json`。`scripts/source-assets.mjs` 是唯一校验入口：检查固定包的长度、SHA-256、来源提交、许可证及验证记录摘要，缺失或损坏直接失败。管理员显式设置 `TCODE_HUB_SKILLS_DIR` 时仍可覆盖输入目录，至少包含 `archify.tcode-skill`、`ui-ux-pro-max.tcode-skill` 与 `verification.json`，沿用包摘要与离线实测声明门禁。
 
-目录的生成与验证流程（构建机联网，验证环境断网）：
+更换固定输入时的准备与验证流程：
 
-1. 在开发机用 Hub「准备上游最新版本」生成待发布包，经管理接口 `GET /admin/api/skills/<id>/draft/<sha256>` 导出并核对摘要。准备固定的是当天的上游默认分支提交，不是此前发布过的版本，所以每次都要重新验证。
-2. 独立重新下载上游文件，与包内文件逐个比对：技能源文件按上游同一提交的原始内容（Git blob 摘要或原始压缩包条目），`node.exe` 对照官方 SHASUMS256，Python 嵌入包对照 python.org 发布的 MD5 与大小。Python 嵌入包只有两处声明过的调整：`python313._pth` 被改写，并新增 `runtime/python/sitecustomize.py`。
-3. 在禁用网络、没有 Node/Python/npm 的 Windows 沙盒里，把包展开到含中文和空格的路径，用包内运行时实际执行：Archify 的 10 类示例各跑完 validate、deliver、check、browser-check 四道门禁；UI UX Pro Max 跑设计系统、各检索领域和技术栈检索；执行前后比对文件摘要。
-4. 由验证结果生成 `verification.json`，并保留沙盒的原始输出作为证据。
+1. 优先从 Hub 公开下载接口取回已发布的准确版本，保留原字节与登记摘要。需要新版本时才通过管理页准备和导出；准备固定的是当时的上游提交，不能用其覆盖同版本已发布字节。
+2. 独立核对上游固定提交：技能源文件对照 Git blob 摘要或同一提交的原始压缩包条目，`node.exe` 对照官方 SHASUMS256，Python 嵌入包对照 python.org 原始 ZIP。Python 嵌入包只有两处声明过的调整：`python313._pth` 与新增的 `runtime/python/sitecustomize.py`。
+3. 把包展开到含中文和空格的隔离路径，使用包内 Node/Python 执行实际功能，执行前后逐文件比对原内容。记录网络限制的实际方式、浏览器门禁和客户端安装维护是否执行，不能把部分验证写成全部通过。
+4. 由实际输出生成 `verification.json` 并保存原始记录。打包门禁只验证记录身份与声明，不替代人工复核其证据。
 
 已知限制与观察：
 
-- Archify 的 browser-check 门禁只自动识别 Chrome/Chromium，或读取环境变量 `ARCHIFY_CHROME`。只有 Edge 的终端上，`finalize` 因该门禁被跳过而以退出码 2 结束；把 `ARCHIFY_CHROME` 指向 `msedge.exe` 后全部通过。客户端不设置这个变量，这个差异尚未处理。
+- 当前固定输入是 Archify 3.0.1（提交 `7f483b61e8f68d0d5c3219d2c943c5381c8db0b1`）及 UI UX Pro Max 1.0.0-50d8a7de0900（提交 `50d8a7de0900119855614541f15a1a616691eb33`），来自 Hub 真实已发布包，未修改同版本字节。
+- 本轮 Windows x64 使用随包运行时执行了 Archify 十个示例的 validate、deliver、check 共三十项，以及 UI UX Pro Max 十二领域、三技术栈、设计系统共十六项；原始文件均未变化。标准 Node/Python 网络入口被 QA 拒绝并记录，未观察到连接尝试；这不是网卡级断网证明。Archify browser-check 与最终客户端安装维护矩阵尚未执行。
+- Archify 的 browser-check 只自动识别 Chrome/Chromium，或读取 `ARCHIFY_CHROME`。历史 Edge 验证需要显式指向 `msedge.exe`，客户端不设置该变量；不能把历史另一版本的结果当成当前固定包通过。
 - UI UX Pro Max 的随包 Python 首次运行会在 `runtime/python/__pycache__/` 写入 `sitecustomize` 的字节码缓存（禁止字节码的开关由该文件自己设置，对它本身已经太晚）；上游原始文件与运行时原有文件均未改动。
 - Hub 的准备流程在清单里固定写 `offlineVerified: true`，这是声明，不是测量。
-- 沙盒验证只覆盖上面的步骤 1 至 4。上文「发布验证」清单中的安装中断重试、新旧版本切换、个人同名冲突、卸载、Hub 下架、错误摘要和不支持平台没有在这一流程里执行；沙盒是 Windows 10 企业版映像，不是 Windows 11 或真实终端。这些项目在发布到生产 Hub 前仍需逐项完成。
+- 上文「发布验证」清单中的客户端安装中断、新旧版本切换、个人同名冲突、卸载、Hub 下架、错误摘要及不支持平台不能由脚本执行证明替代；发布前按本轮实际产物保留相应证据。
 
 <!-- upstream-sync-aac475 -->
 
 ## 聚合文档与 Visualize 随包内容
 
-document-skills 的 Word、PDF、PPT、Excel 内容同步 ZCode 目标提交的 0.1.8，仍为一个插件、一个启停入口。各内容来源、原文件和适配文件哈希位于包内 references/upstream-source.json，实际许可文本随包保留。路由、离线环境检查、LibreOffice 隔离及用户模型选择继续沿用本项目规则。
+Word、PDF、PPT、Excel 已分别由 Documents、PDF、Presentations、Spreadsheets 四个插件提供完整生产技能和查看器。原 document-skills 0.1.9 保留兼容入口及旧命令路由，不重复注入生产技能；四插件已有显式启停优先，旧聚合状态按兼容规则派生。各包 references/upstream-source.json 记录来源、原始及适配哈希，许可随包保留。路由、离线环境检查、LibreOffice 隔离及用户模型选择继续沿用本项目规则。
 
-测试资料和四种格式的生成、渲染、截图、结构检查记录进入 .codex-runtime。脚本可执行、生成成功、页面布局验证和真实模型判断是不同证据，不能互相替代。视觉判断工具没有显式配置的模型时不额外联网；环境修复脚本不能自动下载安装依赖。
+测试资料和四种格式的生成、编辑、渲染与结构检查记录进入 .agent-runtime。本轮生产验证使用隔离 QA Node/Python 依赖及仅提取到任务目录的 LibreOffice，不随产品安装；终端执行相应生产脚本时仍需准备所需本地依赖或离线介质。生产库运行、查看器交互和真实模型路由是不同证据，不能互相替代。视觉判断工具没有显式配置的模型时不额外联网；环境修复脚本不能自动下载安装依赖。
 
 Visualize 的固定 vendor 资源由 manifest 锁定版本、文件与许可哈希，Desktop 与独立导出共用同一内容。生成页面在额外网络关闭时也可使用这些随包资源；缺少资源不会回退到 CDN。更新技能内容、清单、required seeds 和打包资产检查要保持一致。
 

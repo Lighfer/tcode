@@ -166,6 +166,11 @@ import { ConversationBackgroundWorkTrigger } from "@/v4/composer/ConversationBac
 import { TurnMetricsBar } from "@/v4/composer/TurnMetricsBar.js";
 import { resolveTurnMetricsView } from "@/chat-input-toolbar/turnMetrics.js";
 import { V4ComposerCuaEntry } from "@/v4/composer/V4ComposerCuaEntry.js";
+import { WorkspaceMcpPendingIndicator } from "@/v4/WorkspaceMcpPendingIndicator.js";
+import {
+  ConversationInitializationNotice,
+  isConversationRuntimeBlocked,
+} from "./ConversationInitializationNotice.js";
 import { PromptEnhanceActions } from "@/v4/composer/PromptEnhanceActions.js";
 import {
   V4ComposerModeSwitch,
@@ -467,6 +472,7 @@ interface ConversationComposerProps {
   /** v4 会话级错误（snapshot.control.lastError），展示在输入框上方。 */
   error?: TCodeUiError | null;
   onDismissError?: () => void;
+  onRetryInitialization?: () => void;
   /** 无可用模型横幅的恢复动作；由 SessionPane 注入壳层导航，组件不直接操作 tab。 */
   onOpenModelSettings?: () => void;
   onOpenCodeViewer?: (source: CodeViewerSource) => void;
@@ -546,6 +552,7 @@ function ConversationComposerImpl({
   onSendCompressionCommand,
   error,
   onDismissError,
+  onRetryInitialization,
   onOpenModelSettings,
   onOpenCodeViewer,
   listenAddToChatEvents = true,
@@ -571,7 +578,7 @@ function ConversationComposerImpl({
     workspaceIdentity,
     draftScopeId,
   );
-  const [text, setText] = useState("");
+  const [textPresence, setTextPresence] = useState({ raw: false, trimmed: false });
   const [pending, setPending] = useState(false);
   const [configPickerState, setConfigPickerState] = useState<{
     scopeKey: string;
@@ -636,7 +643,11 @@ function ConversationComposerImpl({
       textRef.current = next;
       contentRevisionRef.current += 1;
       advanceComposerDraftRevision(workspacePath, workspaceIdentity);
-      setText(next);
+      setTextPresence((current) => {
+        const raw = next.length > 0;
+        const trimmed = next.trim().length > 0;
+        return current.raw === raw && current.trimmed === trimmed ? current : { raw, trimmed };
+      });
       onTextChange?.(next);
     },
     [onTextChange, workspaceIdentity, workspacePath],
@@ -668,6 +679,8 @@ function ConversationComposerImpl({
     [],
   );
 
+  const initialization = snapshot?.runtimeInitialization;
+  const runtimeBlocked = isConversationRuntimeBlocked(initialization);
   // ── 附件全链路（选择/粘贴/拖拽/画板/预传/门禁）──
   const attachmentsApi = useComposerAttachments({
     workspacePath,
@@ -678,8 +691,8 @@ function ConversationComposerImpl({
     attachmentPut,
     onRuntimeRestart,
     onRuntimeLifecycle,
-    disabled,
-    listenAddToChatEvents: listenAddToChatEvents && !disabled,
+    disabled: disabled || runtimeBlocked,
+    listenAddToChatEvents: listenAddToChatEvents && !disabled && !runtimeBlocked,
   });
   // 插件宿主已经按工作区和会话投递上下文；输入框必须登记接收并走既有附件、发送链路，
   // 否则编辑器创建或保存设计稿时会收到“没有输入框接收上下文”的错误。
@@ -834,11 +847,16 @@ function ConversationComposerImpl({
     text: string;
     editorStateJson?: string;
   } => {
-    const currentText = textRef.current;
+    let currentText = textRef.current;
     let editorStateJson: string | undefined;
     try {
-      const editorState = inputApiRef.current?.getEditorState();
-      editorStateJson = editorState ? JSON.stringify(editorState.toJSON()) : undefined;
+      const inputApi = inputApiRef.current;
+      const editorState = inputApi?.getEditorState();
+      if (inputApi && editorState) {
+        // 候选期不发布React正文，生命周期必须直接读取编辑器事实，避免切任务丢草稿。
+        currentText = inputApi.getMarkdown();
+        editorStateJson = JSON.stringify(editorState.toJSON());
+      }
     } catch (error) {
       logger.warn(`[v4-composer] 草稿 editorState 序列化失败: ${String(error)}`);
     }
@@ -1178,7 +1196,7 @@ function ConversationComposerImpl({
     routingReason: snapshot?.inputRouting.reasonCode,
   });
   const modifiedEnterReversesDelivery = modifiedEnterSubmits && canStop;
-  const hasText = text.trim().length > 0;
+  const hasText = textPresence.trimmed;
   const hasDraftToSubmit =
     hasText ||
     hasAttachments ||
@@ -1189,7 +1207,7 @@ function ConversationComposerImpl({
     hasPluginUiContexts ||
     Boolean(pendingShareContext);
   const hasComposerDraftContent =
-    text.length > 0 ||
+    textPresence.raw ||
     hasAttachments ||
     hasCodeCommentContexts ||
     hasWebElementContexts ||
@@ -1214,7 +1232,8 @@ function ConversationComposerImpl({
     hasDraftToSubmit &&
     routingAllowsSend &&
     attachmentsReady &&
-    submissionReady;
+    submissionReady &&
+    !runtimeBlocked;
   // 旧 UI 状态机：streaming + 空草稿 → Stop；有草稿 → 发送键（入队）。
   const showStopControl = canStop && !hasDraftToSubmit;
 
@@ -1229,7 +1248,7 @@ function ConversationComposerImpl({
       existingTelemetrySeed?: ConversationPromptTelemetrySeed,
       requestedDelivery?: "startNow" | "queue" | "guide",
     ) => {
-      const trimmed = textRef.current.trim();
+      const trimmed = (inputApiRef.current?.getMarkdown() ?? textRef.current).trim();
       // 旧发送只依赖 best-effort CAS 后的投影，快切配置或 CAS 失败会静默排错车道。
       // 在任何 await 前固定用户偏好；Core 仍负责附件和维护阶段的真实转投。
       requestedDelivery ??= followupPreferenceRef.current;
@@ -1267,6 +1286,7 @@ function ConversationComposerImpl({
           !hasPendingPluginUiContexts &&
           !submittedShareContext) ||
         pendingRef.current ||
+        runtimeBlocked ||
         !submissionReady ||
         (createSubmissionFromComposer !== undefined && submission === null) ||
         attachmentsApi.hasUnreadyAttachments
@@ -1572,6 +1592,7 @@ function ConversationComposerImpl({
       draftConfig,
       createSubmissionFromComposer,
       submissionReady,
+      runtimeBlocked,
       getCodeCommentContexts,
       telemetryDraftConfig,
       modelSelectionView,
@@ -1607,6 +1628,12 @@ function ConversationComposerImpl({
     },
     [conversationTelemetry, scheduleDraftPersist, updateComposerContent, updateText],
   );
+
+  const handleUserInputPresenceChange = useCallback((next: { raw: boolean; trimmed: boolean }) => {
+    setTextPresence((current) =>
+      current.raw === next.raw && current.trimmed === next.trimmed ? current : next,
+    );
+  }, []);
 
   const handleEditorFocus = useCallback(() => {
     conversationTelemetry?.recordComposerFocus();
@@ -2214,7 +2241,7 @@ function ConversationComposerImpl({
             draftMode={draftMode}
             draftConfig={draftConfig}
             usage={composerUsage}
-            disabled={disabled}
+            disabled={disabled || runtimeBlocked}
             activeConfigPicker={activeConfigPicker}
             onConfigPickerOpenChange={handleConfigPickerOpenChange}
             onSelectModel={handleSelectModelTrace}
@@ -2294,6 +2321,7 @@ function ConversationComposerImpl({
       stopTooltipTitle,
       workspaceIdentity,
       workspacePath,
+      runtimeBlocked,
     ],
   );
 
@@ -2307,7 +2335,7 @@ function ConversationComposerImpl({
           workspaceIdentity={workspaceIdentity}
           provider={provider}
           draftConfig={draftConfig}
-          disabled={disabled}
+          disabled={disabled || runtimeBlocked}
           activeConfigPicker={activeConfigPicker}
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           onSwitchMode={onSwitchMode}
@@ -2318,7 +2346,7 @@ function ConversationComposerImpl({
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
           remoteSessionId={remoteSessionId}
-          disabled={disabled}
+          disabled={disabled || runtimeBlocked}
           pending={pending}
           routingMode={mode}
           // 请求跨草稿 scope 返回时不得回填：scopeKey 变化即丢弃结果。
@@ -2333,6 +2361,20 @@ function ConversationComposerImpl({
           readHasInlineReferences={readPromptEnhanceHasInlineReferences}
           writeDraftText={writePromptEnhanceDraft}
         />
+        {sessionId && snapshot?.workspaceMcpAdmission ? (
+          <WorkspaceMcpPendingIndicator
+            key={JSON.stringify([
+              workspaceIdentity,
+              workspacePath,
+              sessionId,
+              snapshot.workspaceMcpAdmission.bundleDigest,
+            ])}
+            sessionId={sessionId}
+            workspacePath={workspacePath}
+            workspaceIdentity={workspaceIdentity}
+            admission={snapshot.workspaceMcpAdmission}
+          />
+        ) : null}
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}
         <V4ComposerCuaEntry
@@ -2370,9 +2412,12 @@ function ConversationComposerImpl({
       remoteSessionId,
       runningSubagentCount,
       snapshot?.backgroundWorks,
+      snapshot?.workspaceMcpAdmission,
+      sessionId,
       workspaceIdentity,
       workspacePath,
       writePromptEnhanceDraft,
+      runtimeBlocked,
     ],
   );
   const isBlockedByInteraction = blockingRequestId !== null;
@@ -2418,6 +2463,10 @@ function ConversationComposerImpl({
           />
         </div>
       ) : null}
+      <ConversationInitializationNotice
+        initialization={initialization}
+        onRetry={onRetryInitialization}
+      />
       <div
         className={cn(
           "chat-composer-input-surface w-full",
@@ -2446,7 +2495,9 @@ function ConversationComposerImpl({
           placeholder={placeholder}
           disabled={disabled || mode === "reject"}
           submitting={pending}
-          submitDisabled={pending || !routingAllowsSend || !attachmentsReady || !submissionReady}
+          submitDisabled={
+            pending || runtimeBlocked || !routingAllowsSend || !attachmentsReady || !submissionReady
+          }
           allowSubmitWhenEmpty={
             // 发送按钮已把代码评论视为可发送上下文，但这里曾漏掉同一状态，
             // 导致空文本仅附代码评论时 Enter 被编辑器判为空，必须改点发送按钮。
@@ -2465,7 +2516,7 @@ function ConversationComposerImpl({
           // 仍由 MentionPlugin 保留兼容触发，但不在 + 菜单重复展示。
           showMentionButton
           topContent={topContentNode}
-          attachmentAction={attachmentAction}
+          attachmentAction={runtimeBlocked ? undefined : attachmentAction}
           planAction={planAction}
           inputTestId={TID_V4_COMPOSER_INPUT}
           inputApiRef={inputApiRef}
@@ -2480,6 +2531,7 @@ function ConversationComposerImpl({
           toolbarStatus={toolbarStatusNode}
           className="p-0"
           onChange={handleEditorChange}
+          onUserInputPresenceChange={handleUserInputPresenceChange}
           onFocus={handleEditorFocus}
           onSubmit={handleEditorSubmit}
           onWhiteboardMentionSelected={attachmentsApi.handleWhiteboardMentionSelected}

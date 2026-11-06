@@ -1,0 +1,93 @@
+import { isAbsolute, resolve } from "node:path";
+import type { SessionId, SessionInfo, WorkspaceId } from "@tcode/contracts";
+import {
+  isAuxiliarySessionKind,
+  parseRemoteWorkspaceIdentity,
+  type TCodeWorkspaceRef,
+} from "@tcode/shared";
+import type { TCodeProtocolAgentServerContext } from "./server-types.js";
+
+/** 只解释历史WSL精确路径形态；修复写入仍由原恢复入口负责。 */
+export function resolveLegacyRemoteWorkspace(
+  context: TCodeProtocolAgentServerContext,
+  legacyWorkspaceDirectory: string,
+): { workspaceIdentity: WorkspaceId; workspacePath: string } | null {
+  const cwd = context.deps.cwd ?? process.cwd();
+  const direct = parseRemoteWorkspaceIdentity(legacyWorkspaceDirectory);
+  if (direct?.kind === "wsl" && direct.workspacePath === cwd)
+    return {
+      workspaceIdentity: legacyWorkspaceDirectory as WorkspaceId,
+      workspacePath: direct.workspacePath,
+    };
+  const prefix = cwd === "/" ? "/" : `${cwd}/`;
+  if (!legacyWorkspaceDirectory.startsWith(prefix)) return null;
+  const identity = legacyWorkspaceDirectory.slice(prefix.length);
+  const parsed = parseRemoteWorkspaceIdentity(identity);
+  if (
+    parsed?.kind !== "wsl" ||
+    `${prefix}${identity}` !== legacyWorkspaceDirectory ||
+    parsed.workspacePath !== cwd
+  )
+    return null;
+  return { workspaceIdentity: identity as WorkspaceId, workspacePath: parsed.workspacePath };
+}
+
+/** 沿真实父链只读查找目录来源；辅助会话的执行cwd不能覆盖所属项目。 */
+export async function resolvePersistedDirectorySession(
+  context: TCodeProtocolAgentServerContext,
+  session: SessionInfo,
+  workspace: TCodeWorkspaceRef,
+  resolveOwner: boolean,
+): Promise<SessionInfo | null> {
+  const expectedKey = workspace.workspaceIdentity?.trim() || workspace.workspacePath;
+  const visited = new Set<string>();
+  let current: SessionInfo | null = session;
+  // 本地CLI物理删除后getSession返回null；任务索引的软删除不等于删除CLI会话。
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    const directory = current.path ?? current.directory;
+    const legacy =
+      !current.workspaceID && current.directory === directory
+        ? resolveLegacyRemoteWorkspace(context, directory)
+        : null;
+    const identity = current.workspaceID?.trim() || legacy?.workspaceIdentity;
+    const path = legacy?.workspacePath ?? (current.path || current.directory);
+    const key = identity || path;
+    const auxiliary = isAuxiliarySessionKind(current.taskType);
+    const samePath =
+      path === workspace.workspacePath ||
+      (isAbsolute(path) &&
+        isAbsolute(workspace.workspacePath) &&
+        resolve(path) === resolve(workspace.workspacePath));
+    const sameIdentity =
+      key === expectedKey || (!identity && !workspace.workspaceIdentity?.trim() && samePath);
+    if (samePath && sameIdentity && (!resolveOwner || !auxiliary)) return current;
+    // 显式身份冲突必须拒绝；仅旧辅助记录无身份时允许向完整父链查找。
+    if (!auxiliary || !current.parentID || (identity && (!sameIdentity || !samePath))) return null;
+    current = (await context.deps.sessionStore?.getSession(current.parentID)) ?? null;
+  }
+  return null;
+}
+
+/** 激活预检没有副作用；错误workspace不得先关闭合法实例。旧请求缺workspace沿持久记录恢复。 */
+export async function validateSessionActivationWorkspace(
+  context: TCodeProtocolAgentServerContext,
+  sessionId: string,
+  workspace?: TCodeWorkspaceRef,
+): Promise<void> {
+  if (!workspace) return;
+  const active = context.sessions.get(sessionId);
+  if (active) {
+    if (
+      active.workspace.workspaceKey !== workspace.workspaceKey ||
+      active.workspace.workspacePath !== workspace.workspacePath ||
+      active.workspace.workspaceIdentity !== workspace.workspaceIdentity ||
+      active.workspace.remoteSessionId !== workspace.remoteSessionId
+    )
+      throw new Error("project.session-lineage-invalid");
+    return;
+  }
+  const session = await context.deps.sessionStore?.getSession(sessionId as SessionId);
+  if (!session || !(await resolvePersistedDirectorySession(context, session, workspace, false)))
+    throw new Error("project.session-lineage-invalid");
+}

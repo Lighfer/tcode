@@ -13,4 +13,4 @@ flowchart LR
   Save --> Restore[冷恢复投影]
 ```
 
-验收位于 .codex-runtime/upstream-sync/qa：多工具、执行后取消、保存失败、重复/过期事件、pending 清理、多媒体顺序与限额、损坏文件、冷读/fork/retry和支持的模型协议。套餐专用 fallback 不接线。
+验收位于 .agent-runtime/upstream-sync/qa：多工具、执行后取消、保存失败、重复/过期事件、pending 清理、多媒体顺序与限额、损坏文件、冷读/fork/retry和支持的模型协议。套餐专用 fallback 不接线。

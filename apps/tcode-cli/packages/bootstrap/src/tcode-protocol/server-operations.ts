@@ -1,7 +1,11 @@
 /* eslint-disable max-lines -- TCode Protocol 的 session/workspace 方法共享同一个 server context 与 snapshot helpers，迁移期先集中维护。 */
 import { observeSessionDebug } from "./session-debug.js";
+import {
+  resolveLegacyRemoteWorkspace,
+  resolvePersistedDirectorySession,
+  validateSessionActivationWorkspace,
+} from "./session-workspace-ownership.js";
 import { deriveSessionCreationId } from "@tcode/shared/node";
-import { abortMcpUiToolCallsForSession, clearMcpUiAppToolsForSession } from "./mcp-ui/index.js";
 import {
   TASK_LIST_SESSION_TYPES,
   isTaskListSessionType,
@@ -70,7 +74,6 @@ import {
   tcodeUsageStatsParamsSchema,
   tcodeWorkspaceGenerateTextParamsSchema,
   getConversationMessageProjectionPolicy,
-  parseRemoteWorkspaceIdentity,
   type TCodeSessionCreateParams,
   type TCodeDeliveryKind,
   type IntegratedTerminalShellSelection,
@@ -78,6 +81,7 @@ import {
   type TCodeSessionRuntimePreferencesResult,
   type TCodeModelContextBudgetStrategy,
   type TCodeProtocolTrace,
+  type TCodeWorkspaceRef,
   type TCodeSessionEvent,
   type TCodeSessionHistoryTarget,
   type TCodeSessionResumeParams,
@@ -111,6 +115,10 @@ import { createProtocolAutomationPort } from "./automation-port.js";
 import { createProtocolOffPeakPort } from "./offpeak-port.js";
 import { createProtocolBrowserControlBroker } from "./browser-control-broker.js";
 import { mapComputerUseOperationEvent } from "./computer-use-operation-event.js";
+import {
+  TCODE_CUA_TERMINATION_REASON_SUPPORTED_ENV,
+  TCODE_CUA_RUNTIME_LIFECYCLE_SUPPORTED_ENV,
+} from "@tcode/shared";
 import { protocolMcpServersToRuntimeMcpConfig } from "./protocol-mcp-config.js";
 import { mergeToolDisallowlist, resolveDisabledWebTools } from "./web-tool-policy.js";
 import { projectIdFromDirectory } from "../app/paths.js";
@@ -120,7 +128,7 @@ import {
   projectSessionSubagents,
 } from "./subagent-session-query.js";
 import { runSessionModelConfigMutation } from "../tcode-protocol-v4/model-config-mutation.js";
-import { runWithSessionResidencyFinalization } from "./session-residency.js";
+import { runWithSessionResidencyFinalization, releaseSessionRecord } from "./session-residency.js";
 
 const PLAN_MODE_GOAL_CONTINUATION_SKIPPED_MESSAGE = "Plan mode 下已记录 goal，但不会自动继续。";
 const SLOW_SNAPSHOT_LOG_THRESHOLD_MS = 1000;
@@ -1044,7 +1052,7 @@ async function persistImportedSessionHistory(params: {
     await sessionStore.commitSharedContextImportBundle({
       session: {
         id: params.sessionId,
-        projectID: projectIdFromDirectory(workspace.workspacePath),
+        projectID: projectIdFromDirectory(workspace.workspacePath, workspace.workspaceIdentity),
         workspaceID: workspaceIdentity as WorkspaceId | undefined,
         traceID: params.record.traceContext.traceId,
         slug: slugifyImportedSession(params.sessionId),
@@ -1119,7 +1127,7 @@ async function persistImportedSessionHistory(params: {
 
   await sessionStore.createSession({
     id: params.sessionId,
-    projectID: projectIdFromDirectory(workspace.workspacePath),
+    projectID: projectIdFromDirectory(workspace.workspacePath, workspace.workspaceIdentity),
     // 导入会话创建后会立即 resume；必须先落盘当前 identity，避免恢复时退化为路径隔离。
     workspaceID: workspaceIdentity as WorkspaceId | undefined,
     traceID: params.record.traceContext.traceId,
@@ -1296,130 +1304,146 @@ async function createSessionWithProjection<T>(
     workspaceKey: workspace.workspaceKey,
     workspacePath: workspace.workspacePath,
   });
-  const recordStartedAt = Date.now();
-  const record = await materializeSessionRecord(
-    context,
-    { ...params, workspace },
-    sessionId,
-    false,
-    { kind: "host" },
-    trace,
-  );
-  const recordCreateDurationMs = Date.now() - recordStartedAt;
-  context.assertServing?.();
-  context.sessions.set(sessionId, record);
-  let setInitialModelDurationMs: number | undefined;
-  let setInitialThoughtLevelDurationMs: number | undefined;
-  let snapshotDurationMs = 0;
-  let snapshotPhaseDurationsMs: SnapshotPhaseDurationsMs | undefined;
-  const initialModel = params.model;
-  const initialThoughtLevel = params.thoughtLevel;
-  try {
-    await runSessionModelConfigMutation(record.app, async () => {
-      if (initialModel) {
-        const setInitialModelStartedAt = Date.now();
-        await record.app.setModel(formatProtocolModelSelection(initialModel));
-        setInitialModelDurationMs = Date.now() - setInitialModelStartedAt;
-        record.stateRevision++;
-      }
-      const supportedInitialThoughtLevel = resolveSupportedAppThoughtLevel(
-        record.app,
-        initialThoughtLevel,
-      );
-      if (supportedInitialThoughtLevel) {
-        // app 已接管默认模型/思考深度持久化，session/create 会显式传入 thoughtLevel。
-        // Workspace Preferences 必须持久化读取：只读 Agent 内存会在重启后丢掉用户上次选择。
-        const setInitialThoughtLevelStartedAt = Date.now();
-        await record.app.setThoughtLevel(supportedInitialThoughtLevel);
-        setInitialThoughtLevelDurationMs = Date.now() - setInitialThoughtLevelStartedAt;
-        record.stateRevision++;
-      } else if (initialThoughtLevel) {
-        // workspace 默认 thoughtLevel 可能来自上一个模型。新 session 继承另一模型时，
-        // 不能把不支持的档位硬塞给 runtime，否则创建阶段会抛 Unsupported reasoning effort。
-        context.logger?.warn("TCode Protocol session/create skipped unsupported thought level", {
-          event: "tcode_protocol.session_create.thought_level_skipped",
-          module: "bootstrap.tcode_protocol",
-          requestedThoughtLevel: initialThoughtLevel,
-          sessionId,
-          supportedThoughtLevels: record.app.listThoughtLevels(),
-          workspaceKey: workspace.workspaceKey,
-          workspacePath: workspace.workspacePath,
-        });
-      }
-    });
-    if (params.importedHistory) {
-      // 历史导入过去只写 legacy snapshot，taskId 不是真实 protocol sessionId，
-      // setModel/sendPrompt 会打到不存在的 runtime。这里在创建期把历史写入 sessionStore 并 resume，
-      // 让导入结果从第一刻起就是可续聊、可切模型的 TCode session。
-      await persistImportedSessionHistory({
-        context,
-        record,
-        sessionId,
-        createParams: params,
-      });
-      await record.app.resume();
-      record.stateRevision++;
-    }
-    const snapshotStartedAt = Date.now();
-    const createdSnapshotResult = await project(record);
-    const createdSnapshot = createdSnapshotResult.value;
-    snapshotPhaseDurationsMs = createdSnapshotResult.phaseDurationsMs;
-    snapshotDurationMs = Date.now() - snapshotStartedAt;
-    context.logger?.info("TCode Protocol session/create completed", {
-      durationMs: Date.now() - startedAt,
-      event: "tcode_protocol.session_create.completed",
-      hasInitialModel: initialModel !== undefined,
-      hasInitialThoughtLevel: initialThoughtLevel !== undefined,
-      messageCount: createdSnapshotResult.messageCount,
-      module: "bootstrap.tcode_protocol",
-      persistence: params.persistence,
-      recordCreateDurationMs,
-      rootTraceId: record.traceContext.traceId,
+  let completedProjection: { value: T } | undefined;
+  const initialize = async () => {
+    const recordStartedAt = Date.now();
+    const record = await materializeSessionRecord(
+      context,
+      { ...params, workspace },
       sessionId,
-      setInitialModelDurationMs,
-      setInitialThoughtLevelDurationMs,
-      snapshotPhaseDurationsMs,
-      snapshotDurationMs,
-      status: "completed",
-      workspaceKey: workspace.workspaceKey,
-      workspacePath: workspace.workspacePath,
-    });
-    return createdSnapshot;
-  } catch (error) {
-    context.logger?.warn("TCode Protocol session/create failed", {
-      durationMs: Date.now() - startedAt,
-      errorMessage: error instanceof Error ? error.message : String(error),
-      event: "tcode_protocol.session_create.failed",
-      module: "bootstrap.tcode_protocol",
-      persistence: params.persistence,
-      recordCreateDurationMs,
-      rootTraceId: record.traceContext.traceId,
-      sessionId,
-      setInitialModelDurationMs,
-      setInitialThoughtLevelDurationMs,
-      snapshotPhaseDurationsMs,
-      snapshotDurationMs,
-      status: "failed",
-      workspaceKey: workspace.workspaceKey,
-      workspacePath: workspace.workspacePath,
-    });
-    // draft 创建会用用户上次选择的模型作为启动种子。
-    // 如果该模型已被删除，失败的 record 不能留在 context.sessions：
-    // 后续 workspace 状态继续读到这个半初始化 app，造成模型/思考档位串台。
-    record.unsubscribe?.();
-    // v4 通道：创建期已 ingest 的事件会惰性建出 publisher，失败清理时一并回收。
-    // dispose 先于注册表删除，保证 session.removed 能带上 workspaceId 推送。
-    context.v4Gateway?.disposeSession(sessionId);
-    context.sessions.delete(sessionId);
+      false,
+      { kind: "host" },
+      trace,
+    );
+    const recordCreateDurationMs = Date.now() - recordStartedAt;
+    context.assertServing?.();
+    context.sessions.set(sessionId, record);
+    let setInitialModelDurationMs: number | undefined;
+    let setInitialThoughtLevelDurationMs: number | undefined;
+    let snapshotDurationMs = 0;
+    let snapshotPhaseDurationsMs: SnapshotPhaseDurationsMs | undefined;
+    const initialModel = params.model;
+    const initialThoughtLevel = params.thoughtLevel;
     try {
-      await record.app.close?.();
-    } catch {
-      // 保留原始 create 失败原因；close 只是清理半初始化 runtime 的 best-effort 动作。
+      await runSessionModelConfigMutation(record.app, async () => {
+        if (initialModel) {
+          const setInitialModelStartedAt = Date.now();
+          // 完整选型转成旧身份字符串会清掉档位；无档位旧入口仍由后续thoughtLevel设置补全。
+          await record.app.setModel(
+            initialModel.options?.reasoningLevel
+              ? initialModel
+              : formatProtocolModelSelection(initialModel),
+          );
+          setInitialModelDurationMs = Date.now() - setInitialModelStartedAt;
+          record.stateRevision++;
+        }
+        const supportedInitialThoughtLevel = resolveSupportedAppThoughtLevel(
+          record.app,
+          initialThoughtLevel,
+        );
+        if (supportedInitialThoughtLevel) {
+          // app 已接管默认模型/思考深度持久化，session/create 会显式传入 thoughtLevel。
+          // Workspace Preferences 必须持久化读取：只读 Agent 内存会在重启后丢掉用户上次选择。
+          const setInitialThoughtLevelStartedAt = Date.now();
+          await record.app.setThoughtLevel(supportedInitialThoughtLevel);
+          setInitialThoughtLevelDurationMs = Date.now() - setInitialThoughtLevelStartedAt;
+          record.stateRevision++;
+        } else if (initialThoughtLevel) {
+          // workspace 默认 thoughtLevel 可能来自上一个模型。新 session 继承另一模型时，
+          // 不能把不支持的档位硬塞给 runtime，否则创建阶段会抛 Unsupported reasoning effort。
+          context.logger?.warn("TCode Protocol session/create skipped unsupported thought level", {
+            event: "tcode_protocol.session_create.thought_level_skipped",
+            module: "bootstrap.tcode_protocol",
+            requestedThoughtLevel: initialThoughtLevel,
+            sessionId,
+            supportedThoughtLevels: record.app.listThoughtLevels(),
+            workspaceKey: workspace.workspaceKey,
+            workspacePath: workspace.workspacePath,
+          });
+        }
+      });
+      if (params.importedHistory) {
+        // 历史导入过去只写 legacy snapshot，taskId 不是真实 protocol sessionId，
+        // setModel/sendPrompt 会打到不存在的 runtime。这里在创建期把历史写入 sessionStore 并 resume，
+        // 让导入结果从第一刻起就是可续聊、可切模型的 TCode session。
+        await persistImportedSessionHistory({
+          context,
+          record,
+          sessionId,
+          createParams: params,
+        });
+        await record.app.resume();
+        record.stateRevision++;
+      }
+      context.assertServing?.();
+      if (context.sessions.get(sessionId) !== record) throw new Error("会话初始化所属实例已失效");
+      const snapshotStartedAt = Date.now();
+      const createdSnapshotResult = await project(record);
+      const createdSnapshot = createdSnapshotResult.value;
+      completedProjection = { value: createdSnapshot };
+      snapshotPhaseDurationsMs = createdSnapshotResult.phaseDurationsMs;
+      snapshotDurationMs = Date.now() - snapshotStartedAt;
+      context.logger?.info("TCode Protocol session/create completed", {
+        durationMs: Date.now() - startedAt,
+        event: "tcode_protocol.session_create.completed",
+        hasInitialModel: initialModel !== undefined,
+        hasInitialThoughtLevel: initialThoughtLevel !== undefined,
+        messageCount: createdSnapshotResult.messageCount,
+        module: "bootstrap.tcode_protocol",
+        persistence: params.persistence,
+        recordCreateDurationMs,
+        rootTraceId: record.traceContext.traceId,
+        sessionId,
+        setInitialModelDurationMs,
+        setInitialThoughtLevelDurationMs,
+        snapshotPhaseDurationsMs,
+        snapshotDurationMs,
+        status: "completed",
+        workspaceKey: workspace.workspaceKey,
+        workspacePath: workspace.workspacePath,
+      });
+      return record;
+    } catch (error) {
+      context.logger?.warn("TCode Protocol session/create failed", {
+        durationMs: Date.now() - startedAt,
+        errorMessage: error instanceof Error ? error.message : String(error),
+        event: "tcode_protocol.session_create.failed",
+        module: "bootstrap.tcode_protocol",
+        persistence: params.persistence,
+        recordCreateDurationMs,
+        rootTraceId: record.traceContext.traceId,
+        sessionId,
+        setInitialModelDurationMs,
+        setInitialThoughtLevelDurationMs,
+        snapshotPhaseDurationsMs,
+        snapshotDurationMs,
+        status: "failed",
+        workspaceKey: workspace.workspaceKey,
+        workspacePath: workspace.workspacePath,
+      });
+      // 物理owner在外层统一释放；失败句柄必须留到实际close成功，不能先删record再吞错误。
+      if (!context.sessionLifecycle) {
+        try {
+          await releaseSessionRecord(context, sessionId, "initialization-failed");
+        } catch (cleanupError) {
+          context.logger?.warn("初始化失败后的会话清理未完成", {
+            event: "session.lifecycle.cleanup_failed",
+            error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+          });
+        }
+      }
+      throw error;
     }
-    // 内存 event store 随 record 释放。
-    await record.eventStore.deleteSession(sessionId as SessionId).catch(() => undefined);
-    throw error;
-  }
+  };
+  const initializeAndProject = async () => {
+    const record = context.sessionLifecycle
+      ? await context.sessionLifecycle.initialize(sessionId, initialize, workspace, "create")
+      : await initialize();
+    return completedProjection ? completedProjection.value : (await project(record)).value;
+  };
+  return context.v4Gateway
+    ? context.v4Gateway.runSessionInitialization(sessionId, initializeAndProject)
+    : initializeAndProject();
 }
 
 interface ActivatedSessionForResume {
@@ -1439,6 +1463,36 @@ interface ActivatedSessionForResume {
 export async function activateSessionForResume(
   context: TCodeProtocolAgentServerContext,
   params: TCodeSessionResumeParams,
+  options: { reusePersistedMessages?: boolean; retryInitialization?: boolean } = {},
+): Promise<ActivatedSessionForResume> {
+  await validateSessionActivationWorkspace(context, params.sessionId, params.workspace);
+  const lifecycle = context.sessionLifecycle;
+  if (!lifecycle) return activateSessionRuntime(context, params, options);
+  if (options.retryInitialization && lifecycle.getState(params.sessionId).state === "faulted")
+    await lifecycle.dispose(params.sessionId);
+  let activated: ActivatedSessionForResume | undefined;
+  const record = await lifecycle.initialize(
+    params.sessionId,
+    async () => {
+      activated = await activateSessionRuntime(context, params, options);
+      return activated.record;
+    },
+    params.workspace,
+  );
+  return (
+    activated ?? {
+      record,
+      ...(options.reusePersistedMessages
+        ? { persistedMessages: await readPersistedSessionMessages(context, params.sessionId) }
+        : {}),
+    }
+  );
+}
+
+/** 生命周期owner调用的实际激活面；不能在此再次取得同一controller操作资格。 */
+export async function activateSessionRuntime(
+  context: TCodeProtocolAgentServerContext,
+  params: TCodeSessionResumeParams,
   options: { reusePersistedMessages?: boolean } = {},
 ): Promise<ActivatedSessionForResume> {
   const resumeStartedAt = Date.now();
@@ -1452,9 +1506,13 @@ export async function activateSessionForResume(
   });
   // 再激活闸门：该 session 正在容量去激活（app.close 收尾未完成）时先等待，
   // 防止新旧 app 对同一 session 资源交错读写。无 in-flight 时立即返回。
-  await context.sessionResidentPool?.waitForDeactivation(params.sessionId);
+  if (!context.sessionLifecycle)
+    await context.sessionResidentPool?.waitForDeactivation(params.sessionId);
   const existing = context.sessions.get(params.sessionId);
-  if (existing) {
+  if (existing?.retiring) {
+    // 关闭失败保留原owner；重开前必须完成同一实例释放，不能借旧句柄继续执行。
+    await releaseSessionRecord(context, params.sessionId, "deactivate");
+  } else if (existing) {
     return { record: existing };
   }
   let session = await getPersistedSession(context, params.sessionId);
@@ -1486,7 +1544,6 @@ export async function activateSessionForResume(
       workspacePath: session.path ?? session.directory,
     });
   let persistedMessages = await readPersistedSessionMessages(context, params.sessionId);
-  const mode = derivePersistedSessionMode(persistedMessages);
   // shell 设置变更只对新 session 生效；冷恢复必须使用创建时落库的
   // Bash shell 快照。runtime.resumeFromStore 会读取快照；这里只负责不把
   // resume 请求里携带的当前 settings 重新注入老 session。
@@ -1494,7 +1551,8 @@ export async function activateSessionForResume(
     context,
     {
       ...params,
-      mode,
+      // assistant历史mode及Host恢复hint不是本次用户重新授权；实际模式由原Runtime恢复。
+      mode: undefined,
       // 模型只由 App 的单向迁移/当前 entry 恢复，不能先用消息或调用方 hint 构造一次选择。
       model: undefined,
       ...(session.parentID ? { parentSessionId: String(session.parentID) } : {}),
@@ -1565,7 +1623,8 @@ async function repairLegacyRemoteSessionWorkspaceForResume(
 
   const repaired = await context.deps.sessionStore.repairLegacyRemoteSessionWorkspace({
     sessionID: session.id,
-    projectID: projectIdFromDirectory(legacyRemote.workspacePath),
+    // 先修执行路径/identity，旧项目ID留给后续带不可变来源记录的精确升级事务。
+    projectID: session.projectID,
     legacyWorkspaceDirectory,
     workspaceID: legacyRemote.workspaceIdentity,
     workspacePath: legacyRemote.workspacePath,
@@ -1616,43 +1675,11 @@ async function repairLegacyRemoteSessionWorkspaceForResume(
   return refreshed;
 }
 
-function resolveLegacyRemoteWorkspace(
-  context: TCodeProtocolAgentServerContext,
-  legacyWorkspaceDirectory: string,
-): { workspaceIdentity: WorkspaceId; workspacePath: string } | null {
-  const currentWorkspacePath = context.deps.cwd ?? process.cwd();
-  const direct = parseRemoteWorkspaceIdentity(legacyWorkspaceDirectory);
-  if (direct?.kind === "wsl" && direct.workspacePath === currentWorkspacePath) {
-    return {
-      workspaceIdentity: legacyWorkspaceDirectory as WorkspaceId,
-      workspacePath: direct.workspacePath,
-    };
-  }
-
-  const identityPrefix = currentWorkspacePath === "/" ? "/" : `${currentWorkspacePath}/`;
-  if (!legacyWorkspaceDirectory.startsWith(identityPrefix)) return null;
-  const embeddedIdentity = legacyWorkspaceDirectory.slice(identityPrefix.length);
-  const embedded = parseRemoteWorkspaceIdentity(embeddedIdentity);
-  if (
-    embedded?.kind !== "wsl" ||
-    `${identityPrefix}${embeddedIdentity}` !== legacyWorkspaceDirectory ||
-    embedded.workspacePath !== currentWorkspacePath
-  ) {
-    return null;
-  }
-
-  // 只接受当前 app-server cwd 直接拼出的精确形态，不在任意路径中模糊搜索 remote: 前缀。
-  return {
-    workspaceIdentity: embeddedIdentity as WorkspaceId,
-    workspacePath: embedded.workspacePath,
-  };
-}
-
 export async function listSessions(context: TCodeProtocolAgentServerContext, rawParams: unknown) {
   const params = parseParams(tcodeSessionListParamsSchema, rawParams ?? {});
   const store = context.deps.sessionStore;
   // 显式 ID 查询只读持久化身份，供 Host 修复旧索引；不能为了识别 child 激活 runtime。
-  const stored = (
+  const candidates = (
     params.sessionIds
       ? await Promise.all(params.sessionIds.map((id) => store?.getSession(id as SessionId) ?? null))
       : store
@@ -1665,21 +1692,36 @@ export async function listSessions(context: TCodeProtocolAgentServerContext, raw
         : []
   ).filter((session): session is SessionInfo => {
     if (!session) return false;
-    return (
-      (params.includeArchived || session.time.archived === undefined) &&
-      (!params.workspace ||
-        (session.workspaceID?.trim() || session.path || session.directory) ===
-          (params.workspace.workspaceIdentity?.trim() || params.workspace.workspacePath))
-    );
+    return params.includeArchived || session.time.archived === undefined;
   });
-  const storedIds = new Set(stored.map((session) => String(session.id)));
-  const sessions = stored.map((session) =>
-    mapSessionInfo({
+  const includeDirectorySource = Boolean(
+    params.sessionIds && context.sessionDirectorySourceEnabled,
+  );
+  const owned = await Promise.all(
+    candidates.map(async (session) => {
+      const directory = params.workspace
+        ? await resolvePersistedDirectorySession(
+            context,
+            session,
+            params.workspace,
+            includeDirectorySource,
+          )
+        : session;
+      return directory
+        ? { session, directorySessionId: includeDirectorySource ? directory.id : undefined }
+        : null;
+    }),
+  );
+  const stored = owned.filter((item): item is NonNullable<typeof item> => item !== null);
+  const storedIds = new Set(stored.map(({ session }) => String(session.id)));
+  const sessions = stored.map(({ session, directorySessionId }) => ({
+    ...mapSessionInfo({
       session,
       workspace:
         params.workspace ?? buildWorkspaceRef({ workspacePath: session.path ?? session.directory }),
     }),
-  );
+    ...(directorySessionId ? { directorySessionId } : {}),
+  }));
   if (params.sessionIds) return { sessions };
   for (const record of context.sessions.values()) {
     if (record.persistence === "deferred") continue;
@@ -1717,7 +1759,12 @@ export async function listSessionSubagents(
   }
 
   const parentSession = await store.getSession(params.sessionId as SessionId);
-  if (!parentSession) {
+  // immediate/deferred是协议可见性策略；Core首次活动前尚未落行，必须读本体真实持久化事实。
+  const liveUnpersisted =
+    liveParent?.app.runtime.isSessionPersisted() === false &&
+    !liveParent.retiring &&
+    liveParent.app.sessionId === params.sessionId;
+  if (!parentSession && !liveUnpersisted) {
     // 诊断：hydrate 会复用子任务种子读取；若 task index/旧 ACP task 残留了无效 ID，
     // 这里会把“持久化记录不存在”包装成 v4.hydrate，必须记录调用阶段而不是只看错误文本。
     context.logger?.warn("TCode Protocol session subagents has no persisted parent", {
@@ -1733,11 +1780,16 @@ export async function listSessionSubagents(
       `Session not found: ${params.sessionId}`,
     );
   }
-  const messages = persistedMessages ?? (await store.messages({ sessionID: parentSession.id }));
+  const messages =
+    persistedMessages ?? (await store.messages({ sessionID: params.sessionId as SessionId }));
   const parentEvents = liveParent
-    ? await liveParent.eventStore.getEvents(parentSession.id).catch(() => [])
+    ? await liveParent.eventStore.getEvents(params.sessionId as SessionId).catch(() => [])
     : [];
-  const childSessionIds = collectSubagentChildSessionIds(parentSession, messages, parentEvents);
+  const childSessionIds = collectSubagentChildSessionIds(
+    parentSession ?? undefined,
+    messages,
+    parentEvents,
+  );
   const childEntries = await Promise.all(
     childSessionIds.map(async (childSessionId) => {
       const childSession = await store.getSession(childSessionId as SessionId);
@@ -1759,8 +1811,8 @@ export async function listSessionSubagents(
     ? await liveParent.app.runtime.getProjection().catch(() => undefined)
     : undefined;
   const projection = projectSessionSubagents({
-    revision: liveParent?.stateRevision ?? parentSession.time.updated,
-    parentSession,
+    revision: liveParent?.stateRevision ?? parentSession!.time.updated,
+    parentSession: parentSession ?? undefined,
     messages,
     childSessionsById: new Map(
       persistedChildren.map((entry) => [entry.childSessionId, entry.childSession]),
@@ -2295,7 +2347,6 @@ export async function registerForkedSession(
     inheritLatestTarget: boolean;
   },
 ) {
-  const parentMode = options.runtimeConfig.mode;
   const parentModel = options.runtimeConfig.model;
   const parentThoughtLevel = options.runtimeConfig.thoughtLevel;
   const parentFollowupMode = options.runtimeConfig.followupMode;
@@ -2307,7 +2358,8 @@ export async function registerForkedSession(
     context,
     {
       sessionId: fork.forkedSessionId,
-      mode: parentMode,
+      // core已原子保存子执行快照；注册不能把历史标签/父当前模式伪装成新用户命令。
+      mode: undefined,
       // 未绑定父会话也允许复制历史；不能因分叉而选择默认模型或解析空字符串。
       model: optionalModelSelectionFromString(parentModel),
       ...(fork.parentSessionId ? { parentSessionId: fork.parentSessionId } : {}),
@@ -2321,12 +2373,7 @@ export async function registerForkedSession(
   context.assertServing?.();
   context.sessions.set(fork.forkedSessionId, forkRecord);
   await runSessionModelConfigMutation(forkRecord.app, async () => {
-    // fork 是父会话运行态的分支；只复制消息的话新 record 会从 workspace 默认值恢复，
-    // 于是 fork 后的当前模型/模式会被最新默认设置覆盖。这里在 resume 前显式继承父会话设置。
-    if (forkRecord.app.getMode() !== parentMode) {
-      await forkRecord.app.setMode(parentMode);
-      forkRecord.stateRevision++;
-    }
+    // 模型档位保留fork边界选择；权限只读core原子子快照，不调用用户模式命令伪造来源。
     if (parentModel && forkRecord.app.getModel() !== parentModel) {
       await forkRecord.app.setModel(parentModel);
       forkRecord.stateRevision++;
@@ -2737,26 +2784,27 @@ export async function setMode(context: TCodeProtocolAgentServerContext, rawParam
 
 export async function closeSession(context: TCodeProtocolAgentServerContext, rawParams: unknown) {
   const params = parseParams(tcodeSessionCloseParamsSchema, rawParams);
-  const record = requireSession(context, params.sessionId);
-  if (!shouldCloseSessionForExpectedPersistence(record.persistence, params.expectedPersistence)) {
-    // 连接切换与跨端首发可能并发。session/send 会先把 deferred 提升为
-    // immediate；条件关闭必须在 Agent record 上原子判断，不能依赖 renderer 的旧快照。
-    return { closed: false };
+  const lifecycle = context.sessionLifecycle;
+  if (
+    !context.sessions.has(params.sessionId) &&
+    !lifecycle?.isOperating(params.sessionId) &&
+    lifecycle?.getState(params.sessionId).state !== "faulted"
+  )
+    requireSession(context, params.sessionId, { allowRetiring: true });
+  let closed = true;
+  const shouldRelease = () => {
+    const record = context.sessions.get(params.sessionId);
+    // 创建中条件关闭要在原physical flight完成后读最新持久化事实，不能误关已提升的草稿。
+    closed =
+      !record ||
+      shouldCloseSessionForExpectedPersistence(record.persistence, params.expectedPersistence);
+    return closed;
+  };
+  if (lifecycle) await lifecycle.dispose(params.sessionId, undefined, shouldRelease);
+  else if (shouldRelease()) {
+    await releaseSessionRecord(context, params.sessionId);
   }
-  record.unsubscribe?.();
-  // 漏接上游关闭清理会让采样仍等待模型、旧页面凭证继续存活；先撤销实例及调用，再释放运行时。
-  abortMcpUiToolCallsForSession(params.sessionId);
-  clearMcpUiAppToolsForSession(context, params.sessionId);
-  await record.app.unsubscribeMcpResourcesForUi?.(`${params.sessionId}|`).catch(() => 0);
-  await record.app.close?.();
-  // v4 通道：会话关闭同时清 publisher / 订阅调度；重开会话走 snapshot 冷启动。
-  // dispose 必须先于注册表删除——gateway 靠 getSessionWorkspaceId
-  // （读 context.sessions）定位 workspace 才能推 session.removed 给 sessions-index 订阅者。
-  context.v4Gateway?.disposeSession(params.sessionId);
-  context.sessions.delete(params.sessionId);
-  // 内存 event store 随 record 释放。
-  await record.eventStore.deleteSession(params.sessionId as SessionId);
-  return { closed: true };
+  return { closed };
 }
 
 function shouldCloseSessionForExpectedPersistence(
@@ -2998,9 +3046,9 @@ function isNonActivitySessionEvent(event: SessionEvent): boolean {
 }
 
 /**
- * `record.persistence` 是 runtime「会话已持久化」事实的协议侧镜像：deferred = draft（不进 session/list、
- * 不进 sessions-index、可被 expectedPersistence="deferred" 的条件关闭收回）。首发路径在 accepted 时刻
- * 抢先提升（关闭竞态需要原子判断，见 startPromptTurn / admission），但**任何**经 runtime 首次持久化的
+ * `record.persistence` 是协议可见性及条件关闭策略：deferred草稿不进session/list与sessions-index，
+ * 可被expectedPersistence="deferred"收回；新建immediate可见，但不承诺Core已经创建数据库行。
+ * 首发在accepted时刻抢先提升（关闭竞态需要原子判断，见startPromptTurn/admission）。任何经runtime首次持久化的
  * 路径都必须让会话离开 draft——中枢直接启动的会话由 runtime 落行、走 controlOnly
  * 启动轮，没有首发，record 一直是 deferred，sessions-index 视其为 draft 而跳过，侧栏永远不出现。
  * 于是在事件流的唯一入口按 runtime 事实对齐一次：持久化之后 runtime 必定至少发一条事件
@@ -3017,7 +3065,10 @@ export function onSessionEvent(
   record: TCodeProtocolSessionRecord,
   event: SessionEvent,
 ): void {
-  const computerUseOperationEvent = mapComputerUseOperationEvent(event);
+  const computerUseOperationEvent = mapComputerUseOperationEvent(event, {
+    terminationReasonSupported: process.env[TCODE_CUA_TERMINATION_REASON_SUPPORTED_ENV] === "1",
+    runtimeLifecycleSupported: process.env[TCODE_CUA_RUNTIME_LIFECYCLE_SUPPORTED_ENV] === "1",
+  });
   if (computerUseOperationEvent) {
     try {
       // 桌面 v4 主链没有旧 session/event 的 deliveryKind 订阅，顶部提示不能继续
@@ -3047,6 +3098,8 @@ export function onSessionEvent(
       });
     }
   }
+  // 物理资源退役不改变会话业务投影、任务终态或最后活动时间。
+  if (event.type === SessionEventType.RuntimeRetired || record.retiring) return;
   if (String(event.sessionId) !== record.app.sessionId) {
     // subagent runtime 复用父 runtime 的外部 event sink，但 raw child event
     // 仍属于 child session。无条件用 parent record id ingest 会让 child topic 打开后
@@ -3187,6 +3240,8 @@ async function requestSessionRuntimePreferences(
   sessionId: SessionId,
   scope: TCodeSessionRuntimePreferencesScope,
   trace?: TCodeProtocolTrace,
+  directorySessionId?: string,
+  workspace?: TCodeWorkspaceRef,
 ): Promise<TCodeSessionRuntimePreferencesResult> {
   const startedAt = Date.now();
   // TCodeProtocolTrace.traceId 是协议层的 string；LogContext 需要 branded TraceId，
@@ -3202,7 +3257,12 @@ async function requestSessionRuntimePreferences(
   try {
     const result = await context.requestClient(
       tcodeProtocolMethods.sessionRequestRuntimePreferences,
-      { sessionId, scope },
+      {
+        sessionId,
+        scope,
+        ...(directorySessionId ? { directorySessionId } : {}),
+        ...(context.sessionWorkspaceRoutingEnabled && workspace ? { workspace } : {}),
+      },
       tcodeSessionRuntimePreferencesResultSchema,
       {
         timeoutMs: TCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
@@ -3264,6 +3324,8 @@ async function resolveSessionStartupPreferences(
   sessionId: SessionId,
   source: SessionStartupPreferencesSource,
   trace?: TCodeProtocolTrace,
+  directorySessionId?: string,
+  workspace?: TCodeWorkspaceRef,
 ): Promise<SessionStartupPreferences> {
   if (source.kind === "inherit") {
     const inheritedShellSelection = source.parent.app.runtime.getSessionShellSelection();
@@ -3282,6 +3344,8 @@ async function resolveSessionStartupPreferences(
     sessionId,
     "runtime-materialization",
     trace,
+    directorySessionId,
+    workspace,
   );
   // 必须在 session runtime 可发出第一次提问前应用；关闭路径会等待已有 snooze 持久化完成。
   await context.v4Interactions.initializeAskUserQuestionAutoResolutionEnabled(
@@ -3299,6 +3363,8 @@ async function resolveSessionStartupPreferences(
         sessionId,
         "user-execution",
         trace,
+        directorySessionId,
+        workspace,
       );
       return resolveProtocolBashShellSelection(
         context,
@@ -3316,11 +3382,28 @@ async function materializeSessionRecord(
   source: SessionStartupPreferencesSource,
   trace?: TCodeProtocolTrace,
 ): Promise<TCodeProtocolSessionRecord> {
+  let directorySessionId: string | undefined;
+  const workspace =
+    params.workspace ?? buildWorkspaceRef({ workspacePath: context.deps.cwd ?? process.cwd() });
+  if (source.kind === "host" && context.sessionDirectorySourceEnabled) {
+    directorySessionId = sessionId;
+    if (resume) {
+      const session = await getPersistedSession(context, sessionId);
+      const directory = session
+        ? await resolvePersistedDirectorySession(context, session, workspace, true)
+        : null;
+      if (!directory) throw new Error("project.session-lineage-invalid");
+      directorySessionId = directory.id;
+    }
+  }
+  // 父链来源随同一反向请求传递，避免Host再排session/list与当前恢复互相等待。
   const startupPreferences = await resolveSessionStartupPreferences(
     context,
     sessionId,
     source,
     trace,
+    directorySessionId,
+    workspace,
   );
   return createRecord(context, params, sessionId, resume, startupPreferences, trace);
 }
@@ -3367,7 +3450,8 @@ async function createRecord(
     additionalDirectories: params.additionalDirectories ?? startupPreferences.additionalDirectories,
     runtimeConfig: {
       mode: "mode" in params ? params.mode : undefined,
-      modelSelection: "model" in params ? toRuntimeModelSelection(initialModel) : undefined,
+      modelSelection:
+        "model" in params ? toRuntimeModelSelection(initialModel, params.thoughtLevel) : undefined,
       parentSessionId,
       taskType,
       // 动态工作流灰度门：与 offPeakPort
@@ -3481,36 +3565,21 @@ async function readPersistedSessionMessages(
   }) ?? []);
 }
 
-function derivePersistedSessionMode(
-  messages: readonly MessageWithParts[],
-): TCodeSessionCreateParams["mode"] | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const info = messages[index]?.info;
-    if (info?.role === "assistant" && isTCodeSessionMode(info.mode)) return info.mode;
-  }
-  return undefined;
-}
-
-function isTCodeSessionMode(
-  value: unknown,
-): value is NonNullable<TCodeSessionCreateParams["mode"]> {
-  return (
-    value === "plan" ||
-    value === "build" ||
-    value === "edit" ||
-    value === "yolo" ||
-    value === "auto"
-  );
-}
-
 function toRuntimeModelSelection(
   model: TCodeSessionCreateParams["model"],
+  thoughtLevel?: string,
 ): ModelSelection | undefined {
   if (!model) return undefined;
+  // 旧调用将档位单独传入；必须在App构造校验前组合，不能等创建完成后再补。
+  const options = model.options?.reasoningLevel
+    ? model.options
+    : thoughtLevel
+      ? { ...model.options, reasoningLevel: thoughtLevel }
+      : model.options;
   return {
     modelId: model.modelId,
     providerId: model.providerId,
-    ...(model.options ? { options: model.options } : {}),
+    ...(options ? { options } : {}),
   };
 }
 

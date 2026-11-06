@@ -8,6 +8,7 @@ import type { ILink, ILinkHandler, ITheme, IWindowsPty } from "@xterm/xterm";
 import type { IServiceAccessor } from "@tcode/services";
 import type { IDisposable } from "@tcode/rpc";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { useComposerClientNamespace, useTerminalOwnerId } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import {
   ContextMenu,
@@ -32,6 +33,7 @@ import { getHttpLinksForTerminalBufferLine } from "@/terminal/terminalLinks.js";
 import { mergeTerminalTheme } from "@/terminal/terminalTheme.js";
 import {
   sidePaneTerminalSessionRegistry,
+  createSidePaneTerminalConnection,
   type SidePaneTerminalSessionEntry,
 } from "@/terminal/sidePaneTerminalSessionRegistry.js";
 
@@ -122,6 +124,8 @@ export function TerminalSession({
   workspaceKey?: string;
 }) {
   const { intl } = useTCodeIntl();
+  const clientNamespace = useComposerClientNamespace();
+  const terminalOwnerId = useTerminalOwnerId();
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -134,6 +138,10 @@ export function TerminalSession({
   const lastSentTerminalSizeRef = useRef<TerminalSize | null>(null);
   const pendingTerminalSizeRef = useRef<TerminalSize | null>(null);
   const resizeInFlightRef = useRef(false);
+  const resizeEffectEpochRef = useRef<object>({});
+  const flushResizeRef = useRef<() => void>(() => {});
+  const persistentEntryRef = useRef<SidePaneTerminalSessionEntry | null>(null);
+  const currentTerminalServiceRef = useRef(services.terminalService);
   const focusRAFRef = useRef(0);
   const exitedMessageRef = useRef("");
   const exitHandlerRef = useRef(onExit);
@@ -164,14 +172,18 @@ export function TerminalSession({
     resizeInFlightRef.current = true;
     resizeRequestStatsRef.current.sent += 1;
 
+    const epoch = resizeEffectEpochRef.current;
     const startedAt = performance.now();
-    void services.terminalService
-      .resize({
-        id: terminalId,
-        cols: pendingSize.cols,
-        rows: pendingSize.rows,
-      })
+    const request = persistentEntryRef.current?.connection
+      ? persistentEntryRef.current.connection.resize(pendingSize)
+      : currentTerminalServiceRef.current.resize({
+          id: terminalId,
+          cols: pendingSize.cols,
+          rows: pendingSize.rows,
+        });
+    void request
       .then(() => {
+        if (resizeEffectEpochRef.current !== epoch) return;
         logger.debug("[Terminal] resize sent", {
           cols: pendingSize.cols,
           durationMs: Math.round(performance.now() - startedAt),
@@ -185,12 +197,14 @@ export function TerminalSession({
         });
       })
       .catch((error) => {
+        if (resizeEffectEpochRef.current !== epoch) return;
         logger.warn("[Terminal] resize failed:", error);
       })
       .finally(() => {
+        if (resizeEffectEpochRef.current !== epoch) return;
         resizeInFlightRef.current = false;
         if (pendingTerminalSizeRef.current) {
-          flushTerminalServiceResize();
+          flushResizeRef.current();
         }
       });
   }, [services.terminalService, sessionId]);
@@ -330,20 +344,67 @@ export function TerminalSession({
     const el = containerRef.current;
     if (!el) return;
 
+    // 视图effect换代只撤销本地完成回调；实际PTY resize串行由entry.connection保持。
+    resizeEffectEpochRef.current = {};
+    currentTerminalServiceRef.current = services.terminalService;
+    flushResizeRef.current = flushTerminalServiceResize;
+    resizeInFlightRef.current = false;
+    pendingTerminalSizeRef.current = null;
+    lastSentTerminalSizeRef.current = null;
+    terminalIdRef.current = undefined;
+    persistentEntryRef.current = null;
+
     // ===== persistentKey 路径：side pane terminal 跨 workspace 会话保活 =====
     // xterm 实例 + PTY 所有权上移到 sidePaneTerminalSessionRegistry 模块级单例，
     // 组件卸载只 detach DOM、不 dispose；重挂按 persistentKey 复用，scrollback 跨 workspace 保活。
     // 原路径（下侧 terminal，不传 persistentKey）字节级不变。
     if (persistentKey) {
+      sidePaneTerminalSessionRegistry.releaseStaleOwner(
+        clientNamespace,
+        terminalOwnerId,
+        workspaceKey ?? cwd ?? "",
+      );
       terminalProfileThemeRef.current = undefined;
-      const existingEntry = sidePaneTerminalSessionRegistry.get(persistentKey);
+      const existingEntry = sidePaneTerminalSessionRegistry.get(persistentKey, {
+        workspaceKey: workspaceKey ?? cwd ?? "",
+        clientNamespace,
+      });
+      // 手机可在同一页面切设备；同路径不代表同一 Host，不能把旧 PTY id 交给新设备。
+      if (!existingEntry && sidePaneTerminalSessionRegistry.has(persistentKey)) {
+        terminalIdRef.current = undefined;
+        logger.warn("[Terminal] persistent session scope mismatch", {
+          persistentKey,
+          workspaceKey,
+          clientNamespace,
+        });
+        return;
+      }
+
+      // ready是条目的资源事实，组件只订阅；换代理或重挂时更新当前视图的ref与resize入口。
+      const subscribeReady = (entry: SidePaneTerminalSessionEntry) => {
+        const ready = () => {
+          terminalIdRef.current = entry.terminalId || undefined;
+          terminalProfileThemeRef.current = entry.profileTheme;
+          onShellLabelChange(sessionId, entry.shellLabel ?? null);
+          flushTerminalServiceResize();
+          scheduleFitAndResize("init");
+          if (isVisibleRef.current) requestFocus();
+        };
+        (entry.readyListeners ??= new Set()).add(ready);
+        if (entry.terminalId) ready();
+        return () => entry.readyListeners?.delete(ready);
+      };
 
       // --- 复用快路径：切回 workspace / 重挂，entry 已在 registry ---
       if (existingEntry) {
+        persistentEntryRef.current = existingEntry;
+        existingEntry.terminalService = services.terminalService;
+        existingEntry.connection?.rebind(services.terminalService);
         termRef.current = existingEntry.term;
         fitAddonRef.current = existingEntry.fitAddon;
         terminalIdRef.current = existingEntry.terminalId || undefined;
         el.appendChild(existingEntry.hostEl);
+        const unsubscribeReady = subscribeReady(existingEntry);
         const reuseThemeObserver = new MutationObserver(() => {
           // 从 entry.profileTheme 读：重挂后组件局部 ref 已重置为 undefined，
           // profile theme 只存在于 registry entry，必须从 entry 取（否则丢用户配置的终端颜色）。
@@ -374,6 +435,10 @@ export function TerminalSession({
           persistentKey,
         });
         return () => {
+          resizeEffectEpochRef.current = {};
+          persistentEntryRef.current = null;
+          terminalIdRef.current = undefined;
+          unsubscribeReady();
           reuseThemeObserver.disconnect();
           reuseResizeObserver.disconnect();
           if (reuseResizeRAF) cancelAnimationFrame(reuseResizeRAF);
@@ -516,14 +581,19 @@ export function TerminalSession({
         term,
         fitAddon,
         terminalId: "",
+        terminalService: services.terminalService,
+        readyListeners: new Set(),
         cwd: cwd ?? "",
         // workspaceKey 用于 workspace tab 真正关闭时按 workspace 批量回收（对称下侧 openWorkspaceKeys）。
         workspaceKey: workspaceKey ?? cwd ?? "",
+        clientNamespace,
+        terminalOwnerId,
         hostEl,
         dispose: () => {}, // 紧接着补全
       };
       entry.dispose = () => {
         ptyCancelled = true;
+        entry.readyListeners?.clear();
         for (const d of registryDisposers) {
           try {
             d.dispose();
@@ -531,9 +601,9 @@ export function TerminalSession({
             logger.warn("[Terminal] persistent dispose disposer failed:", error);
           }
         }
-        if (entry.terminalId) {
-          void services.terminalService.dispose({ id: entry.terminalId });
-        }
+        void entry.connection?.dispose().catch((error) => {
+          logger.warn("[Terminal] persistent PTY dispose failed:", error);
+        });
         try {
           term.dispose();
         } catch (error) {
@@ -541,6 +611,8 @@ export function TerminalSession({
         }
       };
       sidePaneTerminalSessionRegistry.register(persistentKey, entry);
+      persistentEntryRef.current = entry;
+      const unsubscribeReady = subscribeReady(entry);
 
       // 创建 PTY（异步）
       const initialCreateSize = initialTerminalSize ?? { cols: term.cols, rows: term.rows };
@@ -553,22 +625,18 @@ export function TerminalSession({
             return;
           }
           entry.terminalId = id;
-          terminalIdRef.current = id;
-          // 与原路径对称：id ready 后立即 flush 创建期间排队的 resize（pendingTerminalSizeRef）。
-          // 否则 scheduleFitAndResize("init") 会因 pendingSize 去重跳过，PTY 停在错误 cols/rows。
-          flushTerminalServiceResize();
           term.options.windowsPty = normalizeWindowsPtyOption(windowsPty);
           term.options.fontFamily = fontFamily || DEFAULT_TERMINAL_FONT_FAMILY;
           const nextFontSize = normalizeTerminalFontSize(fontSize);
           if (nextFontSize) {
             term.options.fontSize = nextFontSize;
           }
-          terminalProfileThemeRef.current = theme as ITheme | undefined;
           // profile theme 所有权上移到 registry entry，
           // 跨组件生命周期复用不丢（原仅写组件局部 ref，重挂后新组件 ref=undefined → 复用 observer 用 undefined 合并 → 丢失）。
           entry.profileTheme = theme as ITheme | undefined;
           term.options.theme = mergeTerminalTheme(entry.profileTheme);
           const nextShellLabel = formatShellLabel(shell);
+          entry.shellLabel = nextShellLabel;
           logger.info("[Terminal] shell resolved (persistent):", {
             cwd,
             fontFamilySource,
@@ -577,21 +645,14 @@ export function TerminalSession({
             terminalId: id,
             terminalTabId: sessionId,
           });
-          onShellLabelChange(sessionId, nextShellLabel);
-          scheduleFitAndResize("init");
-          if (isVisibleRef.current) {
-            requestFocus();
-          }
-
-          // data 订阅 → term.write（进 registry，detached 时仍累积 scrollback）
-          registryDisposers.push(
-            services.terminalService.onDynamicData(id)((data) => {
+          // bridge 换代只更新条目的服务绑定；xterm 输入监听与 PTY 保持常驻。
+          entry.connection = createSidePaneTerminalConnection({
+            id,
+            service: entry.terminalService ?? services.terminalService,
+            onData: (data) => {
               term.write(normalizePowerShellReadlineRedraw(data, shell));
-            }),
-          );
-          // exit 订阅（进 registry，与原路径对称：有 onExit 则回调，否则写退出提示）
-          registryDisposers.push(
-            services.terminalService.onDynamicExit(id)((exitCode) => {
+            },
+            onExit: (exitCode) => {
               const exitHandler = exitHandlerRef.current;
               logger.info("[Terminal] persistent session exited", {
                 autoClose: Boolean(exitHandler),
@@ -605,8 +666,8 @@ export function TerminalSession({
               }
               // side pane Terminal 不传 onExit，保留退出提示。
               term.write(`\r\n${exitedMessageRef.current}\r\n`);
-            }),
-          );
+            },
+          });
 
           // onData（进 registry，随 term 常驻）：
           // 不能放 localDisposers：cleanup(detach) 时会被取消，而复用路径不重绑，
@@ -641,7 +702,7 @@ export function TerminalSession({
                 inputFallbackKeydownCandidateRef.current = null;
               }
               markTerminalInputFallbackHandled(pendingInputFallbacksRef.current, data);
-              void services.terminalService.write({ id, data });
+              void entry.connection?.write(data);
             }),
           );
 
@@ -670,7 +731,7 @@ export function TerminalSession({
                   (item) => item !== pendingFallback,
                 );
                 // 不检查 ptyCancelled：订阅已随 entry 常驻（registryDisposers），
-                // ptyCancelled 是单次 effect 闭包变量，detach 后会变 true 导致 fallback 永久失效。
+                // pending create及输入绑定都由entry持有，组件detach不结束资源生命周期。
                 // release 时 entry.dispose 会移除本监听；PTY disposed 后 write 为 no-op，安全。
                 const fallbackAction = resolveTerminalInputFallbackAction({
                   pending: pendingFallback,
@@ -682,7 +743,7 @@ export function TerminalSession({
                     terminalId: id,
                     terminalTabId: sessionId,
                   });
-                  void services.terminalService.write({ id, data: insertedText });
+                  void entry.connection?.write(insertedText);
                 }
                 if (fallbackAction.shouldClearTextarea) {
                   textarea.value = "";
@@ -694,22 +755,14 @@ export function TerminalSession({
               dispose: () => textarea.removeEventListener("input", handleInput, true),
             } as IDisposable);
           }
+          for (const ready of entry.readyListeners ?? []) ready();
         })
         .catch((error) => {
           if (ptyCancelled) return;
           const message = error instanceof Error ? error.message : String(error);
           logger.error("[Terminal] persistent create failed:", error);
           term.write(`\r\n[Terminal failed to start]\r\n${message}\r\n`);
-          // PTY 创建失败必须释放 registry 中本次占位的 entry。
-          // entry 在上方以 terminalId="" 占位先 register（line 541），再异步 terminalService.create()。
-          // 若失败不释放，terminalId="" 的僵尸 entry 会留在 registry，重挂/切 workspace 时命中
-          // 复用快路径（见上方 existingEntry 分支），直接复用已启动失败的 xterm，且永不重新
-          // terminalService.create()，该终端永久无法连接 PTY。
-          //
-          // ownership 校验（稳妥方案）：只有 registry 当前 entry 仍是本次创建的 entry 时才释放。
-          // 极端时序：create reject 触发前，组件可能已卸载（cleanup 已 release 半成品，见下方 !entry.terminalId
-          // 分支）并重挂、registry 已被新一次创建的 entry 覆盖。此时无脑 release 会误删新 entry。
-          // 闭包 entry 引用比较 registry 当前值：每次创建都是新 entry 对象，引用比较天然区分代际。
+          // 创建失败释放本次占位；真实owner换代后，旧异常不能释放新条目，必须按对象身份核对。
           const currentEntry = sidePaneTerminalSessionRegistry.get(persistentKey);
           if (currentEntry === entry) {
             sidePaneTerminalSessionRegistry.release(persistentKey);
@@ -731,7 +784,10 @@ export function TerminalSession({
       });
 
       return () => {
-        ptyCancelled = true;
+        resizeEffectEpochRef.current = {};
+        persistentEntryRef.current = null;
+        terminalIdRef.current = undefined;
+        unsubscribeReady();
         themeObserver.disconnect();
         resizeObserver.disconnect();
         if (resizeRAF) cancelAnimationFrame(resizeRAF);
@@ -742,12 +798,8 @@ export function TerminalSession({
             logger.warn("[Terminal] persistent cleanup local disposer failed:", error);
           }
         }
-        // PTY 未就绪即被卸载（极少见）：回收半成品 entry，避免重挂复用到空 PTY
-        if (!entry.terminalId) {
-          sidePaneTerminalSessionRegistry.release(persistentKey);
-        } else {
-          sidePaneTerminalSessionRegistry.detachDom(persistentKey);
-        }
+        // pending create同样由entry保活；只有显式关闭或真实owner换代才取消并回收孤儿PTY。
+        sidePaneTerminalSessionRegistry.detachDom(persistentKey);
         termRef.current = null;
         fitAddonRef.current = null;
       };
@@ -1049,6 +1101,7 @@ export function TerminalSession({
     resizeObserver.observe(el);
 
     return () => {
+      resizeEffectEpochRef.current = {};
       disposed = true;
       observer.disconnect();
       resizeObserver.disconnect();
@@ -1073,6 +1126,8 @@ export function TerminalSession({
     };
   }, [
     clearResizeThrottleTimer,
+    clientNamespace,
+    terminalOwnerId,
     cwd,
     isWindowsDesktop,
     onShellLabelChange,
@@ -1082,6 +1137,7 @@ export function TerminalSession({
     services,
     sessionId,
     persistentKey,
+    workspaceKey,
   ]);
 
   const handleCopy = () => {

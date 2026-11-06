@@ -68,6 +68,11 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
     const legacyOutputEncoding = resolveLegacyExecutionOutputEncoding({
       platform: this.platform,
       processEnv: this.processEnv,
+      onDiagnostic: ({ causeCode }) =>
+        this.options.logger?.warn("Windows 活动代码页查询失败，使用区域设置后备编码", {
+          event: "execution.output_encoding.code_page_probe_failed",
+          causeCode,
+        }),
     });
     // 任务记录单独解析会重复同步执行 Windows chcp；复用执行时的编码值。
     internalOptions.onOutputEncodingResolved?.(legacyOutputEncoding);

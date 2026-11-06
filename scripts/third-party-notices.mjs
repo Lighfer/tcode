@@ -59,16 +59,28 @@ export async function stageNodeNotices(directory, version, root = repositoryRoot
   return resolve(directory, "LICENSE.node.txt");
 }
 
+/** 保留目标Electron分发原文；兼容Builder搬移布局，真实读取错误直接阻断打包。 */
 export async function stageElectronNotices(extractedRoot, resources, version) {
   const directory = resolve(resources, "licenses/electron");
   const records = [];
   for (const name of ["LICENSE", "LICENSES.chromium.html"]) {
+    const candidates =
+      name === "LICENSE"
+        ? [
+            resolve(extractedRoot, name),
+            resolve(extractedRoot, "LICENSE.electron.txt"),
+            resolve(resources, "LICENSE.electron.txt"),
+          ]
+        : [resolve(extractedRoot, name), resolve(resources, name)];
     let bytes;
-    try {
-      bytes = await readFile(resolve(extractedRoot, name));
-    } catch (error) {
-      if (name !== "LICENSE" || error.code !== "ENOENT") throw error;
-      bytes = await readFile(resolve(extractedRoot, "LICENSE.electron.txt"));
+    for (const [index, source] of candidates.entries()) {
+      try {
+        bytes = await readFile(source);
+        break;
+      } catch (error) {
+        // Builder26在macOS搬移进.app；仅缺文件才换已知位置，不能掩盖权限/读取故障。
+        if (error.code !== "ENOENT" || index === candidates.length - 1) throw error;
+      }
     }
     await mkdir(directory, { recursive: true });
     await writeFile(resolve(directory, name), bytes);

@@ -1,5 +1,10 @@
 /* eslint-disable max-lines -- 插件商店容器统一编排列表/详情、市场源对话框、卸载确认、试用跳转与技能刷新收尾，集中维护保证交互一致。 */
 import { PluginAddMenu } from "@/settings/PluginAddMenu.js";
+import type { DraftPluginUiOpenRequest } from "@/plugin-ui/contract.js";
+import { useMarketPluginUi } from "@/plugin-ui/adapters/useMarketPluginUi.js";
+import { useMarketPluginUiListing } from "@/plugin-ui/adapters/useMarketPluginUiListing.js";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog.js";
+import { resolvePluginUiSurfaceTitle } from "@/plugin-ui/adapters/usePluginUiSurfaces.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Settings } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
@@ -9,7 +14,7 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { usePluginStoreOrder } from "@/hooks/usePluginStoreOrder.js";
 import { useTCodeSessionService } from "@/hooks/useTCodeSessionService.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/tcodeDraftSkillInvalidation.js";
 import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js";
@@ -49,6 +54,7 @@ interface PluginStorePageProps {
   workspaceIdentity?: string;
   onCreateTask?: (request?: CreateTaskRequest) => void;
   onManageInstalled: () => void;
+  onOpenDraftUi?: (request: DraftPluginUiOpenRequest) => void;
 }
 
 type PluginStoreView = "store" | "detail";
@@ -59,38 +65,49 @@ export function PluginStorePage({
   workspaceIdentity,
   onCreateTask,
   onManageInstalled,
+  onOpenDraftUi,
 }: PluginStorePageProps) {
   const { intl, locale } = useTCodeIntl();
   const { order: storeOrder, refresh: refreshStoreOrder } = usePluginStoreOrder();
   const { pluginManagementService, skillsService } = useServices();
+  const pluginStore = useScopedPluginManagementStore(pluginManagementService);
+  const pluginUi = useMarketPluginUi({ workspacePath, workspaceIdentity, onOpenDraftUi });
   const tcodeSessionService = useTCodeSessionService(
     workspacePath ?? undefined,
     undefined,
     workspaceIdentity,
   );
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const pluginDiagnostics = usePluginManagementStore((state) => state.diagnostics);
-  const marketplaces = usePluginManagementStore((state) => state.marketplaces);
-  const marketplaceAvailabilityKnown = usePluginManagementStore(
-    (state) => state.marketplaceAvailabilityKnown,
-  );
-  const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
-  const restorableBuiltins = usePluginManagementStore((state) => state.restorableBuiltins);
-  const loading = usePluginManagementStore((state) => state.loading);
-  const loadedWorkspacePath = usePluginManagementStore((state) => state.workspacePath);
-  const loadedWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
-  const error = usePluginManagementStore((state) => state.error);
-  const operationId = usePluginManagementStore((state) => state.operationId);
-  const describeCache = usePluginManagementStore((state) => state.describeCache);
-  const initialize = usePluginManagementStore((state) => state.initialize);
-  const updateMarketplace = usePluginManagementStore((state) => state.updateMarketplace);
-  const addMarketplace = usePluginManagementStore((state) => state.addMarketplace);
-  const removeMarketplace = usePluginManagementStore((state) => state.removeMarketplace);
-  const installPlugin = usePluginManagementStore((state) => state.installPlugin);
-  const describePlugin = usePluginManagementStore((state) => state.describePlugin);
-  const updatePlugin = usePluginManagementStore((state) => state.updatePlugin);
-  const restoreBuiltin = usePluginManagementStore((state) => state.restoreBuiltin);
+  const plugins = pluginStore((state) => state.plugins);
+  const pluginDiagnostics = pluginStore((state) => state.diagnostics);
+  const marketplaces = pluginStore((state) => state.marketplaces);
+  const marketplaceAvailabilityKnown = pluginStore((state) => state.marketplaceAvailabilityKnown);
+  const availablePlugins = pluginStore((state) => state.availablePlugins);
+  const installedPlugins = pluginStore((state) => state.installedPlugins);
+  const restorableBuiltins = pluginStore((state) => state.restorableBuiltins);
+  const loading = pluginStore((state) => state.loading);
+  const loadedWorkspacePath = pluginStore((state) => state.workspacePath);
+  const loadedWorkspaceIdentity = pluginStore((state) => state.workspaceIdentity);
+  const error = pluginStore((state) => state.error);
+  const activeOperations = pluginStore((state) => state.activeOperations);
+  const describeCache = pluginStore((state) => state.describeCache);
+  const initialize = pluginStore((state) => state.initialize);
+  const updateMarketplace = pluginStore((state) => state.updateMarketplace);
+  const addMarketplace = pluginStore((state) => state.addMarketplace);
+  const removeMarketplace = pluginStore((state) => state.removeMarketplace);
+  const installPlugin = pluginStore((state) => state.installPlugin);
+  const describePlugin = pluginStore((state) => state.describePlugin);
+  const updatePlugin = pluginStore((state) => state.updatePlugin);
+  const restoreBuiltin = pluginStore((state) => state.restoreBuiltin);
+  const setEnabled = pluginStore((state) => state.setEnabled);
+  const uiPluginIds = useMarketPluginUiListing({
+    workspacePath,
+    workspaceIdentity,
+    enabled: Boolean(onOpenDraftUi),
+    revision: JSON.stringify([
+      plugins.map((plugin) => [plugin.id, plugin.enabled, plugin.packageStatus]),
+      installedPlugins.map((plugin) => [plugin.id, plugin.version]),
+    ]),
+  });
 
   const [view, setView] = useState<PluginStoreView>("store");
   const [detailPluginId, setDetailPluginId] = useState<string | null>(null);
@@ -253,10 +270,11 @@ export function PluginStorePage({
   }, [normalizedWorkspaceIdentity, skillsService, workspacePath, tcodeSessionService]);
 
   const uninstall = usePluginUninstall({
+    store: pluginStore,
     pluginService: pluginManagementService,
     installedPlugins,
     plugins,
-    operationId,
+    activeOperations,
     onAfterUninstall: async () => {
       await refreshAfterPluginChange();
     },
@@ -264,11 +282,10 @@ export function PluginStorePage({
 
   const handleInstall = useCallback(
     async (item: StorePluginItem) => {
-      if (item.restorable) {
-        await restoreBuiltin(item.id, pluginManagementService);
-      } else {
-        await installPlugin(item.name, item.marketplace, pluginManagementService, "user");
-      }
+      const succeeded = item.restorable
+        ? await restoreBuiltin(item.id, pluginManagementService)
+        : await installPlugin(item.name, item.marketplace, pluginManagementService, "user");
+      if (!succeeded) return;
       // 安装/恢复会引入新技能与命令，与启停/卸载一样做一次收尾刷新。
       await refreshAfterPluginChange();
     },
@@ -277,10 +294,7 @@ export function PluginStorePage({
 
   const handleUpdatePlugin = useCallback(
     async (pluginId: string) => {
-      await updatePlugin(pluginId, pluginManagementService);
-      if (usePluginManagementStore.getState().error) {
-        return;
-      }
+      if (!(await updatePlugin(pluginId, pluginManagementService))) return;
       // 升级会同时替换 Skill、Command 与 MCP 定义；旧入口只刷新商店列表，
       // 已预热的草稿 session 继续携带旧版本甚至空能力，导致“升级成功”后新会话仍不可用。
       await refreshAfterPluginChange();
@@ -291,13 +305,13 @@ export function PluginStorePage({
   const handleCheckForUpdates = useCallback(async () => {
     const succeeded = await updateMarketplace(null, pluginManagementService);
     if (!succeeded) {
-      const message = usePluginManagementStore.getState().error;
+      const message = pluginStore.getState().error;
       if (message) {
         toast(message);
       }
       return;
     }
-    const pendingCount = usePluginManagementStore
+    const pendingCount = pluginStore
       .getState()
       .installedPlugins.filter((item) => isPluginUpdatePending(item.updateStatus)).length;
     if (pendingCount > 0) {
@@ -316,9 +330,7 @@ export function PluginStorePage({
     async (source: string) => {
       const succeeded = await addMarketplace(source, pluginManagementService);
       // 添加市场源的错误要和提交入口同层展示；否则全局错误条会被 Dialog 遮罩压到下面。
-      setAddMarketplaceError(
-        succeeded ? null : (usePluginManagementStore.getState().error ?? null),
-      );
+      setAddMarketplaceError(succeeded ? null : (pluginStore.getState().error ?? null));
       // 自定义市场不属于公开分段；添加成功后直接切到「个人」，让用户立刻看到刚加的来源。
       if (succeeded) setSegment("personal");
       return succeeded;
@@ -350,13 +362,40 @@ export function PluginStorePage({
   const actions: PluginStoreActions = useMemo(
     () => ({
       onOpenDetail: openDetail,
+      uiPluginIds,
+      onOpenUi: onOpenDraftUi
+        ? (item) =>
+            void pluginUi.open(
+              item.id,
+              item.info?.enabled
+                ? undefined
+                : async () => {
+                    if (!(await setEnabled(item.id, true, pluginManagementService, "workspace")))
+                      return false;
+                    await refreshAfterPluginChange();
+                    return true;
+                  },
+            )
+        : undefined,
       onInstall: (item) => void handleInstall(item),
       onUninstall: uninstall.requestUninstall,
       onUpdate: (pluginId) => void handleUpdatePlugin(pluginId),
-      operationId,
+      activeOperations,
       togglingPluginId: null,
     }),
-    [handleInstall, handleUpdatePlugin, openDetail, operationId, uninstall.requestUninstall],
+    [
+      handleInstall,
+      handleUpdatePlugin,
+      openDetail,
+      activeOperations,
+      uninstall.requestUninstall,
+      uiPluginIds,
+      onOpenDraftUi,
+      pluginUi,
+      setEnabled,
+      pluginManagementService,
+      refreshAfterPluginChange,
+    ],
   );
 
   if (!workspacePath) {
@@ -496,7 +535,9 @@ export function PluginStorePage({
                       data-testid="plugin-store-detail-update"
                       variant="outline"
                       size="sm"
-                      disabled={operationId === `plugin:update:${detailItem.id}`}
+                      disabled={activeOperations.some(
+                        (operation) => operation.id === `plugin:update:${detailItem.id}`,
+                      )}
                       onClick={() => void handleUpdatePlugin(detailItem.id)}
                     >
                       {intl.formatMessage({ id: "settings.plugins.detail.update" })}
@@ -530,7 +571,10 @@ export function PluginStorePage({
           items={items}
           marketplaces={marketplaces}
           actions={actions}
-          loading={loading || (operationId?.startsWith("marketplace:update:") ?? false)}
+          loading={
+            loading ||
+            activeOperations.some((operation) => operation.id.startsWith("marketplace:update:"))
+          }
           query={query}
           onQueryChange={setQuery}
           segment={segment}
@@ -539,6 +583,32 @@ export function PluginStorePage({
         />
       )}
 
+      <Dialog
+        open={pluginUi.surfaces.length > 1}
+        onOpenChange={(open) => {
+          if (!open) pluginUi.closeSelection();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {intl.formatMessage({ id: "settings.plugins.store.ui.select" })}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col gap-2">
+            {pluginUi.surfaces.map((surface) => (
+              <Button
+                key={`${surface.pluginId}:${surface.id}`}
+                variant="outline"
+                className="justify-start"
+                onClick={() => pluginUi.selectSurface(surface)}
+              >
+                {resolvePluginUiSurfaceTitle(surface.title, locale)}
+              </Button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
       <PluginUninstallConfirmDialog
         open={uninstall.pendingPlugin !== null}
         pluginName={
@@ -565,13 +635,13 @@ export function PluginStorePage({
         onRemoveMarketplace={(marketplace) =>
           void removeMarketplace(marketplace, pluginManagementService)
         }
-        operationId={operationId}
+        activeOperations={activeOperations}
       />
       <AddMarketplaceSourceDialog
         open={addSourceOpen}
         onOpenChange={setAddSourceOpen}
         onAddMarketplace={handleAddMarketplace}
-        operationId={operationId}
+        activeOperations={activeOperations}
         error={addMarketplaceError}
       />
     </div>

@@ -1,3 +1,14 @@
+import { SED_SAFE_FLAGS } from "./bash-readonly-policy-flags-text.js";
+
+const SED_QUIET_FLAGS = new Set(["-n", "--quiet", "--silent"]);
+const SED_ZERO_TERMINATED_FLAGS = new Set(["-z", "--zero-terminated"]);
+const SED_PRINT_COMMAND = /^(?:[1-9]\d*(?:,[1-9]\d*)?)?p$/u;
+const SED_UNSUPPORTED_SCRIPT_CHARACTERS = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+const SED_SUBSTITUTION_PREFIX = "s/";
+const SED_SUBSTITUTION_FLAGS = /^[gpimIM]*[1-9]?[gpimIM]*$/u;
+const SED_SUBSTITUTION_ESCAPES = new Set("/\\&123456789.^$*+?()[]{}|");
+const SED_SUBSTITUTION_DELIMITERS = 2;
+
 export function isSedInPlaceOption(word: string): boolean {
   return word.startsWith("-i") || word === "--in-place" || word.startsWith("--in-place=");
 }
@@ -48,39 +59,54 @@ function jqFilterIsDangerous(filter: string): boolean {
 }
 
 export function sedCommandIsDangerous(_commandText: string, args: readonly string[]): boolean {
-  let firstScriptSeen = false;
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index] ?? "";
-    if (!arg) continue;
-    if (isSedInPlaceOption(arg)) return true;
-    if (arg === "-e" || arg === "--expression") {
-      index += 1;
-      if (sedScriptWritesToFile(args[index] ?? "")) return true;
-      continue;
-    }
-    if (arg.startsWith("--expression=")) {
-      if (sedScriptWritesToFile(arg.slice("--expression=".length))) return true;
-      continue;
-    }
-    if (arg === "-l" || arg === "--line-length") {
-      index += 1;
-      continue;
-    }
-    if (arg.startsWith("--line-length=")) continue;
+  // 原先只排除 -i 和局部 w 语法，漏掉了脚本执行和替换写入；这里只接受完整的安全语法。
+  // 复用 Bash AST 的 argv，避免再次拆分 shell 文本产生解析差异。
+  let index = 0;
+  let quiet = false;
+  let zeroTerminated = false;
+  for (; index < args.length; index += 1) {
+    const arg = args[index]!;
     if (arg === "--") {
-      const script = args[index + 1] ?? "";
-      return sedScriptWritesToFile(script);
+      index += 1;
+      break;
     }
-    if (!arg.startsWith("-") && !firstScriptSeen) {
-      firstScriptSeen = true;
-      if (sedScriptWritesToFile(arg)) return true;
-    }
+    if (!arg.startsWith("-")) break;
+    const flags = arg.startsWith("--") ? [arg] : Array.from(arg.slice(1), (flag) => `-${flag}`);
+    if (flags.length === 0 || flags.some((flag) => !Object.hasOwn(SED_SAFE_FLAGS, flag)))
+      return true;
+    quiet ||= flags.some((flag) => SED_QUIET_FLAGS.has(flag));
+    zeroTerminated ||= flags.some((flag) => SED_ZERO_TERMINATED_FLAGS.has(flag));
   }
-  return false;
+
+  const script = args[index];
+  if (!script || SED_UNSUPPORTED_SCRIPT_CHARACTERS.test(script)) return true;
+  const files = args.slice(index + 1);
+  // GNU sed 会重排脚本后的选项；不能把后置 -e/-f/-i 当普通文件名跳过。
+  if (files.some((file) => file.startsWith("-") && file !== "-")) return true;
+  if (quiet && script.split(";").every((command) => SED_PRINT_COMMAND.test(command.trim()))) {
+    return false;
+  }
+  return quiet || zeroTerminated || files.length > 0 || !isReadonlySedSubstitution(script);
 }
 
-function sedScriptWritesToFile(script: string): boolean {
-  return /(?:^|[;{\n])\s*(?:[0-9,$!+~-]+)?\s*w(?:\s|$)/.test(script);
+function isReadonlySedSubstitution(script: string): boolean {
+  if (!script.startsWith(SED_SUBSTITUTION_PREFIX) || script.includes(";")) return false;
+  let delimiters = 0;
+  let lastDelimiter = -1;
+  for (let index = SED_SUBSTITUTION_PREFIX.length; index < script.length; index += 1) {
+    const character = script[index];
+    if (character === "\\") {
+      index += 1;
+      if (!SED_SUBSTITUTION_ESCAPES.has(script[index] ?? "")) return false;
+    } else if (character === "/") {
+      delimiters += 1;
+      lastDelimiter = index;
+    }
+  }
+  return (
+    delimiters === SED_SUBSTITUTION_DELIMITERS &&
+    SED_SUBSTITUTION_FLAGS.test(script.slice(lastDelimiter + 1))
+  );
 }
 
 export function dateCommandIsDangerous(_commandText: string, args: readonly string[]): boolean {

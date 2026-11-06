@@ -1,3 +1,4 @@
+import { runtimeCommandInputId } from "../command-queue.js";
 import { traceContextToLogContext } from "../deps.js";
 import type { RuntimeCommand, TaskNotificationRuntimeCommand } from "../command-queue.js";
 import { uuidv7 } from "@tcode/shared";
@@ -21,6 +22,10 @@ import type {
 } from "../types.js";
 
 export function enqueueRuntimeCommand(this: AgentRuntimeInternal, command: RuntimeCommand): void {
+  if (this.shuttingDown) {
+    if ("reject" in command) command.reject(createTurnCancelledError(this.shutdownSignal.reason));
+    return;
+  }
   this.runtimeCommandQueue.enqueue(command);
   if (command.mode === "task-notification") {
     this.logger?.info?.("Background task notification enqueued into runtime command queue", {
@@ -52,13 +57,15 @@ export async function drainRuntimeCommandQueue(this: AgentRuntimeInternal): Prom
         if (notificationCommands.length !== commands.length) {
           throw new Error("Runtime command queue returned a mixed task-notification batch");
         }
-        await runTaskNotificationBatch.call(this, notificationCommands);
+        await this.trackResidencyBlockingWork(
+          runTaskNotificationBatch.call(this, notificationCommands),
+        );
         continue;
       }
       if (commands.length !== 1) {
         throw new Error(`Runtime command queue returned an unsupported ${firstCommand.mode} batch`);
       }
-      await runRuntimeCommand.call(this, firstCommand);
+      await this.trackResidencyBlockingWork(runRuntimeCommand.call(this, firstCommand));
     }
   } finally {
     this.runtimeCommandDrainActive = false;
@@ -84,17 +91,6 @@ function dequeueNextRunnableBatch(this: AgentRuntimeInternal): readonly RuntimeC
   // 调度所有权，notification B 会抢先出队。匹配 command 出队与 lease 消费必须同一同步步。
   this.foregroundPromotionLease = undefined;
   return Object.freeze([removedPromotedCommand]);
-}
-
-function runtimeCommandInputId(command: RuntimeCommand): string | undefined {
-  if (
-    command.mode === "prompt" ||
-    command.mode === "target-continuation" ||
-    command.mode === "target-continuation-loop"
-  ) {
-    return command.options?.inputId;
-  }
-  return undefined;
 }
 
 export function hasActiveOrQueuedTurnWork(this: AgentRuntimeInternal): boolean {

@@ -1,3 +1,4 @@
+import { forkChildSessionId, assertForkBundleChildLocal } from "./fork-bundle-validation.js";
 import * as permissionFullAccessRepository from "./repositories/permission-full-access.js";
 import { DatabaseSync } from "node:sqlite";
 import type {
@@ -5,6 +6,7 @@ import type {
   ClaimLegacySessionWorkspaceInput,
   RepairLegacyRemoteSessionWorkspaceInput,
   RepairRemoteSessionPathsInput,
+  RebindSessionProjectIdentityInput,
   CreateScriptWorkflowActivityInput,
   CreateScriptWorkflowRunInput,
   CreateSessionTaskLinkInput,
@@ -17,10 +19,12 @@ import type {
   InputHistoryEntry,
   InputHistoryKind,
   InputHistoryStorePort,
+  RecallPreviousInputHistoryInput,
   ListSessionsInput,
   AppUsageQueryInput,
   AppUsageQueryResult,
   LocalSettingStorePort,
+  MessageCommitBundle,
   MessageId,
   MessageInfo,
   MessagePart,
@@ -99,128 +103,11 @@ import * as scriptWorkflowRunRepository from "./repositories/script-workflow-run
 import * as sessionEntryRepository from "./repositories/session-entries.js";
 import * as sessionInputRepository from "./repositories/session-inputs.js";
 import * as sessionRepository from "./repositories/sessions.js";
+import { rebindSessionProjectIdentity } from "./repositories/session-project-identity.js";
 import * as todoRepository from "./repositories/todos.js";
 import * as usageRepository from "./repositories/usage.js";
 import * as hubUsageRepository from "./repositories/hub-usage.js";
 import type { HubUsageBatchEntry } from "@tcode/shared";
-
-function forkChildSessionId(entry: SessionEntryInfo): SessionId | null {
-  if (!entry.data || typeof entry.data !== "object" || Array.isArray(entry.data)) return null;
-  const ack = (entry.data as Record<string, unknown>).ack;
-  if (!ack || typeof ack !== "object" || Array.isArray(ack)) return null;
-  const result = (ack as Record<string, unknown>).result;
-  if (!result || typeof result !== "object" || Array.isArray(result)) return null;
-  const sessionId = (result as Record<string, unknown>).sessionId;
-  return typeof sessionId === "string" && sessionId.length > 0 ? (sessionId as SessionId) : null;
-}
-
-function assertForkBundleChildLocal(bundle: ForkCommitBundle): void {
-  const childId = String(bundle.child.id);
-  const commandResult = bundle.commandFact.ack.result as unknown;
-  const result =
-    commandResult && typeof commandResult === "object" && !Array.isArray(commandResult)
-      ? (commandResult as Record<string, unknown>)
-      : null;
-  const sessionId = typeof result?.sessionId === "string" ? result.sessionId.trim() : "";
-  const isForkResult =
-    result?.type === "forkAssistant" ||
-    result?.type === "createSelectionSideSession" ||
-    (result?.type === "editUserQuery" && result.disposition === "fork");
-  if (!isForkResult || !sessionId || sessionId !== childId) {
-    // 缺失或非 fork 的 command result 会留下无法重放到 child 的幂等事实。
-    throw new Error("Fork bundle command result is missing, invalid, or not child-local");
-  }
-  const messageIds = new Set(bundle.messages.map((message) => String(message.info.id)));
-  const assertMessage = (value: unknown, field: string) => {
-    if (typeof value === "string" && !messageIds.has(value)) {
-      throw new Error(`Fork bundle ${field} is not child-local: ${value}`);
-    }
-  };
-  const targetIds = new Set<string>();
-  if (bundle.goal) targetIds.add(bundle.goal.source.targetID);
-  for (const message of bundle.messages) {
-    if (String(message.info.sessionID) !== childId) {
-      throw new Error("Fork bundle message session is not child-local");
-    }
-    if (message.info.role === "assistant" && !messageIds.has(String(message.info.parentID))) {
-      throw new Error("Fork bundle assistant parent is not child-local");
-    }
-    const anchor = message.info.anchor;
-    for (const id of anchor?.orderedMessageIds ?? []) {
-      assertMessage(id, "anchor orderedMessageId");
-    }
-    assertMessage(anchor?.boundaryMessageId, "anchor boundaryMessageId");
-    if (anchor?.goalBoundary?.kind === "snapshot") {
-      if (String(anchor.goalBoundary.target.sessionID) !== childId) {
-        throw new Error("Fork bundle anchor goal session is not child-local");
-      }
-      targetIds.add(anchor.goalBoundary.target.targetID);
-    }
-    for (const part of message.parts) {
-      if (
-        String(part.sessionID) !== childId ||
-        String(part.messageID) !== String(message.info.id)
-      ) {
-        throw new Error("Fork bundle part owner is not child-local");
-      }
-      if (part.type === "timeline") {
-        assertMessage(part.anchorMessageId, "timeline anchorMessageId");
-        if (part.timelineType === "context_compaction") {
-          assertMessage(part.summaryMessageId, "timeline summaryMessageId");
-        }
-        if (part.timelineType === "goal_verification") targetIds.add(part.targetId);
-      }
-      if (part.type === "compaction") {
-        assertMessage(part.tail_start_id, "compaction tail_start_id");
-        assertMessage(part.summaryMessageId, "compaction summaryMessageId");
-        const boundary = part.compactBoundary;
-        assertMessage(boundary?.lastSummarizedMessageId, "compact lastSummarizedMessageId");
-        for (const id of boundary?.summaryMessageIds ?? []) {
-          assertMessage(id, "compact summaryMessageId");
-        }
-        for (const id of boundary?.attachmentMessageIds ?? []) {
-          assertMessage(id, "compact attachmentMessageId");
-        }
-        for (const id of boundary?.hookResultMessageIds ?? []) {
-          assertMessage(id, "compact hookResultMessageId");
-        }
-        assertMessage(boundary?.preservedSegment?.headMessageId, "compact preserved head");
-        assertMessage(boundary?.preservedSegment?.anchorMessageId, "compact preserved anchor");
-        assertMessage(boundary?.preservedSegment?.tailMessageId, "compact preserved tail");
-      }
-      if (part.type === "tool" && part.state.status === "completed") {
-        for (const attachment of part.state.attachments ?? []) {
-          if (
-            String(attachment.sessionID) !== childId ||
-            String(attachment.messageID) !== String(message.info.id)
-          ) {
-            throw new Error("Fork bundle tool attachment owner is not child-local");
-          }
-        }
-      }
-    }
-  }
-  if (bundle.goal && String(bundle.goal.source.sessionID) !== childId) {
-    throw new Error("Fork bundle goal session is not child-local");
-  }
-  for (const entry of bundle.entries) {
-    if (String(entry.sessionID) !== childId) {
-      throw new Error("Fork bundle verifier entry session is not child-local");
-    }
-    const data =
-      entry.data && typeof entry.data === "object" && !Array.isArray(entry.data)
-        ? (entry.data as Record<string, unknown>)
-        : {};
-    const payload =
-      data.payload && typeof data.payload === "object" && !Array.isArray(data.payload)
-        ? (data.payload as Record<string, unknown>)
-        : {};
-    assertMessage(payload.anchorAssistantMessageId, "verifier assistant anchor");
-    if (typeof payload.targetId === "string" && !targetIds.has(payload.targetId)) {
-      throw new Error("Fork bundle verifier target is not child-local");
-    }
-  }
-}
 
 const deferredStartup = Symbol("deferredSqliteStartup");
 
@@ -404,6 +291,7 @@ export class SqliteSessionStore
   }
 
   async commitForkBundle(bundle: ForkCommitBundle): Promise<SessionInfo> {
+    // 同一连接事务内不 await，避免 fork 失败时撤销其他会话已成功的写入。
     this.throwBeforeWrite();
     const { child, commandFact, initialInput } = bundle;
     if (
@@ -438,14 +326,14 @@ export class SqliteSessionStore
       this.maybeThrowForkCommitFault("afterChild");
       for (const message of bundle.messages) {
         const messageSource = bundle.copySources?.messages[message.info.id];
-        await messageRepository.saveMessage(
+        messageRepository.saveMessage(
           this.db,
           message.info,
           messageSource ? { sessionID: child.parentID, id: messageSource } : undefined,
         );
         for (const part of message.parts) {
           const partSource = bundle.copySources?.parts[part.id];
-          await messageRepository.savePart(
+          messageRepository.savePart(
             this.db,
             part,
             partSource ? { sessionID: child.parentID, id: partSource } : undefined,
@@ -466,7 +354,7 @@ export class SqliteSessionStore
       }
       this.maybeThrowForkCommitFault("afterEntries");
       if (initialInput) {
-        await sessionInputRepository.saveSessionInput(this.db, initialInput);
+        sessionInputRepository.saveSessionInput(this.db, initialInput);
       }
       this.maybeThrowForkCommitFault("afterInput");
       const now = Date.now();
@@ -485,6 +373,36 @@ export class SqliteSessionStore
       this.maybeThrowForkCommitFault("beforeCommit");
       this.db.exec("commit");
       return persistedChild;
+    } catch (error) {
+      this.db.exec("rollback");
+      throw error;
+    }
+  }
+
+  async commitMessageBundle(bundle: MessageCommitBundle): Promise<void> {
+    this.throwBeforeWrite();
+    const sessionID = String(bundle.sessionID);
+    for (const message of bundle.messages) {
+      if (
+        String(message.info.sessionID) !== sessionID ||
+        message.parts.some(
+          (part) =>
+            String(part.sessionID) !== sessionID ||
+            String(part.messageID) !== String(message.info.id),
+        )
+      ) {
+        throw new Error("Message bundle record does not belong to the bundle session");
+      }
+    }
+    this.db.exec("begin immediate");
+    try {
+      for (const message of bundle.messages) {
+        messageRepository.saveMessage(this.db, message.info);
+        for (const part of message.parts) {
+          messageRepository.savePart(this.db, part);
+        }
+      }
+      this.db.exec("commit");
     } catch (error) {
       this.db.exec("rollback");
       throw error;
@@ -522,9 +440,9 @@ export class SqliteSessionStore
         return existing;
       }
       const persisted = sessionRepository.createSession(this.db, session);
-      await messageRepository.saveMessage(this.db, contextMessage.info);
+      messageRepository.saveMessage(this.db, contextMessage.info);
       for (const part of contextMessage.parts) {
-        await messageRepository.savePart(this.db, part);
+        messageRepository.savePart(this.db, part);
       }
       sessionEntryRepository.saveSessionEntry(this.db, provenance);
       this.db.exec("commit");
@@ -571,18 +489,18 @@ export class SqliteSessionStore
           ...(input.sourceId ? { sourceId: input.sourceId } : {}),
         },
       });
-      const contextMessage = (
-        await messageRepository.messages(this.db, { sessionID: input.sessionID })
-      ).find((message) => {
-        const metadata = message.info.metadata;
-        return Boolean(
-          metadata &&
-          typeof metadata === "object" &&
-          (metadata as Record<string, unknown>).contextId === input.contextId,
-        );
-      });
+      const contextMessage = messageRepository
+        .messages(this.db, { sessionID: input.sessionID })
+        .find((message) => {
+          const metadata = message.info.metadata;
+          return Boolean(
+            metadata &&
+            typeof metadata === "object" &&
+            (metadata as Record<string, unknown>).contextId === input.contextId,
+          );
+        });
       if (contextMessage) {
-        await messageRepository.saveMessage(this.db, {
+        messageRepository.saveMessage(this.db, {
           ...contextMessage.info,
           metadata: {
             ...contextMessage.info.metadata,
@@ -603,6 +521,19 @@ export class SqliteSessionStore
     return sessionRepository.updateSession(this.db, input);
   }
 
+  /** 只读查询根会话和附属后代，不启动运行实例。 */
+  async listOwnedSessionTrees(sessionIDs: SessionId[]): Promise<Map<SessionId, SessionId[]>> {
+    return sessionRepository.listOwnedSessionTrees(this.db, sessionIDs);
+  }
+  /** 以实际part内容查找跨会话附件引用。 */
+  async listArtifactReferrers(sessionIDs: SessionId[]): Promise<Map<SessionId, SessionId[]>> {
+    return sessionRepository.listArtifactReferrers(this.db, sessionIDs);
+  }
+  /** 文件先删成功后，以同一同步事务永久删除所有所属数据库行。 */
+  async purgeSessions(sessionIDs: SessionId[]): Promise<void> {
+    this.throwBeforeWrite();
+    sessionRepository.purgeSessions(this.db, sessionIDs);
+  }
   async getSession(sessionID: SessionId): Promise<SessionInfo | null> {
     return sessionRepository.getSession(this.db, sessionID);
   }
@@ -626,6 +557,12 @@ export class SqliteSessionStore
   async repairRemoteSessionPaths(input: RepairRemoteSessionPathsInput): Promise<boolean> {
     this.throwBeforeWrite();
     return sessionRepository.repairRemoteSessionPaths(this.db, input);
+  }
+
+  /** 项目身份与同会话输入历史在同一同步事务中变更，不触碰旧项目授权。 */
+  async rebindSessionProjectIdentity(input: RebindSessionProjectIdentityInput): Promise<boolean> {
+    this.throwBeforeWrite();
+    return rebindSessionProjectIdentity(this.db, input);
   }
 
   async saveMessage(
@@ -893,10 +830,9 @@ export class SqliteSessionStore
     return inputHistoryRepository.recordInputHistory(this.db, input);
   }
 
-  async recallPreviousInputHistory(input: {
-    projectID: ProjectId;
-    skip?: number;
-  }): Promise<InputHistoryEntry | null> {
+  async recallPreviousInputHistory(
+    input: RecallPreviousInputHistoryInput,
+  ): Promise<InputHistoryEntry | null> {
     return inputHistoryRepository.recallPreviousInputHistory(this.db, input);
   }
 

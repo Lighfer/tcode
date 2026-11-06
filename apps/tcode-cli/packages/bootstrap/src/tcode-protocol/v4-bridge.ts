@@ -67,7 +67,6 @@ import {
   createSessionId,
 } from "@tcode/contracts";
 import type {
-  CollaborationMode,
   DynamicWorkflowRunProgressPayload,
   EventId,
   ForkCommitBundle,
@@ -91,6 +90,7 @@ import {
 import {
   afterStateMutation,
   createSessionRecordForV4,
+  closeSession,
   ensureSessionModelAvailableForNextTurn,
   listSessionSubagents,
   registerForkedSession,
@@ -126,14 +126,6 @@ function sessionUsageSeedFromRuntimeContextUsage(
       ...(contextUsage.breakdown ? { breakdown: contextUsage.breakdown } : {}),
     },
   };
-}
-
-const STABLE_FORK_MODES = new Set<CollaborationMode>(["plan", "build", "edit", "yolo", "auto"]);
-
-function stableForkMode(value: string, fallback: CollaborationMode): CollaborationMode {
-  return STABLE_FORK_MODES.has(value as CollaborationMode)
-    ? (value as CollaborationMode)
-    : fallback;
 }
 
 function modelSelectionWithOptionFallback(
@@ -1078,23 +1070,11 @@ export function createConversationV4Gateway(
       await afterStateMutation(context, record as TCodeProtocolSessionRecord, reason);
       await autoDrainV4QueueIfReady(record as TCodeProtocolSessionRecord);
     },
-    // deleteSession 的执行面：内联旧 closeSession op 的 4 步（不 import 旧 op——
-    // 语义与 server-operations.ts closeSession 对齐，随会话注册表归 v4 后收编）。
+    // V4与legacy共用原physical owner；不能在bridge再直接释放同一App。
     closeSession: async (sessionId) => {
-      const record = context.sessions.get(sessionId);
-      if (!record) {
-        // handler 已校验存在性；此处只兜并发竞态（重复删除幂等成功）。
+      if (!context.sessions.has(sessionId) && !context.sessionLifecycle?.isOperating(sessionId))
         return;
-      }
-      record.unsubscribe?.();
-      await record.app.close?.();
-      // v4 通道：会话关闭同时清 publisher / 订阅调度；重开会话走 snapshot 冷启动。
-      // disposeSession 必须在注册表删除之前调用——
-      // gateway 靠 getSessionWorkspaceId（读 context.sessions）定位 workspace 才能把
-      // session.removed 推给 sessions-index 订阅者；先 delete 再 dispose 时 workspaceId
-      // 恒为 null，删除会话后侧栏列表项永不消失（e2e conversation-session-v4-sidebar 抓出）。
-      context.v4Gateway?.disposeSession(sessionId);
-      context.sessions.delete(sessionId);
+      await closeSession(context, { sessionId });
     },
     // createSession 的执行面：record 建立/事件接线/catalog 同步/失败自清理全在旧
     // createSession op 内（半初始化 record 的回收顺序修过 bug，不重复实现）。
@@ -1212,7 +1192,7 @@ export function createConversationV4Gateway(
       await registerCommittedForkBestEffort(context, record, fork, {
         commandId: sourceCommandId,
         runtimeConfig: {
-          mode: stableForkMode(boundary.info.mode, record.app.getMode()),
+          mode: record.app.getMode(),
           model: modelSelection ? `${modelSelection.providerId}/${modelSelection.modelId}` : "",
           ...(modelSelection?.options?.reasoningLevel
             ? { thoughtLevel: modelSelection.options.reasoningLevel }
@@ -1443,7 +1423,14 @@ export function createConversationV4Gateway(
   };
   return new ConversationV4Gateway({
     cliVersion: context.deps.version,
-    sessionExists: (sessionId) => context.sessions.has(sessionId),
+    sessionExists: (sessionId) => {
+      const record = context.sessions.get(sessionId);
+      return (
+        !!record &&
+        !record.retiring &&
+        (!context.sessionLifecycle || context.sessionLifecycle.isReady(sessionId))
+      );
+    },
     onDebug: (message) => log?.debug(message),
     onTargetCompleted: (sessionId) => {
       const record = context.sessions.get(sessionId);
@@ -1507,7 +1494,7 @@ export function createConversationV4Gateway(
         mode: record.app.getMode(),
         planEnabled: record.app.runtime.getPlanEnabled(),
         workMode: record.app.runtime.getWorkMode?.() ?? "coding",
-        ...(record.app.runtime.lastPermissionGrantId
+        ...(record.app.getMode() === "yolo" && record.app.runtime.lastPermissionGrantId
           ? { permissionGrant: { interactionId: record.app.runtime.lastPermissionGrantId } }
           : {}),
       };

@@ -8,4 +8,4 @@ HTTP 静态资源适配器仅返回配置的 staticRoot 内文件。路径先解
 
 ## 验收
 
-合成静态目录与根外标记置于 .codex-runtime；覆盖合法文件、目录首页、SPA、编码盘符、跨盘、UNC 和遍历。真实 HTTP 结果不得包含标记内容。合成日志覆盖 Header、Cookie、PEM、短密钥完整边界、URL、绝对路径、结构参数和 ANSI，连接结束后的日志不再发送。
+合成静态目录与根外标记置于 .agent-runtime；覆盖合法文件、目录首页、SPA、编码盘符、跨盘、UNC 和遍历。真实 HTTP 结果不得包含标记内容。合成日志覆盖 Header、Cookie、PEM、短密钥完整边界、URL、绝对路径、结构参数和 ANSI，连接结束后的日志不再发送。

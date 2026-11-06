@@ -162,9 +162,14 @@ export function parseDockerContainerList(rawOutput: string): DockerContainerInfo
     });
 }
 
+/** 探测实际daemon，保留CLI原始失败原因供连接入口使用。 */
+export async function probeDockerDaemon(): Promise<void> {
+  await execDocker(["version", "--format", "{{.Server.Version}}"]);
+}
+
 export async function isDockerAvailable(): Promise<boolean> {
   try {
-    await execDocker(["version", "--format", "{{.Server.Version}}"]);
+    await probeDockerDaemon();
     return true;
   } catch {
     // 之前只把“docker 命令不存在”视为不可用，daemon 未启动时仍会误判成可用，

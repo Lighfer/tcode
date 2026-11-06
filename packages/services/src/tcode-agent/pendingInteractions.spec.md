@@ -1,0 +1,7 @@
+# Host待处理交互镜像
+
+`pendingPermissions`与`pendingUserInputs`只用于反向请求去重和本地诊断，不是CLI权限等待者的事实所有者。业务键沿workspace identity、sessionId与requestId生成，同一业务请求重发只替换协议请求ID，不重复发给UI。
+
+同一client收到合法`permission.resolved`或`userInput.resolved`事实时，以其requestId移除对应镜像；取消同样以CLI发布的终态处理。旧client、不同identity或不同session的终态不能删除当前请求，仍执行既有事件去重/顺序投影。旧协议没有requestId的终态不猜测关联，沿原client失效/整体dispose清理。不能因关闭tab删除CLI权限或伪造授权。
+
+验收以真实Host service和独立stdio测试进程发反向请求/终态：重发不增加计数，两identity同session/request保持隔离，正常或取消终态后计数回落，另一个identity保持。实际CLI取消及投影链另由runtime验收，诊断计数不当作活跃等待者数量。

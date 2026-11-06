@@ -33,8 +33,8 @@ export interface SessionResidentPoolHost {
   listSessionIds(): string[];
   readResidencyFacts(sessionId: string): SessionResidencyFacts | null;
   /**
-   * 首个同步执行片必须把 session 从 resident registry 摘除；返回 Promise 只等待
-   * app.close 等异步收尾。
+   * 首个同步执行片必须阻止该实例重新准入；只有实际资源释放成功才摘除registry。
+   * 返回Promise覆盖完整关闭，pool共享该flight而不持有物理资源。
    */
   deactivate(sessionId: string): Promise<void>;
   onDeactivated?(sessionId: string, decision: SessionDeactivationDecision): void;
@@ -64,6 +64,7 @@ export class SessionResidentPool {
   private readonly operationLeaseCounts = new Map<string, number>();
   private readonly inFlightDeactivations = new Map<string, Promise<void>>();
   private activeOperationCount = 0;
+  private storageMaintenance?: { promise: Promise<void>; release(): void };
   private rebalancing = false;
 
   constructor(
@@ -95,6 +96,8 @@ export class SessionResidentPool {
    * 回收并发；按 session 计数表达精确所有权并参与该 session 的 eligibility。
    */
   async acquireOperation(sessionIdsInput?: string | readonly string[]): Promise<() => void> {
+    // 新请求在同一所有者的文件维护门后准入；响应不走此入口，仍可完成已有反向 RPC。
+    while (this.storageMaintenance) await this.storageMaintenance.promise;
     const sessionIds = [
       ...new Set(
         (typeof sessionIdsInput === "string" ? [sessionIdsInput] : (sessionIdsInput ?? [])).filter(
@@ -133,6 +136,29 @@ export class SessionResidentPool {
     }
   }
 
+  /**
+   * 仅在没有在途请求或去激活时取得存储独占。忙时明确拒绝本次清理，不能等待读者而堵住其交互应答。
+   * 调用者必须在真实 IO 结算后的 finally 释放；purge 自身不得先持有普通 operation。
+   */
+  tryAcquireStorageMaintenance(): (() => void) | undefined {
+    if (
+      this.storageMaintenance ||
+      this.activeOperationCount > 0 ||
+      this.inFlightDeactivations.size > 0
+    )
+      return undefined;
+    const completion = Promise.withResolvers<void>();
+    this.storageMaintenance = { promise: completion.promise, release: completion.resolve };
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.storageMaintenance = undefined;
+      completion.resolve();
+      this.rebalance();
+    };
+  }
+
   touch(sessionId: string, usedAt = this.now()): void {
     if (!Number.isFinite(usedAt)) return;
     const previous = this.lastTouchedAt.get(sessionId);
@@ -146,7 +172,7 @@ export class SessionResidentPool {
 
   /** sampler 与 request-release 共用的 TTL / 高低水位收敛入口。 */
   rebalance(): void {
-    if (this.activeOperationCount > 0 || this.rebalancing) return;
+    if (this.storageMaintenance || this.activeOperationCount > 0 || this.rebalancing) return;
     this.rebalancing = true;
     try {
       const observedAt = this.now();

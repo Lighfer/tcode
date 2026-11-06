@@ -68,6 +68,7 @@ export interface RuntimeTaskSnapshot extends SubagentTaskSnapshot {
 }
 
 export interface RuntimeTaskRegistry {
+  subscribe?(listener: () => void): () => void;
   all(): Record<string, RuntimeTaskSnapshot>;
   get(id: string): RuntimeTaskSnapshot | undefined;
   drainMessages(id: string): RuntimeTaskPendingMessage[];
@@ -106,7 +107,21 @@ const TERMINAL_STATUSES = new Set<RuntimeTaskSnapshot["status"]>([
   "lost",
 ]);
 
+/** 当前 Runtime 后台任务的唯一登记表；订阅在同一同步片收到变更。 */
 export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
+  private readonly listeners = new Set<() => void>();
+
+  /** 订阅任务结算；返回的函数释放监听，不回放旧任务。 */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private changed(): void {
+    for (const listener of this.listeners) listener();
+  }
   private activeBranchGeneration = 0;
   private readonly backgroundWaiters = new Map<string, Set<RuntimeTaskWaiter>>();
   private readonly tasks = new Map<string, RuntimeTaskSnapshot>();
@@ -120,6 +135,7 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
     this.tasks.set(stamped.taskId, stamped);
     this.resolveIfTerminal(stamped.taskId, stamped);
     this.resolveIfBackgrounded(stamped.taskId, stamped);
+    this.changed();
   }
 
   setActiveBranchGeneration(generation: number): void {
@@ -136,6 +152,7 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
     this.tasks.set(id, next);
     this.resolveIfTerminal(id, next);
     this.resolveIfBackgrounded(id, next);
+    this.changed();
     return next;
   }
 
@@ -145,6 +162,7 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
     const next: RuntimeTaskSnapshot = { ...task, isBackgrounded: true };
     this.tasks.set(id, next);
     this.resolveBackgroundWaiters(id, next);
+    this.changed();
     return true;
   }
 
@@ -152,6 +170,7 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
     this.tasks.delete(id);
     this.resolveTerminalWaiters(id, undefined);
     this.resolveBackgroundWaiters(id, undefined);
+    this.changed();
   }
 
   get(id: string): RuntimeTaskSnapshot | undefined {
@@ -174,6 +193,7 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
     if (!task || !task.pendingMessages || task.pendingMessages.length === 0) return [];
     const messages = task.pendingMessages;
     this.tasks.set(id, { ...task, pendingMessages: [] });
+    this.changed();
     return messages;
   }
 

@@ -1,3 +1,5 @@
+import { emptyOutcome, emptyComponents } from "./empty-components.js";
+import { resolveOfficePluginEnabled } from "../office-compat.js";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type {
@@ -6,7 +8,6 @@ import type {
   HookEventName,
   HookMatcherConfig,
   HookPluginContext,
-  PluginConfig,
   PluginDiagnostic,
   PluginDiscoverRequest,
   PluginHookDetail,
@@ -180,7 +181,11 @@ export class NodePluginAdapter implements PluginPort {
       const candidateDefaultEnabled =
         candidate.defaultEnabled ||
         (request.officialPluginsEnabledByDefault?.has(loaded.id) ?? false);
-      const enabled = resolveEnabled(request.config, loaded.id, candidateDefaultEnabled);
+      const enabled = resolveOfficePluginEnabled(
+        request.config,
+        loaded.id,
+        candidateDefaultEnabled,
+      );
       const dataPath = join(dataRoot, sanitizePluginId(loaded.id));
       // 只从启用后解析出的 component.mcpServers 生成 mcpServerNames，
       // 未启用插件的内置 MCP 就会在管理页完全不可见。这里先读取声明名给 UI 只读展示，
@@ -974,30 +979,4 @@ function readManifest(path: string, diagnostics: PluginDiagnostic[]): PluginMani
     });
     return null;
   }
-}
-
-function emptyOutcome(): PluginLoadOutcome {
-  return {
-    commandRoots: [],
-    diagnostics: [],
-    hooks: {},
-    mcpServers: {},
-    plugins: [],
-    skillRoots: [],
-  };
-}
-
-function emptyComponents(hookDetails: PluginHookDetail[] = []): PluginComponents {
-  return {
-    commandRoots: [],
-    hooks: {},
-    hookDetails,
-    mcpServers: {},
-    skillCount: 0,
-    skillRoots: [],
-  };
-}
-
-function resolveEnabled(config: PluginConfig, id: string, defaultEnabled: boolean): boolean {
-  return config.enabledPlugins[id] ?? defaultEnabled;
 }

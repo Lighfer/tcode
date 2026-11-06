@@ -14,6 +14,7 @@ export interface PluginUiCardProps {
   error: string | null;
   /** 侧栏模式撑满容器；内联模式按 height 固定。 */
   fill?: boolean;
+  visible?: boolean;
   loadingLabel: string;
   errorLabel: string;
   /** 错误态的"重新加载"；缺省不显示按钮。 */
@@ -27,8 +28,10 @@ export function PluginUiCard(props: PluginUiCardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     const node = containerRef.current;
-    if (node) return bindPluginUiPage(props.pageKey, node, props.fill === true);
-  }, [props.pageKey, props.fill]);
+    // 隐藏侧栏的浮层不继承父容器裁剪；同步撤销锚点，保留同一页面owner继续后台执行。
+    if (node && props.visible !== false)
+      return bindPluginUiPage(props.pageKey, node, props.fill === true);
+  }, [props.pageKey, props.fill, props.visible]);
 
   useLayoutEffect(() => {
     const node = containerRef.current;

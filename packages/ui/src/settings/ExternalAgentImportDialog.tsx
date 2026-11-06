@@ -1066,18 +1066,27 @@ function ImportResultRow({
   category: ImportResourceCategory;
   result: ImportItemResult;
 }) {
+  const errorMessage =
+    "errorMessage" in result && typeof result.errorMessage === "string"
+      ? result.errorMessage
+      : null;
   return (
     <div className="flex min-w-0 items-center gap-2.5 px-3 py-2">
       <ImportStatusBadge category={category} result={result} />
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate text-ui-base font-medium text-foreground">{result.name}</span>
-        {"version" in result && result.version ? (
-          <Badge
-            variant="outline"
-            className="h-5 border-border bg-surface px-1.5 font-mono text-ui-xs font-normal text-foreground-subtle"
-          >
-            {result.version.startsWith("v") ? result.version : `v${result.version}`}
-          </Badge>
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-ui-base font-medium text-foreground">{result.name}</span>
+          {"version" in result && result.version ? (
+            <Badge
+              variant="outline"
+              className="h-5 border-border bg-surface px-1.5 font-mono text-ui-xs font-normal text-foreground-subtle"
+            >
+              {result.version.startsWith("v") ? result.version : `v${result.version}`}
+            </Badge>
+          ) : null}
+        </div>
+        {errorMessage ? (
+          <p className="mt-1 break-words text-ui-sm text-destructive">{errorMessage}</p>
         ) : null}
       </div>
     </div>

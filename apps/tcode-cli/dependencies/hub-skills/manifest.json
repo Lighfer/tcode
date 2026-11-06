@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "verificationSha256": "b242b64f9eff66d43a2ceff453b8ba947d45e72758b65904480f4e00613c73d0",
+  "archives": [
+    {
+      "id": "archify",
+      "file": "archify.tcode-skill",
+      "version": "3.0.1",
+      "source": {
+        "repository": "https://github.com/tt-a1i/archify",
+        "commit": "7f483b61e8f68d0d5c3219d2c943c5381c8db0b1"
+      },
+      "publishedDownloadUrl": "http://192.168.9.164:51234/api/v1/client/skills/archify/packages/7c435253d11503807ae850eea209af4b6beed54354580b182f2b9bda4be3dc2d",
+      "bytes": 47497298,
+      "sha256": "7c435253d11503807ae850eea209af4b6beed54354580b182f2b9bda4be3dc2d",
+      "license": "MIT (Archify); MIT and bundled notices (Node.js)",
+      "role": "真实Hub已发布原字节固定输入，不是重新准备latest"
+    },
+    {
+      "id": "ui-ux-pro-max",
+      "file": "ui-ux-pro-max.tcode-skill",
+      "version": "1.0.0-50d8a7de0900",
+      "source": {
+        "repository": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+        "commit": "50d8a7de0900119855614541f15a1a616691eb33"
+      },
+      "publishedDownloadUrl": "http://192.168.9.164:51234/api/v1/client/skills/ui-ux-pro-max/packages/86fa180e5ca956bd522b323b6c03399f4972c351bcf98cc5ed5738b35ae94b2a",
+      "bytes": 13749605,
+      "sha256": "86fa180e5ca956bd522b323b6c03399f4972c351bcf98cc5ed5738b35ae94b2a",
+      "license": "MIT (UI UX Pro Max); PSF-2.0 and bundled notices (Python)",
+      "role": "真实Hub已发布原字节固定输入，不是重新准备latest"
+    }
+  ],
+  "licenses": [
+    {
+      "file": "archify.LICENSE.txt",
+      "license": "MIT",
+      "bytes": 1102,
+      "sha256": "b799ab081703e7821ae5096d2c1abdf14bbdc75e8ea1c4045998c36ed6db9706"
+    },
+    {
+      "file": "ui-ux-pro-max.LICENSE.txt",
+      "license": "MIT",
+      "bytes": 1075,
+      "sha256": "738f69dfa83db5c347c678fb9d90e560877059f0de93a327c39001bff92dc014"
+    },
+    {
+      "file": "node.LICENSE.txt",
+      "license": "MIT and bundled notices",
+      "bytes": 156926,
+      "sha256": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18"
+    },
+    {
+      "file": "python.LICENSE.txt",
+      "license": "PSF-2.0 and bundled notices",
+      "bytes": 33861,
+      "sha256": "62bec384df47b0328307db41455ff6ea2559e5546b394ac69148561b21703120"
+    }
+  ],
+  "sourceVerification": [
+    {
+      "id": "archify",
+      "upstream": "https://raw.githubusercontent.com/tt-a1i/archify/7f483b61e8f68d0d5c3219d2c943c5381c8db0b1/archify.zip",
+      "sourceFileCount": 106,
+      "allOriginalBytesEqual": true,
+      "archiveSha256": "8d6c7cd1ece91c7baf3722463e046883e60e1cdce5dfc3304bb36bfe4b868201"
+    },
+    {
+      "id": "ui-ux-pro-max",
+      "upstream": "https://api.github.com/repos/nextlevelbuilder/ui-ux-pro-max-skill/git/trees/50d8a7de0900119855614541f15a1a616691eb33?recursive=1",
+      "sourceFileCount": 74,
+      "allOriginalGitBlobIdsEqual": true,
+      "sourceCommit": "50d8a7de0900119855614541f15a1a616691eb33"
+    },
+    {
+      "runtime": "Node.js24.14.0",
+      "source": "https://nodejs.org/dist/v24.14.0/SHASUMS256.txt",
+      "sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "officialEqual": true
+    },
+    {
+      "runtime": "Python3.13.7",
+      "source": "https://www.python.org/ftp/python/3.13.7/python-3.13.7-embed-amd64.zip",
+      "archiveBytes": 10922561,
+      "archiveSha256": "f6cca216a359be84797cabb54149ce5e062afb16cc7567eb7fc51cacb2d86b65",
+      "officialFileCount": 33,
+      "officialOriginalBytesEqual": true,
+      "declaredChanges": [
+        "python313._pth enables import site",
+        "runtime-only sitecustomize.py"
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { localRuntimeNetworkCapture } from "#src/tcode-agent/localRuntimeNetworkCapture.js";
+import { computerUseOperationSidebandEnv } from "./tcodeAgentSidebandEnv.js";
 import { resolveTCodeAgentSpawnCwd } from "#src/tcode-agent/tcodeAgentSpawnCwd.js";
 import type { TCodeAgentStorageStartupSnapshot } from "#src/tcode-agent/tcodeAgent.js";
 /* eslint-disable max-lines -- tcodeAgentProcessManager 集中维护 agent 子进程启动、复用、超时回收和 runtime identity，拆分会扩大进程生命周期状态同步面 */
@@ -21,6 +22,8 @@ import {
   TCODE_AGENT_RUNTIME,
   TCODE_AGENT_PROVIDER,
   TCODE_RUNTIME_ENV_KEY,
+  TCODE_HOST_ELECTRON_VERSION_ENV,
+  isRemoteWorkspaceIdentity,
   resolveWorkspaceKey,
   resolveTCodeRuntimeEnv,
   sanitizeTCodeRuntimeEnv,
@@ -1059,6 +1062,12 @@ export class TCodeAgentProcessManager {
         [TCODE_RUNTIME_ENV_KEY]: runtimeEnv,
         ...spawnEnv,
         ...effectiveCommand.env,
+        ...computerUseOperationSidebandEnv(params.workspaceIdentity),
+        // 宿主版本只能来自Main→Host环境，用户命令env不能覆盖；远端执行不继承本机Electron事实。
+        [TCODE_HOST_ELECTRON_VERSION_ENV]:
+          params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity)
+            ? ""
+            : (process.env[TCODE_HOST_ELECTRON_VERSION_ENV] ?? ""),
         // 生成文件根目录由执行端 Host 唯一决定，保证 Agent 写入与 Host 读取授权一致。
         [GEN_UI_OUTPUT_ROOT_ENV]: join(getAppConfigDir(), GEN_UI_OUTPUT_DIRECTORY),
         // 身份/隔离语义使用 workspaceIdentity；cwd 继续使用 workspacePath。

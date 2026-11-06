@@ -104,11 +104,12 @@ export function getTerminalSessionCloseAction(
   return workspace.sessionIds.length === 1 ? "close-panel" : "close-session";
 }
 
+/** 删除标签与唯一descriptor；最后标签同时释放工作区槽位，PTY由卸载统一回收。 */
 export function closeTerminalSession(
   state: TerminalPanelState,
   sessionId: string,
 ): TerminalPanelState {
-  if (getTerminalSessionCloseAction(state, sessionId) !== "close-session") {
+  if (getTerminalSessionCloseAction(state, sessionId) === "none") {
     return state;
   }
 
@@ -121,11 +122,15 @@ export function closeTerminalSession(
   const closingIndex = workspace.sessionIds.indexOf(sessionId);
   const nextSessionIds = workspace.sessionIds.filter((id) => id !== sessionId);
   const fallbackSessionId = nextSessionIds[Math.max(0, closingIndex - 1)] ?? nextSessionIds[0];
+  const { [sessionId]: _closedSession, ...nextSessions } = state.sessions;
   if (!fallbackSessionId) {
-    return state;
+    const { [session.workspaceKey]: _closedWorkspace, ...nextWorkspaces } = state.workspaces;
+    return {
+      sessions: nextSessions,
+      workspaces: nextWorkspaces,
+    };
   }
 
-  const { [sessionId]: _closedSession, ...nextSessions } = state.sessions;
   return {
     sessions: nextSessions,
     workspaces: {

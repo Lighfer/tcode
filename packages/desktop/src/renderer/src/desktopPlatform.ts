@@ -8,6 +8,7 @@ export function createDesktopPlatform(options: {
   isLocalDevelopmentRuntime: boolean;
 }): IPlatformService {
   return {
+    canOpenLocalFiles: true,
     canSelectFilePath: true,
     // preload 端口须经既有平台工厂注入，否则真实桌面会误判插件页面与网络设置不可用。
     pluginSandbox: createDesktopPluginSandboxPlatform(),
@@ -28,6 +29,10 @@ export function createDesktopPlatform(options: {
     bindRemoteWorkspaceSessionContext: (context) =>
       window.tcode.bindRemoteWorkspaceSessionContext?.(context) ?? Promise.resolve(),
     disposeRemoteSession: (sessionId) => window.tcode.disposeRemoteSession(sessionId),
+    getRemoteProviderProvisioningStatus: (params) =>
+      window.tcode.getRemoteProviderProvisioningStatus(params),
+    retryRemoteProviderProvisioning: (params) =>
+      window.tcode.retryRemoteProviderProvisioning(params),
     isDockerAvailable: () => window.tcode.isDockerAvailable(),
     listWSLDistros: () => window.tcode.listWSLDistros(),
     listDockerContainers: () => window.tcode.listDockerContainers(),

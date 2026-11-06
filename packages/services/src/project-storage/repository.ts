@@ -225,6 +225,19 @@ export class ProjectRepository implements ProjectRepositoryContract {
           JSON.stringify(existing!.roots.map((root) => root.rootPath).sort())
       )
         throw new Error("project.restore-roots-mismatch");
+      if (input.reuseExistingRoot) {
+        if (this.remoteSingleRoot || existing || paths.length !== 1)
+          throw new Error("project.invalid-directory-open");
+        // 查找与插入共用写事务，避免多窗口同时打开目录创建重复容器；命中时保留已有编辑与排序。
+        const matches = this.db
+          .prepare(
+            "SELECT p.project_id FROM projects p JOIN project_roots r ON r.project_id=p.project_id WHERE p.host_id='local' AND p.deleted=0 AND r.root_path=? LIMIT 2",
+          )
+          .all(paths[0]!);
+        // 同目录可属于多个明确创建的项目；打开目录不能替用户选定其中一个。
+        if (matches.length > 1) throw new Error("project.ambiguous-existing-root");
+        if (matches[0]) return this.requireProject(String(matches[0].project_id));
+      }
       const primary =
         input.primaryRoot ??
         existing?.roots.find((root) => root.isPrimary && paths.includes(root.rootPath))?.rootPath ??

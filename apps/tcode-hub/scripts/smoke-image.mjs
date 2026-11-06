@@ -26,7 +26,7 @@ const USAGE = `用法: node scripts/smoke-image.mjs [选项]
 
   --platform <平台>   必须与构建机 docker 的原生架构一致（默认取原生架构）
   --skip-bundle       跳过 pnpm bundle（仅在 dist 刚构建完时使用）
-  --data-dir <目录>   测试数据目录，必须位于仓库 .codex-runtime 内；默认 hub-smoke/<时间戳>
+  --data-dir <目录>   测试数据目录，必须位于仓库 .agent-runtime 内；默认 hub-smoke/<时间戳>
   -h, --help          显示本说明`;
 
 async function waitUntilHealthy(runner, container) {
@@ -54,14 +54,14 @@ function removeQuietly(runner, args) {
 }
 
 async function resolveDataDir(input, id) {
-  const runtimeRoot = join(REPO_ROOT, ".codex-runtime");
+  const runtimeRoot = join(REPO_ROOT, ".agent-runtime");
   const dataDir = resolve(input ?? join(runtimeRoot, "hub-smoke", id));
   const inside = (root, target) => {
     const suffix = relative(root, target);
     return suffix && suffix.split(sep)[0] !== ".." && !isAbsolute(suffix);
   };
   if (!inside(runtimeRoot, dataDir))
-    throw new Error("数据目录必须位于仓库 .codex-runtime 内的隔离子目录");
+    throw new Error("数据目录必须位于仓库 .agent-runtime 内的隔离子目录");
   await mkdir(runtimeRoot, { recursive: true });
   const actualRoot = await realpath(runtimeRoot);
   let existing = dataDir;
@@ -70,7 +70,7 @@ async function resolveDataDir(input, id) {
       const actual = await realpath(existing);
       const target = resolve(actual, relative(existing, dataDir));
       if (!inside(actualRoot, target))
-        throw new Error("数据目录必须位于仓库 .codex-runtime 内，不能经符号链接越界");
+        throw new Error("数据目录必须位于仓库 .agent-runtime 内，不能经符号链接越界");
       break;
     } catch (error) {
       if (error.code !== "ENOENT") throw error;

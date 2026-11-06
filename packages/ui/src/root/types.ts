@@ -2,10 +2,15 @@ import type { IPlatformService } from "@tcode/shared";
 import type { UserInfo } from "@/lib/userInfo.js";
 import type { IServiceAccessor } from "@tcode/services";
 import type { ReactNode } from "react";
+import type { ProjectRemoteEntryActions } from "@/project-sidebar/index.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 
 export interface RootProps {
   services: IServiceAccessor;
+  /** 同页设备隔离，缺省沿用桌面命名空间。 */
+  composerClientNamespace?: string;
+  /** 保活终端的宿主生命周期身份；连接代理换代不改变该值。 */
+  terminalOwnerId?: string;
   platform: IPlatformService;
   /** 如果从 main 进程传入则跳过项目选择页 */
   initialWorkspaceAbsPath?: string;
@@ -42,6 +47,7 @@ export interface RootProps {
 }
 
 export interface WorkspaceSettingsLayerProps {
+  remoteProjectEntryActions?: ProjectRemoteEntryActions;
   workspaceScopedServices?: IServiceAccessor;
   isDesktop?: boolean;
   isMacDesktop?: boolean;

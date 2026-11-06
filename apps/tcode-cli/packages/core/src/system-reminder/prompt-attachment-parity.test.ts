@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { FilePart } from "@tcode/contracts";
+import { createPartId, createSessionId, createMessageId, type FilePart } from "@tcode/contracts";
 import { promptAttachmentReminderInputForFilePart } from "../agent/session-history-hydrator.js";
 import { promptAttachmentInputForResolvedAttachment } from "../runtime/helpers/conversation.js";
 import type { ResolvedTurnAttachment } from "../runtime/types.js";
@@ -30,6 +30,9 @@ const LIVE_ATTACHMENT = {
 } satisfies ResolvedTurnAttachment;
 
 const FILE_PART = {
+  id: createPartId("fixture"),
+  sessionID: createSessionId("fixture"),
+  messageID: createMessageId("fixture"),
   type: "file",
   mime: "text/plain",
   filename: "AGENTS.md",

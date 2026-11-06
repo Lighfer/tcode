@@ -19,10 +19,11 @@ import {
   type UserCommand,
   type TCodeCommand,
 } from "@tcode/shared";
-import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "@tcode/shared";
+import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS, resolveOfficePluginEnabled } from "@tcode/shared";
 import type { ICommandsService } from "./commands.js";
 import { CommandFileParser, type CommandFileFormat } from "./commandFileParser.js";
 import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
+import { updateJsonObjectFile } from "#src/fs/atomicFileUtils.js";
 
 function resolveUserHomeDir() {
   const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
@@ -124,7 +125,7 @@ function readCommandEnabledOverrides(config: Record<string, unknown>): Map<strin
   return overrides;
 }
 
-async function readCommandEnabledOverridesFromUserConfig(): Promise<Map<string, boolean>> {
+export async function readCommandEnabledOverridesFromUserConfig(): Promise<Map<string, boolean>> {
   return readCommandEnabledOverrides(await readUserCliConfig());
 }
 
@@ -152,6 +153,18 @@ function setCommandEnabledOverride(
     delete nextConfig.command;
   }
   return nextConfig;
+}
+
+/** 同步新建命令只改来源选择项的启用覆盖；严格读取现有配置，坏文件不降级为空。 */
+export async function setUserCommandEnabledOverrides(
+  entries: ReadonlyArray<{ filePath: string; enabled: boolean }>,
+): Promise<void> {
+  await updateJsonObjectFile(getUserCliConfigPath(), (config) =>
+    entries.reduce(
+      (next, entry) => setCommandEnabledOverride(next, entry.filePath, entry.enabled),
+      config,
+    ),
+  );
 }
 
 interface PluginConfigSummary {
@@ -393,7 +406,8 @@ async function resolvePluginCommandRootDescriptors(): Promise<PluginCommandRootD
     seenPluginIds.add(pluginId);
     const defaultEnabled =
       candidate.defaultEnabled || DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS.has(pluginId);
-    const enabled = config.enabledPlugins[pluginId] ?? defaultEnabled;
+    // 四办公拆分沿CLI的旧聚合继承规则，不因缓存仍在而重新贡献命令。
+    const enabled = resolveOfficePluginEnabled(config, pluginId, defaultEnabled);
     if (!enabled) {
       continue;
     }

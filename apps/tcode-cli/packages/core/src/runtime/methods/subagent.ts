@@ -4,12 +4,11 @@ import {
   SESSION_ENTRY_MODEL_SELECTION,
   parseModelSelectionValue,
 } from "@tcode/contracts";
-import type { SubagentRunOptions } from "@tcode/contracts";
-import { inheritPermissionMode } from "@tcode/contracts";
+import type { CollaborationMode, SubagentRunOptions, WorkspaceId } from "@tcode/contracts";
+import { inheritPermissionMode, restrictPermissionMode } from "@tcode/contracts";
+import { resolveExecutionState } from "@tcode/shared";
 import {
   defaultScheduler,
-  PermissionService,
-  defaultPermissionConfig,
   buildExploreAllowedTools,
   buildExploreAgentPrompt,
   createExploreSubagentPort,
@@ -70,7 +69,21 @@ export function createDefaultSubagentPort(
     return undefined;
   }
 
+  const ownedRuntimes = new Set<AgentRuntime>();
   return createExploreSubagentPort({
+    closeOwnedRuntimes: async () => {
+      const results = await Promise.allSettled(
+        [...ownedRuntimes].map(async (runtime) => {
+          await runtime.close();
+          ownedRuntimes.delete(runtime);
+        }),
+      );
+      const errors = results.flatMap((result) =>
+        result.status === "rejected" ? [result.reason] : [],
+      );
+      if (errors.length) throw new AggregateError(errors, "Subagent runtimes cleanup failed");
+      ownedRuntimes.clear();
+    },
     logger: this.logger,
     inactivityTimeoutMs: this.config.subagents?.inactivityTimeoutMs,
     autoBackgroundMs: this.config.subagents?.autoBackgroundMs,
@@ -97,6 +110,8 @@ export function createDefaultSubagentPort(
       });
     },
     runExploreAgent: async (request, options) => {
+      // 子执行接受时固定父级状态；异步加载期间的UI切换不能解除已接受的Plan约束。
+      const parentExecutionState = resolveExecutionState(this.config);
       request.reportActivity?.();
       const builtInExplore = isBuiltInExploreAgentProfile(request.profile);
       const agentsMdInstructions =
@@ -174,10 +189,14 @@ export function createDefaultSubagentPort(
       );
       validateSubagentMcpRequirements(request, childToolAllowlist, childMcpAccess);
       const childMode = resolveSubagentPermissionMode(
-        this.getPlanEnabled() ? "plan" : this.config.mode,
+        parentExecutionState.planEnabled ? "plan" : parentExecutionState.mode,
         request.permissionMode,
-        builtInExplore,
+        request.profile.permissionModeRestrictOnly === true,
       );
+      const childExecutionState = resolveExecutionState({
+        mode: childMode === "plan" ? parentExecutionState.mode : childMode,
+        planEnabled: childMode === "plan",
+      });
       const childCuaPolicy = createOfficialCuaPolicy(
         officialCuaServerNames,
         childMcpAccess.parentSnapshot?.tools ?? childMcpAccess.snapshot?.tools ?? [],
@@ -254,9 +273,8 @@ export function createDefaultSubagentPort(
       const childRuntime = new AgentRuntime(
         request.sessionId,
         {
-          // 旧 plan 枚举不包含基础权限；拆分后继承完整状态，避免被构造器回退成 build。
-          mode: childMode === "plan" ? this.config.mode : childMode,
-          planEnabled: childMode === "plan",
+          // 新建与冷恢复使用同一份按父级本次状态计算的权限。
+          ...childExecutionState,
           // 模型选择的影响不只在最终 request.model：MCS、内建搜索与 token/media 预算会在
           // child runtime 内按 default model 预先塑形。同步 child 因此必须把整套执行
           // 配置都指向父 turn 快照；runner 禁止它转后台，provider registry 则由父 turn
@@ -264,6 +282,11 @@ export function createDefaultSubagentPort(
           modelSelection: cloneModelSelection(childSelection),
           modelContextBudgetStrategy: this.config.modelContextBudgetStrategy,
           workingDirectory: request.workingDirectory,
+          // Bash cd只改变执行目录，不能改变child绑定的工作区身份。
+          workspacePath: this.config.workspacePath ?? request.workspaceRoot,
+          workspaceIdentity:
+            this.config.workspaceIdentity ??
+            (this.config.memory?.workspaceIdentity?.trim() as WorkspaceId | undefined),
           // 执行模型只由 child Active Model 投影进 Context；envInfo 不保存第二份模型事实。
           envInfo: childRuntimeEnvInfo,
           // Explore 子运行时之前没有继承主会话的流式配置，Protocol 桌面端虽已默认
@@ -315,6 +338,8 @@ export function createDefaultSubagentPort(
           // 可能晚于父 Tool/Turn 结束，只能作为独立 Trace 用 Link 保留因果关系。
           agentTelemetryCausationMode: request.background ? "linked_root" : "child",
           eventStore: this.eventStore,
+          // 公告取父子共用时钟，避免子任务沿用冻结日期。
+          now: this.now,
           sessionStore: deps.sessionStore,
           // 子 runtime 继承父的模型请求准入端口：subagent 的请求 provider 同样看得见，
           // 它们该与父一样喂治理器信号（父是 observer 则子也是 observer）。
@@ -336,10 +361,8 @@ export function createDefaultSubagentPort(
             parentToolCallId,
             enqueue: (input) => this.enqueueSubagentMessage(input),
           }),
-          // Explore 使用独立只读权限配置；general-purpose 和自定义 agent 继承父权限服务。
-          permissionService: builtInExplore
-            ? new PermissionService(defaultPermissionConfig)
-            : this.permissionService,
+          // Explore也必须继承父deny/allow和会话授权，不能重建默认权限绕过它们。
+          permissionService: this.permissionService,
           toolScheduler: deps.toolScheduler ?? defaultScheduler,
           executionPort: deps.executionPort,
           fileSystemPort: deps.fileSystemPort,
@@ -391,66 +414,68 @@ export function createDefaultSubagentPort(
         },
       );
 
-      const resumesExistingChild = request.resumeFromStore === true;
-      let previousSelection: ModelSelection | undefined;
-      if (resumesExistingChild) {
-        const persistedMessages = await this.sessionStore?.messages({
-          sessionID: request.sessionId,
-        });
-        // terminal resume 只恢复已有历史；模型初始化前失败不能变成一次空 session 创建。
-        if (!persistedMessages?.length) {
-          throw createCoreError(
-            CoreErrorType.SessionNotFound,
-            `No transcript found for agent ${request.agentId}`,
-            { recoverable: true },
-          );
-        }
-        const entries = await this.sessionStore?.sessionEntries?.({
-          sessionID: request.sessionId,
-          type: SESSION_ENTRY_MODEL_SELECTION,
-        });
-        previousSelection = parseModelSelectionValue(entries?.at(-1)?.data);
-        await childRuntime.resumeFromStore({
-          persistedMessages,
-          traceContext: request.traceContext,
-        });
-        // 恢复只导入历史；本轮 profile 选出的模型仍是执行权威，并更新冷恢复所用的选择记录。
-        await persistRuntimeModelSelection(
-          childRuntime as unknown as AgentRuntimeInternal,
-          childSelection,
-        );
-      } else {
-        // 父会话过去先发布 SubagentSpawned，child 的首轮 executeTurn 才落库。
-        // 并发派生时目录查询会在两者之间读到少一个 child。这里把持久化提升为发布前闸门。
-        await childRuntime.ensureSessionPersistedForExternalActivity(request.prompt, {
-          traceContext: request.traceContext,
-        });
-      }
-      await notifySessionReady();
-      if (
-        !resumesExistingChild ||
-        (previousSelection && !sameModelSelection(previousSelection, childSelection))
-      ) {
-        // 同模型恢复不重复插入分隔线；配置变化复用现有事件和 transcript 记录。
-        childRuntime.recordPendingModelChange({
-          ...(previousSelection
-            ? {
-                fromModel: previousSelection,
-                fromModelLabel: `${previousSelection.providerId}/${previousSelection.modelId}`,
-              }
-            : {}),
-          toModel: childSelection,
-          toModelLabel: `${childSelection.providerId}/${childSelection.modelId}`,
-        });
-        await childRuntime.emitModelSelected({
-          modelSelection: childSelection,
-          effectiveReasoningLevel: childModel.options.reasoningLevel,
-          previousModelSelection: previousSelection ?? null,
-          traceContext: request.traceContext,
-        });
-      }
-      request.registerMessageSink?.(createSubagentMessageSink(childRuntime, request));
+      ownedRuntimes.add(childRuntime);
       try {
+        const resumesExistingChild = request.resumeFromStore === true;
+        let previousSelection: ModelSelection | undefined;
+        if (resumesExistingChild) {
+          const persistedMessages = await this.sessionStore?.messages({
+            sessionID: request.sessionId,
+          });
+          // terminal resume 只恢复已有历史；模型初始化前失败不能变成一次空 session 创建。
+          if (!persistedMessages?.length) {
+            throw createCoreError(
+              CoreErrorType.SessionNotFound,
+              `No transcript found for agent ${request.agentId}`,
+              { recoverable: true },
+            );
+          }
+          const entries = await this.sessionStore?.sessionEntries?.({
+            sessionID: request.sessionId,
+            type: SESSION_ENTRY_MODEL_SELECTION,
+          });
+          previousSelection = parseModelSelectionValue(entries?.at(-1)?.data);
+          await childRuntime.resumeFromStore({
+            executionStateOverride: childExecutionState,
+            persistedMessages,
+            traceContext: request.traceContext,
+          });
+          // 恢复只导入历史；本轮 profile 选出的模型仍是执行权威，并更新冷恢复所用的选择记录。
+          await persistRuntimeModelSelection(
+            childRuntime as unknown as AgentRuntimeInternal,
+            childSelection,
+          );
+        } else {
+          // 父会话过去先发布 SubagentSpawned，child 的首轮 executeTurn 才落库。
+          // 并发派生时目录查询会在两者之间读到少一个 child。这里把持久化提升为发布前闸门。
+          await childRuntime.ensureSessionPersistedForExternalActivity(request.prompt, {
+            traceContext: request.traceContext,
+          });
+        }
+        await notifySessionReady();
+        if (
+          !resumesExistingChild ||
+          (previousSelection && !sameModelSelection(previousSelection, childSelection))
+        ) {
+          // 同模型恢复不重复插入分隔线；配置变化复用现有事件和 transcript 记录。
+          childRuntime.recordPendingModelChange({
+            ...(previousSelection
+              ? {
+                  fromModel: previousSelection,
+                  fromModelLabel: `${previousSelection.providerId}/${previousSelection.modelId}`,
+                }
+              : {}),
+            toModel: childSelection,
+            toModelLabel: `${childSelection.providerId}/${childSelection.modelId}`,
+          });
+          await childRuntime.emitModelSelected({
+            modelSelection: childSelection,
+            effectiveReasoningLevel: childModel.options.reasoningLevel,
+            previousModelSelection: previousSelection ?? null,
+            traceContext: request.traceContext,
+          });
+        }
+        request.registerMessageSink?.(createSubagentMessageSink(childRuntime, request));
         return await childRuntime.executeTurn(request.prompt, undefined, {
           abortSignal: options?.signal,
           // 子 Runtime 的首轮输入来自父 Agent，而不是真实用户直接输入；保留源事实，避免
@@ -465,20 +490,20 @@ export function createDefaultSubagentPort(
           reason: cancelled ? "subagent_cancelled" : "subagent_terminal",
           traceContext: request.traceContext,
         });
-        if (cancelled) {
-          await childRuntime.cancelRunningRuntimeBackgroundTasks({
-            reason: "subagent_cancelled",
-            traceContext: request.traceContext,
-          });
-        }
-        await childBrowserControlPort
-          ?.closeSession?.({ sessionId: request.sessionId, traceContext: request.traceContext })
-          .catch((error: unknown) => {
-            this.logger?.warn("Subagent browser session cleanup failed", {
+        // 执行结果与资源释放分开；失败保留句柄，最终 owner close 依据当时释放结果判断。
+        const released = cancelled ? childRuntime.close() : childRuntime.retire();
+        const release = released.then(
+          () => {
+            ownedRuntimes.delete(childRuntime);
+          },
+          (error: unknown) =>
+            this.logger?.warn("Subagent resource cleanup pending", {
+              event: "subagent.cleanup.pending",
+              childSessionId: request.sessionId,
               error: error instanceof Error ? error.message : String(error),
-              event: "browser.session_cleanup.failed",
-            });
-          });
+            }),
+        );
+        if (cancelled || !childRuntime.hasResidencyBlockingWork()) await release;
       }
     },
   });
@@ -536,21 +561,31 @@ function createSubagentOverrideModelFactory(
 function resolveSubagentPermissionMode(
   parentMode: AgentRuntimeInternal["config"]["mode"],
   permissionMode: ExploreSubagentRuntimeRequest["permissionMode"],
-  builtInExplore: boolean,
+  restrictOnly: boolean,
 ): AgentRuntimeInternal["config"]["mode"] {
+  // 父会话已接受的Plan是本次执行上限，用户profile也不能通过子工具隐式退出。
+  if (parentMode === "plan") return "plan";
+  // 修复原因：插件 profile 按用户级解析，声明 bypassPermissions 时父会话 build 的子会话
+  // 也会变成 yolo，模型生成的命令全部免审批。插件声明只能收紧：取父会话与声明中更严格的一个。
+  // 父会话未设置模式时按 build 比较，与 getMode 的默认值一致。
+  const applyDeclared = (mode: CollaborationMode): CollaborationMode =>
+    restrictOnly ? restrictPermissionMode(parentMode ?? "build", mode) : mode;
   switch (permissionMode) {
     case "bypassPermissions":
     case "dontAsk":
-      return inheritPermissionMode(parentMode, "yolo");
+      return applyDeclared(inheritPermissionMode(parentMode, "yolo"));
     case "acceptEdits":
-      return "edit";
+      return applyDeclared("edit");
     case "auto":
-      return "auto";
+      return applyDeclared("auto");
     case "plan":
-      return "plan";
+      return applyDeclared("plan");
     case "default":
     case undefined:
-      return inheritPermissionMode(parentMode, builtInExplore ? "yolo" : parentMode);
+      // 修复原因：内置 Explore 曾在这里固定为 yolo，只靠 prompt 约束只读；提示注入后模型可经
+      // Agent(Explore) 在 build 或 Plan 父会话下免审批执行任意 Bash。现在与其他 profile 一样继承
+      // 父会话模式与 Plan 状态，Bash 是否只读交给 shell AST 判定。
+      return parentMode;
     default:
       return parentMode;
   }

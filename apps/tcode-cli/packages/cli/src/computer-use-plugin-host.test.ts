@@ -11,7 +11,7 @@ import { runPluginHostCommand } from "./plugin-host-command.js";
 
 test("Hub 的共享宿主在导入前保留来源校验，并在 main 调用期间恢复 broker", async () => {
   const root = fileURLToPath(
-    new URL("../../../../../.codex-runtime/tests/computer-use/plugin-host/", import.meta.url),
+    new URL("../../../../../.agent-runtime/tests/computer-use/plugin-host/", import.meta.url),
   );
   await mkdir(root, { recursive: true });
   const entry = `${root}/server-${Date.now()}.mjs`;

@@ -1,3 +1,4 @@
+import { installRuntimeLifecycle } from "./lifecycle.js";
 import { sampleModel } from "./sample-model.js";
 import { activateDynamicWorkflowTools } from "./dynamic-workflow-activation.js";
 import { grantPermissionFullAccess } from "../permission-full-access.js";
@@ -260,6 +261,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.hasActiveOrQueuedTurnWork = hasActiveOrQueuedTurnWork;
   proto.hasResidencyBlockingWork = hasResidencyBlockingWork;
   proto.trackResidencyBlockingWork = trackResidencyBlockingWork;
+  installRuntimeLifecycle(proto);
   proto.acquireForegroundPromotionLease = acquireForegroundPromotionLease;
   proto.getActiveForegroundExecutionId = getActiveForegroundExecutionId;
   proto.releaseForegroundPromotionLease = releaseForegroundPromotionLease;
@@ -399,6 +401,4 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.drainMemoryExtractions = drainMemoryExtractions;
   proto.isProjectMemoryEnabled = isProjectMemoryEnabled;
   proto.activateDynamicWorkflowTools = activateDynamicWorkflowTools;
-
-  proto.sampleModel = sampleModel;
 }

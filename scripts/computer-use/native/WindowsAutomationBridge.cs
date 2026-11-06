@@ -63,7 +63,10 @@ public static class SelectionBridge {
     GetWindowThreadProcessId(window,out owner);
     if(owner!=(uint)request.pid) throw new ElementNotAvailableException();
     var parts=(request.reference??"").Split(':');
-    if(parts.Length!=3||parts[0]!="rt"||parts[1]!=request.pid.ToString(CultureInfo.InvariantCulture)) throw new ElementNotAvailableException();
+    // 新版原生引用附带代际；完整引用已由 helper 对当前窗口树验证，这里只提取 UIA runtime ID。
+    int generation;
+    if((parts.Length!=3&&parts.Length!=5)||parts[0]!="rt"||parts[1]!=request.pid.ToString(CultureInfo.InvariantCulture)||
+       (parts.Length==5&&(parts[3]!="generation"||!Int32.TryParse(parts[4],NumberStyles.None,CultureInfo.InvariantCulture,out generation)||generation<0))) throw new ElementNotAvailableException();
     var root=AutomationElement.FromHandle(window);
     var candidates=root.FindAll(TreeScope.Subtree,new PropertyCondition(AutomationElement.ProcessIdProperty,request.pid));
     AutomationElement element=null;

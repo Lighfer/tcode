@@ -3,7 +3,7 @@ import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import { applySubmissionExecutionState, sameModelSelection } from "./turn-model.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
 import { appendTurnRequestEntries } from "./turn-output-token-continuation.js";
-import { applyRuntimeExecutionState } from "../execution-state.js";
+import { applySubmissionPermissionMode } from "../submission-permission-mode.js";
 
 /**
  * 在合法的 model-step 边界最多消费一条 guide，并准备下一次 provider request。
@@ -28,10 +28,7 @@ export async function drainInlineGuideForNextRequest(
   appendTurnRequestEntries(state.turnRequestState, drained.runtimeEntries ?? []);
   // 固定执行模型只禁止切模，不应连带丢弃 Guide 的权限／Plan 意图。
   if (state.modelSelectionScope === "execution" && drained.intent) {
-    await applyRuntimeExecutionState(runtime, drained.intent, {
-      source: "command",
-      traceContext: state.turnTraceContext,
-    });
+    await applySubmissionPermissionMode(runtime, drained.intent, state.turnTraceContext);
   }
   const guideModel =
     state.modelSelectionScope === "execution"

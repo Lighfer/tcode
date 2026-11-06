@@ -24,7 +24,7 @@ export function UpdateReleaseNotesTooltip({
   releaseNotesTitle: string;
 }) {
   return (
-    <TooltipProvider>
+    <TooltipProvider disableHoverableContent={false}>
       <Tooltip key={`${locale}:${releaseNotesTitle}`}>
         <TooltipTrigger asChild>{children}</TooltipTrigger>
         <TooltipContent

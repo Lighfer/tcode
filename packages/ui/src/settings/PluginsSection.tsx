@@ -1,5 +1,8 @@
 /* eslint-disable max-lines -- 共享能力外壳聚合 Scope，并承载 Plugin tabs 与独立 Commands 入口。 */
 import { PluginAddMenu } from "@/settings/PluginAddMenu.js";
+import { PluginUpdateAllButton } from "./PluginUpdateAllButton.js";
+import { usePluginUpdateAll } from "./usePluginUpdateAll.js";
+import { isItemBusy } from "./pluginUpdateOperations.js";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Loader2,
@@ -72,7 +75,7 @@ import {
   resolveManagedPluginDisplay,
   resolvePluginDisplayName,
 } from "@/settings/pluginStoreListing.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab, type WorkspaceTabState } from "@/store/tabStore.js";
 import {
@@ -173,26 +176,25 @@ function PluginList({
   // Scope 可选择非激活 workspace，若继续从当前 ServiceProvider 取服务，
   // 会把 B 的路径发往 A 的 host。插件读写必须和 Scope target 共用同一服务解析结果。
   const { pluginManagementService } = targetServiceResolution.services;
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
-  const marketplaces = usePluginManagementStore((state) => state.marketplaces);
-  const marketplaceAvailabilityKnown = usePluginManagementStore(
-    (state) => state.marketplaceAvailabilityKnown,
-  );
-  const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const restorableBuiltins = usePluginManagementStore((state) => state.restorableBuiltins);
-  const loading = usePluginManagementStore((state) => state.loading);
-  const pluginDiagnostics = usePluginManagementStore((state) => state.diagnostics);
-  const currentWorkspacePath = usePluginManagementStore((state) => state.workspacePath);
-  const currentWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
-  const initialize = usePluginManagementStore((state) => state.initialize);
-  const setEnabled = usePluginManagementStore((state) => state.setEnabled);
-  const updatePlugin = usePluginManagementStore((state) => state.updatePlugin);
-  const configurePlugin = usePluginManagementStore((state) => state.configurePlugin);
-  const currentConfigScope = usePluginManagementStore((state) => state.configScope);
-  const resetPluginConfig = usePluginManagementStore((state) => state.resetPluginConfig);
-  const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
-  const operationId = usePluginManagementStore((state) => state.operationId);
+  const pluginStore = useScopedPluginManagementStore(pluginManagementService);
+  const plugins = pluginStore((state) => state.plugins);
+  const installedPlugins = pluginStore((state) => state.installedPlugins);
+  const marketplaces = pluginStore((state) => state.marketplaces);
+  const marketplaceAvailabilityKnown = pluginStore((state) => state.marketplaceAvailabilityKnown);
+  const availablePlugins = pluginStore((state) => state.availablePlugins);
+  const restorableBuiltins = pluginStore((state) => state.restorableBuiltins);
+  const loading = pluginStore((state) => state.loading);
+  const pluginDiagnostics = pluginStore((state) => state.diagnostics);
+  const currentWorkspacePath = pluginStore((state) => state.workspacePath);
+  const currentWorkspaceIdentity = pluginStore((state) => state.workspaceIdentity);
+  const initialize = pluginStore((state) => state.initialize);
+  const setEnabled = pluginStore((state) => state.setEnabled);
+  const updatePlugin = pluginStore((state) => state.updatePlugin);
+  const configurePlugin = pluginStore((state) => state.configurePlugin);
+  const currentConfigScope = pluginStore((state) => state.configScope);
+  const resetPluginConfig = pluginStore((state) => state.resetPluginConfig);
+  const togglingPluginId = pluginStore((state) => state.togglingPluginId);
+  const activeOperations = pluginStore((state) => state.activeOperations);
   const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null);
   const [pluginOptionsDrafts, setPluginOptionsDrafts] = useState<
     Record<string, Record<string, PluginOptionDraftValue>>
@@ -328,7 +330,7 @@ function PluginList({
       const succeeded = await setEnabled(pluginId, enabled, pluginManagementService, configScope);
       if (!succeeded) {
         toast(
-          usePluginManagementStore.getState().error ??
+          pluginStore.getState().error ??
             intl.formatMessage({ id: "settings.plugins.toggle.failed" }, { plugin: pluginLabel }),
           { variant: "warning" },
         );
@@ -355,7 +357,7 @@ function PluginList({
       const restored = await resetPluginConfig(pluginId, pluginManagementService, "workspace");
       if (!restored) {
         toast(
-          usePluginManagementStore.getState().error ??
+          pluginStore.getState().error ??
             intl.formatMessage({ id: "settings.plugins.toggle.failed" }, { plugin: pluginLabel }),
           { variant: "warning" },
         );
@@ -366,21 +368,37 @@ function PluginList({
     [intl, locale, pluginManagementService, plugins, resetPluginConfig, storeItemById],
   );
   const uninstall = usePluginUninstall({
+    store: pluginStore,
     pluginService: pluginManagementService,
     installedPlugins,
     plugins,
-    operationId,
+    activeOperations,
     onAfterUninstall: refreshAfterPluginChange,
   });
   const handleUpdatePlugin = useCallback(
     async (pluginId: string) => {
-      await updatePlugin(pluginId, pluginManagementService);
-      if (usePluginManagementStore.getState().error) return;
+      if (!(await updatePlugin(pluginId, pluginManagementService))) return;
       await refreshAfterPluginChange();
     },
     [pluginManagementService, refreshAfterPluginChange, updatePlugin],
   );
   const selectedPlugin = plugins.find((plugin) => plugin.id === selectedPluginId) ?? null;
+  const updateAllItems = useMemo(
+    () =>
+      [...scopedPluginGroups.installed, ...scopedPluginGroups.builtIn].flatMap((plugin) => {
+        const item = storeItemById.get(plugin.id);
+        return item ? [item] : [];
+      }),
+    [scopedPluginGroups, storeItemById],
+  );
+  const updateAll = usePluginUpdateAll({
+    store: pluginStore,
+    service: pluginManagementService,
+    targetKey: pluginSyncTargetKey,
+    configScope,
+    ready: targetServiceResolution.rpcReady,
+    items: storeItemById,
+  });
   // 插件自身 warning 诊断（如声明的技能路径扫描为空）：详情高级区展示，避免静默失败。
   const pluginWarningsForSelected = selectedPlugin
     ? pluginDiagnostics.filter(
@@ -459,7 +477,7 @@ function PluginList({
           ? (pluginId) => void handleResetPluginConfig(pluginId)
           : undefined,
       onUpdate: (pluginId) => void handleUpdatePlugin(pluginId),
-      operationId,
+      activeOperations,
       togglingPluginId,
     }),
     [
@@ -469,7 +487,7 @@ function PluginList({
       handleUpdatePlugin,
       onDetailOpenChange,
       onOpenPluginStore,
-      operationId,
+      activeOperations,
       togglingPluginId,
       uninstall.requestUninstall,
     ],
@@ -560,7 +578,7 @@ function PluginList({
                 <DropdownMenuContent align="end">
                   {canUpdatePluginItem(storeItemById.get(plugin.id)) ? (
                     <DropdownMenuItem
-                      disabled={operationId !== null}
+                      disabled={isItemBusy(plugin, actions)}
                       onSelect={() => void handleUpdatePlugin(plugin.id)}
                     >
                       <RefreshCw className="size-4" aria-hidden="true" />
@@ -571,7 +589,7 @@ function PluginList({
                   ) : null}
                   {configScope === "workspace" && plugin.enabledSource === "workspace" ? (
                     <DropdownMenuItem
-                      disabled={operationId !== null || togglingPluginId === plugin.id}
+                      disabled={isItemBusy(plugin, actions)}
                       onSelect={() => void handleResetPluginConfig(plugin.id)}
                     >
                       <RotateCcw className="size-4" aria-hidden="true" />
@@ -582,7 +600,7 @@ function PluginList({
                   ) : null}
                   <DropdownMenuItem
                     variant="destructive"
-                    disabled={operationId !== null}
+                    disabled={isItemBusy(plugin, actions)}
                     onSelect={() => uninstall.requestUninstall(plugin.id)}
                   >
                     <Trash2 className="size-4" aria-hidden="true" />
@@ -614,7 +632,7 @@ function PluginList({
                 data-testid="plugin-settings-enabled-switch"
                 data-plugin-id={plugin.id}
                 checked={plugin.enabled}
-                disabled={togglingPluginId === plugin.id}
+                disabled={isItemBusy(plugin, actions)}
                 aria-busy={togglingPluginId === plugin.id}
                 aria-label={intl.formatMessage(
                   {
@@ -741,7 +759,7 @@ function PluginList({
                   }
                   onSave={(plugin) => void savePluginOptions(plugin)}
                   onSetDraft={setPluginOptionDraft}
-                  operationId={operationId}
+                  activeOperations={activeOperations}
                   plugin={selectedPlugin}
                   scope={configScope}
                 />
@@ -810,6 +828,12 @@ function PluginList({
               </ControlHintTooltip>
             ) : null}
             <SettingsResourceHeaderActions onRefresh={() => void refreshAfterPluginChange()} />
+            <PluginUpdateAllButton
+              items={updateAllItems}
+              actions={actions}
+              pending={updateAll.pending}
+              onUpdateAll={(ids) => void updateAll.updateAll(ids)}
+            />
             {configScope === "user" ? (
               <>
                 <Button
@@ -915,6 +939,7 @@ function PluginList({
         onConfirm={() => void uninstall.confirmUninstall()}
       />
       <RemoteSyncDialogs
+        remoteSessionId={target?.remoteSessionId}
         canSyncSkills={false}
         canSyncMcp={false}
         canSyncPlugins={Boolean(connectedRemoteSyncTarget && target?.workspacePath)}

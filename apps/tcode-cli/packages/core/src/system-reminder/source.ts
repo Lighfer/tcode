@@ -20,6 +20,13 @@ export type SystemReminderProviderVisibility = "provider_visible" | "provider_hi
 export const SYSTEM_REMINDER_PREFIX_SOURCES = ["context_prefix", "skills_listing"] as const;
 
 export const SYSTEM_REMINDER_PERSISTED_SOURCES = [
+  "session_context",
+  "environment",
+  "model",
+  "output_style_instructions",
+  "date",
+  "read_truncation_notice",
+  "tool_hook_context",
   "agent_listing_delta",
   "todo_reminder",
   "task_status",
@@ -48,6 +55,7 @@ export const SYSTEM_REMINDER_PER_REQUEST_SOURCES = [
   "plan_mode_exit",
   "output_style",
   "date_change",
+  "silent_turn_reminder",
   "referenced_session_context",
   "model_anomaly",
   "prompt_attachment",
@@ -76,9 +84,9 @@ type DescriptorShape = Omit<SystemReminderSourceDescriptor, "source">;
 
 const SYSTEM_REMINDER_TAG_PATTERN = /<\/?system-reminder\b/i;
 const SYSTEM_REMINDER_NESTED_TAG_PATTERN = /<\/?system-reminder\b/gi;
-const SYSTEM_REMINDER_TRAILING_NEWLINE_SOURCES = new Set<SystemReminderSource>(["context_prefix"]);
 const NON_MID_CONVERSATION_SYSTEM_SOURCES = new Set<SystemReminderSource>([
   "context_prefix",
+  "session_context",
   "resume_referenced_session_context",
   // Fork 和辅助对话边界必须位于新问题之前；走 MCS 会被移到问题之后，改变上下文顺序。
   "conversation_fork",
@@ -90,6 +98,23 @@ const NON_MID_CONVERSATION_SYSTEM_SOURCES = new Set<SystemReminderSource>([
 ]);
 
 const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape> = {
+  session_context: descriptor("current_turn", "resume_history", true, "sr.session_context"),
+  environment: descriptor("current_turn", "resume_history", true, "sr.environment"),
+  model: descriptor("current_turn", "resume_history", true, "sr.model"),
+  output_style_instructions: descriptor(
+    "current_turn",
+    "resume_history",
+    true,
+    "sr.output_style_instructions",
+  ),
+  date: descriptor("current_turn", "resume_history", true, "sr.date"),
+  read_truncation_notice: descriptor(
+    "current_turn",
+    "resume_history",
+    true,
+    "sr.read_truncation_notice",
+  ),
+  tool_hook_context: descriptor("current_turn", "resume_history", true, "sr.tool_hook_context"),
   agent_listing_delta: descriptor("current_turn", "resume_history", true, "sr.agent_listing_delta"),
   incoming_message: descriptor("mid_turn_event", "mid_turn_event", true, "sr.incoming_message"),
   bot_topic_context: descriptor(
@@ -98,14 +123,20 @@ const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape>
     true,
     "sr.bot_topic_context",
   ),
-  context_prefix: descriptor("request_prefix", "request_prefix", true, "sr.context_prefix"),
-  skills_listing: descriptor("request_prefix", "request_prefix", true, "sr.skills_listing"),
+  context_prefix: descriptor("current_turn", "resume_history", true, "sr.context_prefix"),
+  skills_listing: descriptor("current_turn", "resume_history", true, "sr.skills_listing"),
   hook_context: descriptor("current_turn", "per_current_turn", true, "sr.hook_context"),
   memory_update: descriptor("current_turn", "per_current_turn", true, "sr.memory_update"),
   relevant_memory: descriptor("current_turn", "per_current_turn", true, "sr.relevant_memory"),
   runtime_mode: descriptor("current_turn", "per_current_turn", true, "sr.runtime_mode"),
   plan_mode_exit: descriptor("current_turn", "runtime_local", true, "sr.plan_mode_exit"),
   output_style: descriptor("current_turn", "per_current_turn", true, "sr.output_style"),
+  silent_turn_reminder: descriptor(
+    "current_turn",
+    "resume_history",
+    true,
+    "sr.silent_turn_reminder",
+  ),
   date_change: descriptor("current_turn", "runtime_local", true, "sr.date_change"),
   referenced_session_context: descriptor(
     "current_turn",
@@ -215,7 +246,7 @@ export function wrapSystemReminderForSource(
   }
   const wrapped = wrapSystemReminder(sanitizeSystemReminderBody(body));
 
-  return SYSTEM_REMINDER_TRAILING_NEWLINE_SOURCES.has(source) ? `${wrapped}\n` : wrapped;
+  return wrapped;
 }
 
 export function wrapSystemReminder(body: string | readonly string[]): string {

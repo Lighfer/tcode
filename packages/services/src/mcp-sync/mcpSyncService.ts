@@ -32,7 +32,7 @@ interface DirectoryMcpDescriptor {
   configKeyName: McpConfigKeyName;
 }
 
-interface UserMcpRecord {
+export interface UserMcpRecord {
   name: string;
   config: McpServerConfig;
   enabled: boolean;
@@ -70,6 +70,8 @@ const DIRECTORY_MCP_DESCRIPTORS: readonly DirectoryMcpDescriptor[] = [
 ];
 
 export interface McpSyncServiceDependencies {
+  /** 目标 Agent 的唯一信任写入入口；纯目录服务不提供替代授权。 */
+  setWorkspaceMcpTrust?: IMcpSyncService["setWorkspaceMcpTrust"];
   /**
    * MCP server 运行态状态检查的执行面。真实 connect/listTools 必须发生在
    * agent 进程（workspace 的 PATH/cwd 环境），host 侧没有可替代实现；无该依赖的
@@ -82,6 +84,14 @@ export function createMcpSyncService(
   dependencies: McpSyncServiceDependencies = {},
 ): IMcpSyncService {
   return {
+    async setWorkspaceMcpTrust(params) {
+      if (!dependencies.setWorkspaceMcpTrust) {
+        throw Object.assign(new Error("当前运行环境不支持工作区 MCP 信任审核"), {
+          code: "workspace_mcp_trust_unavailable",
+        });
+      }
+      return dependencies.setWorkspaceMcpTrust(params);
+    },
     async loadMcpFromUserDirectory(request) {
       return loadMcpFromUserDirectory(request);
     },
@@ -145,7 +155,7 @@ export function createMcpSyncService(
   };
 }
 
-function resolveUserHomeDir(): string {
+export function resolveUserHomeDir(): string {
   return process.env.HOME?.trim() || process.env.USERPROFILE?.trim() || homedir();
 }
 
@@ -169,7 +179,7 @@ function buildUserConfigPath(descriptor: DirectoryMcpDescriptor): string {
   return buildDirectoryConfigPath(descriptor, "user");
 }
 
-function getUsertcodeMcpConfigPath(): string {
+export function getUsertcodeMcpConfigPath(): string {
   return buildUserConfigPath(TCODE_MCP_DESCRIPTOR);
 }
 
@@ -197,7 +207,7 @@ function findDescriptorByLocation(location: SettingsDirectoryLocation): Director
   return descriptor;
 }
 
-async function collectEffectiveUserMcpRecords(): Promise<UserMcpRecord[]> {
+export async function collectEffectiveUserMcpRecords(): Promise<UserMcpRecord[]> {
   const tcodeRecords = await readUserMcpRecordsFromFile(TCODE_MCP_DESCRIPTOR);
   if (tcodeRecords.length > 0) {
     return sortMcpRecords(tcodeRecords);
@@ -451,15 +461,15 @@ function createCandidateId(record: UserMcpRecord): string {
     .digest("hex");
 }
 
-function normalizeMcpNameKey(name: string): string {
+export function normalizeMcpNameKey(name: string): string {
   return name.trim().toLowerCase();
 }
 
-function readServerEnabled(config: Record<string, unknown>): boolean {
+export function readServerEnabled(config: Record<string, unknown>): boolean {
   return config[ENABLED_KEY] !== false;
 }
 
-function setServerEnabled(config: McpServerConfig, enabled: boolean): McpServerConfig {
+export function setServerEnabled(config: McpServerConfig, enabled: boolean): McpServerConfig {
   // 启用是默认态，不落盘冗余字段；同时清掉可能残留的 legacy enable，
   // 避免再产出 enable:false + enabled:true 这类自相矛盾的配置。
   const { [LEGACY_ENABLE_KEY]: _legacyEnable, [ENABLED_KEY]: _enabled, ...rest } = config;
@@ -556,6 +566,22 @@ function writeServerMapToJson(
   };
 }
 
+/** 统一同步只读既有MCP配置所有者的规范化server map，不另建解析规则。 */
+export function readZcodeServerMap(
+  config: Record<string, unknown>,
+): Record<string, Record<string, unknown>> {
+  return migrateLegacyEnableFlag(readServerMapFromJson(config, TCODE_MCP_DESCRIPTOR.configKeyName))
+    .servers;
+}
+
+/** 在原对象上更新MCP字段，保留其它用户配置与未知字段。 */
+export function writeZcodeServerMap(
+  config: Record<string, unknown>,
+  servers: Record<string, Record<string, unknown>>,
+): Record<string, unknown> {
+  return writeServerMapToJson(config, TCODE_MCP_DESCRIPTOR.configKeyName, servers);
+}
+
 async function importMcpServers(params: {
   servers: McpSyncExportedServer[];
   localHomeDir: string;
@@ -628,7 +654,7 @@ async function importMcpServers(params: {
   return { results };
 }
 
-function rewriteFilesystemMcpConfig(
+export function rewriteFilesystemMcpConfig(
   name: string,
   config: McpServerConfig,
   paths: {
@@ -764,7 +790,7 @@ function joinRemotePath(remoteBasePath: string, relativePath: string): string {
   return posix.join(normalizedBasePath.replaceAll("\\", "/"), ...segments);
 }
 
-function cloneMcpConfig(config: McpServerConfig): McpServerConfig {
+export function cloneMcpConfig(config: McpServerConfig): McpServerConfig {
   return JSON.parse(JSON.stringify(config)) as McpServerConfig;
 }
 

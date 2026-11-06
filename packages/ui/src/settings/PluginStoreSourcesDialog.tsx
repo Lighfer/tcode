@@ -48,14 +48,14 @@ export function PluginStoreSourcesDialog({
   marketplaces,
   onUpdateMarketplace,
   onRemoveMarketplace,
-  operationId,
+  activeOperations,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   marketplaces: TCodePluginMarketplaceSummary[];
   onUpdateMarketplace: (marketplace: string) => void;
   onRemoveMarketplace: (marketplace: string) => void;
-  operationId: string | null;
+  activeOperations: ReadonlyArray<{ id: string }>;
 }) {
   const { intl, locale } = useTCodeIntl();
   const claudeCodePlugins = intl.formatMessage({
@@ -78,8 +78,12 @@ export function PluginStoreSourcesDialog({
             </p>
           ) : (
             sortedMarketplaces.map((marketplace) => {
-              const updating = operationId === `marketplace:update:${marketplace.id}`;
-              const removing = operationId === `marketplace:remove:${marketplace.id}`;
+              const updating = activeOperations.some(
+                (operation) => operation.id === `marketplace:update:${marketplace.id}`,
+              );
+              const removing = activeOperations.some(
+                (operation) => operation.id === `marketplace:remove:${marketplace.id}`,
+              );
               return (
                 <div
                   key={marketplace.id}

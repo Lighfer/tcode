@@ -11,6 +11,22 @@ import type { AgentRuntimeInternal } from "../internal.js";
 
 const MCP_SESSION_OAUTH_AUTHORIZATION_TIMEOUT_MS = 15_000;
 
+/** 提示失败不改变执行授权；真正连接始终由工作区MCP gate重验。 */
+export async function refreshWorkspaceTrustAdmission(
+  runtime: AgentRuntimeInternal,
+  traceContext: TraceContext,
+): Promise<void> {
+  try {
+    await runtime.mcpPort?.refreshWorkspaceTrustAdmission?.();
+  } catch (error) {
+    runtime.logger?.warn("MCP 信任提示发布失败", {
+      ...traceContextToLogContext(traceContext),
+      event: "mcp.trust.admission.failed",
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 /**
  * 只有同时携带 resolver 注入的官方 plugin id 和本进程私有 authority 的 server 才能共享
  * Computer Use 项目授权。server 名、tool 名和 manifest env 都可被第三方仿造，不能单独作为信任依据。
@@ -73,6 +89,7 @@ export function startMcpStartup(
       // authorization_code MCP 无人完成浏览器授权时，session 启动过去会等默认 5 分钟，
       // 导致模型请求迟迟不发出；session 只等 15s，授权入口由设置页 mcp/list 展示。
       oauthAuthorizationTimeoutMs: MCP_SESSION_OAUTH_AUTHORIZATION_TIMEOUT_MS,
+      signal: this.shutdownSignal,
       trace: traceContext,
       workingDirectory: this.workingDirectory,
       workspaceIdentity: this.config.workspaceIdentity?.toString(),
@@ -134,7 +151,9 @@ export async function initializeMcp(
   const serverCount = Object.keys(this.config.mcp?.servers ?? {}).length;
 
   try {
+    await refreshWorkspaceTrustAdmission(this, traceContext);
     const snapshot = await startup;
+    this.shutdownSignal.throwIfAborted();
     const registered = registerMcpTools(this.registry, mcpPort, snapshot.tools, {
       allowedTools: this.config.toolAllowlist,
       disallowedTools: this.config.toolDisallowlist,

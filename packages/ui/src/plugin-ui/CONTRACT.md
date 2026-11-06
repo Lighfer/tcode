@@ -2,6 +2,8 @@
 
 Renderer 模块，层序 `domain → app → adapters → components`；公开入口为 `index.ts`。
 
+宿主声明`experimental["zcode/nestedFrames"]`时，Main已按frame层级区分插件自身重载与文档内部预览导航；内部srcdoc/about:blank不撤销实例或MessagePort，插件自身重载仍失效。旧宿主不声明此能力，插件据此降级。嵌套页面继续受原CSP、网络和浏览器权限约束。
+
 - 窗口唯一页面管理器统一管理 MCP 与 Gen UI 的容量和回收；`createPage` 持有 MCP controller、AppBridge、独立 workspace/session lease、通知 feed 和内存快照。卡片、侧栏只登记锚点。内联页面位于滚动容器内部，侧栏单独定位；原子移动保留同一 guest，不重读资源、不重新握手。解绑必须在 DOM 卸载前同步移入隐藏承载区。
 - 页面承载容器只负责布局，不接收鼠标命中；webview 显式接收点击。webview 释放后的空容器不能遮挡宿主重载按钮，内联、侧栏与预览共用此规则。
 - 逻辑键包含 workspace identity（本地 fallback 为路径）、session、plugin、server、resource 和逻辑视图。surface 显式共享；普通工具只按明确的 widgetSessionId 与相同权限范围共享，否则按 toolCallId 隔离。禁止同回合同资源推断合并。
@@ -9,8 +11,11 @@ Renderer 模块，层序 `domain → app → adapters → components`；公开�
 - 官方 ext-apps 2.0.0 每活页面一个 AppBridge；握手期限 15 秒。保留 `experimental["zcode/…"]` 的 widgetState、resourceSubscribe、surface、CSP 扩展；不模拟完整 OpenAI API。
 - App-provided tools 在 initialized 后发现与登记；认领后用官方 SDK AbortSignal 执行，模型取消沿 live-only delta 到页面。callId 去重，终态结果不可再写入。页面调用 MCP 的目标由宿主固定，复用 Agent 的权限和审批路径，原始结果直接返回。
 - 页面 `availableDisplayModes` 是硬约束；inline/fullscreen 对应内联/侧栏，pip 保持当前模式。高度默认 240px、范围 [80,1200]，hostContext 只回传 width/maxHeight，避免高度回环。布局按帧合并。
+- 工具行只从页面owner的握手能力快照派生inlineAllowed，不另存一份允许状态。能力未就绪不认领inline surface或自动打开侧栏；fullscreen-only页面不挂空白内联卡片和固定按钮，改为沿原入口手动打开侧栏。inline-only页面保持内联，即使资源偏好fullscreen也不自动越过能力限制。页面owner在没有锚点时也启动原controller和隐藏承载区，完成握手后才投影实际能力；握手前失败仍显示原卡片的错误与重新加载入口，不等待能力或侧栏就绪。
 - widgetState 仅接受页面主动提交，唯一内存 store 按逻辑键隔离；重建时在 `hostContext["zcode/widgetState"]` 下发。切位置不复制；手动重试、任务淘汰、来源撤销清除；应用重启为空。
-- 连续离屏 5 分钟回收活页面；侧栏展示或有审批/调用时不回收。Agent 原子确认空闲后才释放。最多 30 个任务和 64 个活页面，容量 admission 串行；无法安全回收时返回错误。任务删除同时取消排队创建。
+- 页面真实可见性只由PagePlane锚点裁决，经`hostContext["tcode/visibility"]={visible:boolean}`只读投影，初始和握手读取最新事实。后台保留的guest可能仍报告document.visible，不能据此当作用户正在查看；隐藏通知让App自行停止可见性轮询，不改变原后台保留与已接纳业务执行合同。
+- controller释放时先捕获原scope/instance及正在执行的callId，逐项请求取消，再关闭原instance并等待资源释放；不能先等待closeInstance而把权限等待者留在释放依赖内。旧scope的取消不读取新handle，不清其它面板的请求。取消与权限终态仍由Agent权威处理，不按tab关闭静默删除交互。
+- 普通活页面连续离屏 5 分钟后可回收；资源真实声明 `ui.backgroundRetention: true` 的 MCP 页面至少保留 4 个后台实例，超过后只回收闲置满 30 分钟且不忙的候选。可见页面、审批和实际调用不回收；普通页面轮询不延长保留时间。Agent 原子确认空闲后才释放。最多 30 个任务和 64 个活页面，容量 admission 串行；无法安全回收时返回错误。任务删除同时取消排队创建。原生后台执行只投影到该沙箱代际，不关闭所有页面的后台节流。
 - 已获准的主动释放先按原 sandboxId 解除导航/崩溃监听，避免 Main 停止页面的 about:blank 导航误报崩溃；真实运行中的导航/崩溃仍进入 error，重试后重建。
 - 释放顺序：失效凭证、取消调用和登记、有界 resource-teardown、关闭端口/guest、释放 feed/lease。迟到 prepare、注销和锚点清理只作用于捕获的原实例。卡片卸载不切断保活页面的订阅。
 - `sendFollowUpMessage` 仍走既有会话动作和手势/可编辑确认；确认完成后验证实例。只读会话不登记动作。`updateModelContext` 只投递到该 workspace/session 的 composer，不是数据库状态。
@@ -28,3 +33,5 @@ Renderer 模块，层序 `domain → app → adapters → components`；公开�
 ## 时间线展示接线
 
 ConversationTimeline 使用上游 `deriveLogicalUiInstances` 对当前会话工具行推导资源实例，发布给唯一的实例展示 store，并将同一个 pin resolver 传入回合及工作段折叠逻辑。相同 surface 的多次成功仅最新一次拥有页面锚点，失败及取消不替代成功页面；普通工具记录仍全部保留。最近三个回合默认展开，用户固定或收起经既有 disclosure store 广播，不能由每张卡片各自推测。真实时间线验收覆盖成功和失败混排、固定、历史折叠以及侧栏往返。
+
+草稿面板的有效session由SessionPane只读登记，Runtime冷激活就绪前不开放；focused pane只改变插件面板可见性，普通侧栏仍使用原owner。页面retain直接委托预热协调器，首发同session提升；真正换代撤销页面与当前Composer上下文。Composer仍是待发送上下文的唯一owner，不引入官方全局pending上下文store。具体事件顺序和失败边界见`../v4/composer/draftPluginUiSession.spec.md`。

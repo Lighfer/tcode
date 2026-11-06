@@ -207,13 +207,8 @@ function buildTurnToolDisallowlist(
 export function resolveTurnAutomationId(
   params: Pick<StartPromptTurnParams, "automationId" | "inputId">,
 ): string | undefined {
-  const explicit = params.automationId?.trim();
-  if (explicit) return explicit;
-  const inputId = params.inputId.trim();
-  if (!inputId.startsWith(AUTOMATION_INPUT_ID_PREFIX)) return undefined;
-  const separatorIndex = inputId.indexOf(":");
-  const automationId = separatorIndex >= 0 ? inputId.slice(0, separatorIndex) : inputId;
-  return automationId.length > AUTOMATION_INPUT_ID_PREFIX.length ? automationId : undefined;
+  // inputId由调用方指定，只能用于关联，不能提升为暂停其他任务的授权身份。
+  return params.automationId?.trim() || undefined;
 }
 
 function resolveTurnOffPeakTaskId(
@@ -245,7 +240,6 @@ export function turnBackgroundAttributionOf(params: {
   return {};
 }
 
-const AUTOMATION_INPUT_ID_PREFIX = "automation-";
 const AUTOMATION_MUTATION_TOOL_NAMES = ["CronCreate", "CronUpdate", "CronDelete"] as const;
 // 独立常量，绝不并入 AUTOMATION_MUTATION_TOOL_NAMES（cron 轮放行 OffPeakCreate）。
 // 与 core turn-loop-state 同值——闲时轮同时隐藏 SendMessage / Workflow（两者会在本轮

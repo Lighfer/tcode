@@ -1,3 +1,9 @@
+import {
+  collectResidencySessionIds,
+  getPluginOperationId,
+  getOperationId,
+} from "./server-request-identifiers.js";
+import { measureSessionData, purgeSessionData } from "./session-data/index.js";
 import { querySessionDebug } from "./session-debug.js";
 import { createNodeNetworkCapture } from "@tcode/shared/node";
 import { networkCaptureControlSchema, tcodeProtocolNotifications } from "@tcode/shared";
@@ -5,6 +11,7 @@ import {
   tcodePluginsCancelOperationParamsSchema,
   tcodeMcpRuntimeMaintenanceParamsSchema,
   tcodeProtocolMethods,
+  tcodeRuntimeCapabilitiesParamsSchema,
   tcodeWorkspaceCancelGenerateTextParamsSchema,
   tcodeWorkspaceHookTrustGrantParamsSchema,
 } from "@tcode/shared";
@@ -19,7 +26,6 @@ import { InMemoryWorkspaceHookPolicyProvider } from "@tcode/core";
 import {
   V4_METHODS,
   V4_NOTIFICATIONS,
-  parseConversationTopic,
   parseSessionsIndexTopic,
   parseWorkspaceConfigTopic,
 } from "@tcode/shared/tcode-protocol-v4";
@@ -33,6 +39,7 @@ import type {
   TCodeProtocolResponse,
 } from "@tcode/shared";
 import {
+  activateSessionRuntime,
   cancelBackgroundTask,
   closeSession,
   compactSession,
@@ -91,7 +98,7 @@ import {
   updateSavedWorkflowMetaOp,
 } from "./saved-workflows.js";
 import { findSavedWorkflowForRunOp, saveSavedWorkflowFromRunOp } from "./saved-workflows-run.js";
-import { listMcpServers } from "./mcp.js";
+import { listMcpServers, setWorkspaceMcpTrust } from "./mcp.js";
 import {
   callMcpUiTool,
   sampleMcpUi,
@@ -121,7 +128,9 @@ import {
   resolveV4InteractionRegistryOptionsFromEnv,
 } from "../tcode-protocol-v4/interaction-registry.js";
 import { createConversationV4Gateway } from "./v4-bridge.js";
-import { createSessionResidentPoolHost } from "./session-residency.js";
+import { createSessionResidentPoolHost, releaseSessionRecord } from "./session-residency.js";
+import { SessionLifecycleController } from "../session-lifecycle/index.js";
+import { validateSessionActivationWorkspace } from "./session-workspace-ownership.js";
 import {
   DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT,
   SessionResidentPool,
@@ -168,49 +177,6 @@ export async function notifyWorkspaceHookTrustGrantSessions(input: {
       .filter((record) => record.workspace.workspaceKey === input.grantedWorkspaceKey)
       .map((record) => record.app.reloadWorkspaceHookTrust()),
   );
-}
-
-function collectResidencySessionIds(params: unknown): string[] {
-  if (!params || typeof params !== "object") return [];
-  const candidate = params as {
-    commands?: unknown;
-    sessionId?: unknown;
-    topic?: unknown;
-  };
-  const sessionIds = new Set<string>();
-  if (typeof candidate.sessionId === "string" && candidate.sessionId.length > 0) {
-    sessionIds.add(candidate.sessionId);
-  }
-  if (typeof candidate.topic === "string") {
-    const topicSessionId = parseConversationTopic(candidate.topic);
-    if (topicSessionId) sessionIds.add(topicSessionId);
-  }
-  if (Array.isArray(candidate.commands)) {
-    for (const command of candidate.commands) {
-      if (!command || typeof command !== "object") continue;
-      const sessionId = (command as { sessionId?: unknown }).sessionId;
-      if (typeof sessionId === "string" && sessionId.length > 0) {
-        sessionIds.add(sessionId);
-      }
-    }
-  }
-  return [...sessionIds];
-}
-
-function getPluginOperationId(params: unknown): string | undefined {
-  if (!params || typeof params !== "object") return undefined;
-  const operationId = (params as { operationId?: unknown }).operationId;
-  return typeof operationId === "string" && operationId.trim().length > 0
-    ? operationId.trim()
-    : undefined;
-}
-
-function getOperationId(params: unknown): string | undefined {
-  if (!params || typeof params !== "object") return undefined;
-  const operationId = (params as { operationId?: unknown }).operationId;
-  return typeof operationId === "string" && operationId.trim().length > 0
-    ? operationId.trim()
-    : undefined;
 }
 
 export interface TCodeProtocolPostResponseBatch {
@@ -280,7 +246,11 @@ export class TCodeProtocolAgentServer {
   private nextClientRequestId = 1;
 
   constructor(deps: TCodeProtocolAgentDependencies) {
-    this.runtimeResources = new ProtocolRuntimeResources(deps.createTCodeApp);
+    this.runtimeResources = new ProtocolRuntimeResources(deps.createTCodeApp, async app => {
+      if (this.context?.sessions.get(app.sessionId)?.app !== app || !this.context.sessionLifecycle) return false;
+      await this.context.sessionLifecycle.dispose(app.sessionId, () => releaseSessionRecord(this.context, app.sessionId, "shutdown"));
+      return true;
+    });
     const resolvedDeps = {
       ...deps,
       createTCodeApp: this.runtimeResources.create,
@@ -292,6 +262,7 @@ export class TCodeProtocolAgentServer {
     };
     this.logger = createProtocolLogger(resolvedDeps);
     this.context = {
+      runtimeResources: this.runtimeResources,
       assertServing: () => this.runtimeResources.assertServing(),
       deps: resolvedDeps,
       logger: this.logger,
@@ -312,6 +283,15 @@ export class TCodeProtocolAgentServer {
         resolveV4InteractionRegistryOptionsFromEnv(deps.env ?? process.env),
       ),
     };
+    this.context.sessionLifecycle = new SessionLifecycleController({
+      exists: async sessionId => this.context.sessions.has(sessionId) || Boolean(await resolvedDeps.sessionStore?.getSession(sessionId as never)),
+      hasRuntime: sessionId => this.context.sessions.has(sessionId),
+      validateActivation: (sessionId, workspace) => validateSessionActivationWorkspace(this.context, sessionId, workspace),
+      activate: async (sessionId, workspace) => { await activateSessionRuntime(this.context, { sessionId, workspace }); },
+      assertCanStop: () => {},
+      release: (sessionId, initializationFailed) => releaseSessionRecord(this.context, sessionId, initializationFailed ? "initialization-failed" : "close"),
+      onCleanupFailure: (sessionId, primary, cleanupError) => this.logger?.warn("初始化失败后的会话清理未完成", { event: "session.lifecycle.cleanup_failed", sessionId, primary: primary instanceof Error ? primary.message : String(primary), error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) }),
+    });
     // v4 通道：gateway 闭包持有 context 做帧出口与命令副作用，构造完立即挂回。
     this.context.v4Gateway = createConversationV4Gateway(this.context);
     this.browserControlPort = createProtocolBrowserControlBroker(this.context);
@@ -407,7 +387,10 @@ export class TCodeProtocolAgentServer {
   /** 进程资源关闭，不使用会删除产品会话/发布 session.removed 的 session/close。 */
   shutdown(): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
-    this.shutdownPromise = this.runtimeResources.close();
+    this.shutdownPromise = this.runtimeResources.close().catch((error) => {
+      this.shutdownPromise = undefined;
+      throw error;
+    });
     const error = new Error("TCode Protocol runtime stopping");
     this.disconnectClient(error);
     this.messageSink = undefined;
@@ -415,16 +398,7 @@ export class TCodeProtocolAgentServer {
     for (const controller of this.pluginOperationControllers.values()) controller.abort(error);
     for (const controller of this.workspaceGenerateTextControllers.values())
       controller.abort(error);
-    for (const record of this.context.sessions.values()) {
-      record.activeAbortController?.abort(error);
-      try {
-        record.unsubscribe?.();
-      } catch {
-        this.logger?.warn("Session unsubscribe failed during protocol shutdown", {
-          event: "tcode_protocol.session.unsubscribe.failed",
-        });
-      }
-    }
+    for (const record of this.context.sessions.values()) record.activeAbortController?.abort(error);
     return this.shutdownPromise;
   }
 
@@ -496,9 +470,13 @@ export class TCodeProtocolAgentServer {
       // subscribe hydration、workspace 配置与 resume 都可能跨 await。若只看
       // session 当前状态，sampler 会在 handler 持有旧 record 时把它关闭。进程级 lease
       // 覆盖整个 request；能识别的 sessionIds 额外用于冷恢复闸门与 LRU touch。
-      releaseResidencyOperation = await this.context.sessionResidentPool?.acquireOperation(
-        collectResidencySessionIds(request.params),
-      );
+      if (request.method !== V4_METHODS.sessionDataPurge) {
+        releaseResidencyOperation = await this.context.sessionResidentPool?.acquireOperation(
+          collectResidencySessionIds(request.params),
+        );
+      }
+      // 等待维护门期间进程可能已关闭；迟到请求不能再访问即将释放的 SQLite 或重建实例。
+      this.runtimeResources.assertServing();
       const result = await this.dispatchRequest(request);
       return this.ok(request.id, result);
     } catch (error) {
@@ -613,6 +591,12 @@ export class TCodeProtocolAgentServer {
       // ── usage query（additive）：与旧 usage/stats、session/usage 同一数据访问
       // 层（usage store 聚合），仅换 v4 名字空间——不经 v4Gateway（无会话投影依赖），
       // 也不经旧 op 分派（无桥）。旧 case 保留到旧词删除（老 host 版本兼容）。──
+      case V4_METHODS.sessionDataMeasure:
+        return await measureSessionData(this.context, request.params);
+      case V4_METHODS.sessionDataPurge:
+        return await this.runtimeResources.trackOperation(() =>
+          purgeSessionData(this.context, request.params),
+        );
       case V4_METHODS.usageStats:
         return await getUsageStats(this.context, request.params);
       case V4_METHODS.conversationUsage:
@@ -698,6 +682,8 @@ export class TCodeProtocolAgentServer {
         return await testProviderModelConnectivity(this.context, request.params);
       case tcodeProtocolMethods.mcpList:
         return await listMcpServers(this.context, request.params);
+      case tcodeProtocolMethods.workspaceMcpTrust:
+        return await setWorkspaceMcpTrust(this.context, request.params);
       case tcodeProtocolMethods.mcpReadResource:
         return await readMcpUiResource(this.context, request.params);
       case tcodeProtocolMethods.mcpUiOpenInstance:
@@ -776,8 +762,14 @@ export class TCodeProtocolAgentServer {
           (await this.context.deps.setMcpRuntimeMaintenance?.(params.paused)) ?? 0;
         return { closedConnections };
       }
-      case tcodeProtocolMethods.runtimeCapabilities:
-        return { independentPlanState: true };
+      case tcodeProtocolMethods.runtimeCapabilities: {
+        const params = tcodeRuntimeCapabilitiesParamsSchema.parse(request.params ?? {});
+        if (params.hostCapabilities) {
+          this.context.sessionDirectorySourceEnabled = params.hostCapabilities.sessionDirectorySource === true;
+          this.context.sessionWorkspaceRoutingEnabled = params.hostCapabilities.sessionWorkspaceRouting === true;
+        }
+        return { independentPlanState: true, sessionLifecycleWorkspace: true, sessionDirectorySource: true, sessionWorkspaceRouting: true };
+      }
       case tcodeProtocolMethods.pluginsMarketplaceAdd:
         return await this.withPluginOperationSignal(request, (signal) =>
           addPluginMarketplace(this.context, request.params, signal),

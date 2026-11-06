@@ -7,6 +7,8 @@ import { getEmbeddedBrowserDevicePicker } from "./embeddedBrowserPermissionUiBri
 import { join } from "node:path";
 import type {
   ContextMenuParams,
+  DownloadItem,
+  Event,
   Input,
   MenuItemConstructorOptions,
   WebContents,
@@ -14,6 +16,7 @@ import type {
 } from "electron";
 import type { DesktopTitleBarTheme, Locale } from "@tcode/shared";
 import {
+  BROWSER_LOCAL_PREVIEW_SCHEME,
   DEFAULT_LOCALE,
   desktopMenuMessageIds,
   getDesktopMenuMessage,
@@ -47,6 +50,7 @@ const ALLOWED_EMBEDDED_BROWSER_PROTOCOLS = new Set([
   "http:",
   "https:",
   "tcode-browser-restore:",
+  `${BROWSER_LOCAL_PREVIEW_SCHEME}:`,
 ]);
 const ALLOWED_EMBEDDED_BROWSER_NEW_WINDOW_PROTOCOLS = new Set(["http:", "https:"]);
 const EXTERNAL_BROWSER_DISPOSITIONS = new Set(["background-tab"]);
@@ -187,6 +191,11 @@ function attachWindowsWindowRepaint(targetWindow: BrowserWindow) {
     // renderer 与 host 仍存活但窗口只剩宿主底色；复用 resize 的有界双帧重绘，不 reload renderer 或会话。
     scheduleRepaint();
   });
+  targetWindow.on("focus", () => {
+    // 完全遮挡后切回前台可能只触发 focus，Chromium 仍保留遮挡期间的旧帧。
+    // 复用现有双帧重绘打破残留状态，不重载 Renderer 或改变 GPU 策略。
+    scheduleRepaint();
+  });
 }
 
 function isAllowedEmbeddedBrowserUrl(url: string): boolean {
@@ -255,6 +264,19 @@ function attachEmbeddedBrowserWindowOpenHandler(options: {
     | undefined;
   logger: { warn: (...args: unknown[]) => void };
 }) {
+  // 下载响应的ERR_FAILED不是网络失败，以同guest真实下载事件向其宿主窗口投影。
+  const downloadSession = options.guestWebContents.session;
+  const onDownload = (_event: Event, item: DownloadItem, contents: WebContents) => {
+    if (contents !== options.guestWebContents || options.hostWebContents.isDestroyed()) return;
+    options.hostWebContents.send(PlatformChannels.BrowserViewDownloadStarted, {
+      webContentsId: contents.id,
+      urls: item.getURLChain(),
+    });
+  };
+  downloadSession.on("will-download", onDownload);
+  options.guestWebContents.once("destroyed", () => {
+    downloadSession.removeListener("will-download", onDownload);
+  });
   let externalBrowserModifierActive = false;
 
   options.guestWebContents.on("before-input-event", (_event, input) => {

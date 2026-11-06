@@ -15,6 +15,7 @@ import { reportAppTelemetryEvent } from "@/lib/appTelemetry.js";
 import { isRendererReloadNavigation } from "@/lib/rendererNavigation.js";
 import { parseWslUncWorkspacePath } from "@/lib/wslUncWorkspace.js";
 import { logger } from "@/logger.js";
+import { resolveInheritedLocalProjectId } from "@/root/inheritedProject.js";
 import { openFolderFromWorkspaceEntry } from "@/root/openWorkspaceFolderEntry.js";
 import { useConversationWorkspaceActions } from "@/root/useConversationWorkspaceActions.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
@@ -225,12 +226,24 @@ export function useRootWorkspaceActions({
             previousWorkspace.activeTaskId,
           )
         : undefined;
-      const projectId =
+      let projectId =
         typeof request === "object" && Object.hasOwn(request, "projectId")
           ? (request.projectId ?? null)
           : previousTask
             ? previousTask.task.projectId
             : previousWorkspace.draftProjectId;
+      if (
+        !(typeof request === "object" && Object.hasOwn(request, "projectId")) &&
+        !newTaskTarget.workspaceIdentity &&
+        !newTaskTarget.remoteSessionId &&
+        !newTaskTarget.remoteTarget
+      ) {
+        // 软删除保留历史project_id；新草稿不能隐式继承已移除的本地容器。
+        projectId = resolveInheritedLocalProjectId(
+          projectId,
+          projectDirectory?.snapshots.find((snapshot) => snapshot.source.key === "local"),
+        );
+      }
       const suppliedPreparedTarget =
         typeof request === "object" && request.projectId !== undefined && request.targetWorkspace;
       const projectSource = projectId
@@ -446,20 +459,19 @@ export function useRootWorkspaceActions({
           return;
         }
 
-        // 明确打开目录只创建该目录的项目；已有多个项目共用目录时保留未归类选择，交由项目菜单决定。
+        // 查找与新建交给Host的单一写事务，多窗口同时打开同目录不能先读后写重复创建。
         let projectId: string | null | undefined;
         if (services.projectService) {
-          const projects = await services.projectService.readProjects();
-          const matches = projects.filter((project) =>
-            project.roots.some((root) => root.rootPath === path),
-          );
-          projectId =
-            matches.length === 1
-              ? matches[0]!.id
-              : matches.length === 0
-                ? (await services.projectService.saveProject({ roots: [path], primaryRoot: path }))
-                    .id
-                : null;
+          try {
+            projectId = (
+              await services.projectService.saveProject({ roots: [path], reuseExistingRoot: true })
+            ).id;
+          } catch (error) {
+            if (!(error instanceof Error) || error.message !== "project.ambiguous-existing-root")
+              throw error;
+            // 原子查建发现共享root歧义时仍打开目录，但保持任务未归类，不擅选已有项目。
+            projectId = null;
+          }
           await projectDirectory?.refresh("local");
         }
         // 新增 tab（如果已在本窗口打开则激活它）

@@ -7,6 +7,7 @@ import type {
   TokenUsageInfo,
 } from "@tcode/contracts";
 import type { AgentListingDelta } from "./agent-listing-metadata.js";
+import type { EnvironmentAnnouncement } from "../context/sections/env-info.js";
 import type { SystemReminderSource } from "../system-reminder/source.js";
 // Tool call from model (simple type, no brand)
 export interface ToolCallInput {
@@ -33,15 +34,21 @@ export type RuntimeMessageSource =
   | SystemReminderSource
   | "shared_context"
   | "real_user"
-  | "legacy_synthetic";
+  | "legacy_synthetic"
+  | "interrupt_marker";
 
 export interface RuntimeMessageMetadata {
   source: RuntimeMessageSource;
   agentListingDelta?: AgentListingDelta;
+  environment?: EnvironmentAnnouncement;
+  /** 压缩摘要的分组事实；只用于输入排序，不发送给模型。 */
+  compactBoundary?: { boundaryId: string };
   inputPresentation?: RuntimeInputPresentation;
 }
 
 export interface RuntimeMessageMessageEntry {
+  /** 同一持久化 assistant 拆出的轮次共用此 compact 分组键，不发给模型。 */
+  compactGroupKey?: string;
   kind?: "message";
   message: ModelInputMessage;
   metadata?: RuntimeMessageMetadata;

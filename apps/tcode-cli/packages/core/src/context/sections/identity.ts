@@ -19,14 +19,21 @@ export function buildSecurityNotice(): string {
  * `# Harness` 块：稳定运行时约束，不属于 output style 可替换的 coding instructions，
  * 也是工作流子代理身份（sections/workflow-actor.ts）逐字复用的那一段。
  */
-export function buildHarnessBlock(workMode?: import("@tcode/shared").WorkMode): string {
+export function buildHarnessBlock(
+  workMode?: import("@tcode/shared").WorkMode,
+  midConversationSystem = true,
+): string {
+  // 指令说明必须与实际provider送达通道一致；保留本地办公模式的对话展示约定。
+  const deliveryNotice = midConversationSystem
+    ? "The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results."
+    : "`<system-reminder>` tags in messages and tool results are injected by the harness, not the user.";
   return [
     "# Harness",
     workMode === "office"
       ? "- Text outside tool use is displayed to the user in the conversation. Use readable Markdown and usable file references."
       : "- Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.",
     "- Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.",
-    "- The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.",
+    `- ${deliveryNotice} Hooks may intercept tool calls; treat hook output as user feedback.`,
     "- Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.",
     "- Reference code as `file_path:line_number` \u2014 it's clickable.",
   ].join("\n");
@@ -35,6 +42,7 @@ export function buildHarnessBlock(workMode?: import("@tcode/shared").WorkMode): 
 function buildIdentityPrompt(
   outputStyle?: OutputStylePromptConfig,
   workMode?: import("@tcode/shared").WorkMode,
+  midConversationSystem = true,
 ): string {
   const intro = outputStyle
     ? "You respond to the user according to the active Output Style below while using TCode's tools and instructions."
@@ -47,7 +55,7 @@ function buildIdentityPrompt(
   return [
     identityLines,
     "",
-    buildHarnessBlock(workMode),
+    buildHarnessBlock(workMode, midConversationSystem),
     ...(workMode === "office" ? ["", OFFICE_WORK_INSTRUCTIONS] : []),
   ].join("\n");
 }
@@ -55,8 +63,9 @@ function buildIdentityPrompt(
 export function buildIdentitySection(
   outputStyle?: OutputStylePromptConfig,
   workMode?: import("@tcode/shared").WorkMode,
+  midConversationSystem = true,
 ): ContextSection {
-  const content = buildIdentityPrompt(outputStyle, workMode);
+  const content = buildIdentityPrompt(outputStyle, workMode, midConversationSystem);
 
   return {
     name: "Agent Identity",

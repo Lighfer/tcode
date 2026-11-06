@@ -14,6 +14,7 @@ import {
 import {
   Archive,
   Blocks,
+  Bell,
   CalendarClock,
   Clock3,
   Cloud,
@@ -56,6 +57,7 @@ import {
   LogicalProjects,
   ProjectArchivedTasksSection,
   ProjectGlobalTaskSection,
+  ProjectUnreadTasksSection,
   ProjectUnclassifiedTasksSection,
   hasProjectSourceTree,
   resolveProjectCreationSource,
@@ -171,7 +173,7 @@ export { WorkspaceSidebarCollapsedRail } from "@/WorkspaceSidebar/WorkspaceSideb
 type TaskOrganizeBy = SidebarTaskOrganizeBy;
 type TaskSortBy = SidebarTaskSortBy;
 type PrimaryTaskMode = "workspace" | "grouped";
-type SidebarTaskViewMode = "grouped" | "workspace" | "timeline" | "archived";
+type SidebarTaskViewMode = "grouped" | "workspace" | "timeline" | "archived" | "unread";
 
 interface SidebarFileTreeTarget {
   workspacePath: string;
@@ -224,6 +226,7 @@ function resolveSidebarTaskViewMode(params: {
   if (params.showArchivedTasks) {
     return "archived";
   }
+  if (params.taskOrganizeBy === "unread") return "unread";
   if (params.taskOrganizeBy === "chronological") {
     return "timeline";
   }
@@ -474,10 +477,12 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     readSidebarPurposeSectionPreferences,
   );
   const [workspaceTaskOrganizeBy, setWorkspaceTaskOrganizeBy] = useState<
-    Extract<TaskOrganizeBy, "project" | "chronological">
+    Extract<TaskOrganizeBy, "project" | "chronological" | "unread">
   >(() => {
     const initialOrganizeBy = readSidebarTaskPreferences().organizeBy;
-    return initialOrganizeBy === "chronological" ? "chronological" : "project";
+    return initialOrganizeBy === "chronological" || initialOrganizeBy === "unread"
+      ? initialOrganizeBy
+      : "project";
   });
   const [workspaceTaskVisibleLimitByKey, setWorkspaceTaskVisibleLimitByKey] =
     useState<WorkspaceTaskVisibleLimitByKey>({});
@@ -944,7 +949,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   });
   const activePrimaryTaskMode: PrimaryTaskMode =
     taskOrganizeBy === "grouped" ? "grouped" : "workspace";
-  const workspaceTaskViewValue = taskOrganizeBy === "chronological" ? "chronological" : "project";
+  const workspaceTaskViewValue =
+    taskOrganizeBy === "chronological" || taskOrganizeBy === "unread" ? taskOrganizeBy : "project";
   const showTaskViewFilter = activePrimaryTaskMode === "workspace" || showArchivedTasks;
   const showWorkspaceViewOptions = activePrimaryTaskMode === "workspace" && !showArchivedTasks;
   const showTaskSortOptions = activePrimaryTaskMode === "workspace" || showArchivedTasks;
@@ -975,7 +981,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     ],
   );
   const handleWorkspaceTaskViewChange = useCallback((value: string) => {
-    if (value !== "project" && value !== "chronological") {
+    if (value !== "project" && value !== "chronological" && value !== "unread") {
       return;
     }
     setWorkspaceTaskOrganizeBy(value);
@@ -1229,6 +1235,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                           {intl.formatMessage({
                             id: "workspaceSidebar.viewByWorkspace",
                           })}
+                        </DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="unread">
+                          <Bell className="size-4" />
+                          {intl.formatMessage({ id: "project.viewUnread" })}
                         </DropdownMenuRadioItem>
                         <DropdownMenuRadioItem value="chronological">
                           <Clock3 className="size-4" />
@@ -1510,6 +1520,40 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     onStickyGroupHeaderChange={setGroupedStickyHeader}
                     onOpenAutomations={handleOpenAutomationsMain}
                   />
+                ) : taskViewMode === "unread" ? (
+                  <>
+                    <ProjectUnreadTasksSection
+                      showEmptyState={legacyArchiveTabs.length === 0}
+                      activeWorkspacePath={workspacePath}
+                      activeWorkspaceIdentity={workspaceIdentity}
+                      activeTaskId={activeTaskId}
+                      sortBy={taskSortBy}
+                      onSelectTask={handleTaskRowSelect}
+                    />
+                    {legacyArchiveTabs.length ? (
+                      <>
+                        <WorkspacePinnedTasksSection
+                          unreadOnly
+                          workspaceTabs={legacyArchiveTabs}
+                          activeWorkspacePath={workspacePath}
+                          activeWorkspaceIdentity={workspaceIdentity}
+                          activeTaskId={activeTaskId}
+                          taskSortBy={taskSortBy}
+                          onSelectTask={handleTaskRowSelect}
+                        />
+                        <WorkspaceTimelineTasksSection
+                          unreadOnly
+                          workspaceTabs={legacyArchiveTabs}
+                          activeWorkspacePath={workspacePath}
+                          activeWorkspaceIdentity={workspaceIdentity}
+                          activeTaskId={activeTaskId}
+                          taskSortBy={taskSortBy}
+                          emptyMessage={intl.formatMessage({ id: "taskList.noUnreadTasks" })}
+                          onSelectTask={handleTaskRowSelect}
+                        />
+                      </>
+                    ) : null}
+                  </>
                 ) : taskViewMode === "timeline" ? (
                   logicalDirectory ? (
                     <ProjectGlobalTaskSection

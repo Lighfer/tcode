@@ -76,7 +76,7 @@ import {
 } from "@/settings/pluginStoreListing.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import type { StorePluginItem } from "@/settings/pluginStoreListing.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 
 const AGENT_COLORS: AgentColor[] = [...SUBAGENT_COLORS];
 const COLOR_DOT_CLASS: Record<AgentColor, string> = SUBAGENT_COLOR_CLASS;
@@ -1246,10 +1246,12 @@ function SubagentForm({
 export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
   const { intl, locale } = useTCodeIntl();
   const confirmDialog = useConfirmDialog();
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
+
   const localHostServices = useBaseWorkspaceServices();
+  const pluginStore = useScopedPluginManagementStore(localHostServices.pluginManagementService);
+  const plugins = pluginStore((state) => state.plugins);
+  const availablePlugins = pluginStore((state) => state.availablePlugins);
+  const initializePlugins = pluginStore((state) => state.initialize);
   const modelSelectionRead = useModelSelectionServiceView(localHostServices.modelSelectionService);
   const modelSelectionView =
     modelSelectionRead.state.status === "ready" ? modelSelectionRead.state.view : null;

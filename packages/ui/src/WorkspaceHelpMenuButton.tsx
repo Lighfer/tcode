@@ -3,7 +3,7 @@ import {
   TID_WORKSPACE_HELP_MENU_RESOURCE_MANAGER,
   TID_WORKSPACE_HELP_MENU_TRIGGER,
 } from "@tcode/shared";
-import { ActivityIcon, CircleHelpIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
+import { ActivityIcon, CircleHelpIcon, CopyIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -17,6 +17,7 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useDesktopUpdateMenu } from "@/hooks/useDesktopUpdateMenu.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { toast } from "@/components/ui/toast.js";
 
 export function WorkspaceHelpMenuButton({
   className,
@@ -39,6 +40,20 @@ export function WorkspaceHelpMenuButton({
 
   const handleShowAbout = () => {
     void platform.executeDesktopCommand(DesktopCommandIds.ShowAbout);
+  };
+
+  /** 仅复制平台已有的本机设备号，失败不触发账号或网络回退。 */
+  const handleCopyDeviceMid = async () => {
+    try {
+      const deviceMid = platform.getDeviceId();
+      if (!deviceMid || typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        throw new Error("clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(deviceMid);
+      toast(intl.formatMessage({ id: "workspaceHeader.help.deviceMidCopied" }));
+    } catch {
+      toast(intl.formatMessage({ id: "workspaceHeader.help.deviceMidCopyFailed" }));
+    }
   };
 
   // Web 没有资源管理器和关于窗口；官方文档/社群/反馈入口已下线，空菜单不渲染。
@@ -100,6 +115,10 @@ export function WorkspaceHelpMenuButton({
         <DropdownMenuItem onSelect={handleShowAbout}>
           <InfoIcon className="size-4" />
           {intl.formatMessage({ id: "titleBar.menu.help.about" })}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void handleCopyDeviceMid()}>
+          <CopyIcon className="size-4" />
+          {intl.formatMessage({ id: "workspaceHeader.help.copyDeviceMid" })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

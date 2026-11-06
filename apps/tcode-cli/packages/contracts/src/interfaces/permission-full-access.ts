@@ -6,6 +6,8 @@ export const PERMISSION_FULL_ACCESS_ENTRY = "runtime/permission_full_access";
 export const permissionFullAccessReceiptSchema = z
   .object({
     interactionId: z.string().min(1),
+    /** 新授权绑定完整项目身份；旧receipt缺席时不解除旧项目模式来源约束。 */
+    projectID: z.string().min(1).optional(),
     event: z
       .object({
         id: z.string().min(1),

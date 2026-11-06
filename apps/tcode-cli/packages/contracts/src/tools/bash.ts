@@ -167,6 +167,8 @@ export interface BashOutput {
    * ID of the background task if command is running in background
    */
   backgroundTaskId?: string;
+  /** 前台超时自动转后台时的真实触发毫秒数；显式后台缺省。 */
+  timedOutAfterMs?: number;
   /**
    * True if the user manually backgrounded the command with Ctrl+B
    */
@@ -244,6 +246,7 @@ export const BashOutputSchema = z
     interrupted: z.boolean(),
     isImage: z.boolean().optional(),
     backgroundTaskId: z.string().optional(),
+    timedOutAfterMs: z.number().positive().optional(),
     backgroundedByUser: z.boolean().optional(),
     assistantAutoBackgrounded: z.boolean().optional(),
     dangerouslyDisableSandbox: z.boolean().optional(),

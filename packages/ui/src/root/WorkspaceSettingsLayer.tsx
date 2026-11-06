@@ -6,6 +6,7 @@ import type { WorkspaceSettingsLayerProps } from "@/root/types.js";
 
 export function WorkspaceSettingsLayer({
   workspaceScopedServices,
+  remoteProjectEntryActions,
   isDesktop,
   isMacDesktop,
   isWindowsDesktop,
@@ -30,6 +31,7 @@ export function WorkspaceSettingsLayer({
       {workspaceScopedServices ? (
         <ServiceProvider services={workspaceScopedServices}>
           <SettingsPage
+            remoteProjectEntryActions={remoteProjectEntryActions}
             isDesktop={isDesktop}
             isMacDesktop={isMacDesktop}
             isWindowsDesktop={isWindowsDesktop}
@@ -45,6 +47,7 @@ export function WorkspaceSettingsLayer({
         </ServiceProvider>
       ) : (
         <SettingsPage
+          remoteProjectEntryActions={remoteProjectEntryActions}
           isDesktop={isDesktop}
           isMacDesktop={isMacDesktop}
           isWindowsDesktop={isWindowsDesktop}

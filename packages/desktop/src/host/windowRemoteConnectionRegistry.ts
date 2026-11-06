@@ -44,6 +44,7 @@ interface WindowRemoteLogicalSessionSnapshot {
   generation: number;
   state: WindowRemoteConnectionState;
   sourceAvailability: "online" | "offline";
+  terminalOwnerId: string;
 }
 
 class WindowRemoteConnectCancelledError extends Error {
@@ -61,6 +62,8 @@ class WindowRemoteConnectionUnavailableError extends Error {
 }
 
 interface ConnectionEntry<TServices, TCapabilities> {
+  /** 连接级 TerminalService 的物理生命周期身份，逻辑 bind 不改变。 */
+  readonly terminalOwnerId: string;
   key: string;
   target: RemoteTarget;
   state: WindowRemoteConnectionState;
@@ -135,6 +138,7 @@ function toSessionSnapshot<TServices, TCapabilities>(
     ...(session.workspacePath ? { workspacePath: session.workspacePath } : {}),
     ...(session.workspaceIdentity ? { workspaceIdentity: session.workspaceIdentity } : {}),
     generation: session.generation,
+    terminalOwnerId: session.entry.terminalOwnerId,
     state: session.state,
     sourceAvailability: session.sourceAvailability,
   };
@@ -392,6 +396,7 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
     const abortController = new AbortController();
     const entry: ConnectionEntry<TServices, TCapabilities> = {
       key: params.key,
+      terminalOwnerId: options.createId(),
       target: params.target,
       state: "connecting" as const,
       abortController,
@@ -535,6 +540,7 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
         ...(session.workspacePath ? { workspacePath: session.workspacePath } : {}),
         ...(session.workspaceIdentity ? { workspaceIdentity: session.workspaceIdentity } : {}),
         generation: session.generation,
+        terminalOwnerId: session.entry.terminalOwnerId,
       };
     } catch (error) {
       if (sessionsById.get(remoteSessionId) === session) {

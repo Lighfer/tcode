@@ -688,16 +688,14 @@ export function useRemoteWorkspaceHistory({
 
   const syncPersistedWorkspaceSession = useCallback(
     async (nextRemoteSessions: readonly RemoteWorkspaceSessionEntry[]) => {
+      if (supportsSettings) {
+        await services.settingService.update(
+          buildRemoteWorkspacePersistPatch(tabStoreApi.getState(), nextRemoteSessions),
+        );
+      }
+      // 持久化失败时保留上次事实，管理页才能重试，不能在内存里先删掉入口再报告失败。
       setRemoteWorkspaceSessions([...nextRemoteSessions]);
       remoteWorkspaceSessionsRef.current = [...nextRemoteSessions];
-
-      if (!supportsSettings) {
-        return;
-      }
-
-      await services.settingService.update(
-        buildRemoteWorkspacePersistPatch(tabStoreApi.getState(), nextRemoteSessions),
-      );
     },
     [services.settingService, supportsSettings, tabStoreApi],
   );
@@ -1268,6 +1266,57 @@ export function useRemoteWorkspaceHistory({
     [enqueueHistoryMutation, platform, services.credentialService, syncPersistedWorkspaceSession],
   );
 
+  // 项目管理只移除本机入口；复用同一持久化队列并保留凭据引用，撤销不需要复制秘密。
+  const removeRemoteProjectEntries = useCallback(
+    async (workspaceKeys: string[]) => {
+      const keys = new Set(workspaceKeys);
+      const cancellation = cancelPendingRemoteReconnectsForWorkspaceKeys({
+        workspaceKeys,
+        pendingRequestIds: pendingReconnectRequestIdsRef.current,
+        cancelPendingRemoteConnection: platform.cancelPendingRemoteConnection
+          ? (requestId) => platform.cancelPendingRemoteConnection?.(requestId) ?? Promise.resolve()
+          : undefined,
+        logger,
+      });
+      setReconnectingRemoteWorkspaceKeys((current) => current.filter((key) => !keys.has(key)));
+      let removed: RemoteWorkspaceSessionEntry[] = [];
+      await enqueueHistoryMutation(async () => {
+        removed = remoteWorkspaceSessionsRef.current.filter((entry) =>
+          keys.has(buildWorkspaceSessionKey(entry)),
+        );
+        const removal = removeRemoteWorkspaceSessionEntries(
+          remoteWorkspaceSessionsRef.current,
+          workspaceKeys,
+        );
+        await syncPersistedWorkspaceSession(removal.nextRemoteSessions);
+      });
+      // 先提交历史移除，随后关闭tab；现有closed回调此时看不到已移除条目，不会删掉撤销所需凭据。
+      for (const tab of tabStoreApi.getState().tabs)
+        if (isWorkspaceTab(tab) && keys.has(tab.workspaceIdentity?.trim() || tab.workspacePath))
+          tabStoreApi.getState().closeTab(tab.id);
+      await cancellation;
+      return removed;
+    },
+    [enqueueHistoryMutation, platform, syncPersistedWorkspaceSession, tabStoreApi],
+  );
+  const restoreRemoteProjectEntries = useCallback(
+    async (entries: readonly RemoteWorkspaceSessionEntry[]) => {
+      await enqueueHistoryMutation(async () => {
+        const current = new Map(
+          remoteWorkspaceSessionsRef.current.map((entry) => [
+            buildWorkspaceSessionKey(entry),
+            entry,
+          ]),
+        );
+        for (const entry of entries)
+          if (!current.has(buildWorkspaceSessionKey(entry)))
+            current.set(buildWorkspaceSessionKey(entry), entry);
+        await syncPersistedWorkspaceSession([...current.values()]);
+      });
+    },
+    [enqueueHistoryMutation, syncPersistedWorkspaceSession],
+  );
+
   const remoteWorkspaceErrorByWorkspaceKey = useMemo(
     () =>
       Object.fromEntries(
@@ -1293,5 +1342,7 @@ export function useRemoteWorkspaceHistory({
     handleReconnectRemoteWorkspace,
     handleOpenRemoteWorkspaceFromHistory,
     handleRemoteWorkspaceTabsClosed,
+    removeRemoteProjectEntries,
+    restoreRemoteProjectEntries,
   };
 }

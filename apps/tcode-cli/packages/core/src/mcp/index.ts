@@ -30,6 +30,7 @@ import {
   normalizeMcpToolResultForModel,
 } from "./image-normalization.js";
 import { toMcpToolName, toModelVisibleMcpNamePart } from "./name.js";
+import { mcpToolRequestContext } from "./request-context.js";
 
 export {
   createMcpAppProvidedToolEntry,
@@ -245,25 +246,7 @@ export function createMcpToolEntry(
           serverName: descriptor.serverName,
           toolName: descriptor.toolName,
           arguments: toMcpRuntimeArguments(input, isCuaAppObservation),
-          trace: {
-            traceId: context.traceId,
-            spanId: context.spanId,
-            parentSpanId: context.parentSpanId,
-            sessionId: context.sessionId,
-            turnId: context.turnId,
-          },
-          runtimeScope: context.runtimeScope ?? "main",
-          workspacePath: context.workingDirectory,
-          ...(context.remoteSessionId ? { remoteSessionId: context.remoteSessionId } : {}),
-          ...(context.workspaceIdentity?.trim()
-            ? {
-                workspaceIdentity: context.workspaceIdentity.trim(),
-                workspaceKey: context.workspaceIdentity.trim(),
-              }
-            : { workspaceKey: context.workingDirectory }),
-          ...(context.turnId ? { turnId: context.turnId } : {}),
-          clientMode: context.clientMode ?? "desktop-continuous",
-          deliveryKind: context.deliveryKind ?? "desktop-continuous",
+          ...mcpToolRequestContext(context),
         },
         {
           signal: context.abortSignal,

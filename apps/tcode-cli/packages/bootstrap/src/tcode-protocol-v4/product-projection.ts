@@ -1,3 +1,5 @@
+import { toProtocolToolCallDisplay } from "./product-projection-tool-display.js";
+import { projectWorkspaceMcpAdmission } from "./mcp-admission-projection.js";
 import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@tcode/shared/tcode-protocol-v4";
 // ProductProjection —— CLI 权威投影第二 reducer。
 // 输入：CLI 事件日志（SessionEvent，权威事实源）；输出：ConversationDelta[]。
@@ -42,7 +44,6 @@ import type {
   ToolCallResultPayload,
   ToolCallScheduledPayload,
   ToolCallStartedPayload,
-  ToolResultDisplayPayload,
   TurnCompletePayload,
   TurnErrorPayload,
   TurnInputIntentMetadata,
@@ -100,7 +101,6 @@ import type {
   SubagentRow,
   TimelineMarkerPayload,
   TimelineMarkerRow,
-  ToolCallDisplay,
   ToolCallRow,
   SessionUsageState,
   RunningSubagentSummary,
@@ -516,6 +516,20 @@ export class ProductProjection {
     return this.snapshot;
   }
 
+  /** 初始化只读事实沿既有投影水位发布，不保存第二份运行状态。 */
+  setRuntimeInitialization(
+    state: NonNullable<ConversationSnapshot["runtimeInitialization"]>,
+    minimumSeq = this.snapshot.seq + 1,
+    minimumRevision = this.snapshot.revision + 1,
+  ): void {
+    this.snapshot = {
+      ...this.snapshot,
+      runtimeInitialization: state,
+      seq: Math.max(this.snapshot.seq, minimumSeq),
+      revision: Math.max(this.snapshot.revision, minimumRevision),
+    };
+  }
+
   /** assistant 守恒：被拒收的正文流事件数（>0 = 投影可能缺段，需重 hydration）。 */
   getDroppedContentStreamEventCount(): number {
     return this.droppedContentStreamEventCount;
@@ -575,10 +589,6 @@ export class ProductProjection {
       config.workMode = seed.workMode;
       changed = true;
     }
-    if (!config.permissionGrant && seed.permissionGrant) {
-      config.permissionGrant = seed.permissionGrant;
-      changed = true;
-    }
     if (!this.configModelTouchedByEvent) {
       if (
         Object.hasOwn(seed, "modelSelection") &&
@@ -624,6 +634,15 @@ export class ProductProjection {
     ) {
       config.planEnabled = seed.planEnabled;
       changed = true;
+    }
+    // 完整种子同步读取Runtime当前授权，缺席grant也须清旧值；部分种子不改授权。
+    if (seed.mode !== undefined) {
+      const grant =
+        seed.mode === "yolo" && config.mode === "yolo" ? seed.permissionGrant : undefined;
+      if (config.permissionGrant?.interactionId !== grant?.interactionId) {
+        config.permissionGrant = grant;
+        changed = true;
+      }
     }
     if (changed) {
       this.snapshot = { ...this.snapshot, config };
@@ -1460,6 +1479,10 @@ export class ProductProjection {
         return this.onWorkspaceHookReviewSuperseded(event);
       case SessionEventType.WorkspaceHookAdmissionUpdated:
         return this.onWorkspaceHookAdmissionUpdated(event);
+      case SessionEventType.WorkspaceMcpAdmissionUpdated:
+        return projectWorkspaceMcpAdmission(
+          event.payload as import("@tcode/contracts").WorkspaceMcpAdmissionUpdatedPayload,
+        );
       case SessionEventType.HookRunStarted:
       case SessionEventType.HookRunProgress:
       case SessionEventType.HookRunCompleted:
@@ -1566,6 +1589,9 @@ export class ProductProjection {
     // epoch 清理时置 null,避免旧 Runtime 的提示条残留到新 Runtime 接管前。
     if (this.snapshot.workspaceHookAdmission !== null) {
       deltas.push({ op: "state.updated", patch: { workspaceHookAdmission: null } });
+    }
+    if (this.snapshot.workspaceMcpAdmission) {
+      deltas.push({ op: "state.updated", patch: { workspaceMcpAdmission: null } });
     }
     return deltas;
   }
@@ -3550,6 +3576,8 @@ export class ProductProjection {
       modelSelection: payload.intent?.modelSelection ?? existing?.modelSelection,
       mode: payload.intent?.mode ?? existing?.mode,
       planEnabled: payload.intent?.planEnabled ?? existing?.planEnabled,
+      permissionModeSelection:
+        payload.intent?.permissionModeSelection ?? existing?.permissionModeSelection,
       sharedContextRefs: payload.intent?.sharedContextRefs ?? existing?.sharedContextRefs,
       provenance: payload.intent?.provenance ?? existing?.provenance,
       delivery: {
@@ -3575,6 +3603,9 @@ export class ProductProjection {
               : { state: "notRequested" },
       dispatch: { state: "queued" },
       ...(payload.toolDisallowlist ? { toolDisallowlist: [...payload.toolDisallowlist] } : {}),
+      ...((payload.automationId ?? existing?.automationId)
+        ? { automationId: payload.automationId ?? existing?.automationId }
+        : {}),
       admittedAt: payload.intent?.admittedAt ?? existing?.admittedAt ?? this.ms(event),
     };
     // 投递语义侧表：payload 未带（旧 runtime 事件）时按当前 followupMode 兜底。
@@ -3979,11 +4010,18 @@ export class ProductProjection {
       payload.source === "tool" && payload.toolCallId
         ? { toolCallId: payload.toolCallId, planEnabled }
         : this.snapshot.config.planTransition;
+    const permissionGrant =
+      mode !== "yolo"
+        ? undefined
+        : payload.permissionGrant
+          ? { interactionId: payload.permissionGrant.interactionId }
+          : this.snapshot.config.permissionGrant;
     if (
       this.snapshot.config.mode === mode &&
       this.snapshot.config.planEnabled === planEnabled &&
       planTransition === this.snapshot.config.planTransition &&
-      !payload.permissionGrant
+      !payload.permissionGrant &&
+      permissionGrant === this.snapshot.config.permissionGrant
     )
       return [];
     return [
@@ -4005,9 +4043,7 @@ export class ProductProjection {
             mode,
             planEnabled,
             planTransition,
-            ...(payload.permissionGrant
-              ? { permissionGrant: { interactionId: payload.permissionGrant.interactionId } }
-              : {}),
+            permissionGrant,
           },
         },
       },
@@ -5632,38 +5668,6 @@ export class ProductProjection {
 
 function isAskUserQuestionToolName(value: string | undefined): boolean {
   return value === "AskUserQuestion";
-}
-
-/**
- * 把 core 的 tool display 收窄成 v4 协议能承载的那几种 kind。
- *
- * 这份白名单原先在每个投影点各写一份内联判断，引入
- * create_workflow display 时漏改了其中一份，实时投影把图整个丢掉、而 hydration 路径没过滤，
- * 于是桌面端只有重载之后才看得到。收成一个谓词后，所有投影点共用同一份名单。
- */
-function toProtocolToolCallDisplay(
-  display: ToolResultDisplayPayload | undefined,
-): ToolCallDisplay | undefined {
-  if (!display) return undefined;
-  switch (display.kind) {
-    case "node_repl_images":
-    case "task_output":
-    case "respond_to_coordinator":
-    case "mcp_tool":
-    case "create_workflow":
-    // 观察类工作流工具的五个 display kind——shared 侧 toolCallDisplaySchema 已同步加
-    // 成员，这里放行后 UI 才能在 row.display 上拿到结构化载荷。
-    case "get_workflow_run":
-    case "list_workflow_runs":
-    case "eval_workflow_snippet":
-    case "saved_workflow_list":
-    case "list_models":
-    // ResumeWorkflowRun 的恢复卡。
-    case "resume_workflow_run":
-      return display;
-    default:
-      return undefined;
-  }
 }
 
 function stringifyToolInput(input: unknown): string {

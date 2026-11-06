@@ -1,4 +1,5 @@
 import type { HubDatabase } from "./database.js";
+import type { ComputerUseCompatibility } from "../computerUseTypes.js";
 
 /** 插件在市场清单中的展示字段，发布时从插件清单抽取后原样落库。 */
 export type PluginListing = Record<string, unknown>;
@@ -89,6 +90,42 @@ export class PluginStore {
   }
 
   remove(name: string): boolean {
+    if (name === "computer-use") this.db.prepare("DELETE FROM computer_use_versions").run();
     return Number(this.db.prepare("DELETE FROM plugins WHERE name = ?").run(name).changes) > 0;
+  }
+
+  /** 兼容历史只在受校验发布路径写入，同版本不同字节拒绝。 */
+  rememberComputerUse(record: PluginRecord, compatibility: ComputerUseCompatibility): void {
+    const existing = this.getComputerUseVersion(record.version);
+    if (existing && existing.sha256 !== record.sha256)
+      throw new Error("Computer Use 同版本不同字节不能替换已登记分发包");
+    this.db
+      .prepare(`INSERT INTO computer_use_versions (version, sha256, record_json, compatibility_json)
+      VALUES (?, ?, ?, ?) ON CONFLICT(version) DO UPDATE SET
+      record_json = excluded.record_json, compatibility_json = excluded.compatibility_json`)
+      .run(record.version, record.sha256, JSON.stringify(record), JSON.stringify(compatibility));
+  }
+
+  getComputerUseVersion(version: string): PluginRecord | undefined {
+    const row = this.db
+      .prepare("SELECT record_json FROM computer_use_versions WHERE version = ?")
+      .get(version) as { record_json: string } | undefined;
+    return row ? (JSON.parse(row.record_json) as PluginRecord) : undefined;
+  }
+
+  computerUseVersions(): PluginRecord[] {
+    const rows = this.db
+      .prepare("SELECT record_json FROM computer_use_versions ORDER BY version")
+      .all() as unknown as { record_json: string }[];
+    return rows.map((row) => JSON.parse(row.record_json) as PluginRecord);
+  }
+
+  /** 下载仍按登记的内容地址查找，能力头不参与授权。 */
+  getArchive(name: string, sha256: string): PluginRecord | undefined {
+    const current = this.get(name);
+    if (current?.sha256 === sha256) return current;
+    return name === "computer-use"
+      ? this.computerUseVersions().find((item) => item.sha256 === sha256)
+      : undefined;
   }
 }

@@ -13,7 +13,7 @@ export interface ConversationTurnNavigatorItem {
   isRunning: boolean;
 }
 
-interface BuildConversationTurnNavigatorItemsOptions {
+export interface BuildConversationTurnNavigatorItemsOptions {
   assistantEmptyPreview: string;
   assistantRunningPreview: string;
   userFallbackPreview: string;
@@ -99,15 +99,6 @@ export function resolveConversationTurnNavigatorHydrationRetryDelayMs(
 const DEFAULT_MAX_PREVIEW_CHARS = 220;
 const DEFAULT_MAX_PREVIEW_PARAGRAPHS = 2;
 
-function normalizePreviewParagraphs(text: string, maxParagraphs: number): string[] {
-  return text
-    .trim()
-    .split(/\n\s*\n/u)
-    .map((paragraph) => paragraph.replace(/\s+/gu, " ").trim())
-    .filter(Boolean)
-    .slice(0, Math.max(1, maxParagraphs));
-}
-
 function truncatePreview(text: string, maxChars: number): string {
   const normalizedMaxChars = Math.max(8, maxChars);
   if (text.length <= normalizedMaxChars) {
@@ -127,11 +118,42 @@ function buildPreviewText({
   maxPreviewChars: number;
   maxPreviewParagraphs: number;
 }): string {
-  const paragraphs = normalizePreviewParagraphs(texts.join("\n\n"), maxPreviewParagraphs);
-  if (paragraphs.length === 0) {
-    return fallback;
+  const maxChars = Math.max(8, maxPreviewChars);
+  const maxParagraphs = Math.trunc(Math.max(1, maxPreviewParagraphs));
+  let preview = "";
+  let paragraphs = 1;
+  let whitespace = false;
+  let newlines = 0;
+  // 旧实现先拼接并正则处理整份正文，最后才截断；每个流式 delta 都会重扫长历史。
+  // 多读一个有效字符即可判断是否省略，保留原来的空白、空行分段及 UTF-16 截断语义。
+  for (const text of texts) {
+    if (preview) {
+      whitespace = true;
+      newlines = 2;
+    }
+    for (let index = 0; index < text.length; index += 1) {
+      const character = text[index]!;
+      if (/\s/u.test(character)) {
+        whitespace = true;
+        if (character === "\n") newlines += 1;
+        continue;
+      }
+      if (whitespace && preview) {
+        if (newlines >= 2) {
+          if (paragraphs >= maxParagraphs) return truncatePreview(preview, maxChars);
+          paragraphs += 1;
+          preview += "\n";
+        } else {
+          preview += " ";
+        }
+      }
+      preview += character;
+      whitespace = false;
+      newlines = 0;
+      if (preview.length > maxChars) return truncatePreview(preview, maxChars);
+    }
   }
-  return truncatePreview(paragraphs.join("\n"), maxPreviewChars);
+  return preview || fallback;
 }
 
 function buildAssistantPreview(

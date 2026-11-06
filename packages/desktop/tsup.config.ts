@@ -180,7 +180,8 @@ export default defineConfig([
     platform: "node",
     target: "node22",
     external: ["electron"],
-    noExternal: ["@tcode/shared"],
+    // 沙箱 require 不会读取普通依赖；Main 的合法 zod 直依赖不能让 preload 把共享 Schema 外置。
+    noExternal: ["@tcode/shared", "zod"],
     outExtension: () => ({ js: ".cjs" }),
     define: createSharedDefines(),
     esbuildOptions(options) {

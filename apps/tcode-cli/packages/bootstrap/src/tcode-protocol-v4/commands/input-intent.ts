@@ -3,6 +3,7 @@ import type { ModelSelection } from "@tcode/shared";
 import type { AttachmentRef, CommandEnvelope, QueueItem } from "@tcode/shared/tcode-protocol-v4";
 import type { SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
 import { commandAdmissionOf } from "./executor.js";
+import { matchesPermissionModeSelection } from "@tcode/shared/tcode-protocol-v4";
 
 interface CanonicalCommandIntent {
   workMode?: TurnInputIntentMetadata["workMode"];
@@ -78,6 +79,21 @@ export function inputIntentMetadata(
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
     ...(options.mode ? { mode: options.mode } : {}),
     ...(options.planEnabled !== undefined ? { planEnabled: options.planEnabled } : {}),
+    ...(() => {
+      const payload = envelope.payload as {
+        permissionModeSelection?: TurnInputIntentMetadata["permissionModeSelection"];
+        firstInput?: {
+          permissionModeSelection?: TurnInputIntentMetadata["permissionModeSelection"];
+        };
+      };
+      const choice =
+        envelope.type === "createSession"
+          ? payload.firstInput?.permissionModeSelection
+          : payload.permissionModeSelection;
+      return matchesPermissionModeSelection({ ...options, permissionModeSelection: choice })
+        ? { permissionModeSelection: structuredClone(choice!) }
+        : {};
+    })(),
     ...(options.workMode ? { workMode: options.workMode } : {}),
     admissionSeq: admission.admissionSeq,
     admittedAt: admission.admittedAt,
@@ -162,6 +178,9 @@ export function inputIntentMetadataFromQueueItem(
     ...(item.modelSelection ? { modelSelection: item.modelSelection } : {}),
     ...(item.mode ? { mode: item.mode } : {}),
     ...(item.planEnabled !== undefined ? { planEnabled: item.planEnabled } : {}),
+    ...(item.permissionModeSelection
+      ? { permissionModeSelection: { ...item.permissionModeSelection } }
+      : {}),
     admissionSeq: item.order.admissionSeq,
     admittedAt: item.admittedAt,
     requestedDelivery: item.delivery.requested,

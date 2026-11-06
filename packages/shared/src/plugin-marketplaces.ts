@@ -10,6 +10,29 @@ export interface DefaultPluginMarketplace {
 
 export const TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID = "tcode-plugins-official";
 
+export const OFFICIAL_OFFICE_PLUGIN_IDS: ReadonlySet<string> = new Set([
+  "documents@tcode-plugins-official",
+  "pdf@tcode-plugins-official",
+  "presentations@tcode-plugins-official",
+  "spreadsheets@tcode-plugins-official",
+]);
+
+/** 已验证来源的插件 ID 共用启停派生；新项自身抑制最高，新显式值覆盖旧聚合继承。 */
+export function resolveOfficePluginEnabled(
+  config: { enabledPlugins: Record<string, boolean>; suppressedBuiltins: readonly string[] },
+  id: string,
+  defaultEnabled: boolean,
+): boolean {
+  const office = OFFICIAL_OFFICE_PLUGIN_IDS.has(id);
+  if (office && config.suppressedBuiltins.includes(id)) return false;
+  const explicit = config.enabledPlugins[id];
+  if (typeof explicit === "boolean") return explicit;
+  if (!office) return defaultEnabled;
+  const legacyId = "document-skills@tcode-plugins-official";
+  if (config.suppressedBuiltins.includes(legacyId)) return false;
+  return config.enabledPlugins[legacyId] ?? defaultEnabled;
+}
+
 export const OFFICIAL_PLUGIN_MARKETPLACE_SOURCE_KIND = "bundled" as const;
 
 /** 旧版官方市场默认 source；ensure 时改写成 bundled，不再拉取。 */
@@ -39,8 +62,8 @@ export function isRetiredOfficialPluginMarketplaceUrl(url: string): boolean {
 /** Settings 三类资源发现共用；Bootstrap 单测与官方 definition 的 defaultEnabled 机械对照。 */
 export const DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS: ReadonlySet<string> = new Set([
   "browser-use@tcode-plugins-official",
-  "image-search@tcode-plugins-official",
   "document-skills@tcode-plugins-official",
+  ...OFFICIAL_OFFICE_PLUGIN_IDS,
   // node_repl 宿主：不进市场、不对用户露出，也不贡献任何 skill/command/subagent，但必须
   // 始终可用 —— node_repl 的注册门禁是「Browser Use 或 Computer Use 任一启用」，宿主自己
   // 不参与那个判断。Browser Use 默认开着，宿主若默认关就等于它上来就没有宿主。

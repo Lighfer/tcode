@@ -10,7 +10,7 @@ import { useTCodeSessionService } from "@/hooks/useTCodeSessionService.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { invalidateDeferredDraftSessionForRuntimeChange } from "@/lib/tcodeDraftSkillInvalidation.js";
 import { useHooksStore } from "@/store/hooksStore.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import { HookForm } from "./HookForm.js";
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
 import { SettingsSearchInput } from "@/settings/SettingsSearchInput.js";
@@ -141,15 +141,7 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
   const { intl, locale } = useTCodeIntl();
   const confirmDialog = useConfirmDialog();
   const hooksState = useHooksStore();
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
-  const marketplaceAvailabilityKnown = usePluginManagementStore(
-    (state) => state.marketplaceAvailabilityKnown,
-  );
-  const pluginsLoading = usePluginManagementStore((state) => state.loading);
-  const pluginsError = usePluginManagementStore((state) => state.error);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
+
   const [viewMode, setViewMode] = useState<"list" | "form">("list");
   const [editingHook, setEditingHook] = useState<Hook | null>(null);
   const [query, setQuery] = useState("");
@@ -186,6 +178,14 @@ export function HooksSection({ workspacePath, workspaceIdentity }: HooksSectionP
   // Scope 切到另一个远程 workspace 后，路径已切换但 hooks/plugin 服务仍来自
   // 当前激活 workspace。这里让服务 host 与 target 身份同源，等待连接时不发送越界 RPC。
   const { hooksService, pluginManagementService } = targetServiceResolution.services;
+  const pluginStore = useScopedPluginManagementStore(pluginManagementService);
+  const plugins = pluginStore((state) => state.plugins);
+  const availablePlugins = pluginStore((state) => state.availablePlugins);
+  const installedPlugins = pluginStore((state) => state.installedPlugins);
+  const marketplaceAvailabilityKnown = pluginStore((state) => state.marketplaceAvailabilityKnown);
+  const pluginsLoading = pluginStore((state) => state.loading);
+  const pluginsError = pluginStore((state) => state.error);
+  const initializePlugins = pluginStore((state) => state.initialize);
   const tcodeSessionService = useTCodeSessionService(
     targetWorkspacePath ?? undefined,
     undefined,

@@ -80,7 +80,7 @@ Renderer 通过服务 Hook 和 IPlatformService/注入端口申请呈现，不�
 
 ## 验收
 
-所有新增测试放在仓库 `.codex-runtime/tests`，测试文件、缓存和资料也在 `.codex-runtime`。
+所有新增测试放在仓库 `.agent-runtime/tests`，测试文件、缓存和资料也在 `.agent-runtime`。
 
 - 空源、有效源、带个人提供商、多个协议/模型、默认选择、增删改/改名、空快照与相同版本；Registry 与真实模型执行一致。
 - 每个供应商/模型写入口与完整导入均验证受管拒绝、无副作用和合法个人操作；含通配规则、迟到命令与源变更竞争。

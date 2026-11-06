@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { McpPort, McpServerConfig } from "@tcode/contracts";
+import type { McpPort, McpServerConfig, McpCallToolRequest } from "@tcode/contracts";
 import { createMcpConnectionPool } from "./pool.js";
 
 function deferred() {
@@ -13,6 +13,7 @@ function deferred() {
 
 function fixture() {
   const closed: string[] = [];
+  const calls: string[] = [];
   let finish: (() => void) | undefined;
   const running = new Promise<void>((resolve) => {
     finish = resolve;
@@ -26,25 +27,28 @@ function fixture() {
         connectServer: async () => ({ status: "connected" }),
         status: async () => ({}),
         listTools: async () => [],
-        callTool: async () => {
+        callTool: async (request: McpCallToolRequest) => {
+          assert.equal(request.toolName, "js");
+          calls.push(request.toolName);
           await running;
           return { content: [] };
         },
       }) as unknown as McpPort,
   });
   const config: McpServerConfig = { type: "stdio", command: "fixture", isolation: "workspace" };
-  return { pool, closed, config, finish: () => finish!() };
+  return { pool, closed, calls, config, finish: () => finish!() };
 }
 
 test("包维护先拒绝活跃共享宿主调用，不关闭任何连接", async () => {
   const f = fixture();
   const lease = f.pool.acquireLease();
   await lease.connectServer("node_repl", f.config, { workingDirectory: "C:/fixture" });
-  const call = lease.callTool({ serverName: "node_repl", name: "js", arguments: {} });
+  const call = lease.callTool({ serverName: "node_repl", toolName: "js", arguments: {} });
   await assert.rejects(f.pool.setServerMaintenance("node_repl", true), /正在执行/);
   assert.deepEqual(f.closed, []);
   f.finish();
   await call;
+  assert.deepEqual(f.calls, ["js"]);
   await f.pool.close();
 });
 
@@ -59,7 +63,7 @@ test("暂停关闭共享宿主并拒绝新连接，恢复后既有 lease 可重�
   assert.deepEqual(f.closed, ["node_repl"]);
   await assert.rejects(first.connectServer("node_repl", f.config), /维护/);
   await assert.rejects(
-    second.callTool({ serverName: "node_repl", name: "js", arguments: {} }),
+    second.callTool({ serverName: "node_repl", toolName: "js", arguments: {} }),
     /维护/,
   );
   await f.pool.setServerMaintenance("node_repl", false);
@@ -75,8 +79,9 @@ test("维护恢复后首次调用自动恢复既有租约，不要求显式重�
   await f.pool.setServerMaintenance("node_repl", true);
   await f.pool.setServerMaintenance("node_repl", false);
   f.finish();
-  await lease.callTool({ serverName: "node_repl", name: "js", arguments: {} });
+  await lease.callTool({ serverName: "node_repl", toolName: "js", arguments: {} });
   assert.equal(f.pool.stats().activeConnections, 1);
+  assert.deepEqual(f.calls, ["js"]);
   await f.pool.close();
 });
 
@@ -89,7 +94,10 @@ test("维护后按原租约作用域刷新配置并使用新插件目录", async
       return {
         close: async () => {},
         connectServer: async () => ({ status: "connected" }),
-        callTool: async () => ({ content: [] }),
+        callTool: async (request: McpCallToolRequest) => {
+          assert.equal(request.toolName, "js");
+          return { content: [] };
+        },
       } as unknown as McpPort;
     },
   });
@@ -107,7 +115,7 @@ test("维护后按原租约作用域刷新配置并使用新插件目录", async
   await pool.setServerMaintenance("node_repl", true);
   root = "C:/plugins/0.6.5";
   await pool.setServerMaintenance("node_repl", false);
-  await lease.callTool({ serverName: "node_repl", name: "js", arguments: {} });
+  await lease.callTool({ serverName: "node_repl", toolName: "js", arguments: {} });
   assert.deepEqual(loaded, ["C:/plugins/0.6.4", "C:/plugins/0.6.5"]);
   await pool.close();
 });
@@ -140,7 +148,7 @@ test("并发调用只恢复一次租约，配置解析期间再次维护会拒�
   await lease.connectServer("node_repl", config);
   await pool.setServerMaintenance("node_repl", true);
   await pool.setServerMaintenance("node_repl", false);
-  const request = { serverName: "node_repl", name: "js", arguments: {} };
+  const request = { serverName: "node_repl", toolName: "js", arguments: {} };
   const first = lease.callTool(request),
     second = lease.callTool(request);
   const rejected = Promise.all([
@@ -174,12 +182,13 @@ test("租约关闭后不能由未完成的配置解析恢复连接", async () =>
   await lease.connectServer("node_repl", f.config);
   await f.pool.setServerMaintenance("node_repl", true);
   await f.pool.setServerMaintenance("node_repl", false);
-  const call = lease.callTool({ serverName: "node_repl", name: "js", arguments: {} });
+  const call = lease.callTool({ serverName: "node_repl", toolName: "js", arguments: {} });
   const rejected = assert.rejects(call, /维护状态已变更/);
   await started.promise;
   await lease.close();
   gate.resolve();
   await rejected;
   assert.equal(f.pool.stats().activeConnections, 0);
+  assert.deepEqual(f.calls, []);
   await f.pool.close();
 });

@@ -171,7 +171,7 @@ async function deleteSession(
   host: V4CommandCoreHost,
   envelope: CommandEnvelope,
 ): Promise<CommandResult | undefined> {
-  const record = requireRecord(host, envelope.sessionId);
+  const record = requireRecord(host, envelope.sessionId, { allowRetiring: true });
   if (!host.closeSession) {
     // 关闭不能静默降级：钩子缺失说明 binder 接线不完整，直接失败（ACK failed）。
     throw new Error("v4 deleteSession requires host.closeSession capability");

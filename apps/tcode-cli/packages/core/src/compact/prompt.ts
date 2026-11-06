@@ -130,9 +130,20 @@ export function formatCompactSummary(text: string | undefined): string {
   return formatted.replace(/\n\n+/g, "\n\n").trim();
 }
 
+// 保留段非空时追加在摘要消息最后，提醒模型摘要之后的原文比摘要更新。
+const PRESERVED_MESSAGES_NOTE =
+  "The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.";
+
+/**
+ * `formattedSummary` 是 formatCompactSummary 的结果。
+ * 修复原因：调用方已格式化一次，这里再格式化会把摘要正文里的 `<summary>` 标签再处理一遍，
+ * 模型看到的文本与持久化的摘要不同；摘要只格式化一次。
+ */
 export function buildCompactSummaryMessage(
-  summary: string,
+  formattedSummary: string,
   options: {
+    preservedMessagesKept?: boolean;
+    /** 兼容旧调用方对保留段的显式说明。 */
     recentMessagesPreserved?: boolean;
     replStateCleared?: boolean;
     suppressFollowup?: boolean;
@@ -141,14 +152,10 @@ export function buildCompactSummaryMessage(
 ): string {
   let message = `This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
 
-${formatCompactSummary(summary)}`;
+${formattedSummary}`;
 
   if (options.transcriptPath) {
     message += `\n\nIf you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: ${options.transcriptPath}`;
-  }
-
-  if (options.recentMessagesPreserved) {
-    message += "\n\nRecent messages are preserved verbatim.";
   }
 
   if (options.replStateCleared) {
@@ -159,6 +166,11 @@ ${formatCompactSummary(summary)}`;
   if (options.suppressFollowup) {
     message +=
       '\nContinue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I\'ll continue" or similar. Pick up the last task as if the break never happened.';
+  }
+
+  if (options.recentMessagesPreserved) message += "\n\nRecent messages are preserved verbatim.";
+  if (options.preservedMessagesKept) {
+    message += `\n\n${PRESERVED_MESSAGES_NOTE}`;
   }
 
   return message;

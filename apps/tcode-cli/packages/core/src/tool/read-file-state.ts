@@ -15,31 +15,29 @@ export function createReadFileStatePathKey(
   return normalizeToolPathForComparison(filePath, platform);
 }
 
+/** 兼容既有调用入口；读取状态现按文件唯一，范围属于值而不再进入key。 */
 export function createReadFileStateKey(
   filePath: string,
-  offset: number | undefined,
-  limit: number | undefined,
+  _offset: number | undefined,
+  _limit: number | undefined,
   platform: ReadFileStatePlatform = currentPlatform,
 ): string {
-  return [
-    createReadFileStatePathKey(filePath, platform),
-    String(offset ?? 1),
-    limit === undefined ? "" : String(limit),
-  ].join("\0");
+  return createReadFileStatePathKey(filePath, platform);
 }
 
+/** 保留旧查询合同，但只能检查该文件最新视图，不能回退命中更早的完整读取。 */
 export function findStrictFullReadFileState(
   readFileState: ReadFileStateMap | undefined,
   filePath: string,
   platform: ReadFileStatePlatform = currentPlatform,
 ): ReadFileStateEntry | undefined {
-  if (!readFileState) return undefined;
-
-  return findLatestReadFileStateByPath(readFileState, filePath, platform, (entry) =>
-    isStrictFullReadState(entry),
-  );
+  const entry = findLatestReadFileState(readFileState, filePath, platform);
+  return entry && !entry.isPartialView && (entry.offset ?? 1) <= 1 && entry.limit === undefined
+    ? entry
+    : undefined;
 }
 
+/** Edit/Write使用最新已读水位，是否允许部分视图仍由工具自身校验。 */
 export function findEditableReadFileState(
   readFileState: ReadFileStateMap | undefined,
   filePath: string,
@@ -48,45 +46,40 @@ export function findEditableReadFileState(
   return findLatestReadFileState(readFileState, filePath, platform);
 }
 
+/**
+ * 每个文件一条：Read、Write、Edit 和工作流草稿覆盖同一文件的旧记录；Bash 回填和 Recall 注入
+ * 只在这个文件还没有记录时补一条。先删再写，Map 的遍历顺序即最近写入顺序。
+ *
+ * 修复原因：按 path+offset+limit 存多条时，查找"最新视图"只能遍历整张表；冷恢复又按另一套
+ * 规则挑选，同一段历史在重启前后得到不同的去重结果。
+ */
+export function setReadFileStateEntry(
+  readFileState: ReadFileStateMap,
+  entry: ReadFileStateEntry,
+  platform: ReadFileStatePlatform = currentPlatform,
+): void {
+  const key = createReadFileStatePathKey(entry.path, platform);
+  readFileState.delete(key);
+  readFileState.set(key, entry);
+}
+
+/** 工具输入的原始写法；和规范化后的路径相同时不记录。 */
+export function requestedPathField(
+  requestedPath: string | undefined,
+  path: string,
+): Pick<ReadFileStateEntry, "requestedPath"> {
+  return requestedPath === undefined || requestedPath === path ? {} : { requestedPath };
+}
+
 export function findLatestReadFileState(
   readFileState: ReadFileStateMap | undefined,
   filePath: string,
   platform: ReadFileStatePlatform = currentPlatform,
 ): ReadFileStateEntry | undefined {
-  if (!readFileState) return undefined;
-
-  // 优先返回 full Read 会让 Bash/formatter 改完文件后即使模型按提示重新
-  // range Read，Edit/Write 仍拿旧 full Read 做 mtime 校验并持续误报 stale。这里按
-  // 单文件最新 read-state 语义选择基准；真正的 partial view 由消费者单独拒绝。
-  return findLatestReadFileStateByPath(readFileState, filePath, platform, () => true);
+  return readFileState?.get(createReadFileStatePathKey(filePath, platform));
 }
 
 export function normalizeReadFileStateMtimeMs(mtimeMs: number | undefined): number | undefined {
   if (mtimeMs === undefined) return undefined;
   return Math.floor(mtimeMs);
-}
-
-function findLatestReadFileStateByPath(
-  readFileState: ReadFileStateMap,
-  filePath: string,
-  platform: ReadFileStatePlatform,
-  accepts: (entry: ReadFileStateEntry) => boolean,
-): ReadFileStateEntry | undefined {
-  const pathKey = createReadFileStatePathKey(filePath, platform);
-  let latest: ReadFileStateEntry | undefined;
-  let latestReadAt = Number.NEGATIVE_INFINITY;
-  for (const entry of readFileState.values()) {
-    if (createReadFileStatePathKey(entry.path, platform) !== pathKey) continue;
-    if (!accepts(entry)) continue;
-    const readAt = entry.readAt.getTime();
-    if (readAt < latestReadAt) continue;
-    latest = entry;
-    latestReadAt = readAt;
-  }
-  return latest;
-}
-
-function isStrictFullReadState(entry: ReadFileStateEntry): boolean {
-  if (entry.isPartialView) return false;
-  return (entry.offset ?? 1) <= 1 && entry.limit === undefined;
 }

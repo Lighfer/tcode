@@ -11,6 +11,7 @@ import {
   layerForFile,
   loadPolicy,
   manifestRequires,
+  maxFileLinesFor,
   moduleForFile,
   posix,
   publicEntrypointMatches,
@@ -132,14 +133,15 @@ export async function checkArchitecture({ cwd = process.cwd(), changedFiles = nu
     if (!module || (policy.global.managedOnly && !module.managed)) continue;
     const source = await fs.readFile(file, "utf8");
     const lines = source.split(/\r?\n/).length;
-    if (lines > policy.global.maxFileLines && !isException(policy, "max-file-lines", file, cwd)) {
+    const maxLines = maxFileLinesFor(policy, file, cwd);
+    if (lines > maxLines && !isException(policy, "max-file-lines", file, cwd)) {
       violations.push(
         violation({
           rule: "max-file-lines",
           file,
           detail: String(lines),
           module,
-          message: `文件 ${lines} 行，超过上限 ${policy.global.maxFileLines} 行`,
+          message: `文件 ${lines} 行，超过上限 ${maxLines} 行`,
         }),
       );
     }

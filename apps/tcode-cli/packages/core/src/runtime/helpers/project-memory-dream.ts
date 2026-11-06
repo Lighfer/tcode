@@ -145,6 +145,7 @@ async function executeProjectMemoryDream(
       const touchedPaths = new Set<string>();
 
       await runMemoryAgentLoop({
+        registry: runtime.registry,
         executeTool: (toolCall, options) => {
           collectDreamTouchedPaths(touchedPaths, {
             rootDir: context.memoryRoot,

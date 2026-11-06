@@ -15,4 +15,4 @@ flowchart LR
   Snapshot --> Accepted[父回合已接受配置]
 ```
 
-验收 .codex-runtime/upstream-sync/qa：CRUD、启停、用户/项目、内置/插件覆盖、文件变删、坏文件、并发编辑、取消/dispose、过期刷新、多 Host/身份、重启与运行中快照。
+验收 .agent-runtime/upstream-sync/qa：CRUD、启停、用户/项目、内置/插件覆盖、文件变删、坏文件、并发编辑、取消/dispose、过期刷新、多 Host/身份、重启与运行中快照。

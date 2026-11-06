@@ -1,15 +1,5 @@
 /* eslint-disable max-lines -- skill 发现 + 校验 + 状态 + 通用目录管理在同一服务里聚合，分层后跳转成本更高 */
-import {
-  access,
-  appendFile,
-  cp,
-  mkdir,
-  realpath,
-  rm,
-  readFile,
-  readdir,
-  writeFile,
-} from "node:fs/promises";
+import { access, appendFile, cp, mkdir, realpath, rm, readFile, readdir } from "node:fs/promises";
 import { existsSync, type Dirent } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -25,12 +15,13 @@ import type {
   SkillsListResult,
   SkillsCapability,
 } from "@tcode/shared";
-import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "@tcode/shared";
+import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS, resolveOfficePluginEnabled } from "@tcode/shared";
 import { HubSkillInstaller } from "./hubSkillInstaller.js";
-import { hubSkillIdentityPath } from "@tcode/shared/node";
+import { hubSkillIdentityPath, hasLegacyOfficeSkillDisabledPath } from "@tcode/shared/node";
 import type { ISkillsService } from "./skills.js";
 import { SKILL_FILE_NAME, walkSkillMarkdownPaths } from "./skillDiscoveryWalk.js";
 import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
+import { updateJsonObjectFile } from "../fs/atomicFileUtils.js";
 
 interface DiscoverResult {
   skills: SkillSummary[];
@@ -560,29 +551,34 @@ async function readSkillEnabledMap(): Promise<Record<string, boolean>> {
   return readSkillEnabledMapFromConfig(await readCliConfigFile());
 }
 
-async function writeSkillEnabledMap(next: Record<string, boolean>): Promise<void> {
-  const config = await readCliConfigFile();
-  const skillsConfig = isObjectRecord(config.skills) ? config.skills : {};
-  for (const [path, enable] of Object.entries(next).sort(([left], [right]) =>
-    left.localeCompare(right),
-  )) {
-    // 技能开关之前分散在 workspace/provider/context 状态文件，导致同一技能在不同入口表现不一致。
-    // 现在只按 SKILL.md 路径写入 CLI config 的 skills 字段，避免额外迁移或旧文件副作用。
-    const normalizedPath = normalizeSkillConfigPath(path);
-    if (enable) {
-      // 开启态是默认值，不应落盘成 `{ enable: true }`；删除 override 才能跟随插件/默认配置变化。
-      delete skillsConfig[normalizedPath];
-    } else {
-      skillsConfig[normalizedPath] = { enable };
+/** 开关写入必须严格重读，只改skills；损坏配置不能因展示时按空读取而被整份覆盖。 */
+async function writeSkillEnabledMap(
+  next: Record<string, boolean>,
+  explicitEnabledPaths: ReadonlySet<string>,
+): Promise<void> {
+  await updateJsonObjectFile(SKILL_CLI_CONFIG_FILE, (current) => {
+    const config = { ...current };
+    const skillsConfig = isObjectRecord(config.skills) ? { ...config.skills } : {};
+    for (const [path, enable] of Object.entries(next).sort(([left], [right]) =>
+      left.localeCompare(right),
+    )) {
+      // 技能开关之前分散在 workspace/provider/context 状态文件，导致同一技能在不同入口表现不一致。
+      // 现在只按 SKILL.md 路径写入 CLI config 的 skills 字段，避免额外迁移或旧文件副作用。
+      const normalizedPath = normalizeSkillConfigPath(path);
+      if (enable && !explicitEnabledPaths.has(normalizedPath)) {
+        // 普通开启态删除override以跟随默认值；受旧办公禁用影响的精确新路径必须保留显式true。
+        delete skillsConfig[normalizedPath];
+      } else {
+        skillsConfig[normalizedPath] = { enable };
+      }
     }
-  }
-  if (Object.keys(skillsConfig).length > 0) {
-    config.skills = skillsConfig;
-  } else {
-    delete config.skills;
-  }
-  await mkdir(SKILL_CLI_SETTINGS_DIR, { recursive: true });
-  await writeFile(SKILL_CLI_CONFIG_FILE, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+    if (Object.keys(skillsConfig).length > 0) {
+      config.skills = skillsConfig;
+    } else {
+      delete config.skills;
+    }
+    return config;
+  });
 }
 
 interface SkillRootDescriptor {
@@ -821,7 +817,8 @@ async function resolvePluginSkillRootDescriptors(): Promise<SkillRootDescriptor[
     seenPluginIds.add(pluginId);
     const defaultEnabled =
       candidate.defaultEnabled || DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS.has(pluginId);
-    const enabled = config.enabledPlugins[pluginId] ?? defaultEnabled;
+    // 四办公拆分继承旧聚合的关闭事实；与CLI共用算法，显式新项和自身抑制仍优先。
+    const enabled = resolveOfficePluginEnabled(config, pluginId, defaultEnabled);
     if (!enabled) {
       continue;
     }
@@ -1021,9 +1018,12 @@ function attachEnabledState(
   skills: SkillSummary[],
   enabledByPath: Record<string, boolean>,
 ): SkillSummary[] {
+  const disabledPaths = Object.keys(enabledByPath).filter((path) => !enabledByPath[path]);
   return skills.map((skill) => ({
     ...skill,
-    enabled: enabledByPath[normalizeSkillConfigPath(skill.path)] ?? true,
+    enabled:
+      enabledByPath[normalizeSkillConfigPath(skill.path)] ??
+      !hasLegacyOfficeSkillDisabledPath({ ...skill, source: skill.scope }, disabledPaths),
   }));
 }
 
@@ -1079,7 +1079,16 @@ export function createSkillsService(options?: SkillsServiceOptions): ISkillsServ
         }
         const enabledByPath = await readSkillEnabledMap();
         enabledByPath[normalizeSkillConfigPath(skill.path)] = params.enabled;
-        await writeSkillEnabledMap(enabledByPath);
+        const disabledPaths = Object.keys(enabledByPath).filter((path) => !enabledByPath[path]);
+        // 新路径开启要能覆盖旧官方聚合的逐格式禁用；保留必要true，不能在后续其它开关操作时删掉。
+        const explicitEnabledPaths = new Set(
+          skills
+            .filter((entry) =>
+              hasLegacyOfficeSkillDisabledPath({ ...entry, source: entry.scope }, disabledPaths),
+            )
+            .map((entry) => normalizeSkillConfigPath(entry.path)),
+        );
+        await writeSkillEnabledMap(enabledByPath, explicitEnabledPaths);
       };
 
       const queued = writeQueue.then(runUpdate, runUpdate);

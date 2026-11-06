@@ -1,3 +1,6 @@
+import { resolveMcpNodeFallbackProvider } from "./mcp-node-fallback.js";
+import { decodePromptAttachmentDataUrl } from "./prompt-attachment-data-url.js";
+import { startAppWorkflowQuotaAutoResume } from "./dynamic-workflow-quota-resume.js";
 import { loadAppSubagentProfiles } from "./subagent-profiles.js";
 import { subagentProfilesFromSnapshot } from "../subagent-runtime-config.js";
 import { isAbsolute, join, resolve } from "node:path";
@@ -21,6 +24,7 @@ import { createNodeSkillAdapter } from "@tcode/adapters/skills";
 import { createMcpAdapter } from "@tcode/adapters/mcp";
 import {
   AgentRuntime,
+  resolveWorkspaceBindingIdentity,
   normalizeAgentProfiles,
   PermissionService,
   buildPluginReferenceCatalog,
@@ -59,19 +63,15 @@ import {
   resolveEffectiveLocale,
   resolveEffectiveConfigResult,
 } from "./app-config-options.js";
-import { getCliStorageRoot, getModelIoDir, projectIdFromDirectory } from "./paths.js";
-import {
-  asInputHistoryStore,
-  asLocalSettingStore,
-  openStartupSessionStore,
-  readProjectPermissionMode,
-  readSessionModelSelection,
-} from "./session-store.js";
+import { getCliStorageRoot, getModelIoDir } from "./paths.js";
+import { prepareAppProjectIdentity } from "./project-identity.js";
+import { openStartupSessionStore, readSessionModelSelection } from "./session-store.js";
 import { createWorkflowFacade } from "./workflow-facade.js";
 import { createInputFacade } from "./input-facade.js";
 import { createPluginFacadeForApp } from "./plugin-facade.js";
 import { resolvePluginRuntimeFeatures } from "./plugin-runtime-features.js";
 import { createSessionFacade } from "./session-facade.js";
+import { createStartupResourceCleanup } from "./startup-resource-close.js";
 import { resolveAppRuntimeConfig, runtimeConfigLogContext } from "./runtime-config.js";
 import { resolveBundledSkillRoots } from "./bundled-skills.js";
 import { collectDynamicWorkflowDisabledSkillPaths } from "./dynamic-workflow-gate.js";
@@ -93,17 +93,14 @@ import {
   workflowActorPermissionPolicy,
 } from "./workflow-actor-permission.js";
 import { workflowActorToolPolicy } from "./workflow-actor-tools.js";
-import {
-  createNodeReplBrowserBroker,
-  injectNodeReplBrowserBroker,
-  type NodeReplBrowserBroker,
-} from "./node-repl-browser-broker.js";
+import type { NodeReplBrowserBroker } from "./node-repl-browser-broker.js";
+import { configureAppBrowserBroker } from "./app-browser-broker.js";
 import { resolveBuiltInNodeReplMcpServers } from "./built-in-node-repl.js";
 import { createNodeReplMaintenanceResolver } from "./node-repl-maintenance.js";
 import { resolveTCodeCustomCommandPrompt } from "../custom-command-prompt.js";
 import { resolveTCodeBuiltinPromptCommandInvocation } from "../builtin-prompt-command.js";
 import { BUILTIN_WORKFLOW_COMMAND_NAME } from "../builtin-workflow-command.js";
-import { collectDisabledPaths } from "../skill-command-overrides.js";
+import { collectDisabledPaths, collectEnabledPaths } from "../skill-command-overrides.js";
 import { loadPluginAgentTemplates, resolvePluginAgentProfiles } from "../subagents.js";
 import { createRuntimeAiSdkModelExecutionConfig } from "../model-config.js";
 import { ApiProviderModelRuntime } from "./provider-registry-model-runtime.js";
@@ -117,44 +114,6 @@ import {
   resolveStartupPlugins,
   startAppStartup,
 } from "./startup-marks.js";
-
-function decodePromptAttachmentDataUrl(
-  content: string,
-  fallbackMime: string,
-  maxBytes: number,
-): { bytes: Uint8Array; mediaType: string } {
-  const commaIndex = content.indexOf(",");
-  const headerParts =
-    content.slice(0, "data:".length).toLowerCase() === "data:" && commaIndex >= 0
-      ? content.slice("data:".length, commaIndex).split(";")
-      : [];
-  const mediaType = (headerParts.shift()?.trim() || fallbackMime).split(";", 1)[0]!.toLowerCase();
-  const payload = commaIndex >= 0 ? content.slice(commaIndex + 1) : "";
-  if (
-    headerParts.at(-1)?.trim().toLowerCase() !== "base64" ||
-    !/^[A-Za-z0-9+/]*={0,2}$/u.test(payload) ||
-    payload.length % 4 !== 0
-  ) {
-    throw new Error("fault.attachment.previewArtifactInvalid");
-  }
-  if (
-    !mediaType.startsWith("image/") &&
-    !mediaType.startsWith("video/") &&
-    mediaType !== "application/pdf" &&
-    // 根因：文本材料复用上传 artifact，但原 data URL 解码器仅接受媒体，合法预览被二次拒绝。
-    !(
-      mediaType === "text/plain" &&
-      fallbackMime.split(";", 1)[0]?.trim().toLowerCase() === "text/plain"
-    )
-  ) {
-    throw new Error("fault.attachment.previewNotMedia");
-  }
-  const bytes = Buffer.from(payload, "base64");
-  if (bytes.byteLength > maxBytes) {
-    throw new Error("fault.attachment.previewTooLarge");
-  }
-  return { bytes, mediaType };
-}
 
 export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp> {
   if (!options?.providerRegistry) {
@@ -211,6 +170,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
   let nodeReplBrowserBroker: NodeReplBrowserBroker | undefined;
   let ownedNodeReplBrowserBroker: NodeReplBrowserBroker | undefined;
   let providerModelRuntime: ApiProviderModelRuntime | undefined;
+  const startupCleanup = createStartupResourceCleanup(sessionId, logger);
+  startupCleanup.resource("model_telemetry", () => modelTelemetry.shutdown());
   try {
     const storageRoot = resolvePath(configResult.config.storage.dir);
     const cliStorageRoot = getCliStorageRoot(storageRoot);
@@ -263,11 +224,15 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     const sessionStore =
       options.sessionStore ??
       (await openStartupSessionStore(configResult, startupTimer, options.env));
-    const localSettingStore = asLocalSettingStore(sessionStore);
-    const projectID = projectIdFromDirectory(workingDirectory);
-    const persistedMode = options.runtimeConfig?.mode
-      ? undefined
-      : readProjectPermissionMode(localSettingStore, projectID);
+    if (ownsSessionStore && "close" in sessionStore && typeof sessionStore.close === "function")
+      startupCleanup.store(sessionStore.close.bind(sessionStore));
+    const { projectID, persistedMode, localSettingStore, inputHistoryStore } =
+      await prepareAppProjectIdentity({
+        sessionStore,
+        sessionId,
+        workingDirectory,
+        options,
+      });
     let { configuredMcpServers, runtimeConfig, untrustedProjectMcpServers } =
       resolveAppRuntimeConfig({
         cliStorageRoot,
@@ -287,30 +252,21 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         workspaceIdentity: options.runtimeConfig?.memory?.workspaceIdentity,
       });
     const browserControlPort = options.browserControlPort;
-    if (
-      browserControlPort &&
-      pluginRuntimeFeatures.browserUse === true &&
-      runtimeConfig.mcp?.servers?.node_repl?.type === "stdio"
-    ) {
-      nodeReplBrowserBroker =
-        options.nodeReplBrowserBroker ??
-        (ownedNodeReplBrowserBroker = createNodeReplBrowserBroker({
-          browserControlPort,
-          logger,
-          platform: options.platform,
-        }));
-      configuredMcpServers = injectNodeReplBrowserBroker(
-        configuredMcpServers,
-        nodeReplBrowserBroker,
-      );
-      runtimeConfig.mcp = {
-        ...runtimeConfig.mcp,
-        servers: injectNodeReplBrowserBroker(
-          runtimeConfig.mcp.servers ?? {},
-          nodeReplBrowserBroker,
-        ),
-      };
-    }
+    ({
+      broker: nodeReplBrowserBroker,
+      ownedBroker: ownedNodeReplBrowserBroker,
+      configuredMcpServers,
+    } = configureAppBrowserBroker({
+      browserControlPort,
+      injectedBroker: options.nodeReplBrowserBroker,
+      browserUse: pluginRuntimeFeatures.browserUse,
+      runtimeConfig,
+      configuredMcpServers,
+      logger,
+      platform: options.platform,
+      onOwned: (broker) =>
+        startupCleanup.resource("node_repl_browser_broker", () => broker.close()),
+    }));
     startupTimer.mark("TCode runtime configuration resolved", {
       context: runtimeConfigLogContext(runtimeConfig, workingDirectory),
       event: "bootstrap.app.startup.runtime_config.completed",
@@ -372,7 +328,6 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       disallowedTools: new Set(configResult.config.permission.disallowedTools),
       allowMediumRiskInAutoMode: configResult.config.permission.allowMediumRiskInAuto,
     });
-    const inputHistoryStore = options.inputHistoryStore ?? asInputHistoryStore(sessionStore);
     const artifactStore =
       options.artifactStore ??
       createNodeToolArtifactStore({
@@ -399,7 +354,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       startupTimer,
       storageRoot,
     });
-    const mcpPort =
+    const rawMcpPort =
       options.mcpPort ??
       (runtimeConfig.mcp?.enabled === false
         ? undefined
@@ -417,6 +372,10 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
           }) ??
           createMcpAdapter({
             clientVersion: appVersion,
+            nodeFallback: resolveMcpNodeFallbackProvider({
+              cliStorageRoot: cliStorageRoot,
+              logger,
+            }),
             env: options.env,
             logger,
             network: {
@@ -426,10 +385,21 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
             },
             workingDirectory,
           })));
+    if (options.mcpPort === undefined && rawMcpPort)
+      startupCleanup.resource("mcp", () => rawMcpPort.close());
+    const mcpPort = guardAppWorkspaceMcpPort({
+      rawPort: rawMcpPort,
+      options,
+      workingDirectory,
+      getRuntime: () => runtime,
+      sessionId,
+      traceContext,
+    });
     const ownsMcpPort = options.mcpPort === undefined && mcpPort !== undefined;
     const executionPort =
       options.executionPort ??
       createNodeExecutionAdapter({
+        logger,
         onToolExecResource: options.onToolExecResource,
         network: {
           httpProxy: configResult.config.network.httpProxy,
@@ -440,6 +410,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         processEnv: options.env ?? process.env,
       });
     const ownsExecutionPort = options.executionPort === undefined;
+    if (ownsExecutionPort && executionPort.close)
+      startupCleanup.resource("execution", () => executionPort.close!());
     const pdfDocumentPort =
       options.pdfDocumentPort ?? createPopplerPdfDocumentAdapter({ executionPort });
     // browser-use 控制端口：仅当宿主（desktop）注入时可用，无本地 fallback（纯 CLI 无浏览器底座）。
@@ -543,6 +515,15 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
           traceContext: resumeTraceContext,
         });
         await runtime.activatePausedTargetAfterResume(resumeTraceContext);
+        try {
+          await mcpPort?.refreshWorkspaceTrustAdmission?.(true);
+        } catch (error) {
+          logger.warn("恢复后 MCP 信任提示发布失败", {
+            event: "mcp.trust.admission.failed",
+            sessionId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
         resumePrepared = true;
         return { ...result, modelSelection };
       } finally {
@@ -603,6 +584,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       registry: options.providerRegistry,
       modelAdapter,
     });
+    startupCleanup.resource("provider_model_runtime", () => providerModelRuntime!.dispose());
     providerModelRuntime.start();
     // model factory 提前到三条 workflow child 装配线之前构造：script workflow bridge、dwf actor
     // runtime 与 expert workflow facade 都**共享**父会话这一份 factory——Registry 视图更新后
@@ -638,6 +620,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     // CreateWorkflow 因此回到占位诊断路径。这是一个记了日志的可见降级，而不是一条
     // 会静默丢掉持久化的运行路径（详见 dynamic-workflow-run-service.ts 的文件头）。
     const dynamicWorkflowJournal = resolveDynamicWorkflowJournalStore(sessionStore, logger);
+    startupCleanup.owner("script_workflow", () => scriptWorkflowFacade.closeScriptWorkflowRuns());
     const dynamicWorkflowRunPort =
       dynamicWorkflowJournal === undefined
         ? undefined
@@ -787,6 +770,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
               ? { taskLinkStore: sessionStore }
               : {}),
           });
+    if (dynamicWorkflowRunPort)
+      startupCleanup.owner("dynamic_workflow", () => dynamicWorkflowRunPort.close());
     // dwf snippet service：EvalWorkflowSnippet 的执行面。刻意**不**依赖 dwf journal——
     // snippet 完全瞬态（内存 journal），不该被 run service 的 durability 前提连坐；
     // 所以即使 run 端口因 journal 缺席而不构造，实验通道仍然可用。
@@ -861,6 +846,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
               additionalDirectories: options.additionalDirectories,
               extraRoots: configResult.config.skills.roots,
               extraResolvedRoots: [...pluginOutcome.skillRoots, ...bundledSkillRoots],
+              enabledPaths: collectEnabledPaths(configResult.config.skillOverrides),
               disabledPaths: [
                 ...collectDisabledPaths(configResult.config.skillOverrides),
                 // 动态工作流关闭时不提供 dynamic-workflows 技能：
@@ -891,6 +877,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       appVersion,
       traceContext,
     });
+    startupCleanup.owner("runtime_work", () => getRuntime().closeOwnedWork());
+    startupCleanup.resource("browser_session", () => getRuntime().closeBrowserSession());
     markRuntimeConstructed({
       hasInjectedModelAdapter: options.modelAdapter !== undefined,
       sessionId,
@@ -903,6 +891,10 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     });
     scheduleStartupLogRetentionCleanup(loggerFactory, logger);
     const inputFacade = createInputFacade({
+      workspace: {
+        workspacePath: options.runtimeConfig?.workspacePath ?? workingDirectory,
+        workspaceIdentity: resolveWorkspaceBindingIdentity(options.runtimeConfig ?? {}),
+      },
       artifactStore,
       customCommandPromptResolver: async (text, resolverOptions) => {
         const builtin = resolveTCodeBuiltinPromptCommandInvocation(text, {
@@ -927,13 +919,9 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         return await resolveTCodeCustomCommandPrompt(text, {
           additionalDirectories: options.additionalDirectories,
           env: options.env,
-          executionPort,
           logger,
           projectConfigPath: options.projectConfigPath,
-          sessionId,
-          signal: resolverOptions?.abortSignal,
           skipUserConfig: options.skipUserConfig,
-          traceContext: resolverOptions?.traceContext ?? traceContext,
           userConfigPath: options.userConfigPath,
           workingDirectory,
         });
@@ -968,12 +956,28 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       traceContext,
       workingDirectory,
     });
+    const quotaAutoResume = startAppWorkflowQuotaAutoResume({
+      journal: dynamicWorkflowJournal,
+      runPort: dynamicWorkflowRunPort,
+      logger,
+      sessionId,
+      traceContext,
+      prepare: () => prepareUserExecutionBoundary({ traceContext }),
+      getRuntime,
+    });
+    startupCleanup.owner("quota_resume", () => quotaAutoResume?.dispose());
     const sessionFacade = createSessionFacade({
+      closeScriptWorkflowRuns: () => scriptWorkflowFacade.closeScriptWorkflowRuns(),
       // App 关闭时停下本会话拥有的 dwf run：
       // 引擎活在本 App 的闭包里，关掉 App 而不停它，journal 行会停在 running 等下一次孤儿收敛。
       ...(dynamicWorkflowRunPort === undefined
         ? {}
-        : { closeDynamicWorkflowRuns: () => dynamicWorkflowRunPort.close() }),
+        : {
+            closeDynamicWorkflowRuns: () => {
+              quotaAutoResume?.dispose();
+              return dynamicWorkflowRunPort.close();
+            },
+          }),
       configResult,
       configuredMcpServers,
       ...(options.configuredDefaultModelSelection
@@ -991,6 +995,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       closeNodeReplBrowserBroker: async () => {
         await ownedNodeReplBrowserBroker?.close();
       },
+      closeProviderRuntime: () => providerModelRuntime?.dispose(),
+      closeModelTelemetry: () => modelTelemetry.shutdown(),
       ownsSessionStore,
       prepareUserExecutionBoundary,
       prepareResume,
@@ -1120,6 +1126,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       // session 的 coordinator 并重发 admission 状态（详见 types.ts 注释）。
       reloadWorkspaceHookTrust: () =>
         workspaceHookRuntimeSecurity?.reloadTrust() ?? Promise.resolve(),
+      reloadWorkspaceMcpTrust: () =>
+        mcpPort?.refreshWorkspaceTrustAdmission?.() ?? Promise.resolve(),
       setModelIoFullRetentionEnabled: (enabled) =>
         modelAdapter.setModelIoFullRetentionEnabled(enabled),
       readToolResultArtifact: (uri) =>
@@ -1230,17 +1238,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         return { kind: "chunked" };
       },
       ...sessionFacade,
-      close: async () => {
-        try {
-          await closeSession?.();
-        } finally {
-          try {
-            providerModelRuntime?.dispose();
-          } finally {
-            await modelTelemetry.shutdown();
-          }
-        }
-      },
+      close: closeSession,
       ...workflowFacade,
       ...scriptWorkflowFacade,
       // dwf 事件日志的读面。**可选能力**：journal 不可用时 run service 整个不构造，
@@ -1408,14 +1406,12 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       ...inputFacade,
     };
   } catch (error) {
-    providerModelRuntime?.dispose();
-    void modelTelemetry.shutdown().catch(() => undefined);
-    void ownedNodeReplBrowserBroker?.close();
-    startupTimer.fail("TCode app startup failed", error, {
-      context: { sessionId, workingDirectory },
-      event: "bootstrap.app.startup.failed",
-      stage: "total",
-    });
-    throw error;
+    return startupCleanup.fail(
+      error,
+      startupTimer,
+      workingDirectory,
+      options.onStartupCleanupFailed,
+    );
   }
 }
+import { guardAppWorkspaceMcpPort } from "./workspace-mcp-port.js";

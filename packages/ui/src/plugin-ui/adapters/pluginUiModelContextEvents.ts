@@ -3,17 +3,27 @@ import { buildPluginUiSessionKey, type PluginUiSessionScope } from "@/plugin-ui/
 import type { PluginUiModelContext } from "@/plugin-ui/domain/pluginUiModelContext.js";
 
 // 接收端登记不保存草稿：Composer hook 是唯一 owner；卸载立即撤销投递能力。
-const receivers = new Map<string, (context: PluginUiModelContext) => void>();
+const receivers = new Map<
+  string,
+  { receive: (context: PluginUiModelContext) => void; clear?: () => void }
+>();
 
 export function registerPluginUiModelContextReceiver(
   scope: PluginUiSessionScope,
   receive: (context: PluginUiModelContext) => void,
+  clear?: () => void,
 ): () => void {
   const key = buildPluginUiSessionKey(scope);
-  receivers.set(key, receive);
+  const receiver = { receive, clear };
+  receivers.set(key, receiver);
   return () => {
-    if (receivers.get(key) === receive) receivers.delete(key);
+    if (receivers.get(key) === receiver) receivers.delete(key);
   };
+}
+
+/** 草稿Runtime真正失效时只通知当前Composer清理其局部上下文，不保存第二份待发送数据。 */
+export function clearPluginUiModelContexts(scope: PluginUiSessionScope): void {
+  receivers.get(buildPluginUiSessionKey(scope))?.clear?.();
 }
 
 /** 修复：window 事件只按 sessionId 过滤，会把相同 session 的上下文投给其它 workspace。 */
@@ -23,7 +33,7 @@ export function dispatchPluginUiModelContextAdd(
 ): boolean {
   const receive = receivers.get(buildPluginUiSessionKey(scope));
   if (!receive || scope.sessionId !== context.sessionId) return false;
-  receive(context);
+  receive.receive(context);
   return true;
 }
 
@@ -59,6 +69,7 @@ export function usePluginUiModelContexts(
             : items.map((item) => (item.id === context.id ? context : item));
         });
       },
+      () => setContexts([]),
     );
   }, [sessionId, workspacePath, workspaceIdentity, enabled]);
   const removeContext = useCallback(

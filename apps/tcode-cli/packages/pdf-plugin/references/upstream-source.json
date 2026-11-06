@@ -1,0 +1,233 @@
+{
+  "upstream": "ZCode",
+  "sourceCommit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "plugin": "pdf",
+  "version": "0.2.2",
+  "productionSkills": "保留固定a9官方生产能力及既有离线适配；本轮额外修复统一本地预检/入口脚本，逐文件原始及适配哈希见files。",
+  "adaptations": [
+    "本地依赖检查与禁止自动安装",
+    "当前配置模型的视觉检查",
+    "既有PDF外联拦截与离线字体/浏览器",
+    "LibreOffice隔离配置与有界进程",
+    "保留用户原文字符，缺字使用本地字体或明确失败，不自动替换日文",
+    "本地预检识别用户项目已有Node依赖，真实缺项/成功退出，不自动安装"
+  ],
+  "files": [
+    {
+      "path": "skills/pdf/briefs/academic.md",
+      "bytes": 46213,
+      "sha256": "3dd2bf8c3d04b0fc80d77f6a95a40e0e3f70fa3328a0e7d117c24b88cbd5039c"
+    },
+    {
+      "path": "skills/pdf/briefs/creative-fixed-canvas.md",
+      "bytes": 49562,
+      "sha256": "c654699b0538479c7339d23ef0e9b4a11de5ac06e266b166975f8a3f29892654"
+    },
+    {
+      "path": "skills/pdf/briefs/creative-flow.md",
+      "bytes": 10733,
+      "sha256": "abd8e583f2d0000090d581bb94ef2dd94a694874ae1af8559f51a8491c934970"
+    },
+    {
+      "path": "skills/pdf/briefs/creative.md",
+      "bytes": 47352,
+      "sha256": "ae8f7dfc4a9971970e814e3aeb51548c4c46bfb3b4dc3bdd83d60cdae800eb47"
+    },
+    {
+      "path": "skills/pdf/briefs/poster.md",
+      "bytes": 33974,
+      "sha256": "a5d717ace4badc3c01a00aefc33ac09ab897b41ecbaef5962ba15125de72d49f"
+    },
+    {
+      "path": "skills/pdf/briefs/process-advanced.md",
+      "bytes": 7826,
+      "sha256": "03caa89500f5099929d5dfea4f5b8ed077697639c896bc4e32b838cc7509ad19"
+    },
+    {
+      "path": "skills/pdf/briefs/process.md",
+      "bytes": 18013,
+      "sha256": "cbc8c4f2794d5bd6a92f9fa7524e5aa313e578289d985fe73c2e4fd82bad8941"
+    },
+    {
+      "path": "skills/pdf/briefs/report.md",
+      "bytes": 71642,
+      "sha256": "b4bc870b563a9499ae387e1daa8abccf79454ad2a736db9135a31e4a5e6ec589"
+    },
+    {
+      "path": "skills/pdf/briefs/resume.md",
+      "bytes": 10559,
+      "sha256": "80de7dd2f75f8c0764f12858510721f2348b01f8d3c33677e835781aafe2a81b"
+    },
+    {
+      "path": "skills/pdf/configs/components.md",
+      "bytes": 5210,
+      "sha256": "efae6b5ac32fd2fa9bd567df474bdb20bc9c8b8c3e8b51e5b7aa596220cbef7f"
+    },
+    {
+      "path": "skills/pdf/configs/fonts.md",
+      "bytes": 3551,
+      "sha256": "35f42fb706c347960b1d1e4b84d6b389e32cd7a6e466614f599f0d8ec5477690"
+    },
+    {
+      "path": "skills/pdf/configs/visual_framework.md",
+      "bytes": 12845,
+      "sha256": "a5771a77feb28e99bca5f2e5651a47d3588098672a7636c16889e830fd40c13f"
+    },
+    {
+      "path": "skills/pdf/env_setup/env_check.sh",
+      "bytes": 157,
+      "sha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6"
+    },
+    {
+      "path": "skills/pdf/env_setup/font_list.txt",
+      "bytes": 4811,
+      "sha256": "bb83907b4495b46c9dafc5db72e3d585c8eb1f76a4f804cc58ce9ca1b8b6dc51"
+    },
+    {
+      "path": "skills/pdf/env_setup/setup.md",
+      "bytes": 536,
+      "sha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59"
+    },
+    {
+      "path": "skills/pdf/env_setup/setup_mac_linux.sh",
+      "bytes": 186,
+      "sha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
+    },
+    {
+      "path": "skills/pdf/env_setup/setup_windows.ps1",
+      "bytes": 165,
+      "sha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47"
+    },
+    {
+      "path": "skills/pdf/LICENSE.txt",
+      "bytes": 549,
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
+    },
+    {
+      "path": "skills/pdf/references/resume-academic.tex",
+      "bytes": 4807,
+      "sha256": "004fb82e7720d6a116f5a56a063981584e5da731dfe804d8a3f8c1d8a44f112a"
+    },
+    {
+      "path": "skills/pdf/references/resume-altacv.tex",
+      "bytes": 6183,
+      "sha256": "1e41b45b8778482e5208b8216d092fa0968507919d31bd97cf683a5d890f28ef"
+    },
+    {
+      "path": "skills/pdf/scripts/cover_render.py",
+      "bytes": 26223,
+      "sha256": "30d90b4f8d6c209700c2d9d91d76c8af6eb9354db20fca256614aa30738af209"
+    },
+    {
+      "path": "skills/pdf/scripts/cover_validate.js",
+      "bytes": 13049,
+      "sha256": "52ee4f24083db6d2ade3a3958c2013971b83edf23ce56fdbd7f189fcc7e4140c",
+      "upstreamSha256": "519d5fadb0d918f3455f58f4b742814475e3b4a25f8a60026b82aeeb171a8f94",
+      "adaptation": "缺Chromium错误仅提示离线介质/内网准备，不引导在线安装"
+    },
+    {
+      "path": "skills/pdf/scripts/design_engine.py",
+      "bytes": 121660,
+      "sha256": "941e53eea273ebc5fa262b6aabe8ea050920295269c7bd65fb2d23065e680c92"
+    },
+    {
+      "path": "skills/pdf/scripts/html2pdf-next.js",
+      "bytes": 27526,
+      "sha256": "d27d0904ade86a79e70e50f67f64ff861073462318721ad2e96c0f1260e4b8ff"
+    },
+    {
+      "path": "skills/pdf/scripts/html2poster.js",
+      "bytes": 10140,
+      "sha256": "bb55042da7e3edb31aa074f5f40dd8afc8225e17cda9650f5434602a390033c0"
+    },
+    {
+      "path": "skills/pdf/scripts/offline-render-policy.cjs",
+      "bytes": 5901,
+      "sha256": "946b7d43038e161591d30419105676c268651bdc68c295dd5387ed1be74479ad"
+    },
+    {
+      "path": "skills/pdf/scripts/pdf.py",
+      "bytes": 111859,
+      "sha256": "faee3057f7a9ca725b8dc30ace118a5eaa76ca36424539955874b1cfd69ee082"
+    },
+    {
+      "path": "skills/pdf/scripts/pdf_qa.py",
+      "bytes": 30682,
+      "sha256": "207a4a09eb72f1d3c4a4b3e74f3ca42e0717807048cbe4ff44b4998bdd881a36"
+    },
+    {
+      "path": "skills/pdf/scripts/poster_validate.py",
+      "bytes": 58339,
+      "sha256": "dce2f43335d2e3aad5a2552b69525eb32e4a09495cad9df74f6c5f234168e534"
+    },
+    {
+      "path": "skills/pdf/scripts/setup.sh",
+      "bytes": 186,
+      "sha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
+    },
+    {
+      "path": "skills/pdf/scripts/toc_validate.py",
+      "bytes": 78029,
+      "sha256": "3ecbe159af8ff8cbdb0b86b0ca47a684604a0bf896a15748178258d53cd3c3e4"
+    },
+    {
+      "path": "skills/pdf/SKILL.md",
+      "bytes": 74006,
+      "sha256": "d4deaaae84400289f5ae1f2726917dc569fa1b9b1de5a3162d081a06b4d856d7",
+      "upstreamSha256": "4419d2ea33e7627f04f6defde3a83fa6664c886f6a5d1d7ea3fb70bba1ef8317",
+      "adaptation": "保留用户原文字符，缺字使用本地字体或明确失败，不自动替换日文"
+    },
+    {
+      "path": "skills/pdf/typesetting/charts.md",
+      "bytes": 12135,
+      "sha256": "3d0488f65bdd3d03afac2ff72bc36126829b0cf9da4cf78b84507bf93d263688"
+    },
+    {
+      "path": "skills/pdf/typesetting/cover-backgrounds.md",
+      "bytes": 16222,
+      "sha256": "344dc880dd50aac4ae250f4f5f396c3435672fbd7ce58079fb6f95b1c3e7af33"
+    },
+    {
+      "path": "skills/pdf/typesetting/cover.md",
+      "bytes": 13993,
+      "sha256": "36d7f8d71ede9682c78c1a3f0b787eb7a5e2fb449fcd96dfbb7c7f26ee664572"
+    },
+    {
+      "path": "skills/pdf/typesetting/fill-engine.md",
+      "bytes": 20115,
+      "sha256": "e3078ebe11fe0d853e26d356c5c8ea93acc84786a07c67aa721bff0fb5ecc794"
+    },
+    {
+      "path": "skills/pdf/typesetting/geometry.md",
+      "bytes": 5655,
+      "sha256": "5159bb842397dbc88a55eb687276e424b7858c065b5672ca9ffc47a4f8262a8d"
+    },
+    {
+      "path": "skills/pdf/typesetting/overflow.md",
+      "bytes": 22215,
+      "sha256": "144efd3c9ea99dbe64eed8a84b223d58f429c69f9f3c235b2ae881eca4fe6024"
+    },
+    {
+      "path": "skills/pdf/typesetting/pagination.md",
+      "bytes": 13300,
+      "sha256": "f9f4b2116d2348221920d58526899bb80a75d0d5ff407ab75d3516289a7be120"
+    },
+    {
+      "path": "skills/pdf/typesetting/palette.md",
+      "bytes": 7118,
+      "sha256": "176e8e112fab42b9019283f011f789f7fa63e4a4b82a6a24f37ba700bcd8a156"
+    },
+    {
+      "path": "skills/pdf/typesetting/typography.md",
+      "bytes": 297,
+      "sha256": "03f6101f53128b13a19acac521ffe6cb00a3cd6f2becee85b75dedb863ab5519"
+    },
+    {
+      "path": "scripts/check-offline-env.mjs",
+      "bytes": 3155,
+      "sha256": "ca333a40b24b2d9bedee46bb454f9129eeffa93f2fdaebc323554ff707b06226",
+      "adaptation": "本地预检优先解析当前项目Node依赖，再保留插件和显式NODE_PATH回退；不下载/安装",
+      "source": "TCode本地依赖检查"
+    }
+  ]
+}

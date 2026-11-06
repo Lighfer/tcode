@@ -6,6 +6,7 @@ import type {
   SessionResidentPoolHost,
 } from "./session-resident-pool.js";
 import type { TCodeProtocolAgentServerContext } from "./server-types.js";
+import { abortMcpUiToolCallsForSession, clearMcpUiAppToolsForSession } from "./mcp-ui/index.js";
 
 interface SessionResidencyFinalizationOwner {
   residencyFinalizationCount?: number;
@@ -45,26 +46,54 @@ export function runWithSessionResidencyFinalization<T>(
 /**
  * 只释放 resident runtime，不删除任何持久 session/task 事实。
  *
- * 若先 await app.close，再从 registry 摘除，新的 cold subscribe 会在 await
- * 窗口命中一个已进入 shutdown 的旧 runtime；若先删 record 但不设置 pool gate，新旧 app
- * 又会并发碰同一 session 资源。因此同步摘除与异步 close 必须由 pool 的 in-flight gate
- * 组合成一个生命周期事务。
+ * 关闭完成前保留retiring record作为资源句柄，新的激活由唯一lifecycle flight阻挡；
+ * pool只观察同一次释放，不提前摘除registry或另建物理关闭权威。
  */
-async function deactivateSessionRecord(
+export async function deactivateSessionRecord(
   context: TCodeProtocolAgentServerContext,
   sessionId: string,
 ): Promise<void> {
+  const release = () => releaseSessionRecord(context, sessionId, "deactivate");
+  if (context.sessionLifecycle) await context.sessionLifecycle.dispose(sessionId, release);
+  else await release();
+}
+
+/** 生命周期owner唯一调用的实际资源释放；成功前保留原record，不能用空registry伪装清理成功。 */
+export async function releaseSessionRecord(
+  context: TCodeProtocolAgentServerContext,
+  sessionId: string,
+  mode: "close" | "deactivate" | "initialization-failed" | "shutdown" = "close",
+): Promise<void> {
   const record = context.sessions.get(sessionId);
-  if (!record) return;
+  if (!record) {
+    if (mode === "initialization-failed" && context.runtimeResources?.hasSessionResources(sessionId))
+      throw new Error("启动失败资源仍待显式清理");
+    if (mode !== "initialization-failed") await context.runtimeResources?.retrySessionCleanup(sessionId);
+    return;
+  }
   // CommandInbox pin 的拒绝曾发生在 unsubscribe 之后，异常会留下仍在 registry
   // 但收不到 runtime event 的半清 record。所有可预检拒绝必须早于第一个副作用。
-  context.v4Gateway?.assertSessionRuntimeDeactivatable(sessionId);
-  record.unsubscribe?.();
-  context.v4Gateway?.deactivateSession(sessionId);
-  context.sessions.delete(sessionId);
-  await record.app.close?.();
-  // 去激活后内存 event store 必须与“从未加载”等价。
-  await record.eventStore.deleteSession(sessionId as SessionId);
+  if (mode === "deactivate") context.v4Gateway?.assertSessionRuntimeDeactivatable(sessionId);
+  record.retiring = true;
+  try {
+    record.app.runtime.beginShutdown();
+    abortMcpUiToolCallsForSession(sessionId);
+    clearMcpUiAppToolsForSession(context, sessionId);
+    await record.app.unsubscribeMcpResourcesForUi?.(`${sessionId}|`);
+    await record.app.close?.();
+    record.unsubscribe?.();
+    record.unsubscribe = undefined;
+    if (context.sessions.get(sessionId) !== record) return;
+    if (mode === "deactivate") context.v4Gateway?.deactivateSession(sessionId);
+    else if (mode === "close" || (mode === "initialization-failed" && !context.v4Gateway?.isSessionInitializing(sessionId))) context.v4Gateway?.disposeSession(sessionId);
+    // 去激活后内存 event store 必须与“从未加载”等价。
+    await record.eventStore.deleteSession(sessionId as SessionId);
+    context.sessions.delete(sessionId);
+  } catch (error) {
+    // 显式关闭与EOF共用原集合；App完成不代表record尾部已经释放。
+    context.runtimeResources?.retainFailedSessionOwner(record.app);
+    throw error;
+  }
 }
 
 export function createSessionResidentPoolHost(
@@ -83,12 +112,14 @@ export function createSessionResidentPoolHost(
         // active/queue 与 registry background task 不能覆盖 title、MCP、memory
         // 等 detached work；统一查询由 runtime 维护，协议 finalization 只补协议所有权。
         hasResidencyBlockingWork:
+          record.retiring === true || context.sessionLifecycle?.isOperating(sessionId) === true ||
           record.activeAbortController !== undefined ||
           (record.residencyFinalizationCount ?? 0) > 0 ||
           record.app.runtime.hasResidencyBlockingWork(),
         hasSubscribers: context.v4Gateway?.hasConversationSubscribers(sessionId) ?? false,
         lastActivityAt: record.updatedAt,
-        persisted: record.persistence === "immediate",
+        // 协议immediate只控制可见性；Core首条活动前尚无可恢复行，不能丢弃唯一live实例。
+        persisted: record.app.runtime.isSessionPersisted(),
       };
     },
     onDeactivated: (sessionId, decision) => {

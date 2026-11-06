@@ -1,79 +1,109 @@
-#!/usr/bin/env node
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import { scaffoldFiles } from "./scaffold-files.mjs";
+
 import {
-  assertPluginName,
-  fail,
-  parseArgs,
-  pluginManifestPath,
-  requiredFlag,
-  writeJson,
-  writeTextFile,
-} from "./lib.mjs";
+  exists,
+  rejectSymlink,
+  atomicJson,
+  marketplacePlan,
+  withMarketplaceLock,
+} from "./marketplace-files.mjs";
 
-function usage() {
-  return [
-    "Usage:",
-    "  node create-basic-plugin.mjs --name <plugin-name> --out <parent-dir> [--description <text>]",
-    "",
-    "Creates <parent-dir>/<plugin-name> with .tcode-plugin/plugin.json and a starter skill.",
-  ].join("\n");
+const COMPONENTS = ["skills", "commands", "mcp", "hooks", "scripts", "assets"];
+export function normalizePluginName(input) {
+  if (/[\\/]/u.test(input)) throw new Error("Plugin name must not contain path separators");
+  const name = input
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-|-$/gu, "");
+  if (!name || name.length > 64)
+    throw new Error("Plugin name must contain 1–64 ASCII letters/digits/hyphens");
+  return name;
 }
-
-try {
-  const flags = parseArgs(process.argv.slice(2));
-  if (flags.help) {
-    console.log(usage());
-    process.exit(0);
+async function checkDestination(root, path, force) {
+  let current = path;
+  while (current !== dirname(root)) {
+    await rejectSymlink(current);
+    if (current === root) break;
+    current = dirname(current);
   }
-  const name = requiredFlag(flags, "name");
-  const out = requiredFlag(flags, "out");
-  const description =
-    typeof flags.description === "string" && flags.description.trim()
-      ? flags.description.trim()
-      : `Local TCode plugin ${name}.`;
-  assertPluginName(name);
-
-  const pluginRoot = resolve(out, name);
-  if (existsSync(pluginManifestPath(pluginRoot))) {
-    throw new Error(`Plugin already exists: ${pluginRoot}`);
+  if (!force && (await exists(path))) throw new Error(`File already exists: ${path}`);
+}
+export async function createPlugin({
+  name: rawName,
+  parentPath = resolve("plugins"),
+  marketplacePath,
+  components = [],
+  force = false,
+  description,
+}) {
+  const name = normalizePluginName(rawName);
+  if (components.some((component) => !COMPONENTS.includes(component)))
+    throw new Error("Unsupported component");
+  const root = resolve(parentPath, name);
+  const marketPath = marketplacePath ? resolve(marketplacePath) : undefined;
+  // 所有覆盖/路径检查先完成，避免在发现市场冲突前写出半份 scaffold。
+  if (marketPath) await marketplacePlan(marketPath, root, name, force);
+  await rejectSymlink(root);
+  if (!force && (await exists(root))) throw new Error(`Plugin directory already exists: ${root}`);
+  const files = scaffoldFiles(name, components);
+  if (description) {
+    const path = ".tcode-plugin/plugin.json";
+    const manifest = JSON.parse(files.get(path));
+    manifest.description = description;
+    files.set(path, JSON.stringify(manifest, null, 2) + "\n");
   }
-
-  writeJson(pluginManifestPath(pluginRoot), {
-    name,
-    version: "0.1.0",
-    description,
-    author: { name: "local" },
-    license: "MIT",
-    skills: "skills",
+  for (const file of files.keys()) await checkDestination(root, join(root, file), force);
+  await mkdir(root, { recursive: true });
+  for (const [file, contents] of files) {
+    const destination = join(root, file);
+    await mkdir(dirname(destination), { recursive: true });
+    await writeFile(destination, contents, { flag: force ? "w" : "wx" });
+  }
+  if (marketPath)
+    await withMarketplaceLock(marketPath, async () =>
+      atomicJson(marketPath, await marketplacePlan(marketPath, root, name, force)),
+    );
+  return root;
+}
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      path: { type: "string" },
+      name: { type: "string" },
+      out: { type: "string" },
+      description: { type: "string" },
+      "marketplace-path": { type: "string" },
+      force: { type: "boolean", default: false },
+      ...Object.fromEntries(
+        COMPONENTS.map((component) => [`with-${component}`, { type: "boolean", default: false }]),
+      ),
+    },
   });
-  writeTextFile(
-    resolve(pluginRoot, "skills", name, "SKILL.md"),
-    [
-      "---",
-      `name: ${name}`,
-      `description: ${description} Use when the user asks about this plugin's workflow.`,
-      "---",
-      "",
-      `# ${name}`,
-      "",
-      "Describe the workflow the agent should follow when this skill is loaded.",
-      "",
-    ].join("\n"),
-  );
-  writeTextFile(resolve(pluginRoot, "README.md"), `# ${name}\n\n${description}\n`);
-
+  const legacy = values.name !== undefined;
+  if ((legacy && positionals.length !== 0) || (!legacy && positionals.length !== 1))
+    throw new Error(
+      "Usage: node create-basic-plugin.mjs <name> [--path parent] [--with-skills] [--with-mcp] [--with-hooks] [--marketplace-path file] [--force]",
+    );
+  const root = await createPlugin({
+    name: values.name ?? positionals[0],
+    parentPath: values.out ?? values.path,
+    marketplacePath: values["marketplace-path"],
+    force: values.force,
+    components: legacy ? ["skills"] : COMPONENTS.filter((component) => values[`with-${component}`]),
+    description: values.description,
+  });
   console.log(
-    JSON.stringify(
-      {
-        pluginRoot,
-        name,
-        manifest: pluginManifestPath(pluginRoot),
-      },
-      null,
-      2,
-    ),
+    `Created ${root}. Customize the scaffold, then run tcode plugins validate before installation.`,
   );
-} catch (error) {
-  fail(error);
 }
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });

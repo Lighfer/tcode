@@ -35,6 +35,10 @@ import {
   type RemoteAssetManifestRef,
 } from "@tcode/server/remote/remoteAssetCache.js";
 import { createTarGzArchive } from "@tcode/server/remote/localTarGz.js";
+import {
+  validateOptionalLocalDirectory,
+  validateOptionalRemoteDirectory,
+} from "@tcode/server/remote/remoteAssetOptionalDirectory.js";
 import type {
   RemoteAssetTools,
   RemoteDownloadTool,
@@ -62,6 +66,8 @@ export interface RemoteAssetInstaller {
     remoteDir: string;
     requiredRelativePaths?: string[];
     forceRefresh?: boolean;
+    /** 缺省严格；仅Node已部署后的旧归档源目录ENOENT允许跳过。 */
+    optionalSource?: boolean;
   }): Promise<void>;
 }
 
@@ -209,6 +215,7 @@ export function buildRemoteChecksumCommand(params: {
   return `openssl dgst -sha256 ${file} | awk '{print $NF}'`;
 }
 
+/** 从Host已校验的release上传资产；替换事务由原部署锁串行，可选源不承担网络错误降级。 */
 export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
   readonly mode = "local-download-upload" as const;
 
@@ -413,20 +420,41 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
     }
   }
 
+  /** 安装完整目录；默认严格，可选旧源只允许目录自身ENOENT，存在后必须校验必需文件。 */
   async installDirectory(params: {
     componentId: string;
     sourceRelativePath: string;
     remoteDir: string;
     requiredRelativePaths?: string[];
     forceRefresh?: boolean;
+    optionalSource?: boolean;
   }): Promise<void> {
     throwIfRemoteAssetInstallAborted(this.options.signal);
-    const localPath = await this.resolveLocalPath(
-      [params.componentId],
-      params.sourceRelativePath,
-      buildRequiredReleasePaths(params.sourceRelativePath, params.requiredRelativePaths),
-      Boolean(params.forceRefresh),
-    );
+    let localPath: string;
+    if (params.optionalSource) {
+      // 此目录复用已解析的同一组件；不经吞掉网络异常的旧兼容fallback判断缺包。
+      const releaseDir =
+        this.options.releaseDir ??
+        (await this.options.resolveReleaseDir?.([params.componentId], {
+          forceRefresh: Boolean(params.forceRefresh),
+        }));
+      if (!releaseDir)
+        throw createRemoteAssetPlaceholderError(
+          this.options.platformArch ?? "<unknown>",
+          this.options,
+          params.componentId,
+        );
+      localPath = join(releaseDir, params.sourceRelativePath);
+      if (!(await validateOptionalLocalDirectory(localPath, params.requiredRelativePaths ?? [])))
+        return;
+    } else {
+      localPath = await this.resolveLocalPath(
+        [params.componentId],
+        params.sourceRelativePath,
+        buildRequiredReleasePaths(params.sourceRelativePath, params.requiredRelativePaths),
+        Boolean(params.forceRefresh),
+      );
+    }
     const localTarPath = join(
       tmpdir(),
       `tcode-remote-${params.componentId}-${Date.now()}-${randomUUID()}.tar.gz`,
@@ -613,6 +641,7 @@ interface RemoteComponentRef {
   fromCache: boolean;
 }
 
+/** 固定本次manifest并复用原远端component cache；不把缺目录、权限或取消混成下载成功。 */
 export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
   readonly mode = "remote-download" as const;
   private readonly manifestPromise: Promise<RemoteManifestRef>;
@@ -657,21 +686,33 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     await waitForClose(stream);
   }
 
+  /** 在同一已校SHA组件中安装目录；optionalSource依赖已部署Node，旧调用缺省不受影响。 */
   async installDirectory(params: {
     componentId: string;
     sourceRelativePath: string;
     remoteDir: string;
     requiredRelativePaths?: string[];
     forceRefresh?: boolean;
+    optionalSource?: boolean;
   }): Promise<void> {
     throwIfRemoteAssetInstallAborted(this.options.signal);
     const componentRef = await this.ensureComponent(
       params.componentId,
-      params.requiredRelativePaths,
+      params.optionalSource ? [] : params.requiredRelativePaths,
       Boolean(params.forceRefresh),
     );
     throwIfRemoteAssetInstallAborted(this.options.signal);
     const sourcePath = buildRemoteComponentSourcePath(componentRef, params.sourceRelativePath);
+    if (
+      params.optionalSource &&
+      !(await validateOptionalRemoteDirectory(
+        this.backend,
+        sourcePath,
+        params.requiredRelativePaths ?? [],
+        this.options.signal,
+      ))
+    )
+      return;
     const stagingDir = `${params.remoteDir}.new-${Date.now()}-${randomUUID()}`;
     // 最终目录的 remove + move 由 deployServer 的 install-root transaction lock 串行化；
     // 这里的 UUID staging 负责隔离 owner，并让异常清理保持局部。

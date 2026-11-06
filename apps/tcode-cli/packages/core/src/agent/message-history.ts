@@ -44,6 +44,8 @@ import {
 import { parseAgentListingDelta } from "./agent-listing-metadata.js";
 import { SYSTEM_REMINDER_SOURCES, type SystemReminderSource } from "../system-reminder/source.js";
 
+export const INTERRUPT_MARKER_SOURCE = "interrupt_marker" as const;
+
 export interface CacheStats {
   totalMessages: number;
   cachedMessages: number;
@@ -378,6 +380,7 @@ export function cloneRuntimeMessageEntry(entry: RuntimeMessageEntry): RuntimeMes
     metadata: cloneRuntimeMessageMetadata(entry.metadata),
     ...(entry.tokens ? { tokens: cloneTokenUsageInfo(entry.tokens) } : {}),
     ...(entry.queryScope ? { queryScope: entry.queryScope } : {}),
+    ...(entry.compactGroupKey ? { compactGroupKey: entry.compactGroupKey } : {}),
   };
 }
 
@@ -410,9 +413,15 @@ export function cloneRuntimeMessageMetadata(
   metadata: RuntimeMessageMetadata | undefined,
 ): RuntimeMessageMetadata | undefined {
   if (!metadata) return undefined;
-  const { agentListingDelta, ...rest } = metadata;
+  const { agentListingDelta, environment, ...rest } = metadata;
   const delta = parseAgentListingDelta(agentListingDelta);
-  return { ...rest, ...(delta ? { agentListingDelta: delta } : {}) };
+  const announcement =
+    metadata.source === "environment" ? parseEnvironmentAnnouncement(environment) : undefined;
+  return {
+    ...rest,
+    ...(delta ? { agentListingDelta: delta } : {}),
+    ...(announcement ? { environment: announcement } : {}),
+  };
 }
 
 function messageFromEntryInput(input: ModelInputMessage | RuntimeMessageEntry): ModelInputMessage {
@@ -485,3 +494,4 @@ function cloneModelMessageContentBlock(block: ModelMessageContentBlock): ModelMe
 export function createMessageHistory(): MessageHistory {
   return new MessageHistoryImpl();
 }
+import { parseEnvironmentAnnouncement } from "../context/sections/env-info.js";

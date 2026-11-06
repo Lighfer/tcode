@@ -1592,6 +1592,7 @@ function observeVisibleStreamEvent(
     case "reasoning_delta":
     case "tool_input_delta":
     case "tool_call":
+    case "provider_tool_result":
       return { contentMs: elapsed, outputCommitted: true };
     case "text_start":
     case "reasoning_start":

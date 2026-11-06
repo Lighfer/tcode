@@ -26,6 +26,6 @@ sequenceDiagram
  Reconnect->>Host: 释放已失效连接
 ```
 
-测试覆盖延迟恢复、关闭后重开、同路径不同远端、绑定期间关闭、凭据保存期间关闭、重连失败迟到及多个并行来源。自动测试全部放在本轮 .codex-runtime，真实 SSH/WSL/Docker 结果分别报告。
+测试覆盖延迟恢复、关闭后重开、同路径不同远端、绑定期间关闭、凭据保存期间关闭、重连失败迟到及多个并行来源。自动测试全部放在本轮 .agent-runtime，真实 SSH/WSL/Docker 结果分别报告。
 
 项目树进入尚未登记的远端目录时，使用原 connectRemote 的完整 cwd/identity 上下文创建新 logical session，不重新绑定已打开目录的旧 session。收到原注册表的 ready 事实后才登记映射并提交导航；用户切走或来源代理换代时回收本次新 session，不影响已有连接。不为读取历史项目树创建 Agent 或建立网络连接。

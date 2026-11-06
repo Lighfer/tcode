@@ -1,4 +1,4 @@
-import { collectRuntimeAgentListing } from "../helpers/agent-listing.js";
+import { prepareCompactRestoration } from "./compact-restoration.js";
 import {
   CompactPhase,
   CompactReason,
@@ -21,7 +21,7 @@ import type { SessionEvent, TraceContext } from "../deps.js";
 import {
   defaultCompactPhaseForTrigger,
   defaultCompactReasonForTrigger,
-  buildPostCompactReadStateReminderEntries,
+  replaceReadFileStateAfterCompact,
   countCompactPreservedRuntimeMessages,
   buildPostCompactRuntimeEntries,
   compactFailureReasonFromError,
@@ -41,7 +41,6 @@ import {
   projectCompactMediaForRetry,
   projectMessagesForModelMediaPolicy,
   logCompactMediaRetryProjection,
-  readApprovedPlanFileReferenceEntry,
 } from "../helpers/index.js";
 import type { CompactTimelineContext, RuntimeModelTextResult } from "../types.js";
 import type { Model } from "../deps.js";
@@ -484,28 +483,16 @@ async function compactActiveConversationImpl(
 
       const summary = formatCompactSummaryOrThrow(this, result);
       const persistedSummary = summary;
-      const planFileReferenceEntry = this.fileSystemPort
-        ? await readApprovedPlanFileReferenceEntry({
-            abortSignal: options.abortSignal,
-            fileSystemPort: this.fileSystemPort,
-            sessionId: this.sessionId,
-            traceContext: modelTraceContext,
-            workspaceRoot: this.workspaceRoot,
-          })
-        : undefined;
-      const agentListingEntry = collectRuntimeAgentListing(
-        this,
-        preservedEntries,
-        options.agentListingTools ?? this.getTools(options.model ?? compactModel),
-      );
-      const postCompactReminderEntries = [
-        ...(agentListingEntry ? [agentListingEntry] : []),
-        ...(planFileReferenceEntry ? [planFileReferenceEntry] : []),
-        ...buildPostCompactReadStateReminderEntries({
+      const { fileRestore, leadingReminderEntries, postCompactReminderEntries } =
+        await prepareCompactRestoration(this, {
+          abortSignal: options.abortSignal,
+          traceContext: modelTraceContext,
+          model: options.model ?? compactModel,
+          activeEntries,
           preservedEntries,
-          readFileState: this.readFileState,
-        }),
-      ];
+          runtimeCompactTools,
+          agentListingTools: options.agentListingTools,
+        });
 
       const modelCompleteEvent = this.createEvent(
         SessionEventType.ModelComplete,
@@ -523,6 +510,7 @@ async function compactActiveConversationImpl(
 
       const summaryMessageId = createMessageId();
       const summaryMessageContent = buildCompactSummaryMessage(persistedSummary, {
+        preservedMessagesKept: preservedEntries.length > 0,
         suppressFollowup: true,
       });
       // Continue 没有对应 Session message；无 store 的统计也不能把它计入保留记录。
@@ -545,6 +533,7 @@ async function compactActiveConversationImpl(
           metadata: legacySyntheticRuntimeMetadata(),
         },
         {
+          leadingReminderEntries,
           postCompactReminderEntries,
           preservedEntries,
         },
@@ -588,6 +577,7 @@ async function compactActiveConversationImpl(
         {
           model: compactModel,
           operationId: compactTimeline.operationId,
+          leadingReminderEntries,
           postCompactReminderEntries,
         },
       );
@@ -629,7 +619,7 @@ async function compactActiveConversationImpl(
             )
           : recordablePostCompactEntries,
       );
-      this.readFileState.clear();
+      replaceReadFileStateAfterCompact(this.readFileState, fileRestore.readFileStateEntries);
       resetProjectMemoryRecall(this);
 
       return {

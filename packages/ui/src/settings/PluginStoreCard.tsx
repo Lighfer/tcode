@@ -21,6 +21,7 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
 import {
   canUpdatePluginItem,
+  isUiPluginItem,
   resolveItemDescription,
   resolveItemDisplayName,
   type StorePluginItem,
@@ -30,6 +31,9 @@ import { runUserAction } from "@/lib/userActionTelemetry.js";
 /** 商店条目的通用动作集：列表卡片、详情页共用同一套回调与进行中态判定。 */
 export interface PluginStoreActions {
   onOpenDetail: (pluginId: string) => void;
+  onOpenUi?: (item: StorePluginItem) => void;
+  /** 当前工作区实际bridge返回的面板声明，包含停用插件但不代表已准入。 */
+  uiPluginIds?: ReadonlySet<string>;
   /** 安装或恢复（restorable 内置插件走 restoreBuiltin，其余走 install）。 */
   onInstall: (item: StorePluginItem) => void;
   onUninstall: (pluginId: string) => void;
@@ -37,20 +41,12 @@ export interface PluginStoreActions {
   /** 删除当前 Workspace scope 的显式配置，使其回退到 User。 */
   onResetConfig?: (pluginId: string) => void;
   onUpdate: (pluginId: string) => void;
-  operationId: string | null;
+  activeOperations: ReadonlyArray<{ id: string }>;
   togglingPluginId: string | null;
 }
 
-export function isItemBusy(item: StorePluginItem, actions: PluginStoreActions): boolean {
-  return (
-    actions.operationId === `plugin:install:${item.name}@${item.marketplace}` ||
-    actions.operationId === `plugin:restore:${item.id}` ||
-    actions.operationId === `plugin:uninstall:${item.id}` ||
-    actions.operationId === `plugin:update:${item.id}` ||
-    actions.operationId === `plugin:reset-config:${item.id}` ||
-    actions.togglingPluginId === item.id
-  );
-}
+import { isItemBusy } from "./pluginUpdateOperations.js";
+export { isItemBusy } from "./pluginUpdateOperations.js";
 
 /**
  * 付费套餐提示：目录条目声明 `listing.requiresPaidPlan` 时，在标题右侧展示渐变徽标。
@@ -100,7 +96,7 @@ export function PluginStoreEnabledSwitch({
       data-testid="plugin-store-enabled-switch"
       data-plugin-id={item.id}
       checked={enabled}
-      disabled={actions.togglingPluginId === item.id}
+      disabled={isItemBusy(item, actions)}
       aria-label={
         enabled
           ? intl.formatMessage({ id: "settings.plugins.store.menu.disable" })
@@ -226,8 +222,9 @@ export function PluginStoreInstallButton({
 }) {
   const { intl } = useTCodeIntl();
   const installing =
-    actions.operationId === `plugin:install:${item.name}@${item.marketplace}` ||
-    actions.operationId === `plugin:restore:${item.id}`;
+    actions.activeOperations.some(
+      (operation) => operation.id === `plugin:install:${item.name}@${item.marketplace}`,
+    ) || actions.activeOperations.some((operation) => operation.id === `plugin:restore:${item.id}`);
   return (
     <Button
       type="button"
@@ -278,6 +275,41 @@ export function PluginStoreUpdateBadge({
 }
 
 /** 行内「更新」胶囊：已安装且可更新的条目原地触发更新，不必进详情页。 */
+/** 打开已安装清单声明的面板；真实surface仍由调用方在动作时重新校验。 */
+export function PluginStoreOpenUiButton({
+  item,
+  actions,
+  size = "sm",
+}: {
+  item: StorePluginItem;
+  actions: PluginStoreActions;
+  size?: "sm" | "lg";
+}) {
+  const { intl } = useTCodeIntl();
+  if (!isUiPluginItem(item, actions.uiPluginIds) || !actions.onOpenUi) return null;
+  return (
+    <Button
+      type="button"
+      size={size}
+      variant="secondary"
+      data-testid="plugin-store-open-ui"
+      data-plugin-id={item.id}
+      disabled={isItemBusy(item, actions)}
+      onClick={(event) => {
+        event.stopPropagation();
+        actions.onOpenUi?.(item);
+      }}
+    >
+      {intl.formatMessage({
+        id:
+          (item.info?.enabled ?? item.installedMeta?.enabled)
+            ? "settings.plugins.store.ui.open"
+            : "settings.plugins.store.menu.enable",
+      })}
+    </Button>
+  );
+}
+
 export function PluginStoreUpdateButton({
   item,
   actions,
@@ -289,7 +321,9 @@ export function PluginStoreUpdateButton({
 }) {
   const { intl } = useTCodeIntl();
   if (!item || !canUpdatePluginItem(item)) return null;
-  const updating = actions.operationId === `plugin:update:${item.id}`;
+  const updating = actions.activeOperations.some(
+    (operation) => operation.id === `plugin:update:${item.id}`,
+  );
   return (
     <Button
       type="button"
@@ -298,7 +332,7 @@ export function PluginStoreUpdateButton({
       variant="secondary"
       size={size}
       className="rounded-full"
-      disabled={actions.operationId !== null}
+      disabled={isItemBusy(item, actions)}
       onClick={(event) => {
         event.stopPropagation();
         actions.onUpdate(item.id);
@@ -373,6 +407,7 @@ export function PluginStoreCard({
       <div className="flex shrink-0 items-center gap-1.5">
         {item.installed ? (
           <>
+            <PluginStoreOpenUiButton item={item} actions={actions} />
             <PluginStoreUpdateButton item={item} actions={actions} />
             {/* Bugfix：旧版误写 suppression 后可能只剩安装记录、没有运行时 info；
                 此时仍须保留卸载菜单，让用户能清理安装记录与脏 suppression。 */}

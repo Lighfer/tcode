@@ -53,6 +53,8 @@ export interface SaveProjectInput {
   primaryRoot?: string;
   pinned?: boolean;
   restoreProjectId?: string;
+  /** 本机明确打开单个目录时在同一写事务内复用已有root，不改变明确新建语义。 */
+  reuseExistingRoot?: boolean;
 }
 export interface ProjectDirectories {
   workspacePath: string;

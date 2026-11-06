@@ -11,6 +11,12 @@ import { cn } from "@/components/lib/utils.js";
 
 export type ToastPosition = "top-center" | "top-right" | "bottom-left" | "bottom-center";
 type ToastVariant = "default" | "update" | "info" | "warning";
+/** 同一后台操作的实际完成比例；由操作所有者更新，不使用计时器推算。 */
+export interface ToastProgress {
+  value: number;
+  label: string;
+  tone?: "destructive";
+}
 
 export interface ToastOptions {
   durationMs?: number;
@@ -23,6 +29,7 @@ export interface ToastOptions {
   anchorId?: string;
   /** 同一业务目标与动作的稳定键；新结果替换旧结果并移到栈底。 */
   dedupeKey?: string;
+  progress?: ToastProgress;
 }
 
 export interface ToastItem {
@@ -37,6 +44,7 @@ export interface ToastItem {
   dismissLabel?: string;
   anchorId?: string;
   dedupeKey?: string;
+  progress?: ToastProgress;
 }
 
 export function upsertToastItem(items: readonly ToastItem[], item: ToastItem): ToastItem[] {
@@ -371,6 +379,27 @@ export function ToastMessageView({
                   {displayBody}
                 </div>
               ) : null}
+              {item.progress ? (
+                <div
+                  className="mt-2"
+                  role="progressbar"
+                  aria-label={item.progress.label}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(item.progress.value * 100)}
+                >
+                  <div className="h-1 overflow-hidden rounded-full bg-secondary">
+                    <div
+                      className={cn(
+                        "h-full transition-[width]",
+                        item.progress.tone === "destructive" ? "bg-destructive" : "bg-primary",
+                      )}
+                      style={{ width: `${Math.max(0, Math.min(1, item.progress.value)) * 100}%` }}
+                    />
+                  </div>
+                  <div className="mt-1 text-xs text-foreground-subtle">{item.progress.label}</div>
+                </div>
+              ) : null}
             </div>
             {/* Toast 继承可缩放 UI 字号，固定 18px 行高会在大字号下压缩操作文案。*/}
             {item.actionLabel ? (
@@ -431,6 +460,7 @@ export function toast(message: string, options?: ToastOptions): number {
         dismissLabel,
         anchorId,
         dedupeKey,
+        progress: options?.progress,
       };
       const pendingUpdate = pendingToastUpdates.get(id);
       pendingToastUpdates.delete(id);

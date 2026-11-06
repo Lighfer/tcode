@@ -173,11 +173,12 @@ export function attachPluginSandboxGuest(input: AttachPluginSandboxGuestInput): 
       input.registry.markUserGesture(input.sandboxId);
     }
   });
-  // 页面主动重载不能继承上一文档的浏览器授权或 MessagePort。
+  // 插件自身重载必须撤销旧授权；文档内部的预览frame不拥有实例，不能因其导航释放整个页面。
   input.guest.on("did-start-navigation", (event) => {
     if (
       !event.isSameDocument &&
-      ((initialized && event.isMainFrame) || (pluginLoaded && !event.isMainFrame))
+      ((initialized && event.isMainFrame) ||
+        (pluginLoaded && !event.isMainFrame && isPluginFrameNavigation(event)))
     ) {
       input.registry.dispose(record.sandboxId, record.initId);
     }
@@ -214,6 +215,14 @@ export function attachPluginSandboxGuest(input: AttachPluginSandboxGuestInput): 
     for (const port of openPorts) port.close();
     openPorts.length = 0;
   };
+}
+
+/** shell直接子frame是插件文档；更深的frame属于内部预览，缺层级时按重载处理。 */
+export function isPluginFrameNavigation(event: {
+  frame?: { parent: { parent: unknown } | null } | null;
+}): boolean {
+  const parent = event.frame?.parent;
+  return !parent || parent.parent === null;
 }
 
 function isAllowedNavigation(url: string, allowedOrigins: Set<string>): boolean {

@@ -15,6 +15,10 @@ import {
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
 import { cn } from "@/components/lib/utils.js";
+import { CodeBlock, CodeBlockHeader } from "@/components/ai-elements/code-block.js";
+import { useTCodeStoreWithDefault } from "@/store/StoreProvider.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
+import { resolveTheme, type Theme } from "@/useTheme.js";
 import {
   AUTOMATION_CONFIRM_DIALOG_CONTENT_CLASS,
   AUTOMATION_CONFIRM_DIALOG_DESCRIPTION_CLASS,
@@ -22,6 +26,11 @@ import {
 
 export function ConfirmDialogHost() {
   const { intl } = useTCodeIntl();
+  const theme = useTCodeStoreWithDefault<Theme>((state) => state.theme, "system");
+  const codeSettings = useTCodeStoreWithDefault(
+    (state) => state.codePreviewSettings,
+    DEFAULT_CODE_PREVIEW_SETTINGS,
+  );
   const pendingRequest = useConfirmDialogStore((state) => state.pendingRequest);
   const settleConfirmation = useConfirmDialogStore((state) => state.settleConfirmation);
 
@@ -71,9 +80,9 @@ export function ConfirmDialogHost() {
         return;
       }
 
-      // 带复选框的选择对话框保留焦点按钮的键盘语义，避免“不了”按 Enter 变成切换。
+      // 复选框与代码操作保留焦点按钮语义，避免复制声明或取消的Enter同时批准信任。
       if (
-        displayedRequest?.checkbox &&
+        (displayedRequest?.checkbox || displayedRequest?.codeBlock) &&
         event.target instanceof HTMLElement &&
         event.target.closest("button,input")
       )
@@ -95,6 +104,7 @@ export function ConfirmDialogHost() {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         data-testid={displayedRequest?.testId}
+        data-confirm-intent={displayedRequest?.intent}
         showCloseButton={false}
         overlayClassName={
           compact ? "bg-black/20 supports-backdrop-filter:backdrop-blur-[2px]" : undefined
@@ -105,9 +115,11 @@ export function ConfirmDialogHost() {
           // 同一删除确认框看起来尺寸不一致。定时任务删除按设计固定同一 presentation。
           isAutomationConfirmation ? AUTOMATION_CONFIRM_DIALOG_CONTENT_CLASS : "sm:max-w-md",
           displayedRequest?.compact && "top-[44%] min-h-[161px] gap-4 sm:max-w-[400px]",
+          displayedRequest?.codeBlock &&
+            "max-h-[calc(100dvh-2rem)] min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-2xl",
         )}
       >
-        <DialogHeader className="gap-2">
+        <DialogHeader className="min-w-0 gap-2">
           <DialogTitle className="text-ui-lg font-semibold text-foreground">
             {displayedRequest?.title}
           </DialogTitle>
@@ -116,12 +128,35 @@ export function ConfirmDialogHost() {
               className={cn(
                 "whitespace-pre-line pt-0.5 text-ui-base leading-6 text-foreground-subtle",
                 isAutomationConfirmation && AUTOMATION_CONFIRM_DIALOG_DESCRIPTION_CLASS,
+                displayedRequest.scrollableDescription &&
+                  "max-h-96 overflow-y-auto overscroll-contain break-words",
+                displayedRequest.codeBlock && "max-h-32",
               )}
             >
               {displayedRequest.description}
             </DialogDescription>
           ) : null}
         </DialogHeader>
+        {displayedRequest?.codeBlock ? (
+          <CodeBlock
+            {...displayedRequest.codeBlock}
+            data-testid="confirm-dialog-code"
+            theme={
+              resolveTheme(theme) === "dark" ? codeSettings.darkTheme : codeSettings.lightTheme
+            }
+            fontSizePx={codeSettings.fontSizePx}
+            showLineNumbers
+            wrapLongLines
+            className="flex min-h-0 min-w-0 flex-col border border-border bg-card"
+            contentClassName="min-h-0 overflow-auto overscroll-contain"
+          >
+            <CodeBlockHeader
+              language={displayedRequest.codeBlock.language}
+              showWrapButton={false}
+              className="shrink-0 px-3 pt-2"
+            />
+          </CodeBlock>
+        ) : null}
         <DialogFooter
           className={cn(
             "gap-2 sm:justify-end",

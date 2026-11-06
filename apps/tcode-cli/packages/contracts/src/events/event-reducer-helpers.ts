@@ -1,3 +1,4 @@
+import type { ModelCompletePayload } from "./session.events.js";
 // ============================================================
 // Event Reducer Helpers - focused projection transforms
 // ============================================================
@@ -229,4 +230,15 @@ function mergeBackgroundTask(
     ...current,
     ...Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)),
   } as SessionProjection["backgroundTasks"][number];
+}
+
+/** 仅主请求结果更新上下文水位；旧日志无来源时沿原停止原因兼容。 */
+export function shouldModelCompleteUpdateContextUsed(payload: ModelCompletePayload): boolean {
+  if (payload.querySource !== undefined) {
+    return payload.querySource === "main_turn";
+  }
+
+  // 兼容旧版主会话事件没有 querySource 的历史数据；工具/子任务内部模型调用
+  // 过去也可能缺这个字段，但 stopReason 会标成 tool_internal，不能拿来覆盖主 session。
+  return payload.stopReason !== "tool_internal";
 }

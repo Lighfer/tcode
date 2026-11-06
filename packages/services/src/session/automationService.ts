@@ -429,6 +429,11 @@ export class AutomationService {
   }
 
   /** 暂停 / 恢复。 */
+  async pause(automationId: string, scope?: AutomationWorkspaceScope): Promise<boolean> {
+    return this.repo.pause(automationId, resolveScopeKey(scope));
+  }
+
+  /** 用户通过原入口暂停或恢复任务。 */
   async setEnabled(
     automationId: string,
     enabled: boolean,

@@ -55,17 +55,20 @@ export interface NodeReplRunResult {
   error?: { name: string; message: string; stack?: string };
   /** 本次 run 期间 nodeRepl.emitImage 收集的图片（如截图）。 */
   images?: NodeReplImage[];
-  /** images 中确认来自本次显式 tab.screenshot() 的索引。 */
+  /** Worker返回的候选索引；跨Worker的可信来源仍须由主线程账本核对。 */
   browserScreenshotImageIndices?: number[];
   /** SDK 通过专用通道写入的结构化结果；优先级高于 console/REPL 回显。 */
   structuredResults?: NodeReplStructuredResult[];
   /** 本次 run 期间 nodeRepl.setResponseMeta 设置的元数据。 */
   responseMeta?: Record<string, unknown>;
-  /** 本次 cell 最后一个确立身份的 CUA 调用所操作的应用；由宿主 bridge 记录，模型不可写。 */
+  /** Worker返回的应用候选；host只使用主线程CUA broker账本确立可信身份。 */
   cuaApp?: NodeReplCuaAppIdentity;
 }
 
-export type NodeReplRequestMeta = Record<string, unknown>;
+export type NodeReplRequestMeta = Record<string, unknown> & {
+  /** MCP命名空间由Runtime注入；Worker自报字段不构成来源事实。 */
+  runtime_incarnation_id?: string;
+};
 
 export interface NodeReplSessionOptions {
   /** 注入到 sandbox 的额外全局（如 browser execute 桥、agent 对象）。 */
@@ -78,7 +81,22 @@ function browserScreenshotIndexResult(
   images: readonly NodeReplImage[],
   browserScreenshots: readonly NodeReplImage[],
 ): Pick<NodeReplRunResult, "browserScreenshotImageIndices"> {
-  if (images.length === 0 || browserScreenshots.length === 0) return {};
+  const browserScreenshotImageIndices = matchBrowserScreenshotImageIndices(
+    images,
+    browserScreenshots,
+  );
+  return browserScreenshotImageIndices.length > 0 ? { browserScreenshotImageIndices } : {};
+}
+
+/**
+ * images 中哪些下标是真实浏览器截图：按 mimeType + 字节逐个匹配，同一张截图只能认领一次。
+ * node-repl-host 主线程用它把账本里记下的截图对应到 cell 输出的图片上
+ */
+export function matchBrowserScreenshotImageIndices(
+  images: readonly NodeReplImage[],
+  browserScreenshots: readonly NodeReplImage[],
+): number[] {
+  if (images.length === 0 || browserScreenshots.length === 0) return [];
 
   const remainingByPayload = new Map<string, number>();
   for (const screenshot of browserScreenshots) {
@@ -94,7 +112,7 @@ function browserScreenshotIndexResult(
     browserScreenshotImageIndices.push(index);
     remainingByPayload.set(key, remaining - 1);
   });
-  return browserScreenshotImageIndices.length > 0 ? { browserScreenshotImageIndices } : {};
+  return browserScreenshotImageIndices;
 }
 
 /**

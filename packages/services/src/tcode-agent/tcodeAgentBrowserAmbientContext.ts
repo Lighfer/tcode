@@ -21,6 +21,8 @@ export interface BrowserAmbientContextExecutor {
   }): Promise<BrowserBackendDescriptor[]>;
   execute(input: {
     requestId: string;
+    /** CLI 为实际路由分配的控制 scope；中继原样转发，由 Main 校验归属。 */
+    controlScopeId?: string;
     browserId?: string;
     browserGeneration?: number;
     sessionId: string;

@@ -1,6 +1,8 @@
 import { resolvePluginIconSource } from "@/lib/pluginIconSource.js";
 import type { TCodePluginReferenceCatalogEntry } from "@tcode/shared";
+import type { ConversationRowsPartition } from "@tcode/shared/tcode-protocol-v4";
 import type { ConversationStoreStatus } from "@/v4/conversationProjectionStore.js";
+import { memoizeByRows } from "./conversationRowsPartition.js";
 
 export function isSessionPluginCatalogReady(
   projectionStatus: ConversationStoreStatus,
@@ -10,10 +12,28 @@ export function isSessionPluginCatalogReady(
   return Boolean(projectionStatus === "live" && sessionId && snapshotSessionId === sessionId);
 }
 
-export function hasPluginReferenceUserRows(
-  rows: readonly { kind: string; text?: string }[],
+export function hasPluginReferenceRows(
+  rows: readonly {
+    kind: string;
+    text?: string;
+    display?: { ui?: { pluginId?: string }; kind?: string };
+  }[],
 ): boolean {
-  return rows.some((row) => row.kind === "userInput" && row.text?.includes("(plugin://"));
+  return rows.some(
+    (row) =>
+      (row.kind === "userInput" && row.text?.includes("(plugin://")) ||
+      (row.kind === "toolCall" && Boolean(row.display?.ui?.pluginId)),
+  );
+}
+
+const pluginReferenceRowsByRows = memoizeByRows(hasPluginReferenceRows);
+
+/**
+ * 与 hasPluginReferenceRows(history ++ tail) 结果相同。
+ * Bug 根因：SessionPane 每次渲染（流式时每帧）都逐行扫描全部历史；历史段判定按引用缓存后只扫尾轮。
+ */
+export function hasPluginReferenceRowsInPartition(partition: ConversationRowsPartition): boolean {
+  return pluginReferenceRowsByRows(partition.history) || pluginReferenceRowsByRows(partition.tail);
 }
 
 /**
@@ -39,4 +59,11 @@ export function buildSessionPluginIconMap(
     }
   }
   return iconById;
+}
+
+/** 兼容只读用户消息调用；时间线改用包含工具UI行的分区判定。 */
+export function hasPluginReferenceUserRows(
+  rows: readonly { kind: string; text?: string }[],
+): boolean {
+  return rows.some((row) => row.kind === "userInput" && Boolean(row.text?.includes("(plugin://")));
 }

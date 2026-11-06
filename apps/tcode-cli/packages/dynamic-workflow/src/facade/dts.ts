@@ -289,7 +289,7 @@ declare interface WorldRunResult {
  * world.run("node", ["-e", code]).
  */
 declare const world: {
-  run(cmd: string, args?: string[], opts?: { timeoutMs?: number }): Promise<WorldRunResult>;
+  run(cmd: string, args?: string[], opts?: { timeoutMs?: number; output?: "full" | "discard" | { tail: number } }): Promise<WorldRunResult>;
 };
 `;
 

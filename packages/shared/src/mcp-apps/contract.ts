@@ -98,6 +98,8 @@ export interface McpAppResourceMeta {
   heightHint?: number;
   minFrameHeight?: number;
   showInline?: boolean;
+  /** 资源显式申请后台保留；实际承载与回收仍由当前宿主裁决。 */
+  backgroundRetention?: boolean;
 }
 /** 随沙箱句柄回到 renderer 的资源级呈现信息；CSP 与放宽只在 main 生效，不回传。 */
 export type PluginSandboxResourceMeta = Omit<McpAppResourceMeta, "csp" | "cspRelaxations">;
@@ -152,12 +154,16 @@ export {
 export const MCP_APPS_WIDGET_STATE_EXPERIMENTAL_KEY = "zcode/widgetState";
 export const MCP_APPS_RESOURCE_SUBSCRIBE_EXPERIMENTAL_KEY = "zcode/resourceSubscribe";
 export const MCP_APPS_SURFACE_EXPERIMENTAL_KEY = "zcode/surface";
+/** 宿主支持文档内部子frame导航而不撤销页面；旧宿主通过能力缺席继续降级。 */
+export const MCP_APPS_NESTED_FRAMES_EXPERIMENTAL_KEY = "zcode/nestedFrames";
 /**
  * TCode 扩展方法 `ui/set-widget-state { widgetState }`（MCP Apps 无 widgetState）：页面把界面状态交给宿主
  * renderer 内存保存（不持久化，会话内重挂载可恢复）；初值经 hostContext 的 `zcode/widgetState` 键随握手下发。
  */
 export const MCP_APPS_SET_WIDGET_STATE_METHOD = "ui/set-widget-state";
 export const MCP_APPS_WIDGET_STATE_CONTEXT_KEY = "zcode/widgetState";
+/** 宿主投影真实pane可见性；保活guest不能以document.visibilityState替代此事实。 */
+export const MCP_APPS_HOST_VISIBILITY_CONTEXT_KEY = "tcode/visibility";
 
 /** 宿主 renderer ↔ relay shell 之间唯一一条 MessageChannel 的名字；上面跑原始 JSON-RPC（官方 AppBridge / App）。 */
 export const PLUGIN_SANDBOX_PORT_NAME = "plugin-sandbox-rpc";
@@ -185,6 +191,8 @@ export interface PluginSandboxPlatformPort {
   supportsRetainedMove?: boolean;
   /** 仅宿主操作可用；Main 校验 owner/代次后复制当前页面内容。 */
   copyImage?(input: PluginSandboxCaptureRequest): Promise<void>;
+  /** 只调整捕获的当前guest代次，不能改变其他页面或窗口。 */
+  setExecutionActive?(sandboxId: string, initId: number, active: boolean): Promise<void>;
   /** 设置落盘后由 Main 关闭旧连接、更新 CSP 并重载已打开页面。 */
   refreshNetworkPolicy?(): Promise<void>;
   /** Main 已撤销旧网络页面；窗口 owner 沿原 prepare 入口重新创建 MCP 页面。 */
@@ -249,6 +257,7 @@ export interface PluginSandboxRegisterRequestPayload {
   minFrameHeight?: number;
   /** 资源级强制常驻标记，随句柄 resourceMeta 回 renderer。 */
   showInline?: boolean;
+  backgroundRetention?: boolean;
 }
 /** host 内部使用的登记输入：去掉传输层 requestId。 */
 export type PluginSandboxRegisterInput = Omit<PluginSandboxRegisterRequestPayload, "requestId">;

@@ -6,7 +6,7 @@ import { outputStyleSnapshotSchema } from "../output-style.js";
 import { timestampSchema } from "./core.js";
 import { attachmentRefSchema } from "./attachment-ref.js";
 import { modelSelectionSchema } from "../model-selection.js";
-import { submissionModeSchema } from "./submission.js";
+import { submissionModeSchema, permissionModeSelectionSchema } from "./submission.js";
 import { sharedContextRefSchema } from "./shared-context-ref.js";
 
 const pluginUiInputSourceSchema = z
@@ -70,6 +70,7 @@ export const conversationInputIntentSchema = z
     // optional 只服务旧 snapshot hydration；新 admission 必须填入完整 Submission。
     modelSelection: modelSelectionSchema.optional(),
     mode: submissionModeSchema.optional(),
+    permissionModeSelection: permissionModeSelectionSchema.optional(),
     planEnabled: z.boolean().optional(),
     workMode: workModeSchema.optional(),
     outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),

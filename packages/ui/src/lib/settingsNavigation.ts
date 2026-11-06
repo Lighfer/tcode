@@ -8,6 +8,8 @@ export type SettingsSectionId =
   | "browser"
   | "modelProvider"
   | "promptEnhance"
+  | "projects"
+  | "personalization"
   | "memory"
   | "outputStyles"
   | "plugin"
@@ -16,6 +18,7 @@ export type SettingsSectionId =
   | "plugins"
   | "usage"
   | "configBackup"
+  | "dataSync"
   | "subagents"
   | "commands"
   | "hooks"
@@ -68,6 +71,8 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "browser" ||
     value === "modelProvider" ||
     value === "promptEnhance" ||
+    value === "projects" ||
+    value === "personalization" ||
     value === "memory" ||
     value === "outputStyles" ||
     value === "plugin" ||
@@ -76,6 +81,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "plugins" ||
     value === "usage" ||
     value === "configBackup" ||
+    value === "dataSync" ||
     value === "subagents" ||
     value === "commands" ||
     value === "hooks" ||

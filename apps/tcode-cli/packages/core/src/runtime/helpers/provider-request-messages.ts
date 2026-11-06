@@ -1,6 +1,10 @@
+import { foldRemindersIntoToolResults } from "./provider-reminder-fold.js";
 import {
   ProviderEntryOrigins,
   isPresentedInput,
+  isUserTurnInput,
+  isMidTurnInput,
+  isUserInputMessage,
   projectIncomingMessageEntries,
 } from "./provider-entry-origins.js";
 import {
@@ -50,6 +54,8 @@ export function buildProviderRequestMessages(input: {
   applyCacheControl?: boolean;
   skipCacheWrite?: boolean;
   useMidConversationSystem?: boolean;
+  /** 仅由模型协议能力启用，不改变 OpenAI 兼容协议的消息字节。 */
+  foldRemindersIntoToolResults?: boolean;
 }): ProviderRequestMessageProjectionResult {
   const useMidConversationSystem = input.useMidConversationSystem !== false;
   const origins = new ProviderEntryOrigins();
@@ -62,20 +68,40 @@ export function buildProviderRequestMessages(input: {
   const projectedEntries = moveLegacySystemRemindersAfterToolResultRun(midSystemProjection.entries);
   // media-budget 在 provider-clean messages 上运行，必须在剥离 metadata 前记录
   // latest real user 的 projection 后索引，避免用户 literal system-reminder 被误当成 meta。
-  const latestRealUserMessageIndex = findLatestRealUserEntryIndex(projectedEntries, origins);
+  const latestRealUserMessageIndex = origins.latestRealUserIndex(projectedEntries, input.entries);
   const renderedMessages = projectedEntries.map(renderProjectedEntryToModelMessage);
+  const folded =
+    input.foldRemindersIntoToolResults === true
+      ? foldRemindersIntoToolResults(renderedMessages, projectedEntries)
+      : skipAdjacentUserMessageMerge(renderedMessages);
+  // 相邻 user 文本合并协议只在真实输入前补分隔，保持其他历史字节稳定。
+  if (input.foldRemindersIntoToolResults === true) {
+    // 合并结果只借首个来源代表（工具结果不能冒充其后并入的用户提醒），线性重建映射。
+    const foldedEntries: Array<ProjectedRuntimeMessageEntry | undefined> = Array.from({
+      length: folded.messages.length,
+    });
+    for (const [index, foldedIndex] of folded.indexMap.entries())
+      foldedEntries[foldedIndex] ??= projectedEntries[index];
+    separateUserTextBeforeUserInput(folded.messages, foldedEntries);
+  }
   const mergeResult = ENABLE_MCS_ADJACENT_USER_MERGE
-    ? mergeAdjacentUserMessages(renderedMessages)
-    : skipAdjacentUserMessageMerge(renderedMessages);
+    ? mergeAdjacentUserMessages(folded.messages)
+    : skipAdjacentUserMessageMerge(folded.messages);
+  const finalIndexMap = folded.indexMap.map((index) => mergeResult.indexMap[index]!);
   const messages = mergeResult.messages;
   const sourceEntries: Array<RuntimeMessageEntry | undefined> = [];
-  for (const [projectedIndex, mergedIndex] of mergeResult.indexMap.entries()) {
+  for (const [projectedIndex, mergedIndex] of finalIndexMap.entries()) {
     if (sourceEntries[mergedIndex] !== undefined) continue;
     const entry = projectedEntries[projectedIndex];
     if (entry) sourceEntries[mergedIndex] = origins.representative(entry);
   }
+  const mappedLatestRealUserMessageIndex =
+    latestRealUserMessageIndex >= 0 ? (finalIndexMap[latestRealUserMessageIndex] ?? -1) : -1;
+  // 纯文本中途输入并入工具结果后没有独立 user 媒体，不能把工具截图当作用户附件保护。
   const finalLatestRealUserMessageIndex =
-    latestRealUserMessageIndex >= 0 ? (mergeResult.indexMap[latestRealUserMessageIndex] ?? -1) : -1;
+    messages[mappedLatestRealUserMessageIndex]?.role === "tool"
+      ? -1
+      : mappedLatestRealUserMessageIndex;
   const cacheControlIndex =
     input.applyCacheControl === true
       ? finalizeLatestNonSystemMessageCacheControl(messages, {
@@ -117,14 +143,19 @@ function reorderAttachmentLikeEntries(
       continue;
     }
 
-    if (
-      (isPresentedInput(entry) ||
-        (!isRuntimeAttachmentEntry(entry) && isBubbleStop(entry.message))) &&
-      pending.length > 0
-    ) {
+    // 停止点是 assistant / system / tool result；普通 user 输入不是停止点（中途消息例外，见下）。
+    if (!isRuntimeAttachmentEntry(entry) && isBubbleStop(entry.message) && pending.length > 0) {
       result.push(...pending);
       bubbledAttachmentEntryCount += pending.length;
       pending.length = 0;
+    }
+    // 中途消息不越过普通 user 输入：它和之后生成的 attachment 留在输入之后，之前生成的继续冒泡。
+    // 修复原因：send-now 在被抢占轮次没有任何输出时开新一轮，user_steer 冒泡到被抢占的 prompt
+    // 之前，模型最后读到的是已被取代的旧指令。pending 是倒序，最后一条中途消息生成得最早。
+    if (isUserTurnInput(entry)) {
+      const staying = pending.splice(0, pending.findLastIndex(isMidTurnInput) + 1);
+      result.push(...staying);
+      bubbledAttachmentEntryCount += staying.length;
     }
     result.push(entry);
   }
@@ -139,6 +170,7 @@ function reorderAttachmentLikeEntries(
 }
 
 function isAttachmentLikeUserEntry(entry: RuntimeMessageEntry): boolean {
+  if (isMidTurnInput(entry)) return true;
   if (isPresentedInput(entry)) return false;
   if (isRuntimeAttachmentEntry(entry)) {
     const source = entry.metadata.source;
@@ -282,13 +314,6 @@ function modelContentToMergeBlocks(content: ModelMessageContent): ModelMessageCo
   return cloneModelMessageContent(content) as ModelMessageContentBlock[];
 }
 
-function findLatestRealUserEntryIndex(
-  entries: readonly ProjectedRuntimeMessageEntry[],
-  origins: ProviderEntryOrigins,
-): number {
-  return entries.findLastIndex((entry) => origins.hasRealUser(entry));
-}
-
 function finalizeLatestNonSystemMessageCacheControl(
   messages: ModelInputMessage[],
   options: { skipCacheWrite?: boolean } = {},
@@ -330,4 +355,29 @@ function clearNonSystemMessageCacheControl(messages: ModelInputMessage[]): void 
     const { cacheControl: _cacheControl, ...messageWithoutCacheControl } = message;
     messages[index] = messageWithoutCacheControl;
   }
+}
+
+function separateUserTextBeforeUserInput(
+  messages: ModelInputMessage[],
+  entries: readonly (ProjectedRuntimeMessageEntry | undefined)[],
+): ModelInputMessage[] {
+  for (let index = 1; index < messages.length; index++) {
+    const previous = messages[index - 1]!;
+    const entry = entries[index];
+    if (!entry || !isUserInputMessage(entry) || !startsWithText(messages[index]!.content)) continue;
+    if (previous.role !== "user" || isToolResultUserMessage(previous)) continue;
+    messages[index - 1] = { ...previous, content: appendNewlineToLastText(previous.content) };
+  }
+  return messages;
+}
+
+function startsWithText(content: ModelMessageContent): boolean {
+  return typeof content === "string" || content[0]?.type === "text";
+}
+
+function appendNewlineToLastText(content: ModelMessageContent): ModelMessageContent {
+  if (typeof content === "string") return content.endsWith("\n") ? content : `${content}\n`;
+  const last = content.at(-1);
+  if (last?.type !== "text" || last.text.endsWith("\n")) return content;
+  return [...content.slice(0, -1), { ...last, text: `${last.text}\n` }];
 }

@@ -21,18 +21,10 @@ import type {
   SettingsSyncSourceRootSummary,
   SettingsSyncTaskImportResult,
 } from "@tcode/shared";
-import {
-  copyFile,
-  cp,
-  link,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { copyFile, cp, link, lstat, mkdir, readFile, readdir, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
+import { readJsonObjectFileForUpdate, updateJsonObjectFile } from "../fs/atomicFileUtils.js";
+import { importPluginDirectoryOwned, pluginImportFailure } from "./pluginImportOwnership.js";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { parse as parseToml } from "smol-toml";
@@ -615,22 +607,6 @@ async function importCommandFile(
   });
 }
 
-async function importPluginDirectory(
-  sourcePath: string,
-  targetPath: string,
-  importMode: SettingsSyncImportMode,
-): Promise<void> {
-  if (importMode === "symlink") {
-    await createDirectorySymlink(sourcePath, targetPath);
-    return;
-  }
-  await cp(sourcePath, targetPath, {
-    recursive: true,
-    errorOnExist: true,
-    force: false,
-  });
-}
-
 function getExternalSkillRoots(workspacePath?: string): SkillSourceRoot[] {
   const home = resolveUserHomeDir();
   const userRoots: SkillSourceRoot[] = SUPPORTED_SKILL_AGENT_SOURCES.map((source) => ({
@@ -1109,19 +1085,17 @@ async function addMcpServerTotcodeConfig(
   name: string,
   config: McpServerConfig,
 ): Promise<void> {
-  const parsed = await readJsonFileOrEmpty(filePath);
-  const currentMcp = isRecord(parsed.mcp) ? parsed.mcp : {};
-  const servers = readtcodeMcpServers(parsed);
-  await writeJsonFile(filePath, {
-    ...parsed,
+  // 展示可容忍损坏配置，写入必须严格重读，避免把其它配置覆盖成仅剩本次导入项。
+  await updateJsonObjectFile(filePath, (current) => ({
+    ...current,
     mcp: {
-      ...currentMcp,
+      ...(isRecord(current.mcp) ? current.mcp : {}),
       servers: {
-        ...servers,
+        ...readtcodeMcpServers(current),
         [name]: config,
       },
     },
-  });
+  }));
 }
 
 function readStringArray(value: unknown): string[] {
@@ -1130,25 +1104,13 @@ function readStringArray(value: unknown): string[] {
     : [];
 }
 
-async function writeJsonFile(filePath: string, value: Record<string, unknown>): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf-8");
-}
-
 async function addPluginDirToConfig(filePath: string, pluginPath: string): Promise<void> {
-  const parsed = await readJsonFileOrEmpty(filePath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const dirs = readStringArray(plugins.dirs);
   const resolvedPluginPath = resolve(pluginPath);
-  if (dirs.map((item) => resolve(item)).includes(resolvedPluginPath)) {
-    return;
-  }
-  await writeJsonFile(filePath, {
-    ...parsed,
-    plugins: {
-      ...plugins,
-      dirs: [...dirs, resolvedPluginPath],
-    },
+  await updateJsonObjectFile(filePath, (current) => {
+    const plugins = isRecord(current.plugins) ? current.plugins : {};
+    const dirs = readStringArray(plugins.dirs);
+    if (dirs.map((item) => resolve(item)).includes(resolvedPluginPath)) return current;
+    return { ...current, plugins: { ...plugins, dirs: [...dirs, resolvedPluginPath] } };
   });
 }
 
@@ -2050,9 +2012,17 @@ async function importPluginsForAgent(
       continue;
     }
     try {
-      await mkdir(dirname(targetCandidate.targetPath), { recursive: true });
-      await importPluginDirectory(candidate.sourcePath, targetCandidate.targetPath, importMode);
-      await addPluginDirToConfig(selectedConfigPath, targetCandidate.targetPath);
+      await readJsonObjectFileForUpdate(selectedConfigPath);
+      const imported = await importPluginDirectoryOwned(
+        candidate.sourcePath,
+        targetCandidate.targetPath,
+        importMode,
+      );
+      try {
+        await addPluginDirToConfig(selectedConfigPath, targetCandidate.targetPath);
+      } catch (error) {
+        throw pluginImportFailure(error, await imported.rollback());
+      }
       importedCount += 1;
       const existingPluginIds = existingPluginIdsByConfigPath.get(selectedConfigPath);
       if (existingPluginIds) {
@@ -2065,13 +2035,14 @@ async function importPluginsForAgent(
         status: "imported",
         ...(candidate.version ? { version: candidate.version } : {}),
       });
-    } catch {
+    } catch (error) {
       failedCount += 1;
       pluginResults.push({
         name: candidate.name,
         path: candidate.sourcePath,
         sourceScope: candidate.sourceRootScope,
         status: "failed",
+        errorMessage: error instanceof Error ? error.message : String(error),
         ...(candidate.version ? { version: candidate.version } : {}),
       });
     }

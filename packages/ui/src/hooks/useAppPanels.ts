@@ -16,8 +16,7 @@ import {
 import {
   closeSidePaneTab,
   closeSidePaneTabForParent,
-  closeVisibleOtherSidePaneTabs,
-  closeVisibleSidePaneTabs,
+  closeSidePaneTabs,
   closeGitSidePane,
   closeCodeViewerSidePane,
   openWhiteboardSidePane,
@@ -77,8 +76,7 @@ import {
   type WorkspaceSidePaneState,
   type WorkspaceSidePaneTab,
 } from "@/lib/workspaceSidePane.js";
-import { isSidePaneTabVisibleForParent } from "@/lib/workspaceSidePane.js";
-import { openPluginUiSidePane } from "@/plugin-ui/index.js";
+import { openPluginUiSidePane, usePluginUiPaneTarget } from "@/plugin-ui/index.js";
 import type { OpenPluginUiSideTabRequest } from "@/plugin-ui/contract.js";
 import { logger } from "@/logger.js";
 import { getPathLeaf, joinFilePath, toFileUrl } from "@/lib/path.js";
@@ -178,6 +176,14 @@ export function useAppPanels(options: {
     platform,
   } = options;
   const supportsEmbeddedBrowser = explicitSupportsEmbeddedBrowser ?? Boolean(isDesktop);
+  const pluginUiTarget = usePluginUiPaneTarget({
+    workspacePath: workspaceAbsPath,
+    workspaceIdentity,
+    remoteSessionId: workspaceRemoteSessionId,
+    sessionId: activeTaskId,
+  });
+  const pluginUiWorkspaceKey =
+    pluginUiTarget.workspaceIdentity?.trim() || pluginUiTarget.workspacePath;
   const activeWorkspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
   const { tcodeAgentService, tcodeSessionService } = useServices();
   const isOfficeMode = useIsOfficeMode();
@@ -219,6 +225,19 @@ export function useAppPanels(options: {
   sidePaneOwnerIdRef.current = sidePaneOwnerId;
   const activeWorkspaceKeyRef = useRef(activeWorkspaceKey);
   activeWorkspaceKeyRef.current = activeWorkspaceKey;
+  const pluginUiScopeRef = useRef({
+    pluginUiSessionId: pluginUiTarget.sessionId,
+    pluginUiWorkspaceKey,
+  });
+  pluginUiScopeRef.current = { pluginUiSessionId: pluginUiTarget.sessionId, pluginUiWorkspaceKey };
+  const currentSidePaneScope = useCallback(
+    () => ({
+      workspaceKey: activeWorkspaceKeyRef.current,
+      ownerTaskId: sidePaneOwnerIdRef.current,
+      ...pluginUiScopeRef.current,
+    }),
+    [],
+  );
   const activeTabByOwnerRef = useRef<Map<string, string>>(new Map());
   const activeSidePaneMemoryKeyRef = useRef<string | null>(sidePaneMemoryKey);
   const latestSidePaneMemoryRef = useRef({
@@ -307,9 +326,11 @@ export function useAppPanels(options: {
         getVisibleSidePaneTabs(next.tabs, {
           workspaceKey: activeWorkspaceKey,
           ownerTaskId: sidePaneOwnerId,
+          pluginUiSessionId: pluginUiTarget.sessionId,
+          pluginUiWorkspaceKey,
         }).length,
       ),
-    [activeWorkspaceKey, sidePaneOwnerId],
+    [activeWorkspaceKey, sidePaneOwnerId, pluginUiTarget.sessionId, pluginUiWorkspaceKey],
   );
 
   const syncSidePaneCollapsedWithTabs = useCallback(
@@ -335,7 +356,12 @@ export function useAppPanels(options: {
       );
       const resolved = resolveSidePaneScopeState(
         current,
-        { workspaceKey: activeWorkspaceKey, ownerTaskId: sidePaneOwnerId },
+        {
+          workspaceKey: activeWorkspaceKey,
+          ownerTaskId: sidePaneOwnerId,
+          pluginUiSessionId: pluginUiTarget.sessionId,
+          pluginUiWorkspaceKey,
+        },
         preferredTabId,
         collapsedPreference,
       );
@@ -350,7 +376,14 @@ export function useAppPanels(options: {
       });
       return resolved.sidePaneState;
     });
-  }, [activeTaskId, activeWorkspaceKey, commitSidePaneState, sidePaneOwnerId]);
+  }, [
+    activeTaskId,
+    activeWorkspaceKey,
+    commitSidePaneState,
+    sidePaneOwnerId,
+    pluginUiTarget.sessionId,
+    pluginUiWorkspaceKey,
+  ]);
 
   /** 文件浏览只创建同一侧栏 owner 下的新实例，目标身份不随当前工作区刷新而改写。 */
   const handleOpenFileManager = useCallback(
@@ -1488,10 +1521,10 @@ export function useAppPanels(options: {
           sidePaneTerminalSessionRegistry.release(tabId);
         }
         const next = commitSidePaneState((current) =>
-          closeSidePaneTabForParent(
+          closeSidePaneTabs(
             current,
-            tabId,
-            activeTaskId,
+            [tabId],
+            currentSidePaneScope(),
             activeTaskId ? lastActiveSubagentTabByRootRef.current.get(activeTaskId) : null,
           ),
         );
@@ -1510,14 +1543,14 @@ export function useAppPanels(options: {
       rememberClosedSidePaneTabs,
       sidePaneState?.tabs,
       syncSidePaneCollapsedWithTabs,
+      currentSidePaneScope,
       workspaceAbsPath,
     ],
   );
 
   const handleCloseOtherSidePaneTabs = useCallback(
     (tabId: string) => {
-      const visibleTabs =
-        sidePaneState?.tabs.filter((tab) => isSidePaneTabVisibleForParent(tab, activeTaskId)) ?? [];
+      const visibleTabs = getVisibleSidePaneTabs(sidePaneState, currentSidePaneScope());
       const targetExists = visibleTabs.some((tab) => tab.id === tabId);
       const closingTabs = targetExists ? visibleTabs.filter((tab) => tab.id !== tabId) : [];
       void closeBrowserTabsWithAuthority(closingTabs).then((authorized) => {
@@ -1533,7 +1566,12 @@ export function useAppPanels(options: {
         }
         rememberClosedSidePaneTabs(closingTabs);
         commitSidePaneState((current) => {
-          const next = closeVisibleOtherSidePaneTabs(current, tabId, activeTaskId);
+          const next = closeSidePaneTabs(
+            current,
+            closingTabs.map((tab) => tab.id),
+            currentSidePaneScope(),
+            tabId,
+          );
           logger.info(
             `[App] 关闭其他右侧面板 tab=${tabId} workspace=${workspaceAbsPath} tabs=${next?.tabs.length ?? 0}`,
           );
@@ -1548,13 +1586,13 @@ export function useAppPanels(options: {
       commitSidePaneState,
       rememberClosedSidePaneTabs,
       sidePaneState?.tabs,
+      currentSidePaneScope,
       workspaceAbsPath,
     ],
   );
 
   const handleCloseAllSidePaneTabs = useCallback(() => {
-    const visibleTabs =
-      sidePaneState?.tabs.filter((tab) => isSidePaneTabVisibleForParent(tab, activeTaskId)) ?? [];
+    const visibleTabs = getVisibleSidePaneTabs(sidePaneState, currentSidePaneScope());
     void closeBrowserTabsWithAuthority(visibleTabs).then((authorized) => {
       if (!authorized) return;
       for (const tab of visibleTabs) {
@@ -1569,7 +1607,11 @@ export function useAppPanels(options: {
       rememberClosedSidePaneTabs(visibleTabs);
       commitSidePaneState((current) => {
         logger.info(`[App] 关闭全部右侧面板 tabs workspace=${workspaceAbsPath}`);
-        const next = closeVisibleSidePaneTabs(current, activeTaskId);
+        const next = closeSidePaneTabs(
+          current,
+          visibleTabs.map((tab) => tab.id),
+          currentSidePaneScope(),
+        );
         syncSidePaneCollapsedWithTabs(next);
         return next;
       });
@@ -1582,6 +1624,7 @@ export function useAppPanels(options: {
     rememberClosedSidePaneTabs,
     sidePaneState?.tabs,
     syncSidePaneCollapsedWithTabs,
+    currentSidePaneScope,
     workspaceAbsPath,
   ]);
 
@@ -1641,10 +1684,19 @@ export function useAppPanels(options: {
     () =>
       allRecentClosedSidePaneTabs.filter(
         (item) =>
-          isSidePaneTabVisibleForParent(item.tab, activeTaskId) &&
+          getVisibleSidePaneTabs([item.tab], currentSidePaneScope()).length > 0 &&
           (!isOfficeMode || (item.tab.type !== "terminal" && item.tab.type !== "git")),
       ),
-    [activeTaskId, allRecentClosedSidePaneTabs, isOfficeMode],
+    [
+      activeTaskId,
+      allRecentClosedSidePaneTabs,
+      isOfficeMode,
+      activeWorkspaceKey,
+      sidePaneOwnerId,
+      pluginUiTarget.sessionId,
+      pluginUiWorkspaceKey,
+      currentSidePaneScope,
+    ],
   );
 
   return {

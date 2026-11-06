@@ -11,14 +11,15 @@ import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js"
 import { mergeSlashCommandsAfterCommandRefresh } from "@/settings/pluginSlashCommandRefresh.js";
 import { useCommandsStore } from "@/store/commandsStore.js";
 import { useMcpStore } from "@/store/mcpStore.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { notifyPluginManagementChange } from "@/store/pluginManagementStoreLoading.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 
 function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function refreshSlashCommandsAfterRemotePluginSync(params: {
+/** 从实际目标服务重读命令并刷新同identity已加载投影，不接管其它页面的查询目标。 */
+export async function refreshSlashCommandsAfterRemotePluginSync(params: {
   commandsService: ICommandsService;
   reason: string;
   workspacePath: string;
@@ -99,14 +100,13 @@ export async function refreshWorkspacePluginCapabilitiesAfterRemoteSync(params: 
   }
   const workspaceIdentity = params.workspaceIdentity?.trim() || null;
   const workspaceIdentityParam = workspaceIdentity ?? undefined;
-  const pluginStore = usePluginManagementStore.getState();
-
-  if (
-    pluginStore.workspacePath === workspacePath &&
-    pluginStore.workspaceIdentity === workspaceIdentity
-  ) {
-    await pluginStore.refresh(params.tcodeAgentService);
-  }
+  // 同步不接管任何页面的查询目标；沿既有通知让相关投影用各自真实服务重读。
+  notifyPluginManagementChange({
+    workspacePath,
+    workspaceIdentity,
+    authorityKey: null,
+    scope: "user",
+  });
 
   await invalidateDeferredDraftSessionForSkillChange({
     tcodeSessionService: params.tcodeSessionService,

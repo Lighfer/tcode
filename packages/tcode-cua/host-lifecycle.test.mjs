@@ -4,7 +4,8 @@ import {
   CuaHelperLifecycleManager,
   markCuaProductHelperAgentEnvUnavailable,
   hasCuaProductHelperAgentEnvUnavailable,
-  clearCuaProductHelperAgentEnvUnavailable,
+  pendingCuaProductHelperRecoveryGeneration,
+  commitCuaProductHelperRecoveryGeneration,
 } from "./broker-server.js";
 import { mintBrokerSocketPath } from "./broker.js";
 
@@ -63,7 +64,8 @@ test("恢复标记按 host 隔离，Windows 使用原版随机管道", () => {
   markCuaProductHelperAgentEnvUnavailable(a);
   assert.equal(hasCuaProductHelperAgentEnvUnavailable(a), true);
   assert.equal(hasCuaProductHelperAgentEnvUnavailable(b), false);
-  clearCuaProductHelperAgentEnvUnavailable(a);
+  const observed = pendingCuaProductHelperRecoveryGeneration(a);
+  assert.equal(commitCuaProductHelperRecoveryGeneration(a, observed), true);
   assert.equal(hasCuaProductHelperAgentEnvUnavailable(a), false);
   if (process.platform === "win32")
     assert.match(mintBrokerSocketPath(), /^\\\\\.\\pipe\\zcode-cua-helper-[a-f0-9]{16}$/);

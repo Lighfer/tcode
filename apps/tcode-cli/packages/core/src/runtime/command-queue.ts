@@ -239,3 +239,15 @@ export function createRuntimeCommandQueue(): RuntimeCommandQueue {
     },
   };
 }
+
+/** 读取命令关联的输入身份，通知类命令没有输入ID。 */
+export function runtimeCommandInputId(command: RuntimeCommand): string | undefined {
+  if (
+    command.mode === "prompt" ||
+    command.mode === "target-continuation" ||
+    command.mode === "target-continuation-loop"
+  ) {
+    return command.options?.inputId;
+  }
+  return undefined;
+}

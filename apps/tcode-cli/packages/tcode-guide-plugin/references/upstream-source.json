@@ -1,0 +1,51 @@
+{
+  "project": "ZCode",
+  "commit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "path": "apps/zcode-cli/packages/zcode-guide-plugin",
+  "adaptations": [
+    "TCode产品品牌/环境/路径，ZCode原始来源与Apache许可保真",
+    "内网Hub为默认市场；外部市场仅显式配置",
+    "凭据保留sensitive标记，不能删标记写普通配置",
+    "按真实source区分workspace Hook信任、用户配置启用、marketplace插件runnable合同；真实async命令后台及onError边界",
+    "MCP连接仍需来源信任/启用；内置完整Node/npm是fallback而非默认联网许可",
+    "本轮测试仅任务QA"
+  ],
+  "content": [
+    {
+      "path": "skills/diagnosing-commands/SKILL.md",
+      "sourceSha256": "afae6c370ecb133e16562021e243d90896d8317d4cb6472fa2e611c986e8482b",
+      "adaptedSha256": "e0de7a319ba6f36615dc1727712833529538bfcfa2ef0e389aac6e67b486124b"
+    },
+    {
+      "path": "skills/diagnosing-hooks/SKILL.md",
+      "sourceSha256": "ee09829dfe3df45d4ecf582f35d217b55536ea71f2ddc479e3d3721079260c8a",
+      "adaptedSha256": "ffe0e2f10794a4825a5426892775216cda0a749e1f44297f921a0961e37f39d1"
+    },
+    {
+      "path": "skills/diagnosing-mcp/SKILL.md",
+      "sourceSha256": "e92a2a14eaf79de0cb63f3f1ff5a954e37916b58dd65b899f3cd5b8e56e330d8",
+      "adaptedSha256": "9d9ffa559d8ec885d6072979a63fef55b6d8e09c76b3ae8d4e969ff002918e2f"
+    },
+    {
+      "path": "skills/diagnosing-plugins/SKILL.md",
+      "sourceSha256": "4ff859291b7a8fd32d9ea7b9e29a6a6c97f4d8927a90fa1337a9407eef4a4684",
+      "adaptedSha256": "e32ae6a72e059199183a6c0ea4079186d6d2df97bef8ee9362b362b1ab7a5b86"
+    },
+    {
+      "path": "skills/diagnosing-skills/SKILL.md",
+      "sourceSha256": "cf3ddb6d103dbb54672fbe730e4e889e536fd15b0c57a43875ab01c8b52ede49",
+      "adaptedSha256": "324f0c956b04207fdd73534d357fe216cd27af59f61e1373d44e974632b44816"
+    },
+    {
+      "path": "skills/tcode-configuration-guide/SKILL.md",
+      "sourceSha256": "93b627b6922cb149029fe2662bf4c1241b21ba816b448e8d8c58b1e965b66d6e",
+      "adaptedSha256": "18639ff504cd1b6047aeea0e3e941e10c3f532f29165cc8ad04c547955d19442"
+    }
+  ],
+  "behaviorEvidence": [
+    "apps/tcode-cli/packages/adapters/src/plugins/index.ts:canRunPluginHooks",
+    "apps/tcode-cli/packages/core/src/hooks/runner.ts:HookRunner.run",
+    "apps/tcode-cli/packages/core/src/hooks/configured-runner.ts:createHookRegistration",
+    "apps/tcode-cli/packages/core/src/hooks/workspace-hook-runtime-admission.ts:WorkspaceHookRuntimeAdmission"
+  ]
+}

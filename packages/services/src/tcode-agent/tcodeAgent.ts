@@ -1,4 +1,9 @@
 import type {
+  V4SessionDataParams,
+  V4SessionDataMeasureResult,
+  V4SessionDataPurgeResult,
+} from "@tcode/shared/tcode-protocol-v4";
+import type {
   BackgroundBashOutputResult,
   SessionDebugSnapshot,
   TCodeSessionContentProfile,
@@ -410,6 +415,8 @@ export interface TCodeAgentSessionSubscribeParams extends TCodeAgentSessionTarge
 // v4/conversation/frame 通知按 workspace fan-out 给 renderer。
 
 export interface TCodeAgentConversationSubscribeParams extends TCodeAgentSessionTarget {
+  /** 仅重试仍为当前事实的失败初始化attempt，不代表新会话或权限授权。 */
+  retryInitialization?: string;
   /** 水位不变量：仅当客户端真持有该时刻一致状态才允许带。 */
   base?: { logEpoch: string; seq: number };
   visibility?: "foreground" | "background";
@@ -629,6 +636,8 @@ export interface TCodeAgentStorageStartupSnapshot {
 }
 
 export interface ITCodeAgentService {
+  /** 在当前目标Host用户域批准精确MCP声明；不会代替Hook批准或隐式连接。 */
+  setWorkspaceMcpTrust(params: WorkspaceMcpTrustDecision): Promise<TCodeWorkspaceMcpTrustResult>;
   /** 控制面不需要账号或模型，且不发送普通协议请求。 */
   prepareStorage(params: TCodeAgentWorkspaceTarget): Promise<void>;
   getStorageStartupState(
@@ -662,6 +671,12 @@ export interface ITCodeAgentService {
     params: TCodeAgentListSessionSubagentsParams,
   ): Promise<TCodeSessionSubagentsResult>;
   getAppUsageStats(params: TCodeAgentAppUsageParams): Promise<AppUsageSnapshot>;
+  /** 只读测量本机会话文件，复用现有进程或管理面，不拉起项目 Agent。 */
+  measureSessionData?(params: V4SessionDataParams): Promise<V4SessionDataMeasureResult>;
+  /** 仅本机；由持有运行态的进程执行永久清理，运行中或被引用的会话保留。 */
+  purgeSessionData?(
+    params: V4SessionDataParams & { workspace: TCodeAgentWorkspaceTarget },
+  ): Promise<V4SessionDataPurgeResult>;
   getTaskTokenUsage(params: TCodeAgentTaskTokenUsageParams): Promise<TCodeTaskTokenUsageResult>;
   readSession(params: TCodeAgentReadSessionParams): Promise<TCodeSessionStateSnapshot>;
   readSessionMessages(
@@ -743,9 +758,9 @@ export interface ITCodeAgentService {
   resolveAppToolCallForUi(
     params: TCodeAgentResolveAppToolCallForUiParams,
   ): Promise<TCodeMcpUiAppToolAcceptedResult>;
-  /** 插件 UI 工作区级面板入口（已启用插件清单 `ui.surfaces[]`）。 */
+  /** 默认返回已启用面板；管理页可只读查询禁用插件的真实声明，不启动其运行时。 */
   listPluginUiSurfaces(
-    params: TCodeAgentWorkspaceTarget,
+    params: TCodeAgentWorkspaceTarget & { includeDisabled?: boolean },
   ): Promise<TCodePluginsListUiSurfacesResult>;
   // 已保存工作流的 GUI 中枢：workspace 级、无会话，每次调用现扫 `<cwd>/.tcode/workflows/`。
   // 全局档传 `scope: "global"`：带 workspace 就用它当载体，不带则由 services 层自选本机载体运行时。
@@ -1012,3 +1027,4 @@ export interface ITCodeAgentService {
 export const ITCodeAgentService = createServiceDescriptor<ITCodeAgentService>(
   ServiceChannels.TCodeAgent,
 );
+import type { WorkspaceMcpTrustDecision, TCodeWorkspaceMcpTrustResult } from "@tcode/shared";

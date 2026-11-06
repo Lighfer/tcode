@@ -17,7 +17,7 @@ sequenceDiagram
   Engine-->>Queue: 成功后继续分支
 ```
 
-验收覆盖旧流程、多 hole、同 run 并发、跨 run 并行、编译/站点/模型失败、取消、进程退出、重启、journal一致、actor 模型与并发控制，工具及桌面/Web投影。测试位于 .codex-runtime/upstream-sync/qa。
+验收覆盖旧流程、多 hole、同 run 并发、跨 run 并行、编译/站点/模型失败、取消、进程退出、重启、journal一致、actor 模型与并发控制，工具及桌面/Web投影。测试位于 .agent-runtime/upstream-sync/qa。
 
 ## ZCode 3.16.2 同步的失败结算
 

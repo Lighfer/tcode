@@ -678,6 +678,7 @@ export function WorkspaceHeaderTitleSection({
           </DropdownMenu>
         ) : null}
         <RemoteSyncDialogs
+          remoteSessionId={remoteSessionId}
           canSyncSkills={showRemoteSkillSyncAction}
           canSyncMcp={showRemoteSkillSyncAction}
           canSyncPlugins={showRemoteSkillSyncAction}

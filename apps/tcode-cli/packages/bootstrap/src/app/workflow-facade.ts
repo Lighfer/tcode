@@ -38,7 +38,7 @@ import {
   type TraceContext,
   type WorkflowDefinition,
 } from "@tcode/contracts";
-import { collectDisabledPaths } from "../skill-command-overrides.js";
+import { collectDisabledPaths, collectEnabledPaths } from "../skill-command-overrides.js";
 import type { PrepareUserExecutionBoundary, TCodeAppOptions } from "./types.js";
 import { createWorkflowMethods, type WorkflowFacade } from "./workflow-methods.js";
 
@@ -85,7 +85,8 @@ export function createWorkflowFacade(deps: CreateWorkflowFacadeDeps): WorkflowFa
       await deps.prepareUserExecutionBoundary({ traceContext: request.traceContext });
       const workflowKind = request.workflowKind ?? builtInExpertWorkflowDefinition.kind;
       const childSessionId = createSessionId(`workflow_${request.activityId}`);
-      const childTraceContext = createChildTraceContext(request.traceContext ?? deps.traceContext, {
+      const parentTraceContext = request.traceContext ?? deps.traceContext;
+      const childTraceContext = createChildTraceContext(parentTraceContext, {
         attributes: {
           parentSessionId: deps.sessionId,
           workflowActivityId: request.activityId,
@@ -94,6 +95,7 @@ export function createWorkflowFacade(deps: CreateWorkflowFacadeDeps): WorkflowFa
           workflowRunId: request.runId,
         },
         sessionId: childSessionId,
+        rootSessionId: parentTraceContext.rootSessionId ?? deps.sessionId,
       });
       const parentSelection = deps.runtime.getSessionModelSelection();
       await request.onChildSessionStarted?.({
@@ -303,6 +305,7 @@ function createWorkflowChildRuntime(
       executionPort:
         deps.appOptions.executionPort ??
         createNodeExecutionAdapter({
+          logger: deps.logger,
           onToolExecResource: deps.appOptions.onToolExecResource,
           network: {
             httpProxy: deps.configResult.config.network.httpProxy,
@@ -334,6 +337,7 @@ function createWorkflowChildRuntime(
             createNodeSkillAdapter({
               extraRoots: deps.configResult.config.skills.roots,
               // workflow 子 agent 复用同一套 skill 发现逻辑，也必须继承主配置里的禁用路径。
+              enabledPaths: collectEnabledPaths(deps.configResult.config.skillOverrides),
               disabledPaths: collectDisabledPaths(deps.configResult.config.skillOverrides),
             }))
           : undefined,

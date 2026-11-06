@@ -14,6 +14,10 @@
  * 2. ChatComposerPasteEvent 收口为本文件导出的结构类型；
  * 3. mention 面板用 enableMentionPanel 控制；slash command 始终读取 CLI workspace catalog。
  */
+import {
+  resolveTextContentPublication,
+  type TextContentPublicationState,
+} from "@/lib/textContentPublication.js";
 import { $getPromptMarkdown } from "@/mentions/promptSerialization.js";
 import { PromptClipboardPlugin } from "@/mentions/PromptClipboardPlugin.js";
 import {
@@ -42,6 +46,9 @@ import {
   KEY_ARROW_UP_COMMAND,
   KEY_BACKSPACE_COMMAND,
   COMMAND_PRIORITY_HIGH,
+  COMMAND_PRIORITY_LOW,
+  COMPOSITION_START_COMMAND,
+  COMPOSITION_END_COMMAND,
   KEY_ENTER_COMMAND,
   type EditorState,
   type LexicalEditor,
@@ -62,6 +69,12 @@ import { navigatePromptHistory } from "./lib/promptHistory.js";
 import { resolveMobileInputTextSizeClassName } from "@/lib/mobileTextInput.js";
 import type { MentionItemData } from "@/mentions/mentionTypes.js";
 import type { ComposerMentionPrefill } from "@/store/tcodeSessionStoreTypes.js";
+
+/** 仅供控件使用的输入存在性投影，不替代编辑器正文。 */
+export interface UserInputPresence {
+  raw: boolean;
+  trimmed: boolean;
+}
 
 /** 旧 useChatComposer 已删；粘贴事件收口为最小结构类型（ClipboardEvent 结构兼容）。 */
 export interface ChatComposerPasteEvent {
@@ -840,9 +853,11 @@ function KeyboardPlugin({
  */
 function TextContentPlugin({
   onChange,
+  onUserInputPresenceChange,
   taskId,
 }: {
   onChange?: (text: string) => void;
+  onUserInputPresenceChange?: (presence: UserInputPresence) => void;
   taskId?: string | null;
 }) {
   const [editor] = useLexicalComposerContext();
@@ -850,63 +865,142 @@ function TextContentPlugin({
   // 是否已反映组合态存在时序不确定性,读不到 true 会把中文/日文长文本组合的高耗时误报成打字卡顿。
   // 改由 compositionstart/compositionend 事件自行维护,稳健可控。
   const composingRef = useRef(false);
+  const compositionEndFrameRef = useRef<number | null>(null);
+  const publicationRef = useRef<TextContentPublicationState | null>(null);
+  if (!publicationRef.current) {
+    publicationRef.current = {
+      lastPublishedText: getEditorMarkdown(editor.getEditorState()),
+      pendingComposition: false,
+    };
+  }
+
+  const publishEditorState = useCallback(() => {
+    if (!onChange || composingRef.current) return false;
+    const nextText = getEditorMarkdown(editor.getEditorState());
+    onUserInputPresenceChange?.({
+      raw: nextText.length > 0,
+      trimmed: nextText.trim().length > 0,
+    });
+    const publication = resolveTextContentPublication({
+      composing: false,
+      nextText,
+      state: publicationRef.current!,
+    });
+    publicationRef.current = publication.state;
+    if (publication.publish === null) return false;
+    onChange(publication.publish);
+    return true;
+  }, [editor, onChange, onUserInputPresenceChange]);
 
   useEffect(() => {
-    const handleCompositionStart = () => {
+    const startComposition = () => {
       composingRef.current = true;
+      publicationRef.current = {
+        ...publicationRef.current!,
+        pendingComposition: true,
+      };
+      if (compositionEndFrameRef.current !== null) {
+        cancelAnimationFrame(compositionEndFrameRef.current);
+        compositionEndFrameRef.current = null;
+      }
     };
-    const handleCompositionEnd = () => {
-      // compositionend 触发时组合刚结束,但「组合提交」这一拍的 update listener 通常在同一轮
-      // 任务里同步执行,若立即置 false,这次高耗时会被误判为打字卡顿。用 queueMicrotask 把置 false
-      // 延后到当前同步任务之后,确保组合提交那一拍仍按组合态短路,再恢复正常计入。
-      queueMicrotask(() => {
-        composingRef.current = false;
+    const finishComposition = () => {
+      composingRef.current = false;
+      if (compositionEndFrameRef.current !== null) {
+        cancelAnimationFrame(compositionEndFrameRef.current);
+      }
+      // Chrome 在 compositionend 前已处理 input；Firefox/Safari 可能在随后处理。
+      // 下一帧只作跨浏览器兜底；真实 update listener 先发布时这里会因正文相同 no-op。
+      compositionEndFrameRef.current = requestAnimationFrame(() => {
+        compositionEndFrameRef.current = null;
+        publishEditorState();
       });
     };
-
-    // root 会重挂,用 registerRootListener 在新旧 root 上正确解绑/绑定。
-    return editor.registerRootListener((rootElement, previousRootElement) => {
-      previousRootElement?.removeEventListener("compositionstart", handleCompositionStart);
-      previousRootElement?.removeEventListener("compositionend", handleCompositionEnd);
-      rootElement?.addEventListener("compositionstart", handleCompositionStart);
-      rootElement?.addEventListener("compositionend", handleCompositionEnd);
+    const unregisterStart = editor.registerCommand(
+      COMPOSITION_START_COMMAND,
+      () => {
+        startComposition();
+        return false;
+      },
+      COMMAND_PRIORITY_LOW,
+    );
+    const unregisterEnd = editor.registerCommand(
+      COMPOSITION_END_COMMAND,
+      () => {
+        finishComposition();
+        return false;
+      },
+      COMMAND_PRIORITY_LOW,
+    );
+    const unregisterRoot = editor.registerRootListener((rootElement, previousRootElement) => {
+      previousRootElement?.removeEventListener("compositionstart", startComposition);
+      previousRootElement?.removeEventListener("compositionend", finishComposition);
+      rootElement?.addEventListener("compositionstart", startComposition);
+      rootElement?.addEventListener("compositionend", finishComposition);
     });
-  }, [editor]);
+    return () => {
+      unregisterStart();
+      unregisterEnd();
+      unregisterRoot();
+      if (compositionEndFrameRef.current !== null) {
+        cancelAnimationFrame(compositionEndFrameRef.current);
+        compositionEndFrameRef.current = null;
+      }
+    };
+  }, [editor, publishEditorState]);
 
   useEffect(() => {
     if (!onChange) {
       return;
     }
 
-    return editor.registerUpdateListener(
-      ({ dirtyElements, dirtyLeaves, editorState, prevEditorState, tags }) => {
-        if (dirtyElements.size === 0 && dirtyLeaves.size === 0) {
-          return;
-        }
+    return editor.registerUpdateListener(({ dirtyElements, dirtyLeaves, editorState, tags }) => {
+      if (dirtyElements.size === 0 && dirtyLeaves.size === 0) {
+        return;
+      }
 
-        // 输入卡顿计时:包住「全量序列化 + onChange 同步重渲染」这段处理热点。
-        const startedAt = performance.now();
-
-        const nextText = getEditorMarkdown(editorState);
-        const previousText = getEditorMarkdown(prevEditorState);
-        if (nextText === previousText) {
-          return;
-        }
-
-        onChange(nextText);
-
-        const lagMs = performance.now() - startedAt;
-        // 程序化改写与 IME 组合态不算打字卡顿(判定在 recordInputLag 内统一短路)。
-        recordInputLag({
-          lagMs,
-          textLength: nextText.length,
-          isProgrammatic: tags.has(PROGRAMMATIC_UPDATE_TAG),
-          isComposing: composingRef.current,
-          taskId: taskId ?? undefined,
+      // 候选正文仍留在 Lexical，但发送按钮沿用旧交互，只订阅有无正文的布尔量。
+      if (composingRef.current) {
+        editorState.read(() => {
+          const nextText = $getRoot().getTextContent();
+          onUserInputPresenceChange?.({
+            raw: nextText.length > 0,
+            trimmed: nextText.trim().length > 0,
+          });
         });
-      },
-    );
-  }, [editor, onChange, taskId]);
+        return;
+      }
+      // 输入卡顿计时：普通输入只序列化当前状态一次；IME 候选阶段完全留在 Lexical，
+      // compositionend 后的最终 update 才序列化并发布给 React 草稿 owner。
+      const startedAt = performance.now();
+      const nextText = getEditorMarkdown(editorState);
+      onUserInputPresenceChange?.({
+        raw: nextText.length > 0,
+        trimmed: nextText.trim().length > 0,
+      });
+      const publicationState = publicationRef.current!;
+      const compositionCommit = publicationState.pendingComposition;
+      const publication = resolveTextContentPublication({
+        composing: composingRef.current,
+        nextText,
+        state: publicationState,
+      });
+      publicationRef.current = publication.state;
+      if (publication.publish === null) return;
+
+      onChange(publication.publish);
+
+      const lagMs = performance.now() - startedAt;
+      // 程序化改写与 IME 组合态不算打字卡顿(判定在 recordInputLag 内统一短路)。
+      recordInputLag({
+        lagMs,
+        textLength: nextText.length,
+        isProgrammatic: tags.has(PROGRAMMATIC_UPDATE_TAG),
+        isComposing: composingRef.current || compositionCommit,
+        taskId: taskId ?? undefined,
+      });
+    });
+  }, [editor, onChange, onUserInputPresenceChange, taskId]);
 
   return null;
 }
@@ -1347,6 +1441,7 @@ interface LexicalChatInputProps {
   onSubmit: (text: string) => LexicalSubmitResult;
   onModifiedSubmit?: (text: string) => LexicalSubmitResult;
   onChange?: (text: string) => void;
+  onUserInputPresenceChange?: (presence: UserInputPresence) => void;
   onFocus?: () => void;
   triggerPanelContainer?: HTMLElement | null;
   workspacePath: string;
@@ -1381,6 +1476,7 @@ export function LexicalChatInput({
   onSubmit,
   onModifiedSubmit,
   onChange,
+  onUserInputPresenceChange,
   onFocus,
   triggerPanelContainer,
   workspacePath,
@@ -1521,7 +1617,11 @@ export function LexicalChatInput({
           <PlainTextPlugin contentEditable={contentEditable} ErrorBoundary={LexicalErrorBoundary} />
           <HistoryPlugin />
           <PromptClipboardPlugin />
-          <TextContentPlugin onChange={onChange} taskId={taskId} />
+          <TextContentPlugin
+            onChange={onChange}
+            onUserInputPresenceChange={onUserInputPresenceChange}
+            taskId={taskId}
+          />
           <KeyboardPlugin
             onSubmit={handleSubmit}
             onModifiedSubmit={onModifiedSubmit}

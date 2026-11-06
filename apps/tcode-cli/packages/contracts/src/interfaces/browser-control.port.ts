@@ -1,3 +1,5 @@
+import type { BrowserRecordingJob } from "./browser-recording.js";
+export type { BrowserRecordingArtifact, BrowserRecordingJob } from "./browser-recording.js";
 import type { TraceContext } from "../tracing/tracer.js";
 
 /**
@@ -121,6 +123,8 @@ export type BrowserCommandMethod =
   | "markDeliverable"
   | "markHandoff"
   | "nameSession"
+  | "openScope"
+  | "releaseScope"
   | "turnEnded"
   | "closeSession"
   | "cancelRequest"
@@ -368,6 +372,8 @@ export type BrowserCommand =
   | { method: "markHandoff"; tabId: string }
   | { method: "nameSession"; name: string }
   | { method: "finalize"; tabId?: string; deliverable?: boolean }
+  | { method: "openScope" }
+  | { method: "releaseScope"; closeTabs?: boolean }
   | { method: "turnEnded"; turnId?: string }
   // closeTabs：连 tab 一起关（含已释放回该 session 的）。只给永不回来认领的 session（dwf 子代理）。
   | { method: "closeSession"; closeTabs?: boolean }
@@ -475,28 +481,8 @@ export interface BrowserDialog {
   defaultPrompt?: string;
 }
 
-export interface BrowserRecordingArtifact {
-  path: string;
-  mimeType: "video/webm";
-  width: number;
-  height: number;
-  fps: number;
-  durationMs: number;
-  frameCount: number;
-}
-
-export interface BrowserRecordingJob {
-  id: string;
-  status: "running" | "completed" | "failed" | "cancelled";
-  phase: "preparing" | "capturing" | "finalizing" | "completed" | "failed" | "cancelled";
-  progress: number;
-  startedAt: number;
-  updatedAt: number;
-  artifact?: BrowserRecordingArtifact;
-  error?: string;
-}
-
 export interface BrowserCommandResult {
+  scope?: { id: string; state: "open" | "released" | "absent" | "rejected" };
   ok: boolean;
   state?: BrowserPageState;
   snapshot?: BrowserSnapshot;

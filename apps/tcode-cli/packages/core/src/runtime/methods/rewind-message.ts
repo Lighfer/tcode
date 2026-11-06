@@ -1,3 +1,5 @@
+import { isHiddenReminderMessage } from "../helpers/conversation.js";
+import { refreshRestoredAnnouncements } from "./context-refresh.js";
 /* eslint-disable max-lines -- rewind message primitive 与 cascade 封装共享 conversation/workspace 语义，避免拆分时误改原 /rewind 行为。 */
 import {
   RewindScope,
@@ -704,6 +706,7 @@ async function rebuildConversationDerivedState(
     ...branchOptions,
   });
   rebuildContextPrefix(this);
+  refreshRestoredAnnouncements(this);
   this.injectTargetStateIntoMessageHistory(
     await this.readSessionTargetForContext(options.traceContext),
   );
@@ -729,12 +732,13 @@ async function rebuildConversationDerivedState(
     persistedMessages: options.persistedMessages,
   });
   this.turnNumber = activeMessages.filter(
-    (message) => message.info.role === "user" && !message.info.summary,
+    (message) =>
+      message.info.role === "user" && !message.info.summary && !isHiddenReminderMessage(message),
   ).length;
   this.currentTurnFileChanges = new Map();
   this.autoCompactConsecutiveFailures = 0;
 }
 
 function isRewindableUserPrompt(message: MessageWithParts): boolean {
-  return message.info.role === "user" && !message.info.summary;
+  return message.info.role === "user" && !message.info.summary && !isHiddenReminderMessage(message);
 }

@@ -1,7 +1,18 @@
-import { mkdir, writeFile, rename, rm, readdir, stat } from "node:fs/promises";
+import {
+  mkdir,
+  writeFile,
+  rename,
+  rm,
+  readdir,
+  readFile,
+  stat,
+  chmod,
+  access,
+} from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { dirname, basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { acquireFileLock } from "@tcode/shared/node";
+import { acquireFileLock, atomicWritePrivateTextFile } from "@tcode/shared/node";
 import { isInjectedFsFaultError, maybeThrowInjectedFsFault } from "./fsFaultInjection.js";
 
 const DEFAULT_RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600, 3200] as const;
@@ -49,6 +60,33 @@ function getErrorCode(error: unknown): string | undefined {
 
   const code = (error as { code?: unknown }).code;
   return typeof code === "string" ? code : undefined;
+}
+
+/** 存在性检查只把ENOENT视为不存在，权限与其它IO失败交由调用方处理。 */
+export async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch (error) {
+    if (getErrorCode(error) === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/** 同目录排他临时文件原子替换原始字节；可保留原权限，不提供读改写锁。 */
+export async function writeFileAtomically(
+  path: string,
+  content: Uint8Array,
+  mode?: number,
+): Promise<void> {
+  const temp = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`);
+  try {
+    await writeFile(temp, content, { flag: "wx" });
+    if (mode !== undefined) await chmod(temp, mode & 0o777);
+    await rename(temp, path);
+  } finally {
+    await rm(temp, { force: true });
+  }
 }
 
 function isRetryableAtomicRenameError(error: unknown): boolean {
@@ -121,7 +159,8 @@ async function cleanupStaleTempFilesForTarget(
 
 /**
  * 使用临时文件 + rename 实现原子写入。
- * rename 在同文件系统上是原子的，可避免 read-modify-write 并发时的数据覆盖风险。
+ * rename 在同文件系统上是原子的，避免读者看到半份内容；read-modify-write 需由调用方
+ * 用 withAtomicFileLock 包住读取、合并及写入，并给内部原子写传 useFileLock: false。
  * 临时文件写在目标文件同目录下，避免 Windows 跨卷 rename 失败。
  */
 export async function atomicWriteText(
@@ -184,4 +223,57 @@ export async function atomicWriteJson(
   options?: AtomicWriteTextOptions,
 ): Promise<void> {
   await atomicWriteText(filePath, JSON.stringify(data, null, 2), options);
+}
+
+/** 存在的配置不可读或不是JSON对象时中止写入；路径只用于现有错误反馈，不回退为空配置。 */
+export class JsonObjectFileUnreadableError extends Error {
+  constructor(
+    readonly filePath: string,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "JsonObjectFileUnreadableError";
+  }
+}
+
+/** 写前严格读取；只有不存在的目标视为空对象，读取与解析失败保留原文件。 */
+export async function readJsonObjectFileForUpdate(
+  filePath: string,
+): Promise<Record<string, unknown>> {
+  let raw: string;
+  try {
+    raw = await readFile(filePath, "utf-8");
+  } catch (error) {
+    if (getErrorCode(error) === "ENOENT") return {};
+    throw new JsonObjectFileUnreadableError(filePath, `无法读取配置文件 ${filePath}`, {
+      cause: error,
+    });
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch (error) {
+    throw new JsonObjectFileUnreadableError(filePath, `配置文件 ${filePath} 不是有效JSON`, {
+      cause: error,
+    });
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new JsonObjectFileUnreadableError(filePath, `配置文件 ${filePath} 必须包含JSON对象`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/**
+ * 沿官方配置写入路径重读、合并并私有原子替换，只修改调用方负责的字段。
+ * 不在读与替换间新增事务锁；本方法保证坏配置不覆盖和原子替换，不承诺跨写入方合并隔离。
+ * update显式返回null表示没有可提交变化，保留原字节；返回原对象仍按正常写入处理。
+ */
+export async function updateJsonObjectFile(
+  filePath: string,
+  update: (current: Record<string, unknown>) => Record<string, unknown> | null,
+): Promise<void> {
+  const next = update(await readJsonObjectFileForUpdate(filePath));
+  if (next === null) return;
+  await atomicWritePrivateTextFile(filePath, `${JSON.stringify(next, null, 2)}\n`, []);
 }

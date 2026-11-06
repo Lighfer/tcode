@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { withAtomicFileLock } from "../../fs/atomicFileUtils.js";
 import { getAppConfigDir, getWorkspaceHash } from "../../paths.js";
 import type { GitCheckpointMeta } from "@tcode/shared";
 
@@ -20,6 +21,23 @@ function isGitCheckpointMeta(value: unknown): value is GitCheckpointMeta {
   );
 }
 
+/** 当前工作区检查点的唯一目录算法，供显式项目数据清理复用，不包含原工作区文件。 */
+export function getWorkspaceCheckpointDirectory(workspacePath: string, rootDir?: string): string {
+  return join(rootDir ?? join(getAppConfigDir(), "checkpoints"), getWorkspaceHash(workspacePath));
+}
+
+/** 同hash目录外侧的跨Host资源锁，覆盖repo与manifest整个操作，清理目录不会删除锁。 */
+export async function withWorkspaceCheckpointLock<T>(
+  workspacePath: string,
+  operation: () => Promise<T>,
+  rootDir?: string,
+): Promise<T> {
+  const directory = getWorkspaceCheckpointDirectory(workspacePath, rootDir);
+  await mkdir(dirname(directory), { recursive: true });
+  return withAtomicFileLock(directory, operation);
+}
+
+/** 工作区检查点文件的持久化所有者；实例写队列按文件串行，目录算法与显式清理共用。 */
 export class GitCheckpointStore {
   constructor(
     private readonly options?: {
@@ -29,12 +47,13 @@ export class GitCheckpointStore {
 
   private readonly writeChains = new Map<string, Promise<void>>();
 
-  private get checkpointsDir(): string {
-    return this.options?.rootDir ?? join(getAppConfigDir(), "checkpoints");
+  /** service持锁后调用本实例的IO；内部save/load不嵌套获取同一资源锁。 */
+  withWorkspaceLock<T>(workspacePath: string, operation: () => Promise<T>): Promise<T> {
+    return withWorkspaceCheckpointLock(workspacePath, operation, this.options?.rootDir);
   }
 
   private checkpointDir(workspacePath: string): string {
-    return join(this.checkpointsDir, getWorkspaceHash(workspacePath));
+    return getWorkspaceCheckpointDirectory(workspacePath, this.options?.rootDir);
   }
 
   private checkpointFilePath(workspacePath: string, checkpointId: string): string {

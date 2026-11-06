@@ -146,6 +146,7 @@ async function executeProjectMemoryExtraction(
       const executor = createProjectMemoryAgentToolExecutor(runtime, input.snapshot);
 
       await runMemoryAgentLoop({
+        registry: runtime.registry,
         abortSignal: input.abortSignal,
         executeTool: (toolCall, options) =>
           executor.execute(toolCall, {

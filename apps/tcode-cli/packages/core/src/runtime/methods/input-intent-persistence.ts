@@ -34,6 +34,10 @@ export function buildPersistedConversationInputIntent(
     ...(intent.modelSelection ? { modelSelection: intent.modelSelection } : {}),
     ...(intent.mode ? { mode: intent.mode } : {}),
     ...(intent.planEnabled !== undefined ? { planEnabled: intent.planEnabled } : {}),
+    // live已准入队列保原选择；完成后的历史只能作内容，不能重放成新授权。
+    ...(dispatchState === "queued" && intent.permissionModeSelection
+      ? { permissionModeSelection: { ...intent.permissionModeSelection } }
+      : {}),
     ...(intent.workMode ? { workMode: intent.workMode } : {}),
     ...(intent.source ? { source: structuredClone(intent.source) } : {}),
     ...(intent.outputStyleSnapshot !== undefined

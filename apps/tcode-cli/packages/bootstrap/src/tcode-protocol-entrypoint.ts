@@ -1,4 +1,8 @@
-import { createConfig } from "@tcode/adapters/config";
+import { resolveProtocolRuntimeSurface } from "./app/runtime-surface.js";
+import { resolveMcpNodeFallbackProvider } from "./app/mcp-node-fallback.js";
+import { createNodeSessionDataFiles } from "@tcode/adapters/storage";
+import { getCliStorageRoot, getProjectMemoryRoot } from "./app/paths.js";
+import { createConfig, resolvePath } from "@tcode/adapters/config";
 import type { McpElicitationPort, McpNotificationPort } from "@tcode/contracts";
 import { createNodeModelSelectionFacade } from "@tcode/provider-node";
 import { createNodeLoggerFactory } from "@tcode/adapters/logging";
@@ -46,7 +50,7 @@ import {
 } from "@tcode/shared";
 import { TCodeProtocolAgentServer } from "./tcode-protocol/server.js";
 import { TCodeProtocolNdjsonConnection } from "./tcode-protocol/transport.js";
-import { cleanupProtocolRuntime } from "./tcode-protocol/runtime-cleanup.js";
+import { reportProtocolRuntimeCleanup } from "./tcode-protocol/runtime-cleanup-reporting.js";
 import { startProtocolResourceSampler } from "./tcode-protocol/resource-sampler.js";
 import { acquireProtocolStartupResource } from "./tcode-protocol/startup-resource.js";
 import { prepareTCodeTelemetryEnv, shutdownTCodeTelemetry } from "./telemetry-bootstrap.js";
@@ -136,6 +140,7 @@ export async function runTCodeProtocolAgent(
   let providerRegistryRuntime:
     | Awaited<ReturnType<typeof startProcessProviderRegistryRuntime>>
     | undefined;
+  let hasPrimaryFailure = false;
   try {
     // 数据库准备先于账号、Registry 和遥测，不把远端材料等待混进迁移门禁。
     const configResult = createConfig({ env: options.env });
@@ -258,6 +263,10 @@ export async function runTCodeProtocolAgent(
                 elicitationServer?.handleMcpNotification(notification),
             },
             clientVersion: options.version ?? "0.0.0",
+            nodeFallback: resolveMcpNodeFallbackProvider({
+              cliStorageRoot: getCliStorageRoot(resolvePath(configResult.config.storage.dir)),
+              logger,
+            }),
             env: options.env,
             logger,
             network: {
@@ -318,6 +327,15 @@ export async function runTCodeProtocolAgent(
       setMcpRuntimeMaintenance: (paused) =>
         mcpConnectionPool?.setServerMaintenance("node_repl", paused) ?? Promise.resolve(0),
       sessionStore,
+      sessionDataFiles: createNodeSessionDataFiles({
+        cliStorageRoot: getCliStorageRoot(resolvePath(configResult.config.storage.dir)),
+        memoryRoot: ({ workspacePath, workspaceIdentity }) =>
+          getProjectMemoryRoot(
+            getCliStorageRoot(resolvePath(configResult.config.storage.dir)),
+            workspacePath,
+            workspaceIdentity,
+          ),
+      }),
       syncAccountProviderConfig: activeProviderRegistryRuntime.syncAccountProviderConfig,
       refreshProviderRegistry: async (reason) => {
         await activeProviderRegistryRuntime.runtime.registryService.refresh(reason);
@@ -377,6 +395,7 @@ export async function runTCodeProtocolAgent(
     scheduleStartupLogRetentionCleanup(loggerFactory, logger);
     await connection.waitForClose();
   } catch (error) {
+    hasPrimaryFailure = true;
     options.lifecycle?.requestShutdown(
       error instanceof Error ? error : new Error("Protocol runtime failed", { cause: error }),
     );
@@ -387,7 +406,10 @@ export async function runTCodeProtocolAgent(
     throw error;
   } finally {
     options.lifecycle?.requestShutdown();
-    await cleanupProtocolRuntime({
+    await reportProtocolRuntimeCleanup({
+      hasPrimaryFailure,
+      traceContext,
+
       logger,
       deadlineAt: options.lifecycle?.deadlineAt,
       server: serverForCleanup,
@@ -399,20 +421,5 @@ export async function runTCodeProtocolAgent(
       sessionStore,
       providerRegistryRuntime,
     });
-    logger.info("TCode Protocol agent shutdown completed", {
-      ...traceContextToLogContext(traceContext),
-      event: "tcode_protocol.shutdown.completed",
-      module: "bootstrap.tcode_protocol",
-      status: "completed",
-    });
   }
-}
-
-function resolveProtocolRuntimeSurface(
-  env: NodeJS.ProcessEnv,
-): "desktop_local_host" | "remote_workspace_host" {
-  // Bug 根因：入口曾无条件覆盖 Host 注入值，远程 SSH/WSL/容器 Trace 被归入本地 Desktop。
-  return env.TCODE_TELEMETRY_RUNTIME_SURFACE?.trim() === "remote_workspace_host"
-    ? "remote_workspace_host"
-    : "desktop_local_host";
 }

@@ -6,6 +6,7 @@ import type { HubContext } from "../context.js";
 import type { PluginRecord } from "../store/plugins.js";
 import { inspectPluginArchive } from "./pluginArchive.js";
 import { extractPluginListing } from "./pluginListing.js";
+import { assertComputerUseArchiveIdentity } from "./computerUseCompatibility.js";
 
 const STAGING_DIR_NAME = ".staging";
 
@@ -36,7 +37,11 @@ function readManifestCategory(manifest: Record<string, unknown>): string | undef
  * 删除插件目录下除 keepFile 以外的所有包文件；没有需要保留的文件时一并移除空目录。
  * 按目录清理而不是按记录清理：某次删除失败留下的旧包会在下一次发布或下架时被回收。
  */
-async function pruneArchives(pluginsDir: string, name: string, keepFile?: string): Promise<void> {
+async function pruneArchives(
+  pluginsDir: string,
+  name: string,
+  keepFiles?: ReadonlySet<string>,
+): Promise<void> {
   const dir = join(pluginsDir, name);
   let files: string[];
   try {
@@ -46,9 +51,9 @@ async function pruneArchives(pluginsDir: string, name: string, keepFile?: string
     throw error;
   }
   for (const file of files) {
-    if (file !== keepFile) await rm(join(dir, file), { force: true });
+    if (!keepFiles?.has(file)) await rm(join(dir, file), { force: true });
   }
-  if (keepFile === undefined) await rmdir(dir);
+  if (keepFiles === undefined) await rmdir(dir);
 }
 
 /**
@@ -67,11 +72,44 @@ export async function publishPlugin(
   try {
     const info = await inspectPluginArchive(stagedFile, { path: options.path });
     const [sha256, { size }] = await Promise.all([hashFile(stagedFile), stat(stagedFile)]);
+    if (info.name === "computer-use") {
+      assertComputerUseArchiveIdentity(info.version, sha256);
+      const existing = hub.plugins.getComputerUseVersion(info.version);
+      if (existing && existing.sha256 !== sha256)
+        throw new Error("Computer Use 同版本不同字节不能替换已登记分发包");
+      // 旧 Hub 只有当前记录；先核真实旧 ZIP，再把必要兼容版本登记，不能凭数据库版本猜测。
+      const previous = hub.plugins.get("computer-use");
+      if (!hub.plugins.getComputerUseVersion("0.6.5") && previous?.version === "0.6.5") {
+        const archive = pluginArchiveFile(hub.paths.pluginsDir, previous.name, previous.sha256);
+        const oldInfo = await inspectPluginArchive(archive, {
+          path: previous.archivePath ?? undefined,
+        });
+        const oldSha256 = await hashFile(archive);
+        assertComputerUseArchiveIdentity(oldInfo.version, oldSha256);
+        if (
+          oldSha256 !== previous.sha256 ||
+          oldInfo.version !== previous.version ||
+          !oldInfo.computerUse
+        )
+          throw new Error("既有 Computer Use 旧包与登记不符，保留旧版并停止发布");
+        hub.plugins.rememberComputerUse(previous, oldInfo.computerUse);
+      }
+      if (info.version === "0.6.6" && !hub.plugins.getComputerUseVersion("0.6.5"))
+        throw new Error("发布 Computer Use 0.6.6 前必须先登记完整原字节 0.6.5");
+      if (info.version === "0.6.6") {
+        const legacy = hub.plugins.getComputerUseVersion("0.6.5")!;
+        if (
+          (await hashFile(pluginArchiveFile(hub.paths.pluginsDir, legacy.name, legacy.sha256))) !==
+          legacy.sha256
+        )
+          throw new Error("Computer Use 旧兼容包已损坏，停止新版本发布并保留登记");
+      }
+    }
     const target = pluginArchiveFile(hub.paths.pluginsDir, info.name, sha256);
     await mkdir(dirname(target), { recursive: true });
     await rename(stagedFile, target);
 
-    hub.plugins.upsert({
+    const record = {
       name: info.name,
       version: info.version,
       sha256,
@@ -79,8 +117,23 @@ export async function publishPlugin(
       archivePath: info.archivePath ?? null,
       category: options.category ?? readManifestCategory(info.manifest) ?? null,
       listing: extractPluginListing(info.manifest),
-    });
-    await pruneArchives(hub.paths.pluginsDir, info.name, `${sha256}.zip`);
+    };
+    if (info.computerUse) {
+      hub.db.exec("BEGIN");
+      try {
+        hub.plugins.upsert(record);
+        hub.plugins.rememberComputerUse(hub.plugins.get(info.name)!, info.computerUse);
+        hub.db.exec("COMMIT");
+      } catch (error) {
+        hub.db.exec("ROLLBACK");
+        throw error;
+      }
+    } else hub.plugins.upsert(record);
+    const keepFiles = new Set([`${sha256}.zip`]);
+    if (info.name === "computer-use")
+      for (const retained of hub.plugins.computerUseVersions())
+        keepFiles.add(`${retained.sha256}.zip`);
+    await pruneArchives(hub.paths.pluginsDir, info.name, keepFiles);
     return hub.plugins.get(info.name)!;
   } finally {
     await rm(stagedFile, { force: true });

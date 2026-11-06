@@ -2,12 +2,12 @@
 
 ## 产品规则
 
-- 正式支持 Windows x64，最低客户端版本为 TCode 0.0.11；插件通过默认内网 Hub 安装，不随客户端播种原生运行时。
+- 本轮交付支持 Windows x64 的 TCode 0.0.18 与 Electron 44.7.0，Computer Use 0.6.6 通过默认内网 Hub 独立安装，不随客户端播种原生运行时。保留旧客户端使用 0.6.5 的兼容分发；每个包按其描述中的最低客户端及 Electron 要求验证。
 - 插件身份固定为 `computer-use@tcode-hub`，安装后默认关闭。个人来源中的同名插件不自动获得电脑控制宿主接线。
 - 默认关闭覆盖客户端界面使用的 CLI 安装命令，不仅是底层缓存安装；首次安装不写默认启用，更新或显式配置仍存在时的重新物化保留用户已有选择。完整卸载清理配置后的安装默认关闭。
 - SDK、Computer Use 运行时、Windows helper、原生模块、文档、技能和必需依赖在一个 zip 内，安装与运行均不依赖 npm 或公网下载。
-- 使用 ZCode 3.14.5 的 Windows 实现，原始组件版本为 0.6.3，首次 TCode 分发版本为 0.6.4；项目所有者已确认修复版为 0.6.5。TCode 仍为 0.0.11，Hub 源码仍为 0.1.0，不把适配版本伪写成原生模块的来源版本。
-- 插件打包版本由独立 version 参数统一生成清单、运行时描述、来源声明和产物名称；默认使用已确认的 0.6.5。保留已发布 0.6.4 的记录，不能静默替换线上同版本包。
+- 历史分发源于 ZCode 3.14.5 的原始组件 0.6.3，TCode 首次分发为 0.6.4、后续修复为 0.6.5。本轮 0.6.6 使用固定的 ZCode 3.17.2 来源与独立适配记录；原版、兼容旧包和新包分别记录，不把适配版本伪写成原生模块的来源版本。
+- 插件打包版本由独立 version 参数统一生成清单、运行时描述、来源声明和产物名称。本轮候选为 0.6.6；0.6.4、0.6.5 已发布记录和分发字节保留，不重建覆盖同版本包。
 - 沿用原版命名管道、IPC v2、启动控制消息和 14 个 API。macOS PiP 不属于本次 Windows 功能承诺。
 - 原版 Windows helper 未验证连接进程身份，未发送 authenticate 的请求也可能被接受。项目所有者已选择保持该行为；交付必须披露此限制，不将其描述为安全校验通过。
 - request_access 只检查可用性，不能由模型授予权限。停止、取消、旧窗口与旧截图防护保持原版语义。
@@ -26,6 +26,9 @@
 - 内置 node_repl 的可信配置必须识别有效 Hub Computer Use 身份，再从 CLI 捕获快照注入 broker；复制名称或环境变量的用户覆盖配置不得继承该资格。升级后同时核对已播种宿主的文件哈希，避免旧缓存遮蔽新入口。
 - 恢复的公共模块必须同时可被 ESM 的 Desktop Host 和 CommonJS 的桌面 Agent 包加载；原版 CommonJS 所需的 require 只适配模块入口，不能依赖打包后不存在的 import.meta.url。正式打包前实际执行存储准备 Worker，避免模块加载错误阻断全局启动。
 - 已安装运行时的解析验证物理路径、文件哈希、Windows x64 与 Electron 版本。损坏包明确不可用，不能退回开发目录或静默下载。
+- 客户端版本事实只有一个来源：Main 经受控 `TCODE_APP_VERSION` 注入 Host 与 Agent。Host 的有效运行时解析（插件更新、启用及 helper 装配共用）、CLI 产品 helper 入口与 Windows 产品解析在调用方未显式传入时都读取该值，显式参数优先；不得各自回落到旧版本常量。事实缺失时只按旧常量 0.0.11 判断，因此最低客户端为 0.0.18 的 0.6.6 在缺事实或低于 0.0.18 时明确拒绝并记录原因，0.6.5 不受影响。
+- 有效运行时的解析只有一条路径，由窗口 Local Host 持有：helper 装配与设置页状态查询共用它，不另写校验副本，也不靠匹配提示文本归类失败。解析失败必须带稳定原因码，见「运行时状态与失败原因」。
+- 设置页只读取 Host 经既有 Computer Use 服务提供的状态投影，不自行校验插件包，也不保存第二份事实；投影不含本机路径、安装根目录和异常栈。
 
 ```mermaid
 flowchart LR
@@ -89,6 +92,71 @@ sequenceDiagram
 - 旧世代异步结果不得覆盖新世代状态；关闭、卸载和 Host 退出后不得因排队的旧启动而复活 helper。
 - 保留 desktop-continuous 与 web-remote-replayable 的现有会话交付语义，不增加另一条 accepted 输入队列。
 
+## 运行时状态与失败原因
+
+Host 在既有 Computer Use 服务上提供只读查询 `getRuntimeStatus(workspacePath, workspaceIdentity?)`，返回本次有效运行时解析的投影：
+
+| 状态        | 含义                                                                                                                 | 携带内容                               |
+| ----------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| inactive    | 不适用或无需校验：非 Windows 本机、远端 workspace、独立 server、插件未安装或未启用、安装包缺失（缺失由插件管理展示） | 无                                     |
+| ready       | 插件已启用，完整校验通过                                                                                             | 插件版本                               |
+| unavailable | 插件已启用且安装包在位，但校验失败                                                                                   | 原因码与版本事实，不含本机路径和异常栈 |
+
+- 查询只读：不启动、重启或停止 helper，不修改启用状态与安装记录，不触发下载或更新；每次查询重新解析，不做长期缓存，避免形成第二份状态。并发查询各自独立返回，由请求方丢弃过期结果。
+- 读取插件列表本身失败（例如 CLI 暂不可用）不是校验失败，查询按错误返回，不伪造 unavailable。
+- helper 装配遇到 unavailable 时保持既有行为（本次不装配，不影响其他能力），warn 日志同时记录原因码、说明和版本事实；装配与状态查询对同一安装必须得出同一结论。
+- 原因码由校验处产生，说明文本只进入日志；界面按原因码选择本地化文案，未识别的原因码按 unknown 处理。
+
+| 原因码                     | 触发条件                                                                               | 携带的版本事实                         |
+| -------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------- |
+| platform_unsupported       | 校验时发现不是 Windows x64                                                             | 无                                     |
+| package_unavailable        | 安装目录、运行时清单或清单登记的文件不存在、无法读取                                   | 无                                     |
+| package_invalid            | 安装目录不是目录、文件路径无效、越出安装目录或不是普通文件，插件描述无法解析或名称不符 | 无                                     |
+| manifest_incompatible      | 运行时清单无法解析，或不符合当前契约                                                   | 无                                     |
+| client_version_unsupported | 当前 TCode 版本低于包要求的最低客户端版本                                              | pluginVersion、minimumClientVersion    |
+| electron_incompatible      | 当前 Electron 与包声明的版本不兼容                                                     | pluginVersion、requiredElectronVersion |
+| integrity_failed           | 必需入口缺少完整性哈希，哈希格式无效或与文件内容不符                                   | 无                                     |
+| version_mismatch           | 插件登记版本与安装包版本不一致，或插件描述与运行时清单版本不一致                       | 无                                     |
+| unknown                    | 校验抛出未归类的错误                                                                   | 无                                     |
+
+```mermaid
+sequenceDiagram
+  participant U as 设置页：电脑控制
+  participant L as 窗口 Local Host
+  participant P as 插件管理服务
+  participant V as 已安装运行时校验
+  Note over U: 触发：进入页面、工作区或插件版本变化、手动重新检测
+  U->>L: getRuntimeStatus(工作区)
+  L->>P: listPlugins(同一作用域)
+  P-->>L: 有效插件事实
+  alt 非 Windows 本机、插件未安装、未启用或包缺失
+    L-->>U: inactive
+  else 已启用且安装包在位
+    L->>V: 校验目录、客户端版本、Electron、文件完整性、版本一致性
+    V-->>L: 运行时描述，或带原因码的失败
+    L-->>U: ready(插件版本) 或 unavailable(原因码、版本事实)
+  end
+  Note over U: 仅采用最后一次请求的结果；过期请求与页面卸载后的返回丢弃
+```
+
+## Windows 光标会话收尾
+
+Windows desktop-local 使用当前窗口现有 helper 的父子 IPC 投递原 CLI 会话生命周期事件，不使用临时开放的 Windows permission broker 增加控制接口，不启用 macOS PiP。原事件的 sessionId、turnId、eventId、sequenceNumber 必须原样贯穿；用户取消依据实际 TurnComplete(resultType=cancelled)，不能以自然淡出或按钮点击当终态证明。
+
+旧 sideband schema 严格拒绝未知字段。支持新 schema 的本地 ProcessManager 在最终子进程环境覆盖单一解析能力 `TCODE_CUA_TERMINATION_REASON_SUPPORTED=1`，用户命令环境不能改写它；远端未明确接入则清空。新 CLI 只有显式能力为 1 才给原 turn-completed 附可选 completed/cancelled 原因，缺省继续旧消息形状。此能力只说明消费方解析支持，不是权限、平台或包身份凭据。tracker 保持 PiP 二值 outcome，取消/失败/关闭原因通过独立第三 metadata 交给 Windows IPC，不改变 Mac 事件 schema。
+
+当前 helper 的 Generation、child、stop epoch 是传输唯一所有者。事件不能触发启动或重启；无 helper 明确跳过，旧0.6.5未广告该能力则 unsupported。终态清理不能因插件刚禁用而跳过，A结束只隐藏A、关闭只移除A，不影响仍活跃的B。stop/exit使待回执失效，旧child回执不能提交给新代，也不重发终态。
+
+helper 的私有IPC接受原三类会话事件及独立runtime-retired资源事实，委托已有会话协调器；不建立另一份会话状态，不在公开named pipe注册新方法。仅可信Windows入口在协调器没有active turn且lastTerminalTurnId不是该turn时接受原始turn-ended，写原turn tombstone并调用原ghost收尾；closed、重复、旧序号仍拒绝；不同active turn仅在同一次已确认原生派发归属匹配时可收尾。PiP presentation native函数调用必须为零，原native字节不变。
+
+Runtime只读incarnation及creationOrdinal来自真实物理owner。Host tracker先核当前client/source，再把已确认的当前代交给Windows；本机isCurrentSource在同步发送前复核，闭包及creationOrdinal不进入wire。transport在同一Host中用单一递增bindingRevision保证绑定次序，不因tracker.clearWorkspaceKey/clearAll重置，不增加按session控制表。helper只在原sessions记录保存incarnation/revision/retired；首次绑定保留当前capture，同代绑定不重置seq，新明确代绑定仅重置JS协调状态与pending，不碰原生组。
+
+全部所属资源实际释放成功后才发runtime-retired；物理退役只调用原ghostSessionTurnEnd隐藏当前逻辑组，不调用留下永久墓碑的ghostRemoveSession。退役后的同代turn/capture拒绝，新已确认代可在同一sessionId恢复；真正永久session-closed仍不可复活。关闭页签不代表资源退役，close失败也不得预发成功清理事实。永久删除的真实producer与原始seq另行验证，不以手造事件替代。
+
+跨通道收尾必须依据同一次已准入原生请求的归属。真实 Runtime 的只读 runtimeIncarnationId 经 MCP 命名空间、REPL 主线程账本和 Computer Use runtime 白名单进入原 pip_session_context；Worker 或顶层元数据自报值不采信。helper 在原请求 AsyncLocalStorage scope 保留 session/turn/inc，在 capture 已提交及原 GHOST_SESSION_SCOPED_METHODS 派发边界写原 sessions 记录的 nativeRequestOwner；该事实不是成功回执或准入权限，不切换生命周期 owner，不增加 Map。旧 turn-started 不能覆盖它，首次/新代 binding 也保留它。Windows 私有 turn-ended 只有同 inc 同 turn 才调用原 hide；runtime-retired 只有同 inc 才 hide，与最后业务回合是否使用 CUA 无关。无动作或缺失可确认 inc 时保守不执行跨代 hide；真正 closed 仍永久 remove。Mac 默认路径不改。复用旧 capture ref 直接 move 必须记录当前上下文；同步拒绝/异步失败也保留已派发事实，由本新回合真实终态完成清理，不依赖迟到旧 hide。
+
+验收覆盖真实产品默认fork IPC、同child关联回执、无helper零启动、旧包unsupported、关闭后pending拒绝、旧回执不重发、A/B和禁用后清理、原取消原因、冷终态/重复/乱序，以及Terra对新完整候选的真实SDK和产品事件路径。SDK/helper改动必须重建未发布0.6.6 fixed next，原发布0.6.5不可重写。
+
 ## 验收场景
 
 ```mermaid
@@ -118,15 +186,20 @@ sequenceDiagram
 - Hub 发布、下载 SHA-256、真实客户端安装、默认关闭、显式启用、停用、更新、卸载、重装及重启恢复。
 - 完整包独立更新在隔离 Hub 中以测试版本验证；下载包篡改时保留旧安装记录与可用目录，正确新包提交后保留用户启用选择及首次安装时间。测试版本不得发布到正式目录。
 - 错误路径、缺失或篡改模块、架构或 Electron 不兼容、同名个人插件、远端 identity、子智能体均不能错误接线。
+- 客户端版本门禁：Host 内 `TCODE_APP_VERSION=0.0.18` 时，默认产品解析链对已安装的 0.6.6 返回有效运行时并启动 helper；版本为 0.0.17 或缺失时拒绝，0.6.5 在缺失时仍可用；显式参数优先于环境值。该场景用不显式传入 clientVersion 的回归测试固定，并在真实客户端中从 0.6.5 更新到 0.6.6 后核对 helper 已启动，不能只用显式传参的契约测试代替。
+- 运行时状态投影：已启用且通过校验返回 ready 与插件版本；`TCODE_APP_VERSION=0.0.17` 时 0.6.6 返回 client_version_unsupported（含 pluginVersion 与 minimumClientVersion）；篡改任一已登记文件返回 integrity_failed，移除运行时清单或登记的文件返回 package_unavailable，Electron 或登记版本不符分别返回 electron_incompatible、version_mismatch；未启用、未安装、包缺失、远端 workspace、非 Windows 与非 desktop-local 返回 inactive；读取插件列表失败按错误返回。装配路径对同一失败仍不装配，并记录同一原因码。
+- 设置页失败原因：在隔离桌面中安装并启用 0.6.6 后，分别把已安装副本的最低客户端提高到高于当前版本、篡改一个登记文件，设置页「电脑控制」显示对应原因与重新检测按钮；恢复后重新检测或重新进入页面，提示消失；停用插件时不显示。单元测试不能代替这条真实界面验收。
 - 中文、多行与 Unicode 文本，元素与坐标点击、拖拽、滚动、选择文本、剪贴板与快捷键；前台输入限制和过期元素/截图错误必须符合原版行为。
 - 停止与取消释放输入保持；helper 意外退出后按原版边界恢复，保留父进程退出与干净关闭证据。
-- 干净 Windows Sandbox 安装 production 客户端，从真实 Hub 安装插件，使用内网 Qwen3.8-27B 对话完成真实 Windows 应用操作。
-- 受控真实窗口补齐 API 场景，与常用 Windows 应用的闭环证据分别登记；不能把模型探测、源代码或模拟输出当作 Sandbox 通过。
-- TCode 0.0.10 升级到 0.0.11，插件安装与更新独立于客户端版本；中英文、明暗主题和代表性缩放布局。
+- 在已授权的 Windows x64 宿主隔离目录安装 production 候选，从隔离 Hub 通过真实客户端安装插件，并验证实际打包 Agent 的请求与宿主事实。Windows Sandbox 不是本轮前置条件，未运行时明确记为未覆盖。
+- 受控真实窗口补齐上述 API 场景，与实际模型驱动的 Windows 应用操作分别登记；原生测试、模拟响应和模型探测不能冒充最终安装包验收。未执行的实质路径保留为待验。
+- 验证现有稳定客户端升级到 TCode 0.0.18 的数据保留与重启；插件安装、更新和旧 0.6.5 分发兼容独立于客户端升级。界面验收限中文 PC 与代表性窗口尺寸，不新增语言、主题或移动设备矩阵。
 - 按零外联规格验证打包进程树，包含 helper；报告允许目标与未覆盖部分。
 
 ## 交付
 
-MCP 交互页面同步的交叉规则：页面桥不能绕过当前 runtime generation 和 lease；维护暂停、更新、停用和卸载撤销对应页面能力，活跃调用的原维护门禁保留。共享 node_repl、窗口 transport、helper 真实退出确认和安装记录事务不被上游装配覆盖。页面旧请求或迟到响应不能重新启动旧 helper 或影响新插件实例。新增交叉测试和隔离桌面证据位于 .codex-runtime/upstream-sync。
+Windows 0.6.6 的 Helper 参数只从完整校验后的插件描述派生：该版本追加 `--ghost-cursor-overlay`，0.6.5 保持原参数。默认产品解析链从既有受控 `TCODE_APP_VERSION` 获取客户端版本，不能退回旧版本常量而误拒绝有效安装；显式解析参数仍优先。完整包验证与客户端支持检查成功后才启动 Helper。
 
-TCode 0.0.11 正式安装包、Computer Use 0.6.5 zip、哈希、原版来源记录、发布与逐项验收记录；0.6.4 为首次发布的历史记录。临时脚本、测试数据、截图、日志和构建证据位于 .codex-runtime，凭据不进入源码或交付材料。
+MCP 交互页面同步的交叉规则：页面桥不能绕过当前 runtime generation 和 lease；维护暂停、更新、停用和卸载撤销对应页面能力，活跃调用的原维护门禁保留。共享 node_repl、窗口 transport、helper 真实退出确认和安装记录事务不被上游装配覆盖。页面旧请求或迟到响应不能重新启动旧 helper 或影响新插件实例。新增交叉测试和隔离桌面证据位于 .agent-runtime/upstream-sync。
+
+本轮交付 TCode 0.0.18 production 安装包、Computer Use 0.6.6 ZIP、来源与适配记录，以及逐项真实验收结果；0.6.4、0.6.5 属于保留的历史分发记录。最终安装、升级、重启、数据保留及零外联检查没有证据时不得标为通过。临时脚本、测试数据、截图、日志和构建证据位于 .agent-runtime/upstream-sync-3.17.2，凭据不进入源码或交付材料。

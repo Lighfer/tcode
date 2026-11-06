@@ -11,3 +11,7 @@ export { ProjectArchivedTasksSection } from "./ProjectArchivedTasksSection.js";
 export { ProjectDraftMenu } from "./ProjectDraftMenu.js";
 export { ProjectGlobalTaskSection } from "./ProjectGlobalTaskSection.js";
 export { useInitialProjectDraft } from "./useInitialProjectDraft.js";
+
+export { ProjectUnreadTasksSection } from "./ProjectUnreadTasksSection.js";
+
+export { ProjectManagement } from "./ProjectManagement.js";

@@ -1,10 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
+import { resolve } from "node:path";
+import { projectIdentityV2Schema } from "@tcode/contracts";
 import type {
   InputHistoryAttachment,
   InputHistoryEntry,
   InputHistoryKind,
   ProjectId,
   SessionId,
+  RecallPreviousInputHistoryInput,
 } from "@tcode/contracts";
 import { decodeJson, encodeJson } from "../json.js";
 import type { InputHistoryRow } from "../rows.js";
@@ -84,12 +87,39 @@ export async function recordInputHistory(
 
 export async function recallPreviousInputHistory(
   db: DatabaseSync,
-  input: {
-    projectID: ProjectId;
-    skip?: number;
-  },
+  input: RecallPreviousInputHistoryInput,
 ): Promise<InputHistoryEntry | null> {
   const skipCount = input.skip ?? 0;
+  if (input.workspace) {
+    const identity = input.workspace.workspaceIdentity?.trim() || null;
+    const rows = db
+      .prepare(`
+      select h.*, s.directory as owner_directory, s.path as owner_path, s.workspace_id as owner_workspace_id
+      from input_history h left join session s on s.id = h.session_id
+      where h.project_id = ? or (s.id is not null and nullif(trim(s.workspace_id), '') is ?)
+      order by h.time_created desc, h.id desc
+    `)
+      .all(input.projectID, identity) as unknown as (InputHistoryRow & {
+      owner_directory: string | null;
+      owner_path: string | null;
+      owner_workspace_id: string | null;
+    })[];
+    const expectedPath = normalizedHistoryWorkspacePath(input.workspace.workspacePath);
+    const row = rows.filter((item) => {
+      if (item.owner_directory) {
+        // identity条件已在JOIN候选过滤；命中新ID的行也不能覆盖明确的路径冲突。
+        if ((item.owner_workspace_id?.trim() || null) !== identity) return false;
+        return (
+          normalizedHistoryWorkspacePath(item.owner_path || item.owner_directory) === expectedPath
+        );
+      }
+      return (
+        item.project_id === input.projectID &&
+        projectIdentityV2Schema.safeParse(input.projectID).success
+      );
+    })[skipCount];
+    return row ? decodeInputHistoryRow(row) : null;
+  }
   const row = db
     .prepare(
       `
@@ -101,6 +131,11 @@ export async function recallPreviousInputHistory(
     )
     .get(input.projectID, skipCount) as InputHistoryRow | undefined;
   return row ? decodeInputHistoryRow(row) : null;
+}
+
+function normalizedHistoryWorkspacePath(value: string): string {
+  const path = resolve(value);
+  return process.platform === "win32" ? path.toLowerCase() : path;
 }
 
 function decodeInputHistoryRow(row: InputHistoryRow): InputHistoryEntry {

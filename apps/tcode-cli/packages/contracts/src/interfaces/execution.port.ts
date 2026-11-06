@@ -130,6 +130,8 @@ export interface ExecutionOutputLimit {
    * 仅控制通用 collector 执行。Bash 的文件软阈值在前后台都生效，不受此开关影响。
    */
   killProcessOnPersistedLimit?: boolean;
+  /** 通用执行每路额外保留最后指定字节；仅结算时解码，不影响进度尾部和inline预算。 */
+  tailBytes?: number;
 }
 
 export interface ExecutionRequest {
@@ -171,6 +173,8 @@ export interface ExecutionFailure {
 }
 
 export interface ExecutionStreamResult {
+  /** 请求tailBytes时的字节尾部；字节边界解码的首字符可能是替代字符。 */
+  tail?: string;
   text: string;
   bytes: number;
   truncated: boolean;

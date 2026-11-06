@@ -17,7 +17,7 @@ export const ADDON_ENV = HELPER_ADDON_ENV;
 
 export interface WindowsCuaChild {
   readonly pid?: number;
-  send(message: unknown): boolean;
+  send(message: unknown, callback?: (error: Error | null) => void): boolean;
   kill(): boolean;
   on(event: "message" | "error" | "exit", listener: (...args: unknown[]) => void): this;
   off(event: "message" | "error" | "exit", listener: (...args: unknown[]) => void): this;
@@ -43,6 +43,7 @@ export interface WindowsCuaHelperHostOptions {
 
 export interface Generation {
   id: number;
+  ghostSessionProtocol?: string;
   child: WindowsCuaChild;
   socketPath: string;
   stopped: boolean;
@@ -184,20 +185,18 @@ export class WindowsCuaChildLifecycle {
 
 type WindowsDevHelperControlMessage =
   | { protocol: typeof CONTROL_PROTOCOL; type: "transport_ready"; socketPath: string; pid: number }
-  | { protocol: typeof CONTROL_PROTOCOL; type: "ready"; socketPath: string; pid: number }
+  | {
+      protocol: typeof CONTROL_PROTOCOL;
+      type: "ready";
+      socketPath: string;
+      pid: number;
+      ghostSessionProtocol?: string;
+    }
   | { protocol: typeof CONTROL_PROTOCOL; type: "error"; message: string };
 
 /**
- * Parse a `tcode-cua-windows-dev/v1` control message from the helper child.
- *
- * "transport_ready" means the named pipe is bound and authenticated, while
- * "ready" remains the full health handshake. "error" is the helper's OWN startup-failure
- * report (windowsDevHelperMain.ts sends `{protocol, type:"error", message}`
- * before exiting 1/2) — previously this fell through to null and the host
- * misclassified it as "Invalid Windows Computer Use Helper control message"
- * (malformed-message), discarding the diagnostic string.
- * Any future additive message type parses as "ignore" (forward-compatible)
- * instead of failing the generation.
+ * 只解析当前继承子进程的启动控制消息；transport_ready表示已绑定管道，不代表Windows对端已认证。
+ * ready仍需exact PID健康确认；未来新增消息类型由各自入口处理，不作为启动失败。
  */
 export function parseReadyMessage(
   message: unknown,
@@ -224,6 +223,9 @@ export function parseReadyMessage(
     type: value.type,
     socketPath: value.socketPath,
     pid: value.pid as number,
+    ...(value.type === "ready" && typeof value.ghostSessionProtocol === "string"
+      ? { ghostSessionProtocol: value.ghostSessionProtocol }
+      : {}),
   };
 }
 

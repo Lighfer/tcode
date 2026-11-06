@@ -8,11 +8,31 @@ afterPack 补齐 hoisted 运行时依赖时同样复制文件本体，解引用�
 
 独立配置并不能隔离操作系统入口。显式设置 `TCODE_SKIP_SYSTEM_INTEGRATION=1` 时，主进程跳过 tcode 协议、Windows Explorer 菜单、macOS Finder 服务及其 Linux 协议关联的注册；启动和语言切换均遵守同一策略。不读取测试目录名称猜测运行模式，不删除已有注册，不改变入口接收、权限、网络或更新规则。未设置及其他值保留正常注册行为；开关只影响当前进程，不写入用户设置。策略由主进程的纯函数集中解析，各注册入口在任何写入前检查。真实候选包测试必须使用此开关，并核对前后系统入口未变。
 
-固定构建输入必须由 Git 提供，规则见 `scripts/source-assets.spec.md`。bootstrap 和桌面运行时准备先校验内置插件、Gen UI 离线库与许可证、Computer Use 固定归档；不得依赖 `.codex-runtime` 的历史产物或仓库外的提取目录。Computer Use 保持 Hub 独立分发，桌面打包不自动发布或安装它。
+固定构建输入必须由 Git 提供，规则见 `scripts/source-assets.spec.md`。bootstrap 和桌面运行时准备先校验内置插件、Gen UI 离线库与许可证、Computer Use 固定归档；不得依赖 `.agent-runtime` 的历史产物或仓库外的提取目录。Computer Use 保持 Hub 独立分发，桌面打包不自动发布或安装它。
 
 桌面安装包在各目标系统的机器上离线构建，仓库不提供 CI 发布流水线。更新通过内网更新服务器 `http://192.168.9.164:51234/` 分发，打包应用只请求这个地址；更新源与通道规则见 `packages/desktop/src/main/desktop-auto-update.spec.md`。
 
 产品版本只写在仓库根 `package.json` 与 `packages/desktop/package.json`，两处必须一致。运行时版本来自编译期注入，不读 git。
+
+本轮同步的候选客户端版本为 0.0.18，仅交付并实际验收 Windows x64。Electron 固定为 44.7.0，Electron Builder 固定为 26.17.0；原生模块、node-pty、Computer Use helper 与最终包必须按同一宿主版本验证。其他平台保留既有代码兼容，后续在对应机器构建与验收，不用 Windows 结果代替。
+
+sandbox preload 必须把实际使用的第三方 JavaScript 一并内联，不能依赖沙箱的受限 require 从 app.asar/node_modules 加载。Desktop 为 Main 正确声明 zod 直接依赖后，tsup 会默认将其外置，因此整个现有 preload target 显式 noExternal zod；Main/Host 的依赖处理不变。保持 sandbox、contextIsolation 与 nodeIntegration 的原安全设置，不通过额外 require 路径或 QA 补包修启动。
+
+发布终检读取 afterPack 后实际 app.asar 中六个 preload CJS 入口，缺件或含 Electron 模块以外的裸 require 都直接失败；这只是当前编译产物的静态前置门禁。交付前还必须用真实 Electron 44 sandbox 加载生产 preload，确认窗口桥接 API 建立且没有 preload-error，再验证实际 renderer 能显示。模拟 require 或开发态启动不能替代该真实门禁。
+
+Electron Builder 的 electronVersion 直接读取桌面 package.json 的固定 devDependency，不能另留旧版本常量；开发运行、元信息和生产安装包使用同一版本事实。Builder 26 的 cleanupAfterUnpack 在 Windows/Linux 将 LICENSE 改名为归档根的 LICENSE.electron.txt，在 macOS 将它与 LICENSES.chromium.html 移入应用 Contents/Resources。afterExtract 必须保留这些真实原文，同时兼容旧归档根布局；只有明确 ENOENT 才尝试下一个已知位置，权限错误和全部缺失均失败，不能写替代许可证。跨平台文件合同不等于相应平台实机打包验收。
+
+stdio MCP 的 Node/npm 回退复用现有宿主运行时与唯一 PATH 末尾 shim，不改普通项目环境。完整 npm 11.9.0 作为产品运行输入，固定官方 registry tarball、SHA-512/SHA-256、长度、许可证和 Node 引擎；它兼容项目固定 Node 24.14.0 与 Electron 44 内置 Node 24.21.0。上游 npm 12.2.0 要求 Node 至少 24.15.0，不能用于声称支持 24.14 的同一回退路径。固定归档放 `apps/tcode-cli/dependencies/node-runtime`，不向 hoisted npm 依赖图登记 npm 的 bin，避免覆盖开发者工具。构建校验并完整解包到 Agent 的 `node-runtime/npm`，缺失或篡改直接失败，不从任务缓存隐式取输入或运行时联网补齐。
+
+开发 Agent 与生产 Agent 暂存均等待完整 npm 还原完成后才报告构建成功，不把旧 glm/npm 或 QA 目录当回退来源；开发暂存同样携带已构建办公和模拟器 MCP 的 dist 入口。共享 stageAgentBundle 仍持有 Agent 目录与内置内容，npm 阶段复用同一 stageBundledNpm，不建立第二份资源清单。
+
+四办公运行时的唯一构建入口为 dist/server.mjs，开发及生产暂存必须保留整个 dist（面板脚本、CSS、数据与许可），必需路径必须确为文件，目录不能冒充入口。官方seed依据固定definition的mcpServerRelativePath重写PluginHost参数，marker已current也必须修复此前错误的dist/mcp/server.js清单；其他官方插件保原默认入口。验证从隔离暂存与默认seed得到清单，经真实PluginHost启动四服务并读取工具/资源；不得给当前用户缓存手工复制文件冒充产品修复。
+
+构建期按依赖包的 os/cpu 声明排除不兼容目标平台的内容，保留实际依赖闭包、随包 Agent、全部适用内置插件与离线库、许可证。afterExtract 兼容 Builder 当前许可证布局；完整包在 afterPack 后检查真实资产和入口，不能只按源码清单判定。生产打包继续使用既有 bundle 入口、Hub 更新源和 `--publish never`，本地生成安装器、blockmap、latest.yml/preview.yml 与管理员更新说明，不自动上传。
+
+Windows x64 在原 sourcemap 清理同一次 app.asar 解包阶段执行上游按 package.json os/cpu 裁剪，包含嵌套及 scoped node_modules；未声明限制的包保留，符合正向/否定条件的包保留，仅删除明确不兼容的实际包目录，不跟随链接。发生包裁剪也必须触发原候选 asar 重打包，不能只有 sourceMappingURL 变化才写回。其他目标本轮不启用此新增裁剪，不用 Windows 文件合同推及跨平台运行；app.asar 原目标 native/unpack 门禁继续执行。
+
+测试使用宿主机上的本任务隔离目录。启动应用时隔离 HOME/APPDATA/LOCALAPPDATA 与业务数据，不注册系统入口；但 NSIS 安装仍可能更新同身份卸载登记和快捷方式，实际安装前必须核对当前用户及机器范围登记、运行实例和恢复边界，不能把改安装目录当作安装隔离。真实安装、旧版升级、重启、插件旧包升级与数据保留均须实际验证，解包运行不能代替安装验收。
 
 0.0.17 在已验收的侧栏预览与运行中输入改动上递增补丁版本。客户端更新说明只列 HTML 可视化入口、图片缩放拖动及引导行为修复；办公角色与提示词调整随包静默交付，不写入随包 `clientReleaseNotes.json` 或 `latest.yml` / `preview.yml` 的 `releaseNotes`，内部规格和验收记录继续完整保留。两处产品版本、说明版本、构建元信息、Windows 可执行文件及更新清单统一为 0.0.17；以原打包和汇总入口生成本地更新文件，不安装、不上传、不提交或推送源码。旧版证据保持原版本身份，最终校验新版实际包和更新说明，而非改写旧报告冒充新版实测。
 
@@ -31,14 +51,14 @@ afterPack 补齐 hoisted 运行时依赖时同样复制文件本体，解引用�
 
 离线打包时可显式传入 `--electron-dist <目录>`，复用预先准备的当前目标平台 Electron 分发目录；它仅转交 electron-builder 的 electronDist 配置，不改变默认下载路径、目标平台、包内原生资源、依赖闭包和更新清单校验。路径从命令调用目录解析；参数缺失、目录不存在或不是目录时，在构建前报错。未提供时保持原打包契约。
 
-本地清理限定在 `.codex-runtime` 中可确认属于测试、缓存和重复构建的路径，执行前列明范围并取得项目所有者同意。保留最新版交付物、必要工具链、构建引用的目录、验收报告与来源记录；对仍使用的路径和无法确认归属的用户资料不执行清理。保留清理清单与失败项，旧证据压缩归档时记录归档位置及哈希。
+本地清理限定在 `.agent-runtime` 中可确认属于测试、缓存和重复构建的路径，执行前列明范围并取得项目所有者同意。保留最新版交付物、必要工具链、构建引用的目录、验收报告与来源记录；对仍使用的路径和无法确认归属的用户资料不执行清理。保留清理清单与失败项，旧证据压缩归档时记录归档位置及哈希。
 
 Windows 清理须保留枚举得到的字面文件名，包括测试夹具中的尾空格；规范化路径只用于验证运行目录边界，不改变实际删除目标。对带尾空格的目录和目录链接分别验证，链接目标在显式清理它之前保持原内容。
 
 发布流程：
 
 1. 修改两处 `package.json` 的版本号。
-2. 在每台目标系统的机器上执行 `TCODE_ENV=production pnpm bundle:desktop -- --os <mac|win|linux> --arch <x64|arm64>`，产物在 `packages/desktop/dist`。打包机没有外网或没有 `xz`（Windows 常见）时另设 `TCODE_SKIP_REMOTE_ASSETS=1`。
+2. 在每台目标系统的机器上执行 `TCODE_ENV=production pnpm bundle:desktop -- --os <mac|win|linux> --arch <x64|arm64>`，产物在 `packages/desktop/dist`。本地桌面构建可设 `TCODE_SKIP_REMOTE_ASSETS=1`，远端运行组件须按同一版本另行准备和交付。
 3. 各次打包的 `dist` 放进同一目录的不同子目录，运行 `node packages/desktop/scripts/collect-release-assets.mjs <产物目录> <发布目录> [--notes-file <说明.md>]`。
 4. 把发布目录的全部文件复制到更新服务器的根目录：先复制安装包与 `.blockmap`，最后复制各通道 manifest。
 
@@ -51,7 +71,7 @@ Windows 清理须保留枚举得到的字面文件名，包括测试夹具中的
 
 - 打包必须设置 `TCODE_ENV=production`。未设置或取值不是 `production` 时按 test 处理：安装包是 `TCode Preview` 身份，文件名带 `_TEST`，且 Preview 身份禁用自动更新
 - 不启用 Apple / Windows 签名和公证；本机打开 macOS 包仍按 README 去掉隔离属性
-- `TCODE_SKIP_REMOTE_ASSETS=1` 让 `prepare:runtime-assets` 跳过 `prepare:remote-assets`。后者为开发态 `mock-cdn` 从 `TCODE_NODE_DIST_MIRROR`（默认 `https://cdn.npmmirror.com/binaries/node`）下载 Node 的 `.tar.xz` 并打包跨平台 remote 运行时，需要外网访问与 `xz`，缺任何一个都会在这一步失败。安装包不受影响：`electron-builder.config.js` 不打包 `mock-cdn`，打包后的应用取 remote 资产走 CDN 与本地缓存目录，不读安装包内路径（见 `desktopRuntimeEnv.ts` 的 `resolveRemoteAssetDirs`）
+- `TCODE_SKIP_REMOTE_ASSETS=1` 让 `prepare:runtime-assets` 跳过 `prepare:remote-assets`。后者沿原 `mock-cdn` 组件格式准备远端资源，Node与mise固定24.14.0一致，使用官方 `.tar.gz` 及固定SHA/长度/二进制声明，镜像覆盖仍须同摘要，系统tar/gzip即可解包。`electron-builder.config.js` 不打包 `mock-cdn`；远端manifest与归档必须另行放入Hub `static/zcode/electron/releases`，仅升级桌面或Hub镜像不足以交付远端0.0.18。见 `scripts/remote-runtime-assets.spec.md`。
 - 不另写打包实现，只调度 `packages/desktop/scripts/bundle.mjs`；它以 `--publish never` 调用 electron-builder，打包不上传
 - 每台打包机只打本机系统的包。Linux 仍会多打 `.pkg.tar.zst`（electron-builder 现有 pacman target），打包机必须安装 `libarchive-tools`（`bsdtar`），否则 fpm 打 pacman 会以 127 退出，deb/rpm/AppImage 也一起失败
 - Linux 按 electron-builder 约定分文件：x64 是 `latest-linux.yml`，arm64 是 `latest-linux-arm64.yml`，不得把 ARM 清单改名或并进 x64 文件。同名 manifest（如 mac 的 arm64 与 x64）由 `collect-release-assets.mjs` 合并
@@ -97,6 +117,10 @@ node packages/desktop/scripts/serve-update-feed.mjs --root <发布目录> [--por
 
 `desktopSpellcheckPolicy.ts` 是拼写检查开关的唯一写入点；`desktopNetworkPolicy.ts` 只负责代理与证书。
 
+## Browser Use 与共享 REPL 暂存
+
+开发构建和生产准备共用 official-runtime-plugin-assets.mjs 的 Browser Use、node-repl-host 资产声明。stageAgentBundle 在写入CLI后同时复制这两项及内容插件，验证声明的每个 requiredRuntimePaths/requiredSeedPaths 是实际文件；缺失直接失败，不能用其他工作目录或旧缓存补齐。Browser Use 必须在隔离HOME首启真实出现在插件列表，共享 node-repl-host 必须已种入缓存、运行协议保留该条目，用户界面仍按 isUserFacingPlugin 的完整官方 ID 规则隐藏；没有Desktop browser bridge不会删除插件条目，只影响实际浏览器调用可用性。
+
 ## 验收
 
 - 0.0.17 的两处版本、随包更新说明、构建元信息、实际 Windows 可执行文件与通道清单版本一致；两通道正文与唯一说明记录相同，只包含已确认的三项公开更新，不出现办公角色或提示词调整。包内仍保留已验收的新功能与办公模式实现。
@@ -112,7 +136,7 @@ node packages/desktop/scripts/serve-update-feed.mjs --root <发布目录> [--por
 - 资产名符合 `TCode-<version>-<mac|win|linux>-<arch>.<ext>`
 - 0.0.14 的包配置、随包更新说明、构建元信息、实际运行版本和更新清单一致；新安装及更新后首次打开显示 0.0.14 的已审核客户端内容，确认后不重复。旧版原验收记录仍可追溯。
 - 0.0.14 的 `latest.yml`、`preview.yml` 和随包更新记录正文一致，不包含 Hub 管理、用量统计、构建与测试记录；安装包、blockmap 的文件名、长度与 SHA-512 对应同一组产物。
-- 清理只删除已同意且位于 `.codex-runtime` 内的临时路径，不跟随目录链接删除外部文件；清理前后核对最新版交付物的哈希，并记录释放空间和跳过项。
+- 清理只删除已同意且位于 `.agent-runtime` 内的临时路径，不跟随目录链接删除外部文件；清理前后核对最新版交付物的哈希，并记录释放空间和跳过项。
 - Linux 打包机缺少 `bsdtar` 造成的失败，视为打包环境缺陷，不是打包脚本缺陷
 
 # 0.0.10 更新刷新与说明

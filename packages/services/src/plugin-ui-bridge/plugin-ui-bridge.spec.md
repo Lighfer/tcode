@@ -14,4 +14,4 @@ flowchart LR
   Bridge --> Main[Main 沙箱资源]
 ```
 
-验收：握手/资源/订阅/权限/采样/页面工具、旧代际/取消、普通卡降级、切位置复用、容量和销毁、网络开关/允许域/CSP/代理、插件更新卸载与 MCP 活跃维护交叉。证据位于 .codex-runtime/upstream-sync。
+验收：握手/资源/订阅/权限/采样/页面工具、旧代际/取消、普通卡降级、切位置复用、容量和销毁、网络开关/允许域/CSP/代理、插件更新卸载与 MCP 活跃维护交叉。证据位于 .agent-runtime/upstream-sync。

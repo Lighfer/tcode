@@ -1,0 +1,49 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "ignorePatterns": [],
+  "overrides": [
+    {
+      "files": ["src/adapters/server.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 529, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["ui/main.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 742, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["ui/shell/parts.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 541, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["ui/viewers/DocxView.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 414, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["ui/viewers/PdfView.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 664, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["ui/viewers/PptxView.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 407, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["ui/viewers/XlsxView.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 427, "skipBlankLines": true, "skipComments": true }]
+      }
+    }
+  ]
+}

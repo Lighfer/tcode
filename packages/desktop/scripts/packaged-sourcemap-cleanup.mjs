@@ -83,6 +83,7 @@ export async function cleanupPackagedSourcemaps({
   runTimedSync,
   runTimedAsync,
   replaceAppAsarFromStaging,
+  pruneStagingDirectory = null,
   logger = console,
 }) {
   if (existsSync(appAsarPath)) {
@@ -94,10 +95,20 @@ export async function cleanupPackagedSourcemaps({
       );
       const stripSummary = stripSourceMappingUrlCommentsInDirectory(stagingDir);
       const mapSummary = removeSourceMapFilesInDirectory(stagingDir);
-      if (stripSummary.referencesRemoved > 0 || mapSummary.filesRemoved > 0) {
+      const pruneSummary = await pruneStagingDirectory?.(stagingDir);
+      const packagesRemoved = pruneSummary?.packagesRemoved ?? 0;
+      if (
+        stripSummary.referencesRemoved > 0 ||
+        mapSummary.filesRemoved > 0 ||
+        packagesRemoved > 0
+      ) {
         logger.log(
           `[afterPack] stripped sourceMappingURL references=${stripSummary.referencesRemoved} files=${stripSummary.filesChanged} maps=${mapSummary.filesRemoved}`,
         );
+        if (packagesRemoved > 0)
+          logger.log(
+            `[afterPack] 移除不兼容平台包=${packagesRemoved}: ${pruneSummary.removedNames.join(", ")}`,
+          );
         await runTimedAsync("afterPack:sourcemap-cleanup:asar-pack", () =>
           replaceAppAsarFromStaging({ sourceDir: stagingDir, appAsarPath }),
         );

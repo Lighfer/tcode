@@ -18,22 +18,21 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { RemoteMcpSyncDialog } from "@/settings/RemoteMcpSyncDialog.js";
 import { RemotePluginSyncDialog } from "@/settings/RemotePluginSyncDialog.js";
 import { RemoteSkillSyncDialog } from "@/settings/RemoteSkillSyncDialog.js";
+import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
+import { DataSyncDialog } from "@/data-sync/index.js";
+import { getRemoteWorkspaceHostIdentity } from "@tcode/shared";
+import {
+  formatRemoteWorkspaceTargetSubtitle,
+  formatRemoteWorkspaceHeaderHostLabel,
+} from "@/lib/remoteWorkspaceHistory.js";
+import { logger } from "@/logger.js";
 
 type RemoteSyncClientMode = "desktop-continuous" | "web-remote-replayable";
-const REMOTE_SYNC_PREFLIGHT_TIMEOUT_MS = 15_000;
-
-class RemoteSyncPreflightTimeoutError extends Error {
-  constructor(readonly timeoutMs: number) {
-    super(`Remote sync preflight timed out after ${timeoutMs}ms`);
-    this.name = "RemoteSyncPreflightTimeoutError";
-  }
-}
-
-export function isRemoteSyncPreflightTimeoutError(
-  error: unknown,
-): error is RemoteSyncPreflightTimeoutError {
-  return error instanceof RemoteSyncPreflightTimeoutError;
-}
+export {
+  runRemoteSyncPreflightWithTimeout,
+  isRemoteSyncPreflightTimeoutError,
+} from "@/lib/remoteSyncPreflight.js";
 
 export function shouldShowRemoteSyncActions(params: {
   remoteSessionId?: string | null;
@@ -47,10 +46,7 @@ export function shouldShowRemoteSyncActions(params: {
   if (params.hasLocalSourceService === false) {
     return false;
   }
-  return Boolean(
-    params.remoteSessionId?.trim() &&
-    (params.remoteTarget?.kind === "ssh" || params.remoteTarget?.kind === "wsl"),
-  );
+  return Boolean(params.remoteSessionId?.trim() && params.remoteTarget);
 }
 
 export function shouldStartRemoteSyncOperation(params: {
@@ -89,26 +85,6 @@ export function useRemoteSyncDialogIntent(params: { rpcReady: boolean; targetKey
   );
 
   return { open, setOpen };
-}
-
-export async function runRemoteSyncPreflightWithTimeout<T>(
-  operation: () => Promise<T>,
-  timeoutMs = REMOTE_SYNC_PREFLIGHT_TIMEOUT_MS,
-): Promise<T> {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timeoutId = setTimeout(() => {
-      reject(new RemoteSyncPreflightTimeoutError(timeoutMs));
-    }, timeoutMs);
-  });
-
-  try {
-    return await Promise.race([operation(), timeout]);
-  } finally {
-    if (timeoutId !== undefined) {
-      clearTimeout(timeoutId);
-    }
-  }
 }
 
 export function RemoteSyncMenuItems({
@@ -237,6 +213,7 @@ export function RemoteSyncDialogs({
   pluginLocalWorkspacePath,
   mcpLocalWorkspacePath,
   workspaceIdentity,
+  remoteSessionId,
   onSkillsSynced,
   onMcpSynced,
   onPluginsSynced,
@@ -265,10 +242,66 @@ export function RemoteSyncDialogs({
   pluginLocalWorkspacePath?: string;
   mcpLocalWorkspacePath?: string;
   workspaceIdentity?: string;
+  /** 已连接工作区的真实路由；目录选择向导尚无逻辑会话时继续使用原三类入口。 */
+  remoteSessionId?: string | null;
   onSkillsSynced: () => Promise<void> | void;
   onMcpSynced: () => Promise<void> | void;
   onPluginsSynced?: () => Promise<void> | void;
 }) {
+  const baseServices = useBaseWorkspaceServices();
+  const remoteSession = useRemoteWorkspaceSessionStore((state) =>
+    remoteSessionId ? state.sessionsById[remoteSessionId] : undefined,
+  );
+  if (
+    remoteSessionId &&
+    remoteTarget &&
+    baseServices.userConfigSyncService &&
+    remoteSession?.services.userConfigSyncService &&
+    (skillOpen || mcpOpen || pluginOpen)
+  ) {
+    const hostIdentity = workspaceIdentity
+      ? getRemoteWorkspaceHostIdentity(workspaceIdentity)
+      : null;
+    return (
+      <DataSyncDialog
+        open
+        device={{
+          remoteSessionId,
+          hostIdentity: hostIdentity ?? undefined,
+          name: formatRemoteWorkspaceHeaderHostLabel(remoteTarget),
+          description: formatRemoteWorkspaceTargetSubtitle(remoteTarget),
+          remoteKind: remoteTarget.kind,
+        }}
+        initialCategory={skillOpen ? "skills" : mcpOpen ? "mcp" : "plugins"}
+        online
+        sourceServices={baseServices}
+        targetServices={remoteSession.services}
+        workspace={
+          mcpLocalWorkspacePath && mcpWorkspacePath
+            ? { sourceWorkspacePath: mcpLocalWorkspacePath, targetWorkspacePath: mcpWorkspacePath }
+            : undefined
+        }
+        onOpenChange={(open) => {
+          onSkillOpenChange(open && skillOpen);
+          onMcpOpenChange(open && mcpOpen);
+          onPluginOpenChange?.(open && pluginOpen);
+        }}
+        onPushFinished={async (result) => {
+          if (!hostIdentity || !baseServices.deviceSyncStateService) return;
+          try {
+            await baseServices.deviceSyncStateService.recordDeviceSyncResult({
+              hostIdentity,
+              result,
+            });
+          } catch (cause) {
+            logger.warn("[DataSync] 保存同步结果失败", {
+              error: cause instanceof Error ? cause.message : String(cause),
+            });
+          }
+        }}
+      />
+    );
+  }
   const skillDialogProps =
     canSyncSkills && skillOpen && remoteTarget && localSkillSyncService && remoteSkillSyncService
       ? {

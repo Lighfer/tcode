@@ -8,7 +8,6 @@ import {
   traceContextToLogContext,
   type PermissionRuleset,
   type PermissionUpdate,
-  type ProjectId,
   type TraceContext,
 } from "@tcode/contracts";
 import type { ExecutableToolCall, ToolExecutionResult } from "../types.js";
@@ -20,10 +19,10 @@ export async function loadProjectPermissionRuleset(
   deps: ToolExecutorDeps,
 ): Promise<PermissionRuleset | null> {
   if (!deps.sessionStore) return null;
-  const session = await deps.sessionStore.getSession(deps.sessionId);
+  const { session, projectID } = await resolveProjectPermissionScope(deps);
   if (session?.permission?.scope === "session") return session.permission;
-  if (!session?.projectID) return null;
-  return deps.sessionStore.getProjectPermission(session.projectID);
+  if (!projectID) return null;
+  return deps.sessionStore.getProjectPermission(projectID);
 }
 
 export async function persistProjectPermissionUpdates(
@@ -34,6 +33,7 @@ export async function persistProjectPermissionUpdates(
   if (updates.length === 0) return;
 
   if (!deps.sessionStore) {
+    if (deps.getUnpersistedProjectId) throw new Error("项目权限保存失败：会话存储不可用");
     deps.logger?.warn("Project permission update skipped without session store", {
       ...traceContextToLogContext(traceContext),
       event: "tool.permission.project_update.skipped",
@@ -43,7 +43,7 @@ export async function persistProjectPermissionUpdates(
     return;
   }
 
-  const session = await deps.sessionStore.getSession(deps.sessionId);
+  const { session, projectID } = await resolveProjectPermissionScope(deps);
   if (session?.permission?.scope === "session") {
     await deps.sessionStore.updateSession({
       id: deps.sessionId,
@@ -51,8 +51,9 @@ export async function persistProjectPermissionUpdates(
     });
     return;
   }
-  const projectID = await resolveProjectId(deps);
   if (!projectID) {
+    if (deps.getUnpersistedProjectId)
+      throw new Error("项目权限保存失败：当前会话没有有效项目所有者");
     deps.logger?.warn("Project permission update skipped without persisted session", {
       ...traceContextToLogContext(traceContext),
       event: "tool.permission.project_update.skipped",
@@ -127,7 +128,11 @@ export async function applyGrantedPermissionUpdates(options: {
   return undefined;
 }
 
-async function resolveProjectId(deps: ToolExecutorDeps): Promise<ProjectId | undefined> {
+/** 持久行始终权威；缺行只允许当前Runtime明确提供的未持久化项目身份。 */
+async function resolveProjectPermissionScope(deps: ToolExecutorDeps) {
   const session = await deps.sessionStore?.getSession(deps.sessionId);
-  return session?.projectID;
+  return {
+    session,
+    projectID: session ? session.projectID : deps.getUnpersistedProjectId?.(),
+  };
 }

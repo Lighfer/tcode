@@ -71,7 +71,8 @@ function filePathFromInput(input: unknown): string | undefined {
 
 function preservesExistingPermissionDecision(decision: PermissionDecisionResult): boolean {
   if (decision.decision === "deny") {
-    return decision.ruleId !== "mode.plan.nonReadOnly";
+    // Memory写入同样受Plan硬禁止约束，不能把禁止改成隐式允许。
+    return true;
   }
   // alwaysAsk 是工具自报的"任何情况都要问"，这里不能把它放行掉。今天走不到这条分支
   // （只有 Write/Edit 会命中 memory 目标，二者都没声明 alwaysAsk），但一旦有人给它们加上，

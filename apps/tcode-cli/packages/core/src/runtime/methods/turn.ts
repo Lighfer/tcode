@@ -1,12 +1,10 @@
+import { appendInterruptMarker } from "./interrupt-marker.js";
 import { readTurnPreparationStage } from "./turn-preparation.js";
 import {
   recordModelCreationFailure,
   resolveTurnExecutionFailure,
 } from "./turn-creation-failure.js";
-import {
-  injectDateChangeReminderIntoMessageHistory,
-  injectReferencedSessionContextReminderIntoMessageHistory,
-} from "./turn-input-reminders.js";
+import { injectReferencedSessionContextReminderIntoMessageHistory } from "./turn-input-reminders.js";
 import { beginLocalTurnPreparation } from "@tcode/contracts";
 import { runtimeInputMetadata } from "../../agent/runtime-input-presentation.js";
 import {
@@ -433,7 +431,6 @@ export async function executeTurnCommand(
           userPromptHookResult.additionalContexts,
         );
         injectReferencedSessionContextReminderIntoMessageHistory.call(this, input, options);
-        injectDateChangeReminderIntoMessageHistory.call(this);
         const resolvedAttachments = await resolveTurnAttachments(attachments, {
           abortSignal: turnAbortSignal,
           artifactStore: this.artifactStore,
@@ -555,6 +552,16 @@ export async function executeTurnCommand(
         }
 
         // 用户正文和附件已沿原路径记录后，抛出先前的模型创建错误；不启动标题或模型请求。
+        // 跟随真实用户输入刷新提示；模型续步、合成消息不能触发重复读取或改变准入。
+        if (
+          this.mcpToolsRegistered &&
+          options?.skipInputRecord !== true &&
+          options?.inputVisibility !== "model-only" &&
+          (options?.inputSource === undefined || options.inputSource === "workflow_launch") &&
+          runtimeInputMetadata(options?.inputPresentation)?.source !== "legacy_synthetic"
+        ) {
+          await refreshWorkspaceTrustAdmission(this, turnTraceContext);
+        }
         if (creationFailure) {
           turnPhase = "model_creation";
           throw creationFailure.error;
@@ -629,6 +636,7 @@ export async function executeTurnCommand(
           modelStepCount: 0,
           historyRoundCount: 0,
           completedRealToolResultBatch: false,
+          inputAttachmentCollectionPending: true,
           reactiveCompactAttemptedInCurrentModelStep: false,
           repeatedToolCallSignature: undefined,
           repeatedToolCallStreakCount: 0,
@@ -662,6 +670,9 @@ export async function executeTurnCommand(
           await closeGoalStateChangeReminderDeferral.call(this, activeTurn, turnTraceContext);
         }
         turnMachine = loopState.turnMachine;
+
+        // assistant 落盘期间仍可收到停止；不能在最后一次 await 后把已取消轮次宣布为成功。
+        throwIfTurnAborted(turnAbortSignal);
 
         const turnUsage = createModelUsageSummaryFromEvents(events);
         // goal usage/active-run 先结算，再固定 exact goal/verifier boundary；只有两者都
@@ -777,6 +788,12 @@ export async function executeTurnCommand(
         if (finishedTarget?.targetID === startedTarget?.targetID) {
           startedTarget = finishedTarget;
         }
+        if (
+          loopState &&
+          coreError.type === CoreErrorType.TurnCancelled &&
+          !preserveQueueAutoDrainOnCancel
+        )
+          await appendInterruptMarker(this, loopState, turnTraceContext);
         if (coreError.type === CoreErrorType.TurnCancelled) {
           await this.pauseActiveTargetForCancellation(turnTraceContext);
           if (activeTurn) {
@@ -893,3 +910,4 @@ export async function executeTurnCommand(
     }
   });
 }
+import { refreshWorkspaceTrustAdmission } from "./mcp.js";

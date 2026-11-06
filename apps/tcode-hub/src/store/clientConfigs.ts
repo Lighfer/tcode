@@ -6,7 +6,11 @@ import {
   isDisabledClientConfigKey,
   isUnpublishedClientConfigKey,
 } from "./clientConfigInput.js";
-import { parseSharedHelpConfig, parseSharedMarketOrder } from "./sharedClientConfigInput.js";
+import {
+  parseSharedHelpConfig,
+  parseSharedMarketOrder,
+  parseSharedUiRecommendations,
+} from "./sharedClientConfigInput.js";
 
 export const CLIENT_CONFIGS_SETTING_KEY = "client.configs";
 
@@ -71,6 +75,7 @@ export class ClientConfigStore {
     try {
       if (key === "feedbackUrl") return parseSharedHelpConfig(value);
       if (key === "pluginStoreOrder") return parseSharedMarketOrder(value);
+      if (key === "uiPluginRecommendations") return parseSharedUiRecommendations(value);
     } catch (error) {
       throw new ClientConfigError(error instanceof Error ? error.message : "共享配置不正确");
     }

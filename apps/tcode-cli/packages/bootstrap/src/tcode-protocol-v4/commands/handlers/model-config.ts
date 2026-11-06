@@ -4,6 +4,7 @@
 // 每个命令组一个文件：handler 纯函数 (host, envelope) → CommandResult|undefined，
 // 决策逻辑直驱 core（app.setModel / app.setMode / runtime.emit*），不经旧协议 op。
 import type { CollaborationMode, ModelSelection } from "@tcode/contracts";
+import { applySubmissionPermissionMode } from "@tcode/core";
 import type {
   CommandEnvelope,
   CommandPayloadMap,
@@ -248,7 +249,8 @@ export async function applyRequestedSessionConfig(
   // mode：payload.config.mode 是宽 string（schema default 兼容），值域在此收口。
   const mode = config.mode;
   if ((mode && SWITCHABLE_MODES.has(mode)) || config.planEnabled !== undefined) {
-    await record.app.runtime.setExecutionState(
+    await applySubmissionPermissionMode(
+      record.app.runtime,
       {
         ...(mode && SWITCHABLE_MODES.has(mode) ? { mode } : {}),
         ...(config.planEnabled !== undefined ? { planEnabled: config.planEnabled } : {}),

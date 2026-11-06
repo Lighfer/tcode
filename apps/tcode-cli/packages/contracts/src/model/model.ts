@@ -48,6 +48,8 @@ export interface Model {
   readonly properties: ModelProperties;
   readonly optionSpecs: ModelOptionSpecs;
   readonly options: ModelOptions;
+  /** 仅由已解析协议决定的请求形态；缺省保持 provider-neutral 旧投影。 */
+  readonly requestCapabilities?: { readonly foldRemindersIntoToolResults?: boolean };
 
   bind(options?: ModelOptions): Model;
   generateText(request: ModelRequest): Promise<ModelResult>;

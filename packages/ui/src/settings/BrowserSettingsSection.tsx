@@ -23,7 +23,8 @@ import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/tcodeDraftSk
 import { logger } from "@/logger.js";
 import { startUserAction } from "@/lib/userActionTelemetry.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
+import { isPluginOperationBusy } from "./pluginUpdateOperations.js";
 import { useSkillStore } from "@/store/skillStore.js";
 import { formatImportSummary } from "./browserImportSummary.js";
 import { PluginPageNetworkSetting } from "./PluginPageNetworkSetting.js";
@@ -83,19 +84,22 @@ export function BrowserSettingsSection({
   const { intl } = useTCodeIntl();
   const platform = usePlatform();
   const { pluginManagementService, skillsService } = useServices();
+  const pluginStore = useScopedPluginManagementStore(pluginManagementService);
   const tcodeSessionService = useTCodeSessionService(
     workspacePath ?? undefined,
     undefined,
     workspaceIdentity,
   );
-  const browserUsePlugin = usePluginManagementStore((state) =>
+  const browserUsePlugin = pluginStore((state) =>
     state.plugins.find((plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID),
   );
-  const loading = usePluginManagementStore((state) => state.loading);
-  const pluginError = usePluginManagementStore((state) => state.error);
-  const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
-  const setPluginEnabled = usePluginManagementStore((state) => state.setEnabled);
+  const loading = pluginStore((state) => state.loading);
+  const pluginError = pluginStore((state) => state.error);
+  const pluginTogglePending = pluginStore((state) =>
+    isPluginOperationBusy(OFFICIAL_BROWSER_USE_PLUGIN_ID, state.activeOperations),
+  );
+  const initializePlugins = pluginStore((state) => state.initialize);
+  const setPluginEnabled = pluginStore((state) => state.setEnabled);
   const refreshSkills = useSkillStore((state) => state.refresh);
   const skillStoreWorkspacePath = useSkillStore((state) => state.workspacePath);
   const skillStoreWorkspaceIdentity = useSkillStore((state) => state.workspaceIdentity);
@@ -152,7 +156,7 @@ export function BrowserSettingsSection({
       });
       try {
         await setPluginEnabled(OFFICIAL_BROWSER_USE_PLUGIN_ID, enabled, pluginManagementService);
-        const refreshedPlugin = usePluginManagementStore
+        const refreshedPlugin = pluginStore
           .getState()
           .plugins.find((plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID);
         if (refreshedPlugin?.enabled === enabled) {
@@ -239,7 +243,6 @@ export function BrowserSettingsSection({
     [intl, platform],
   );
 
-  const pluginTogglePending = togglingPluginId === OFFICIAL_BROWSER_USE_PLUGIN_ID;
   const pluginUnavailable = !workspacePath || loading || !browserUsePlugin;
   const operationDisabled = !nativeActionsAvailable;
 

@@ -107,6 +107,8 @@ function createWindowsProvidedPaste() {
     return active;
   };
   return {
+    // 只限制本地回退实现；新版原生粘贴的格式能力不受此标记影响。
+    tcodeTextOnly: true,
     async begin(text, format) {
       if (active) return { ok: false, error: "pasteboard_busy" };
       const bridge = startBridge(["--clipboard", String(process.pid)]);

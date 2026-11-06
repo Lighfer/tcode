@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- 远程连接、遥测和通知 IPC 共用窗口级上下文，集中注册避免跨文件状态漂移。 */
 import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { z } from "zod";
 import armsRum from "@arms/rum-electron";
 import {
   armsCustomEventPayloadSchema,
@@ -14,6 +15,7 @@ import {
   type ArmsRumEnv,
   type RemoteTarget,
   type TelemetryEventPayload,
+  type ProviderProvisioningLaneStatus,
 } from "@tcode/shared";
 import { dispatchTaskNotification } from "./desktopNotifications.js";
 import { clearOAuthRoutesForWindow, deliverPendingDeepLink } from "./desktopOAuthDeepLink.js";
@@ -89,6 +91,15 @@ export function registerRemoteIpcHandlers(options: {
     lifecycle?: { remoteUsageTelemetryEligible?: boolean },
   ) => Promise<string>;
   getRemoteConnectionStats: () => RemoteConnectionStats;
+  getRemoteProviderProvisioningStatus: (
+    remoteSessionId: string,
+    webContentsId: number,
+    waitForIdle?: boolean,
+  ) => Promise<ProviderProvisioningLaneStatus>;
+  retryRemoteProviderProvisioning: (
+    remoteSessionId: string,
+    webContentsId: number,
+  ) => Promise<ProviderProvisioningLaneStatus>;
   disposeRemoteWorkspaceSession: (
     sessionId: string,
     reason: string,
@@ -113,6 +124,24 @@ export function registerRemoteIpcHandlers(options: {
   listAvailableDockerContainers: () => Promise<unknown[]>;
   listSSHConfigAliases: () => Promise<unknown[]>;
 }) {
+  const provisioningRequest = z
+    .object({ remoteSessionId: z.string().trim().min(1), waitForIdle: z.boolean().optional() })
+    .strict();
+  ipcMain.handle(
+    PlatformChannels.GetRemoteProviderProvisioningStatus,
+    (event, payload: unknown) => {
+      const request = provisioningRequest.parse(payload);
+      return options.getRemoteProviderProvisioningStatus(
+        request.remoteSessionId,
+        event.sender.id,
+        request.waitForIdle,
+      );
+    },
+  );
+  ipcMain.handle(PlatformChannels.RetryRemoteProviderProvisioning, (event, payload: unknown) => {
+    const request = provisioningRequest.omit({ waitForIdle: true }).parse(payload);
+    return options.retryRemoteProviderProvisioning(request.remoteSessionId, event.sender.id);
+  });
   function reportRemoteUsageEvent(rendererId: number, event: TelemetryEventPayload): void {
     try {
       options.reportRemoteUsageEvent(rendererId, event);

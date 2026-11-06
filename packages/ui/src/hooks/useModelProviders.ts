@@ -20,12 +20,12 @@ export function useModelProviders(target: {
   workspaceIdentity?: string;
   /** 本地 Provider Settings 的连通性测试使用的本地 cwd；不复用远程激活路径。 */
   connectivityWorkspacePath?: string;
-  /** 远程激活时没有本地 cwd 必须 fail-closed，不能回退到远程 workspacePath。 */
+  /** 远程激活时不能复用远端路径；没有本地cwd时改用本机Host对话目录。 */
   connectivityWorkspaceRequired?: boolean;
-  /** 没有本地 workspace 时展示给用户的本地化错误文案。 */
+  /** 本机Host也不能提供对话目录时使用的本地化错误文案。 */
   connectivityUnavailableMessage?: string;
 }) {
-  const { providerSettingsService } = useServices();
+  const { providerSettingsService, fileService } = useServices();
   const providerSettingsRead = useProviderSettingsServiceView(providerSettingsService);
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
@@ -207,27 +207,35 @@ export function useModelProviders(target: {
 
   const testModelConnectivity = useCallback(
     async (providerId: string, modelId: string): Promise<ModelConnectivityResult> => {
-      const connectivityWorkspacePath = target.connectivityWorkspacePath?.trim();
-      if (
-        !connectivityWorkspacePath &&
-        (target.connectivityWorkspaceRequired || target.workspaceIdentity?.trim())
-      ) {
-        return {
-          success: false,
-          error: {
-            message:
-              target.connectivityUnavailableMessage ??
-              "A local workspace is unavailable for connectivity testing.",
-          },
-        };
+      const remoteActive = Boolean(
+        target.connectivityWorkspaceRequired || target.workspaceIdentity?.trim(),
+      );
+      let workspacePath =
+        target.connectivityWorkspacePath?.trim() || (remoteActive ? "" : target.workspacePath);
+      if (!workspacePath.trim()) {
+        // 仅打开远端时没有本地tab；Provider测试仍属本机全局配置，由Host提供既有对话目录。
+        try {
+          workspacePath = (await fileService.ensureConversationWorkspace()).path;
+        } catch (error) {
+          logger.warn("[useModelProviders] 解析本机对话目录失败，无法测试模型连通性", error);
+          return {
+            success: false,
+            error: {
+              message:
+                target.connectivityUnavailableMessage ??
+                "A local workspace is unavailable for connectivity testing.",
+            },
+          };
+        }
       }
       return providerSettingsService.testModelConnectivity({
-        workspacePath: connectivityWorkspacePath || target.workspacePath,
+        workspacePath,
         providerId,
         modelId,
       });
     },
     [
+      fileService,
       providerSettingsService,
       target.connectivityUnavailableMessage,
       target.connectivityWorkspacePath,

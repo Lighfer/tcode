@@ -1,5 +1,12 @@
 import {
-  SESSION_ENTRY_MODEL_SELECTION,
+  acceptSubmissionModelSelection,
+  recordPublishedModelSelection,
+} from "./submission-model-selection.js";
+export {
+  acceptSubmissionModelSelection,
+  recordPublishedModelSelection,
+} from "./submission-model-selection.js";
+import {
   type Model,
   type ModelSelection,
   type TraceContext,
@@ -10,7 +17,7 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import { cloneModelSelection } from "../model-selection.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
 import { createRuntimeModel, withModelInvocationContext } from "./runtime-model.js";
-import { applyRuntimeExecutionState } from "../execution-state.js";
+import { applySubmissionPermissionMode } from "../submission-permission-mode.js";
 
 export function createTurnModel(
   runtime: AgentRuntimeInternal,
@@ -45,7 +52,6 @@ export async function applySubmissionExecutionState(
   preparedModel?: Model,
 ): Promise<Model | undefined> {
   const selection = intent?.modelSelection;
-  const previousSelection = runtime.getSessionModelSelection();
   let model = preparedModel;
 
   if (selection) {
@@ -67,9 +73,9 @@ export async function applySubmissionExecutionState(
           });
     model = nextModel;
     if (modelExecution?.selectionScope !== "execution") {
+      await acceptSubmissionModelSelection(runtime, intent, traceContext, modelExecution);
       const appliedSelection = cloneModelSelection(selection);
-      runtime.setSessionModelSelection(appliedSelection);
-      await persistRuntimeModelSelection(runtime, appliedSelection);
+      const previousSelection = recordPublishedModelSelection(runtime, selection);
       if (!sameModelSelection(previousSelection, appliedSelection)) {
         await runtime.emitModelSelected({
           model: nextModel,
@@ -84,7 +90,7 @@ export async function applySubmissionExecutionState(
   }
 
   if (intent?.mode !== undefined || intent?.planEnabled !== undefined) {
-    await applyRuntimeExecutionState(runtime, intent, { source: "command", traceContext });
+    await applySubmissionPermissionMode(runtime, intent, traceContext);
   }
 
   return model;
@@ -101,30 +107,4 @@ export function sameModelSelection(
   );
 }
 
-export async function persistRuntimeModelSelection(
-  runtime: AgentRuntimeInternal,
-  selection: ModelSelection,
-): Promise<void> {
-  if (!runtime.sessionStore?.saveSessionEntry) return;
-  const timestamp = Date.now();
-  try {
-    await runtime.sessionStore.saveSessionEntry({
-      id: `${runtime.sessionId}:runtime-model-selection`,
-      sessionID: runtime.sessionId,
-      type: SESSION_ENTRY_MODEL_SELECTION,
-      touchSession: false,
-      time: { created: timestamp, updated: timestamp },
-      data: selection,
-    });
-  } catch (error) {
-    runtime.logger?.warn("Session model selection persistence failed", {
-      error: error instanceof Error ? error.message : String(error),
-      event: "session.model_selection.persist_failed",
-      modelId: selection.modelId,
-      module: "core.runtime",
-      providerId: selection.providerId,
-      status: "failed",
-      thoughtLevel: selection.options?.reasoningLevel,
-    });
-  }
-}
+export { persistRuntimeModelSelection } from "./runtime-model-selection-persistence.js";

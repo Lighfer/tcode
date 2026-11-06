@@ -1,3 +1,6 @@
+import { toolBatchModelEntries } from "../runtime/helpers/tool-result.js";
+import { buildProviderRequestMessages } from "../runtime/helpers/provider-request-messages.js";
+import type { ToolRegistry } from "../tool/registry.js";
 import { isAbsolute } from "node:path";
 
 import type {
@@ -46,6 +49,8 @@ export async function runMemoryAgentLoop(input: {
     toolCall: ExecutableToolCall,
     options: { abortSignal?: AbortSignal },
   ) => Promise<ToolExecutionResult>;
+  /** 调用方拥有的工具目录，用于同一批次的附加提示；旧调用可缺省。 */
+  registry?: Pick<ToolRegistry, "get">;
   maxTurns: number;
   messages: readonly ModelInputMessage[];
   model: Model;
@@ -82,8 +87,9 @@ export async function runMemoryAgentLoop(input: {
       break;
     }
 
+    const executedResults: Array<ToolExecutionResult | undefined> = [];
     const toolMessages = await Promise.all(
-      toolCalls.map(async (toolCall): Promise<ModelInputMessage> => {
+      toolCalls.map(async (toolCall, index): Promise<ModelInputMessage> => {
         const decision = evaluateMemoryAgentToolPolicy({
           rootDir: input.rootDir,
           toolCall,
@@ -105,6 +111,7 @@ export async function runMemoryAgentLoop(input: {
           { id: toolCall.id, input: toolCall.input, name: toolCall.name },
           { abortSignal: input.abortSignal },
         );
+        executedResults[index] = result;
         return {
           content: modelContentForToolResult(result),
           isError: isErrorForToolResult(result),
@@ -114,7 +121,19 @@ export async function runMemoryAgentLoop(input: {
         };
       }),
     );
-    messages.push(...toolMessages);
+    const batch = toolBatchModelEntries(
+      executedResults.filter((result): result is ToolExecutionResult => result !== undefined),
+      { registry: input.registry },
+    );
+    // 与主会话共用批次附件次序，保留既有 Memory 工具权限与单条执行端口。
+    messages.push(
+      ...buildProviderRequestMessages({
+        entries: [...toolMessages.map((message) => ({ message })), ...batch.attachments],
+        useMidConversationSystem: false,
+        foldRemindersIntoToolResults:
+          input.model.requestCapabilities?.foldRemindersIntoToolResults === true,
+      }).messages,
+    );
   }
 
   return { messages, turns };

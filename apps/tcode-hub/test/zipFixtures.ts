@@ -2,7 +2,6 @@ import { crc32 } from "node:zlib";
 import { writeFile } from "node:fs/promises";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { dirname, join, resolve, isAbsolute } from "node:path";
-import { createHash } from "node:crypto";
 import * as yauzl from "yauzl";
 import { importRepoModule } from "./repoModules.js";
 
@@ -81,7 +80,7 @@ export function pluginManifestEntry(
   return { name: `${directory}${manifestDir}/plugin.json`, data: JSON.stringify(manifest) };
 }
 
-/** 从真实完整包生成隔离夹具；测试修订只改变版本元数据，不伪造可执行文件。 */
+/** 从固定旧包或真实新包生成隔离夹具，不以修订旧版本元数据冒充升级。 */
 export async function prepareComputerUseFixture(nextRevision = false): Promise<{
   root: string;
   archive: string;
@@ -90,11 +89,12 @@ export async function prepareComputerUseFixture(nextRevision = false): Promise<{
   const repoRoot = resolve(import.meta.dirname, "../../..");
   // 历史产物不会随 Git 检出；默认使用已入库且完整性校验过的真实分发基线。
   const assets = await importRepoModule<{
-    resolveComputerUseArchive(kind: "distribution"): Promise<{ path: string }>;
+    resolveComputerUseArchive(kind: "distribution" | "distributionNext"): Promise<{ path: string }>;
   }>("scripts/source-assets.mjs");
   const source =
-    process.env.TCODE_CUA_TEST_ARCHIVE ??
-    (await assets.resolveComputerUseArchive("distribution")).path;
+    (nextRevision ? process.env.TCODE_CUA_TEST_NEXT_ARCHIVE : process.env.TCODE_CUA_TEST_ARCHIVE) ??
+    (await assets.resolveComputerUseArchive(nextRevision ? "distributionNext" : "distribution"))
+      .path;
   const entries = await new Promise<ZipFixtureEntry[]>((resolveEntries, reject) => {
     yauzl.open(source, { lazyEntries: true }, (error, zip) => {
       if (error || !zip) return reject(error ?? new Error("无法读取 Computer Use 包"));
@@ -123,22 +123,7 @@ export async function prepareComputerUseFixture(nextRevision = false): Promise<{
   if (!manifestEntry) throw new Error("完整 Computer Use 包缺少运行时清单");
   const prefix = manifestEntry.name.slice(0, -"computer-use-runtime.json".length);
   const manifest = JSON.parse(Buffer.from(manifestEntry.data!).toString("utf8"));
-  if (nextRevision) {
-    const version = manifest.pluginVersion.split(".").map(Number);
-    version[2] += 1;
-    manifest.pluginVersion = version.join(".");
-    for (const name of [".tcode-plugin/plugin.json", "package.json"]) {
-      const entry = entries.find((item) => item.name === prefix + name);
-      if (!entry) throw new Error(`完整包缺少版本文件：${name}`);
-      entry.data = JSON.stringify({
-        ...JSON.parse(Buffer.from(entry.data!).toString("utf8")),
-        version: manifest.pluginVersion,
-      });
-      manifest.files[name] = createHash("sha256").update(entry.data).digest("hex");
-    }
-    manifestEntry.data = JSON.stringify(manifest);
-  }
-  const parent = join(repoRoot, ".codex-runtime/tests/computer-use");
+  const parent = join(repoRoot, ".agent-runtime/tests/computer-use");
   await mkdir(parent, { recursive: true });
   const target = await mkdtemp(join(parent, "fixture-"));
   const root = join(target, "plugin");
@@ -157,8 +142,5 @@ export async function prepareComputerUseFixture(nextRevision = false): Promise<{
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, entry.data ?? "");
   }
-  const archive = nextRevision
-    ? await writeZip(join(target, "test-revision.zip"), entries)
-    : source;
-  return { root, archive, version: manifest.pluginVersion };
+  return { root, archive: source, version: manifest.pluginVersion };
 }

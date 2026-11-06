@@ -1,3 +1,4 @@
+import type { PluginUiToolFeed } from "./pluginUiHostControllerContract.js";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { INVALID_PARAMS, ProtocolError } from "@modelcontextprotocol/client";
 import type { McpUiDisplayMode, McpUiHostContext } from "@modelcontextprotocol/ext-apps/app-bridge";
@@ -21,22 +22,30 @@ export interface PluginUiHostAppHandlerDeps {
   /** 进行中的页面工具调用 id；controller dispose 时逐个取消到 agent。 */
   activeCalls: Set<string>;
   onBusyChange?(): void;
+  onActivity?(): void;
   onOpenExternal(url: string): void;
 }
 
 const OPEN_LINK_PROTOCOLS = new Set(["http:", "https:"]);
 
+/**
+ * 注册当前AppBridge的工具和展示请求，返回取消本次登记在途工具调用的函数。
+ * 取消闭包持有原scope/callId，可重复调用；采样由其独立通道处理，不在这里改变审批结果。
+ */
 export function installPluginUiHostAppHandlers(
   bridge: PluginUiHostBridge,
   deps: PluginUiHostAppHandlerDeps,
-): void {
+): () => Promise<void> {
+  // 取消闭包捕获发起时的instance和callId；页面换代或关闭不能借新scope清理旧请求。
+  const pending = new Set<() => Promise<void>>();
   bridge.onrequestdisplaymode = async (params) => {
     const context = deps.currentContext();
     const current = context.displayMode ?? "inline";
     const available = context.availableDisplayModes ?? [current];
-    const mode = deps.onDisplayModeRequest(
-      resolveRequestedDisplayMode(params.mode, current, available),
-    );
+    const resolved = resolveRequestedDisplayMode(params.mode, current, available);
+    // 被拒绝的请求只回当前模式，不能把它当作新的打开/关闭动作再次执行。
+    if (resolved !== params.mode) return { mode: current };
+    const mode = deps.onDisplayModeRequest(resolved);
     if (mode !== context.displayMode) deps.applyDisplayMode(mode);
     return { mode };
   };
@@ -48,9 +57,16 @@ export function installPluginUiHostAppHandlers(
     deps.activeCalls.add(callId);
     deps.onBusyChange?.();
     // 页面中止请求（SDK 的 cancelled 通知落到 ctx.mcpReq.signal）→ 取消到 agent 的 MCP client。
+    let cancelling: Promise<void> | undefined;
+    const cancel = () =>
+      (cancelling ??= deps.bridge.cancelToolCall({ ...scope, callId }).then(
+        () => undefined,
+        () => undefined,
+      ));
     const onAbort = () => {
-      void deps.bridge.cancelToolCall({ ...scope, callId }).catch(() => undefined);
+      void cancel();
     };
+    pending.add(cancel);
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
       const result = await deps.bridge.callTool({
@@ -59,9 +75,12 @@ export function installPluginUiHostAppHandlers(
         ...(params.arguments ? { arguments: params.arguments } : {}),
         callId,
       });
+      // 长轮询只有交付实际工作才续期；必须先标记活动再解除 busy，避免回收撞上任务交付。
+      if (result._meta?.["zcode/activity"] === true) deps.onActivity?.();
       return result as CallToolResult;
     } finally {
       signal?.removeEventListener("abort", onAbort);
+      pending.delete(cancel);
       deps.activeCalls.delete(callId);
       deps.onBusyChange?.();
     }
@@ -79,6 +98,9 @@ export function installPluginUiHostAppHandlers(
     }
     deps.onOpenExternal(url.toString());
     return {};
+  };
+  return async () => {
+    await Promise.all([...pending].map((cancel) => cancel()));
   };
 }
 
@@ -103,4 +125,14 @@ export function installPluginUiHostNotificationHandlers(
       data: params.data,
     });
   };
+}
+
+/** 初始化完成后投递当前工具快照；发送失败由原controller生命周期处理，不改变会话事实。 */
+export function supplyPluginUiToolFeed(active: PluginUiHostBridge, feed: PluginUiToolFeed): void {
+  if (feed.toolInput) void active.sendToolInput(feed.toolInput).catch(() => undefined);
+  if (feed.toolCancelled) {
+    void active.sendToolCancelled({}).catch(() => undefined);
+  } else if (feed.toolResult) {
+    void active.sendToolResult(feed.toolResult as CallToolResult).catch(() => undefined);
+  }
 }

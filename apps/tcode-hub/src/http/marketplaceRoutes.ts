@@ -11,6 +11,10 @@ import { PLUGIN_NAME_PATTERN } from "../marketplace/pluginArchive.js";
 import { createFileResponse, lookupFileInRoot } from "./staticFiles.js";
 import { resolvePublicOrigin } from "./publicUrl.js";
 import {
+  COMPUTER_USE_CAPABILITY_HEADER,
+  selectComputerUseVersion,
+} from "../marketplace/computerUseCompatibility.js";
+import {
   OFFICIAL_ARCHIVE_PREFIX,
   OFFICIAL_ASSET_PREFIX,
 } from "../marketplace/officialMirrorCatalog.js";
@@ -22,16 +26,27 @@ const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export function registerMarketplaceRoutes(app: Hono, hub: HubContext): void {
   app.get(MARKETPLACE_MANIFEST_URL_PATH, (c) => {
     const origin = resolvePublicOrigin(c, hub.config.publicUrl);
-    const local = hub.plugins.list();
+    const published = hub.plugins.list();
+    const computerUse = selectComputerUseVersion(
+      c.req.header(COMPUTER_USE_CAPABILITY_HEADER),
+      hub.plugins.getComputerUseVersion("0.6.5") ?? hub.plugins.get("computer-use"),
+      hub.plugins.getComputerUseVersion("0.6.6"),
+    );
+    const local = published.filter((plugin) => plugin.name !== "computer-use");
+    if (computerUse) local.push(computerUse);
     const manifest = buildMarketplaceManifest(local, origin);
     manifest.plugins = [
       ...(manifest.plugins as unknown[]),
       ...hub.mirror
         .entries(origin)
-        .filter((plugin) => !local.some((item) => item.name === plugin.name)),
+        .filter(
+          (plugin) =>
+            plugin.name !== "computer-use" && !local.some((item) => item.name === plugin.name),
+        ),
     ];
     return c.json(manifest, 200, {
       "Cache-Control": "no-cache",
+      Vary: COMPUTER_USE_CAPABILITY_HEADER,
     });
   });
 
@@ -76,7 +91,7 @@ export function registerMarketplaceRoutes(app: Hono, hub: HubContext): void {
     const sha256 = ARCHIVE_FILE_PATTERN.exec(c.req.param("file"))?.[1];
     if (!PLUGIN_NAME_PATTERN.test(name) || !sha256) return c.text("Bad Request", 400);
 
-    const record = hub.plugins.get(name);
+    const record = hub.plugins.getArchive(name, sha256);
     if (record?.sha256 !== sha256) return c.text("Not Found", 404);
 
     const lookup = await lookupFileInRoot(hub.paths.pluginsDir, `/${name}/${sha256}.zip`);

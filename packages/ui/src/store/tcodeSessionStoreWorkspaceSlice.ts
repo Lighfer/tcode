@@ -1,4 +1,5 @@
 import type { SessionCreateSource } from "@tcode/shared";
+import type { DraftPluginUiOpenRequest } from "@/plugin-ui/contract.js";
 /* eslint-disable max-lines -- workspace 级状态动作集中在同一 slice，先保持收口便于维护。 */
 import {
   buildNativeSupplierKey,
@@ -265,6 +266,7 @@ export function createWorkspaceSlice(set: SetFn) {
               taskUnreadByTaskId: restTaskUnreadByTaskId,
               optimisticTaskListByTaskId: nextOptimisticTaskListByTaskId,
               activeTaskId: id,
+              pluginUiOpenRequest: id ? null : current.pluginUiOpenRequest,
               // grouped 的 New task 草稿行只是当前草稿态锚点。
               // 一旦用户选中真实 task，就代表离开这个临时实体，必须立刻清掉，避免侧栏留下不可操作的假行。
               groupedDraftTask: id ? null : current.groupedDraftTask,
@@ -412,6 +414,7 @@ export function createWorkspaceSlice(set: SetFn) {
             // protocol-v4 的草稿预热会话只存在于 SessionPane 内，不能仅清空
             // legacy draftSessionId。递增版本让 pane 精确回收未提升的预热会话并重建能力快照。
             draftRuntimeInvalidationVersion: current.draftRuntimeInvalidationVersion + 1,
+            pluginUiOpenRequest: null,
             draftSessionId: null,
           }),
           workspaceIdentity,
@@ -419,6 +422,41 @@ export function createWorkspaceSlice(set: SetFn) {
       );
     },
 
+    requestPluginUiOpen: (request: DraftPluginUiOpenRequest) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          request.workspacePath,
+          (current) => ({
+            ...current,
+            pluginUiOpenVersion: current.pluginUiOpenVersion + 1,
+            pluginUiOpenRequest: {
+              ...request,
+              requestId: current.pluginUiOpenVersion + 1,
+              invalidationVersion: current.draftRuntimeInvalidationVersion,
+            },
+          }),
+          request.workspaceIdentity,
+        ),
+      );
+    },
+    clearPluginUiOpenRequest: (
+      workspacePath: string,
+      requestId: number,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) =>
+            current.pluginUiOpenRequest?.requestId === requestId
+              ? { ...current, pluginUiOpenRequest: null }
+              : current,
+          workspaceIdentity,
+        ),
+      );
+    },
     requestComposerTextInsert: (
       workspacePath: string,
       text: string,
@@ -597,6 +635,7 @@ export function createWorkspaceSlice(set: SetFn) {
             return {
               ...current,
               activeTaskId: null,
+              pluginUiOpenRequest: null,
               draftProjectId:
                 options?.projectId === undefined ? current.draftProjectId : options.projectId,
               groupedDraftTask: nextGroupedDraftTask,

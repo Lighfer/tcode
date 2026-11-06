@@ -1,8 +1,17 @@
-import { getPluginUiSessionActions } from "./pluginUiSessionActions.js";
+import { createPluginUiPageToolFeed } from "./pluginUiPageToolFeed.js";
+import {
+  buildInitialPluginUiPageView,
+  clampPluginUiCardHeight,
+} from "../domain/pluginUiPageView.js";
+import { createPluginUiPageExecution } from "./pluginUiPageExecution.js";
+import { readPluginUiHostCapabilities } from "./readPluginUiHostCapabilities.js";
+import { pluginUiStateKey } from "./pluginUiStateKey.js";
+import { retainPluginUiSession } from "./pluginUiPaneSession.js";
+import { clearPluginUiModelContexts } from "./pluginUiModelContextEvents.js";
 import { logger } from "@/logger.js";
 import { createPluginUiMessagePortTransport } from "@/plugin-ui/adapters/messagePortTransport.js";
 import { createPluginUiDownloadInteraction } from "@/plugin-ui/adapters/pluginUiDownloads.js";
-import { readPluginUiStyleVariables } from "@/plugin-ui/adapters/readPluginUiStyleVariables.js";
+import { readPluginUiHostContext, pluginUiHostContextInputs } from "./readPluginUiHostContext.js";
 import {
   createPluginUiHostController,
   type PluginUiHostController,
@@ -14,92 +23,98 @@ import {
   getPluginUiWidgetState,
   setPluginUiWidgetState,
 } from "@/plugin-ui/app/pluginUiWidgetStateStore.js";
-import type {
-  McpUiAppCapabilities,
-  McpUiHostContext,
-} from "@modelcontextprotocol/ext-apps/app-bridge";
+import type { McpUiAppCapabilities } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { PluginSandboxHandle } from "@tcode/shared/mcp-apps";
 import { buildPluginSandboxScopeId } from "@tcode/shared/mcp-apps";
 import { clearPluginUiSurfaceFeed } from "../app/pluginUiSurfaceFeedStore.js";
-import {
-  PLUGIN_UI_CARD_DEFAULT_HEIGHT_PX,
-  PLUGIN_UI_CARD_MAX_HEIGHT_PX,
-  PLUGIN_UI_CARD_MIN_HEIGHT_PX,
-} from "../contract.js";
-import { buildPluginUiHostCapabilities } from "../domain/buildPluginUiHostCapabilities.js";
-import { buildPluginUiHostContext } from "../domain/buildPluginUiHostContext.js";
-
-import { acquireWorkspaceConnection } from "@/v4/workspaceConnectionRegistry.js";
+import { acquirePluginUiRuntimeLease } from "./acquirePluginUiRuntimeLease.js";
 import type { IServiceAccessor } from "@tcode/services";
 import type { IPlatformService } from "@tcode/shared";
 import { buildPluginUiSessionKey } from "../contract.js";
 import type { Page, UsePluginUiHostInput, UsePluginUiHostResult } from "./pluginUiHostTypes.js";
 import { createPluginUiPagePlane } from "./pluginUiPagePlane.js";
 import { pluginUiPages } from "./pluginUiPageRegistry.js";
-import { attachPluginUiResourceDeltaFeed } from "./pluginUiResourceDeltaFeed.js";
-type Platform = IPlatformService;
-type Services = IServiceAccessor;
+import { MCP_APPS_HOST_VISIBILITY_CONTEXT_KEY } from "@tcode/shared/mcp-apps";
+/** 窗口页面的controller、订阅与租约唯一owner；视图只绑定锚点，异步释放完成后才能重建。 */
 export function createPage(
   key: string,
   input: UsePluginUiHostInput,
-  platform: Platform,
-  services: Services,
+  platform: IPlatformService,
+  services: IServiceAccessor,
 ): Page {
   const bridge = services.pluginUiBridgeService!;
   const sandboxPlatform = platform.pluginSandbox!;
-  const surfaceKey = key;
   const latest = { current: input };
   const listeners = new Set<() => void>();
   let controller: PluginUiHostController | null = null;
-  let releaseFeed: (() => void) | undefined;
   let releaseLease: (() => void) | undefined;
+  let releaseDraft: (() => void) | undefined;
   let disposed = false;
   let starting = false;
   let incarnation = 0;
   let releasing: Promise<unknown> = Promise.resolve();
   let contextInputs = "";
-  let lastFeed = "";
+  let recycling: Promise<boolean> | undefined;
   let lastContext = "";
   let appIdentity: string | undefined;
-  const notify = () => {
-    for (const listener of listeners) listener();
-  };
-  let snapshot: UsePluginUiHostResult = {
-    pageKey: key,
-    supported: true,
-    phase: "idle",
-    handle: null,
-    height: PLUGIN_UI_CARD_DEFAULT_HEIGHT_PX,
-    error: null,
-    appCapabilities: undefined,
-    reload: () => {
-      clearPluginUiWidgetState(key);
-      void page.suspend(true).then(ensure);
-    },
-  };
+  let surfaceStateKey: string | undefined;
+  let snapshot: UsePluginUiHostResult = buildInitialPluginUiPageView(key, () => {
+    clearPluginUiWidgetState(key);
+    void page.suspend(true).then(ensure);
+  });
   const patch = (value: Partial<UsePluginUiHostResult>) => {
     snapshot = { ...snapshot, ...value };
-    notify();
+    for (const listener of listeners) listener();
   };
-  const setPhase = (phase: PluginUiHostPhase) => patch({ phase });
+  const setPhase = (phase: PluginUiHostPhase) => {
+    patch({ phase });
+    execution.sync();
+  };
   const setHandle = (handle: PluginSandboxHandle) => {
     if (appIdentity && appIdentity !== handle.instance.appIdentity) clearPluginUiWidgetState(key);
     appIdentity = handle.instance.appIdentity;
+    const fresh =
+      snapshot.handle?.sandboxId !== handle.sandboxId || snapshot.handle?.initId !== handle.initId;
     patch({ handle });
+    if (fresh) pluginUiPages.prepared(page, handle.resourceMeta?.backgroundRetention === true);
     plane.mount(handle);
+    execution.sync();
   };
   const setHeight = (height: number) => patch({ height });
-  const setError = (error: string) => patch({ error });
-  const setAppCapabilities = (appCapabilities: McpUiAppCapabilities | undefined) =>
+  const setAppCapabilities = (appCapabilities: McpUiAppCapabilities | undefined) => {
+    execution.capabilities(appCapabilities);
     patch({ appCapabilities });
+  };
   const plane = createPluginUiPagePlane({
     onVisibility(visible) {
       if (page.visible !== visible) pluginUiPages.visibility(page, visible);
+      controller?.updateHostContext({ [MCP_APPS_HOST_VISIBILITY_CONTEXT_KEY]: { visible } });
       if (visible) ensure();
+      execution.sync();
     },
     onCrash() {
       void page.suspend(true);
       patch({ phase: "error", error: "MCP App page stopped" });
+    },
+  });
+  const execution = createPluginUiPageExecution({
+    plane,
+    platform: sandboxPlatform,
+    read: () => ({
+      controller: controller !== null,
+      snapshot,
+      visible: page.visible,
+      preferredDisplayMode: latest.current.presentation.preferredDisplayMode,
+    }),
+    ensure: () => void ensure(),
+  });
+  const updateToolFeed = createPluginUiPageToolFeed({
+    latest,
+    controller: () => controller,
+    disposed: () => disposed,
+    activity: () => {
+      pluginUiPages.activity(page);
+      void ensure();
     },
   });
   async function ensure() {
@@ -108,6 +123,7 @@ export function createPage(
     const epoch = ++incarnation;
     try {
       await releasing;
+      surfaceStateKey = await pluginUiStateKey(key);
       if (disposed || epoch !== incarnation) return;
       await pluginUiPages.reserve(page);
     } catch (error) {
@@ -121,29 +137,18 @@ export function createPage(
     }
     starting = false;
     try {
-      // 页面独立持有已有 workspace 连接租约；卡片或 pane 退出不会让后台页面失联。
-      const connection = acquireWorkspaceConnection(
-        latest.current.scope,
-        services.tcodeAgentService,
-        platform.createLocalMediaPreviewUrl,
-      );
-      releaseLease = () => connection.release();
-      const lease = connection.layer.acquire(latest.current.scope.sessionId);
-      const runtimeStopped = () => {
-        void page.suspend(true);
-        patch({ phase: "error", error: "MCP App runtime is no longer available" });
-      };
-      const offRestart = connection.transport.onRuntimeRestart(runtimeStopped);
-      const offLifecycle = connection.transport.onRuntimeLifecycle?.((state) => {
-        if (state === "unavailable") runtimeStopped();
+      retainDraft();
+      releaseLease = acquirePluginUiRuntimeLease({
+        scope: latest.current.scope,
+        services,
+        mediaUrl: platform.createLocalMediaPreviewUrl,
+        onStopped: () => {
+          releaseDraft?.();
+          releaseDraft = undefined;
+          void page.suspend(true);
+          patch({ phase: "error", error: "MCP App runtime is no longer available" });
+        },
       });
-      releaseLease = () => {
-        offRestart();
-        offLifecycle?.();
-        lease.release();
-        connection.release();
-      };
-      releaseFeed = attachPluginUiResourceDeltaFeed(lease.store, latest.current.scope);
       patch({ phase: "preparing", error: null, handle: null });
       createController();
     } catch (error) {
@@ -152,18 +157,7 @@ export function createPage(
     }
   }
   function createController() {
-    const initialHostContext: McpUiHostContext = buildPluginUiHostContext({
-      theme: latest.current.theme,
-      locale: latest.current.locale,
-      displayMode: latest.current.displayMode,
-      width: latest.current.width,
-      ...(latest.current.titleBar ? { titleBar: latest.current.titleBar } : {}),
-      ...(latest.current.availableDisplayModes
-        ? { availableDisplayModes: latest.current.availableDisplayModes }
-        : {}),
-      // 主题 token 随初始 hostContext 下发，主题切换时经 updateHostContext 更新。
-      styleVariables: readPluginUiStyleVariables(),
-    });
+    const initialHostContext = readPluginUiHostContext(latest.current, page.visible);
     const scope = latest.current.scope;
     const presentation = latest.current.presentation;
     // 平台交互（downloadFile）与调用方注入的会话交互合成一份；能力声明按合成后的回调是否存在。
@@ -191,6 +185,7 @@ export function createPage(
         presentation.serverName,
       ),
       initialHostContext,
+      getPreferredDisplayMode: () => latest.current.presentation.preferredDisplayMode,
       hostVersion: latest.current.hostVersion,
       getToolFeed: () => ({
         ...(latest.current.toolInput ? { toolInput: { arguments: latest.current.toolInput } } : {}),
@@ -199,17 +194,15 @@ export function createPage(
       }),
       // widgetState 初值直接读宿主内存 store（唯一 owner），不经 props 再缓存一份；
       // 端口投递时才读，离屏回收后重建也拿到页面最近一次主动保存的值。
-      getWidgetState: () => getPluginUiWidgetState(surfaceKey),
+      getWidgetState: () => getPluginUiWidgetState(key),
       getHostCapabilities: () =>
-        buildPluginUiHostCapabilities({
-          canSendFollowUpMessage: Boolean(latest.current.interactions?.onSendFollowUpMessage),
-          canUpdateModelContext: Boolean(latest.current.interactions?.onUpdateModelContext),
-          canSetWidgetState: true,
-          canSample: Boolean(services?.pluginUiSamplingService && getPluginUiSessionActions(scope)),
-          canSubscribeResources: true,
-          canDownloadFile: Boolean(platformInteractions?.onDownloadFile),
-          ...(scope.scope.kind === "surface" ? { surfaceId: scope.scope.surfaceId } : {}),
-        }),
+        readPluginUiHostCapabilities(
+          latest.current,
+          services,
+          scope,
+          Boolean(platformInteractions?.onDownloadFile),
+          surfaceStateKey,
+        ),
       ...platformInteractions,
       // 经 latest ref 转调，回调 identity 变化不触发 controller 重建；缺省回 -32601（端口层翻译成 ProtocolError）。
       onSendFollowUpMessage: (payload, context) =>
@@ -221,7 +214,7 @@ export function createPage(
           ? latest.current.interactions.onUpdateModelContext(payload)
           : Promise.reject(Object.assign(new Error("Not supported"), { code: -32601 })),
       onUpdateWidgetState: async (widgetState) => {
-        setPluginUiWidgetState(surfaceKey, widgetState);
+        setPluginUiWidgetState(key, widgetState);
       },
       onPhase: (next, detail) => {
         if (controller !== nextController) return;
@@ -243,7 +236,7 @@ export function createPage(
           setHandle(detail.handle);
           // 资源声明的初始高度替代固定 240；仍受 min / max clamp。
           const hint = detail.handle.resourceMeta?.heightHint;
-          if (hint !== undefined) setHeight(clampCardHeight(hint, detail.handle));
+          if (hint !== undefined) setHeight(clampPluginUiCardHeight(hint, detail.handle));
           // 资源声明的浏览器权限随句柄到达（早于端口），进 hostContext 让页面 feature detect（规范草案 `permissions`）。
           const permissions = detail.handle.resourceMeta?.permissions;
           if (permissions?.length) {
@@ -252,18 +245,23 @@ export function createPage(
             });
           }
         }
-        if (detail?.error) setError(detail.error);
+        if (detail?.error) patch({ error: detail.error });
       },
       onInstanceClosed: () => {
+        releaseDraft?.();
+        releaseDraft = undefined;
         void page.suspend(true);
         clearPluginUiWidgetState(key);
         patch({ phase: "error", error: "MCP App connection is no longer available" });
+      },
+      onActivity: () => {
+        if (controller === nextController) pluginUiPages.activity(page);
       },
       onBusyChange: () => {
         if (controller === nextController) pluginUiPages.settled(page);
       },
       onAppCapabilities: setAppCapabilities,
-      onHeight: (next) => setHeight(clampCardHeight(next, snapshot.handle)),
+      onHeight: (next) => setHeight(clampPluginUiCardHeight(next, snapshot.handle)),
       onDisplayModeRequest: (mode) => latest.current.onDisplayModeRequest?.(mode) ?? mode,
       onOpenExternal: (url) => latest.current.onOpenExternal?.(url),
       log: (message, detail) => logger.warn(message, detail),
@@ -290,6 +288,7 @@ export function createPage(
     task,
     visible: false,
     snapshot: () => snapshot,
+    start: () => void ensure(),
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -311,58 +310,47 @@ export function createPage(
       // 背景内联锚点不能覆盖侧栏当前的交互上下文。
       if (next.enabled === false) return;
       latest.current = next;
-      const nextContextInputs = JSON.stringify([
-        next.theme,
-        next.locale,
-        next.displayMode,
-        next.width,
-        next.titleBar,
-        next.availableDisplayModes,
-      ]);
+      execution.capabilities(snapshot.appCapabilities);
+      const nextContextInputs = pluginUiHostContextInputs(next);
       if (nextContextInputs !== contextInputs) {
         contextInputs = nextContextInputs;
-        const context = buildPluginUiHostContext({
-          theme: next.theme,
-          locale: next.locale,
-          displayMode: next.displayMode,
-          width: next.width,
-          titleBar: next.titleBar,
-          availableDisplayModes: next.availableDisplayModes,
-          styleVariables: readPluginUiStyleVariables(),
-        });
+        const context = readPluginUiHostContext(next, page.visible);
         const contextKey = JSON.stringify(context);
         if (contextKey !== lastContext) {
           lastContext = contextKey;
           controller?.updateHostContext(context);
         }
       }
-      const feed = JSON.stringify([
-        next.toolCallId,
-        next.toolInput,
-        next.toolResult,
-        next.toolCancelled,
-      ]);
-      if (feed !== lastFeed) {
-        lastFeed = feed;
-        if (next.toolInput) controller?.notifyToolInput({ arguments: next.toolInput });
-        if (next.toolResult) controller?.notifyToolResult(next.toolResult);
-        if (next.toolCancelled) controller?.notifyToolCancelled();
-      }
+      page.updateToolFeed(next);
     },
+    updateToolFeed,
     async suspend(force = false) {
-      const candidate = controller;
-      if (!force && (starting || (candidate && !(await candidate.tryRecycle().catch(() => false)))))
-        return false;
-      // 审批接纳与后台回收在 Agent 原子裁决；等待期间替换的 controller 不受旧结果影响。
-      if (!force && candidate !== controller) return false;
+      if (!force) {
+        if (recycling) return recycling;
+        if (starting || !pluginUiPages.claimRecycle(page)) return false;
+        const candidate = controller;
+        const attempt = (async () => {
+          if (candidate && !(await candidate.tryRecycle().catch(() => false))) return false;
+          if (candidate !== controller || disposed) return false;
+          await page.suspend(true);
+          if (!document.hidden && !disposed && plane.hasVisibleAnchor()) void ensure();
+          return true;
+        })();
+        recycling = attempt;
+        try {
+          return await attempt;
+        } finally {
+          if (recycling === attempt) recycling = undefined;
+          pluginUiPages.finishRecycle(page);
+        }
+      }
       incarnation++;
       starting = false;
       const previous = controller;
       controller = null;
+      execution.reset();
       const previousHandle = snapshot.handle;
-      const offFeed = releaseFeed,
-        offLease = releaseLease;
-      releaseFeed = undefined;
+      const offLease = releaseLease;
       releaseLease = undefined;
       patch({ phase: "idle", handle: null, appCapabilities: undefined });
       // 先前释放未完成时不能重新预备；反复重试也只等待同一个释放链。
@@ -371,29 +359,35 @@ export function createPage(
       const closing = previous?.dispose();
       releasing = Promise.all([releasing, closing]).then(() => {
         if (previousHandle) plane.unmount(previousHandle.sandboxId);
-        offFeed?.();
         offLease?.();
         pluginUiPages.released(page);
       });
       await releasing;
-      // 等待 Agent 回收答复时锚点可能重新可见；释放完成后由同一 owner 恢复，避免停在空页面。
-      if (!force && page.visible && !disposed) void ensure();
       return true;
     },
     destroy() {
+      if (disposed) return;
+      execution.dispose();
       workspaceEvents.dispose();
       clearPluginUiSurfaceFeed(key);
       disposed = true;
-      void page.suspend(true).finally(() => plane.dispose());
+      void page.suspend(true).finally(() => {
+        plane.dispose();
+        releaseDraft?.();
+        releaseDraft = undefined;
+      });
       clearPluginUiWidgetState(key);
       listeners.clear();
     },
   };
+  // 页面只持有协调器既有会话引用；真正换代会撤销页面，提升仍保留同一session。
+  function retainDraft() {
+    releaseDraft ??= retainPluginUiSession(input.scope, () => {
+      clearPluginUiModelContexts(input.scope);
+      pluginUiPages.removeTask(task);
+    });
+  }
+  retainDraft();
+  execution.capabilities(undefined);
   return page;
-}
-
-/** 卡片高度 clamp：下限取资源 `minFrameHeight` 与宿主最小值的较大者，上限固定。 */
-function clampCardHeight(next: number, handle: PluginSandboxHandle | null): number {
-  const min = Math.max(PLUGIN_UI_CARD_MIN_HEIGHT_PX, handle?.resourceMeta?.minFrameHeight ?? 0);
-  return Math.min(PLUGIN_UI_CARD_MAX_HEIGHT_PX, Math.max(min, next));
 }

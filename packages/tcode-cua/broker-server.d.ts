@@ -170,10 +170,7 @@ export interface CuaProductMcpServerResolver {
   ): Promise<T[] | undefined>;
   restart(): Promise<void>;
   restartAfterPermissionGrant(onboardingSessionId?: string): Promise<void>;
-}
-
-export declare class CuaProductHelperWorkspaceRegistry {
-  setEnabled(context: CuaProductMcpServerResolverContext | undefined, enabled: boolean): void;
+  reconcileRecoveredHelper(): Promise<void>;
 }
 
 export interface CreateProductCuaHelperHostOptions {
@@ -225,13 +222,19 @@ export declare function isScreenCaptureProbeSuccess(
 
 export declare function markCuaProductHelperAgentEnvUnavailable(
   host: Pick<CuaHelperHost, "start">,
-): void;
+): number;
 export declare function hasCuaProductHelperAgentEnvUnavailable(
   host: Pick<CuaHelperHost, "start">,
 ): boolean;
-export declare function clearCuaProductHelperAgentEnvUnavailable(
+/** 返回待确认的故障代际；没有待确认故障时为 null。 */
+export declare function pendingCuaProductHelperRecoveryGeneration(
   host: Pick<CuaHelperHost, "start">,
-): void;
+): number | null;
+/** 仅清除与健康探针开始时相同的故障代际，返回是否完成提交。 */
+export declare function commitCuaProductHelperRecoveryGeneration(
+  host: Pick<CuaHelperHost, "start">,
+  generation: number,
+): boolean;
 
 export declare function reapOrphanedHelpers(options: {
   logger?: unknown;
@@ -252,3 +255,52 @@ export declare function requestHelperScreenRecordingPermissionViaLaunchServices(
 ): Promise<HelperPermissionRequestResult>;
 
 export type { CuaPermissionRestartOptions, CuaPermissionRestartResult };
+
+export declare const WINDOWS_GHOST_SESSION_PROTOCOL: "tcode-ghost-session/v1";
+export type WindowsGhostSessionEvent =
+  | {
+      kind: "turn-started";
+      sessionId: string;
+      turnId: string;
+      eventId: string;
+      sequenceNumber: number;
+    }
+  | {
+      kind: "turn-ended";
+      sessionId: string;
+      turnId: string;
+      eventId: string;
+      sequenceNumber: number;
+      outcome: "completed" | "failed";
+    }
+  | {
+      kind: "session-closed" | "runtime-retired";
+      sessionId: string;
+      eventId: string;
+      sequenceNumber: number;
+    };
+export interface WindowsGhostSessionMetadata {
+  terminationReason?: "completed" | "cancelled" | "failed" | "session-closed";
+  runtimeIncarnationId?: string;
+  bindCurrentRuntime?: true;
+}
+export interface WindowsGhostSessionResult {
+  applied: boolean;
+  reason: string;
+  terminationReason?: WindowsGhostSessionMetadata["terminationReason"];
+}
+export interface WindowsGhostSessionReply extends WindowsGhostSessionResult {
+  protocol: "zcode-cua-windows-dev/v1";
+  type: "ghost_session_event_result";
+  ghostProtocol: typeof WINDOWS_GHOST_SESSION_PROTOCOL;
+  requestId: string;
+  generation: number;
+  pid: number;
+}
+/** 校验私有IPC边界，不接受额外方法或字段。 */
+export declare function parseWindowsGhostSessionEvent(
+  input: unknown,
+): WindowsGhostSessionEvent | undefined;
+export declare function parseWindowsGhostSessionReply(
+  input: unknown,
+): WindowsGhostSessionReply | undefined;

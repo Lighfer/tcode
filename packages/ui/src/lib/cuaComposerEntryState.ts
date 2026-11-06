@@ -1,7 +1,7 @@
 /**
  * CUA 输入框常驻入口按钮的状态推导（零依赖纯函数）。
  *
- * 为什么抽成纯函数：状态组合是「平台 × 隐藏开关 × 插件态 × 权限态 × session busy」的笛卡尔积，
+ * 状态推导集中在纯函数，平台、隐藏开关、插件态与权限态由调用方提供。
  * 放在组件或 hook 里就只能靠搭 store mock 来测，覆盖不全。这里不 import React、不读 store，
  * 全部输入由调用方（useCuaComposerEntry）注入。
  */
@@ -40,7 +40,7 @@ interface CuaComposerEntryInputs {
   pluginError: boolean;
   /** Helper 权限状态。入口不查询权限，恒为 null（idle 中性态）；真值只在设置页读。 */
   permissionStatus: CuaPermissionStatusResult | null;
-  /** 当前 workspace 内任一 task 的 turn 正在运行。 */
+  /** 兼容原输入合同；现行入口只跳设置，运行态不禁用入口。 */
   sessionBusy: boolean;
 }
 
@@ -54,10 +54,10 @@ export type CuaComposerEntryView =
       tooltipMessageId: string;
       /**
        * open-settings = 跳设置页 computerUse 区；none = 仅 hover tooltip。
-       * 可见态一律 open-settings，只有 session-busy 覆盖时为 none（见 resolve 函数尾部注释）。
+       * 现行可见态一律 open-settings；none保留返回合同兼容，不由session busy产生。
        */
       clickAction: "open-settings" | "none";
-      /** session-busy 覆盖：置灰且不响应点击。不改 uiState 与 tone。 */
+      /** 兼容原返回结构；现行入口固定false，真正维护命令由写入口与Runtime约束。 */
       interactionDisabled: boolean;
     };
 
@@ -131,10 +131,7 @@ export function resolveCuaComposerEntryView(inputs: CuaComposerEntryInputs): Cua
   if (!isEntryVisible(inputs)) return { visible: false };
 
   const uiState = resolveUiState(inputs);
-  // session-busy 是可交互性覆盖：切换插件会让该 workspace 全部会话的工具集变化、
-  // prompt 缓存失效，运行中代价最大。它不改 uiState / tone，全部 turn 结束后自动恢复。
-  // 简化（用户决策）：输入框入口不再承载状态色点——固定可点、固定进设置页；
-  // 状态展示职责完全交给设置页（打开即按需启动 Helper 并读真值）。sessionBusy 不再禁用点击。
+  // 输入框入口只跳设置，不执行启停或维护；运行态的维护约束留在真正写入口，不能误用于导航。
   const interactionDisabled = false;
 
   return {
@@ -143,12 +140,7 @@ export function resolveCuaComposerEntryView(inputs: CuaComposerEntryInputs): Cua
     tone: "subtle",
     spinning: uiState === "starting",
     tooltipMessageId: interactionDisabled ? BUSY_TOOLTIP_MESSAGE_ID : TOOLTIP_MESSAGE_ID[uiState],
-    // 过去只有「未启用」与
-    // permission-required 可点，ready / starting / error 三态是纯状态灯。
-    // 线上表现是用户走完授权、按钮变绿后再点毫无反应，
-    // 读起来像坏了；而设置页 computerUse 区在任何状态下都有可做的事——插件开关、权限行、
-    // 错误详情全在那儿。故取消可点态白名单，可见即可跳，只有 session-busy 覆盖时不响应
-    // （那时按钮已置灰并换成「会话进行中」tooltip，再允许跳转会与视觉表现矛盾）。
+    // 可见入口始终允许查看设置；保留返回字段，避免改变既有调用方的显示合同。
     clickAction: interactionDisabled ? "none" : "open-settings",
     interactionDisabled,
   };

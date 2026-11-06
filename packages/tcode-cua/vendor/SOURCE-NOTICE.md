@@ -1,7 +1,7 @@
 # 原版宿主与截图契约
 
-这些文件来自项目所有者提供的 ZCode 3.14.5 Windows x64 产物，通过 `scripts/computer-use/recover-original-module.mjs` 读取 AST 恢复指定符号及其依赖；不执行原版应用入口。每个目录的 `provenance.json` 记录原文件和恢复文件的 SHA-256。
+这些文件来自 ZCode 3.17.2 官方 Windows x64 分发安装器，通过 scripts/computer-use/recover-original-module.mjs 读取 AST 恢复指定符号及其依赖；不执行原版应用入口。安装器长度 233839504 字节，SHA-256 41edab524e9636451ba9db3f4d78b68d166e5602401267a14e63317f89c43e48，Authenticode 校验状态为 Valid。每个目录的 provenance.json 分别记录源文件、原始恢复文件与适配文件的 SHA-256；源路径指向审计时的解包证据，不是构建依赖。
 
-原版 Computer Use 插件清单声明 MIT。原版声明和随包依赖许可保留在 Hub 插件包中。这里保留原始协议标识、环境变量与截图元数据标记，以兼容 Windows helper；客户端产品名称和安装身份由外层适配。
+宿主仅增加四个私有协议绑定的稳定别名，映射与原因逐文件登记。原版 Computer Use 插件清单声明 MIT；原版声明及随包依赖许可保留在 Hub 插件包中。这里保留原始协议标识、环境变量与截图元数据标记，以兼容 Windows helper；客户端产品名称和安装身份由外层适配。
 
-此目录是恢复后的第三方产物，排除业务代码 Lint 和格式改写。适配代码、提取脚本和验证测试仍执行仓库检查。
+此目录是恢复后的第三方产物，排除业务代码 Lint 和格式改写。适配代码、提取脚本和验证测试仍执行仓库检查。宿主与截图恢复独立于已发布插件 ZIP，不据此改写原生模块或既有分发基线。

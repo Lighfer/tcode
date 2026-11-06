@@ -1,4 +1,7 @@
-import { applyComposerPermissionGrant } from "@/v4/composer/composerPermissionGrant.js";
+import {
+  applyComposerPermissionGrant,
+  reconcileComposerPermissionMode,
+} from "@/v4/composer/composerPermissionGrant.js";
 /* eslint-disable max-lines -- Composer 草稿 owner 同时收口选择、正文与提交生命周期，保持单一状态边界。 */
 // Composer 的模式/模型选择与正文使用同一 scope 草稿；Session 只提供一次初始化种子。
 // 菜单点击立即保存 Renderer 意图，Prewarm 与 Submission 只消费它，不反向覆盖。
@@ -27,7 +30,10 @@ import { useTCodeSessionService } from "@/hooks/useTCodeSessionService.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { parseModelPickerValue } from "@/lib/tcodeSessionProjection.js";
 import { initializeNewTaskDraft } from "@/v4/composer/newTaskDraft.js";
-import { resolveComposerModelSelection } from "@/v4/composer/composerSubmissionConfig.js";
+import {
+  resolveComposerModelSelection,
+  type ComposerDraftConfig,
+} from "@/v4/composer/composerSubmissionConfig.js";
 import {
   clearV4ComposerDraft,
   persistV4ComposerDraft,
@@ -79,9 +85,9 @@ export function shouldHydrateWorkspaceCatalog(params: {
 export interface DraftConfigControl {
   modelSelectionRead: ModelSelectionRead;
   /** Renderer 下一次提交的配置；Session 只在 scope 首次初始化时提供种子。 */
-  draftConfig: Partial<SessionConfigState>;
+  draftConfig: ComposerDraftConfig;
   /** 草稿已选 config（partial）；createSession 时经 buildDraftCreateConfigPayload 携带。 */
-  draftConfigRef: React.RefObject<Partial<SessionConfigState>>;
+  draftConfigRef: React.RefObject<ComposerDraftConfig>;
   /** 当前草稿生命周期冻结的初始化 config；只供 prewarm/createSession 建立时使用。 */
   resolveInitialDraftConfig: () => Partial<SessionConfigState> | undefined;
   composerDraft: V4ComposerDraft;
@@ -96,9 +102,18 @@ export interface DraftConfigControl {
     selection: ModelSelection,
     expectedSelection?: ModelSelection,
   ) => () => void;
+  /** 只在权威accepted调用；旧ACK不得消费期间的新点击或不同scope。 */
+  captureAcceptedPermissionModeSelection: (
+    selection: ComposerDraftConfig["permissionModeSelection"],
+  ) => () => void;
   handleDraftSelectModel: (modelProvider: string, model: string) => void;
   handleDraftSelectThought: (thought: string) => void;
   handleDraftSwitchMode: (mode: string) => void;
+  /** 只消费同一预热session的新权限授予事实，不把首次快照当作新授权。 */
+  observeDraftPermissionGrant: (
+    sourceSessionId: string,
+    config: Partial<SessionConfigState>,
+  ) => void;
 }
 
 export function useDraftConfigControl(params: {
@@ -137,6 +152,9 @@ export function useDraftConfigControl(params: {
   const loadedScope = useMemo(
     () => ({
       scopeKey,
+      observedPermission: undefined as
+        | { sourceSessionId: string; interactionId?: string }
+        | undefined,
       draft: readV4ComposerDraft(workspacePath, workspaceIdentity, scopeId) ?? {
         text: "",
         updatedAt: 0,
@@ -180,6 +198,7 @@ export function useDraftConfigControl(params: {
           };
   }
   if (sessionConfig) {
+    draft = reconcileComposerPermissionMode(draft, sessionConfig);
     draft = applyComposerPlanTransition(draft, sessionConfig.planTransition);
     draft = applyComposerPermissionGrant(draft, sessionConfig.permissionGrant);
   }
@@ -194,16 +213,17 @@ export function useDraftConfigControl(params: {
     draft.modelSelection,
     modelSelectionView,
   );
-  const draftConfig = useMemo<Partial<SessionConfigState>>(
+  const draftConfig = useMemo<ComposerDraftConfig>(
     () => ({
       mode: draft.mode,
       planEnabled: draft.planEnabled ?? false,
+      permissionModeSelection: draft.permissionModeSelection,
       modelSelection: effectiveSelection,
       provider: effectiveSelection?.providerId ?? "",
       model: effectiveSelection?.modelId ?? "",
       thought: effectiveSelection?.options?.reasoningLevel ?? "",
     }),
-    [draft.mode, draft.planEnabled, effectiveSelection],
+    [draft.mode, draft.planEnabled, draft.permissionModeSelection, effectiveSelection],
   );
   const draftConfigRef = useRef(draftConfig);
   draftConfigRef.current = draftConfig;
@@ -233,6 +253,7 @@ export function useDraftConfigControl(params: {
           : next.modelSelection;
       draftConfigRef.current = {
         mode: next.mode,
+        permissionModeSelection: next.permissionModeSelection,
         planEnabled: next.planEnabled ?? false,
         modelSelection: selection,
         provider: selection?.providerId ?? "",
@@ -261,6 +282,27 @@ export function useDraftConfigControl(params: {
     },
     [updateComposerDraft],
   );
+  const observeDraftPermissionGrant = useCallback(
+    (sourceSessionId: string, config: Partial<SessionConfigState>) => {
+      if (sessionId !== null || stateRef.current.scopeKey !== scopeKey) return;
+      const previous = stateRef.current.observedPermission;
+      const interactionId = config.permissionGrant?.interactionId;
+      if (previous?.sourceSessionId === sourceSessionId && previous.interactionId === interactionId)
+        return;
+      const next = { ...stateRef.current, observedPermission: { sourceSessionId, interactionId } };
+      stateRef.current = next;
+      setStoredState(next);
+      // 先观察来源基线，页面审批产生的新grant才能更新草稿，避免旧快照撤销用户后续选择。
+      if (previous?.sourceSessionId !== sourceSessionId || !interactionId) return;
+      const mode = submissionModeSchema.safeParse(config.mode);
+      if (!mode.success || mode.data === "plan") return;
+      updateComposerDraft((current) => ({
+        ...applyComposerPermissionGrant(current, config.permissionGrant),
+        mode: mode.data,
+      }));
+    },
+    [scopeKey, sessionId, updateComposerDraft],
+  );
   const captureAcceptedModelSelection = useCallback(
     (selection: ModelSelection, expectedSelection: ModelSelection = selection): (() => void) => {
       const original = stateRef.current.draft.modelSelection;
@@ -284,9 +326,23 @@ export function useDraftConfigControl(params: {
     },
     [scopeKey, updateComposerDraft],
   );
+  const captureAcceptedPermissionModeSelection = useCallback(
+    (selection: ComposerDraftConfig["permissionModeSelection"]): (() => void) =>
+      () => {
+        if (
+          !selection ||
+          stateRef.current.scopeKey !== scopeKey ||
+          stateRef.current.draft.permissionModeSelection !== selection
+        )
+          return;
+        updateComposerDraft((current) => ({ ...current, permissionModeSelection: undefined }));
+      },
+    [scopeKey, updateComposerDraft],
+  );
   const resolveInitialDraftConfig = useCallback((): Partial<SessionConfigState> | undefined => {
     if (!draftConfigRef.current.mode) return undefined;
-    const config = { ...draftConfigRef.current };
+    const config: ComposerDraftConfig = { ...draftConfigRef.current };
+    delete config.permissionModeSelection;
     if (appFollowupMode) {
       config.followupMode = appFollowupMode;
     }
@@ -313,6 +369,7 @@ export function useDraftConfigControl(params: {
       // 撤回编辑替换正文/配置，但不能忘记已经消费的授权，否则旧快照会再次覆盖新选择。
       updateComposerDraft((current) => ({
         ...replacement,
+        permissionModeSelection: undefined,
         lastPermissionGrantId: current.lastPermissionGrantId,
         updatedAt: Date.now(),
       }));
@@ -483,6 +540,11 @@ export function useDraftConfigControl(params: {
           ...current,
           mode: current.mode === "plan" ? "build" : (current.mode ?? "build"),
           planEnabled: mode === "plan",
+          permissionStateVersion: 2,
+          permissionModeSelection: {
+            mode: current.mode === "plan" ? "build" : (current.mode ?? "build"),
+            planEnabled: mode === "plan",
+          },
           initializeFromNewTask: undefined,
         }));
         return;
@@ -493,6 +555,8 @@ export function useDraftConfigControl(params: {
         updateComposerDraft((current) => ({
           ...current,
           mode: parsed.data,
+          permissionStateVersion: 2,
+          permissionModeSelection: { mode: parsed.data, planEnabled: current.planEnabled ?? false },
           initializeFromNewTask: undefined,
         }));
     },
@@ -509,9 +573,11 @@ export function useDraftConfigControl(params: {
     replaceComposerDraft,
     promoteComposerDraft,
     captureAcceptedModelSelection,
+    captureAcceptedPermissionModeSelection,
     handleDraftSelectModel,
     handleDraftSelectThought,
     handleDraftSwitchMode,
+    observeDraftPermissionGrant,
   };
 }
 
@@ -520,7 +586,8 @@ export function buildDraftCreateConfigPayload(
   draftConfig: Partial<SessionConfigState>,
   appFollowupMode?: SessionConfigState["followupMode"] | null,
 ): { config?: Partial<SessionConfigState> } {
-  const config: Partial<SessionConfigState> = { ...draftConfig };
+  const config: ComposerDraftConfig = { ...draftConfig };
+  delete config.permissionModeSelection;
   if (appFollowupMode) {
     config.followupMode = appFollowupMode;
   }

@@ -246,6 +246,15 @@ export interface ForkCommitBundle {
   };
 }
 
+/**
+ * 同一 session 的多条消息及其 part 按顺序写入，全有或全无。
+ * 用于 compaction 的请求前公告、summary 与附件，以及空闲整批通知（一条消息多个文本 part）。
+ */
+export interface MessageCommitBundle {
+  sessionID: SessionId;
+  messages: MessageWithParts[];
+}
+
 export interface UpdateSessionInput {
   id: SessionId;
   directory?: string;
@@ -329,6 +338,16 @@ export interface RepairRemoteSessionPathsInput {
   directory: string;
   path: string | null;
   timeUpdated: number;
+}
+
+/** 通过workspace准入后，精确升级单会话及其关联输入历史的项目身份。 */
+export interface RebindSessionProjectIdentityInput {
+  sessionID: SessionId;
+  expectedProjectID: ProjectId;
+  expectedWorkspaceID: WorkspaceId | null;
+  expectedDirectory: string;
+  expectedPath: string | null;
+  projectID: ProjectId;
 }
 
 export type OutputFormat =
@@ -522,6 +541,8 @@ export interface AgentPart {
 }
 
 export interface CompactionPart {
+  /** 同事务写入的压缩前置提示引用，冷恢复按此恢复原位置。 */
+  metadata?: Record<string, unknown>;
   id: PartId;
   sessionID: SessionId;
   messageID: MessageId;
@@ -1079,8 +1100,16 @@ export interface SessionStorePort {
   /** V4 stable/compact-edit fork 的唯一事务入口。legacy workspace fork 不调用。 */
   commitForkBundle?(bundle: ForkCommitBundle): Promise<SessionInfo>;
   commitSharedContextImportBundle?(bundle: SharedContextImportCommitBundle): Promise<SessionInfo>;
+  /** 同一会话的消息及正文在一个无 await 的事务内按顺序写入。 */
+  commitMessageBundle?(bundle: MessageCommitBundle): Promise<void>;
   transitionSharedContextImport?(input: SharedContextImportTransition): Promise<boolean>;
   updateSession(input: UpdateSessionInput): Promise<SessionInfo>;
+  /** 根会话及其附属后代；独立fork不随源会话删除。 */
+  listOwnedSessionTrees?(sessionIDs: SessionId[]): Promise<Map<SessionId, SessionId[]>>;
+  /** 返回仍使用目标会话附件的其他会话，包含归档会话。 */
+  listArtifactReferrers?(sessionIDs: SessionId[]): Promise<Map<SessionId, SessionId[]>>;
+  /** 仅用于明确的永久清理；调用方必须先安全释放运行态并成功删除文件。 */
+  purgeSessions?(sessionIDs: SessionId[]): Promise<void>;
   getSession(sessionID: SessionId): Promise<SessionInfo | null>;
   listSessions(input?: ListSessionsInput): Promise<SessionInfo[]>;
   /**
@@ -1100,6 +1129,8 @@ export interface SessionStorePort {
    * 实现只能更新 directory、path 和单调 time_updated，禁止写回其它 session 元数据。
    */
   repairRemoteSessionPaths?(input: RepairRemoteSessionPathsInput): Promise<boolean>;
+  /** 同步事务内CAS；冲突返回false，失败回滚，不复制旧项目权限或模式。 */
+  rebindSessionProjectIdentity?(input: RebindSessionProjectIdentityInput): Promise<boolean>;
   saveMessage(input: MessageInfo, copyFrom?: { sessionID: SessionId; id: string }): Promise<void>;
   removeMessage(input: { sessionID: SessionId; messageID: MessageId }): Promise<void>;
   savePart(input: MessagePart, copyFrom?: { sessionID: SessionId; id: string }): Promise<void>;

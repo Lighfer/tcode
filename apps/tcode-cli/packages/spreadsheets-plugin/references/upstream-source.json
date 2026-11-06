@@ -1,0 +1,156 @@
+{
+  "upstream": "ZCode",
+  "sourceCommit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "plugin": "spreadsheets",
+  "version": "0.2.1",
+  "productionSkills": "保留固定a9官方生产能力及既有离线适配；本轮额外修复统一本地预检/入口脚本，逐文件原始及适配哈希见files。",
+  "adaptations": [
+    "本地依赖检查与禁止自动安装",
+    "当前配置模型的视觉检查",
+    "既有PDF外联拦截与离线字体/浏览器",
+    "LibreOffice隔离配置与有界进程",
+    "本地预检识别用户项目已有Node依赖，真实缺项/成功退出，不自动安装"
+  ],
+  "files": [
+    {
+      "path": "skills/xlsx/engines/chart-templates.md",
+      "bytes": 4786,
+      "sha256": "8db3418424205eb5fec7d0826a18ceac6354c6765f3011000f5b5f74348bd538"
+    },
+    {
+      "path": "skills/xlsx/engines/chart.md",
+      "bytes": 3273,
+      "sha256": "e213750aa568e3fb52dc220c25d347e280b9ca5ab8071f957aeba5e74b96ad0e"
+    },
+    {
+      "path": "skills/xlsx/engines/design.md",
+      "bytes": 22727,
+      "sha256": "47a03d4786455f3652db8b8a6181556414561697d5724996120966651fc5d5f7"
+    },
+    {
+      "path": "skills/xlsx/engines/vba-templates.md",
+      "bytes": 13390,
+      "sha256": "d6cbf6c9f9657ef8cc4f503c7520678f6bccc862f3b9a3912b47e73db1803fba"
+    },
+    {
+      "path": "skills/xlsx/env_setup/env_check.sh",
+      "bytes": 157,
+      "sha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6"
+    },
+    {
+      "path": "skills/xlsx/env_setup/font_list.txt",
+      "bytes": 4682,
+      "sha256": "7ed6413cf9a17f739fd98776858e4b467301d9cc863097e4e681eb9ffaaa6906"
+    },
+    {
+      "path": "skills/xlsx/env_setup/setup.md",
+      "bytes": 536,
+      "sha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59"
+    },
+    {
+      "path": "skills/xlsx/env_setup/setup_mac_linux.sh",
+      "bytes": 186,
+      "sha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
+    },
+    {
+      "path": "skills/xlsx/env_setup/setup_windows.ps1",
+      "bytes": 165,
+      "sha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47"
+    },
+    {
+      "path": "skills/xlsx/LICENSE.txt",
+      "bytes": 549,
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
+    },
+    {
+      "path": "skills/xlsx/quality/pipeline.md",
+      "bytes": 10910,
+      "sha256": "517986581d1765d553e37e6253646a121a99e566055b4fb724d1ab6ed71f0a85"
+    },
+    {
+      "path": "skills/xlsx/scenes/advanced.md",
+      "bytes": 6762,
+      "sha256": "567e113d678e4dec1794d85dd643f6180b3ad49f170790976c5629747937919c"
+    },
+    {
+      "path": "skills/xlsx/scenes/analyze-recipes.md",
+      "bytes": 6607,
+      "sha256": "e6d745a27f2cbe4b5d4cf2227abe0e9b63e63cb7610593cdb9750e07a52e07ce"
+    },
+    {
+      "path": "skills/xlsx/scenes/analyze.md",
+      "bytes": 3786,
+      "sha256": "26bad213514b18c7e973bda9237d6c29dfd90236a26a44cc3d32a229a3207f3d"
+    },
+    {
+      "path": "skills/xlsx/scenes/convert.md",
+      "bytes": 3934,
+      "sha256": "74103abb3fd192de1442e62dd87d5c34d4e52e0877688104e0c507eeaf18081c"
+    },
+    {
+      "path": "skills/xlsx/scenes/create.md",
+      "bytes": 3060,
+      "sha256": "2609cdecbeeca271836a040fde1903ceb34ced7f5485b1a7a7ed27629535dc68"
+    },
+    {
+      "path": "skills/xlsx/scenes/edit-patterns.md",
+      "bytes": 7234,
+      "sha256": "7da8e329c76a81eabc6f8086a92fa984811445a2e871a6dfafcfff25e0bbab26"
+    },
+    {
+      "path": "skills/xlsx/scenes/edit.md",
+      "bytes": 7158,
+      "sha256": "6545ecd4e8bf1d3a57b69dfa030f1d00846a16e1a0138c638172e0fafef53dc6"
+    },
+    {
+      "path": "skills/xlsx/scenes/finance.md",
+      "bytes": 9670,
+      "sha256": "a5fdd3a1691438596ff76e18199b415d112e8bce4096b8c6b222cb111c36db1e"
+    },
+    {
+      "path": "skills/xlsx/scenes/finance_lite.md",
+      "bytes": 5252,
+      "sha256": "4b34bbcde90e49ca06254cd78450e2f0475ed820354ddaec63ecf8ee33030f14"
+    },
+    {
+      "path": "skills/xlsx/scenes/vba.md",
+      "bytes": 7931,
+      "sha256": "7ac3cf2b342420d6f6fafe3bb5236ce95535b8e24a3be9e8ce30f16610f04c49"
+    },
+    {
+      "path": "skills/xlsx/setup.sh",
+      "bytes": 422,
+      "sha256": "74dd4931f6de1056cb604e6fab1cc42ca5b70cc82a1bd7fe40f13a0119627c30",
+      "adaptation": "只转交统一离线能力检查并透传真实退出码，缺Node返回127，不自动安装",
+      "previousAdaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86",
+      "sourceSha256": "02419bee2d5f8dbcf21da2903a68cc1c648a8e3f2594a4d81ed9d5dc24ab510f"
+    },
+    {
+      "path": "skills/xlsx/SKILL.md",
+      "bytes": 19072,
+      "sha256": "dda58e42d80e268db0ce19c56b4c289500b0e2a81d7bb3e1eb68adbd1282cf89"
+    },
+    {
+      "path": "skills/xlsx/templates/base.py",
+      "bytes": 26851,
+      "sha256": "91383a2079f173ec0100b14d80804185d175932f6686d3f0811c1af7492b3170"
+    },
+    {
+      "path": "skills/xlsx/templates/palettes.py",
+      "bytes": 16609,
+      "sha256": "88323f71eaf603ecaa37bf39f31f6e30645ebb1b5bc392ae8f31b21f4ee5d9a9"
+    },
+    {
+      "path": "skills/xlsx/xlsx.py",
+      "bytes": 51196,
+      "sha256": "a61cbb085460d33da60797e364484d645c673b5a1329b80412732a3a582c0c4a"
+    },
+    {
+      "path": "scripts/check-offline-env.mjs",
+      "bytes": 3176,
+      "sha256": "8a85e5a7cf7354c2450cfee117d91a8a9ecea7c010f98a59ef0b13f0cba8e356",
+      "adaptation": "本地预检优先解析当前项目Node依赖，再保留插件和显式NODE_PATH回退；不下载/安装",
+      "source": "TCode本地依赖检查"
+    }
+  ]
+}

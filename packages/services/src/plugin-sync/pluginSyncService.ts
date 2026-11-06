@@ -30,17 +30,20 @@ import {
 import { normalizePluginSyncRelativePath, resolvePluginSyncPathWithin } from "./pluginSyncPath.js";
 import { checkRemoteSyncDirectoriesWriteAccess } from "../remote-sync/remoteSyncWriteAccess.js";
 
-interface PluginManifestInfo {
+export interface PluginManifestInfo {
   name: string;
   pluginId: string;
   description?: string;
   version?: string;
   componentTypes: PluginSyncComponentType[];
+  /** manifest的配置声明；同步只选取非敏感、非路径且类型匹配的options。 */
+  userConfig: Record<string, unknown>;
 }
 
 interface UserPluginConfigState {
   dirs: string[];
   enabledOverrides: Map<string, boolean>;
+  options: Record<string, unknown>;
 }
 
 interface MarketplaceManifestInfo {
@@ -85,6 +88,21 @@ export function createPluginSyncService(options?: {
 }): IPluginSyncService {
   const maxArchiveBytes = options?.maxArchiveBytes ?? DEFAULT_MAX_ARCHIVE_BYTES;
   return {
+    async inspectMarketplaceSourceMirror(params) {
+      const marketplaceId = normalizeMarketplaceId(params.marketplaceId);
+      const loaded = await loadMarketplaceSource(params.source);
+      const blocked: Record<string, "cross-marketplace-dependency"> = {};
+      for (const name of new Set(params.pluginNames)) {
+        try {
+          resolveMarketplacePluginClosure(loaded.manifest, marketplaceId, [name]);
+        } catch (error) {
+          // 只把已经证明的跨市场依赖标为blocked，其它清单错误由实际导出报告。
+          if (error instanceof CrossMarketplaceDependencyError)
+            blocked[name] = "cross-marketplace-dependency";
+        }
+      }
+      return { blocked };
+    },
     async listLocalUserPluginCandidates() {
       return {
         candidates: await collectLocalUserPluginCandidates(),
@@ -212,15 +230,15 @@ export function createPluginSyncService(options?: {
   };
 }
 
-function resolveUserHomeDir(): string {
+export function resolveUserHomeDir(): string {
   return process.env.HOME?.trim() || process.env.USERPROFILE?.trim() || homedir();
 }
 
-function getUserZcodeConfigPath(): string {
+export function getUserZcodeConfigPath(): string {
   return join(resolveUserHomeDir(), ".tcode", "cli", "config.json");
 }
 
-function getUserZcodePluginRoot(): string {
+export function getUserZcodePluginRoot(): string {
   return join(resolveUserHomeDir(), ".tcode", "plugins");
 }
 
@@ -399,7 +417,7 @@ async function importMarketplaceSourceArchiveInternal(
   }
 }
 
-async function readUserPluginConfigState(): Promise<UserPluginConfigState> {
+export async function readUserPluginConfigState(): Promise<UserPluginConfigState> {
   const parsed = await readJsonFileOrEmpty(getUserZcodeConfigPath());
   const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
   const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
@@ -412,6 +430,7 @@ async function readUserPluginConfigState(): Promise<UserPluginConfigState> {
   return {
     dirs: readStringArray(plugins.dirs),
     enabledOverrides,
+    options: isRecord(plugins.options) ? plugins.options : {},
   };
 }
 
@@ -710,6 +729,16 @@ function resolveMarketplacePluginClosure(
   return result;
 }
 
+/** 区分已经证明不能镜像的跨市场依赖，与实际导出时才报告的其它清单错误。 */
+class CrossMarketplaceDependencyError extends Error {
+  constructor(dependency: string, requiredBy: string) {
+    super(
+      `cross-marketplace dependency is not supported for SSH source mirror: ${dependency} required by ${requiredBy}`,
+    );
+    this.name = "CrossMarketplaceDependencyError";
+  }
+}
+
 function normalizeMarketplaceDependency(
   dependency: string,
   marketplaceId: string,
@@ -725,9 +754,7 @@ function normalizeMarketplaceDependency(
   if (marketplace === marketplaceId) {
     return name;
   }
-  throw new Error(
-    `cross-marketplace dependency is not supported for SSH source mirror: ${dependency} required by ${requiredBy}`,
-  );
+  throw new CrossMarketplaceDependencyError(dependency, requiredBy);
 }
 
 async function buildMarketplaceSourceMirrorEntry(
@@ -935,7 +962,9 @@ async function addPluginDirToUserConfig(
   });
 }
 
-async function readPluginManifestInfo(pluginRoot: string): Promise<PluginManifestInfo | null> {
+export async function readPluginManifestInfo(
+  pluginRoot: string,
+): Promise<PluginManifestInfo | null> {
   for (const segments of PLUGIN_MANIFEST_RELATIVE_PATHS) {
     const manifestPath = join(pluginRoot, ...segments);
     let raw: string;
@@ -967,6 +996,7 @@ async function readPluginManifestInfo(pluginRoot: string): Promise<PluginManifes
         ? { version: parsed.version.trim() }
         : {}),
       componentTypes: await resolvePluginComponentTypes(pluginRoot, parsed),
+      userConfig: isRecord(parsed.userConfig) ? parsed.userConfig : {},
     };
   }
   return null;
@@ -1047,7 +1077,7 @@ function createUniqueDirectoryName(
   return dedupedName;
 }
 
-function toSafeDirectoryName(value: string): string {
+export function toSafeDirectoryName(value: string): string {
   const sanitized = value.trim().replace(/[\\/:]/gu, "-") || "plugin";
   try {
     return normalizePluginSyncRelativePath(sanitized);
@@ -1060,7 +1090,7 @@ function createCandidateId(pluginId: string, pluginRoot: string): string {
   return createShortHash(`${pluginId}:${pluginRoot}`);
 }
 
-function createShortHash(value: string): string {
+export function createShortHash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
@@ -1076,7 +1106,7 @@ function normalizeMarketplaceId(marketplaceId: string): string {
   return normalizePluginId(marketplaceId);
 }
 
-function normalizePluginIdKey(pluginId: string): string {
+export function normalizePluginIdKey(pluginId: string): string {
   return normalizePluginId(pluginId).toLowerCase();
 }
 

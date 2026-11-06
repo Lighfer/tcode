@@ -1,9 +1,16 @@
+import windowsGhostSession from "./windows-ghost-session.cjs";
 import { CuaHelperError } from "./broker.js";
 import * as original from "./vendor/host/original-0-index.mjs";
 
 // 原版 helper 的环境变量和消息标签属于既有控制协议，保持原值。
 export const HELPER_ADDON_ENV = "ZCODE_CUA_HELPER_ADDON";
 export const WINDOWS_DEV_CONTROL_PROTOCOL = "zcode-cua-windows-dev/v1";
+
+export const {
+  WINDOWS_GHOST_SESSION_PROTOCOL,
+  parseWindowsGhostSessionEvent,
+  parseWindowsGhostSessionReply,
+} = windowsGhostSession;
 
 const UNAVAILABLE = "Computer Use is not available in this build.";
 
@@ -67,7 +74,6 @@ export function roleToKind(_role) {
 }
 
 export const CuaHelperLifecycleManager = original.CuaHelperLifecycleManager;
-export const CuaProductHelperWorkspaceRegistry = original.CuaProductHelperWorkspaceRegistry;
 
 export function createProductCuaHelperHost(_options) {
   return createUnavailableCuaHelperHost();
@@ -113,12 +119,12 @@ export function createCuaProductMcpServerResolver(host, options) {
   // 原版只等待旧独立 server 的启动；共享 node_repl 没有显式列表时会提前返回。
   // 内部候选只驱动原版生命周期，不发布为 MCP，也不改写用户配置的来源或凭据。
   const lifecycleCandidate = {
-    name: original.UC,
+    name: original.OFFICIAL_MCP_SERVER_NAME,
     command: "__tcode_cua_lifecycle__",
     args: [],
     env: [
-      { name: original.BC, value: original.Nu },
-      { name: original.YU, value: transport.pluginAuthority },
+      { name: original.OFFICIAL_PLUGIN_ID_ENV, value: original.OFFICIAL_PLUGIN_ID },
+      { name: original.OFFICIAL_PLUGIN_AUTHORITY_ENV, value: transport.pluginAuthority },
     ],
   };
   return {
@@ -151,8 +157,11 @@ export const markCuaProductHelperAgentEnvUnavailable =
 export const hasCuaProductHelperAgentEnvUnavailable =
   original.hasCuaProductHelperAgentEnvUnavailable;
 
-export const clearCuaProductHelperAgentEnvUnavailable =
-  original.clearCuaProductHelperAgentEnvUnavailable;
+// 只提交健康探针开始时观察到的故障代际，迟到探针不得清除新故障。
+export const pendingCuaProductHelperRecoveryGeneration =
+  original.pendingCuaProductHelperRecoveryGeneration;
+export const commitCuaProductHelperRecoveryGeneration =
+  original.commitCuaProductHelperRecoveryGeneration;
 
 export async function reapOrphanedHelpers(_options) {}
 

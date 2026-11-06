@@ -59,7 +59,7 @@ import { SkillsImportDialog } from "@/settings/ExternalAgentImportDialog.js";
 import { formatRemoteSkillSyncTarget } from "@/settings/RemoteSkillSyncDialog.js";
 import { RemoteSyncDialogs, shouldShowRemoteSyncActions } from "@/settings/RemoteSyncActions.js";
 import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import {
   groupScopedSkillsBySource,
   selectPluginsForScope,
@@ -177,17 +177,7 @@ export function SkillsSection({
   const { intl, locale } = useTCodeIntl();
   const platform = usePlatform();
   const baseServices = useBaseWorkspaceServices();
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
-  const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const pluginListingById = useMemo(
-    () => new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing])),
-    [availablePlugins],
-  );
-  const pluginWorkspacePath = usePluginManagementStore((state) => state.workspacePath);
-  const pluginWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
-  const pluginConfigScope = usePluginManagementStore((state) => state.configScope);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
+
   // useConfirmDialog 是纯 Zustand selector（不含 useState），放在这里不会影响 SkillsSection
   // 既有的「按 useState 调用次序」单测桩（见下方 selectedSkill 附近的注释）。
   const confirmDialog = useConfirmDialog();
@@ -203,6 +193,18 @@ export function SkillsSection({
   // 取服务，导致跨远程 host 误路由。技能读写和远端同步都改用同一 target 解析结果。
   const { pluginManagementService, skillSyncService, skillsService } =
     targetServiceResolution.services;
+  const pluginStore = useScopedPluginManagementStore(pluginManagementService);
+  const plugins = pluginStore((state) => state.plugins);
+  const installedPlugins = pluginStore((state) => state.installedPlugins);
+  const availablePlugins = pluginStore((state) => state.availablePlugins);
+  const pluginListingById = useMemo(
+    () => new Map(availablePlugins.map((plugin) => [plugin.id, plugin.listing])),
+    [availablePlugins],
+  );
+  const pluginWorkspacePath = pluginStore((state) => state.workspacePath);
+  const pluginWorkspaceIdentity = pluginStore((state) => state.workspaceIdentity);
+  const pluginConfigScope = pluginStore((state) => state.configScope);
+  const initializePlugins = pluginStore((state) => state.initialize);
   const tcodeSessionService = useTCodeSessionService(
     activeWorkspacePath ?? undefined,
     undefined,
@@ -983,6 +985,7 @@ export function SkillsSection({
         }}
       />
       <RemoteSyncDialogs
+        remoteSessionId={remoteSessionId}
         canSyncSkills={Boolean(
           targetServiceResolution.rpcReady && connectedRemoteSyncTarget && activeWorkspacePath,
         )}

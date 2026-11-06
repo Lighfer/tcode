@@ -1,3 +1,4 @@
+import type { ConversationTurnRenderUnitsPartition } from "./conversationTurnRenderUnitSelector.js";
 import type { ConversationTurnRenderUnit } from "@/v4/conversationTurnRenderUnits.js";
 
 interface ConversationTimelineLiveTailSplit {
@@ -13,16 +14,25 @@ interface ConversationTimelineLiveTailSplit {
  * 行仍归虚拟列表，避免扩大常驻 DOM。
  */
 export function splitConversationTimelineLiveTail(
-  units: readonly ConversationTurnRenderUnit[],
+  units: readonly ConversationTurnRenderUnit[] | ConversationTurnRenderUnitsPartition,
 ): ConversationTimelineLiveTailSplit {
-  const liveUnitIndex = units.length - 1;
-  const liveUnit = units[liveUnitIndex];
-  if (!liveUnit?.isRunning) {
-    return { virtualizedUnits: units, liveUnit: null, liveUnitIndex: null };
-  }
+  // 保留原数组调用；时间线用分区，使常见单尾轮场景直接复用历史引用。
+  const { history, tail } = "history" in units ? units : { history: units, tail: [] };
+  const liveUnit = tail.at(-1) ?? history.at(-1);
+  if (!liveUnit?.isRunning)
+    return {
+      virtualizedUnits: tail.length === 0 ? history : [...history, ...tail],
+      liveUnit: null,
+      liveUnitIndex: null,
+    };
   return {
-    virtualizedUnits: units.slice(0, liveUnitIndex),
+    virtualizedUnits:
+      tail.length === 0
+        ? history.slice(0, -1)
+        : tail.length === 1
+          ? history
+          : [...history, ...tail.slice(0, -1)],
     liveUnit,
-    liveUnitIndex,
+    liveUnitIndex: history.length + tail.length - 1,
   };
 }

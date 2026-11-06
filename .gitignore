@@ -70,6 +70,7 @@ packages/desktop/.e2e-cache/
 packages/desktop/.e2e-network-capture/
 .tcode-runtime/
 /.codex-runtime/
+/.agent-runtime/
 
 # TCode Hub 从源码运行或用 compose 启动时默认的数据目录（SQLite 数据库、分享与插件文件）。
 apps/tcode-hub/data/

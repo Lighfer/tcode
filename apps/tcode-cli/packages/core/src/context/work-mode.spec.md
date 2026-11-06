@@ -15,4 +15,4 @@ ContextBuilder 保留公共安全/Harness/工具/权限/上下文管理，以模
 
 参考职责与技能分层：https://github.com/anthropics/knowledge-work-plugins （Apache-2.0）；参考需求保真与来源整理：https://github.com/langchain-ai/open_deep_research/blob/main/src/open_deep_research/prompts.py （MIT）。只借鉴组织方法，不复制第三方提示词或引入框架。
 
-验收核对真实模型请求：首发/预热/旧会话/快切/重启/fork/编辑/重试、自定义角色、风格、工作流、编程与权限不回归。真实效果以合成文档、表格、三页演示、资料汇总的 8 个双模式主任务为限，检查产物内容和呈现。全部用例与证据在任务 .codex-runtime。
+验收核对真实模型请求：首发/预热/旧会话/快切/重启/fork/编辑/重试、自定义角色、风格、工作流、编程与权限不回归。真实效果以合成文档、表格、三页演示、资料汇总的 8 个双模式主任务为限，检查产物内容和呈现。全部用例与证据在任务 .agent-runtime。

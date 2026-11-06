@@ -18,6 +18,8 @@ export interface TraceContext {
   parentSpanId?: string;
   parentId?: string;
   sessionId?: SessionId;
+  /** 派生链的顶层会话；只由内部创建点写入并向下继承，不作为外联上报字段。 */
+  rootSessionId?: SessionId;
   turnId?: TurnId;
   attributes?: Record<string, string | number | boolean>;
 }
@@ -214,6 +216,7 @@ export function createChildTraceContext(
   options: {
     queryId?: QueryId;
     sessionId?: SessionId;
+    rootSessionId?: SessionId;
     turnId?: TurnId;
     attributes?: Record<string, string | number | boolean>;
   } = {},
@@ -225,6 +228,9 @@ export function createChildTraceContext(
     parentSpanId: parent.spanId,
     parentId: parent.spanId,
     sessionId: options.sessionId ?? parent.sessionId,
+    ...((options.rootSessionId ?? parent.rootSessionId)
+      ? { rootSessionId: options.rootSessionId ?? parent.rootSessionId }
+      : {}),
     turnId: options.turnId ?? parent.turnId,
     attributes: {
       ...parent.attributes,

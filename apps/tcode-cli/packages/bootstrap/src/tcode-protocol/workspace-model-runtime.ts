@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- workspace 模型协议与兼容请求处理仍集中在本文件。 */
 import { createInMemorySessionEventStore } from "@tcode/adapters/storage";
-import type { ModelSelection } from "@tcode/contracts";
+import type { ModelSelection, WorkspaceId } from "@tcode/contracts";
 import {
   tcodeProviderTestModelConnectivityParamsSchema,
   tcodeWorkspaceReadPresentationParamsSchema,
@@ -91,8 +91,11 @@ export async function createWorkspaceTCodeApp(
         ? {
             memory: {
               ...options.runtimeConfig?.memory,
-              workspaceIdentity: workspace.workspaceIdentity,
+              workspaceIdentity:
+                options.runtimeConfig?.memory?.workspaceIdentity?.trim() ||
+                workspace.workspaceIdentity,
             },
+            workspaceIdentity: workspace.workspaceIdentity as WorkspaceId,
           }
         : {}),
       // Electron/Protocol 主会话之前没有像 CLI/TUI 那样显式开启模型流式，

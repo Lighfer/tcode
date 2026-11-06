@@ -60,16 +60,15 @@ export interface SubagentSendMessageRequest {
   turnId?: TurnId;
   parentToolCallId: ToolCallId | string;
   to: string;
-  summary: string;
+  /** 只用于预览，省略时由既有消息投影使用正文首行。 */
+  summary?: string;
   message: string;
   workingDirectory: string;
   workspaceRoot: string;
   trace: TraceContext;
 }
 
-export interface SubagentSendMessageOptions {
-  signal?: AbortSignal;
-}
+export type SubagentSendMessageOptions = SubagentRunOptions;
 
 export type SubagentSendMessageDelivery = "queued" | "steered" | "resumed_background";
 
@@ -111,6 +110,8 @@ export interface SubagentTaskSnapshot {
 }
 
 export interface SubagentPort {
+  /** 取消并等待本端口所属子任务及资源，不关闭父级共享端口。 */
+  close?(): Promise<void>;
   launch(request: SubagentLaunchRequest, options?: SubagentLaunchOptions): Promise<AgentOutput>;
   run(request: SubagentRunRequest, options?: SubagentRunOptions): Promise<AgentOutput>;
   start?(

@@ -208,6 +208,8 @@ export type SessionUsageState = z.infer<typeof sessionUsageStateSchema>;
 
 // ── queue（不持久化，裁决：CLI 进程死亡即丢，客户端对账后由用户决定重发）──
 export const queueItemSchema = conversationInputIntentSchema.extend({
+  /** Host已准入身份的只读投影，不允许通过queue编辑改写。 */
+  automationId: z.string().min(1).optional(),
   dispatch: conversationInputDispatchSchema.extend({
     state: z.enum(["queued", "reserved", "promoting"]),
   }),
@@ -468,7 +470,28 @@ export const workspaceHookAdmissionStateSchema = z.object({
 });
 export type WorkspaceHookAdmissionSnapshotState = z.infer<typeof workspaceHookAdmissionStateSchema>;
 
+export const workspaceMcpAdmissionStateSchema = z.object({
+  pendingCount: z.number().int().nonnegative(),
+  bundleDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+  workspaceIdentity: z.string().min(1).optional(),
+});
+export type WorkspaceMcpAdmissionSnapshotState = z.infer<typeof workspaceMcpAdmissionStateSchema>;
+
+// 冷历史可读不代表 runtime 已可执行；缺席兼容旧发送端。
+export const runtimeInitializationSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("initializing"), attemptId: z.string().min(1) }),
+  z.object({ status: z.literal("ready"), attemptId: z.string().min(1) }),
+  z.object({
+    status: z.literal("failed"),
+    attemptId: z.string().min(1),
+    reasonCode: z.string(),
+    message: z.string(),
+  }),
+]);
+export type RuntimeInitialization = z.infer<typeof runtimeInitializationSchema>;
+
 export const conversationSnapshotSchema = z.object({
+  runtimeInitialization: runtimeInitializationSchema.optional(),
   protocolVersion: z.literal(1),
   sessionId: z.string(),
   logEpoch: z.string(),
@@ -504,6 +527,7 @@ export const conversationSnapshotSchema = z.object({
   // 旧快照/旧发送端不携带此字段 → 解析得 null,不破坏兼容性(遵守冻结规则)。
   // pendingCount === 0 时投影层置 null(提示条消失)。
   workspaceHookAdmission: workspaceHookAdmissionStateSchema.nullable().default(null),
+  workspaceMcpAdmission: workspaceMcpAdmissionStateSchema.nullable().optional(),
   // 当前 product turn 的生成指标。A 区字段，重连快照只带尾部 60 行时 header 可能不在窗口里，
   // 状态栏仍读这一份。null = 本轮还没有可展示的指标（新轮 / 切段会清空）。
   // default(null)：旧快照缺字段时解析为不展示。

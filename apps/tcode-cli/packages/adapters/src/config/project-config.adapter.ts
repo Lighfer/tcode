@@ -55,7 +55,7 @@ export function loadProjectConfigFile(
     workingDirectory?: string;
   } = {},
 ): ProjectConfigFile {
-  const result = loadFileConfig(path);
+  const result = loadFileConfig(path, { scope: "project" });
   const baseDir = getProjectConfigBaseDir(result.path);
   const diagnostics = [...result.diagnostics];
   const hooks = result.loaded ? result.config.hooks : undefined;
@@ -128,6 +128,12 @@ function normalizeProjectConfig(config: RuntimeConfigPatch, baseDir: string): Ru
         return safeConfig;
       })()
     : { ...config };
+
+  if (normalized.plugins?.dirs) {
+    // 项目文件可由仓库内容控制；目录插件含可执行代码，不能借配置加载绕过明确安装/信任路径。
+    const { dirs: _dirs, ...plugins } = normalized.plugins;
+    normalized.plugins = plugins;
+  }
 
   if (!normalized.mcp?.servers) return normalized;
 

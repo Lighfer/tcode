@@ -6,6 +6,8 @@ import {
   createPluginAgentStateId,
   parsePluginSubagentModelSelectionOverrides,
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
+  OFFICIAL_OFFICE_PLUGIN_IDS,
+  resolveOfficePluginEnabled,
   TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
   modelSelectionSchema,
   type SubagentRuntimeConfig,
@@ -257,7 +259,10 @@ async function discoverFileAgents(params: {
   return agents;
 }
 
-async function collectAgentMarkdownPaths(rootPath: string, recursive = false): Promise<string[]> {
+export async function collectAgentMarkdownPaths(
+  rootPath: string,
+  recursive = false,
+): Promise<string[]> {
   if (!(await exists(rootPath))) {
     return [];
   }
@@ -436,7 +441,7 @@ async function readEnabledPluginRecords(
   const installed = await readInstalledPluginRecords(pluginStorageRoot);
   const records = installed.filter(
     (record) =>
-      config.enabledPlugins[record.id] === true &&
+      resolveOfficePluginEnabled(config, record.id, OFFICIAL_OFFICE_PLUGIN_IDS.has(record.id)) &&
       // 卸载抑制优先于遗留的安装/启用记录，不能只在缓存兜底时检查而复活官方插件。
       !(
         record.id.endsWith(`@${TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID}`) &&
@@ -447,7 +452,12 @@ async function readEnabledPluginRecords(
   for (const cacheRoot of await scanOfficialPluginCacheRoots(pluginStorageRoot)) {
     const id = `${cacheRoot.name}@${TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID}`;
     if (seenIds.has(id) || config.suppressedBuiltins.includes(id)) continue;
-    const enabled = config.enabledPlugins[id] ?? DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS.has(id);
+    // 官方缓存与安装记录使用同一启停事实，旧聚合关闭不能在拆分后被默认值绕过。
+    const enabled = resolveOfficePluginEnabled(
+      config,
+      id,
+      DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS.has(id),
+    );
     if (!enabled) continue;
     for (const versionRoot of cacheRoot.versionRoots) {
       const manifest = await readPluginManifest(versionRoot);

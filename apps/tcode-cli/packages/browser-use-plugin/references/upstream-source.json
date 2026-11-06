@@ -1,0 +1,15 @@
+{
+  "upstream": "ZCode",
+  "version": "3.17.2",
+  "commit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "path": "apps/zcode-cli/packages/browser-use-plugin",
+  "license": "Apache-2.0",
+  "sourceClientSha256": "b07d42a9dff615c8f5d60fe615cee2a97053d9bc9283ca78679101f55cdbf517",
+  "adaptedClientSha256": "9140cc0b7f463d494705b37bd7e6a5487999e2d6f3e432af8ea4484b951f1b93",
+  "adaptations": [
+    "共享node_repl由独立node-repl-host负责；CUA仅消费显式安装Hub包，Browser不重复分发SDK",
+    "仅TCODE_PLUGIN_ROOT宿主事实，不回退其他产品变量",
+    "所有后端拒绝networkidle，保语义观察与3000ms边界",
+    "本地完整同源docs/API；生产与开发共用Browser/Host资产暂存"
+  ]
+}

@@ -1,73 +1,110 @@
-#!/usr/bin/env node
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { PLUGIN_NAME_PATTERN, fail, parseArgs, pluginManifestPath, requiredFlag } from "./lib.mjs";
+import { readFile, readdir, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 
-function usage() {
-  return [
-    "Usage:",
-    "  node validate-plugin.mjs --plugin <plugin-root>",
-    "",
-    "Checks .tcode-plugin/plugin.json and that declared skills/commands exist.",
-  ].join("\n");
+const ROOT_TOKENS = ["${CLAUDE_PLUGIN_ROOT}/", "${TCODE_PLUGIN_ROOT}/"];
+const PLACEHOLDER = /\bTODO\b|\bFIXME\b|<your[-_ ][^>]+>|YOUR_API_KEY/u;
+function outside(root, path) {
+  const value = relative(root, path);
+  return value === ".." || value.startsWith(`..${sep}`) || isAbsolute(value);
 }
-
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-try {
-  const flags = parseArgs(process.argv.slice(2));
-  if (flags.help) {
-    console.log(usage());
-    process.exit(0);
-  }
-  const pluginRoot = resolve(requiredFlag(flags, "plugin"));
-  const manifestFile = pluginManifestPath(pluginRoot);
-  if (!existsSync(manifestFile)) {
-    throw new Error(`Missing manifest: ${manifestFile}`);
-  }
-  const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
-  if (!isRecord(manifest)) throw new Error("plugin.json must be an object");
-  if (typeof manifest.name !== "string" || !PLUGIN_NAME_PATTERN.test(manifest.name)) {
-    throw new Error("plugin.json name is missing or invalid");
-  }
-  if (typeof manifest.version !== "string" || manifest.version.trim().length === 0) {
-    throw new Error("plugin.json version is required");
-  }
-
+/** 附加完整性检查，不复制 TCode 的 manifest schema。 */
+export async function preflightPlugin(path) {
+  const root = await realpath(path);
   const errors = [];
-  if (manifest.skills === "skills") {
-    const skillsRoot = resolve(pluginRoot, "skills");
-    if (!existsSync(skillsRoot)) {
-      errors.push('skills: "skills" is declared but skills/ is missing');
-    } else {
-      for (const entry of readdirSync(skillsRoot, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue;
-        const skillFile = resolve(skillsRoot, entry.name, "SKILL.md");
-        if (!existsSync(skillFile)) {
-          errors.push(`skills/${entry.name}/SKILL.md is missing`);
-        }
+  const manifestPath = await realpath(join(root, ".tcode-plugin", "plugin.json"));
+  if (outside(root, manifestPath)) return ["Manifest symlink escapes outside plugin"];
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const resources = [];
+  function inspect(value) {
+    if (typeof value === "string") {
+      if (PLACEHOLDER.test(value)) errors.push("Unresolved TODO/placeholder");
+      for (const token of ROOT_TOKENS) {
+        const offset = value.indexOf(token);
+        if (offset >= 0) resources.push(value.slice(offset + token.length).split(/["'\s]/u)[0]);
       }
+    } else if (Array.isArray(value)) value.forEach(inspect);
+    else if (value && typeof value === "object") Object.values(value).forEach(inspect);
+  }
+  inspect(manifest);
+  for (const field of ["skills", "commands", "hooks", "mcpServers"]) {
+    const value = manifest[field];
+    for (const entry of Array.isArray(value) ? value : [value])
+      if (typeof entry === "string") resources.push(entry);
+  }
+  const visited = new Set();
+  const visitedActual = new Set();
+  while (resources.length) {
+    const resource = resources.shift();
+    if (visited.has(resource)) continue;
+    visited.add(resource);
+    const candidate = resolve(root, resource);
+    if (outside(root, candidate)) {
+      errors.push(`Resource escapes outside plugin: ${resource}`);
+      continue;
+    }
+    try {
+      const actual = await realpath(candidate);
+      if (outside(root, actual)) {
+        errors.push(`Resource symlink escapes outside plugin: ${resource}`);
+        continue;
+      }
+      if (visitedActual.has(actual)) continue;
+      visitedActual.add(actual);
+      const info = await stat(actual);
+      if (info.isDirectory()) {
+        for (const entry of await readdir(actual)) {
+          if (entry !== "node_modules" && entry !== ".git") resources.push(join(resource, entry));
+        }
+      } else if (info.isFile() && /\.(?:json|md|mjs|cjs|js|ts|txt|yaml|yml|toml)$/u.test(actual)) {
+        const text = await readFile(actual, "utf8");
+        if (actual.endsWith(".json")) inspect(JSON.parse(text));
+        else if (PLACEHOLDER.test(text)) errors.push(`Unresolved placeholder: ${resource}`);
+      }
+    } catch (error) {
+      errors.push(`Resource unavailable: ${resource}: ${error.message}`);
     }
   }
-
-  if (errors.length > 0) {
-    throw new Error(errors.join("\n"));
-  }
-
-  console.log(
-    JSON.stringify(
-      {
-        ok: true,
-        name: manifest.name,
-        version: manifest.version,
-        manifest: manifestFile,
-      },
-      null,
-      2,
-    ),
-  );
-} catch (error) {
-  fail(error);
+  return errors;
 }
+export async function validatePlugin(path, cli = "tcode") {
+  const errors = await preflightPlugin(path);
+  if (errors.length) throw new Error(errors.join("\n"));
+  const nodeEntry = /\.[cm]?js$/u.test(cli);
+  if (process.platform === "win32" && /\.cmd$/iu.test(cli))
+    throw new Error("Use --cli with tcode.exe or the CLI JavaScript entrypoint on Windows");
+  const args = [...(nodeEntry ? [cli] : []), "plugins", "validate", resolve(path)];
+  const code = await new Promise((accept, reject) => {
+    const child = spawn(nodeEntry ? process.execPath : cli, args, {
+      stdio: "inherit",
+      shell: false,
+    });
+    child.once("error", reject);
+    child.once("close", (exitCode) => accept(exitCode ?? 1));
+  });
+  if (code !== 0) throw new Error(`TCode plugin validation failed (${code})`);
+}
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { cli: { type: "string" }, plugin: { type: "string" } },
+  });
+  const legacy = values.plugin !== undefined;
+  if ((legacy && positionals.length !== 0) || (!legacy && positionals.length !== 1))
+    throw new Error(
+      "Usage: node validate-plugin.mjs <plugin-path> [--cli tcode-executable-or-js-entry]",
+    );
+  const path = values.plugin ?? positionals[0];
+  if (legacy && !values.cli) {
+    const errors = await preflightPlugin(path);
+    if (errors.length) throw new Error(errors.join("\n"));
+    console.log(JSON.stringify({ pluginRoot: resolve(path), valid: true }));
+  } else await validatePlugin(path, values.cli);
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });

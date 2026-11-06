@@ -64,3 +64,9 @@ export const TCODE_ARMS_RUM_ENDPOINT =
 export function mapTCodeEnvToArmsRumEnv(runtimeEnv: TCodeRuntimeEnv): ArmsRumEnv {
   return runtimeEnv !== "development" && TCODE_ENV === "production" ? "prod" : "local";
 }
+/** Main 提供的真实 Electron 宿主版本；独立 Agent 仅用于内网插件兼容选择，不作为授权。 */
+export const TCODE_HOST_ELECTRON_VERSION_ENV = "TCODE_HOST_ELECTRON_VERSION";
+/** 消费方明确支持CUA终态原因字段；仅作旧strict消息形状协商，不作为授权。 */
+export const TCODE_CUA_TERMINATION_REASON_SUPPORTED_ENV = "TCODE_CUA_TERMINATION_REASON_SUPPORTED";
+/** 由新消费方最后注入，旧strict解析端默认不接收物理Runtime代际字段。 */
+export const TCODE_CUA_RUNTIME_LIFECYCLE_SUPPORTED_ENV = "TCODE_CUA_RUNTIME_LIFECYCLE_SUPPORTED";

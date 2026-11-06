@@ -1,5 +1,4 @@
 import { release as readPlatformRelease } from "node:os";
-import { applyDesktopTrayUnreadBadge } from "./desktopTray.js";
 import { getDatabaseStartupPortPayload } from "./databaseStartupRelay.js";
 import { randomUUID } from "node:crypto";
 import { app, BrowserWindow, Menu, MessageChannelMain, nativeImage } from "electron";
@@ -356,7 +355,6 @@ export function syncApplicationUnreadBadge(
     },
     applyOverlay: (label) => applyWindowsTaskbarOverlay(label, locale),
   });
-  applyDesktopTrayUnreadBadge(totalUnreadCount);
 }
 
 export function handleWindowUnreadCountSync(

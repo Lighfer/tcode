@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,22 +10,26 @@ import { adaptWindowsHelper } from "./adapt-windows-helper.mjs";
 import { buildWindowsAutomationBridge } from "./build-windows-bridge.mjs";
 import { fileURLToPath } from "node:url";
 import { extractComputerUseSource } from "./source-archive.mjs";
+import { resolveComputerUseArchive } from "../source-assets.mjs";
 
 const require = createRequire(new URL("../../packages/services/package.json", import.meta.url));
 const { ZipFile } = require("yazl");
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-export async function packageComputerUsePlugin({ source, output, version = "0.6.5" }) {
+export async function packageComputerUsePlugin({ source, output, version = "0.6.6" }) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("插件版本必须为已确认的三段式版本号");
-  if (version === "0.6.4")
-    throw new Error("0.6.4 已发布；修复内容必须使用已确认的新版本，不能重建替换原包");
+  if (["0.6.4", "0.6.5"].includes(version)) throw new Error(`${version} 已发布；不能重建替换原包`);
   const out = resolve(output);
+  if (existsSync(join(out, `computer-use-${version}-win32-x64.zip`)))
+    throw new Error("目标插件 ZIP 已存在，请使用新的隔离输出目录，不覆盖既有产物");
+  const { source: upstreamSource } = await resolveComputerUseArchive("upstream");
   await mkdir(out, { recursive: true });
   // 换机后没有仓库外的提取目录；默认从 Git 固定输入还原，显式来源保留原有布局。
   const sourceRoot =
     source ?? (await extractComputerUseSource(await mkdtemp(join(out, ".inputs-"))));
   const extracted = resolve(sourceRoot, "computer-use-extracted");
   const root = join(out, `computer-use-${version}`);
+  if (existsSync(root)) throw new Error("目标插件目录已存在，拒绝混入旧构建文件");
   await mkdir(root, { recursive: true });
   const records = [];
   for (const [from, to] of [
@@ -43,10 +47,17 @@ export async function packageComputerUsePlugin({ source, output, version = "0.6.
       });
   }
   await mkdir(join(root, "scripts"), { recursive: true });
+  if (
+    sha256(await readFile(join(root, "runtime/helper/build/Release/ax_native.node"))) !==
+    "11f8bc9c053636fd7199a1e5802a82df652db6bf5ae232165bc530da7530b534"
+  )
+    throw new Error("原版 Windows x64 原生模块来源哈希不符");
   const sdkSource = await readFile(
     join(extracted, "packages/zcode-cua-plugin/scripts/computer-use-client.mjs"),
     "utf8",
   );
+  if (sha256(sdkSource) !== "ac513cad366cf3a5c07cfce28b5a53a9f9f9cf707bbf2d7bb3194182bbabef4a")
+    throw new Error("原版 Computer Use SDK 来源哈希不符");
   const sdk = sdkSource.replaceAll(
     'Symbol.for("zcode.node-repl.computer-use-bridge")',
     'Symbol.for("tcode.node-repl.computer-use-bridge")',
@@ -93,6 +104,17 @@ export async function packageComputerUsePlugin({ source, output, version = "0.6.
       adaptations: ["项目所有者批准的 Windows 修复适配源码"],
     });
   }
+  const ghostSessionSource = fileURLToPath(
+    new URL("../../packages/tcode-cua/windows-ghost-session.cjs", import.meta.url),
+  );
+  const ghostSessionBytes = await readFile(ghostSessionSource);
+  await writeFile(join(bridgeDirectory, "windows-ghost-session.cjs"), ghostSessionBytes);
+  records.push({
+    file: "runtime/helper/dist/tcode/windows-ghost-session.cjs",
+    source: "packages/tcode-cua/windows-ghost-session.cjs",
+    sourceSha256: sha256(ghostSessionBytes),
+    adaptations: ["继承父子IPC严格生命周期契约；现有协调器唯一状态所有者"],
+  });
   const bridgeBuild = await buildWindowsAutomationBridge(
     join(bridgeDirectory, "windows-uia-bridge.exe"),
   );
@@ -143,7 +165,7 @@ export async function packageComputerUsePlugin({ source, output, version = "0.6.
   );
   await writeFile(
     join(root, "SOURCE-NOTICE.md"),
-    `# 来源与适配\n\n组件来自项目所有者提供的 ZCode 3.14.5 Windows x64 安装包。原版插件和 Computer Use 组件版本为 0.6.3；TCode 分发插件版本为 ${version}。原版插件清单声明 MIT，依赖自身的许可文件随包保留。完整来源清单、原文件和适配文件哈希见 provenance.json。\n\nWindows helper 沿用原版命名管道和控制协议；ax_native.node 未修改。项目所有者批准的三项修复为：按当前窗口树校验过期元素；使用 Windows UI Automation / EM_SETSEL 正确设置文本选区；粘贴等待剪贴板读取确认再恢复原内容。随包 windows-uia-bridge.exe 的 C# 源码、编译器版本及哈希单独记录；使用 Windows 自带 .NET Framework 4.x 和 UI Automation，不下载依赖。新增源码按本仓库 LICENSE 分发。\n\n原版 Windows 连接鉴权缺口按项目所有者决定保留，不能作为鉴权校验通过。macOS PiP 不在本包 Windows 功能承诺内。安装后默认关闭；启用和执行过程不下载运行依赖。\n`,
+    `# 来源与适配\n\n组件来自项目所有者提供的 ZCode ${upstreamSource.version} Windows x64 安装包（官方来源和签名见 provenance.json）。原版插件和 Computer Use 组件版本为 ${upstreamSource.componentVersion}；TCode 分发插件版本为 ${version}。原版插件清单声明 MIT，依赖自身的许可文件随包保留。完整来源清单、原文件和适配文件哈希见 provenance.json。\n\nWindows helper 沿用原版命名管道和控制协议；ax_native.node 未修改。项目所有者批准的三项修复为：按当前窗口树校验过期元素；使用 Windows UI Automation / EM_SETSEL 正确设置文本选区；粘贴等待剪贴板读取确认再恢复原内容。随包 windows-uia-bridge.exe 的 C# 源码、编译器版本及哈希单独记录；使用 Windows 自带 .NET Framework 4.x 和 UI Automation，不下载依赖。新增源码按本仓库 LICENSE 分发。\n\nWindows 多会话光标收尾额外复用既有会话协调器：仅当前父进程继承IPC接受原生命周期事件，保会话ID、事件ID、序号与真实取消原因。物理runtime-retired只隐藏可恢复逻辑组，永久session-closed才移除；新实例绑定不改原生组。真实Runtime实例身份经原请求命名空间和主线程账本进入原scope，capture及原生派发只在同一会话记录保存当次归属；迟到旧终态不能隐藏新实例动作，复用旧截图引用的move同样记录。三处库上下文白名单适配单独记录哈希，外层SDK除既有桥接Symbol改名外不变。不通过公开命名管道新增控制入口，不启用macOS PiP。原版 Windows 连接鉴权缺口按项目所有者决定保留，不能作为鉴权校验通过。macOS PiP 不在本包 Windows 功能承诺内。安装后默认关闭；启用和执行过程不下载运行依赖。\n`,
   );
   const integrity = {};
   for (const path of await files(root)) {
@@ -155,20 +177,17 @@ export async function packageComputerUsePlugin({ source, output, version = "0.6.
     schemaVersion: 1,
     pluginId: "computer-use@tcode-hub",
     pluginVersion: version,
-    minimumClientVersion: "0.0.11",
+    minimumClientVersion: "0.0.18",
     platform: "win32",
     arch: "x64",
-    electronVersion: "41.0.3",
+    electronVersion: upstreamSource.electronVersion,
     runtimeEntry: "runtime/computer-use.mjs",
     sdkEntry: "scripts/computer-use-client.mjs",
     helperEntry: "runtime/helper/dist/windows-helper.js",
     nativeAddon: "runtime/helper/build/Release/ax_native.node",
-    source: { application: "ZCode", version: "3.14.5", componentVersion: "0.6.3" },
+    source: upstreamSource,
     files: integrity,
   };
-  // 安装包的已核验哈希独立记录，不以适配后的文件哈希替代原始来源证据。
-  runtimeManifest.source.installerSha256 =
-    "50dd7533bc2f64ffd762465aa825072dd3f801e80027f3dc96a07cdf413f816e";
   await writeFile(
     join(root, "computer-use-runtime.json"),
     JSON.stringify(runtimeManifest, null, 2) + "\n",
@@ -211,8 +230,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { values } = parseArgs({
     options: {
       source: { type: "string" },
-      version: { type: "string", default: "0.6.5" },
-      out: { type: "string", default: ".codex-runtime/artifacts/computer-use" },
+      version: { type: "string", default: "0.6.6" },
+      out: { type: "string", default: ".agent-runtime/artifacts/computer-use" },
     },
   });
   console.log(

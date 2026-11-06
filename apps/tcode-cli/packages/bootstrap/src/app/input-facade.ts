@@ -52,6 +52,8 @@ interface CreateInputFacadeDeps {
   runtime: AgentRuntime;
   sessionId: SessionId;
   traceContext: TraceContext;
+  /** 原App绑定的workspace，不随工具cwd或会话输入改变。 */
+  workspace?: { workspacePath: string; workspaceIdentity?: string };
 }
 
 export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
@@ -93,6 +95,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
     const entry = await deps.inputHistoryStore.recallPreviousInputHistory({
       projectID: deps.runtime.getProjectId(),
       skip,
+      workspace: deps.workspace,
     });
     return await materializeInputHistoryEntry(entry, deps.artifactStore);
   };

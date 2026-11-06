@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import { OFFICIAL_RUNTIME_PLUGIN_ASSETS } from "./official-runtime-plugin-assets.mjs";
 import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "./official-content-plugin-assets.mjs";
+import { BUNDLED_NPM_VERSION, stageBundledNpm } from "./bundled-npm-assets.mjs";
 
 // 桌面打包态的 agent 运行时资产：把 agent 的 JS bundle（tcode.cjs）放进 bundled-agents/<platform>/glm，
 // 由 app 内置的 Electron Node runtime（ELECTRON_RUN_AS_NODE）执行，替代以前随包内置的独立 Node 二进制。
@@ -12,7 +14,7 @@ import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "./official-content-plugin-assets
 //
 // 远端（SSH/WSL/Docker）没有 Electron，仍走 prepare:remote-assets 的原生二进制，互不影响。
 
-import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { access, cp, mkdir } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import process from "node:process";
@@ -72,47 +74,13 @@ const platformKey = `${platform}-${arch}`;
 
 const glmDir = resolve(desktopRoot, "bundled-agents", platformKey, "glm");
 // tcode.cjs / .node-bundle-meta.json 的落点由 stage-agent-bundle.mjs 自己解析（同源）。
-// node_repl 宿主抽成独立包
-// @tcode/node-repl-host 之后，browser-use 不再产出 dist/mcp/server.js，CUA 资产
-// （docs/computer-use.md、scripts/computer-use-client.mjs）也已归 @tcode/tcode-cua-plugin。
-// 这份清单当时漏改，打包准备阶段照旧去 browser-use 要那三个文件，直接 missing runtime 挂掉。
-// dev 链路走的是 scripts/build-desktop-agent-cli.mjs 的 requiredDevPluginRuntimeBuilds（那份改对了），
-// 两份平行清单各自维护，所以 dev 测不出来 —— 权威归属见 bootstrap/official-plugin-definitions.ts。
-const browserUseRequiredRuntimePaths = [
-  "scripts/browser-client.mjs",
-  "docs/api.json",
-  "docs/documents.json",
-  "docs/overview.md",
-  // documents.json 已暴露 recording lookup，桌面安装包不能复用缺少正文的 runtime。
-  "docs/recording.md",
-  "docs/workflow.md",
-  "skills/control-browser/SKILL.md",
-  "skills/web-gui-tester/SKILL.md",
-];
+// Browser Use 与共享 REPL 的复制清单由开发与生产暂存共用；构建元数据同源。
 const officialPluginPackages = [
-  {
-    // browser-use 只携带自己的 client script 与 skill/docs；node_repl MCP runtime 归
-    // @tcode/node-repl-host（见上方常量注释）。
-    packageName: "@tcode/browser-use-plugin",
-    relativePath: "apps/tcode-cli/packages/browser-use-plugin",
-    requiresRuntime: true,
-    requiredRuntimePaths: browserUseRequiredRuntimePaths,
-    runtimeBuildScript: "scripts/build.mjs",
-    stagedPath: "packages/browser-use-plugin",
-  },
-
-  {
-    // node_repl 宿主：Browser Use 与 Computer Use 共用的 MCP runtime，本轮抽成独立包。
-    // 它没有 listing（不进插件市场展示面），但生产包首启 seed 必须拿到它的 dist runtime，
-    // 否则 bua/cua 任一开启时都会连不上 node_repl。
-    packageName: "@tcode/node-repl-host",
-    relativePath: "apps/tcode-cli/packages/node-repl-host",
-    requiresRuntime: true,
-    requiredRuntimePaths: ["dist/mcp/server.js"],
-    runtimeBuildScript: "scripts/build.mjs",
-    stagedPath: "packages/node-repl-host",
-  },
-  ...OFFICIAL_CONTENT_PLUGIN_ASSETS.map((plugin) => ({ ...plugin, requiresRuntime: false })),
+  ...OFFICIAL_RUNTIME_PLUGIN_ASSETS,
+  ...OFFICIAL_CONTENT_PLUGIN_ASSETS.map((plugin) => ({
+    ...plugin,
+    requiresRuntime: plugin.requiresRuntime === true,
+  })),
 ];
 // 随 CLI 内置的技能包（不是插件）：bootstrap 的 resolveBundledSkillRoots 沿官方插件同款候选目录
 // 在 tcode.cjs 旁找 packages/bundled-skills 并原地读取。漏 stage 它，桌面包的 /workflow 会展开成
@@ -195,10 +163,16 @@ function buildOfficialPluginRuntimes() {
 
 function buildOfficialPluginRuntimeForBootstrap(plugin) {
   const pluginRoot = resolve(repoRoot, plugin.relativePath);
-  const hasCompleteRuntime = plugin.requiredRuntimePaths.every((relativePath) =>
-    existsSync(resolve(pluginRoot, ...relativePath.split("/"))),
+  const hasCompleteRuntime = plugin.requiredRuntimePaths.every(
+    (relativePath) =>
+      existsSync(resolve(pluginRoot, ...relativePath.split("/"))) &&
+      statSync(resolve(pluginRoot, ...relativePath.split("/"))).isFile(),
   );
-  if (plugin.packageName !== BROWSER_USE_PLUGIN_PACKAGE_NAME && hasCompleteRuntime) {
+  if (
+    plugin.packageName !== BROWSER_USE_PLUGIN_PACKAGE_NAME &&
+    !plugin.packageName?.match(/\/(?:documents|pdf|presentations|spreadsheets)-plugin$/) &&
+    hasCompleteRuntime
+  ) {
     console.log(
       `[prepare:agent-bundle] reuse existing official plugin runtime: ${plugin.packageName}`,
     );
@@ -210,10 +184,12 @@ function buildOfficialPluginRuntimeForBootstrap(plugin) {
   // 这里仅在 bootstrap 开关下用当前 Node 直接执行等价 tsc + build-mcp，不改变插件自身 build 脚本。
   // browser-use 的 server 与 browser-client 是同一发布对；即使旧 server.js 存在也必须重建，
   // 否则会把旧 server 与当前 client（或缺失 client）一起 stage 到桌面安装包。
-  runCommand(process.execPath, ["../../node_modules/typescript/bin/tsc"], {
-    cwd: pluginRoot,
-    env: process.env,
-  });
+  if (plugin.runtimeTypecheck !== false) {
+    runCommand(process.execPath, ["../../node_modules/typescript/bin/tsc"], {
+      cwd: pluginRoot,
+      env: process.env,
+    });
+  }
   runCommand(process.execPath, [plugin.runtimeBuildScript], {
     cwd: pluginRoot,
     env: process.env,
@@ -224,7 +200,7 @@ function assertOfficialPluginRuntime(plugin) {
   const pluginRoot = resolve(repoRoot, plugin.relativePath);
   for (const relativePath of plugin.requiredRuntimePaths) {
     const runtimePath = resolve(pluginRoot, ...relativePath.split("/"));
-    if (!existsSync(runtimePath)) {
+    if (!existsSync(runtimePath) || !statSync(runtimePath).isFile()) {
       throw new Error(`[prepare:agent-bundle] missing official plugin runtime: ${runtimePath}`);
     }
   }
@@ -256,9 +232,12 @@ function stageOfficialPlugins() {
         filter: shouldCopyOfficialPluginAsset,
       });
     }
-    for (const relativePath of plugin.requiredSeedPaths ?? []) {
+    for (const relativePath of [
+      ...(plugin.requiredSeedPaths ?? []),
+      ...(plugin.requiredRuntimePaths ?? []),
+    ]) {
       const stagedAssetPath = resolve(targetRoot, ...relativePath.split("/"));
-      if (!existsSync(stagedAssetPath)) {
+      if (!existsSync(stagedAssetPath) || !statSync(stagedAssetPath).isFile()) {
         throw new Error(
           `[prepare:agent-bundle] missing staged official plugin seed asset: ${stagedAssetPath}`,
         );
@@ -297,3 +276,5 @@ buildOfficialPluginRuntimes();
 stageBundle();
 stageOfficialPlugins();
 await stageBundledSkillPack();
+const npmRoot = await stageBundledNpm({ glmDir, repoRoot });
+console.log(`[prepare:agent-bundle] staged npm@${BUNDLED_NPM_VERSION} into ${npmRoot}`);

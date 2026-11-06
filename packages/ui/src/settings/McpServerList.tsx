@@ -66,12 +66,18 @@ function McpServerItem({
   onEdit,
   onToggle,
   onOpenAuthorization,
+  onSetWorkspaceTrust,
+  trustAvailable,
+  changingTrustServerId,
   hideMetadata,
 }: {
   server: TCodeMcpServer;
   onEdit: (server: TCodeMcpServer) => void;
   onToggle: (id: string, enabled: boolean) => void;
   onOpenAuthorization?: (server: TCodeMcpServer) => void;
+  onSetWorkspaceTrust?: (server: TCodeMcpServer) => void;
+  trustAvailable?: boolean;
+  changingTrustServerId?: string | null;
   hideMetadata: boolean;
 }) {
   const { intl } = useTCodeIntl();
@@ -85,15 +91,17 @@ function McpServerItem({
   });
   const statusReason = intl.formatMessage({
     id:
-      server.status === "error"
-        ? resolveMcpFailureMessageId(server.failureKind)
-        : server.status === "connected"
-          ? "settings.mcp.status.connectedReason"
-          : server.status === "connecting"
-            ? "settings.mcp.status.connectingReason"
-            : server.status === "disconnected"
-              ? "settings.mcp.status.disconnectedReason"
-              : "settings.mcp.status.unknownReason",
+      server.status === "untrusted"
+        ? "settings.mcp.trust.pending"
+        : server.status === "error"
+          ? resolveMcpFailureMessageId(server.failureKind)
+          : server.status === "connected"
+            ? "settings.mcp.status.connectedReason"
+            : server.status === "connecting"
+              ? "settings.mcp.status.connectingReason"
+              : server.status === "disconnected"
+                ? "settings.mcp.status.disconnectedReason"
+                : "settings.mcp.status.unknownReason",
   });
 
   const description = server.config.url
@@ -133,11 +141,45 @@ function McpServerItem({
           )}
         </div>
         <div className="mt-1 truncate text-ui-sm text-foreground-subtle">{description}</div>
+        {server.scope === "workspace" && server.workspaceTrust ? (
+          <div className="mt-1 text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({
+              id: server.workspaceTrust.trusted
+                ? "settings.mcp.trust.approved"
+                : "settings.mcp.trust.pending",
+            })}
+          </div>
+        ) : null}
         {server.status === "error" ? (
           <McpFailurePresentation error={server.error} failureKind={server.failureKind} />
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        {server.scope === "workspace" && server.workspaceTrust ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!trustAvailable || Boolean(changingTrustServerId)}
+            title={
+              !trustAvailable
+                ? intl.formatMessage({ id: "settings.mcp.trust.unavailable" })
+                : undefined
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              onSetWorkspaceTrust?.(server);
+            }}
+          >
+            {changingTrustServerId === server.id ? (
+              <Loader2Icon className="size-3 animate-spin" aria-hidden="true" />
+            ) : null}
+            {intl.formatMessage({
+              id: server.workspaceTrust.trusted
+                ? "settings.mcp.trust.revoke"
+                : "settings.mcp.trust.review",
+            })}
+          </Button>
+        ) : null}
         {canOpenAuthorization && (
           <Button
             variant="link"
@@ -171,6 +213,9 @@ export function McpServerList({
   onEdit,
   onToggle,
   onOpenAuthorization,
+  onSetWorkspaceTrust,
+  trustAvailable,
+  changingTrustServerId,
   emptyTitle,
   emptyDescription,
   hideMetadata = false,
@@ -180,6 +225,9 @@ export function McpServerList({
   onEdit: (server: TCodeMcpServer) => void;
   onToggle: (id: string, enabled: boolean) => void;
   onOpenAuthorization?: (server: TCodeMcpServer) => void;
+  onSetWorkspaceTrust?: (server: TCodeMcpServer) => void;
+  trustAvailable?: boolean;
+  changingTrustServerId?: string | null;
   emptyTitle: string;
   emptyDescription: string;
   hideMetadata?: boolean;
@@ -213,6 +261,9 @@ export function McpServerList({
           onEdit={onEdit}
           onToggle={onToggle}
           onOpenAuthorization={onOpenAuthorization}
+          onSetWorkspaceTrust={onSetWorkspaceTrust}
+          trustAvailable={trustAvailable}
+          changingTrustServerId={changingTrustServerId}
           hideMetadata={hideMetadata}
         />
       )}

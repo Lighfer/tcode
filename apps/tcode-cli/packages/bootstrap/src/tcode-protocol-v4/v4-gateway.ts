@@ -1,3 +1,9 @@
+import { resolveQueryRowTarget } from "./gateway-command-context.js";
+import { toShareStatFault } from "./gateway-attachment-fault.js";
+import { V4CommandNotImplementedError, V4CommandNoopError } from "./gateway-command-errors.js";
+export { V4CommandNotImplementedError, V4CommandNoopError } from "./gateway-command-errors.js";
+import { toRuntimeTurnId, rowTargetActionForCommand } from "./gateway-command-context.js";
+import { runSessionInitializationFlight } from "./session-initialization-flight.js";
 import { WORKFLOW_RUN_EVENTS_PAGE_LIMITS } from "@tcode/shared/tcode-protocol-v4";
 import type {
   DynamicWorkflowRunArtifactItemsResult,
@@ -29,10 +35,9 @@ import type {
   SessionEvent,
   TargetChangedPayload,
   TurnId,
-  FileSystemErrorCode,
 } from "@tcode/contracts";
 import type { ConversationSnapshot } from "@tcode/shared/tcode-protocol-v4";
-import { SessionEventType, isFileSystemPortError } from "@tcode/contracts";
+import { SessionEventType } from "@tcode/contracts";
 import type { TCodeWorkspaceRef } from "@tcode/shared";
 import { extractMarkdownArtifactImageRefs } from "@tcode/shared";
 import type {
@@ -80,7 +85,6 @@ import {
   PROTOCOL_V4_LIMITS,
   TCODE_ATTACHMENT_FAULT_CODES,
   TCodeAttachmentFaultError,
-  readTCodeAttachmentFaultCode,
   encodeTopicWireFrames,
   commandsQueryParamsSchema,
   commandsQueryResultSchema,
@@ -151,27 +155,6 @@ import { ConversationTelemetryFactNormalizer } from "./conversation-telemetry-fa
 import { CuaPermissionObservationNormalizer } from "./cua-permission-observation.js";
 import { V4CapabilityUnsupportedError } from "./commands/handlers/interaction-background.js";
 
-function toRuntimeTurnId(turnId: string | null): TurnId | null {
-  // conversation projection 为了 row 索引用 string 保存 product turnId；
-  // 离开 gateway 调 runtime 文件摘要/回退能力时，需要恢复 contracts 的品牌类型。
-  return turnId as TurnId | null;
-}
-
-function rowTargetActionForCommand(
-  type: CommandEnvelope["type"],
-): ConversationRowTargetAction | null {
-  switch (type) {
-    case "forkAssistant":
-    case "editUserQuery":
-    case "retryTurn":
-    case "applyFileRewind":
-    case "setAssistantFeedback":
-      return type;
-    default:
-      return null;
-  }
-}
-
 interface PersistedEventsLoadResult {
   events: SessionEvent[];
   synthesized: boolean;
@@ -222,6 +205,7 @@ export interface V4GatewayHost {
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
     additionalDirectories?: string[],
+    retryInitialization?: boolean,
   ): Promise<ColdSessionResumeOutcome>;
   /**
    * 下行物理帧出口（宿主负责投递：stdio notification / MessagePort / ws）。
@@ -544,28 +528,6 @@ function defaultLogEpoch(): string {
 
 function artifactRefBelongsToSession(ref: string, sessionId: string): boolean {
   return ref.startsWith(`tcode-artifact://${encodeURIComponent(sessionId)}/`);
-}
-
-/** 附件在文件系统层「确定不存在」的错误码集合。 */
-const MISSING_ATTACHMENT_FS_CODES = new Set<FileSystemErrorCode>([
-  "not_found",
-  "is_directory",
-  "not_file",
-]);
-
-/**
- * 把 host / FileSystemPort 抛出的错误归一成带稳定码的附件 fault。
- * host 已经给出结构化 fault 码时原样透传，其余按 FileSystemPortError.code 判定；
- * 都不匹配则保持原错误，让上层按「未知」处理，而不是猜成确定分类。
- */
-function toShareStatFault(error: unknown): unknown {
-  if (readTCodeAttachmentFaultCode(error)) return error;
-  if (isFileSystemPortError(error) && MISSING_ATTACHMENT_FS_CODES.has(error.code)) {
-    return new TCodeAttachmentFaultError(TCODE_ATTACHMENT_FAULT_CODES.shareStatNotFound, {
-      cause: error,
-    });
-  }
-  return error;
 }
 
 export class ConversationV4Gateway {
@@ -1406,14 +1368,19 @@ export class ConversationV4Gateway {
     // - 有 publisher 且事件日志完整（流式 live）→ 保留，重放会双计且打断流。
     const restoreStartedAt = performance.now();
     const existingReady = this.readyFlights.get(sessionId);
+    const initialization = this.publishers.get(sessionId)?.getSnapshot().runtimeInitialization;
+    const retryFailedInitialization =
+      initialization?.status === "failed" &&
+      params.retryInitialization === initialization.attemptId;
     const publisher = existingReady
       ? await existingReady
-      : !isLiveConversation
+      : !isLiveConversation || retryFailedInitialization
         ? await this.ensureColdReadyPublisher(
             sessionId,
             params.resumeThoughtLevel,
             params.workspace,
             params.additionalDirectories,
+            retryFailedInitialization,
           )
         : await this.hydratePublisher(sessionId);
     const cliSessionRestoreMs = !isLiveConversation
@@ -1916,7 +1883,7 @@ export class ConversationV4Gateway {
       : !this.hasLiveConversation(params.sessionId)
         ? await this.ensureColdReadyPublisher(params.sessionId)
         : await this.hydratePublisher(params.sessionId);
-    const resolution = this.resolveQueryRowTarget(publisher, params, "fileChanges");
+    const resolution = resolveQueryRowTarget(publisher, params, "fileChanges");
     const messageIds = resolution.messageIds ?? [];
     const targetTurnId = toRuntimeTurnId(resolution.row.turnId);
     return this.host.getConversationFileChanges(
@@ -1947,7 +1914,7 @@ export class ConversationV4Gateway {
       : !this.host.sessionExists(params.sessionId)
         ? await this.ensureColdReadyPublisher(params.sessionId)
         : await this.hydratePublisher(params.sessionId);
-    const resolution = this.resolveQueryRowTarget(publisher, params, "fileRewindPreview");
+    const resolution = resolveQueryRowTarget(publisher, params, "fileRewindPreview");
     const messageIds = resolution.messageIds ?? [];
     const targetTurnId = toRuntimeTurnId(resolution.row.turnId);
     return this.host.previewConversationFileRewind(
@@ -1956,23 +1923,6 @@ export class ConversationV4Gateway {
       messageIds,
       targetTurnId,
     );
-  }
-
-  private resolveQueryRowTarget(
-    publisher: ConversationTopicPublisher,
-    params: {
-      target: ConversationRowTarget;
-      baseRevision: number;
-      baseLogEpoch: string;
-    },
-    action: "fileChanges" | "fileRewindPreview",
-  ): Extract<ReturnType<ConversationTopicPublisher["resolveRowActionTarget"]>, { ok: true }> {
-    const snapshot = publisher.getSnapshot();
-    if (params.baseLogEpoch !== snapshot.logEpoch) throw new Error("proto.staleLogEpoch");
-    if (params.baseRevision !== snapshot.revision) throw new Error("proto.staleRevision");
-    const resolution = publisher.resolveRowActionTarget(params.target, action);
-    if (!resolution.ok) throw new Error(resolution.reasonCode);
-    return resolution;
   }
 
   /** begin 只 admission metadata，不解码/暂存 full payload。 */
@@ -2696,6 +2646,14 @@ export class ConversationV4Gateway {
 
   /** 会话关闭：清 publisher 与其全部订阅调度；hydration 标记同清（重开走冷启动重建）；
    *  并从其 workspace index 移除该会话（session.removed 推给列表订阅者）。 */
+  /** 永久清理已成功后移除所有列表投影，不依赖目标会话仍在驻留注册表。 */
+  forgetIndexedSession(sessionId: string): void {
+    for (const workspaceId of this.indexPublishers.keys()) {
+      if (this.indexPublishers.get(workspaceId)?.removeSession(sessionId))
+        this.flushIndex(workspaceId);
+    }
+  }
+
   disposeSession(sessionId: string): void {
     this.cleanupSessionRuntime(sessionId, {
       clearCommandInbox: false,
@@ -2850,7 +2808,6 @@ export class ConversationV4Gateway {
     this.detachedChildrenByParent.clear();
     this.detachedTerminalAt.clear();
     this.projectionFaultedSessions.clear();
-    this.coldResume.clear();
     this.indexPublishers.dispose();
     this.configPublishers.clear();
     this.pausedConnections.clear();
@@ -2905,22 +2862,68 @@ export class ConversationV4Gateway {
     }
   }
 
-  /**
-   * 冷恢复 READY 只在明确需要 activation 的入口创建；hydratePublisher 保持 projection-only。
-   * 注册 promise 早于 activation，避免 record 提前入册后并发 command/query 越过恢复水位。
-   */
+  /** 初始化与冷恢复复用现有 flight；ready 只在真实配置和水合完成后发布。 */
+  runSessionInitialization<T>(
+    sessionId: string,
+    initialize: () => Promise<T>,
+    hydrate: (value: T) => Promise<ConversationTopicPublisher> = () =>
+      this.hydratePublisher(sessionId),
+  ): Promise<T> {
+    return runSessionInitializationFlight({
+      sessionId,
+      initialize,
+      hydrate,
+      flights: this.readyFlights,
+      isDisposed: () => this.disposed,
+      ensurePublisher: () => this.ensurePublisher(sessionId),
+      publish: (publisher, state) => this.setInitialization(sessionId, publisher, state),
+    });
+  }
+
+  /** 创建失败回收record时保留该flight与失败投影；不让半初始化实例继续接受命令。 */
+  isSessionInitializing(sessionId: string): boolean {
+    return this.readyFlights.has(sessionId);
+  }
+
+  private setInitialization(
+    sessionId: string,
+    publisher: ConversationTopicPublisher,
+    state: NonNullable<ConversationSnapshot["runtimeInitialization"]>,
+  ): void {
+    publisher.setRuntimeInitialization(state);
+    const sequence = this.rawSequenceStates.get(sessionId);
+    if (sequence) {
+      sequence.lastTransportSeq = publisher.getSnapshot().seq;
+      sequence.offset = sequence.lastTransportSeq - sequence.sourceEventSeq;
+    }
+    for (const connectionId of new Set(
+      [...this.flushStates.values()]
+        .filter((entry) => entry.sessionId === sessionId)
+        .map((entry) => entry.connectionId),
+    )) {
+      if (!this.pausedConnections.has(connectionId)) this.flushConnection(connectionId);
+    }
+  }
+
   private ensureColdReadyPublisher(
     sessionId: string,
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
     additionalDirectories?: string[],
+    retryInitialization?: boolean,
   ): Promise<ConversationTopicPublisher> {
     // 先登记同一个 READY，再开始所有耗时工作。
-    return createColdSessionReadyOperation(
-      this.coldResume,
-      [sessionId, resumeThoughtLevel, workspace, additionalDirectories],
-      (messages) => this.hydratePublisher(sessionId, messages),
-      this.readyFlights,
+    const existing = this.readyFlights.get(sessionId);
+    if (existing) return existing;
+    return this.runSessionInitialization(
+      sessionId,
+      () =>
+        createColdSessionReadyOperation(
+          this.coldResume,
+          [sessionId, resumeThoughtLevel, workspace, additionalDirectories, retryInitialization],
+          (messages) => this.hydratePublisher(sessionId, messages),
+        ),
+      (publisher) => Promise.resolve(publisher),
     );
   }
 
@@ -2986,6 +2989,7 @@ export class ConversationV4Gateway {
             persistedMessages: persistedMessages?.length ?? 0,
             sessionId,
           });
+          if (this.readyFlights.has(sessionId)) throw error;
           return { events: [] as SessionEvent[], synthesized: false, sourceEventSeq: 0 };
         })
       : { events: [] as SessionEvent[], synthesized: false, sourceEventSeq: 0 };
@@ -3429,29 +3433,5 @@ export class ConversationV4Gateway {
         return committed;
       },
     };
-  }
-}
-
-/** 宿主 executor 对未接线命令抛出此错误 → ACK failed fault.notImplemented。 */
-export class V4CommandNotImplementedError extends Error {
-  constructor(type: string) {
-    super(`v4 command not implemented in M3: ${type}`);
-    this.name = "V4CommandNotImplementedError";
-  }
-}
-
-/**
- * 命令 handler 的 noop 收口通道（「同值切换 ACK 必须可判别」）：
- * handler 判定命令无事可做（如 switchModelConfig/switchCollaborationMode 命中
- * runtime 当前值）时抛出，gateway 映射为 ACK status="noop" + reasonCode——
- * 不得以 accepted（无 result）静默吞掉，客户端才能区分「已生效」与「本来就是这个值」。
- */
-export class V4CommandNoopError extends Error {
-  constructor(
-    readonly reasonCode: string,
-    message?: string,
-  ) {
-    super(message ?? `v4 command is a no-op (${reasonCode})`);
-    this.name = "V4CommandNoopError";
   }
 }

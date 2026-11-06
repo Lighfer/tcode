@@ -1,5 +1,15 @@
 import { createProjectId } from "../deps.js";
 import type { ProjectId } from "../deps.js";
+import { createHash } from "node:crypto";
+import { posix, win32 } from "node:path";
+
+/** 顶层绑定优先，兼容旧memory-only不透明隔离键；显式记忆namespace不因解析而被覆盖。 */
+export function resolveWorkspaceBindingIdentity(config: {
+  workspaceIdentity?: string;
+  memory?: { workspaceIdentity?: string };
+}): string | undefined {
+  return config.workspaceIdentity?.trim() || config.memory?.workspaceIdentity?.trim() || undefined;
+}
 
 export function titleFromInput(input: string): string {
   const compact = input.trim().replace(/\s+/g, " ");
@@ -15,6 +25,14 @@ export function slugify(value: string): string {
   return slug || "session";
 }
 
-export function projectIdFromDirectory(directory: string): ProjectId {
-  return createProjectId(slugify(directory).slice(0, 80) || "default");
+/** 项目身份使用完整既有identity或规范路径；可读slug不能作为授权唯一键。 */
+export function projectIdFromDirectory(
+  directory: string,
+  workspaceIdentity?: string,
+  platform: NodeJS.Platform = process.platform,
+): ProjectId {
+  const identity = workspaceIdentity?.trim();
+  const path = (platform === "win32" ? win32 : posix).resolve(directory);
+  const key = identity || (platform === "win32" ? path.toLowerCase() : path);
+  return createProjectId(`v2_${createHash("sha256").update(key).digest("hex")}`);
 }

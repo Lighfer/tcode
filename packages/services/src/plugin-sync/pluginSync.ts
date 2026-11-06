@@ -4,11 +4,18 @@ import type {
   PluginSyncImportResult,
   PluginSyncRemoteStatusResult,
   RemoteSyncWriteAccessResult,
+  PluginSyncMarketplaceMirrorInspection,
 } from "@tcode/shared";
 import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IPluginSyncService {
+  /** 只检查本地来源清单的跨市场依赖，不生成归档或发起网络请求。 */
+  inspectMarketplaceSourceMirror(params: {
+    marketplaceId: string;
+    pluginNames: string[];
+    source: Record<string, unknown>;
+  }): Promise<PluginSyncMarketplaceMirrorInspection>;
   listLocalUserPluginCandidates(): Promise<PluginSyncCandidateListResult>;
   listRemoteUserPluginStatuses(params: {
     plugins: Array<{

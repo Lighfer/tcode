@@ -124,9 +124,10 @@ async function generateTitleCandidateImpl(
   await this.appendEvent(modelRequestEvent, modelTraceContext);
   events.push(modelRequestEvent);
   const networkEventStartIndex = events.length;
-  const titleAbortSignal = AbortSignal.timeout(
-    positiveTimeoutMs(this.config.titleGeneration?.timeoutMs),
-  );
+  const titleAbortSignal = AbortSignal.any([
+    this.shutdownSignal,
+    AbortSignal.timeout(positiveTimeoutMs(this.config.titleGeneration?.timeoutMs)),
+  ]);
   const modelStartedAt = Date.now();
   const invocationContext = {
     metadata: traceContextToLogContext(modelTraceContext),

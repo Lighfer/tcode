@@ -18,8 +18,38 @@ export interface CuaOperationStateReporter {
   onStateChanged(event: CuaOperationState): void;
 }
 
+/** 独立Windows生命周期元数据；不扩展PiP公开事件及其二值outcome。 */
+export interface CuaPipSessionLifecycleMetadata {
+  terminationReason?: "completed" | "cancelled" | "failed" | "session-closed";
+  runtimeIncarnationId?: string;
+  creationOrdinal?: number;
+  bindCurrentRuntime?: true;
+  /** 只在本机发送前复核，不进入IPC或业务持久化。 */
+  isCurrentSource?: () => boolean;
+}
+export type CuaPipSessionLifecycleEvent =
+  | Exclude<PipSessionEvent, { kind: "focus-changed" }>
+  | { kind: "runtime-retired"; sessionId: string; eventId: string; sequenceNumber: number };
+
+/** 来源身份由当前ProcessManager client核验，不接受模型或SDK指定。 */
+export interface CuaRuntimeEventSource {
+  identity: object;
+  isCurrent(): boolean;
+}
+interface RuntimeSequenceState {
+  sequenceNumber: number;
+  incarnationId?: string;
+  creationOrdinal?: number;
+  source?: CuaRuntimeEventSource;
+  retired?: boolean;
+}
+
 interface CuaOperationTurnTracker {
-  accept(workspace: CuaOperationWorkspaceTarget, event: TCodeComputerUseOperationEvent): void;
+  accept(
+    workspace: CuaOperationWorkspaceTarget,
+    event: TCodeComputerUseOperationEvent,
+    source?: CuaRuntimeEventSource,
+  ): void;
   /** 当前是否存在仍在执行 Computer Use 工具的 turn。 */
   hasActiveTurn(): boolean;
   clearWorkspaceKey(workspaceKey: string): void;
@@ -60,12 +90,13 @@ export function createCuaOperationTurnTracker(options: {
   /** macOS desktop-local PiP 只消费这些产品事实；panel policy 留在 producer。 */
   onPipSessionLifecycle?: (
     workspace: CuaOperationWorkspaceTarget,
-    event: Exclude<PipSessionEvent, { kind: "focus-changed" }>,
+    event: CuaPipSessionLifecycleEvent,
+    metadata?: CuaPipSessionLifecycleMetadata,
   ) => void;
   logger?: TrackerLogger;
 }): CuaOperationTurnTracker {
   const currentTurnBySession = new Map<string, string>();
-  const lastSeqBySession = new Map<string, number>();
+  const lastSeqBySession = new Map<string, RuntimeSequenceState>();
   /**
    * 已排期、且经确认在用 Computer Use 的 tool call（键为 turnKey\0toolCallId）。
    *
@@ -101,10 +132,30 @@ export function createCuaOperationTurnTracker(options: {
 
   function publishPipLifecycle(
     workspace: CuaOperationWorkspaceTarget,
-    event: Exclude<PipSessionEvent, { kind: "focus-changed" }>,
+    event: CuaPipSessionLifecycleEvent,
+    metadata?: CuaPipSessionLifecycleMetadata,
   ): void {
     try {
-      options.onPipSessionLifecycle?.(workspace, event);
+      const sessionKey = sessionKeyFor(resolveWorkspaceKey(workspace), event.sessionId);
+      const state = lastSeqBySession.get(sessionKey);
+      const incarnation = state?.incarnationId;
+      const source = state?.source;
+      options.onPipSessionLifecycle?.(
+        workspace,
+        event,
+        incarnation && source
+          ? {
+              ...metadata,
+              runtimeIncarnationId: incarnation,
+              creationOrdinal: state.creationOrdinal,
+              bindCurrentRuntime: true,
+              isCurrentSource: () =>
+                source.isCurrent() &&
+                lastSeqBySession.get(sessionKey)?.incarnationId === incarnation &&
+                lastSeqBySession.get(sessionKey)?.source?.identity === source.identity,
+            }
+          : metadata,
+      );
     } catch (error) {
       options.logger?.warn(
         `CUA PiP lifecycle publisher failed session=${event.sessionId} event=${event.kind} error=${String(error)}`,
@@ -168,7 +219,9 @@ export function createCuaOperationTurnTracker(options: {
   function accept(
     workspace: CuaOperationWorkspaceTarget,
     event: TCodeComputerUseOperationEvent,
+    source?: CuaRuntimeEventSource,
   ): void {
+    if (source && !source.isCurrent()) return;
     const workspaceKey = resolveWorkspaceKey(workspace);
     const sessionKey = sessionKeyFor(workspaceKey, event.sessionId);
     const eventKey = `${workspaceKey}\0${event.eventId}`;
@@ -180,7 +233,32 @@ export function createCuaOperationTurnTracker(options: {
       if (removed) seenEventIds.delete(removed);
     }
 
-    const lastSeq = lastSeqBySession.get(sessionKey) ?? 0;
+    let state = lastSeqBySession.get(sessionKey);
+    if (event.runtimeIncarnationId !== undefined || event.creationOrdinal !== undefined) {
+      if (!source || !event.runtimeIncarnationId || !event.creationOrdinal) return;
+      if (state?.incarnationId !== event.runtimeIncarnationId) {
+        // 同一受控进程的实例序号只能前进；旧Runtime迟到终态不得接管新实例。
+        if (
+          state?.source?.identity === source.identity &&
+          event.creationOrdinal <= (state.creationOrdinal ?? 0)
+        )
+          return;
+        clearSession(sessionKey);
+        currentTurnBySession.delete(sessionKey);
+        state = {
+          sequenceNumber: 0,
+          incarnationId: event.runtimeIncarnationId,
+          creationOrdinal: event.creationOrdinal,
+          source,
+        };
+      } else if (
+        state.retired &&
+        event.kind !== "runtime-retired" &&
+        event.kind !== "session-closed"
+      )
+        return;
+    } else if (state?.incarnationId) return;
+    const lastSeq = state?.sequenceNumber ?? 0;
     if (event.sequenceNumber < lastSeq) {
       options.logger?.debug(
         `ignored stale CUA operation event sequenceNumber=${event.sequenceNumber} lastSeq=${lastSeq} session=${event.sessionId}`,
@@ -189,7 +267,23 @@ export function createCuaOperationTurnTracker(options: {
     }
     // sideband 使用 runtime 原始 sequenceNumber；不能与旧 session/event 的投影 seq
     // 混用，否则较大的 raw 序号会让后续旧协议终态被误判为迟到并留下永久浮层。
-    lastSeqBySession.set(sessionKey, Math.max(lastSeq, event.sequenceNumber));
+    state ??= { sequenceNumber: 0, source };
+    state.sequenceNumber = Math.max(lastSeq, event.sequenceNumber);
+    lastSeqBySession.set(sessionKey, state);
+
+    if (event.kind === "runtime-retired") {
+      if (!state.incarnationId) return;
+      publishPipLifecycle(workspace, {
+        kind: "runtime-retired",
+        sessionId: event.sessionId,
+        eventId: event.eventId,
+        sequenceNumber: event.sequenceNumber,
+      });
+      state.retired = true;
+      clearSession(sessionKey);
+      currentTurnBySession.delete(sessionKey);
+      return;
+    }
 
     if (event.kind === "turn-started") {
       if (!event.turnId) return;
@@ -212,12 +306,16 @@ export function createCuaOperationTurnTracker(options: {
     }
 
     if (event.kind === "session-closed") {
-      publishPipLifecycle(workspace, {
-        kind: "session-closed",
-        sessionId: event.sessionId,
-        sequenceNumber: event.sequenceNumber,
-        eventId: event.eventId,
-      });
+      publishPipLifecycle(
+        workspace,
+        {
+          kind: "session-closed",
+          sessionId: event.sessionId,
+          sequenceNumber: event.sequenceNumber,
+          eventId: event.eventId,
+        },
+        { terminationReason: "session-closed" },
+      );
       const currentTurnId = currentTurnBySession.get(sessionKey);
       if (currentTurnId) retireTurn(turnKeyFor(sessionKey, currentTurnId));
       clearSession(sessionKey);
@@ -228,14 +326,22 @@ export function createCuaOperationTurnTracker(options: {
     if (event.kind === "turn-completed" || event.kind === "turn-failed") {
       const turnId = event.turnId;
       if (!turnId) return;
-      publishPipLifecycle(workspace, {
-        kind: "turn-ended",
-        sessionId: event.sessionId,
-        turnId,
-        sequenceNumber: event.sequenceNumber,
-        eventId: event.eventId,
-        outcome: event.kind === "turn-completed" ? "completed" : "failed",
-      });
+      publishPipLifecycle(
+        workspace,
+        {
+          kind: "turn-ended",
+          sessionId: event.sessionId,
+          turnId,
+          sequenceNumber: event.sequenceNumber,
+          eventId: event.eventId,
+          outcome: event.kind === "turn-completed" ? "completed" : "failed",
+        },
+        event.kind === "turn-failed"
+          ? { terminationReason: "failed" }
+          : event.terminationReason
+            ? { terminationReason: event.terminationReason }
+            : undefined,
+      );
       const turnKey = turnKeyFor(sessionKey, turnId);
       retireTurn(turnKey);
       clearTurn(turnKey);

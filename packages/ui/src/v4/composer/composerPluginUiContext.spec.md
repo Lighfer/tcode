@@ -41,4 +41,4 @@ sequenceDiagram
 - 验证相同会话 id 在不同工作区身份之间隔离，停用接收、卸载后不再接收；图片走现有附件链路。
 - 桌面与 Web 使用同一输入框接线，保持原有桌面连续流与手机可恢复会话链路，不修改输入接纳所有者。
 
-新增测试及实际客户端证据均放在 `.codex-runtime/approval-plugins`。
+新增测试及实际客户端证据均放在 `.agent-runtime/approval-plugins`。

@@ -4,6 +4,8 @@ import {
   resolveRuntimeTCodeEndpointOrigin,
   TCODE_HUB_PLUGIN_MARKETPLACE_ID,
   TCODE_HUB_PLUGIN_MARKETPLACE_PATH,
+  TCODE_APP_VERSION_ENV,
+  TCODE_HOST_ELECTRON_VERSION_ENV,
 } from "@tcode/shared";
 import type { KnownMarketplaceRecord } from "./marketplace.js";
 
@@ -34,6 +36,27 @@ export function isRuntimeHubMarketplaceUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** 仅初始精确Hub目录请求附带真实宿主事实；普通市场不能注入或转发此内部兼容头。 */
+export function buildHubMarketplaceRuntimeHeaders(
+  url: string,
+  headers?: Record<string, string>,
+): Record<string, string> | undefined {
+  const filtered = Object.fromEntries(
+    Object.entries(headers ?? {}).filter(
+      ([name]) => name.toLowerCase() !== "x-tcode-plugin-runtime",
+    ),
+  );
+  if (isRuntimeHubMarketplaceUrl(url)) {
+    filtered["X-TCode-Plugin-Runtime"] = JSON.stringify({
+      appVersion: process.env[TCODE_APP_VERSION_ENV],
+      electronVersion: process.env[TCODE_HOST_ELECTRON_VERSION_ENV] || undefined,
+      platform: process.platform,
+      arch: process.arch,
+    });
+  }
+  return Object.keys(filtered).length ? filtered : undefined;
 }
 
 /**

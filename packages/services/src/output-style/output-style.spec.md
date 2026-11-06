@@ -33,4 +33,4 @@ sequenceDiagram
   Runtime->>Runtime: 应用本轮快照并构建模型上下文
 ```
 
-验收 .codex-runtime/upstream-sync/qa：实际 system prompt、管理流程、空内容、重名/越界/坏文件、写失败、重启/隔离、快切快发、排队和运行中不变、第三方文件不被改写，以及设置布局。
+验收 .agent-runtime/upstream-sync/qa：实际 system prompt、管理流程、空内容、重名/越界/坏文件、写失败、重启/隔离、快切快发、排队和运行中不变、第三方文件不被改写，以及设置布局。

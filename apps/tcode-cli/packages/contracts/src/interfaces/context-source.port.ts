@@ -20,6 +20,18 @@ export interface EnvInfo {
   recentCommits?: string[];
 }
 
+/** 当前目录的 Git 事实，不包含 shell、cwd 或用户指令。 */
+export type GitContext = Pick<
+  EnvInfo,
+  | "isGitRepository"
+  | "gitBranch"
+  | "gitMainBranch"
+  | "gitUser"
+  | "gitStatus"
+  | "gitStatusLines"
+  | "recentCommits"
+>;
+
 export interface UserInstructionsOptions {
   workingDirectory: string;
   projectRoot?: string;
@@ -90,6 +102,16 @@ export interface ContextSourceResolveOptions {
 }
 
 export interface ContextSourcePort {
+  /** 只刷新当前宿主环境与仓库事实，不重新加载用户指令或会话历史。 */
+  resolveEnvironment(
+    request: Pick<ContextSourceRequest, "workingDirectory" | "effectiveShellDisplayName" | "trace">,
+    options?: ContextSourceResolveOptions,
+  ): Promise<EnvInfo>;
+  /** 单独读取当前目录的 Git 会话上下文，接受所属调用的取消信号。 */
+  resolveGitContext(
+    request: Pick<ContextSourceRequest, "workingDirectory" | "trace">,
+    options?: ContextSourceResolveOptions,
+  ): Promise<GitContext>;
   resolveContextSources(
     request: ContextSourceRequest,
     options?: ContextSourceResolveOptions,

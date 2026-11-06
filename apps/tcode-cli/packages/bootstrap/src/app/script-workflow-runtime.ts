@@ -1,3 +1,4 @@
+import { listScriptWorkflowRuns, readScriptWorkflowStatus } from "./script-workflow-queries.js";
 import {
   WorkflowAgentCallInputSchema,
   createChildTraceContext,
@@ -11,6 +12,7 @@ import {
   type TraceContext,
   type WorkflowAgentCallInput,
 } from "@tcode/contracts";
+import { ScriptWorkflowOwnership } from "./script-workflow-ownership.js";
 import type { PrepareUserExecutionBoundary } from "./types.js";
 import { readWorkflowScriptDocument, stableHash } from "./script-workflow-meta.js";
 import { prepareScriptWorkflowRun } from "./script-workflow-prepare.js";
@@ -25,7 +27,6 @@ import {
 } from "./script-workflow-child-runtime.js";
 import {
   emptyScriptWorkflowStats,
-  formatScriptWorkflowList,
   formatScriptWorkflowRun,
   formatScriptWorkflowValidation,
   mergeScriptWorkflowStats,
@@ -53,11 +54,40 @@ type ScriptWorkflowRunOptions = {
   onEvent?: (event: unknown) => void | Promise<void>;
 } & Parameters<PrepareUserExecutionBoundary>[0];
 
+/** 脚本运行、子会话和取消的唯一所有者；关闭等待真实收尾后才允许外层释放存储。 */
 export class ScriptWorkflowRuntime {
   // 与 dwf run service / 进程级治理器同一份默认并发实现（决策 30）；legacy 工具仍只有本地 limiter，不接治理器。
   private readonly concurrency = resolveWorkflowDefaultConcurrency();
   private readonly limiter = new WorkflowLimiter(this.concurrency);
   private callIndex = 0;
+  private readonly ownership = new ScriptWorkflowOwnership();
+
+  /** 封闭新运行并等待所属工作与子资源释放。 */
+  close(): Promise<void> {
+    return this.ownership.close();
+  }
+
+  private ownedOptions(options?: ScriptWorkflowRunOptions): ScriptWorkflowRunOptions {
+    return {
+      ...options,
+      abortSignal: this.ownership.signal(options?.abortSignal),
+    };
+  }
+
+  /** 启动脚本并登记所属工作；关闭后的请求直接拒绝。 */
+  async run(
+    input: { args?: unknown; resumeFromRunId?: string; runId?: string; scriptPath: string },
+    options?: ScriptWorkflowRunOptions,
+  ) {
+    const owned = this.ownedOptions(options);
+    return this.ownership.track(this.runOwned(input, owned));
+  }
+
+  /** 恢复已有脚本运行，使用与新运行相同的关闭准入。 */
+  async resume(input: { runId: string }, options?: ScriptWorkflowRunOptions) {
+    const owned = this.ownedOptions(options);
+    return this.ownership.track(this.resumeOwned(input, owned));
+  }
 
   constructor(private readonly deps: ScriptWorkflowRuntimeDeps) {}
 
@@ -78,47 +108,15 @@ export class ScriptWorkflowRuntime {
     };
   }
 
-  async list(input: { limit?: number } = {}): Promise<{ response: string; traceId: string }> {
-    const runs = await this.store().listScriptWorkflowRuns({
-      cwd: this.deps.workingDirectory,
-      limit: input.limit ?? 20,
-    });
-    return {
-      response: formatScriptWorkflowList(runs),
-      traceId: this.deps.traceContext.traceId,
-    };
+  list(input: { limit?: number } = {}) {
+    return listScriptWorkflowRuns(this.store(), this.deps, input);
   }
 
-  async status(input: { runId?: string } = {}): Promise<{
-    response: string;
-    runId?: string;
-    status?: ScriptWorkflowRunStatus;
-    traceId: string;
-  }> {
-    const run = input.runId
-      ? await this.store().getScriptWorkflowRun(input.runId)
-      : (
-          await this.store().listScriptWorkflowRuns({
-            cwd: this.deps.workingDirectory,
-            limit: 1,
-          })
-        )[0];
-    if (!run) {
-      return {
-        response: "No workflow run found.",
-        traceId: this.deps.traceContext.traceId,
-      };
-    }
-    const activities = await this.store().listScriptWorkflowActivities({ runId: run.id });
-    return {
-      response: formatScriptWorkflowRun({ activities, run }),
-      runId: run.id,
-      status: run.status,
-      traceId: this.deps.traceContext.traceId,
-    };
+  status(input: { runId?: string } = {}) {
+    return readScriptWorkflowStatus(this.store(), this.deps, input);
   }
 
-  async run(
+  private async runOwned(
     input: { args?: unknown; resumeFromRunId?: string; runId?: string; scriptPath: string },
     options?: ScriptWorkflowRunOptions,
   ): Promise<{
@@ -127,7 +125,9 @@ export class ScriptWorkflowRuntime {
     status: ScriptWorkflowRunStatus;
     traceId: string;
   }> {
+    options?.abortSignal?.throwIfAborted();
     await this.deps.prepareUserExecutionBoundary(options);
+    options?.abortSignal?.throwIfAborted();
     const document = await readWorkflowScriptDocument({
       fileSystemPort: this.deps.fileSystemPort,
       scriptPath: input.scriptPath,
@@ -174,9 +174,13 @@ export class ScriptWorkflowRuntime {
         completedAt: Date.now(),
         failure: serializeError(error),
         id: run.id,
-        status: "failed",
+        status: options?.abortSignal?.aborted ? "cancelled" : "failed",
       });
-      await this.appendEvent(run.id, "workflow_failed", serializeError(error));
+      await this.appendEvent(
+        run.id,
+        options?.abortSignal?.aborted ? "workflow_cancelled" : "workflow_failed",
+        serializeError(error),
+      );
     }
 
     const finalRun = (await this.store().getScriptWorkflowRun(run.id)) ?? run;
@@ -189,7 +193,7 @@ export class ScriptWorkflowRuntime {
     };
   }
 
-  async resume(
+  private async resumeOwned(
     input: { runId: string },
     options?: ScriptWorkflowRunOptions,
   ): Promise<{
@@ -201,7 +205,7 @@ export class ScriptWorkflowRuntime {
     const run = await this.store().getScriptWorkflowRun(input.runId);
     if (!run) throw new Error(`Workflow run not found: ${input.runId}`);
     if (!run.scriptPath) throw new Error(`Workflow run has no script path: ${input.runId}`);
-    return this.run(
+    return this.runOwned(
       {
         args: run.args,
         resumeFromRunId: input.runId,
@@ -291,6 +295,7 @@ export class ScriptWorkflowRuntime {
         workflowRunId: run.id,
       },
       sessionId: childSessionId,
+      rootSessionId: this.deps.traceContext.rootSessionId ?? this.deps.sessionId,
     });
     const childRuntime = createScriptWorkflowAgentRuntime({
       childSessionId,
@@ -298,6 +303,7 @@ export class ScriptWorkflowRuntime {
       request: input,
       traceContext: childTraceContext,
     });
+    this.ownership.addChild(childRuntime);
     const agentPrompt = buildAgentPrompt(input);
 
     let unsubscribe: (() => void) | undefined;
@@ -363,7 +369,7 @@ export class ScriptWorkflowRuntime {
         completedAt: Date.now(),
         error: serializeError(error),
         id: activity.id,
-        status: "failed",
+        status: options?.abortSignal?.aborted ? "cancelled" : "failed",
       });
       await this.addRunStats(run.id, {
         ...emptyScriptWorkflowStats(),
@@ -377,6 +383,12 @@ export class ScriptWorkflowRuntime {
       throw error;
     } finally {
       unsubscribe?.();
+      await this.ownership.releaseChild(
+        childRuntime,
+        options?.abortSignal?.aborted === true,
+        this.deps.logger,
+        childSessionId,
+      );
     }
   }
 

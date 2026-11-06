@@ -7,11 +7,10 @@ import type { NodeReplBrowserBroker } from "../app/node-repl-browser-broker.js";
 import type { TCodeProcessResourceSampler } from "../process-resource-sampler.js";
 import type { TCodeProtocolAgentServer } from "./server.js";
 
-const DEFAULT_CLEANUP_BUDGET_MS = 1_200;
-const CLEANUP_STEP_BUDGET_MS = 400;
-
+/** 进程资源按依赖阶段真实结算；唯一时间预算由外层CLI退出owner执行。 */
 export async function cleanupProtocolRuntime(options: {
   logger: Logger;
+  /** 保留旧装配兼容；此层不以deadline替代资源完成。 */
   deadlineAt?: number;
   server?: Pick<TCodeProtocolAgentServer, "shutdown" | "disposeProjections">;
   processResourceSampler?: Pick<TCodeProcessResourceSampler, "stop">;
@@ -22,47 +21,46 @@ export async function cleanupProtocolRuntime(options: {
   sessionStore?: SqliteSessionStore;
   providerRegistryRuntime?: { dispose(): unknown };
 }): Promise<void> {
-  const deadline = options.deadlineAt ?? Date.now() + DEFAULT_CLEANUP_BUDGET_MS;
   const step = async (resource: string, cleanup: () => unknown | Promise<unknown>) => {
-    let timeout: NodeJS.Timeout | undefined;
     try {
-      // 共用绝对 deadline；某项失败/挂起不阻止其余资源被尝试，也不逐项续时。
-      await Promise.race([
-        Promise.resolve().then(cleanup),
-        new Promise<never>((_, reject) => {
-          timeout = setTimeout(
-            () => reject(new Error("Protocol cleanup timed out")),
-            Math.max(0, Math.min(CLEANUP_STEP_BUDGET_MS, deadline - Date.now())),
-          );
-        }),
-      ]);
+      await cleanup();
     } catch (error) {
-      options.logger.warn(`TCode Protocol ${resource} shutdown failed`, {
+      options.logger.warn("TCode Protocol资源关闭失败", {
+        resource,
         errorType: error instanceof Error ? error.name : typeof error,
-        event: `tcode_protocol.${resource}.shutdown.failed`,
+        event: "tcode_protocol.resource.shutdown.failed",
         module: "bootstrap.tcode_protocol",
       });
-    } finally {
-      if (timeout) clearTimeout(timeout);
+      throw error;
     }
   };
-  await Promise.all([
-    step("sampler", () => options.processResourceSampler?.stop()),
-    step("mcp_telemetry", () => options.mcpTelemetryTracker?.stop()),
+  const phase = async (resources: Array<[string, () => unknown | Promise<unknown>]>) => {
+    const results = await Promise.allSettled(resources.map(([name, close]) => step(name, close)));
+    const errors = results.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (errors.length) throw new AggregateError(errors, "协议进程资源尚未释放");
+  };
+  await phase([
+    ["sampler", () => options.processResourceSampler?.stop()],
+    ["mcp_telemetry", () => options.mcpTelemetryTracker?.stop()],
   ]);
+  // Server失败说明所属工作仍可能借用共享资源，不能继续关MCP或数据库。
   await step("sessions", () => options.server?.shutdown());
-  await step("projections", () => options.server?.disposeProjections());
-  await Promise.all([
-    step("node_repl_browser_broker", () => options.nodeReplBrowserBroker?.close()),
-    // 不能在同一个 finally 内 await：port 挂起时 pool 仍必须得到 close。
-    step("mcp", () => options.mcpPort?.close()),
-    step("mcp_pool", () => options.mcpConnectionPool?.close()),
+  await phase([
+    ["projections", () => options.server?.disposeProjections()],
+    ["node_repl_browser_broker", () => options.nodeReplBrowserBroker?.close()],
+    ["mcp", () => options.mcpPort?.close()],
+    ["mcp_pool", () => options.mcpConnectionPool?.close()],
   ]);
-  await Promise.all([
-    step("session_store", () => {
-      if (options.sessionStore) closeSessionStore(options.sessionStore);
-    }),
-    step("provider_registry", () => options.providerRegistryRuntime?.dispose()),
-    step("telemetry", () => shutdownPreparedModelTelemetry()),
+  await phase([
+    [
+      "session_store",
+      () => {
+        if (options.sessionStore) closeSessionStore(options.sessionStore);
+      },
+    ],
+    ["provider_registry", () => options.providerRegistryRuntime?.dispose()],
+    ["telemetry", () => shutdownPreparedModelTelemetry()],
   ]);
 }

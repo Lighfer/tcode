@@ -32,7 +32,10 @@ import {
   shouldRestartHelperAfterCuaPermissionReturn,
   type CuaPermissionReturnRecoveryClaim,
 } from "@/lib/cuaPermissionAction.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
+import { resolveComputerUseRuntimeNoticeContext } from "@/lib/computerUseRuntimeStatusQuery.js";
+import { isPluginOperationBusy } from "./pluginUpdateOperations.js";
+import { ComputerUseRuntimeNotice } from "./ComputerUseRuntimeNotice.js";
 import { SettingsBadge, SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
 import { StatusDot, type StatusDotTone } from "@/settings/StatusDot.js";
 import { supportsLocalMacCuaPermissionOnboarding } from "@/lib/cuaPlatform.js";
@@ -72,6 +75,7 @@ export function ComputerUseSection({
   const services = useServices();
   const platform = usePlatform();
   const pluginManagementService = services.pluginManagementService;
+  const pluginStore = useScopedPluginManagementStore(pluginManagementService);
   // cuaPermissionService 在 main 是可选字段（远端 host 无 CUA）；下方各 handler 在缺失时早退。
   const cuaPermissionService = services.cuaPermissionService;
   const isLocalWorkspace =
@@ -124,24 +128,24 @@ export function ComputerUseSection({
   const macOsBelowCuaFloor = osSupport?.kind === "macos-below-minimum";
 
   // 总开关 = tcode-cua 插件启用态（读自插件管理 store；切换即同步启用/禁用插件及其 MCP + skill）。
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const setPluginEnabled = usePluginManagementStore((state) => state.setEnabled);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
-  const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
+  const plugins = pluginStore((state) => state.plugins);
+  const setPluginEnabled = pluginStore((state) => state.setEnabled);
+  const initializePlugins = pluginStore((state) => state.initialize);
+  const cuaToggling = pluginStore((state) =>
+    isPluginOperationBusy(cuaPluginId, state.activeOperations),
+  );
   const cuaPlugin = plugins.find((plugin) => plugin.id === cuaPluginId);
   const cuaEnabled = cuaPlugin?.enabled ?? false;
-  const cuaToggling = togglingPluginId === cuaPluginId;
+  const runtimeNoticeContext = resolveComputerUseRuntimeNoticeContext({
+    pluginEnabled: cuaEnabled,
+    supportsLocalWindows: supportsLocalWindowsWorkspace,
+    operationInFlight: cuaToggling,
+    pluginVersion: cuaPlugin?.version,
+    packageStatus: cuaPlugin?.packageStatus,
+  });
 
-  const initRef = useRef(false);
   useEffect(() => {
-    if (
-      initRef.current ||
-      !supportsComputerUseSettings ||
-      !workspacePath ||
-      !pluginManagementService
-    )
-      return;
-    initRef.current = true;
+    if (!supportsComputerUseSettings || !workspacePath || !pluginManagementService) return;
     // 复用 Plugins 分区同一条初始化路径，确保 store 已加载 tcode-cua 的 enabled 态。
     void initializePlugins({
       workspacePath,
@@ -349,7 +353,7 @@ export function ComputerUseSection({
         },
       });
       if (!completed && mountedRef.current) {
-        const message = usePluginManagementStore.getState().error;
+        const message = pluginStore.getState().error;
         if (message) {
           toast(message);
         }
@@ -710,7 +714,9 @@ export function ComputerUseSection({
         <SettingsRow
           label={intl.formatMessage({ id: "settings.computerUse.toggleLabel" })}
           description={intl.formatMessage({
-            id: "settings.computerUse.toggleDescription",
+            id: supportsLocalWindowsWorkspace
+              ? "settings.computerUse.windowsToggleDescription"
+              : "settings.computerUse.toggleDescription",
           })}
           control={
             <Switch
@@ -746,6 +752,17 @@ export function ComputerUseSection({
           }
         />
       </SettingsGroupCard>
+
+      {/* Windows：插件已启用但已安装运行时校验失败时说明原因（事实来源是 Host，见
+          computerUseRuntimeStatus.spec.md）；仅 unavailable 才显示。开关等操作在途时不挂载，
+          操作结束后重新挂载并查询，插件版本或包状态变化也会重新检测。 */}
+      {runtimeNoticeContext ? (
+        <ComputerUseRuntimeNotice
+          workspacePath={workspacePath}
+          workspaceIdentity={workspaceIdentity}
+          refreshKey={runtimeNoticeContext.refreshKey}
+        />
+      ) : null}
 
       {/* CUA 未启用时隐藏下方权限配置，只留总开关，避免一堆禁用项。 */}
       {cuaEnabled && supportsLocalMacWorkspace ? (

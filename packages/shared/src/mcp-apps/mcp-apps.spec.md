@@ -4,7 +4,11 @@
 
 资源校验 MIME、大小和来源；订阅、工具、sampling、页面工具与取消沿同一当前实例。只读、隐藏、reload 和销毁有明确授权与撤销。Desktop 本地页面完整接线，不支持的 Web/远端环境使用普通工具卡，保持原恢复链路。
 
-验收目录 .codex-runtime/upstream-sync/qa，覆盖握手、各能力、拒绝/取消、失效实例、跨身份、容量和资源释放；服务桥和 UI 通过公共 contract，不能直接读 Repo。
+验收目录 .agent-runtime/upstream-sync/qa，覆盖握手、各能力、拒绝/取消、失效实例、跨身份、容量和资源释放；服务桥和 UI 通过公共 contract，不能直接读 Repo。
+
+## 页面后台执行
+
+只有实际资源显式声明`_meta.ui.backgroundRetention=true`，宿主才可为当前sandboxId/initId保持可逆的后台执行。缺省、false或无效值沿普通页面节流；工具级元数据不能冒充资源声明。执行活跃通过现平台端口传递，Main仍校验窗口owner与代次。失活、关闭或新实例替换后撤销旧代次，不改变窗口或其他页面的节流，也不新增网络授权。
 
 ## 页面网络规则
 

@@ -24,6 +24,7 @@ import {
   ISkillsService,
   ISkillSyncService,
   IMcpSyncService,
+  IUserConfigSyncService,
   IPluginSyncService,
   IPluginsService,
   IPluginManagementService,
@@ -287,6 +288,10 @@ export function createRemoteWorkspaceServiceCollection(params: {
     )
     .register(IConfigBackupService, createUnsupportedConfigBackupService())
     .register(IPromptAttachmentTransferService, params.promptAttachmentTransferService);
+  // 旧目标缺少统一通道时保留能力缺失，不能用本机服务接管远端写入。
+  if (params.connectionServices.userConfigSyncService) {
+    services.register(IUserConfigSyncService, params.connectionServices.userConfigSyncService);
+  }
   registerHostApiNetworkTransportForDispose(services, hostApiNetworkTransport);
   registerRemoteProviderProvisioningExecutor(services, remoteProviderProvisioningService);
   return services;

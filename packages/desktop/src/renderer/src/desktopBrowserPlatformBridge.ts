@@ -2,6 +2,8 @@ import type { IPlatformService } from "@tcode/shared";
 
 type DesktopBrowserPlatformBridge = Pick<
   IPlatformService,
+  | "onBrowserViewDownloadStarted"
+  | "browserViewLoadUrl"
   | "onBrowserViewReady"
   | "onBrowserViewOperation"
   | "onBrowserViewViewportChanged"
@@ -33,6 +35,11 @@ export const desktopBrowserPlatformBridge = {
     window.tcode.saveFile?.(payload) ?? Promise.resolve({ success: false, error: "not_supported" }),
   // 条件定义而非兜底返回失败：UI 靠方法是否存在做能力检测，旧 preload 下必须保持 undefined
   printPageToPdf: window.tcode.printPageToPdf ? () => window.tcode.printPageToPdf!() : undefined,
+  onBrowserViewDownloadStarted: (handler) =>
+    window.tcode.onBrowserViewDownloadStarted?.(handler) ?? (() => {}),
+  browserViewLoadUrl: (payload) =>
+    window.tcode.browserViewLoadUrl?.(payload) ??
+    Promise.reject(new Error("Browser navigation is unavailable")),
   onBrowserViewReady: (handler) => window.tcode.onBrowserViewReady?.(handler) ?? (() => {}),
   onBrowserViewOperation: (handler) => window.tcode.onBrowserViewOperation?.(handler) ?? (() => {}),
   onBrowserViewViewportChanged: (handler) =>

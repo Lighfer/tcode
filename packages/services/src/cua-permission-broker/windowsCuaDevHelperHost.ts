@@ -1,3 +1,11 @@
+import {
+  WindowsCuaSessionLifecycleTransport,
+  type WindowsCuaSessionLifecycleMetadata,
+} from "./windowsCuaSessionLifecycleTransport.js";
+import type {
+  WindowsGhostSessionEvent,
+  WindowsGhostSessionResult,
+} from "@tcode/tcode-cua/broker/server";
 /* eslint-disable max-lines -- Windows two-phase transport lifecycle must remain one linearized state machine. */
 import { randomBytes } from "node:crypto";
 
@@ -39,6 +47,10 @@ const DEFAULT_SHUTDOWN_TIMEOUT_MS = 1_000;
 type CuaHelperTransportHandle = Pick<CuaHelperHandle, "socketPath" | "pluginAuthority">;
 
 export type ManagedCuaProductHelperHost = CuaProductHelperHost & {
+  publishSessionLifecycle?(
+    event: WindowsGhostSessionEvent,
+    metadata?: WindowsCuaSessionLifecycleMetadata,
+  ): Promise<WindowsGhostSessionResult>;
   stop(): Promise<void>;
   checkHealth(timeoutMs?: number): Promise<unknown>;
   waitForTransport?(timeoutMs?: number): Promise<CuaHelperTransportHandle>;
@@ -62,6 +74,7 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
   // 尚未完成，后续可恢复启动也必须复用它。显式 stop 会清掉该状态，避免 dispose 后复活旧 pipe。
   private lastAgentVisibleTransport: Pick<CuaHelperHandle, "socketPath"> | null = null;
   private current: Generation | null = null;
+  private readonly sessionLifecycle = new WindowsCuaSessionLifecycleTransport(() => this.current);
   private lifecycleTail: Promise<void> = Promise.resolve();
   private terminationBlocker: Error | null = null;
   private startInFlight: Promise<CuaHelperHandle> | null = null;
@@ -96,6 +109,14 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
   }
   get pluginAuthority(): string | null {
     return this.handle ? this.authority : null;
+  }
+
+  /** 仅清理当前已有helper资源，插件禁用也不跳过；此入口不启动任何进程。 */
+  publishSessionLifecycle(
+    event: WindowsGhostSessionEvent,
+    metadata?: WindowsCuaSessionLifecycleMetadata,
+  ): Promise<WindowsGhostSessionResult> {
+    return this.sessionLifecycle.publish(event, metadata);
   }
 
   waitForTransport(timeoutMs = DEFAULT_STARTUP_TIMEOUT_MS): Promise<CuaHelperTransportHandle> {
@@ -294,6 +315,7 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
     if (context !== "preserving-transport-restart") {
       this.lastAgentVisibleTransport = null;
     }
+    this.sessionLifecycle.invalidate(generation, "helper-stopped");
     generation.stopped = true;
     await this.terminateGeneration(generation, context);
     if (this.current?.id === generation.id) this.current = null;
@@ -312,6 +334,7 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
       socketPath,
       "--parent-pid",
       String(process.pid),
+      ...(this.options.runtime.helperArgs ?? []),
     ];
     let child: WindowsCuaChild;
     try {
@@ -343,6 +366,7 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
         const original = asError(error);
         this.handle = null;
         this.rejectTransportReady(original);
+        this.sessionLifecycle.invalidate(generation, "helper-stopped");
         generation.stopped = true;
         this.childLifecycle.logFailure(id, child.pid, errorClass, original);
         void this.terminateGeneration(generation, errorClass).then(
@@ -406,6 +430,7 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
           pluginAuthority: this.authority,
         });
         if (ready.type === "transport_ready") return;
+        generation.ghostSessionProtocol = ready.ghostSessionProtocol;
         void this.healthProbe(socketPath, this.startupTimeoutMs).then(
           (health) => {
             if (
@@ -494,6 +519,7 @@ export class WindowsCuaHelperHost implements ManagedCuaProductHelperHost {
       return Promise.resolve();
     }
     this.handle = null;
+    this.sessionLifecycle.invalidate(generation, "helper-stopped");
     generation.stopped = true;
     generation.abort?.(new Error("Windows Computer Use Helper startup stopped"));
     // settled generation 没有 abort rejecter，仍必须摘除旧 transport tuple，避免后续 start 复用死凭据。

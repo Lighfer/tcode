@@ -100,6 +100,20 @@ export function createRemoteWorkspaceIdentityAccess(
         },
         saveProject: (input) => base.saveProject(input),
         deleteProject: (id, hostId) => base.deleteProject(id, hostId),
+        async restoreProject(id, hostId) {
+          const restored = await base.restoreProject(id, hostId);
+          return {
+            ...restored,
+            roots: restored.roots.map((root) => ({
+              ...root,
+              workspaceIdentity: identity(root.rootPath),
+            })),
+          };
+        },
+        async projectData() {
+          // 本机数据命令不能借远端代理误送到控制端或其它持库Host。
+          throw new Error("project.data-local-only");
+        },
         moveTask: (input) => base.moveTask(input),
         reorderProjects: (ids, hostId) => base.reorderProjects(ids, hostId),
         async prepareSession(params) {

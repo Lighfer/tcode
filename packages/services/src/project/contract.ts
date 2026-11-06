@@ -9,6 +9,13 @@ import type {
 import { ServiceChannels } from "@tcode/shared";
 import type { FileEntry } from "@tcode/shared";
 import { createServiceDescriptor } from "#src/descriptors.js";
+import type { ProjectDataRequest, ProjectDataResult } from "./data/contract.js";
+export type {
+  ProjectDataMeasure,
+  ProjectDataDeleteResult,
+  ProjectDataRequest,
+  ProjectDataResult,
+} from "./data/contract.js";
 export { LEGACY_SINGLE_ROOT_PROJECT_PREFIX } from "#src/project-storage/contract.js";
 export type {
   ProjectDirectories,
@@ -44,6 +51,10 @@ export interface IProjectService {
   saveProject(input: SaveProjectInput): Promise<VirtualProject>;
   /** 幂等软删除容器，保留任务归属与 roots。 */
   deleteProject(id: string, hostId?: string): Promise<void>;
+  /** 恢复软删容器，保留目录/主目录/置顶和顺序；目录失效不阻止恢复。 */
+  restoreProject(id: string, hostId?: string): Promise<VirtualProject>;
+  /** 本机项目数据命令：measure只读且共享目录只计一次；purge仅清理软删项目，保留运行中、被引用及失败事实供重试。 */
+  projectData(request: ProjectDataRequest): Promise<ProjectDataResult>;
   /** 跨 host 拒绝；缺 root 时必须明确 addMissingRoot 才原子加入并移动。 */
   moveTask(input: {
     task: ProjectTaskRef;

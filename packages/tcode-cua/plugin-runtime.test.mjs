@@ -39,7 +39,7 @@ test("拒绝版本不兼容、错误平台和文件篡改", async () => {
     }),
     /Electron/,
   );
-  const root = resolve(".codex-runtime/tests/computer-use/tamper", String(Date.now()));
+  const root = resolve(".agent-runtime/tests/computer-use/tamper", String(Date.now()));
   await mkdir(root, { recursive: true });
   await cp(source, root, { recursive: true });
   await writeFile(`${root}/scripts/computer-use-client.mjs`, "/* 已篡改 */");
@@ -50,7 +50,7 @@ test("拒绝版本不兼容、错误平台和文件篡改", async () => {
 });
 
 test("拒绝清单中的目录逃逸和缺失的必需入口", async () => {
-  const root = resolve(".codex-runtime/tests/computer-use/manifest", String(Date.now()));
+  const root = resolve(".agent-runtime/tests/computer-use/manifest", String(Date.now()));
   await mkdir(root, { recursive: true });
   const manifest = JSON.parse(await readFile(`${source}/computer-use-runtime.json`, "utf8"));
   await writeFile(

@@ -1,3 +1,4 @@
+import { selectProjectUnreadTasks } from "./unreadTasks.js";
 import type { ProjectTask, VirtualProject } from "@tcode/services";
 import { getRemoteWorkspaceHostIdentity, type WindowUnreadProjection } from "@tcode/shared";
 import type { ProjectSourceSnapshot } from "./contract.js";
@@ -36,20 +37,7 @@ export function projectTaskKey(
 export { resolveProjectDraftScope } from "@/lib/composerScope.js";
 /** 与官方活动项目及置顶区的可见规则一致；本地未归类任务也有独立可见区。 */
 export function countProjectUnread(snapshots: readonly ProjectSourceSnapshot[]): number {
-  return new Set(
-    snapshots.flatMap(({ source, tree }) =>
-      tree.tasks
-        .filter(
-          (task) =>
-            !task.archived &&
-            task.unreadAt &&
-            (task.pinned ||
-              !task.projectId ||
-              tree.projects.some((project) => project.id === task.projectId && !project.deleted)),
-        )
-        .map((task) => JSON.stringify([source.key, projectTaskKey(task)])),
-    ),
-  ).size;
+  return selectProjectUnreadTasks(snapshots).length;
 }
 /** 完整 Host 投影只发布仍连接的来源；任务身份保留 cwd fallback，不能只按 taskId 合并。 */
 export function projectUnreadProjection(

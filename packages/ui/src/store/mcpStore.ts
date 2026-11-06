@@ -655,7 +655,11 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
 
       const result: TCodeAgentMcpServer[] = [];
       for (const server of candidates.values()) {
-        const tcodeAgentServer = convertToTCodeAgentMcpServer(server.name, server.config);
+        const tcodeAgentServer = convertToTCodeAgentMcpServer(
+          server.name,
+          server.config,
+          server.scope === "workspace" ? "workspace" : "user",
+        );
         if (tcodeAgentServer) result.push(tcodeAgentServer);
       }
       return result;

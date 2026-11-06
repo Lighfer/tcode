@@ -11,6 +11,7 @@ export class V4SessionNotFoundError extends Error {
 export function requireRecord(
   host: V4CommandCoreHost,
   sessionId: string | null,
+  options: { allowRetiring?: boolean } = {},
 ): V4SessionRecordView {
   if (sessionId === null) {
     throw new V4SessionNotFoundError("(null)");
@@ -19,5 +20,7 @@ export function requireRecord(
   if (!record) {
     throw new V4SessionNotFoundError(sessionId);
   }
+  if (record.retiring && !options.allowRetiring)
+    throw new Error(`会话运行时正在释放：${sessionId}`);
   return record;
 }

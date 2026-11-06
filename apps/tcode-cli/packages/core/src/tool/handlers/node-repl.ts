@@ -249,6 +249,12 @@ const jsHandler: ToolHandler = async (input, context): Promise<JsOutput> => {
       // 默认 30s/调用方覆盖一致，异步代码仍由工具 AbortSignal 中断。
       syncTimeoutMs: Math.min(timeoutMs ?? 30_000, 120_000),
       requestMeta: {
+        ...(context.runtimeIncarnationId
+          ? {
+              runtimeIncarnationId: context.runtimeIncarnationId,
+              runtime_incarnation_id: context.runtimeIncarnationId,
+            }
+          : {}),
         sessionId: context.sessionId,
         title,
         toolCallId: context.toolCallId,

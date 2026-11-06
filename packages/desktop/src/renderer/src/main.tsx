@@ -189,7 +189,7 @@ function renderDatabaseStartup(): void {
 function enterAppIfPrepared(): void {
   if (appInitialized) return;
   const port = databaseStartupAdmission.takeReadyPort();
-  if (port) initializeBusinessRoot(port);
+  if (port) initializeBusinessRoot(port, databaseStartupAdmission.state?.startupId);
 }
 const firstStartupStateTimer =
   windowKind === "update-status"
@@ -225,6 +225,7 @@ function registerRemoteWorkspaceServicePort(params: RemoteWorkspaceServicePortRe
   registerRemoteWorkspaceSession({
     sessionId: params.sessionId,
     target: params.target,
+    terminalOwnerId: params.terminalOwnerId,
     services,
     dispose: (reason) =>
       remoteConnection.dispose(reason ?? createRemoteWorkspaceDisconnectedError()),
@@ -300,7 +301,7 @@ function handleServicePortMessage(event: MessageEvent): void {
   enterAppIfPrepared();
 }
 
-function initializeBusinessRoot(port: MessagePort): void {
+function initializeBusinessRoot(port: MessagePort, terminalOwnerId?: string): void {
   appInitialized = true;
   const services = connectViaMessagePort(port);
   baseServicesForRemoteSessions = services;
@@ -333,6 +334,7 @@ function initializeBusinessRoot(port: MessagePort): void {
         <StartupReadyNotifier />
         <Root
           services={services}
+          terminalOwnerId={terminalOwnerId}
           platform={desktopPlatform}
           isDesktop
           assistantCodeCommentCardsEnabled

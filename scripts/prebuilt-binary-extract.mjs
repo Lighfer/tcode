@@ -115,7 +115,14 @@ export async function extractPrebuiltBinary({
   const extractDir = join(tempDir, "extract");
 
   try {
-    extractPrebuiltArchive({ archivePath, archiveExt, extractDir, cwd });
+    let extractionArchivePath = archivePath;
+    if (process.platform === "win32" && archiveExt === "zip") {
+      // PowerShell 5 的 Expand-Archive 拒绝部分长路径；只暂存到本次自有目录，保留原输入校验。
+      extractionArchivePath = join(tempDir, "source.zip");
+      copyFileSync(archivePath, extractionArchivePath);
+      verifyPrebuiltArchiveSha256(extractionArchivePath, archiveSha256);
+    }
+    extractPrebuiltArchive({ archivePath: extractionArchivePath, archiveExt, extractDir, cwd });
     const extractedBinaryPath = findPrebuiltBinary(extractDir, binaryName);
     if (!extractedBinaryPath) {
       throw new Error(`Failed to locate ${binaryName} in extracted archive`);

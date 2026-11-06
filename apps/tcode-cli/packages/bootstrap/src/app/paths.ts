@@ -1,6 +1,6 @@
 import { basename, join } from "node:path";
-import { createProjectId, type ProjectId } from "@tcode/contracts";
 import { resolveProjectMemoryRoot } from "@tcode/core";
+export { projectIdFromDirectory } from "@tcode/core";
 
 export function getCliStorageRoot(storageRoot: string): string {
   return basename(storageRoot) === "cli" ? storageRoot : join(storageRoot, "cli");
@@ -24,14 +24,4 @@ export function getProjectMemoryRoot(
     workspaceIdentity,
     workspacePath: workingDirectory,
   });
-}
-
-export function projectIdFromDirectory(directory: string): ProjectId {
-  return createProjectId(
-    directory
-      .toLowerCase()
-      .replace(/[^a-z0-9._-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 80) || "default",
-  );
 }

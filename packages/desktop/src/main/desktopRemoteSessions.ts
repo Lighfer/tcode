@@ -22,7 +22,10 @@ import type {
   RemoteGaugeTransition,
 } from "./desktopRemoteUsageArmsTelemetry.js";
 import type { RemoteAssetDirs } from "./desktopRuntimeEnv.js";
-import { ProviderProvisioningEnvironmentCoordinator } from "./providerProvisioningEnvironmentCoordinator.js";
+import {
+  ProviderProvisioningEnvironmentCoordinator,
+  ProviderProvisioningExecutionError,
+} from "./providerProvisioningEnvironmentCoordinator.js";
 
 interface RemoteWorkspaceSessionContext {
   workspacePath: string;
@@ -266,6 +269,7 @@ export function createRemoteWorkspaceSessionManager(options: {
             attachmentId,
             sessionId: descriptor.remoteSessionId,
             target: descriptor.target,
+            terminalOwnerId: descriptor.terminalOwnerId,
           },
           [port1],
         );
@@ -365,6 +369,7 @@ export function createRemoteWorkspaceSessionManager(options: {
       descriptor.remoteSessionId,
       (trigger) =>
         executeProviderProvisioning(child, descriptor.remoteSessionId, environmentKey, trigger),
+      descriptor.remoteSessionId,
     );
     route.providerProvisioningDispose = registration.dispose;
     void registration.initialSync
@@ -558,13 +563,17 @@ export function createRemoteWorkspaceSessionManager(options: {
           durationMs: Math.max(0, monotonicNowMs() - pending.startedAtMonotonicMs),
         };
         if (parsed.data.status !== "applied" && parsed.data.status !== "already-applied") {
-          if (pending.trigger === "environment-online") {
-            pending.reject(new Error(`Provider Provisioning 首次同步失败 (${parsed.data.status})`));
-            return;
-          }
           // Target 错误可能来自任意远端实现并携带请求材料；过渡期只记录可定位的状态事实，
           // 不转抄不可证明已脱敏的自由文本，避免 Provisioning 日志成为凭据泄露入口。
           options.logger.warn("[provider-provisioning] Environment sync did not apply", logContext);
+          // 失败交回原lane记录；协调器仍只在首次上线失败时阻止工作区发布。
+          pending.reject(
+            new ProviderProvisioningExecutionError(
+              `模型配置同步失败 (${parsed.data.status})`,
+              parsed.data.errorCode ?? "target-apply-failed",
+            ),
+          );
+          return;
         } else {
           options.logger.info("[provider-provisioning] Environment sync completed", logContext);
         }
@@ -585,7 +594,13 @@ export function createRemoteWorkspaceSessionManager(options: {
           level: "error",
           message: parsed.data.error,
         });
-        pending.reject(new Error(parsed.data.error));
+        // 只透传协议白名单错误码，既有可读错误保持；不能让Main桥把RPC分类丢成普通Error。
+        pending.reject(
+          Object.assign(
+            new Error(parsed.data.error),
+            parsed.data.errorCode ? { code: parsed.data.errorCode } : {},
+          ),
+        );
         return;
       }
       if (parsed.data.type === HostResponseTypes.RemoteWorkspaceClosed) {
@@ -812,6 +827,38 @@ export function createRemoteWorkspaceSessionManager(options: {
   }
 
   return {
+    async getRemoteProviderProvisioningStatus(
+      remoteSessionId: string,
+      webContentsId: number,
+      waitForIdle?: boolean,
+    ) {
+      const route = routesBySessionId.get(remoteSessionId);
+      if (!route || route.webContentsId !== webContentsId || route.attachmentState !== "attachable")
+        throw new Error("远程连接不属于当前窗口或已经关闭");
+      const result = await providerProvisioningCoordinator.getLaneStatus(remoteSessionId, {
+        waitForIdle,
+      });
+      if (
+        routesBySessionId.get(remoteSessionId) !== route ||
+        route.webContentsId !== webContentsId ||
+        route.attachmentState !== "attachable"
+      )
+        throw new Error("远程连接已变化，模型同步状态请求已失效");
+      return result;
+    },
+    async retryRemoteProviderProvisioning(remoteSessionId: string, webContentsId: number) {
+      const route = routesBySessionId.get(remoteSessionId);
+      if (!route || route.webContentsId !== webContentsId || route.attachmentState !== "attachable")
+        throw new Error("远程连接不属于当前窗口或已经关闭");
+      const result = await providerProvisioningCoordinator.retry(remoteSessionId);
+      if (
+        routesBySessionId.get(remoteSessionId) !== route ||
+        route.webContentsId !== webContentsId ||
+        route.attachmentState !== "attachable"
+      )
+        throw new Error("远程连接已变化，模型同步重试请求已失效");
+      return result;
+    },
     createRemoteWorkspaceSession,
     bindRemoteWorkspaceSessionContext,
     confirmRendererAttachmentReady,

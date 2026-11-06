@@ -1,8 +1,6 @@
 import type { Model, ModelInputMessage } from "@tcode/contracts";
-import { ContextBuilder } from "../context/builder.js";
+import { ContextBuilder, buildMetaUserAttachments } from "../context/builder.js";
 import {
-  buildContextMetaUserBody,
-  buildSkillsMetaUserBody,
   type ContextBuilderConfig,
   type ContextBuildResult,
   type ContextSection,
@@ -13,7 +11,7 @@ import { buildCurrentDateSection } from "../context/sections/current-date.js";
 import { buildRequestUserContextSection } from "../context/sections/request-user-context.js";
 import { buildSkillsSection } from "../context/sections/skills.js";
 import { estimateTokens } from "../context/utils.js";
-import { buildSubagentCommonNotes, buildSubagentEnvironmentContext } from "./system-prompt.js";
+import { buildSubagentCommonNotes } from "./system-prompt.js";
 
 export interface SubagentContextBuilderConfig {
   agentPrompt: string;
@@ -64,40 +62,12 @@ export class SubagentContextBuilder extends ContextBuilder {
           cacheControl: EPHEMERAL_CACHE_CONTROL,
         }),
       );
-    const skillsContent = buildSkillsMetaUserBody(
-      orderedSections.filter(
-        (section) => section.injectionTarget === "meta_user" && section.source === "skills",
-      ),
-    );
-    const contextContent = buildContextMetaUserBody(
-      orderedSections.filter(
-        (section) => section.injectionTarget === "meta_user" && section.source !== "skills",
-      ),
-    );
-
     return {
       sections: orderedSections,
       totalChars,
       totalTokens,
       systemMessages,
-      metaUserAttachments: [
-        ...(skillsContent
-          ? [
-              {
-                source: "skills_listing" as const,
-                content: skillsContent,
-              },
-            ]
-          : []),
-        ...(contextContent
-          ? [
-              {
-                source: "context_prefix" as const,
-                content: contextContent,
-              },
-            ]
-          : []),
-      ],
+      metaUserAttachments: buildMetaUserAttachments(orderedSections),
     };
   }
 }
@@ -110,7 +80,7 @@ export function createSubagentContextBuilder(
 
 function buildSubagentContextSections(config: SubagentContextBuilderConfig): ContextSection[] {
   const sections: ContextSection[] = [buildCliPrefixSection()];
-  const agentPrompt = config.agentPrompt.trimEnd();
+  const agentPrompt = config.agentPrompt.trim();
   if (agentPrompt) {
     sections.push(
       createSubagentSection({
@@ -132,16 +102,7 @@ function buildSubagentContextSections(config: SubagentContextBuilderConfig): Con
       // TCode by design：后续 Subagent system block 统一自带双换行左边界。
       content: `\n\n${buildSubagentCommonNotes()}`,
     }),
-    createSubagentSection({
-      name: "Subagent Environment",
-      source: "subagent_environment",
-      cacheHint: "dynamic",
-      content: `\n\n${buildSubagentEnvironmentContext({
-        agentPrompt: config.agentPrompt,
-        envInfo: config.envInfo,
-        model: config.model,
-      })}`,
-    }),
+    ...buildEnvironmentSections(config.envInfo, config.model),
   );
 
   const requestUserContextSection = buildRequestUserContextSection({
@@ -199,3 +160,4 @@ function toBaseContextBuilderConfig(config: SubagentContextBuilderConfig): Conte
     skills: config.skills,
   };
 }
+import { buildEnvironmentSections } from "../context/sections/env-info.js";

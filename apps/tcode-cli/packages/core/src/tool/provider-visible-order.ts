@@ -5,6 +5,7 @@ const SORTED_PROVIDER_TOOL_NAMES = new Set([
   "CronCreate",
   "CronDelete",
   "CronList",
+  "CronPauseSelf",
   "CronUpdate",
   "Edit",
   "EnterPlanMode",

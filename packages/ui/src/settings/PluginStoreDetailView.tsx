@@ -26,6 +26,7 @@ import pdfIconUrl from "@/assets/document-skill-icons/pdf@2x.png";
 import spreadsheetsIconUrl from "@/assets/document-skill-icons/spreadsheets@2x.png";
 import {
   PluginStoreInstallButton,
+  PluginStoreOpenUiButton,
   PluginStoreItemMenu,
   PluginStorePaidPlanBadge,
   type PluginStoreActions,
@@ -148,6 +149,7 @@ export function PluginStoreDetailView({
                   triggerSize="icon-lg"
                 />
                 {/* 顶部试用与示例提示词共用同一 canonical 构造；空 prompt 表示只预填 Plugin mention。 */}
+                <PluginStoreOpenUiButton item={item} actions={actions} size="lg" />
                 <Button
                   type="button"
                   variant="default"

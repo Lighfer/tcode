@@ -1,0 +1,26 @@
+{
+  "archify": {
+    "sha256": "7c435253d11503807ae850eea209af4b6beed54354580b182f2b9bda4be3dc2d",
+    "offlineExecution": true,
+    "originalFilesUnchanged": true,
+    "verifiedAt": "2026-11-04T22:33:34.422Z",
+    "scope": "随包Node实际10示例validate/deliver/check三门；未运行browser-check/GUI",
+    "network": "仅QA标准Node/Python网络入口拒绝并记录；0尝试，非网卡级断网",
+    "unsupportedClaims": [
+      "浏览器可视检查",
+      "最终客户端技能安装维护矩阵"
+    ]
+  },
+  "ui-ux-pro-max": {
+    "sha256": "86fa180e5ca956bd522b323b6c03399f4972c351bcf98cc5ed5738b35ae94b2a",
+    "offlineExecution": true,
+    "originalFilesUnchanged": true,
+    "verifiedAt": "2026-11-04T22:33:34.527Z",
+    "scope": "随包Python实际12领域+3栈+设计系统16检索；未运行GUI",
+    "network": "仅QA标准Node/Python网络入口拒绝并记录；0尝试，非网卡级断网",
+    "unsupportedClaims": [
+      "浏览器可视检查",
+      "最终客户端技能安装维护矩阵"
+    ]
+  }
+}

@@ -1,3 +1,7 @@
+import { modelSelectionJsonSchema } from "./model-selection-json-schema.js";
+export { modelSelectionJsonSchema } from "./model-selection-json-schema.js";
+import type { ProviderToolResultEvent } from "./provider-tool-result-event.js";
+export type { ProviderToolResultEvent } from "./provider-tool-result-event.js";
 // ============================================================
 // Model Protocol - provider-neutral model contracts
 // ============================================================
@@ -814,6 +818,7 @@ export type ModelStreamEvent =
       type: "tool_call";
       toolCall: ModelToolCall;
     }
+  | ProviderToolResultEvent
   | {
       type: "finish";
       finishReason: string;
@@ -824,24 +829,6 @@ export type ModelStreamEvent =
       type: "error";
       error: unknown;
     };
-
-export const modelSelectionJsonSchema = {
-  type: "object",
-  required: ["providerId", "modelId"],
-  additionalProperties: false,
-  properties: {
-    providerId: { type: "string", minLength: 1 },
-    modelId: { type: "string", minLength: 1 },
-    options: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        reasoningLevel: { type: "string", minLength: 1 },
-        maxOutputTokens: { type: "number", minimum: 1 },
-      },
-    },
-  },
-} satisfies JsonSchema;
 
 const attachmentRefJsonSchema = {
   type: "object",

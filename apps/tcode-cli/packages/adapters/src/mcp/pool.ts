@@ -1,4 +1,7 @@
+import { createMcpConnectionLifecycle, type PoolEntry } from "./connection-lifecycle.js";
 import { resolveWorkspaceKey, connectionKey } from "./connection-config.js";
+import { createLeaseCancellation } from "./lease-cancellation.js";
+import { withActiveMcpCall } from "./connection-activity.js";
 import type {
   Logger,
   McpCallToolOptions,
@@ -58,19 +61,7 @@ export interface McpConnectionPool {
   stats(): { activeConnections: number; pendingCloseConnections: number };
 }
 
-interface PoolEntry {
-  activeCalls: number;
-  adapter: McpPort;
-  closeTimer?: ReturnType<typeof setTimeout>;
-  connectionContext: McpConnectionContext;
-  connecting: Promise<McpServerStatus>;
-  key: string;
-  refs: Set<string>;
-  /** 同一 entry 的并发存活校验共享一次探测，避免重复 ping / 重复重连。 */
-  revalidating?: Promise<void>;
-  serverName: string;
-}
-
+/** 管理物理连接及引用；会话取消、插件维护与关闭沿同一连接记录结算，不接管运行时准入。 */
 export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpConnectionPool {
   const entries = new Map<string, PoolEntry>();
   const idleGraceMs = options.idleGraceMs ?? DEFAULT_IDLE_GRACE_MS;
@@ -80,105 +71,12 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
   const maintenance = new Set<string>();
   const maintenanceGeneration = new Map<string, number>();
 
-  const closeEntry = async (entry: PoolEntry, strict = false): Promise<void> => {
-    const startedAt = Date.now();
-    if (entry.closeTimer) clearTimeout(entry.closeTimer);
-    entry.closeTimer = undefined;
-    if (entries.get(entry.key) === entry) entries.delete(entry.key);
-    try {
-      if (strict) await entry.connecting.catch(() => undefined);
-      await entry.adapter.close();
-      logger?.info("MCP pooled connection closed", {
-        ...entry.connectionContext,
-        durationMs: Date.now() - startedAt,
-        event: "mcp.pool.connection.closed",
-        mcpServerName: entry.serverName,
-        status: "completed",
-      });
-    } catch (error) {
-      logger?.warn("MCP pooled connection close failed", {
-        ...entry.connectionContext,
-        error: error instanceof Error ? error.message : String(error),
-        event: "mcp.pool.connection.close.failed",
-        mcpServerName: entry.serverName,
-      });
-      if (strict) throw error;
-    } finally {
-      options.telemetry?.unregisterConnection({
-        connectionId: entry.connectionContext.mcpConnectionId,
-      });
-    }
-  };
-
-  const scheduleClose = (entry: PoolEntry): void => {
-    if (entry.closeTimer) return;
-    if (idleGraceMs <= 0) {
-      void closeEntry(entry);
-      return;
-    }
-    entry.closeTimer = setTimeout(() => {
-      entry.closeTimer = undefined;
-      if (entry.refs.size === 0) void closeEntry(entry);
-    }, idleGraceMs);
-    entry.closeTimer.unref?.();
-  };
-
-  // 设置页的 mcpPort 是进程级的 `protocol-settings` lease，connectionKey 只由
-  // serverName + leaseId + config 组成，配置没变时每次 mcp/list 都命中同一个 entry 并直接返回
-  // 首次连接那个早已 resolve 的 promise——不重连、不探测、不打日志。HTTP/SSE MCP 被停掉又不会
-  // 派发 onclose，于是设置页永远显示"已连接并可用"，点多少次刷新都不变。
-  // 这里在显式要求 revalidate 时先确认连接仍然存活，已死则在同一个 entry 上原地重连
-  // （保持 entry 身份，其他共享该连接的 lease 不会被打断成 "not leased"）。
-  const revalidateEntry = async (
-    entry: PoolEntry,
-    config: McpServerConfig,
-    connectOptions: McpConnectOptions,
-  ): Promise<void> => {
-    if (entry.revalidating) {
-      await entry.revalidating;
-      return;
-    }
-    const run = (async () => {
-      const connected = await entry.connecting.then(
-        () => true,
-        () => false,
-      );
-      const state = connected
-        ? (await entry.adapter.status())[entry.serverName]?.status
-        : undefined;
-      // 进行中的握手（含 OAuth 待授权）和显式停用/待信任状态不打扰：
-      // 重连会作废浏览器里已打开的授权 URL 和 PKCE/state。
-      if (state === "connecting" || state === "disabled" || state === "untrusted") {
-        return;
-      }
-      if (state === "connected") {
-        const alive = (await entry.adapter.pingServer?.(entry.serverName)) ?? true;
-        if (alive) {
-          logger?.debug("MCP pooled connection revalidated", {
-            ...entry.connectionContext,
-            event: "mcp.pool.connection.revalidated",
-            mcpServerName: entry.serverName,
-            status: "completed",
-          });
-          return;
-        }
-      }
-      logger?.warn("MCP pooled connection is stale; reconnecting", {
-        ...entry.connectionContext,
-        event: "mcp.pool.connection.stale",
-        mcpConnectionState: state ?? "unknown",
-        mcpServerName: entry.serverName,
-        status: "started",
-      });
-      entry.connecting = entry.adapter.connectServer(entry.serverName, config, connectOptions);
-      // 失败由 status()/调用方 await entry.connecting 表达，这里不重复冒泡。
-      await entry.connecting.catch(() => undefined);
-    })();
-    entry.revalidating = run.finally(() => {
-      entry.revalidating = undefined;
-    });
-    await entry.revalidating;
-  };
+  const { closeEntry, scheduleClose, revalidateEntry } = createMcpConnectionLifecycle({
+    entries,
+    idleGraceMs,
+    logger,
+    telemetry: options.telemetry,
+  });
 
   const acquireLease = (leaseOptions: McpConnectionLeaseOptions = {}): McpPort => {
     if (closed) throw new Error("MCP connection pool is closed");
@@ -200,37 +98,57 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     const connectionOptions = new Map<string, McpConnectOptions>();
     const restoring = new Map<string, Promise<PoolEntry>>();
     let leaseClosed = false;
+    const {
+      assertOpen,
+      callerSignal,
+      wait,
+      close: cancelLease,
+    } = createLeaseCancellation(() => closed);
+    let leaseClose: Promise<void> | undefined;
     let sessionStartupReported = false;
 
     const requireEntry = (serverName: string): PoolEntry => {
+      assertOpen();
       if (maintenance.has(serverName)) throw new Error("共享 MCP 宿主正在维护，请稍后重试");
       const key = leased.get(serverName);
       const entry = key ? entries.get(key) : undefined;
-      if (!entry) throw new Error(`MCP server is not leased by this session: ${serverName}`);
+      if (!entry || entry.controller.signal.aborted)
+        throw new Error(`MCP server is not leased by this session: ${serverName}`);
       return entry;
     };
 
-    const release = (serverName: string): void => {
+    const release = (serverName: string, immediate = false): Promise<void> | undefined => {
       const key = leased.get(serverName);
       if (!key) return;
       leased.delete(serverName);
+      invalidateApps(serverName);
       connectionOptions.delete(serverName);
       const entry = entries.get(key);
       if (!entry) return;
-      if (!entry.refs.delete(leaseId)) return;
-      options.telemetry?.releaseOwner({
-        connectionId: entry.connectionContext.mcpConnectionId,
-        ownerId: leaseId,
-      });
-      logger?.info("MCP connection lease released", {
-        ...entry.connectionContext,
-        event: "mcp.pool.lease.released",
-        mcpLeaseId: leaseId,
-        mcpServerName: serverName,
-        refCount: entry.refs.size,
-        ...(sessionId ? { sessionId } : {}),
-      });
-      if (entry.refs.size === 0) scheduleClose(entry);
+      if (entry.refs.delete(leaseId)) {
+        options.telemetry?.releaseOwner({
+          connectionId: entry.connectionContext.mcpConnectionId,
+          ownerId: leaseId,
+        });
+        logger?.info("MCP connection lease released", {
+          ...entry.connectionContext,
+          event: "mcp.pool.lease.released",
+          mcpLeaseId: leaseId,
+          mcpServerName: serverName,
+          refCount: entry.refs.size,
+          ...(sessionId ? { sessionId } : {}),
+        });
+      }
+      if (entry.refs.size === 0) {
+        if (immediate && entry.connectionContext.mcpIsolation === "session") {
+          // 失败时保留原租约的资源引用，重试 close 才能再次等待同一物理连接关闭。
+          leased.set(serverName, key);
+          return closeEntry(entry).then(() => {
+            if (leased.get(serverName) === key) leased.delete(serverName);
+          });
+        }
+        scheduleClose(entry);
+      }
     };
 
     const acquire = async (
@@ -238,6 +156,9 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       config: McpServerConfig,
       connectOptions: McpConnectOptions = {},
     ): Promise<McpServerStatus> => {
+      assertOpen();
+      const signal = callerSignal(connectOptions.signal);
+      signal.throwIfAborted();
       if (maintenance.has(serverName)) throw new Error("共享 MCP 宿主正在维护，请稍后重试");
       const key = connectionKey({
         config,
@@ -247,6 +168,8 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       });
       const previousKey = leased.get(serverName);
       let entry = entries.get(key);
+      if (entry?.controller.signal.aborted) throw new Error("MCP 物理连接尚未完成关闭，请重试");
+      const reused = entry !== undefined;
       let ownerAdded = false;
       if (entry) {
         if (entry.closeTimer) clearTimeout(entry.closeTimer);
@@ -254,9 +177,6 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         const previousRefCount = entry.refs.size;
         entry.refs.add(leaseId);
         ownerAdded = entry.refs.size !== previousRefCount;
-        if (connectOptions.revalidate) {
-          await revalidateEntry(entry, config, connectOptions);
-        }
       } else {
         // 过去 pool、adapter 和 stdio PID 的日志彼此没有稳定关联键，无法从一个
         // session 追到实际 MCP 子进程。连接上下文在 entry 创建时固定，后续 lease 共用同一 ID。
@@ -269,7 +189,14 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           connectionId: connectionContext.mcpConnectionId,
           isolation: connectionContext.mcpIsolation,
           serverName,
-          ...(config.source ? { source: config.source.kind } : {}),
+          ...(config.source
+            ? {
+                source:
+                  config.source.kind === "user" || config.source.kind === "workspace"
+                    ? "custom"
+                    : config.source.kind,
+              }
+            : {}),
         });
         const adapter = options.createAdapter({
           connectionContext,
@@ -277,11 +204,17 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           serverName,
           workingDirectory: connectOptions.workingDirectory,
         });
+        // 共享连接不能继承首个会话的 signal，否则该会话取消会中断其它租约。
+        const controller = new AbortController();
         entry = {
           activeCalls: 0,
           adapter,
           connectionContext,
-          connecting: adapter.connectServer(serverName, config, connectOptions),
+          controller,
+          connecting: adapter.connectServer(serverName, config, {
+            ...connectOptions,
+            signal: controller.signal,
+          }),
           key,
           refs: new Set([leaseId]),
           serverName,
@@ -338,7 +271,10 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           ...(sessionId ? { sessionId } : {}),
         });
       }
-      return await entry.connecting;
+      // 引用先于异步探测登记，关闭交错时不会留下未释放的迟到引用。
+      if (reused && connectOptions.revalidate)
+        await wait(revalidateEntry(entry, config, connectOptions), signal);
+      return await wait(entry.connecting, signal);
     };
 
     const getEntryForCall = (serverName: string): PoolEntry | Promise<PoolEntry> => {
@@ -378,6 +314,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     };
 
     const snapshot = async (): Promise<McpConnectionSnapshot> => {
+      assertOpen();
       const statuses: Record<string, McpServerStatus> = {};
       const tools: McpToolDescriptor[] = [];
       for (const [serverName, key] of leased) {
@@ -387,6 +324,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         if (status) statuses[serverName] = status;
         tools.push(...(await entry.adapter.listTools()));
       }
+      assertOpen();
       if (sessionId && !sessionStartupReported) {
         sessionStartupReported = true;
         const enabledServers = Array.from(configuredServers).filter(
@@ -416,17 +354,22 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         const entry = entries.get(key);
         if (!entry) return null;
         const connecting = entry.connecting;
-        await connecting;
-        const source = entry.adapter.waitForAppConnection
-          ? await entry.adapter.waitForAppConnection(serverName)
-          : (entry.adapter.appConnectionSnapshot?.(serverName) ?? null);
-        // 共享连接可能仍被其它会话持有；等待结束不能复活已释放或换源的本会话 lease。
-        return !leaseClosed &&
-          leased.get(serverName) === key &&
-          entries.get(key) === entry &&
-          entry.connecting === connecting
-          ? source
-          : null;
+        try {
+          await wait(connecting);
+          const source = entry.adapter.waitForAppConnection
+            ? await wait(entry.adapter.waitForAppConnection(serverName))
+            : (entry.adapter.appConnectionSnapshot?.(serverName) ?? null);
+          // 共享连接可能仍被其它会话持有；等待结束不能复活已释放或换源的本会话 lease。
+          return !leaseClosed &&
+            leased.get(serverName) === key &&
+            entries.get(key) === entry &&
+            entry.connecting === connecting
+            ? source
+            : null;
+        } catch (error) {
+          if (leaseClosed) return null;
+          throw error;
+        }
       },
       appConnectionSnapshot(serverName) {
         const key = leased.get(serverName);
@@ -458,7 +401,10 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           throw new Error("共享 MCP 宿主连接已变更，请重试当前调用");
         entry.activeCalls++;
         try {
-          return await entry.adapter.callTool(request, callOptions);
+          return await entry.adapter.callTool(request, {
+            ...callOptions,
+            signal: callerSignal(callOptions?.signal),
+          });
         } finally {
           entry.activeCalls--;
         }
@@ -467,38 +413,68 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         request: McpReadResourceRequest,
         callOptions?: McpCallToolOptions,
       ): Promise<McpReadResourceResult> {
-        const adapter = requireEntry(request.serverName).adapter;
+        const entry = requireEntry(request.serverName);
+        const adapter = entry.adapter;
         if (!adapter.readResource) {
           throw new Error(`MCP adapter does not support resources: ${request.serverName}`);
         }
-        return await adapter.readResource(request, callOptions);
+        return await withActiveMcpCall(entry, () =>
+          adapter.readResource!(request, {
+            ...callOptions,
+            signal: callerSignal(callOptions?.signal),
+          }),
+        );
       },
       // 资源列表与订阅经同一 entry 的 adapter；登记表在 adapter（连接层）里，多 session 共享。
       async listResources(request, callOptions) {
-        const adapter = requireEntry(request.serverName).adapter;
+        const entry = requireEntry(request.serverName);
+        const adapter = entry.adapter;
         if (!adapter.listResources) {
           throw new Error(`MCP adapter does not support resources: ${request.serverName}`);
         }
-        return await adapter.listResources(request, callOptions);
+        return await withActiveMcpCall(entry, () =>
+          adapter.listResources!(request, {
+            ...callOptions,
+            signal: callerSignal(callOptions?.signal),
+          }),
+        );
       },
       async listResourceTemplates(request, callOptions) {
-        const adapter = requireEntry(request.serverName).adapter;
+        const entry = requireEntry(request.serverName);
+        const adapter = entry.adapter;
         if (!adapter.listResourceTemplates) {
           throw new Error(`MCP adapter does not support resources: ${request.serverName}`);
         }
-        return await adapter.listResourceTemplates(request, callOptions);
+        return await withActiveMcpCall(entry, () =>
+          adapter.listResourceTemplates!(request, {
+            ...callOptions,
+            signal: callerSignal(callOptions?.signal),
+          }),
+        );
       },
       async subscribeResource(request, callOptions) {
-        const adapter = requireEntry(request.serverName).adapter;
+        const entry = requireEntry(request.serverName);
+        const adapter = entry.adapter;
         if (!adapter.subscribeResource) {
           throw new Error(`MCP adapter does not support resources: ${request.serverName}`);
         }
-        await adapter.subscribeResource(request, callOptions);
+        await withActiveMcpCall(entry, () =>
+          adapter.subscribeResource!(request, {
+            ...callOptions,
+            signal: callerSignal(callOptions?.signal),
+          }),
+        );
       },
       async unsubscribeResource(request, callOptions) {
-        const adapter = requireEntry(request.serverName).adapter;
+        const entry = requireEntry(request.serverName);
+        const adapter = entry.adapter;
         if (!adapter.unsubscribeResource) return;
-        await adapter.unsubscribeResource(request, callOptions);
+        await withActiveMcpCall(entry, () =>
+          adapter.unsubscribeResource!(request, {
+            ...callOptions,
+            signal: callerSignal(callOptions?.signal),
+          }),
+        );
       },
       async unsubscribeResourcesBySubscriber(prefix) {
         let released = 0;
@@ -514,14 +490,24 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         return released;
       },
       async close(): Promise<void> {
-        if (leaseClosed) return;
+        if (leaseClose) return leaseClose;
         leaseClosed = true;
-        for (const serverName of Array.from(leased.keys())) release(serverName);
+        cancelLease();
+        // release 在失败可重试关闭期间会保留 key；先取快照，避免遍历中的删除/重插不断延长迭代。
+        leaseClose = Promise.all(
+          Array.from(leased.keys()).map((serverName) => release(serverName, true)),
+        ).then(() => undefined);
+        const currentClose = leaseClose;
+        void currentClose.catch(() => {
+          if (leaseClose === currentClose) leaseClose = undefined;
+        });
+        return leaseClose;
       },
       async connectConfiguredServers(
         servers: Record<string, McpServerConfig>,
         connectOptions: McpConnectOptions = {},
       ): Promise<McpConnectionSnapshot> {
+        assertOpen();
         configuredServers.clear();
         for (const [serverName, config] of Object.entries(servers)) {
           configuredServers.set(serverName, config);
@@ -597,7 +583,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       maintenance.add(serverName);
       maintenanceGeneration.set(serverName, (maintenanceGeneration.get(serverName) ?? 0) + 1);
       try {
-        await Promise.all(selected.map((entry) => closeEntry(entry, true)));
+        await Promise.all(selected.map((entry) => closeEntry(entry)));
         return selected.length;
       } catch (error) {
         maintenance.delete(serverName);
@@ -607,7 +593,6 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     async close(): Promise<void> {
       closed = true;
       const pending = Array.from(entries.values());
-      entries.clear();
       await Promise.all(pending.map((entry) => closeEntry(entry)));
     },
     stats() {

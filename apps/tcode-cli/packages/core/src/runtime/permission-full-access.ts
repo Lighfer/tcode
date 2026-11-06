@@ -75,7 +75,7 @@ export async function grantPermissionFullAccess(
           type: PERMISSION_FULL_ACCESS_ENTRY,
           touchSession: false,
           time: { created: Date.now(), updated: Date.now() },
-          data: { interactionId, event },
+          data: { interactionId, event, projectID: this.getProjectId() },
         },
       });
     }

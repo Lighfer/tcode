@@ -359,7 +359,9 @@ function isCompactPromptTooLongRetryMarker(entry: RuntimeMessageEntry): boolean 
 function groupRuntimeEntriesByCompactRound(
   entries: readonly RuntimeMessageEntry[],
 ): RuntimeMessageEntry[][] {
-  return groupByAssistantStartedRounds(entries, runtimeEntryRole);
+  return groupByAssistantStartedRounds(entries, runtimeEntryRole, (entry) =>
+    isRuntimeAttachmentEntry(entry) ? undefined : entry.compactGroupKey,
+  );
 }
 
 function positiveInt(value: number | undefined): number | undefined {

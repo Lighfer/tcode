@@ -93,6 +93,9 @@ import {
 import type { WorkspaceShellLayoutProps } from "@/app-shell/types.js";
 import { useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
+import type { DraftPluginUiOpenRequest } from "@/plugin-ui/contract.js";
+import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
+import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import type { ComposerMentionPrefill } from "@/store/tcodeSessionStoreTypes.js";
 
 const WORKSPACE_SIDEBAR_DEFAULT_WIDTH_PX = 264;
@@ -819,6 +822,33 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
   const primaryNavigationBack =
     workspaceMainView === "plugin-store" ? handleManageInstalledPlugins : handleTaskNavBack;
   const canPrimaryNavigationBack = workspaceMainView === "plugin-store" || canTaskNavBack;
+  const handleOpenDraftPluginUi = useCallback(
+    (request: DraftPluginUiOpenRequest) => {
+      if (!isDesktop || workspaceReadOnlyReason || workspaceRemoteSessionId) return;
+      const store = useTCodeSessionStore.getState();
+      const draft = store.getWorkspaceState(workspaceAbsPath, workspaceIdentity);
+      useWorkbenchGroupStore.getState().deactivateActiveGroup();
+      usePaneLayoutStore.getState().resetToPrimaryPane();
+      // 使用现有根草稿，保留项目与输入；正式会话不能成为市场打开面板的隐式目标。
+      if (draft.activeTaskId !== null)
+        store.startDraft(workspaceAbsPath, undefined, workspaceIdentity, {
+          projectId: draft.draftProjectId,
+          ...(draft.groupedDraftTask
+            ? { groupedDraftPlacement: draft.groupedDraftTask.placement }
+            : {}),
+        });
+      store.requestPluginUiOpen(request);
+      showChatMainView();
+    },
+    [
+      isDesktop,
+      workspaceReadOnlyReason,
+      workspaceRemoteSessionId,
+      workspaceAbsPath,
+      workspaceIdentity,
+      showChatMainView,
+    ],
+  );
   const handleCreateTaskInChat = useCallback(
     (request?: Parameters<typeof onCreateTask>[0]) => {
       // workspaceReadOnlyReason 判定的是活动 workspace；当 request 显式带 targetWorkspace 时
@@ -1843,6 +1873,7 @@ export const WorkspaceShellLayout = memo(function WorkspaceShellLayoutComponent(
                                     workspaceIdentity={workspaceIdentity}
                                     onCreateTask={handleCreateTaskInChat}
                                     onManageInstalled={handleManageInstalledPlugins}
+                                    onOpenDraftUi={handleOpenDraftPluginUi}
                                   />
                                 </div>
                               </div>

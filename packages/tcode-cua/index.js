@@ -14,6 +14,8 @@ export function createComputerUseRuntime(options = {}) {
           options.env?.TCODE_CUA_PLUGIN_ROOT ??
           process.env.TCODE_CUA_PLUGIN_ROOT,
         electronVersion: options.electronVersion,
+        clientVersion:
+          options.clientVersion ?? options.env?.TCODE_APP_VERSION ?? process.env.TCODE_APP_VERSION,
       });
       const module = await import(pathToFileURL(descriptor.runtimeEntry).href);
       if (disposed) throw new Error("Computer Use 运行时已退出");

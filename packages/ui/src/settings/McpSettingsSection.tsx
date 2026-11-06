@@ -30,6 +30,7 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { logger } from "@/logger.js";
 import { McpServerForm } from "@/settings/McpServerForm.js";
 import { McpServerList, McpStatusDot } from "@/settings/McpServerList.js";
+import { useWorkspaceMcpTrust } from "@/settings/useWorkspaceMcpTrust.js";
 import {
   formToConfig,
   type FormState,
@@ -62,7 +63,7 @@ import {
 import { McpServersImportDialog } from "@/settings/ExternalAgentImportDialog.js";
 import { RemoteSyncDialogs, shouldShowRemoteSyncActions } from "@/settings/RemoteSyncActions.js";
 import { useMcpStore } from "@/store/mcpStore.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useBaseWorkspaceServices, useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
@@ -335,7 +336,11 @@ export function buildMcpOAuthAuthorizationStatusRefreshServers(
     if (!hasPendingAuthorization || seenNames.has(server.name)) {
       continue;
     }
-    const tcodeAgentServer = convertToTCodeAgentMcpServer(server.name, server.config);
+    const tcodeAgentServer = convertToTCodeAgentMcpServer(
+      server.name,
+      server.config,
+      server.scope === "workspace" ? "workspace" : "user",
+    );
     if (!tcodeAgentServer) {
       continue;
     }
@@ -578,18 +583,19 @@ export function McpSettingsSection({
     workspaceIdentity,
     remoteTarget,
   );
+  const pluginStore = useScopedPluginManagementStore(services.pluginManagementService);
   const platform = usePlatform();
   const baseServices = useBaseWorkspaceServices();
 
   const storedServers = useMcpStore((s) => s.servers);
   const storedStatusSnapshots = useMcpStore((s) => s.statusSnapshots);
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
-  const pluginStoreWorkspacePath = usePluginManagementStore((state) => state.workspacePath);
-  const pluginStoreWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
-  const pluginConfigScope = usePluginManagementStore((state) => state.configScope);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
+  const plugins = pluginStore((state) => state.plugins);
+  const availablePlugins = pluginStore((state) => state.availablePlugins);
+  const installedPlugins = pluginStore((state) => state.installedPlugins);
+  const pluginStoreWorkspacePath = pluginStore((state) => state.workspacePath);
+  const pluginStoreWorkspaceIdentity = pluginStore((state) => state.workspaceIdentity);
+  const pluginConfigScope = pluginStore((state) => state.configScope);
+  const initializePlugins = pluginStore((state) => state.initialize);
   const currentProjectPath = useMcpStore((s) => s.currentProjectPath);
   const currentWorkspaceIdentity = useMcpStore((s) => s.currentWorkspaceIdentity);
   const storeActiveWorkspacePath = useTabStore((s) => s.activeWorkspacePath);
@@ -825,6 +831,16 @@ export function McpSettingsSection({
   );
 
   const [refreshingStatusList, setRefreshingStatusList] = useState(false);
+  const refreshTrustStatus = useCallback(
+    () => requestMcpServerStatusList({ mode: "status", trigger: "manual" }),
+    [requestMcpServerStatusList],
+  );
+  const workspaceMcpTrust = useWorkspaceMcpTrust({
+    workspacePath: activeWorkspacePath,
+    workspaceIdentity: activeWorkspaceIdentity,
+    service: services.mcpSyncService,
+    refresh: refreshTrustStatus,
+  });
   // 刷新按钮过去点了没有任何可见反馈——请求可能被 guard 静默丢弃，也可能在飞行中。
   // 这里统一：先确保配置已加载，再以 manual 触发发一次请求，期间按钮进入 loading 态。
   const handleManualRefresh = useCallback(async () => {
@@ -1492,6 +1508,9 @@ export function McpSettingsSection({
               onEdit={handleEdit}
               onToggle={handleToggle}
               onOpenAuthorization={handleOpenAuthorization}
+              onSetWorkspaceTrust={workspaceMcpTrust.setTrust}
+              trustAvailable={workspaceMcpTrust.available}
+              changingTrustServerId={workspaceMcpTrust.changingTrustServerId}
               emptyTitle={intl.formatMessage({ id: "settings.mcp.emptyTitle" })}
               emptyDescription={intl.formatMessage({
                 id: "settings.mcp.emptyDescription",
@@ -1571,6 +1590,7 @@ export function McpSettingsSection({
         }}
       />
       <RemoteSyncDialogs
+        remoteSessionId={remoteSessionId}
         canSyncSkills={false}
         canSyncMcp={Boolean(connectedRemoteSyncTarget && activeWorkspacePath)}
         skillOpen={false}

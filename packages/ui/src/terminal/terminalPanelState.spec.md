@@ -1,0 +1,5 @@
+# 下侧终端标签生命周期
+
+面板状态唯一拥有终端descriptor及workspace标签集合；TerminalSession拥有对应PTY的创建/订阅/dispose。关闭标签总是移除目标descriptor，最后标签同时移除workspace状态，React提交卸载后再收起面板，使PTY真正释放。仅收起面板与切换工作区继续保活；打开已经没有标签的面板时懒创建新PTY。
+
+关闭时按最新panelState判定，不捕获旧render状态；关闭其他工作区最后标签不得收起当前工作区面板。多标签只释放目标，最后标签关闭后没有隐藏PTY，正常exit保留原收口。真实PTY退出与纯状态单测分别记录。

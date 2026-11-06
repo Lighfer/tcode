@@ -42,22 +42,52 @@ function baseEvent(event: SessionEvent) {
 
 export function mapComputerUseOperationEvent(
   event: SessionEvent,
+  options: { terminationReasonSupported?: boolean; runtimeLifecycleSupported?: boolean } = {},
 ): TCodeComputerUseOperationEvent | undefined {
   const turnId = event.turnId ? String(event.turnId) : undefined;
   const payload = asRecord(event.payload);
+  const base = {
+    ...baseEvent(event),
+    ...(options.runtimeLifecycleSupported && event.runtimeIncarnation
+      ? {
+          runtimeIncarnationId: event.runtimeIncarnation.id,
+          creationOrdinal: event.runtimeIncarnation.creationOrdinal,
+        }
+      : {}),
+  };
   switch (event.type) {
+    case SessionEventType.RuntimeRetired:
+      return options.runtimeLifecycleSupported && event.runtimeIncarnation
+        ? { ...base, kind: "runtime-retired" }
+        : undefined;
     case SessionEventType.TurnStarted:
-      return turnId ? { ...baseEvent(event), kind: "turn-started", turnId } : undefined;
+      return turnId ? { ...base, kind: "turn-started", turnId } : undefined;
     case SessionEventType.TurnComplete:
-      return turnId ? { ...baseEvent(event), kind: "turn-completed", turnId } : undefined;
+      // 旧Host的strict解析不能接收新字段，只有受控消费方明确声明时才扩展同一终态。
+      return turnId
+        ? {
+            ...base,
+            kind: "turn-completed",
+            turnId,
+            ...(options.terminationReasonSupported &&
+            (payload.resultType === "success" || payload.resultType === "cancelled")
+              ? {
+                  terminationReason:
+                    payload.resultType === "cancelled"
+                      ? ("cancelled" as const)
+                      : ("completed" as const),
+                }
+              : {}),
+          }
+        : undefined;
     case SessionEventType.TurnError:
-      return turnId ? { ...baseEvent(event), kind: "turn-failed", turnId } : undefined;
+      return turnId ? { ...base, kind: "turn-failed", turnId } : undefined;
     case SessionEventType.ToolCallScheduled: {
       const toolCallId = nonEmptyString(payload.toolCallId);
       const toolName = nonEmptyString(payload.toolName);
       return turnId && toolCallId && toolName
         ? {
-            ...baseEvent(event),
+            ...base,
             kind: "tool-scheduled",
             turnId,
             toolCallId,
@@ -73,7 +103,7 @@ export function mapComputerUseOperationEvent(
       if (!toolCallId) return undefined;
       const toolName = nonEmptyString(payload.toolName);
       return {
-        ...baseEvent(event),
+        ...base,
         kind: "tool-started",
         ...(turnId ? { turnId } : {}),
         toolCallId,
@@ -81,7 +111,7 @@ export function mapComputerUseOperationEvent(
       };
     }
     case SessionEventType.SessionEnded:
-      return { ...baseEvent(event), kind: "session-closed" };
+      return { ...base, kind: "session-closed" };
     default:
       return undefined;
   }

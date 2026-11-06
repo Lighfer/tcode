@@ -461,3 +461,11 @@ export const conversationRowSchema = z.discriminatedUnion("kind", [
 ]);
 export type ConversationRow = z.infer<typeof conversationRowSchema>;
 export type ConversationRowKind = ConversationRow["kind"];
+
+/** 行数组的只读视图，不传输或保存状态；history与tail拼接保持原rows顺序。 */
+export interface ConversationRowsPartition {
+  /** 尾部之前的历史；仅历史内容改变时更换引用。 */
+  readonly history: readonly ConversationRow[];
+  /** 包含最后一行所在轮的后缀，允许包含多轮且不与history轮次重叠。 */
+  readonly tail: readonly ConversationRow[];
+}

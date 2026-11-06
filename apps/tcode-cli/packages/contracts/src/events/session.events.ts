@@ -70,6 +70,8 @@ export type { ModelToolCall as ToolCall } from "../model/index.js";
 
 // Base Event
 export interface SessionEvent {
+  /** 当前物理Runtime的只读来源，不改变持久session身份或事件序号。 */
+  runtimeIncarnation?: { readonly id: string; readonly creationOrdinal: number };
   id: EventId;
   sessionId: SessionId;
   turnId?: TurnId;
@@ -89,6 +91,7 @@ export const SessionEventType = {
   SessionModeChanged: "session_mode_changed",
   SessionWorkModeLocked: "session_work_mode_locked",
   SessionEnded: "session_ended",
+  RuntimeRetired: "runtime_retired",
   TurnStarted: "turn_started",
   TurnInputReceived: "turn_input_received",
   TurnSteerQueued: "turn_steer_queued",
@@ -154,6 +157,7 @@ export const SessionEventType = {
   WorkspaceHookReviewSuperseded: "workspace_hook_review_superseded",
   // 软门禁:准入状态变化时发射,pendingCount=0 时投影层清空 snapshot 字段。
   WorkspaceHookAdmissionUpdated: "workspace_hook_admission_updated",
+  WorkspaceMcpAdmissionUpdated: "workspace_mcp_admission_updated",
   HookRunStarted: "hook_run_started",
   HookRunProgress: "hook_run_progress",
   HookRunCompleted: "hook_run_completed",
@@ -523,6 +527,7 @@ export interface TurnInputReceivedPayload {
 }
 
 export interface TurnSteerQueuedPayload {
+  automationId?: string;
   pendingInputId: string;
   inputId?: string;
   queryId?: QueryId;
@@ -1081,6 +1086,13 @@ export interface WorkspaceHookAdmissionUpdatedPayload {
   workspaceIdentity?: string;
 }
 
+/** MCP 集合摘要仅供提示去重，逐项授权必须使用各自声明的精确摘要。 */
+export interface WorkspaceMcpAdmissionUpdatedPayload {
+  pendingCount: number;
+  bundleDigest: string;
+  workspaceIdentity?: string;
+}
+
 export type PermissionDecision = "allow" | "deny" | "escalate" | "modify";
 
 export type TargetChangedAction =
@@ -1283,6 +1295,7 @@ export type SessionEventPayload =
   | WorkspaceHookReviewSettledPayload
   | WorkspaceHookReviewSupersededPayload
   | WorkspaceHookAdmissionUpdatedPayload
+  | WorkspaceMcpAdmissionUpdatedPayload
   | HookRunLifecyclePayload
   | CompactLifecyclePayload
   | MicrocompactBoundaryEventPayload

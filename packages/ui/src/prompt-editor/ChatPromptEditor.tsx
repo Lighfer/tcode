@@ -18,6 +18,7 @@ import {
   LexicalChatInput,
   type ChatComposerPasteEvent,
   type LexicalChatInputHandle,
+  type UserInputPresence,
 } from "@/LexicalChatInput.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import type { AppSlashCommand } from "@/slashCommandHelpers.js";
@@ -78,6 +79,7 @@ export function ChatPromptEditor({
   shellClassName,
   compactPlaceholder = false,
   onChange,
+  onUserInputPresenceChange,
   onSubmit,
   onModifiedSubmit,
   onCancel,
@@ -142,6 +144,7 @@ export function ChatPromptEditor({
   shellClassName?: string;
   compactPlaceholder?: boolean;
   onChange?: (value: string) => void;
+  onUserInputPresenceChange?: (presence: UserInputPresence) => void;
   // 适配：返回 false 表示业务层拒绝/延迟本次提交，Lexical 不自行 reset（草稿保留）。
   onSubmit: (value: string) => boolean | void;
   onModifiedSubmit?: (value: string) => boolean | void;
@@ -378,6 +381,7 @@ export function ChatPromptEditor({
           onSubmit={handleEditorSubmit}
           onModifiedSubmit={onModifiedSubmit}
           onChange={handleTextChange}
+          onUserInputPresenceChange={onUserInputPresenceChange}
           onFocus={onFocus}
           triggerPanelContainer={resolvedTriggerPanelContainer}
           workspacePath={workspacePath}

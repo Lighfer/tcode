@@ -5,7 +5,7 @@
 import type { ContextSection } from "../types.js";
 import { estimateTokens } from "../utils.js";
 
-const CLI_PREFIX_PROMPT = "You are TCode, an interactive coding agent";
+const CLI_PREFIX_PROMPT = "You are TCode, an interactive agent";
 
 export function buildCliPrefixSection(workMode?: import("@tcode/shared").WorkMode): ContextSection {
   const content =

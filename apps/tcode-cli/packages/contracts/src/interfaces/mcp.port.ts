@@ -1,6 +1,10 @@
 // MCP Port - Model Context Protocol adapter boundary
 
-import type { McpServerFailureKind, OfficialMcpAuthPortFailureReason } from "@tcode/shared";
+import type {
+  McpServerFailureKind,
+  OfficialMcpAuthPortFailureReason,
+  WorkspaceMcpTrustReview,
+} from "@tcode/shared";
 import type { McpAppsToolVisibility, McpToolUiDescriptor } from "@tcode/shared/mcp-apps";
 import type { JsonSchema } from "../model/index.js";
 import type { TraceContext } from "../tracing/tracer.js";
@@ -11,10 +15,11 @@ export type McpServerIsolation = "session" | "workspace";
 
 /** 公共 MCP 配置校验完成后由宿主附加的运行时来源。 */
 export interface McpServerRuntimeSource {
-  kind: "builtin" | "plugin";
+  kind: "builtin" | "plugin" | "user" | "workspace";
 }
 
 export interface McpServerConfigBase {
+  alwaysLoad?: boolean;
   enabled?: boolean;
   isolation?: McpServerIsolation;
   protocolVersion?: McpProtocolVersion;
@@ -111,6 +116,7 @@ export type McpServerStatusKind =
   | "untrusted";
 
 export interface McpServerStatus {
+  workspaceTrust?: WorkspaceMcpTrustReview;
   status: McpServerStatusKind;
   transport: McpServerTransportType;
   toolCount: number;
@@ -314,6 +320,8 @@ export interface McpConnectOptions {
 }
 
 export interface McpCallToolRequest {
+  /** 由实际Runtime工具上下文注入，用于资源归属，不授予调用权限。 */
+  runtimeIncarnationId?: string;
   serverName: string;
   toolName: string;
   arguments?: Record<string, unknown>;
@@ -424,6 +432,8 @@ export interface McpElicitationPort {
 }
 
 export interface McpPort {
+  /** 只刷新待审核提示，不连接、不授予权限；授权记录仍由工作区批准端口持有。 */
+  refreshWorkspaceTrustAdmission?(reannounce?: boolean): Promise<void>;
   /** 可信配置派生的稳定来源与现有连接代际。断线时不签发新页面凭证。 */
   onAppConnectionInvalidated?(serverName: string, listener: () => void): () => void;
   appConnectionSnapshot?(serverName: string): { identity: string; generation: number } | null;

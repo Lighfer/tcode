@@ -1,0 +1,3 @@
+# SendMessage工具标题
+
+卡片预览沿工具真实输入派生：显式summary优先；缺省时使用message中第一条去掉首尾空白后的非空行；两者都没有才沿原tool title和SendMessage兜底。详情保留完整message，失败/拒绝/停止及原始输出语义不变，不恢复其它工具或增加输入缓存。

@@ -1115,6 +1115,9 @@ export function isWorkspaceGlobalSidePaneTab(tab: WorkspaceSidePaneTab): boolean
 export interface SidePaneVisibilityScope {
   workspaceKey: string | null;
   ownerTaskId: string | null;
+  /** 仅插件面板使用focused pane的有效绑定，缺省继续按旧正式任务归属。 */
+  pluginUiSessionId?: string | null;
+  pluginUiWorkspaceKey?: string | null;
 }
 
 function sidePaneTabMatchesWorkspace(
@@ -1159,6 +1162,13 @@ function getVisibleSidePaneTabsByScope(
 ): WorkspaceSidePaneTab[] {
   const ownerKey = sidePaneOwnerKey(scope.ownerTaskId);
   return tabs.filter((tab) => {
+    if (tab.type === "plugin-ui") {
+      return (
+        sidePaneTabMatchesWorkspace(tab, scope.pluginUiWorkspaceKey ?? scope.workspaceKey) &&
+        tab.parentSessionId ===
+          (scope.pluginUiSessionId === undefined ? scope.ownerTaskId : scope.pluginUiSessionId)
+      );
+    }
     if (!sidePaneTabMatchesWorkspace(tab, scope.workspaceKey)) return false;
     if (isWorkspaceGlobalSidePaneTab(tab)) return true;
     if (tab.type === "browser-use") return tab.sessionId === scope.ownerTaskId;
@@ -1172,7 +1182,6 @@ function getVisibleSidePaneTabsByScope(
     if (
       tab.type === "selection-side-chat" ||
       tab.type === "plan-detail" ||
-      tab.type === "plugin-ui" ||
       tab.type === "workflow-run" ||
       tab.type === "workflow-actor-session" ||
       tab.type === "workflow-workspace" ||
@@ -2113,7 +2122,7 @@ export function getVisibleSidePaneTabs(
 ): WorkspaceSidePaneTab[];
 export function getVisibleSidePaneTabs(
   current: WorkspaceSidePaneState | null,
-  parentSessionId: string | null,
+  parentSessionId: SidePaneVisibilityScope | string | null,
 ): WorkspaceSidePaneTab[];
 export function getVisibleSidePaneTabs(
   input: WorkspaceSidePaneTab[] | WorkspaceSidePaneState | null,
@@ -2122,13 +2131,15 @@ export function getVisibleSidePaneTabs(
   if (Array.isArray(input)) {
     return getVisibleSidePaneTabsByScope(input, scopeOrParent as SidePaneVisibilityScope);
   }
+  if (scopeOrParent && typeof scopeOrParent === "object")
+    return getVisibleSidePaneTabsByScope(input?.tabs ?? [], scopeOrParent);
   const parentSessionId = scopeOrParent as string | null;
   return input?.tabs.filter((tab) => isSidePaneTabVisibleForParent(tab, parentSessionId)) ?? [];
 }
 
 export function selectSidePaneTabsForParent(
   current: WorkspaceSidePaneState | null,
-  parentSessionId: string | null,
+  parentSessionId: SidePaneVisibilityScope | string | null,
   preferredTabId?: string | null,
 ): WorkspaceSidePaneState | null {
   if (!current) return null;
@@ -2163,7 +2174,7 @@ export function selectSidePaneTabsForParent(
 export function closeVisibleOtherSidePaneTabs(
   current: WorkspaceSidePaneState | null,
   tabId: string,
-  parentSessionId: string | null,
+  parentSessionId: SidePaneVisibilityScope | string | null,
 ): WorkspaceSidePaneState | null {
   if (!current) return null;
   const visibleTabs = getVisibleSidePaneTabs(current, parentSessionId);
@@ -2178,7 +2189,7 @@ export function closeVisibleOtherSidePaneTabs(
 
 export function closeVisibleSidePaneTabs(
   current: WorkspaceSidePaneState | null,
-  parentSessionId: string | null,
+  parentSessionId: SidePaneVisibilityScope | string | null,
 ): WorkspaceSidePaneState | null {
   if (!current) return null;
   const closingIds = new Set(getVisibleSidePaneTabs(current, parentSessionId).map((tab) => tab.id));
@@ -2189,11 +2200,25 @@ export function closeVisibleSidePaneTabs(
 export function closeSidePaneTabForParent(
   current: WorkspaceSidePaneState | null,
   tabId: string,
-  parentSessionId: string | null,
+  parentSessionId: SidePaneVisibilityScope | string | null,
   preferredTabId?: string | null,
 ): WorkspaceSidePaneState | null {
   const next = closeSidePaneTab(current, tabId);
   return selectSidePaneTabsForParent(next, parentSessionId, preferredTabId);
+}
+
+/** 关闭显式选中的标签，异步原生授权返回后不能顺带关闭后来新建的页面；活动页按当前投影选择。 */
+export function closeSidePaneTabs(
+  current: WorkspaceSidePaneState | null,
+  tabIds: readonly string[],
+  scope: SidePaneVisibilityScope,
+  preferredTabId?: string | null,
+): WorkspaceSidePaneState | null {
+  return selectSidePaneTabsForParent(
+    tabIds.reduce(closeSidePaneTab, current),
+    scope,
+    preferredTabId,
+  );
 }
 
 export function closeSidePaneTab(

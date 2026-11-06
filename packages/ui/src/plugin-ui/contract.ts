@@ -45,6 +45,8 @@ export type PluginUiOpenTarget =
   | { surfaceId: string; serverName: string; toolCallId?: never };
 
 export type OpenPluginUiSideTabRequest = PluginUiOpenTarget & {
+  /** 手动文档窗口身份；恢复标签时保留，不改变清单surface路由。 */
+  instanceId?: string;
   parentSessionId: string;
   pluginId: string;
   resourceUri: string;
@@ -54,11 +56,18 @@ export type OpenPluginUiSideTabRequest = PluginUiOpenTarget & {
   remoteSessionId?: string | null;
 };
 
+/** 市场仅选定真实surface，根草稿激活后由原pane补入session身份。 */
+export type DraftPluginUiOpenRequest = Omit<
+  OpenPluginUiSideTabRequest,
+  "parentSessionId" | "toolCallId" | "surfaceId" | "serverName"
+> & { surfaceId: string; serverName: string };
+
 /**
  * 侧栏 tab；工具卡片 id 为 `plugin-ui:<ws>:<session>:<pluginId>:<toolCallId>`，面板为 `plugin-ui:<ws>:<session>:<pluginId>:surface:<surfaceId>`；
  * 按 parentSessionId 作用域可见。
  */
 export interface PluginUiSidePaneTab {
+  instanceId?: string;
   id: string;
   type: "plugin-ui";
   ownerTaskId?: string | null;
@@ -98,9 +107,15 @@ export const PLUGIN_UI_SIDE_PANE_TITLE_BAR = {
 
 /** 请求 / tab 的作用域：surfaceId 优先，否则 toolCallId；两者都缺视为非法请求。 */
 export function readPluginUiScopeRef(
-  input: Pick<OpenPluginUiSideTabRequest, "toolCallId" | "surfaceId">,
+  input: Pick<OpenPluginUiSideTabRequest, "toolCallId" | "surfaceId" | "instanceId">,
 ): PluginUiScopeRef | null {
-  if (input.surfaceId) return { kind: "surface", surfaceId: input.surfaceId };
+  if (input.surfaceId)
+    return {
+      kind: "surface",
+      surfaceId: input.instanceId
+        ? `${input.surfaceId}:instance:${input.instanceId}`
+        : input.surfaceId,
+    };
   if (input.toolCallId) return { kind: "toolCall", toolCallId: input.toolCallId };
   return null;
 }
@@ -188,7 +203,16 @@ export function buildPluginUiSidePaneTabId(request: OpenPluginUiSideTabRequest):
     .join(":");
 }
 
+/** 四类文档的手动入口彼此独立；工具调用和非文档入口保持原scope路由。 */
+export function documentViewerInstance(resourceUri: string): { instanceId?: string } {
+  return /^ui:\/\/(documents|pdf|presentations|spreadsheets)\/panel\.html$/.test(resourceUri)
+    ? { instanceId: crypto.randomUUID() }
+    : {};
+}
+
 export interface PluginUiSidePaneViewProps {
+  /** 真正展示状态由窗口与活动标签派生，保活DOM仍连接时不能反推可见。 */
+  visible: boolean;
   scopeRef: PluginUiScopeRef;
   host: {
     pageKey: string;
@@ -211,6 +235,8 @@ export interface PluginUiToolCallViewProps {
   surface?: string;
   preferredDisplayMode: McpAppsDisplayMode;
   sidePaneActive: boolean;
+  /** 从当前页面握手能力派生；不允许内联时只提供原侧栏入口。 */
+  inlineAllowed: boolean;
   host: PluginUiSidePaneViewProps["host"];
   prefersBorder: boolean;
   /** 被同一逻辑 UI 的较新成功结果替代；只留普通工具结果，不建沙箱或自动开侧栏。 */

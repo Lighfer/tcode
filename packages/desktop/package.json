@@ -1,6 +1,6 @@
 {
   "name": "@tcode/desktop",
-  "version": "0.0.17",
+  "version": "0.0.18",
   "private": true,
   "description": "TCode Desktop App",
   "author": "Huang <h@xnozo.com>",
@@ -64,7 +64,8 @@
     "ws": "^8.20.0",
     "yaml": "^2.9.0",
     "yauzl": "^3.3.0",
-    "yazl": "^3.3.1"
+    "yazl": "^3.3.1",
+    "zod": "4.6.5"
   },
   "devDependencies": {
     "@electron/asar": "^3.4.1",
@@ -77,8 +78,8 @@
     "@types/yauzl": "^2.10.3",
     "@types/yazl": "^3.3.1",
     "@vitejs/plugin-react": "^6.0.1",
-    "electron": "41.0.3",
-    "electron-builder": "^26.8.1",
+    "electron": "44.7.0",
+    "electron-builder": "26.17.0",
     "http-mitm-proxy": "^1.1.0",
     "istanbul-lib-instrument": "^6.0.3",
     "tailwindcss": "^4.2.2",

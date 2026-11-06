@@ -12,6 +12,13 @@ export function installPluginSandboxHostBridge() {
    */
   const pluginSandboxPreloadApi = {
     supportsRetainedMove,
+    setExecutionActive: (sandboxId: string, initId: number, active: boolean) =>
+      ipcRenderer.invoke(
+        PlatformChannels.PluginSandboxExecutionActive,
+        sandboxId,
+        initId,
+        active,
+      ) as Promise<void>,
     onBrowserDataCleared: (handler: () => void) => {
       const listener = () => handler();
       ipcRenderer.on(InternalChannels.PluginSandboxBrowserDataCleared, listener);

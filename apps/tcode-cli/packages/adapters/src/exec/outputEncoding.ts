@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import iconv from "iconv-lite";
 
@@ -198,21 +199,38 @@ export function createExecutionOutputStreamDecoder(legacyOutputEncoding: string 
   };
 }
 
-function readWindowsActiveCodePageEncoding(env: NodeJS.ProcessEnv): string | null {
-  const comSpec = getEnvValue(env, "ComSpec", "win32") ?? "cmd.exe";
+export interface ExecutionOutputEncodingDiagnostic {
+  code: "windows_code_page_probe_failed";
+  causeCode: string | number;
+}
+
+function readWindowsActiveCodePageEncoding(
+  env: NodeJS.ProcessEnv,
+  onDiagnostic?: (diagnostic: ExecutionOutputEncodingDiagnostic) => void,
+): string | null {
   try {
-    const output = execFileSync(comSpec, ["/d", "/s", "/c", "chcp"], {
+    const systemRoot = getEnvValue(env, "SystemRoot", "win32") ?? process.env.SystemRoot;
+    if (!systemRoot || !win32.isAbsolute(systemRoot)) {
+      onDiagnostic?.({ code: "windows_code_page_probe_failed", causeCode: "invalid_system_root" });
+      return null;
+    }
+    // cmd 在长PATH下可能丢失其继承环境；绝对系统程序只查询代码页，不更改控制台状态。
+    const output = execFileSync(win32.join(systemRoot, "System32", "chcp.com"), [], {
       encoding: "utf8",
       env,
       timeout: 1_000,
       windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
     });
     const codePage = output.match(/(\d{3,5})/)?.[1];
-    if (!codePage) return null;
     if (codePage === "65001") return "utf8";
     const encoding = `cp${codePage}`;
-    return iconv.encodingExists(encoding) ? encoding : null;
-  } catch {
+    if (codePage && iconv.encodingExists(encoding)) return encoding;
+    onDiagnostic?.({ code: "windows_code_page_probe_failed", causeCode: "unsupported_code_page" });
+    return null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    onDiagnostic?.({ code: "windows_code_page_probe_failed", causeCode: code ?? "probe_failed" });
     return null;
   }
 }
@@ -245,6 +263,7 @@ function resolveWindowsLocaleLegacyEncoding(env: NodeJS.ProcessEnv): string {
 export function resolveLegacyExecutionOutputEncoding(options: {
   platform: NodeJS.Platform;
   processEnv: NodeJS.ProcessEnv;
+  onDiagnostic?: (diagnostic: ExecutionOutputEncodingDiagnostic) => void;
 }): string | null {
   if (options.platform !== "win32") {
     return null;
@@ -257,7 +276,10 @@ export function resolveLegacyExecutionOutputEncoding(options: {
   if (override) {
     return iconv.encodingExists(override) ? override : null;
   }
-  const activeEncoding = readWindowsActiveCodePageEncoding(options.processEnv);
+  const activeEncoding = readWindowsActiveCodePageEncoding(
+    options.processEnv,
+    options.onDiagnostic,
+  );
   if (activeEncoding && activeEncoding !== "utf8") {
     return activeEncoding;
   }

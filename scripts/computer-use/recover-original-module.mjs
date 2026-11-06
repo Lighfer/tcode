@@ -4,7 +4,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import ts from "typescript";
 
-export async function recoverOriginalModule({ input, output, names }) {
+/** 只恢复指定符号的静态依赖；来源版本用于溯源，不执行输入应用入口。 */
+export async function recoverOriginalModule({ input, output, names, sourceVersion = "3.14.5" }) {
+  if (!/^\d+\.\d+\.\d+$/.test(sourceVersion)) throw new Error("来源版本必须为三段式版本号");
   const path = resolve(input);
   const program = ts.createProgram([path], {
     allowJs: true,
@@ -152,7 +154,7 @@ export async function recoverOriginalModule({ input, output, names }) {
   );
   const records = [];
   for (const [file, statements] of selected) {
-    let code = "// 来源：ZCode 3.14.5；仅恢复所需模块，未执行应用入口。\n";
+    let code = `// 来源：ZCode ${sourceVersion}；仅恢复所需模块，未执行应用入口。\n`;
     if (file.fileName.endsWith(".cjs"))
       // 截图契约还会进入 CommonJS Agent 包；该格式的 import.meta.url 会被打包为空对象。
       // CommonJS 使用真实 __filename，ESM 保留原模块 URL，避免 createRequire 阻断启动。
@@ -248,7 +250,11 @@ export async function recoverOriginalModule({ input, output, names }) {
   if (!entry) throw new Error("原版入口没有产生可恢复模块");
   await writeFile(
     join(outDir, "provenance.json"),
-    JSON.stringify({ source: "ZCode 3.14.5", entry, exports: names, files: records }, null, 2),
+    JSON.stringify(
+      { source: `ZCode ${sourceVersion}`, entry, exports: names, files: records },
+      null,
+      2,
+    ),
   );
   return { entry: join(outDir, entry), records };
 }

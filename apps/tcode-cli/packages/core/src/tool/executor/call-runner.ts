@@ -1,6 +1,11 @@
 import {
-  type AgentTelemetryErrorCategory,
+  resolveModelOutputEntry,
+  errorCategoryForToolError,
+  withHookAdditionalContexts,
+} from "./call-result-policy.js";
+import {
   CoreErrorType,
+  HookEventName,
   createChildTraceContext,
   createCoreError,
   createRootTraceContext,
@@ -12,12 +17,12 @@ import {
 import {
   OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION,
   attestOfficialCuaFrameContent,
+  containsOfficialCuaImageRefCredentialText,
 } from "@tcode/tcode-cua/frame-contract";
 import {
   normalizeToolExecutionInput,
   prepareInitialToolExecutionInput,
 } from "../input-normalization.js";
-import { hasOfficialCuaFrameAuthority } from "../../mcp/image-normalization.js";
 import type { SkillTelemetryMetadata } from "@tcode/contracts";
 import type { ToolEntry, ToolExecutionContext, ToolExecutionResult } from "../types.js";
 import type { BackgroundTaskTracker } from "./background-tasks.js";
@@ -26,11 +31,10 @@ import {
   createPermissionErrorResult,
   createToolHandlerFailureError,
   isToolHandlerFailure,
-  isToolHandlerFailureError,
 } from "./errors.js";
 import { emitToolCallError, emitToolCallResult, emitToolCallStarted } from "./events.js";
 import {
-  formatHookAdditionalContexts,
+  formatToolHookAdditionalContexts,
   runPostToolUseFailureHooks,
   runPostToolUseHooks,
   runPreToolUseHooks,
@@ -40,7 +44,7 @@ import { resolveToolPermission } from "./permission-flow.js";
 import { snapshotPermissionInput } from "./permission-input.js";
 import { buildToolInputResolutionContext } from "./permission-input-adjustments.js";
 import { createMcpToolDisplay, createToolResultDisplay } from "./result-display.js";
-import { appendHookAdditionalContexts, serializeOutput } from "./result-serialization.js";
+import { serializeOutput } from "./result-serialization.js";
 import {
   ToolDeadline,
   executeWithTimeout,
@@ -133,11 +137,10 @@ async function executeToolCallImpl(
         },
       ),
     );
-    if (emptyToolName) {
-      // 空名在 admission 阶段停止会让模型永远收不到配对结果。复用
-      // registry-miss 生命周期，但 provider 内容严格保留模型返回的原始空白名称。
-      result.modelContent = `<tool_use_error>Error: No such tool available: ${toolCall.name}</tool_use_error>`;
-    }
+    // 空名在 admission 阶段停止会让模型永远收不到配对结果。复用
+    // registry-miss 生命周期，provider 内容严格保留模型返回的原始名称（含空白名称）。
+    // 修复原因：非空的未知工具名只发 `Tool not found: X` 时没有 tool_use_error 包装。
+    result.modelContent = `<tool_use_error>Error: No such tool available: ${toolCall.name}</tool_use_error>`;
     // registry miss 发生在 handler/ToolCallStarted 之前；旧代码只把失败
     // 返回给 provider，没有发布 ToolCallError，V4 tool row 因而永久停在 inputStreaming。
     await emitToolCallError(deps, toolCall.id, traceContext, turnId, result.error);
@@ -255,8 +258,19 @@ async function executeToolCallImpl(
       traceContext,
       options?.signal,
     );
+    // 在各出口按需格式化：成功路径要先做凭据过滤再格式化（见下）；超长 context 会落盘，提前算好会多写一次文件。
+    const formatPreToolHookContexts = () =>
+      formatToolHookAdditionalContexts(
+        deps,
+        HookEventName.PreToolUse,
+        canonicalToolCall,
+        preToolHookResult.additionalContexts,
+        traceContext,
+      );
+    // 成功路径已过滤、已格式化的 Pre 上下文；之后再抛错时 catch 复用它。
+    let formattedSafePreContexts: string[] | undefined;
     if (preToolHookResult.permissionBehavior === "deny" || preToolHookResult.preventContinuation) {
-      const result = appendPreToolAdditionalContextsToErrorResult(
+      const result = withHookAdditionalContexts(
         withPlanExitDeniedTurnStop(
           createPermissionErrorResult(
             canonicalToolCall,
@@ -277,7 +291,7 @@ async function executeToolCallImpl(
             toolName: canonicalToolCall.name,
           },
         ),
-        preToolHookResult.additionalContexts,
+        await formatPreToolHookContexts(),
       );
       telemetry?.setPermissionDecision("denied");
       telemetry?.finishDenied("policy_denied");
@@ -292,12 +306,12 @@ async function executeToolCallImpl(
       });
       const hookInputValidation = validateInput(executionInput, entry);
       if (hookInputValidation) {
-        // Hook 修改后的输入校验失败会在 handler 前直接返回，旧分支没有走
-        // PreToolUse context 的统一追加逻辑，导致模型只看到 schema error，看不到 Hook
+        // Hook 修改后的输入校验失败会在 handler 前直接返回，旧分支没有带上
+        // PreToolUse context，导致模型只看到 schema error，看不到 Hook
         // 已产生的诊断上下文；与 deny、permission-deny 的提前失败契约不一致。
-        const result = appendPreToolAdditionalContextsToErrorResult(
+        const result = withHookAdditionalContexts(
           createErrorResult(canonicalToolCall, hookInputValidation),
-          preToolHookResult.additionalContexts,
+          await formatPreToolHookContexts(),
         );
         telemetry?.finishFailed("validation", "parse", result.error);
         return result;
@@ -328,7 +342,7 @@ async function executeToolCallImpl(
       model,
     );
     if (!permissionResult.allowed) {
-      const result = appendPreToolAdditionalContextsToErrorResult(
+      const result = withHookAdditionalContexts(
         withWorkflowRefineDeniedFollowUp(
           withPlanExitDeniedTurnStop(permissionResult.result, {
             mode,
@@ -337,7 +351,7 @@ async function executeToolCallImpl(
           }),
           { toolName: canonicalToolCall.name },
         ),
-        preToolHookResult.additionalContexts,
+        await formatPreToolHookContexts(),
       );
       if (result.error?.type === CoreErrorType.PermissionDenied) {
         telemetry?.finishDenied("user_denied");
@@ -401,9 +415,11 @@ async function executeToolCallImpl(
         bashAvailable: deps.registry.has("Bash"),
       });
       const context: ToolExecutionContext = {
+        runtimeIncarnationId: deps.runtimeIncarnationId,
         toolCallId: canonicalToolCall.id,
         telemetry,
         automationTurn: options?.automationTurn,
+        automationId: options?.automationId,
         offPeakTurn: options?.offPeakTurn,
         traceContext,
         traceId,
@@ -448,7 +464,10 @@ async function executeToolCallImpl(
         runtimeTaskRegistry: deps.runtimeTaskRegistry,
         readFileState: deps.readFileState,
         recordReadFileStateMetadata: (metadata) => {
-          readFileStateMetadata = metadata;
+          readFileStateMetadata = {
+            ...metadata,
+            snapshotIndex: deps.nextReadFileStateSnapshotIndex(),
+          };
         },
         recordSkillTelemetryMetadata: (metadata) => {
           skillTelemetryMetadata = metadata;
@@ -509,11 +528,37 @@ async function executeToolCallImpl(
         traceContext,
         options?.signal,
       );
-      serialization = appendHookAdditionalContexts(
-        serialization,
-        [...preToolHookResult.additionalContexts, ...postToolHookResult.additionalContexts],
-        modelOutputEntry,
+      // 修复原因：Hook 文本原来拼进 tool result、占用它的预算；现在 tool result 只放工具原文，
+      // Hook 文本由结算写成这批结果之后的附件。
+      // 官方 CUA 帧的 image_ref 凭据不能经 Hook 文本进入模型上下文：去掉这类 context 并按截断记账。
+      const isCredentialSafe = (context: string) =>
+        modelOutputEntry.modelContentProtection !== OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION ||
+        !containsOfficialCuaImageRefCredentialText(context);
+      const safePreContexts = preToolHookResult.additionalContexts.filter(isCredentialSafe);
+      const safePostContexts = postToolHookResult.additionalContexts.filter(isCredentialSafe);
+      if (
+        safePreContexts.length < preToolHookResult.additionalContexts.length ||
+        safePostContexts.length < postToolHookResult.additionalContexts.length
+      ) {
+        serialization = { ...serialization, truncated: true };
+      }
+      formattedSafePreContexts = await formatToolHookAdditionalContexts(
+        deps,
+        HookEventName.PreToolUse,
+        canonicalToolCall,
+        safePreContexts,
+        traceContext,
       );
+      const hookAdditionalContexts = [
+        ...formattedSafePreContexts,
+        ...(await formatToolHookAdditionalContexts(
+          deps,
+          HookEventName.PostToolUse,
+          canonicalToolCall,
+          safePostContexts,
+          traceContext,
+        )),
+      ];
       const display = createToolResultDisplay(canonicalToolCall.name, output, {
         mcp: entry.metadata.mcpPresentation,
         officialCua: entry.modelContentProtection === OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION,
@@ -550,6 +595,7 @@ async function executeToolCallImpl(
           output,
           display,
           modelContent: finalModelContent,
+          ...(hookAdditionalContexts.length > 0 ? { hookAdditionalContexts } : {}),
           ...(readFileStateMetadata ? { readFileStateMetadata } : {}),
           performance: perf,
           serialization,
@@ -598,30 +644,27 @@ async function executeToolCallImpl(
         traceContext,
         options?.signal,
       );
-      let result = createErrorResult(
-        canonicalToolCall,
-        error instanceof Error ? error : new Error(String(error)),
-        durationMs,
+      // 修复原因：Hook 文本原来以 UI 摘要为底拼进失败结果，有 Hook 与没有 Hook 时模型看到的
+      // 错误不同。现在 tool result 只放 createErrorResult 的原文，Hook 文本另成附件。
+      let result = withHookAdditionalContexts(
+        createErrorResult(
+          canonicalToolCall,
+          error instanceof Error ? error : new Error(String(error)),
+          durationMs,
+        ),
+        [
+          // 修复原因：成功路径格式化之后再抛错（例如官方 CUA 帧校验失败、写结果事件失败）时，
+          // 重新格式化会用未过滤的上下文，把被过滤的凭据送进附件，超长上下文还会再落盘一次。
+          ...(formattedSafePreContexts ?? (await formatPreToolHookContexts())),
+          ...(await formatToolHookAdditionalContexts(
+            deps,
+            HookEventName.PostToolUseFailure,
+            canonicalToolCall,
+            failureHookResult.additionalContexts,
+            traceContext,
+          )),
+        ],
       );
-      const baseModelContent = result.error
-        ? isToolHandlerFailureError(error) && typeof result.modelContent === "string"
-          ? result.modelContent
-          : result.error.message
-        : undefined;
-      if (failureHookResult.additionalContexts.length > 0 && baseModelContent) {
-        result.modelContent = [
-          baseModelContent,
-          formatHookAdditionalContexts([
-            ...preToolHookResult.additionalContexts,
-            ...failureHookResult.additionalContexts,
-          ]),
-        ].join("\n\n");
-      } else if (preToolHookResult.additionalContexts.length > 0 && baseModelContent) {
-        result.modelContent = [
-          baseModelContent,
-          formatHookAdditionalContexts(preToolHookResult.additionalContexts),
-        ].join("\n\n");
-      }
       result = withAutomationCreateLimitTurnStop(result, {
         error,
         toolName: canonicalToolCall.name,
@@ -672,66 +715,6 @@ async function executeToolCallImpl(
   }
 }
 
-function resolveModelOutputEntry(entry: ToolEntry, output: unknown): ToolEntry {
-  const isSharedNodeRepl =
-    entry.metadata.name === "mcp__node_repl__js" ||
-    entry.metadata.mcpPresentation?.serverName === "node_repl";
-  if (
-    entry.modelContentProtection === OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION ||
-    !isSharedNodeRepl ||
-    !hasOfficialCuaFrameAuthority(output)
-  ) {
-    return entry;
-  }
-  return {
-    ...entry,
-    modelContentProtection: OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION,
-    resultBudget: {
-      ...entry.resultBudget,
-      maxInlineBytes: Math.max(entry.resultBudget.maxInlineBytes, 256 * 1024),
-      maxModelBytes: Math.max(entry.resultBudget.maxModelBytes, 256 * 1024),
-      strategy: "truncate",
-      preview: { direction: "head" },
-    },
-  };
-}
-
 function isEmptyToolName(toolName: string): boolean {
   return toolName.trim().length === 0;
-}
-
-function errorCategoryForToolError(type: string | undefined): AgentTelemetryErrorCategory {
-  switch (type) {
-    case CoreErrorType.ConfigurationError:
-    case CoreErrorType.ToolNotFound:
-      return "configuration";
-    case CoreErrorType.PermissionDenied:
-    case CoreErrorType.PermissionEscalation:
-    case CoreErrorType.PermissionTimeout:
-      return "permission";
-    case CoreErrorType.InvalidInput:
-      return "parse";
-    case CoreErrorType.ToolCancelled:
-      return "cancelled";
-    case CoreErrorType.ToolTimeout:
-      return "timeout";
-    default:
-      return "internal";
-  }
-}
-
-function appendPreToolAdditionalContextsToErrorResult(
-  result: ToolExecutionResult,
-  additionalContexts: string[],
-): ToolExecutionResult {
-  if (result.success || !result.error || additionalContexts.length === 0) return result;
-
-  // PreToolUse deny 和权限拒绝会在 handler 前提前返回，旧逻辑只在 handler 的
-  // 成功/异常路径追加 context，导致 Hook 明明返回了 additionalContext，模型却看不到。
-  const baseModelContent =
-    typeof result.modelContent === "string" ? result.modelContent : result.error.message;
-  return {
-    ...result,
-    modelContent: [baseModelContent, formatHookAdditionalContexts(additionalContexts)].join("\n\n"),
-  };
 }

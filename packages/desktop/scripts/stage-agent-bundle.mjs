@@ -1,3 +1,4 @@
+import { OFFICIAL_RUNTIME_PLUGIN_ASSETS } from "./official-runtime-plugin-assets.mjs";
 // Agent bundle 的暂存动作：把 apps/tcode-cli/packages/cli/dist/tcode.cjs 放进
 // bundled-agents/<平台>/glm，并写 meta。
 //
@@ -8,7 +9,15 @@
 // bundled-agents/，没有 cli/dist/。于是 dev 一直跑着上一次打包时留下的那份 ——
 // 实测陈旧 3 天，任何 agent CLI 侧改动在 dev 里静默不生效，排查时会把「改动没生效」
 // 误判成「代码没起作用」。两边共用这一份，dev 与打包不可能再各自漂移。
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, resolve } from "node:path";
 import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "./official-content-plugin-assets.mjs";
 
@@ -52,23 +61,30 @@ export function stageAgentBundle({ repoRoot, platformKey, log = console.log }) {
   return { stagedBundlePath, stagedMetaPath };
 }
 
-const OFFICIAL_CONTENT_PLUGIN_PACKAGES = OFFICIAL_CONTENT_PLUGIN_ASSETS;
+const OFFICIAL_CONTENT_PLUGIN_PACKAGES = [
+  ...OFFICIAL_RUNTIME_PLUGIN_ASSETS,
+  ...OFFICIAL_CONTENT_PLUGIN_ASSETS,
+];
 
 const OFFICIAL_CONTENT_PLUGIN_TOP_LEVELS = new Set([
+  ".mcp.json",
   ".tcode-plugin",
   "README.md",
   "package.json",
   "agents",
   "commands",
   "docs",
+  "dist",
   "hooks",
+  "output-styles",
   "references",
   "scripts",
   "skills",
   "templates",
 ]);
 
-function stageOfficialContentPlugins({ glmDir, repoRoot, log }) {
+/** 复制同一固定资产表中的插件本体；本地/远端构建共用，不决定运行时准入或启停。 */
+export function stageOfficialContentPlugins({ glmDir, repoRoot, log = console.log }) {
   for (const plugin of OFFICIAL_CONTENT_PLUGIN_PACKAGES) {
     const sourceRoot = resolve(repoRoot, plugin.relativePath);
     const targetRoot = resolve(glmDir, plugin.stagedPath);
@@ -81,12 +97,18 @@ function stageOfficialContentPlugins({ glmDir, repoRoot, log }) {
       if (!existsSync(sourcePath)) continue;
       cpSync(sourcePath, resolve(targetRoot, entryName), {
         recursive: true,
-        filter: (path) => basename(path) !== ".DS_Store",
+        dereference: true,
+        filter: (path) =>
+          ![".DS_Store", ".venv", "__pycache__", "node_modules"].includes(basename(path)) &&
+          !path.endsWith(".pyc"),
       });
     }
-    for (const relativePath of plugin.requiredSeedPaths) {
+    for (const relativePath of [
+      ...(plugin.requiredSeedPaths ?? []),
+      ...(plugin.requiredRuntimePaths ?? []),
+    ]) {
       const stagedPath = resolve(targetRoot, ...relativePath.split("/"));
-      if (!existsSync(stagedPath)) {
+      if (!existsSync(stagedPath) || !statSync(stagedPath).isFile()) {
         throw new Error(`[stage:agent-bundle] missing staged plugin file: ${stagedPath}`);
       }
     }

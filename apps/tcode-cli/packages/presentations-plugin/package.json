@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@tcode/presentations-plugin",
+  "version": "0.2.1",
+  "private": true,
+  "description": "PPTX presentation production skills and a PowerPoint viewer panel, published as an official ZCode plugin.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node ../office-runtime/scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@tcode/office-runtime": "workspace:*"
+  },
+  "office": {
+    "title": {
+      "en": "Presentations",
+      "zh-CN": "演示文稿"
+    },
+    "kinds": [
+      "pptx"
+    ]
+  }
+}

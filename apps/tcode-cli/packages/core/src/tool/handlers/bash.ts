@@ -9,7 +9,6 @@ import {
   BashOutputJsonSchema,
   BashOutputSchema,
   CoreErrorType,
-  SessionEventType,
   createCoreError,
   type BashInput,
   type BashOutput,
@@ -17,7 +16,6 @@ import {
   type CommandCategory,
   type CommandExecutionSpanWriter,
   type CommandShellKind,
-  type ExecutionEvent,
   type ExecutionResult,
   type ExecutionRequest,
   type ExecutionRunOptions,
@@ -45,8 +43,14 @@ export {
   getBashUserFacingName,
 } from "./bash-metadata.js";
 import { readStringProperty } from "./bash-metadata.js";
+import { createBashSessionEnv } from "./bash-session-env.js";
+import { emitProgressEvent } from "./bash-progress.js";
 import { normalizeWindowsNullRedirections } from "./windows-null-redirection.js";
-import { formatBashModelContent, formatPersistedBashModelContent } from "./bash-model-content.js";
+import {
+  formatBashModelContent,
+  formatPersistedBashModelContent,
+  isBashModelContentBounded,
+} from "./bash-model-content.js";
 
 /** session shell selection 尚未初始化时 guarded matcher 采用的文法；与 readonly 判定的假设一致。 */
 const GUARDED_DEFAULT_DIALECT: ExecutionShellSelection["dialect"] = "posix";
@@ -250,7 +254,9 @@ async function executeBashHandler(
     : await runCommand();
 
   if (runResult.kind === "backgrounded") {
-    return toBackgroundedBashOutput(runResult.task, parsed);
+    const timedOutAfterMs =
+      !parsed.run_in_background && eligibleForAutoBackground ? request.timeoutMs : undefined;
+    return toBackgroundedBashOutput(runResult.task, parsed, timedOutAfterMs);
   }
 
   const result = runResult.result;
@@ -297,6 +303,7 @@ function emptyBashOutput(input: BashInput): BashOutput {
 function toBackgroundedBashOutput(
   task: BackgroundExecutionStartResult,
   input: BashInput,
+  timedOutAfterMs: number | undefined,
 ): BashOutput {
   return attachToolExecutionTelemetry(
     {
@@ -305,6 +312,7 @@ function toBackgroundedBashOutput(
       interrupted: false,
       status: "backgrounded",
       backgroundTaskId: task.taskId,
+      ...(timedOutAfterMs !== undefined && timedOutAfterMs > 0 ? { timedOutAfterMs } : {}),
       rawOutputPath: task.outputPath,
       persistedOutputPath: task.outputPath,
       stdoutPersistedOutputPath: task.stdoutPersistedOutputPath,
@@ -407,35 +415,6 @@ function commandShellKind(
   return selection ? "other" : undefined;
 }
 
-async function emitProgressEvent(
-  event: Extract<ExecutionEvent, { type: "progress" }>,
-  context: ToolExecutionContext,
-): Promise<void> {
-  if (!context.emitEvent) return;
-
-  await context.emitEvent({
-    id: crypto.randomUUID() as any,
-    sessionId: context.sessionId,
-    turnId: context.turnId,
-    type: SessionEventType.ToolCallProgress,
-    timestamp: event.timestamp,
-    traceId: context.traceId,
-    sequenceNumber: 0,
-    payload: {
-      toolCallId: context.toolCallId,
-      toolName: "Bash",
-      elapsedMs: event.elapsedMs,
-      pid: event.pid,
-      stdoutBytes: event.stdoutBytes,
-      stderrBytes: event.stderrBytes,
-      outputBytes: event.stdoutBytes + event.stderrBytes,
-      outputPreview: event.outputPreview,
-      stdoutTail: event.stdoutTail,
-      stderrTail: event.stderrTail,
-    },
-  });
-}
-
 function createExecutionRequest(
   input: BashInput,
   context: ToolExecutionContext,
@@ -468,6 +447,8 @@ function createExecutionRequest(
       workspaceRoot: context.workspaceRoot,
     }),
     ...(bashPrelude ? { bashPrelude } : {}),
+    // 命令解析已不执行脚本，批准后的 Bash 成为会话环境注入的唯一执行入口。
+    env: { set: createBashSessionEnv(context) },
     captureCwdAfterSuccess: input.run_in_background ? undefined : true,
     timeoutMs: resolveBashTimeoutMs(input.timeout, timeoutPolicy),
     outputLimit: {
@@ -509,6 +490,7 @@ export const bashToolEntry: ToolEntry = {
     needsApproval: true,
   },
   formatModelContent: formatBashModelContent,
+  isModelContentBounded: isBashModelContentBounded,
   formatPersistedModelContent: formatPersistedBashModelContent,
   handler: bashHandler,
   resolveTimeoutBudgetMs: createBashTimeoutBudgetResolver(DEFAULT_BASH_TIMEOUT_POLICY),

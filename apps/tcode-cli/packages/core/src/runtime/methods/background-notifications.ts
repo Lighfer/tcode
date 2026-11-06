@@ -171,11 +171,17 @@ export async function persistBackgroundTaskNotificationBatch(
   const firstCommand = commands[0];
   const backgroundSource = resolveBackgroundTaskNotificationSource(commands);
   const originMeta = resolveBackgroundTaskNotificationOriginMeta(commands);
-  const text = commands.map((command) => command.text).join("\n\n");
+  const texts = commands.map((command) => command.text);
+  const text = texts.join("\n\n");
+  // 空闲批次每条保留独立文本块，冷恢复不再根据正文猜通知边界。
+  const blocks = !midTurn && texts.length > 1 ? texts : undefined;
   await this.ensureContextInitialized(firstCommand.traceContext);
   const messageID = createMessageId();
   const inputPresentation = midTurn ? "task_notification_steer" : "task_notification";
-  this.messageHistory.addUser(text, runtimeInputMetadata(inputPresentation));
+  this.messageHistory.addUser(
+    blocks ? blocks.map((text) => ({ type: "text" as const, text })) : text,
+    runtimeInputMetadata(inputPresentation),
+  );
   await this.persistSyntheticUserNoticeForSession({
     messageID,
     metadata: {
@@ -185,7 +191,7 @@ export async function persistBackgroundTaskNotificationBatch(
     },
     sessionId: this.sessionId,
     source: "background_task",
-    text,
+    text: blocks ?? text,
     traceContext: firstCommand.traceContext,
     visibility: "model-only",
   });

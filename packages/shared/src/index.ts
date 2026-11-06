@@ -55,6 +55,11 @@ export { DEFAULT_LOCALE } from "./protocol.js";
 export { TCODE_VERSION, TCODE_COMMIT, TCODE_BUILD_TIME } from "./version.js";
 export type { HelloMessage, HelloAckMessage } from "./handshake.js";
 export type { ArmsRumEnv, TCodeEnv, TCodeProductFlavor } from "./env.js";
+export {
+  TCODE_HOST_ELECTRON_VERSION_ENV,
+  TCODE_CUA_TERMINATION_REASON_SUPPORTED_ENV,
+  TCODE_CUA_RUNTIME_LIFECYCLE_SUPPORTED_ENV,
+} from "./env.js";
 export type { RemoteAssetInstallMode } from "./remoteAssetInstallMode.js";
 export type {
   RemoteResourcePackageId,
@@ -345,3 +350,9 @@ export { sanitizeRemoteConnectionLog } from "./remoteConnectionLog.js";
 
 export * from "./conversation-share-content.js";
 export * from "./conversation-share-tool-presentation.js";
+export {
+  USER_INSTRUCTIONS_MAX_BYTES,
+  USER_INSTRUCTIONS_TOO_LARGE_ERROR_CODE,
+} from "./userInstructions.js";
+
+export { BROWSER_LOCAL_PREVIEW_SCHEME, browserPreviewSourceUrl } from "./platform.js";

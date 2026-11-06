@@ -95,7 +95,10 @@ export async function appendEvent(
 
   let phase = "event_store.append";
   try {
-    const storedEvent = await this.eventStore.append(event);
+    const storedEvent = await this.eventStore.append({
+      ...event,
+      runtimeIncarnation: this.runtimeIncarnation,
+    });
     phase = "session_event.persist_durable";
     await persistDurableSessionEvent.call(this, storedEvent, traceContext);
     phase = "session_event.record_usage";

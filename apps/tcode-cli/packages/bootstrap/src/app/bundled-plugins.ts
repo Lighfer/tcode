@@ -1,3 +1,6 @@
+import { isSeedCurrent, isSeedUsable, SEED_MARKER_FILE } from "./official-plugin-cache-state.js";
+import { candidateBaseDirs } from "./bundle-runtime-paths.js";
+export { candidateBaseDirs, bundleBaseDirs } from "./bundle-runtime-paths.js";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -33,7 +36,6 @@ import {
 const OFFICIAL_PLUGIN_MARKETPLACE = TCODE_OFFICIAL_PLUGIN_MARKETPLACE;
 const SEA_PLUGIN_ASSET_PREFIX = "tcode-official-plugins/";
 const SEA_PLUGIN_MANIFEST_ASSET_KEY = `${SEA_PLUGIN_ASSET_PREFIX}manifest.json`;
-const SEED_MARKER_FILE = ".tcode-plugin-seed.json";
 const SEED_LOCK_TOTAL_BUDGET_MS = 15_000;
 
 const includedTopLevelPaths = new Set([
@@ -136,6 +138,7 @@ function seedBundledOfficialPlugins(input: {
           if (isSeedCurrent(targetRoot, plugin)) {
             cleanupLegacySeedBackup(targetRoot, retryBudget);
             const manifestWritten = tryWriteOfficialPluginRuntimeManifest({
+              relativeServerPath: plugin.definition.mcpServerRelativePath,
               pluginName: plugin.definition.name,
               retryBudget,
               rootPath: targetRoot,
@@ -167,6 +170,7 @@ function seedBundledOfficialPlugins(input: {
             );
             replaceSeedRoot(temporaryRoot, targetRoot, plugin, retryBudget);
             writeOfficialPluginRuntimeManifest({
+              relativeServerPath: plugin.definition.mcpServerRelativePath,
               pluginName: plugin.definition.name,
               retryBudget,
               rootPath: targetRoot,
@@ -189,6 +193,8 @@ function seedBundledOfficialPlugins(input: {
         // 删不掉的遗留锁 + PID 复用会让接管长期不触发）。seeding 只是刷新缓存，超时必须
         // 走既有降级协议回退到可用缓存并告警，不能把会话恢复整体炸成 resumeFailed。
         isOfficialPluginSeedLockTimeoutError(error) ||
+        // EXDEV 不属瞬时竞争，删除后推广失败仍沿旧版本缓存降级。
+        isCrossDeviceFsError(error) ||
         // 多个 workspace app 会并发 seed 同一份官方插件缓存。当前进程
         // 写 runtime manifest 时，并发赢家可能已经原子替换整个 targetRoot，连同本进程
         // 的临时文件一起移走，rename 因此返回 ENOENT。只在新 target 已由 marker 证明
@@ -211,6 +217,7 @@ function seedBundledOfficialPlugins(input: {
 }
 
 function tryWriteOfficialPluginRuntimeManifest(input: {
+  relativeServerPath?: readonly string[];
   pluginName: string;
   retryBudget: OfficialPluginCacheRetryBudget;
   rootPath: string;
@@ -449,36 +456,6 @@ function readSeedPluginDescription(
   }
 }
 
-function isSeedCurrent(targetRoot: string, plugin: OfficialPluginSeedPluginSource): boolean {
-  const markerPath = join(targetRoot, SEED_MARKER_FILE);
-  if (!existsSync(markerPath)) return false;
-  try {
-    const marker = JSON.parse(readFileSync(markerPath, "utf8")) as ReturnType<typeof seedMarker>;
-    return marker.hash === plugin.hash && marker.pluginVersion === plugin.definition.version;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 旧版本缓存只要插件清单和运行所需文件完整，就可以继续服务当前会话。
- * marker hash 不匹配只表示需要升级，不能把一个可用的旧缓存当成启动失败。
- */
-function isSeedUsable(targetRoot: string, definition: OfficialPluginDefinition): boolean {
-  try {
-    const manifest = JSON.parse(
-      readFileSync(join(targetRoot, ".tcode-plugin", "plugin.json"), "utf8"),
-    ) as { name?: unknown };
-    if (manifest.name !== definition.name) return false;
-  } catch {
-    return false;
-  }
-
-  return (definition.requiredSeedPaths ?? []).every((requiredPath) =>
-    existsSync(join(targetRoot, ...requiredPath.split("/"))),
-  );
-}
-
 function findUsableOfficialPluginFallback(
   storageRoot: string,
   definition: OfficialPluginDefinition,
@@ -529,7 +506,12 @@ function replaceSeedRoot(
       // 官方插件缓存由桌面窗口、协议与 CLI 入口共享。existsSync 之后，
       // 另一个进程可能先移走 target；此处只收敛这个 TOCTOU 的 ENOENT，随后继续
       // promote 或由 isSeedCurrent 识别并发赢家，其他缺失错误仍保持原有 fatal 语义。
-      if (!isNotFoundFsError(error)) throw error;
+      if (isCrossDeviceFsError(error)) {
+        // overlay 下层目录不能 rename；锁内先撤 marker，避免部分删除被误认成 current。
+        // 此分支没有 backup，推广失败只可使用有效旧版本 fallback。
+        removeOfficialPluginCacheDirectory(join(targetRoot, SEED_MARKER_FILE), retryBudget);
+        removeOfficialPluginCacheDirectory(targetRoot, retryBudget);
+      } else if (!isNotFoundFsError(error)) throw error;
     }
   }
 
@@ -628,24 +610,6 @@ function officialPluginCacheRoot(
   );
 }
 
-/** 内置技能包（bundled-skills.ts）沿同一组候选目录定位，保证两类内置资产在每种运行布局下同进同出。 */
-export function candidateBaseDirs(): string[] {
-  // 修复原因：Electron app-server 运行在 resources/glm/tcode.cjs，官方插件资源也随桌面包
-  // stage 到同级 packages/*-plugin。候选目录必须优先看入口文件目录，避免生产态退回到
-  // monorepo-only 的 __dirname 查找假设。
-  return [entrypointDir(), runtimeDir(), process.cwd()].filter(
-    (dir): dir is string => typeof dir === "string",
-  );
-}
-
-function runtimeDir(): string | undefined {
-  return typeof __dirname === "string" ? __dirname : undefined;
-}
-
-function entrypointDir(): string | undefined {
-  return process.argv[1] ? dirname(process.argv[1]) : undefined;
-}
-
 function shouldSkipDirectory(
   name: string,
   depth: number,
@@ -706,4 +670,10 @@ function hashBytes(bytes: Buffer): string {
 
 function hashText(text: string): string {
   return hashBytes(Buffer.from(text));
+}
+
+function isCrossDeviceFsError(error: unknown): error is NodeJS.ErrnoException {
+  return (
+    typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "EXDEV"
+  );
 }

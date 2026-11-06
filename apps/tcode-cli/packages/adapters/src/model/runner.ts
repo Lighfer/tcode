@@ -254,6 +254,9 @@ export class AiSdkModelAdapter {
           });
     };
     return createModel({
+      requestCapabilities: {
+        foldRemindersIntoToolResults: options.providerConfig.api.type === "anthropic-messages",
+      },
       providerId: resolved.providerId,
       modelId: resolved.modelId,
       displayName: options.displayName,

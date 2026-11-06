@@ -1,0 +1,5 @@
+# 远端连接错误分类透传
+
+窗口Host继续是远端连接注册表所有者。连接失败保留已有脱敏中文错误，只有共享白名单的`remote-authentication-failed`、`remote-authentication-unsupported`、`remote-connection-unknown`三项可作为errorCode通过Host→Main消息；未知外部code不透传。Main在原requestId对应的Promise拒绝上附同code，不创建新的设备/SourceServer或错误状态表。旧Host消息不带code仍兼容。
+
+验证使用实际Main连接管理器：原请求收到白名单失败消息后保可读message与code，无code的旧消息仍正常拒绝。RPC远端原始分类与白名单校验由对应运行时组验证；UI沿既有错误展示，不把连接断开改称服务停止。

@@ -43,6 +43,7 @@ export function WorkspaceTimelineTasksSection({
   workspaceTabs,
   resolveProjectTaskServices,
   projectItems,
+  unreadOnly = false,
   activeWorkspacePath,
   activeWorkspaceIdentity,
   activeTaskId,
@@ -58,6 +59,8 @@ export function WorkspaceTimelineTasksSection({
   resolveProjectTaskServices?: (identity?: string) => IServiceAccessor | null;
   /** 项目树已持有权威 membership 时只复用此组件布局，不重复维护另一份行集合。 */
   projectItems?: TCodeTaskMeta[];
+  /** 旧来源没有项目树时，仍从原列表读取并筛选，不另建任务事实。 */
+  unreadOnly?: boolean;
   activeWorkspacePath: string;
   activeWorkspaceIdentity?: string;
   activeTaskId: string | null;
@@ -160,7 +163,7 @@ export function WorkspaceTimelineTasksSection({
     workspaceTabs: projectItems ? [] : scopedWorkspaceTabs,
     sortBy: taskSortBy,
     searchQuery: "",
-    expanded: false,
+    expanded: unreadOnly,
     collapsedLimit: visibleTaskLimit,
   });
   const remoteTimelineItemsByWorkspaceKey = useRemoteTimelineTaskStore(
@@ -191,10 +194,10 @@ export function WorkspaceTimelineTasksSection({
     );
   }, [remoteTimelineItemsByWorkspaceKey, remoteWorkspaceKeys]);
   const sortedItems = useMemo(() => {
-    return [...(projectItems ?? [...localItems, ...remoteItems])].sort((left, right) =>
-      compareTCodeTaskListItems(left, right, taskSortBy),
-    );
-  }, [localItems, projectItems, remoteItems, taskSortBy]);
+    return [...(projectItems ?? [...localItems, ...remoteItems])]
+      .filter((task) => !unreadOnly || Boolean(task.unreadAt))
+      .sort((left, right) => compareTCodeTaskListItems(left, right, taskSortBy));
+  }, [localItems, projectItems, remoteItems, taskSortBy, unreadOnly]);
   const items = sortedItems.slice(0, visibleTaskLimit);
   const itemByKey = useMemo(() => {
     const nextItemByKey = new Map<string, TCodeTaskMeta>();
@@ -240,7 +243,7 @@ export function WorkspaceTimelineTasksSection({
         0),
     0,
   );
-  const total = localTotal + remoteTotal;
+  const total = unreadOnly ? sortedItems.length : localTotal + remoteTotal;
   const remoteHasMore = remoteWorkspaceKeys.some(
     (workspaceKey) => remoteTimelineHasMoreByWorkspaceKey[workspaceKey],
   );
@@ -312,10 +315,17 @@ export function WorkspaceTimelineTasksSection({
         ...(tab.workspaceIdentity ? { workspaceIdentity: tab.workspaceIdentity } : {}),
         tcodeTaskService: workspaceServices.services.tcodeTaskService,
         sortBy: taskSortBy,
-        limit: visibleTaskLimit,
+        limit: unreadOnly ? undefined : visibleTaskLimit,
       });
     }
-  }, [projectItems, taskSortBy, visibleTaskLimit, workspaceServiceLookup, workspaceTabs]);
+  }, [
+    projectItems,
+    taskSortBy,
+    unreadOnly,
+    visibleTaskLimit,
+    workspaceServiceLookup,
+    workspaceTabs,
+  ]);
 
   const handleCancelArchiveConfirm = useCallback(() => {
     setPendingArchiveItemKey(null);

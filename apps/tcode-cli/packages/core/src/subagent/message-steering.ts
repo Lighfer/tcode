@@ -23,9 +23,10 @@ export function createSubagentMessageSink(
 async function steerSubagentMessage(
   runtime: SteerableRuntime,
   request: { traceContext: TraceContext },
-  message: { id: string; message: string; summary?: string; traceContext?: TraceContext },
+  message: { id: string; message: string; traceContext?: TraceContext },
 ): Promise<TurnSteerResult> {
-  const input = formatSubagentCoordinatorMessage(message);
+  // 摘要只供预览；拼接会让子模型收到正文之外的指令，实际交付只保留原message。
+  const input = message.message;
   for (let attempt = 0; attempt < 20; attempt++) {
     const result = await runtime.steerTurn({
       delivery: "guide",
@@ -46,12 +47,6 @@ async function steerSubagentMessage(
     inputId: message.id,
     traceContext: message.traceContext ?? request.traceContext,
   });
-}
-
-function formatSubagentCoordinatorMessage(message: { message: string; summary?: string }): string {
-  const summary = message.summary?.trim();
-  if (!summary) return message.message;
-  return [summary, "", message.message].join("\n");
 }
 
 function sleep(ms: number): Promise<void> {

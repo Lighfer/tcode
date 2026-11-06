@@ -1,8 +1,23 @@
 {
   "upstream": "ZCode",
-  "upstreamVersion": "3.14.4",
-  "installerSha256": "52972d6ac1aa189f0b89163c76ab6963814b45eb256a151b2ed04f32546e256b",
-  "originalSkillSha256": "f024af258401f943e15443d5d7bd987a14c2adde0fe7af9a734e3ac110dd237d",
+  "upstreamVersion": "3.17.2",
+  "commit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "path": "apps/zcode-cli/packages/skill-creator-plugin/skills/skill-creator/SKILL.md",
+  "originalSkillSha256": "ff88909f5cda2cf4d16fc7622a74a2678e09ef350721d5e22fdeb23e17a13458",
+  "adaptedSkillSha256": "b20a584d4497b576cced0a9abfaa8f4a12742158fd60587f2ab31baf374555a8",
   "license": "MIT",
-  "adaptations": ["TCode 路径与发布元数据"]
+  "adaptations": [
+    "保完整官方技能能力，产品入口/发现路径用TCode",
+    "不把专用并行评估执行器缺失误写为没有普通子代理"
+  ],
+  "previousProvenance": {
+    "upstream": "ZCode",
+    "upstreamVersion": "3.14.4",
+    "installerSha256": "52972d6ac1aa189f0b89163c76ab6963814b45eb256a151b2ed04f32546e256b",
+    "originalSkillSha256": "f024af258401f943e15443d5d7bd987a14c2adde0fe7af9a734e3ac110dd237d",
+    "license": "MIT",
+    "adaptations": [
+      "TCode 路径与发布元数据"
+    ]
+  }
 }

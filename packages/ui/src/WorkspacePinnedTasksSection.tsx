@@ -48,6 +48,7 @@ export function WorkspacePinnedTasksSection({
   workspaceTabs,
   resolveProjectTaskServices,
   projectItems,
+  unreadOnly = false,
   activeWorkspacePath,
   activeWorkspaceIdentity,
   activeTaskId,
@@ -61,6 +62,8 @@ export function WorkspacePinnedTasksSection({
   resolveProjectTaskServices?: (identity?: string) => IServiceAccessor | null;
   /** 项目树已持有权威 membership 时只复用此组件布局，不重复维护另一份行集合。 */
   projectItems?: TCodeTaskMeta[];
+  /** 旧来源没有项目树时，仍从原列表读取并筛选，不另建任务事实。 */
+  unreadOnly?: boolean;
   activeWorkspacePath: string;
   activeWorkspaceIdentity?: string;
   activeTaskId: string | null;
@@ -144,10 +147,10 @@ export function WorkspacePinnedTasksSection({
     );
   }, [remotePinnedItemsByWorkspaceKey, workspaceTabs]);
   const sortedItems = useMemo(() => {
-    return [...(projectItems ?? [...localItems, ...remoteItems])].sort((left, right) =>
-      compareTCodeTaskListItems(left, right, taskSortBy),
-    );
-  }, [localItems, projectItems, remoteItems, taskSortBy]);
+    return [...(projectItems ?? [...localItems, ...remoteItems])]
+      .filter((task) => !unreadOnly || Boolean(task.unreadAt))
+      .sort((left, right) => compareTCodeTaskListItems(left, right, taskSortBy));
+  }, [localItems, projectItems, remoteItems, taskSortBy, unreadOnly]);
   const items = showAllTasks ? sortedItems : sortedItems.slice(0, collapsedLimit);
   const total = sortedItems.length;
   const syncingRemoteWorkspaces =

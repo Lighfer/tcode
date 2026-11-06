@@ -1,6 +1,12 @@
 import type { EditorInfo } from "@tcode/shared";
-import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import {
+  ChevronDownIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  FolderOpenIcon,
+  PanelRightIcon,
+} from "lucide-react";
+import { useCallback, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
@@ -11,6 +17,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+} from "@/components/ui/context-menu.js";
+import { getFileManagerLabel } from "@/workspace-file-tree/helpers.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useFileContextActions } from "@/hooks/useFileContextActions.js";
 import { useWorkspaceOpenInEditorTarget } from "@/hooks/useWorkspaceOpenInEditorTarget.js";
@@ -27,6 +41,8 @@ export type OpenSplitButtonTarget =
       type: "website";
       url: string;
       localPath?: string;
+      sourcePath?: string;
+      workspacePath?: string;
     }
   | {
       type: "file";
@@ -43,6 +59,11 @@ interface OpenSplitButtonProps {
   onOpenCodeViewer?: (source: CodeViewerSource) => void;
   hideOpenWithMenu?: boolean;
   stopPropagation?: boolean;
+  /** 整张卡片复用主按钮动作与可用状态。 */
+  renderCard?: (
+    button: ReactNode,
+    actions: { handlePreview: () => void; canPreview: boolean },
+  ) => ReactElement;
 }
 
 export function OpenSplitButton({
@@ -52,10 +73,10 @@ export function OpenSplitButton({
   onOpenCodeViewer,
   hideOpenWithMenu = false,
   stopPropagation = false,
+  renderCard,
 }: OpenSplitButtonProps) {
   const { intl } = useTCodeIntl();
   const platform = usePlatform();
-  const fileActions = useFileContextActions();
   const previewSource = target.type === "file" ? target.previewSource : undefined;
   const matchedOpenContext = useWorkspaceOpenInEditorTarget({
     workspacePath: previewSource?.workspacePath,
@@ -68,6 +89,18 @@ export function OpenSplitButton({
     previewSource?.workspaceRemoteSessionId ||
     matchedOpenContext.isRemoteWorkspace,
   );
+  const fileActions = useFileContextActions({
+    canOpenLocalFileManager: Boolean(platform.canOpenLocalFiles),
+    isRemoteWorkspace: isRemoteSource,
+    remoteTarget: openInEditorRemoteTarget,
+    workspaceIdentity: previewSource?.workspaceIdentity,
+  });
+  const revealPath = target.type === "file" ? target.path : (target.localPath ?? target.sourcePath);
+  const canReveal = Boolean(revealPath && fileActions.canRevealInFileManager({ path: revealPath }));
+  const handleReveal = () => {
+    if (revealPath) void fileActions.revealFileInFileManager({ path: revealPath, kind: "file" });
+  };
+  const fileManagerLabel = getFileManagerLabel(intl);
   const [editors, setEditors] = useState<EditorInfo[]>([]);
   const [editorsLoaded, setEditorsLoaded] = useState(false);
   const [loadingEditors, setLoadingEditors] = useState(false);
@@ -192,8 +225,60 @@ export function OpenSplitButton({
       .catch(reportFailure);
   };
 
-  if (hideOpenWithMenu) {
+  const wrapCard = (button: ReactNode) => {
+    if (!renderCard) return button;
     return (
+      <ContextMenu onOpenChange={(open) => open && void loadEditors()}>
+        <ContextMenuTrigger asChild>
+          {renderCard(button, { handlePreview, canPreview })}
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-64 max-w-[calc(100vw-1rem)]">
+          <ContextMenuItem disabled={!canPreview} onSelect={handlePreview}>
+            <PanelRightIcon className="size-4" />
+            {intl.formatMessage({ id: "chat.previewCards.previewInSidePane" })}
+          </ContextMenuItem>
+          {target.type === "website" ? (
+            <ContextMenuItem onSelect={handleOpenExternal}>
+              <ExternalLinkIcon className="size-4" />
+              {intl.formatMessage({ id: "chat.previewCards.openExternal" })}
+            </ContextMenuItem>
+          ) : (
+            sortedEditors.map((editor) => (
+              <ContextMenuItem key={editor.id} onSelect={() => handleOpenInEditor(editor)}>
+                <img src={editor.iconDataUrl} alt={editor.name} className="size-4 shrink-0" />
+                {editor.name}
+              </ContextMenuItem>
+            ))
+          )}
+          {canReveal ? (
+            <ContextMenuItem onSelect={handleReveal}>
+              <FolderOpenIcon className="size-4" />
+              {fileManagerLabel}
+            </ContextMenuItem>
+          ) : null}
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            onSelect={() =>
+              void fileActions.copyAbsolutePath({
+                path: target.type === "file" ? target.path : target.url,
+              })
+            }
+          >
+            <CopyIcon className="size-4" />
+            {intl.formatMessage({
+              id:
+                target.type === "file"
+                  ? "fileActions.copyAbsolutePath"
+                  : "chat.previewCards.copyLink",
+            })}
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    );
+  };
+
+  if (hideOpenWithMenu) {
+    return wrapCard(
       <div
         className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
         onClick={stopEventPropagation}
@@ -212,11 +297,11 @@ export function OpenSplitButton({
         >
           {intl.formatMessage({ id: "common.open" })}
         </Button>
-      </div>
+      </div>,
     );
   }
 
-  return (
+  return wrapCard(
     <DropdownMenu onOpenChange={(open) => open && void loadEditors()}>
       <div
         className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
@@ -251,6 +336,12 @@ export function OpenSplitButton({
         </DropdownMenuTrigger>
       </div>
       <DropdownMenuContent align="end" side="top" className="w-44" onClick={stopEventPropagation}>
+        {canReveal ? (
+          <DropdownMenuItem onSelect={handleReveal}>
+            <FolderOpenIcon className="size-4" />
+            {fileManagerLabel}
+          </DropdownMenuItem>
+        ) : null}
         {target.type === "website" ? (
           <DropdownMenuItem onSelect={handleOpenExternal}>
             <ExternalLinkIcon className="size-4" />
@@ -299,6 +390,6 @@ export function OpenSplitButton({
           </>
         )}
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DropdownMenu>,
   );
 }

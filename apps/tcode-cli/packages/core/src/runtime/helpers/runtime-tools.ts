@@ -193,6 +193,8 @@ function createRuntimeToolExecutor(
     offPeakPort: deps.offPeakPort,
     topicResourcePort: deps.topicResourcePort,
     sessionStore: deps.sessionStore,
+    // MCP App可在草稿首发前请求项目授权；使用Runtime固定项目身份，不能提前创建会话或借用工具cwd。
+    getUnpersistedProjectId: () => (runtime.sessionPersisted ? undefined : runtime.getProjectId()),
     sessionModePort: createRuntimeSessionModePort(runtime),
     workflowPort: deps.workflowPort,
     dynamicWorkflowRunPort: deps.dynamicWorkflowRunPort,
@@ -227,6 +229,7 @@ function createRuntimeToolExecutor(
     runtimeScope: runtime.config.taskType === "subagent_child" ? "subagent" : "main",
     permissionTimeoutMs: runtime.config.permissionTimeoutMs,
     sessionId: runtime.sessionId,
+    runtimeIncarnationId: runtime.runtimeIncarnation.id,
     traceContext: runtime.rootTraceContext,
     getMode: () => runtime.config.mode ?? "build",
     maxConcurrency: runtime.config.toolConcurrency?.maxConcurrency,

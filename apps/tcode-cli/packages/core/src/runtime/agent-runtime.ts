@@ -134,11 +134,13 @@ import type { ProjectMemoryExtractionScheduler } from "./helpers/project-memory-
 import { projectPersistentAgentMemoryTools } from "../subagent/persistent-memory.js";
 import { RuntimeTelemetryFacade } from "../telemetry/runtime-telemetry.js";
 import type { WorkspaceHookRuntimeAdmissionPort } from "../hooks/workspace-hook-runtime-admission.js";
-import { disposeNodeReplSession } from "../tool/handlers/node-repl.js";
 import { cloneModelSelection } from "./model-selection.js";
+import { createRuntimeIncarnation } from "./runtime-incarnation.js";
 
 // oxlint-disable typescript-eslint/no-unsafe-declaration-merging
+/** 会话执行与所属辅助任务的所有者；关闭等待真实释放，外层仍持有共享端口和存储。 */
 export class AgentRuntime {
+  readonly runtimeIncarnation = createRuntimeIncarnation();
   private sessionId: SessionId;
   private turnNumber: number;
   private config: AgentRuntimeConfig;
@@ -186,6 +188,13 @@ export class AgentRuntime {
   private mcpPort?: McpPort;
   private mcpStartupPromise?: Promise<McpConnectionSnapshot>;
   private residencyBlockingWorkCount = 0;
+  private readonly residencyBlockingWork = new Set<Promise<unknown>>();
+  private readonly workChanged = new Set<() => void>();
+  private readonly shutdownController = new AbortController();
+  private retirement?: Promise<void>;
+  private resourceClose?: Promise<void>;
+  private retirementEvent?: Promise<void>;
+  private ownedWorkClose?: Promise<void>;
   private mcpInitialized = false;
   private mcpToolsRegistered = false;
   private registeredMcpToolNames?: string[];
@@ -344,34 +353,17 @@ export class AgentRuntime {
     runtime.startMcpStartup(this.rootTraceContext);
   }
 
-  async closeBrowserSession(): Promise<void> {
-    this.beginShutdown();
-    disposeNodeReplSession(this.sessionId);
-    try {
-      await this.browserControlPort?.closeSession?.({
-        sessionId: this.sessionId,
-        traceContext: this.rootTraceContext,
-      });
-    } catch (error) {
-      // browser backend 清理失败不能阻断 execution/MCP/session store 的主关闭链路。
-      this.logger?.warn("Browser session cleanup failed", {
-        error: error instanceof Error ? error.message : String(error),
-        event: "browser.session_cleanup.failed",
-      });
-    }
-  }
-
-  beginShutdown(): void {
-    // ExecutionPort.close() 会把后台 Bash 收口为 cancelled；若允许
-    // teardown terminal event 再唤醒模型，并与随后关闭的 session store 竞态。
-    this.shuttingDown = true;
-    // 关闭单个 session 后进程仍存活，
-    // 因此必须先终止该 runtime 的 Extraction，不能只在超时后放弃等待。
-    this.memoryExtractionScheduler?.shutdown();
+  get shutdownSignal(): AbortSignal {
+    return this.shutdownController.signal;
   }
 }
 
 export interface AgentRuntime {
+  finishRuntimeRetirement(): Promise<void>;
+  beginShutdown(): void;
+  retire(): Promise<void>;
+  close(): Promise<void>;
+  closeOwnedWork(): Promise<void>;
   lastPermissionGrantId?: string;
   closeBrowserSession(): Promise<void>;
   updateConfig(
@@ -652,7 +644,7 @@ export interface AgentRuntime {
     options: RuntimeBackgroundStopOptions,
   ): Promise<RuntimeBackgroundStopResult>;
   cancelRunningRuntimeBackgroundTasks(input: {
-    reason: "subagent_cancelled";
+    reason: "subagent_cancelled" | "session_closed";
     traceContext?: TraceContext;
   }): Promise<void>;
   sealBackgroundTaskNotifications(input: {

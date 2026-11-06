@@ -55,22 +55,14 @@ import {
   applyStreamRecoveryAnchorCreated,
   applyStreamingToolLedgerUpdate,
   initialSessionProjection,
+  shouldModelCompleteUpdateContextUsed,
 } from "./event-reducer-helpers.js";
-
-function shouldModelCompleteUpdateContextUsed(payload: ModelCompletePayload): boolean {
-  if (payload.querySource !== undefined) {
-    return payload.querySource === "main_turn";
-  }
-
-  // 兼容旧版主会话事件没有 querySource 的历史数据；工具/子任务内部模型调用
-  // 过去也可能缺这个字段，但 stopReason 会标成 tool_internal，不能拿来覆盖主 session。
-  return payload.stopReason !== "tool_internal";
-}
 
 // -----------------------------------------------
 // Event Reducer
 // -----------------------------------------------
 
+/** 只从权威事件派生会话视图，不持有Runtime或任务执行状态。 */
 export class EventReducer {
   reduce(events: SessionEvent[]): SessionProjection {
     return events.reduce((projection, event) => this.apply(projection, event), {
@@ -353,6 +345,7 @@ export class EventReducer {
         inputPresentation: payload.inputPresentation ?? existing?.inputPresentation,
         intent: payload.intent ?? existing?.intent,
         toolDisallowlist: payload.toolDisallowlist ?? existing?.toolDisallowlist,
+        automationId: payload.automationId ?? existing?.automationId,
         // editQueueItem 会以同 id 重发 queued 事件；编辑不是重新 admission，
         // 必须保留原排队时间和数组位置，否则 runtime 冷重建会把它移到队尾。
         queuedAt: existing?.queuedAt ?? e.timestamp,

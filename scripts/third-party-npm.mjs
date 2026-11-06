@@ -83,28 +83,31 @@ export function assertProductionGraphs(lockedProjects, installedProjects) {
 export async function readWorkspaceProductionGraph(root) {
   root = await realpath(root);
   // 修复：pnpm ls 默认读取安装快照，不能把旧图与当前锁文件哈希拼成有效声明。
-  const [locked, actual] = await Promise.all(
-    [true, false].map(async (lockfileOnly) => {
-      const { stdout } = await exec(
-        "pnpm",
-        [
-          "-r",
-          "ls",
-          "--prod",
-          "--json",
-          "--depth",
-          "Infinity",
-          ...(lockfileOnly ? ["--lockfile-only"] : []),
-        ],
-        {
-          cwd: root,
-          maxBuffer: 256 * 1024 * 1024,
-          ...resolveSpawnRuntimeOptions("pnpm"),
-        },
-      );
-      return JSON.parse(stdout);
-    }),
+  const options = {
+    cwd: root,
+    maxBuffer: 256 * 1024 * 1024,
+    ...resolveSpawnRuntimeOptions("pnpm"),
+  };
+  const args = ["ls", "--prod", "--json", "--depth", "Infinity"];
+  const workspaces = JSON.parse(
+    (await exec("pnpm", ["-r", "ls", "--depth", "-1", "--json"], options)).stdout,
   );
+  const locked = [];
+  const actual = [];
+  // 全工作区实装树同时读会在Windows耗尽句柄；只改变读取批次，不删工作区/深度或依赖。
+  for (const project of workspaces) {
+    for (const [target, flags] of [
+      [locked, ["--lockfile-only"]],
+      [actual, []],
+    ]) {
+      const rows = JSON.parse(
+        (await exec("pnpm", ["--filter", project.name, ...args, ...flags], options)).stdout,
+      );
+      if (rows.length !== 1 || (await realpath(rows[0].path)) !== (await realpath(project.path)))
+        throw new Error(`生产图工作区选择不一致：${project.name}`);
+      target.push(rows[0]);
+    }
+  }
   const required = assertProductionGraphs(locked, actual);
   return { required, projects: actual };
 }

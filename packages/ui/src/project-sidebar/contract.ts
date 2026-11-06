@@ -1,6 +1,10 @@
 import type { IServiceAccessor, ITCodeTaskService } from "@tcode/services";
 import type { ProjectTree, ProjectTask, VirtualProject } from "@tcode/services";
-import type { RemoteTarget, WindowUnreadProjection } from "@tcode/shared";
+import type {
+  RemoteTarget,
+  WindowUnreadProjection,
+  RemoteWorkspaceSessionEntry,
+} from "@tcode/shared";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 
 /** key 只区分现有 Host 来源；项目和任务 identity 仍使用既有协议。 */
@@ -65,4 +69,17 @@ export interface LogicalProjectsProps {
   onCreateTask(request: CreateTaskRequest): void;
   onSelectTask(path: string, taskId: string, identity?: string, expectedUnreadAt?: number): void;
   onOpenFiles(path: string, identity?: string): void;
+}
+
+/** 本机远端入口元数据命令由Root历史写队列拥有；不删除远端数据、不自动连接。 */
+export interface ProjectRemoteEntryActions {
+  remove(workspaceKeys: string[]): Promise<RemoteWorkspaceSessionEntry[]>;
+  restore(entries: readonly RemoteWorkspaceSessionEntry[]): Promise<void>;
+}
+
+export type { VirtualProject, ProjectTree } from "@tcode/services";
+/** 只读设备呈现，身份来自既有Host来源，不建立Source Server目录。 */
+export interface RemoteProjectHost {
+  id: string;
+  kind: "ssh" | "wsl" | "docker" | "server";
 }

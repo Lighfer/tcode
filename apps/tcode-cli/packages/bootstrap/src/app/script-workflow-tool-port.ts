@@ -1,3 +1,4 @@
+import { getWorkflowTaskSnapshot, workflowTaskStatus } from "./script-workflow-task-snapshot.js";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -7,7 +8,6 @@ import {
   isFileSystemPortError,
   type FileSystemPort,
   type Logger,
-  type ScriptWorkflowRunStatus,
   type SessionId,
   type SessionStorePort,
   type TraceContext,
@@ -15,7 +15,6 @@ import {
   type WorkflowPort,
   type WorkflowStartRequest,
   type WorkflowTaskSnapshot,
-  type WorkflowTaskStatus,
 } from "@tcode/contracts";
 import { readWorkflowScriptDocument } from "./script-workflow-meta.js";
 import type { ScriptWorkflowRuntime } from "./script-workflow-runtime.js";
@@ -36,10 +35,14 @@ interface ScriptWorkflowToolPortDeps {
   workingDirectory: string;
 }
 
-export function createScriptWorkflowToolPort(deps: ScriptWorkflowToolPortDeps): WorkflowPort {
+export function createScriptWorkflowToolPort(
+  deps: ScriptWorkflowToolPortDeps,
+): WorkflowPort & { close(): Promise<void> } {
   const completionSnapshots = new Map<string, Promise<WorkflowTaskSnapshot | undefined>>();
   const launchSnapshots = new Map<string, WorkflowTaskSnapshot>();
-  return {
+  const shutdown = new AbortController();
+  const launches = new Set<Promise<unknown>>();
+  const port: WorkflowPort = {
     async getTask(taskId): Promise<WorkflowTaskSnapshot | undefined> {
       return (await getWorkflowTaskSnapshot(deps, taskId)) ?? launchSnapshots.get(taskId);
     },
@@ -54,7 +57,12 @@ export function createScriptWorkflowToolPort(deps: ScriptWorkflowToolPortDeps): 
       if (options?.signal?.aborted) {
         throw createCoreError(CoreErrorType.ToolCancelled, "Workflow launch cancelled");
       }
-      const source = await resolveWorkflowToolSource(deps, request, options?.signal);
+      const signal = options?.signal
+        ? AbortSignal.any([options.signal, shutdown.signal])
+        : shutdown.signal;
+      signal.throwIfAborted();
+      const source = await resolveWorkflowToolSource(deps, request, signal);
+      signal.throwIfAborted();
       if (options?.signal?.aborted) {
         throw createCoreError(CoreErrorType.ToolCancelled, "Workflow launch cancelled");
       }
@@ -74,7 +82,7 @@ export function createScriptWorkflowToolPort(deps: ScriptWorkflowToolPortDeps): 
 
       const runtime = deps.getRuntime();
       // 后台 workflow 已脱离当前 tool call；父 turn 取消不应中止已返回 runId 的任务。
-      const runAbortController = new AbortController();
+      const runAbortController = shutdown;
       const runPromise = source.scriptPath
         ? runtime.run(
             {
@@ -146,6 +154,28 @@ export function createScriptWorkflowToolPort(deps: ScriptWorkflowToolPortDeps): 
       };
     },
   };
+  let closePromise: Promise<void> | undefined;
+  return {
+    ...port,
+    start(request, options) {
+      if (shutdown.signal.aborted) return Promise.reject(new Error("Workflow tool owner closed"));
+      const launch = port.start(request, options);
+      launches.add(launch);
+      void launch.then(
+        () => launches.delete(launch),
+        () => launches.delete(launch),
+      );
+      return launch;
+    },
+    close() {
+      shutdown.abort(new Error("Workflow tool owner closed"));
+      closePromise ??= (async () => {
+        while (launches.size) await Promise.allSettled(launches);
+        await Promise.allSettled(completionSnapshots.values());
+      })();
+      return closePromise;
+    },
+  };
 }
 
 function waitForWorkflowTaskCompletion(
@@ -194,38 +224,6 @@ function workflowOutputFromRunResult(
     scriptPath: source.scriptPath,
     status: result.status === "completed" ? "completed" : "failed",
     traceId,
-  };
-}
-
-async function getWorkflowTaskSnapshot(
-  deps: ScriptWorkflowToolPortDeps,
-  taskId: string,
-): Promise<WorkflowTaskSnapshot | undefined> {
-  if (!isScriptWorkflowStore(deps.sessionStore)) return undefined;
-  const run = await deps.sessionStore.getScriptWorkflowRun(taskId);
-  if (!run) return undefined;
-  const status = workflowTaskStatus(run.status);
-  return {
-    completedAt: run.completedAt ? new Date(run.completedAt) : undefined,
-    description: run.name,
-    error: failureMessage(run.failure),
-    name: run.name,
-    output:
-      status === "completed" || status === "failed" || status === "cancelled"
-        ? {
-            backgroundTaskId: run.id,
-            name: run.name,
-            response: `Workflow ${status}: ${run.id}`,
-            runId: run.id,
-            scriptPath: run.scriptPath,
-            status: status === "completed" ? "completed" : "failed",
-            traceId: deps.traceContext.traceId,
-          }
-        : undefined,
-    runId: run.id,
-    startedAt: new Date(run.startedAt ?? run.createdAt),
-    status,
-    taskId: run.id,
   };
 }
 
@@ -375,24 +373,6 @@ function workflowFileName(name: string): string {
     throw new Error(`Workflow name must contain only letters, numbers, dot, dash, or underscore.`);
   }
   return name.endsWith(WORKFLOW_SCRIPT_SUFFIX) ? name : `${name}${WORKFLOW_SCRIPT_SUFFIX}`;
-}
-
-function workflowTaskStatus(status: ScriptWorkflowRunStatus): WorkflowTaskStatus {
-  if (status === "completed") return "completed";
-  if (status === "failed") return "failed";
-  if (status === "cancelled") return "cancelled";
-  if (status === "pending" || status === "running" || status === "paused") return "running";
-  return "lost";
-}
-
-function failureMessage(failure: unknown): string | undefined {
-  if (!failure) return undefined;
-  if (typeof failure === "string") return failure;
-  if (typeof failure === "object" && "message" in failure) {
-    const message = (failure as { message?: unknown }).message;
-    return typeof message === "string" ? message : undefined;
-  }
-  return String(failure);
 }
 
 function sessionWorkflowScriptPath(

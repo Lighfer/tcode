@@ -188,8 +188,10 @@ function resolveTerminalUnreadSignal(
   if (summary.phase === "error") {
     return "background_terminal";
   }
+  // 用户停止或新输入打断仍须触发 terminal/ready，但不能把主动操作生成新的未读提醒。
+  if (summary.phase === "completedInterrupted") return undefined;
   if (
-    (summary.phase === "completedSuccess" || summary.phase === "completedInterrupted") &&
+    summary.phase === "completedSuccess" &&
     (summary.goalStatus === undefined || summary.goalStatus === "verified")
   ) {
     return "background_terminal";

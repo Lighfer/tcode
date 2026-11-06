@@ -2,16 +2,19 @@ import { memo, useEffect } from "react";
 import { App } from "@/App.js";
 import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
 import { ServiceProvider } from "@/hooks/useServices.js";
+import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import { logger } from "@/logger.js";
 import { WorkspaceSettingsLayer } from "@/root/WorkspaceSettingsLayer.js";
 import type { AppProps } from "@/app-shell/types.js";
 import type { RootProps } from "@/root/types.js";
+import type { ProjectRemoteEntryActions } from "@/project-sidebar/index.js";
 import type { IServiceAccessor } from "@tcode/services";
 import { ConversationTelemetryWorkspaceAttachment } from "@/v4/telemetry/ConversationTelemetryAttachment.js";
 
 const StableWorkspaceApp = memo(App);
 
 interface RootWorkspaceContentProps {
+  remoteProjectEntryActions?: ProjectRemoteEntryActions;
   workspaceScopedServices: IServiceAccessor;
   workspaceShellPath: string;
   workspaceIdentity?: string;
@@ -49,6 +52,7 @@ interface RootWorkspaceContentProps {
 
 export function RootWorkspaceContent({
   workspaceScopedServices,
+  remoteProjectEntryActions,
   workspaceShellPath,
   workspaceIdentity,
   workspaceRemoteSessionId,
@@ -82,6 +86,11 @@ export function RootWorkspaceContent({
   supportsEmbeddedBrowser,
   windowsWindowControlsRightPaddingPx,
 }: RootWorkspaceContentProps) {
+  const remoteTerminalOwnerId = useRemoteWorkspaceSessionStore((state) =>
+    workspaceRemoteSessionId
+      ? state.sessionsById[workspaceRemoteSessionId]?.terminalOwnerId
+      : undefined,
+  );
   const workspaceKey = workspaceIdentity?.trim() || workspaceShellPath;
 
   useEffect(() => {
@@ -125,7 +134,10 @@ export function RootWorkspaceContent({
           workspaceIdentity={workspaceIdentity}
           remoteSessionId={workspaceRemoteSessionId}
         >
-          <ServiceProvider services={workspaceScopedServices}>
+          <ServiceProvider
+            services={workspaceScopedServices}
+            terminalOwnerId={workspaceRemoteSessionId ? (remoteTerminalOwnerId ?? null) : undefined}
+          >
             <ScopedErrorBoundary
               scope="workspace-app"
               resetKeys={[workspaceKey]}
@@ -180,6 +192,7 @@ export function RootWorkspaceContent({
           className="absolute inset-0 z-10"
         >
           <WorkspaceSettingsLayer
+            remoteProjectEntryActions={remoteProjectEntryActions}
             workspaceScopedServices={workspaceScopedServices}
             isDesktop={isDesktop}
             isMacDesktop={isMacDesktop}

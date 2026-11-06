@@ -1,4 +1,5 @@
 import type { IProjectService } from "./project/contract.js";
+import type { IUserConfigSyncService, IDeviceSyncStateService } from "./data-sync/index.js";
 import type { IFileService } from "./file/file.js";
 import type { IMediaPreviewService } from "./media-preview/mediaPreview.js";
 import type { IGenUiService } from "./gen-ui/index.js";
@@ -78,6 +79,10 @@ export interface IServiceAccessor {
   readonly skillsService: ISkillsService;
   readonly skillSyncService: ISkillSyncService;
   readonly mcpSyncService: IMcpSyncService;
+  /** 新同步合同；旧远端无能力时UI明确提示，不退回本机执行。 */
+  readonly userConfigSyncService?: IUserConfigSyncService;
+  /** 本机Host同步结果投影，不注册到远端/手机服务集合。 */
+  readonly deviceSyncStateService?: IDeviceSyncStateService;
   /** 插件 UI 桥；web 或旧 host 可不提供，UI 据此回退普通 MCP 卡片。 */
   readonly genUiService?: IGenUiService;
   readonly pluginUiBridgeService?: IPluginUiBridgeService;

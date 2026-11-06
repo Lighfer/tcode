@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  statSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -26,13 +27,23 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { resolveRemoteNativeSearchPrebuiltPlan } from "./remote-native-search-tools-config.mjs";
 import { prepareNativeSearchTools } from "./prepare-native-search-tools.mjs";
-import { stageNodeNotices, stageThirdPartyNotices } from "./third-party-notices.mjs";
+import {
+  stageNodeNotices,
+  stageThirdPartyNotices,
+  noticesFileName,
+} from "./third-party-notices.mjs";
 import {
   computeDeterministicSourceSha256 as computeComponentSourceSha256,
   packSourceAsDeterministicTarGzip as packComponentSourceAsArchive,
 } from "./deterministic-tar-archive.mjs";
 import { runCommand } from "./spawn-command.mjs";
 import { resolveIntranetDepsBaseUrl } from "./intranetDefaults.mjs";
+import { OFFICIAL_RUNTIME_PLUGIN_ASSETS } from "../packages/desktop/scripts/official-runtime-plugin-assets.mjs";
+import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "../packages/desktop/scripts/official-content-plugin-assets.mjs";
+import { stageOfficialContentPlugins } from "../packages/desktop/scripts/stage-agent-bundle.mjs";
+import { stageBundledNpm } from "../packages/desktop/scripts/bundled-npm-assets.mjs";
+import { stageBuiltinProviderConfig } from "./builtin-provider-config.mjs";
+import { resolveRemoteNodeDistributions, assertRemoteNodeBytes } from "./source-assets.mjs";
 
 export { computeComponentSourceSha256, packComponentSourceAsArchive };
 
@@ -48,9 +59,10 @@ const TCODE_AGENT_RUNTIME = {
   },
 };
 const releaseDir = join(mockCdnDir, "releases", version);
-const nodeVersion = "v22.16.0";
+const remoteNodeDistributions = await resolveRemoteNodeDistributions();
+const nodeVersion = remoteNodeDistributions[0].version;
 const componentSchemaVersion = 1;
-const remotePlatforms = ["linux-arm64", "linux-x64", "darwin-arm64", "darwin-x64"];
+const remotePlatforms = remoteNodeDistributions.map(({ platformArch }) => platformArch);
 const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const isBootstrapWithRemote = process.env.TCODE_BOOTSTRAP_WITH_REMOTE === "1";
 
@@ -74,50 +86,16 @@ export function nodeDistBase(env = process.env) {
   return (mirror || DEFAULT_NODE_DIST_BASE).replace(/\/+$/u, "");
 }
 const BROWSER_USE_PLUGIN_PACKAGE_NAME = "@tcode/browser-use-plugin";
-// node_repl 宿主抽成独立包 @tcode/node-repl-host 之后，browser-use
-// 不再产出 dist/mcp/server.js，CUA 资产也已归 @tcode/tcode-cua-plugin。这是**第三份**平行清单
-// （另两份：packages/desktop/scripts/prepare-agent-node-bundle.mjs 的生产打包、
-// scripts/build-desktop-agent-cli.mjs 的 dev 构建），当时只改了 dev 那份，于是先后在
-// build:macos:arm64 与 build:remote:assets 上以 "missing runtime" 挂掉两次。
-// 权威归属见 bootstrap/official-plugin-definitions.ts。
-const browserUseRequiredRuntimePaths = [
-  "scripts/browser-client.mjs",
-  "docs/api.json",
-  "docs/documents.json",
-  "docs/overview.md",
-  // remote prebuild 必须和桌面 seed 使用同一录屏文档完整性合同。
-  "docs/recording.md",
-  "docs/workflow.md",
-  "skills/control-browser/SKILL.md",
-  "skills/web-gui-tester/SKILL.md",
-];
+// 资产分发不授予远端Browser/CUA能力，运行时继续沿原准入规则。
 const remoteOfficialPluginPackages = [
-  // 44b25ed46c「remove bundled plugins except browser use and cua」删掉了其余
-  // 内置插件源码，但漏改这份清单，bootstrap:with-remote 在 staging 第一个 manifest 就抛
-  // missing。此处与 packages/desktop/scripts/prepare-agent-node-bundle.mjs 的桌面 seed
-  // 清单、packages/server/src/remote/tcodeAgentOfficialPluginAssets.ts 的远端合同保持一致。
-  {
-    // 远端 shared-host 必须部署 node_repl runtime，否则只剩 skill 而没有 mcp__node_repl__js ——
-    // 该 runtime 现由 @tcode/node-repl-host 提供（见下一个条目），browser-use 只带自己的
-    // client script 与 skill/docs。
-    packageName: "@tcode/browser-use-plugin",
-    relativePath: "apps/tcode-cli/packages/browser-use-plugin",
-    requiresRuntime: true,
-    requiredRuntimePaths: browserUseRequiredRuntimePaths,
-    runtimeBuildScript: "scripts/build.mjs",
-    stagedPath: "packages/browser-use-plugin",
-  },
-  {
-    // node_repl 宿主：Browser Use 与 Computer Use 共用的 MCP runtime。远端 shared-host 缺它
-    // 就没有 mcp__node_repl__js，bua/cua 两边都会连不上。
-    packageName: "@tcode/node-repl-host",
-    relativePath: "apps/tcode-cli/packages/node-repl-host",
-    requiresRuntime: true,
-    requiredRuntimePaths: ["dist/mcp/server.js"],
-    runtimeBuildScript: "scripts/build.mjs",
-    stagedPath: "packages/node-repl-host",
-  },
+  ...OFFICIAL_RUNTIME_PLUGIN_ASSETS,
+  ...OFFICIAL_CONTENT_PLUGIN_ASSETS,
 ];
+const remoteOfficialPluginRequiredPaths = remoteOfficialPluginPackages.flatMap((plugin) =>
+  [...(plugin.requiredSeedPaths ?? []), ...(plugin.requiredRuntimePaths ?? [])].map(
+    (path) => `${plugin.stagedPath}/${path}`,
+  ),
+);
 // 随 CLI 内置的技能包（不是插件）：远端 agent 的 bootstrap 沿官方插件同款候选目录在 tcode.cjs 旁
 // 找 packages/bundled-skills 并原地读取；与 packages/desktop/scripts/prepare-agent-node-bundle.mjs 同一份清单。
 const remoteBundledSkillPack = {
@@ -130,22 +108,6 @@ const remoteBundledSkillPack = {
   stagedPath: "packages/bundled-skills",
   topLevelPaths: ["skills"],
 };
-const remoteOfficialPluginTopLevelPaths = new Set([
-  ".mcp.json",
-  ".tcode-plugin",
-  "README.md",
-  // 生产远程预构建有独立顶层白名单，遗漏 agents 会在上传前永久裁掉子代理。
-  "agents",
-  "commands",
-  "dist",
-  "docs",
-  "hooks",
-  "output-styles",
-  "package.json",
-  "scripts",
-  "skills",
-  "templates",
-]);
 const excludedOfficialPluginAssetNames = new Set([
   ".DS_Store",
   ".venv",
@@ -157,10 +119,6 @@ function shouldCopyOfficialPluginAsset(sourcePath) {
   const name = basename(sourcePath);
   return !excludedOfficialPluginAssetNames.has(name) && !name.endsWith(".pyc");
 }
-const remoteOfficialPluginRequiredPaths = [
-  "packages/browser-use-plugin/.tcode-plugin/plugin.json",
-  "packages/node-repl-host/.tcode-plugin/plugin.json",
-];
 
 function readTCodeAgentRuntimeVersion() {
   const runtimeSourcePath = join(rootDir, "packages/shared/src/tcode-agent-runtime.ts");
@@ -204,12 +162,13 @@ async function downloadWithRetry(url, destinationPath, maxAttempts = 3) {
   }
 }
 
-async function extractArchiveMember(url, destinationDir, archiveMember) {
+async function extractArchiveMember(url, destinationDir, archiveMember, nodeDistribution) {
   const tempDir = mkdtempSync(join(tmpdir(), "tcode-node-dist-"));
-  const archivePath = join(tempDir, "node.tar.xz");
+  const archivePath = join(tempDir, "node.tar.gz");
 
   try {
     await downloadWithRetry(url, archivePath);
+    assertRemoteNodeBytes(readFileSync(archivePath), nodeDistribution);
     // Bugfix: Windows 下绝对路径带盘符冒号（C:\...），GNU tar（Git Bash）会把 "C:" 当成
     // 远程主机名报 "Cannot connect to C"。改用 cwd + 相对归档名，避开 -f 参数里的冒号。
     // 反斜杠路径同样会被 MSYS tar 参数转换破坏（\3 被当转义），-C 目标统一转正斜杠，
@@ -217,8 +176,8 @@ async function extractArchiveMember(url, destinationDir, archiveMember) {
     runCommand(
       "tar",
       [
-        "-xJf",
-        "node.tar.xz",
+        "-xzf",
+        "node.tar.gz",
         "--strip-components=2",
         "-C",
         destinationDir.replaceAll("\\", "/"),
@@ -229,7 +188,7 @@ async function extractArchiveMember(url, destinationDir, archiveMember) {
       },
     );
   } finally {
-    // Bugfix: Windows 下刚写完的归档可能被杀毒/索引器或尚未退出的 xz 子进程短暂持有句柄，
+    // Bugfix: Windows 下刚写完的归档可能被杀毒/索引器或尚未退出的解压工具短暂持有句柄，
     // rmSync 立即删除会 EPERM，且 finally 里抛出的异常会掩盖真正的下载/解压错误。
     // 带重试删除，失败时仅告警，让原始错误正常抛出。
     try {
@@ -281,30 +240,42 @@ function resolveNodePtyPackageVersion(platformKey) {
 }
 
 async function prepareNodeBinaries() {
-  for (const platformKey of remotePlatforms) {
+  for (const distribution of remoteNodeDistributions) {
+    const platformKey = distribution.platformArch;
     const nodeDir = join(releaseDir, "node", platformKey);
     const nodeBinaryPath = join(nodeDir, "node");
     await stageNodeNotices(nodeDir, nodeVersion, rootDir);
 
     if (existsSync(nodeBinaryPath)) {
+      // 普通缓存不能只凭存在就把旧Node版本标为新版本；先核固定官方二进制事实。
+      assertRemoteNodeBytes(readFileSync(nodeBinaryPath), distribution, "binary");
+      writeFileSync(
+        join(nodeDir, "REMOTE-NODE-SOURCES.json"),
+        JSON.stringify(distribution, null, 2),
+      );
       console.log(`  [skip] mock-cdn node/${platformKey} already exists`);
       continue;
     }
 
     mkdirSync(nodeDir, { recursive: true });
-    const archiveName = `node-${nodeVersion}-${platformKey}.tar.xz`;
+    const archiveName = distribution.file;
     const url = `${nodeDistBase()}/${nodeVersion}/${archiveName}`;
 
     console.log(`  [download] ${url}`);
 
     try {
-      await extractArchiveMember(url, nodeDir, `node-${nodeVersion}-${platformKey}/bin/node`);
+      await extractArchiveMember(url, nodeDir, distribution.binaryPath, distribution);
+      assertRemoteNodeBytes(readFileSync(nodeBinaryPath), distribution, "binary");
       chmodSync(nodeBinaryPath, 0o755);
+      writeFileSync(
+        join(nodeDir, "REMOTE-NODE-SOURCES.json"),
+        JSON.stringify(distribution, null, 2),
+      );
       console.log(`  [ok] mock-cdn node/${platformKey}`);
     } catch (error) {
       console.error(`  [error] 下载或解压失败: ${url}`);
       console.error(
-        `  [error] 请检查 CI runner 的外网访问、tar/xz 依赖，或用 TCODE_NODE_DIST_MIRROR 覆盖下载源（当前 ${nodeDistBase()}）`,
+        `  [error] 请检查构建机的下载访问、tar/gzip能力，或用 TCODE_NODE_DIST_MIRROR 提供同摘要镜像（当前 ${nodeDistBase()}）`,
       );
       throw error;
     }
@@ -433,8 +404,10 @@ function buildRemoteOfficialPluginRuntimes() {
 
 function buildRemoteOfficialPluginRuntimeForBootstrap(plugin) {
   const pluginRoot = join(rootDir, plugin.relativePath);
-  const hasCompleteRuntime = plugin.requiredRuntimePaths.every((relativePath) =>
-    existsSync(join(pluginRoot, ...relativePath.split("/"))),
+  const hasCompleteRuntime = plugin.requiredRuntimePaths.every(
+    (relativePath) =>
+      existsSync(join(pluginRoot, ...relativePath.split("/"))) &&
+      statSync(join(pluginRoot, ...relativePath.split("/"))).isFile(),
   );
   if (plugin.packageName !== BROWSER_USE_PLUGIN_PACKAGE_NAME && hasCompleteRuntime) {
     console.log(`  [skip] reuse existing remote official plugin runtime: ${plugin.packageName}`);
@@ -445,10 +418,12 @@ function buildRemoteOfficialPluginRuntimeForBootstrap(plugin) {
   // 官方插件 runtime 只在 stage 资源时需要，这里用当前 Node 执行等价构建，避免再嵌套 pnpm/tsc shim。
   // browser-use 的 MCP server 与 browser-client 必须来自同一次构建；只凭旧 server.js 判定可复用
   // 会让远端资源混入陈旧或缺失的 client，因此 bootstrap 模式下对该插件无条件重建。
-  runCommand(process.execPath, ["../../node_modules/typescript/bin/tsc"], {
-    cwd: pluginRoot,
-    env: process.env,
-  });
+  if (plugin.runtimeTypecheck !== false) {
+    runCommand(process.execPath, ["../../node_modules/typescript/bin/tsc"], {
+      cwd: pluginRoot,
+      env: process.env,
+    });
+  }
   runCommand(process.execPath, [plugin.runtimeBuildScript], {
     cwd: pluginRoot,
     env: process.env,
@@ -459,43 +434,16 @@ function assertRemoteOfficialPluginRuntime(plugin) {
   const pluginRoot = join(rootDir, plugin.relativePath);
   for (const relativePath of plugin.requiredRuntimePaths) {
     const runtimePath = join(pluginRoot, ...relativePath.split("/"));
-    if (!existsSync(runtimePath)) {
+    if (!existsSync(runtimePath) || !statSync(runtimePath).isFile()) {
       throw new Error(`[prepare-prebuilds] missing remote official plugin runtime: ${runtimePath}`);
     }
   }
 }
-
-function stageRemoteOfficialPlugins(glmDir) {
-  for (const plugin of remoteOfficialPluginPackages) {
-    const sourceRoot = join(rootDir, plugin.relativePath);
-    const manifestPath = join(sourceRoot, ".tcode-plugin", "plugin.json");
-    if (!existsSync(manifestPath)) {
-      throw new Error(
-        `[prepare-prebuilds] missing remote official plugin manifest: ${manifestPath}`,
-      );
-    }
-
-    const targetRoot = join(glmDir, ...plugin.stagedPath.split("/"));
-    mkdirSync(targetRoot, { recursive: true });
-    for (const entryName of remoteOfficialPluginTopLevelPaths) {
-      const sourcePath = join(sourceRoot, entryName);
-      if (!existsSync(sourcePath)) continue;
-      cpSync(sourcePath, join(targetRoot, entryName), {
-        recursive: true,
-        filter: shouldCopyOfficialPluginAsset,
-      });
-    }
-    for (const relativePath of remoteOfficialPluginRequiredPaths) {
-      if (!relativePath.startsWith(`${plugin.stagedPath}/`)) continue;
-      const stagedAssetPath = join(glmDir, ...relativePath.split("/"));
-      if (!existsSync(stagedAssetPath)) {
-        throw new Error(
-          `[prepare-prebuilds] missing staged remote official plugin seed asset: ${stagedAssetPath}`,
-        );
-      }
-    }
-    console.log(`  [ok] mock-cdn glm official plugin ${plugin.stagedPath}`);
-  }
+/** 共用完整固定插件与npm暂存；只写当前release的glm目录，不改变用户插件开关。 */
+async function stageRemoteOfficialPlugins(glmDir) {
+  stageOfficialContentPlugins({ glmDir, repoRoot: rootDir });
+  await stageBundledNpm({ glmDir, repoRoot: rootDir });
+  await stageBuiltinProviderConfig({ directory: join(glmDir, "provider"), root: rootDir });
 }
 
 async function stageRemoteBundledSkillPack(glmDir) {
@@ -537,12 +485,12 @@ async function stageRemoteAgentBundles() {
 
   for (const platformKey of remotePlatforms) {
     const glmDir = join(releaseDir, "glm", platformKey);
-    // 干净重建：glm 组件现在只含 tcode.cjs，清掉历史遗留的原生二进制 / 旧 meta，
+    // 重建本组件目录，排除历史原生入口和旧 meta；当前 CLI、插件、npm 和 provider 均重新暂存，
     // 避免被打进组件 tar 把远端资源撑大。
     rmSync(glmDir, { recursive: true, force: true });
     mkdirSync(glmDir, { recursive: true });
     copyFileSync(cliBundlePath, join(glmDir, "tcode.cjs"));
-    stageRemoteOfficialPlugins(glmDir);
+    await stageRemoteOfficialPlugins(glmDir);
     await stageRemoteBundledSkillPack(glmDir);
     console.log(`  [ok] mock-cdn glm/${platformKey}/tcode.cjs`);
   }
@@ -800,7 +748,7 @@ function buildReusableComponentRequiredPaths(componentId, platformKey) {
     case "glm":
       // GLM 现在是编译产物 tcode.cjs（跨平台同一份），远端用已部署的 node 执行它。
       // 复用时还要确认官方插件 seed 资源完整，否则旧 release 会继续产出 0 builtin plugin 的远端资源包。
-      return ["tcode.cjs", ...remoteOfficialPluginRequiredPaths];
+      return ["tcode.cjs", "provider/tcode-builtin.json", ...remoteOfficialPluginRequiredPaths];
     case "bfs":
       return ["bfs"];
     case "ripgrep":
@@ -819,12 +767,14 @@ export function buildRemoteComponentDefinitions(platformKey) {
       semanticPrefix: version,
       mount: "server",
       sourcePath: join(releaseDir, "server"),
+      requiredPaths: ["tcode-server.cjs", noticesFileName],
     },
     {
       id: "node-runtime",
       semanticPrefix: nodeVersion,
       mount: joinPosix("node", platformKey),
       sourcePath: join(releaseDir, "node", platformKey),
+      requiredPaths: ["node", "LICENSE.node.txt", "NODE-SOURCES.json", "REMOTE-NODE-SOURCES.json"],
     },
     {
       id: "node-pty",
@@ -833,6 +783,11 @@ export function buildRemoteComponentDefinitions(platformKey) {
       semanticPrefix: resolveNodePtyPackageVersion(platformKey),
       mount: joinPosix("node-pty", platformKey),
       sourcePath: join(releaseDir, "node-pty", platformKey),
+      requiredPaths: [
+        "pty.node",
+        noticesFileName,
+        ...(platformKey.startsWith("darwin-") ? ["spawn-helper"] : []),
+      ],
     },
     {
       id: "glm",
@@ -841,6 +796,18 @@ export function buildRemoteComponentDefinitions(platformKey) {
       semanticPrefix: TCODE_AGENT_RUNTIME.glm.version,
       mount: joinPosix("glm", platformKey),
       sourcePath: join(releaseDir, "glm", platformKey),
+      requiredPaths: [
+        "tcode.cjs",
+        "provider/tcode-builtin.json",
+        noticesFileName,
+        ...remoteOfficialPluginRequiredPaths,
+        ...["package.json", "bin/npm-cli.js", "bin/npx-cli.js", "LICENSE"].map(
+          (path) => `node-runtime/npm/${path}`,
+        ),
+        ...remoteBundledSkillPack.requiredPaths.map(
+          (path) => `${remoteBundledSkillPack.stagedPath}/${path}`,
+        ),
+      ],
     },
   ];
 
@@ -860,6 +827,7 @@ export function buildRemoteComponentDefinitions(platformKey) {
         semanticPrefix: artifact.release,
         mount: joinPosix("tools", platformKey, artifact.toolId),
         sourcePath: dirname(artifact.binaryPath),
+        requiredPaths: [basename(artifact.binaryPath)],
       })),
   ];
 }
@@ -919,6 +887,11 @@ export function prepareRemoteComponentArtifact({
     throw new Error(
       `Missing component source for ${component.id} (${platformKey}): ${component.sourcePath}`,
     );
+  }
+  for (const path of component.requiredPaths ?? []) {
+    const file = join(component.sourcePath, ...path.split("/"));
+    if (!existsSync(file) || !statSync(file).isFile())
+      throw new Error(`远端组件缺少必需文件：${component.id}/${path}`);
   }
 
   const sourceSha256 = computeComponentSourceSha256(component.sourcePath);

@@ -16,6 +16,7 @@ import { downloadJson } from "../../lib/download.js";
 import { compactJson } from "../../lib/jsonText.js";
 import { DesktopContextRow } from "./DesktopContextRow.js";
 import { MarketOrderRow } from "./MarketOrderRow.js";
+import { UiRecommendationsRow } from "./UiRecommendationsRow.js";
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
@@ -24,6 +25,7 @@ const FORM_KEYS: ReadonlySet<string> = new Set([
   "desktopContextPrompt",
   "builtin_provider_config_json",
   "pluginStoreOrder",
+  "uiPluginRecommendations",
 ]);
 
 interface LegacyRow {
@@ -137,6 +139,7 @@ export function ConfigPage() {
                   onChanged={state.reload}
                 />
                 <MarketOrderRow config={config} onChanged={state.reload} />
+                <UiRecommendationsRow config={config} onChanged={state.reload} />
               </Panel>
               {legacy.length > 0 ? (
                 <Panel

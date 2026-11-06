@@ -1,3 +1,5 @@
+import { acceptSubmissionModelSelection } from "./submission-model-selection.js";
+import { createTurnInProgressError } from "../helpers/turn-in-progress-error.js";
 import { parseRuntimeInputPresentation } from "@tcode/contracts";
 import {
   unpublishedPermissionGrants,
@@ -5,9 +7,7 @@ import {
 } from "../permission-grant-recovery.js";
 import { runtimeInputMetadata } from "../../agent/runtime-input-presentation.js";
 import {
-  CoreErrorType,
   SessionEventType,
-  createCoreError,
   createMessageId,
   createQueryId,
   createSessionEvent,
@@ -121,6 +121,7 @@ export async function steerTurn(
   const source: TurnSteerSource | undefined = request.source;
   const delivery = request.delivery;
   const toolDisallowlist = request.toolDisallowlist;
+  const automationId = request.automationId;
   const queuePosition = activeTurn.pendingInputs.length;
   const intent = request.intent
     ? {
@@ -145,6 +146,7 @@ export async function steerTurn(
     ...(intent ? { intent } : {}),
     ...(request.attachments ? { attachments: request.attachments } : {}),
     ...(toolDisallowlist ? { toolDisallowlist } : {}),
+    ...(automationId ? { automationId } : {}),
     turnId: activeTurn.turnId,
   };
   activeTurn.pendingInputs.push(pendingInput);
@@ -165,6 +167,7 @@ export async function steerTurn(
       ...(delivery ? { delivery } : {}),
       ...(intent ? { intent } : {}),
       ...(toolDisallowlist ? { toolDisallowlist } : {}),
+      ...(automationId ? { automationId } : {}),
       targetTurnId: activeTurn.turnId,
       queueLength,
     },
@@ -174,6 +177,7 @@ export async function steerTurn(
     },
   );
   await this.appendEvent(event, activeTurn.traceContext);
+  await acceptSubmissionModelSelection(this, intent, activeTurn.traceContext);
   this.logger?.debug("Turn steer queued", {
     ...traceContextToLogContext(activeTurn.traceContext),
     activeTurnKind: activeTurn.kind,
@@ -237,6 +241,7 @@ export async function enqueueDeferredInput(
   const source: TurnSteerSource | undefined = request.source;
   const delivery = request.delivery ?? "queue";
   const toolDisallowlist = request.toolDisallowlist;
+  const automationId = request.automationId;
   const pendingInputId =
     request.pendingInputId ??
     request.intent?.queueItemId ??
@@ -266,6 +271,7 @@ export async function enqueueDeferredInput(
       delivery,
       ...(intent ? { intent } : {}),
       ...(toolDisallowlist ? { toolDisallowlist } : {}),
+      ...(automationId ? { automationId } : {}),
       targetTurnId,
       queueLength,
     },
@@ -275,6 +281,7 @@ export async function enqueueDeferredInput(
     },
   );
   await this.appendEvent(event, traceContext);
+  await acceptSubmissionModelSelection(this, intent, traceContext);
   this.logger?.debug("Deferred input queued", {
     ...traceContextToLogContext(traceContext),
     delivery,
@@ -364,24 +371,6 @@ export function finishActiveTurn(
 export function createPendingInputId(this: AgentRuntimeInternal, turnId: TurnId): string {
   this.pendingInputSequence += 1;
   return `pending_${turnId}_${this.pendingInputSequence}`;
-}
-
-function createTurnInProgressError(
-  kind: ActiveTurnKind,
-  activeTurnId: TurnId,
-  nextTurnId: TurnId,
-): Error {
-  return createCoreError(
-    CoreErrorType.TurnInProgress,
-    `Cannot start ${kind} turn while another turn is active`,
-    {
-      context: {
-        activeTurnId,
-        nextTurnId,
-      },
-      recoverable: true,
-    },
-  );
 }
 
 export async function rejectTurnSteer(
@@ -874,6 +863,7 @@ export async function editPendingInputById(
         ...(held.commandKind ? { commandKind: held.commandKind } : {}),
         ...(held.intent ? { intent: held.intent } : {}),
         ...(held.toolDisallowlist ? { toolDisallowlist: held.toolDisallowlist } : {}),
+        ...(held.automationId ? { automationId: held.automationId } : {}),
         queueLength: projection.pendingSteerInputs.length,
         targetTurnId: held.targetTurnId,
       },
@@ -903,6 +893,7 @@ export async function editPendingInputById(
         : {}),
       ...(pendingInput.intent ? { intent: pendingInput.intent } : {}),
       ...(pendingInput.toolDisallowlist ? { toolDisallowlist: pendingInput.toolDisallowlist } : {}),
+      ...(pendingInput.automationId ? { automationId: pendingInput.automationId } : {}),
       queueLength: activeTurn.pendingInputs.length,
       targetTurnId: activeTurn.turnId,
     },
@@ -1247,6 +1238,12 @@ async function drainPendingInputUnlocked(
       },
     );
     messageIds.push(messageId);
+    if (
+      this.mcpToolsRegistered &&
+      runtimeInputMetadata(inputPresentation)?.source !== "legacy_synthetic"
+    ) {
+      await refreshWorkspaceTrustAdmission(this, drainTraceContext);
+    }
     drainedInputs.push({
       pendingInputId: pendingInput.id,
       messageId,
@@ -1254,6 +1251,7 @@ async function drainPendingInputUnlocked(
       delivery,
       ...(pendingInput.intent ? { intent: pendingInput.intent } : {}),
       ...(pendingInput.toolDisallowlist ? { toolDisallowlist: pendingInput.toolDisallowlist } : {}),
+      ...(pendingInput.automationId ? { automationId: pendingInput.automationId } : {}),
       ...(resolvedAttachmentMetas ? { attachments: resolvedAttachmentMetas } : {}),
     });
   }
@@ -1414,3 +1412,4 @@ export async function discardPersistedPendingSteerInputs(
 
   return pendingInputs.length;
 }
+import { refreshWorkspaceTrustAdmission } from "./mcp.js";

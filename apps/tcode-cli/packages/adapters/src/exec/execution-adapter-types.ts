@@ -8,6 +8,7 @@ import type {
   ExecutionResult,
   ExecutionRunOptions,
   ExecutionShellDialect,
+  Logger,
 } from "@tcode/contracts";
 
 export interface ExitState {
@@ -72,6 +73,8 @@ export interface ActiveExecutionRecord {
 }
 
 export interface NodeExecutionAdapterOptions {
+  /** 系统编码探测失败使用原日志端口；不透传系统stderr或环境内容。 */
+  logger?: Pick<Logger, "warn">;
   onToolExecResource?: (sample: TCodeToolExecResource) => void;
   outputRootDir?: string;
   maxPersistedOutputBytes?: number;

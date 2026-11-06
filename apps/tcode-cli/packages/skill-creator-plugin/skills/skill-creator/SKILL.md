@@ -69,7 +69,7 @@ Optional (reserved) frontmatter fields are listed in the ZCode skill spec; for m
 
 ### Progressive disclosure
 
-ZCode loads skills in three layers:
+TCode loads skills in three layers:
 
 1. **Metadata** (name + description) is always in context. Keep it short.
 2. **SKILL.md body** is loaded only when the skill triggers. Target under 500 lines.
@@ -98,7 +98,7 @@ Examples beat rules. If the skill produces structured output, include a literal 
 
 After writing the draft, come up with 2–3 realistic test prompts — the kind of thing a user would actually type, with concrete file paths, column names, casual phrasing, even typos. Share them with the user: "Here are a few cases I want to try. Anything to add or change?"
 
-Then run them: load the draft skill, hand the model the test prompt, and inspect what happens. ZCode does not currently spawn parallel evaluation subagents, so do this one prompt at a time and look at each result with the user.
+Then run them: load the draft skill, hand the model the test prompt, and inspect what happens. TCode does not provide a dedicated parallel skill-evaluation runner here; evaluate one prompt at a time and inspect each result with the user.
 
 ---
 
@@ -106,8 +106,8 @@ Then run them: load the draft skill, hand the model the test prompt, and inspect
 
 For each test prompt:
 
-1. Make sure the draft skill is on disk where ZCode can discover it (one of the directories listed above).
-2. In a fresh ZCode turn, give the test prompt to the model. Either let the description trigger the skill, or use `/skill <name> <prompt>` to force-load it.
+1. Make sure the draft skill is on disk where TCode can discover it (one of the directories listed above).
+2. In a fresh TCode turn, give the test prompt to the model. Either let the description trigger the skill, or use `/skill <name> <prompt>` to force-load it.
 3. Look at the result *with the user*. Did the skill trigger? Did the output match what they wanted? Where did it go off the rails?
 
 Note both the *result* and the *trace*: if the skill caused the model to do a bunch of busywork (re-reading the same files, writing a throwaway script, going in circles), the skill is probably over-prescribing or unclear. That's a signal to cut, not to add more rules.

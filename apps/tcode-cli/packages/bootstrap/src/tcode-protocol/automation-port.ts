@@ -10,6 +10,7 @@ import {
   tcodeAutomationCheckTaskBindingResultSchema,
   tcodeAutomationCreateResultSchema,
   tcodeAutomationDeleteResultSchema,
+  tcodeAutomationPauseResultSchema,
   tcodeAutomationListResultSchema,
   tcodeAutomationUpdateResultSchema,
   tcodeProtocolMethods,
@@ -218,6 +219,15 @@ export function createProtocolAutomationPort(
         tcodeAutomationDeleteResultSchema,
       );
       return result.deleted;
+    },
+    async pause(input) {
+      // 旧Host不支持时直接保留协议错误；不能退回修改任务定义或假报成功。
+      const result = await context.requestClient(
+        tcodeProtocolMethods.automationPause,
+        { automationId: input.id },
+        tcodeAutomationPauseResultSchema,
+      );
+      return result.paused;
     },
   };
 }

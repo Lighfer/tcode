@@ -40,11 +40,13 @@ const INLINE_AND_FULLSCREEN: readonly McpAppsDisplayMode[] = ["inline", "fullscr
 
 export function usePluginUiSidePaneModel({
   tab,
+  visible,
   scopeRef,
   onOpenBrowserUrl,
   onCloseTab,
 }: {
   tab: PluginUiSidePaneTab;
+  visible: boolean;
   scopeRef: PluginUiScopeRef;
   onOpenBrowserUrl?: (url: string) => void;
   onCloseTab?: (tabId: string) => void;
@@ -68,7 +70,7 @@ export function usePluginUiSidePaneModel({
       ...(tab.workspaceIdentity ? { workspaceIdentity: tab.workspaceIdentity } : {}),
       sessionId: tab.parentSessionId,
     }),
-    [tab.parentSessionId, tab.workspaceIdentity, tab.workspacePath],
+    [tab.parentSessionId, tab.workspaceIdentity, tab.workspacePath, tab.remoteSessionId],
   );
   usePluginUiResourceDeltaFeed(lease?.store, feedScope);
 
@@ -108,9 +110,14 @@ export function usePluginUiSidePaneModel({
   const presentation = useMemo<PluginUiPresentation | null>(() => {
     if (scopeRef.kind === "toolCall") return rowPresentation;
     return tab.serverName
-      ? { serverName: tab.serverName, pluginId: tab.pluginId, resourceUri: tab.resourceUri }
+      ? {
+          serverName: tab.serverName,
+          pluginId: tab.pluginId,
+          resourceUri: tab.resourceUri,
+          preferredDisplayMode: feed.result?.presentation.preferredDisplayMode,
+        }
       : null;
-  }, [rowPresentation, scopeRef.kind, tab.pluginId, tab.resourceUri, tab.serverName]);
+  }, [rowPresentation, scopeRef.kind, tab.pluginId, tab.resourceUri, tab.serverName, feed.result]);
   const placementKey = buildPluginUiSurfaceKey(
     { ...tab, sessionId: tab.parentSessionId },
     resolvePluginUiLogicalScope(presentation ?? {}, scopeRef),
@@ -198,6 +205,7 @@ export function usePluginUiSidePaneModel({
   });
 
   return {
+    visible,
     scopeRef,
     host: {
       ...host,

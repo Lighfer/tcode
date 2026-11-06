@@ -14,6 +14,7 @@ const EMPTY_COMPLETION_RETRY_EXCLUSIONS = new Set([
   "refusal",
   "content-filter",
   "content_filter",
+  "sensitive",
 ]);
 
 export function createEmptyContextExceededError(input: {

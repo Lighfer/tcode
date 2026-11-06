@@ -35,8 +35,8 @@ function mapRuntimeStatusToUi(snapshot: TCodeMcpServerStatusSnapshot): MappedMcp
       return { status: "unknown", error: snapshot.error };
     case "untrusted":
       return {
-        status: "unknown",
-        error: snapshot.error ?? "Project MCP server requires explicit connection before use.",
+        status: "untrusted",
+        error: snapshot.error,
         failureKind: snapshot.failureKind ?? "status_unavailable",
         serverRequestId: snapshot.serverRequestId,
       };
@@ -75,6 +75,7 @@ export function mergeMcpServerStatusSnapshots(
       failureKind: mapped.failureKind,
       serverRequestId: mapped.serverRequestId,
       toolCount: snapshot.toolCount,
+      workspaceTrust: snapshot.workspaceTrust,
       changed: false,
       lastConnected:
         mapped.status === "connected" ? new Date(snapshot.updatedAt) : server.lastConnected,

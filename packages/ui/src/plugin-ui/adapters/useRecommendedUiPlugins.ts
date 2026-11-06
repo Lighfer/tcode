@@ -1,0 +1,167 @@
+import { isItemBusy } from "@/settings/pluginUpdateOperations.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
+import { buildStoreItems, type StorePluginItem } from "@/settings/pluginStoreListing.js";
+import { useUiPluginRecommendations } from "@/plugin-ui/adapters/useUiPluginRecommendations.js";
+import { invalidateDeferredDraftSessionForSkillChange } from "@/lib/tcodeDraftSkillInvalidation.js";
+import { refreshSharedSkillStoreForWorkspace } from "@/lib/skillStoreRefresh.js";
+import { logger } from "@/logger.js";
+import type { PluginUiSurfaceEntry } from "@tcode/services";
+import { buildRecommendedUiPluginEntries } from "../domain/recommendedUiPluginEntries.js";
+
+/** 推荐曝光读取完整市场目录；安装和启用继续由现有管理 store 与 CLI 负责。 */
+export function useRecommendedUiPlugins(target: {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  sessionId: string | null;
+  paneId?: string;
+  remoteSessionId?: string | null;
+}) {
+  const {
+    pluginManagementService: service,
+    skillsService,
+    pluginUiBridgeService: bridge,
+    tcodeSessionService,
+  } = useWorkspaceServices(target.workspacePath, target.remoteSessionId, target.workspaceIdentity);
+  const store = useScopedPluginManagementStore(service);
+  const state = store();
+  const { recommendations, loading: configLoading } = useUiPluginRecommendations(
+    target.sessionId !== null,
+  );
+  const key = JSON.stringify([
+    target.workspacePath,
+    target.workspaceIdentity,
+    target.sessionId,
+    target.paneId,
+    target.remoteSessionId,
+  ]);
+  const context = useMemo(() => ({ key, service }), [key, service]);
+  const current = useRef<typeof context | null>(context);
+  current.current = context;
+  const [ready, setReady] = useState<{
+    context: typeof context;
+    surfaces: PluginUiSurfaceEntry[];
+  }>();
+  const [failure, setFailure] = useState<{
+    context: typeof context;
+    message: string;
+  }>();
+  useEffect(() => {
+    let active = true;
+    current.current = context;
+    setReady(undefined);
+    if (service && target.sessionId !== null) {
+      void Promise.all([
+        store.getState().initialize({
+          workspacePath: target.workspacePath,
+          workspaceIdentity: target.workspaceIdentity,
+          pluginService: service,
+        }),
+        bridge
+          ? bridge
+              .listSurfaces({
+                workspacePath: target.workspacePath,
+                workspaceIdentity: target.workspaceIdentity,
+              })
+              .catch((error: unknown) => {
+                if (active)
+                  setFailure({
+                    context,
+                    message: error instanceof Error ? error.message : String(error),
+                  });
+                return [];
+              })
+          : Promise.resolve([]),
+      ]).then(([, surfaces]) => {
+        if (active) setReady({ context, surfaces });
+      });
+    }
+    return () => {
+      active = false;
+      current.current = null;
+    };
+  }, [
+    bridge,
+    context,
+    service,
+    store,
+    target.workspaceIdentity,
+    target.workspacePath,
+    target.sessionId,
+  ]);
+  const items = ready?.context === context ? buildStoreItems(state) : [];
+  const entries = buildRecommendedUiPluginEntries(
+    items,
+    recommendations,
+    ready?.context === context ? ready.surfaces : [],
+  );
+  const isCurrent = () => current.current === context;
+  const prepare = async (item: StorePluginItem) => {
+    // 读取 store 的即时状态，同插件重复点击被拦截，其他插件不受影响。
+    if (!isCurrent() || !service || isItemBusy(item, store.getState())) return;
+    setFailure(undefined);
+    try {
+      const management = store.getState();
+      const succeeded = !item.installed
+        ? item.restorable
+          ? await management.restoreBuiltin(item.id, service)
+          : await management.installPlugin(item.name, item.marketplace, service, "user")
+        : await management.setEnabled(item.id, true, service, "workspace");
+      if (!succeeded) {
+        const message = store.getState().error;
+        if (message && isCurrent()) setFailure({ context, message });
+        return;
+      }
+      await invalidateDeferredDraftSessionForSkillChange({
+        ...target,
+        tcodeSessionService,
+        reason: "settings-plugin-enabled",
+      });
+      await refreshSharedSkillStoreForWorkspace({ ...target, skillsService });
+      // 本地插件列表不复制面板清单；安装/启用后仍向原桥重读，旧目标结果不能回填。
+      if (bridge) {
+        const surfaces = await bridge.listSurfaces({
+          workspacePath: target.workspacePath,
+          workspaceIdentity: target.workspaceIdentity,
+        });
+        if (isCurrent()) setReady({ context, surfaces });
+      }
+      // 成功只刷新安装/启用态，不替用户打开面板；旧目标完成也不能打开新会话。
+    } catch (error) {
+      if (isCurrent()) {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn("[plugin-ui] 推荐插件操作失败", { pluginId: item.id, message });
+        setFailure({ context, message });
+      }
+    }
+  };
+  const resolveSurface = async (pluginId: string, surfaceId: string) => {
+    if (!bridge) return null;
+    try {
+      const surfaces = await bridge.listSurfaces({
+        workspacePath: target.workspacePath,
+        workspaceIdentity: target.workspaceIdentity,
+      });
+      if (!isCurrent()) return undefined;
+      return (
+        surfaces.find((surface) => surface.pluginId === pluginId && surface.id === surfaceId) ??
+        null
+      );
+    } catch (error) {
+      if (!isCurrent()) return undefined;
+      logger.warn("[plugin-ui] 推荐面板读取失败", { pluginId, message: String(error) });
+      return null;
+    }
+  };
+  return {
+    entries,
+    loading:
+      target.sessionId !== null &&
+      (configLoading || (Boolean(service) && ready?.context !== context)),
+    resolveSurface,
+    prepare,
+    isBusy: (item: StorePluginItem) => isItemBusy(item, state),
+    error: failure?.context === context ? failure.message : null,
+  };
+}

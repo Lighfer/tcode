@@ -1,4 +1,11 @@
+import { unwrapHookCallbackResult, sanitizeHookDiagnostics } from "./hook-callback-result.js";
 import {
+  logAllowedToolCall,
+  resolveDenyOnErrorReason,
+  preToolUseDenyOutput,
+} from "./hook-execution-outcome.js";
+import {
+  HookOnError,
   HookOutcome,
   SessionEventType,
   isCoreError,
@@ -24,7 +31,6 @@ import {
 } from "./runner-helpers.js";
 import type {
   HookRegistration,
-  HookCallbackDiagnostics,
   HookCallbackResult,
   HookRunOptions,
   HookRunResult,
@@ -32,6 +38,7 @@ import type {
   HookRunnerOptions,
 } from "./types.js";
 
+/** 顺序执行已准入 Hook 并发布生命周期；每次 dispatch 重验信任，异步 Hook 不拥有工具拒绝权。 */
 export class InMemoryHookRunner implements HookRunner {
   private readonly defaultTimeoutMs: number;
   private readonly emitEvent?: (event: SessionEvent) => Promise<void>;
@@ -182,6 +189,7 @@ export class InMemoryHookRunner implements HookRunner {
             )
           : undefined;
         const safeDiagnostics = blocked ? sanitizeHookDiagnostics(diagnostics) : undefined;
+        if (!blocked) logAllowedToolCall(this.logger, input, hook, hookIndex, durationMs);
 
         await this.emitHookEvent(
           blocked ? SessionEventType.HookRunBlocked : SessionEventType.HookRunCompleted,
@@ -212,8 +220,19 @@ export class InMemoryHookRunner implements HookRunner {
         const durationMs = Date.now() - startedAt;
         const outcome = resolveHookFailureOutcome(error);
         const errorMessage = sanitizeHookDisplayText(readHookErrorMessage(error));
+        // hook 自身出错，原先一律放行（fail-open）：一条读错字段而崩溃的守卫等于不存在，且没人知道。
+        // `onError: "deny"` 让这次出错与「hook 以退出码 2 拦截」同形，交给下游同一条 deny 路径。
+        const denyReason = resolveDenyOnErrorReason(hook, input, outcome, errorMessage);
+        if (denyReason !== undefined) {
+          mergeHookRunResult(
+            result,
+            processHookOutput(input.hookEventName, preToolUseDenyOutput(denyReason)),
+          );
+        }
         await this.emitHookEvent(
-          SessionEventType.HookRunFailed,
+          denyReason === undefined
+            ? SessionEventType.HookRunFailed
+            : SessionEventType.HookRunBlocked,
           input,
           hookInvocationId,
           hookRunId,
@@ -226,8 +245,9 @@ export class InMemoryHookRunner implements HookRunner {
             durationMs,
             errorCode: isCoreError(error) ? error.code : undefined,
             errorMessage,
-            outcome,
+            outcome: denyReason === undefined ? outcome : HookOutcome.Blocked,
             stderrPreview: errorMessage,
+            ...(denyReason === undefined ? {} : { blockReason: denyReason }),
           },
         );
 
@@ -243,6 +263,8 @@ export class InMemoryHookRunner implements HookRunner {
           hookIndex,
           matcher: hook.matcher,
           module: "core.hooks",
+          ...(denyReason === undefined ? {} : { onError: HookOnError.Deny }),
+          outcome,
           source: hook.source,
         });
       }
@@ -417,44 +439,6 @@ export class InMemoryHookRunner implements HookRunner {
       },
     });
   }
-}
-
-function unwrapHookCallbackResult(result: HookJSONOutput | HookCallbackResult | void): {
-  output: HookJSONOutput | undefined;
-  diagnostics: HookCallbackDiagnostics | undefined;
-} {
-  if (isHookCallbackResult(result)) {
-    return { output: result.output, diagnostics: result.diagnostics };
-  }
-  return { output: result as HookJSONOutput | undefined, diagnostics: undefined };
-}
-
-function isHookCallbackResult(value: unknown): value is HookCallbackResult {
-  return Boolean(
-    value &&
-    typeof value === "object" &&
-    "kind" in value &&
-    (value as { kind?: unknown }).kind === "hookCallbackResult",
-  );
-}
-
-function sanitizeHookDiagnostics(
-  diagnostics: HookCallbackDiagnostics | undefined,
-): HookCallbackDiagnostics | undefined {
-  if (!diagnostics) return undefined;
-  const sanitize = (value: string | undefined): string | undefined => {
-    const trimmed = value?.trim();
-    return trimmed ? sanitizeHookDisplayText(trimmed).slice(0, 4000) : undefined;
-  };
-  const errorMessage = sanitize(diagnostics.errorMessage);
-  const stderrPreview = sanitize(diagnostics.stderrPreview);
-  const stdoutPreview = sanitize(diagnostics.stdoutPreview);
-  if (!errorMessage && !stderrPreview && !stdoutPreview) return undefined;
-  return {
-    ...(errorMessage ? { errorMessage } : {}),
-    ...(stderrPreview ? { stderrPreview } : {}),
-    ...(stdoutPreview ? { stdoutPreview } : {}),
-  };
 }
 
 export function createInMemoryHookRunner(options?: HookRunnerOptions): InMemoryHookRunner {

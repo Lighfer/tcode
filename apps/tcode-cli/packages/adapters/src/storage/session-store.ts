@@ -39,3 +39,5 @@ export type {
   AsyncSqliteMigrationOptions,
   SqliteMigrationProgress,
 } from "./session-store/migration-runner.js";
+
+export * from "./session-data-files/index.js";

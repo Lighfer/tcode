@@ -85,8 +85,22 @@ export const TCODE_PROTOCOL_VERSION = 1 as const;
 // V4 wire 与 legacy 主协议并存；禁止为了 V4 physical framing 改写 legacy 版本。
 export const TCODE_PROTOCOL_V4_WIRE_VERSION = 3 as const;
 export const tcodeRuntimeCapabilitiesSchema = z.object({
+  sessionLifecycleWorkspace: z.boolean().optional(),
+  sessionDirectorySource: z.boolean().optional(),
+  sessionWorkspaceRouting: z.boolean().optional(),
   independentPlanState: z.boolean().optional(),
 });
+export const tcodeRuntimeCapabilitiesParamsSchema = z
+  .object({
+    hostCapabilities: z
+      .object({
+        sessionDirectorySource: z.boolean().optional(),
+        sessionWorkspaceRouting: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 export const tcodeProtocolErrorCodes = {
   sessionUnavailable: -32004,
 } as const;
@@ -648,6 +662,9 @@ export const tcodeProtocolMcpServerSchema = z.union([
     .object({
       name: nonEmptyString,
       command: nonEmptyString,
+      scope: z.enum(["user", "workspace"]).optional(),
+      cwd: nonEmptyString.optional(),
+      alwaysLoad: z.boolean().optional(),
       args: z.array(z.string()),
       env: z.array(tcodeProtocolMcpEntrySchema),
       isolation: z.enum(["session", "workspace"]).optional(),
@@ -659,6 +676,8 @@ export const tcodeProtocolMcpServerSchema = z.union([
     .object({
       name: nonEmptyString,
       type: z.enum(["http", "sse"]),
+      scope: z.enum(["user", "workspace"]).optional(),
+      alwaysLoad: z.boolean().optional(),
       url: nonEmptyString,
       headers: z.array(tcodeProtocolMcpEntrySchema),
       oauth: tcodeProtocolMcpOAuthSchema.optional(),
@@ -701,9 +720,38 @@ export const MCP_SERVER_FAILURE_KINDS = [
 ] as const;
 export const mcpServerFailureKindSchema = z.enum(MCP_SERVER_FAILURE_KINDS);
 export type McpServerFailureKind = z.infer<typeof mcpServerFailureKindSchema>;
+export const workspaceMcpTrustReviewSchema = z
+  .object({
+    declarationDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+    sourcePaths: z.array(nonEmptyString),
+    display: z.string(),
+    trusted: z.boolean(),
+    configuredEnabled: z.boolean(),
+    transport: z.enum(["stdio", "http", "sse"]),
+  })
+  .strict();
+export type WorkspaceMcpTrustReview = z.infer<typeof workspaceMcpTrustReviewSchema>;
+export const tcodeWorkspaceMcpTrustParamsSchema = z
+  .object({
+    workspace: tcodeWorkspaceRefSchema,
+    serverName: nonEmptyString,
+    declarationDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+    trusted: z.boolean(),
+  })
+  .strict();
+export const tcodeWorkspaceMcpTrustResultSchema = z
+  .object({
+    accepted: z.boolean(),
+    reasonCode: z
+      .enum(["workspace_mcp_declaration_changed", "workspace_mcp_trust_unavailable"])
+      .optional(),
+  })
+  .strict();
+export type TCodeWorkspaceMcpTrustResult = z.infer<typeof tcodeWorkspaceMcpTrustResultSchema>;
 export const tcodeMcpServerStatusSnapshotSchema = z
   .object({
     status: tcodeMcpServerStatusKindSchema,
+    workspaceTrust: workspaceMcpTrustReviewSchema.optional(),
     transport: z.enum(["stdio", "http", "sse"]),
     toolCount: z.number().int().nonnegative(),
     updatedAt: nonEmptyString,
@@ -1340,6 +1388,8 @@ export const tcodeEventEnvelopeSchema = z
 
 const tcodeComputerUseOperationEventBaseSchema = z
   .object({
+    runtimeIncarnationId: nonEmptyString.optional(),
+    creationOrdinal: z.number().int().positive().optional(),
     eventId: nonEmptyString,
     sequenceNumber: z.number().int().nonnegative(),
     sessionId: nonEmptyString,
@@ -1354,6 +1404,7 @@ const tcodeComputerUseTurnStartedEventSchema = tcodeComputerUseOperationEventBas
 const tcodeComputerUseTurnCompletedEventSchema = tcodeComputerUseOperationEventBaseSchema.extend({
   kind: z.literal("turn-completed"),
   turnId: nonEmptyString,
+  terminationReason: z.enum(["completed", "cancelled"]).optional(),
 });
 const tcodeComputerUseTurnFailedEventSchema = tcodeComputerUseOperationEventBaseSchema.extend({
   kind: z.literal("turn-failed"),
@@ -1379,6 +1430,9 @@ const tcodeComputerUseToolStartedEventSchema = tcodeComputerUseOperationEventBas
 const tcodeComputerUseSessionClosedEventSchema = tcodeComputerUseOperationEventBaseSchema.extend({
   kind: z.literal("session-closed"),
 });
+const tcodeComputerUseRuntimeRetiredEventSchema = tcodeComputerUseOperationEventBaseSchema.extend({
+  kind: z.literal("runtime-retired"),
+});
 
 export const tcodeComputerUseOperationEventSchema = z.discriminatedUnion("kind", [
   tcodeComputerUseTurnStartedEventSchema,
@@ -1387,6 +1441,7 @@ export const tcodeComputerUseOperationEventSchema = z.discriminatedUnion("kind",
   tcodeComputerUseToolScheduledEventSchema,
   tcodeComputerUseToolStartedEventSchema,
   tcodeComputerUseSessionClosedEventSchema,
+  tcodeComputerUseRuntimeRetiredEventSchema,
 ]);
 export type TCodeComputerUseOperationEvent = z.infer<typeof tcodeComputerUseOperationEventSchema>;
 
@@ -2000,6 +2055,9 @@ export const tcodeSessionRequestRuntimePreferencesParamsSchema = z
   .object({
     sessionId: nonEmptyString,
     scope: tcodeSessionRuntimePreferencesScopeSchema,
+    workspace: tcodeWorkspaceRefSchema.optional(),
+    /** CLI依据持久化父链给出的目录来源；原sessionId仍是当前会话。 */
+    directorySessionId: nonEmptyString.optional(),
   })
   .strict();
 export type TCodeSessionRequestRuntimePreferencesParams = z.infer<
@@ -2636,6 +2694,7 @@ export type TCodeBrowserListResult = z.infer<typeof tcodeBrowserListResultSchema
 /** Agent 把一条 browser-use 命令发送给 app 执行。 */
 export const tcodeBrowserExecuteParamsSchema = z
   .object({
+    controlScopeId: nonEmptyString.optional(),
     requestId: nonEmptyString,
     sessionId: nonEmptyString,
     turnId: nonEmptyString.optional(),
@@ -2932,7 +2991,7 @@ export const tcodePluginUiSurfaceSchema = z
 export type TCodePluginUiSurface = z.infer<typeof tcodePluginUiSurfaceSchema>;
 
 export const tcodePluginsListUiSurfacesParamsSchema = z
-  .object({ workspace: tcodeWorkspaceRefSchema })
+  .object({ workspace: tcodeWorkspaceRefSchema, includeDisabled: z.boolean().optional() })
   .strict();
 
 export type TCodePluginsListUiSurfacesParams = z.infer<
@@ -3954,6 +4013,12 @@ export type TCodeAutomationDeleteProtocolParams = z.infer<typeof tcodeAutomation
 export const tcodeAutomationDeleteResultSchema = z.object({ deleted: z.boolean() }).strict();
 export type TCodeAutomationDeleteProtocolResult = z.infer<typeof tcodeAutomationDeleteResultSchema>;
 
+/** 目标由CLI当前执行轮身份注入，Host仅在绑定工作区内条件暂停。 */
+export const tcodeAutomationPauseParamsSchema = z.object({ automationId: nonEmptyString }).strict();
+export type TCodeAutomationPauseProtocolParams = z.infer<typeof tcodeAutomationPauseParamsSchema>;
+export const tcodeAutomationPauseResultSchema = z.object({ paused: z.boolean() }).strict();
+export type TCodeAutomationPauseProtocolResult = z.infer<typeof tcodeAutomationPauseResultSchema>;
+
 // ---- Off-Peak（闲时任务）会话内创建协议----
 // 与 automation 兄弟并列（独立域，禁止互相复用标记/表）。workspace 由 host 端从
 // 当前 session 注入，不进协议参数（对称 automation/create）。permissionMode 只开放产品
@@ -4072,6 +4137,7 @@ export const tcodeProtocolMethods = {
   workspaceCancelGenerateText: "workspace/cancelGenerateText",
   providerTestModelConnectivity: "provider/testModelConnectivity",
   mcpList: "mcp/list",
+  workspaceMcpTrust: "workspace/mcp/trust",
   mcpRuntimeMaintenance: "mcp/runtimeMaintenance",
   pluginsList: "plugins/list",
   pluginsReferenceCatalog: "plugins/referenceCatalog",
@@ -4105,6 +4171,7 @@ export const tcodeProtocolMethods = {
   automationCheckTaskBinding: "automation/checkTaskBinding",
   automationList: "automation/list",
   automationDelete: "automation/delete",
+  automationPause: "automation/pause",
   // Off-Peak 会话内创建：与 automation 兄弟并列的独立方法族。
   offPeakCreate: "offPeak/create",
   offPeakList: "offPeak/list",
@@ -4167,6 +4234,10 @@ export const tcodeProtocolSessionMethodContracts = {
   [tcodeProtocolMethods.mcpList]: {
     params: tcodeMcpListParamsSchema,
     result: tcodeMcpListResultSchema,
+  },
+  [tcodeProtocolMethods.workspaceMcpTrust]: {
+    params: tcodeWorkspaceMcpTrustParamsSchema,
+    result: tcodeWorkspaceMcpTrustResultSchema,
   },
   [tcodeProtocolMethods.mcpRuntimeMaintenance]: {
     params: tcodeMcpRuntimeMaintenanceParamsSchema,

@@ -1,3 +1,18 @@
+import { hasPlanMarkdown } from "./conversation-plan-row.js";
+import {
+  appendConversationSubscriberBuffer,
+  nonNegativeHardBound,
+  PROJECTION_TERMINAL_RESERVE_BYTES,
+  type ConversationSubscriberBufferLimits,
+} from "./conversation-subscriber-buffer.js";
+export {
+  appendConversationSubscriberBuffer,
+  conversationSubscriberBufferByteLimit,
+  PROJECTION_TERMINAL_RESERVE_BYTES,
+  type ConversationSubscriberBufferLimits,
+  type ConversationSubscriberBufferResult,
+} from "./conversation-subscriber-buffer.js";
+import { statePatchSchema } from "@tcode/shared/tcode-protocol-v4";
 // Conversation topic 发布器（传输外壳）。
 // CLI 侧权威运行时：内存有界 delta 日志（logEpoch + 保留窗）+ subscribe(base)
 // 裁决（resume/snapshot）+ 每订阅者 flush 管线（filter → coalesce → 打帧）。
@@ -71,24 +86,6 @@ export function coldHydrationJsonByteLength(value: unknown): number {
   return json === undefined ? 0 : Buffer.byteLength(json, "utf8");
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function hasPlanMarkdown(row: ToolCallRow): boolean {
-  if (isRecord(row.input)) {
-    const plan = row.input.plan;
-    if (typeof plan === "string" && plan.trim().length > 0) return true;
-  }
-  if (!row.inputText.trim()) return false;
-  try {
-    const parsed: unknown = JSON.parse(row.inputText);
-    return isRecord(parsed) && typeof parsed.plan === "string" && parsed.plan.trim().length > 0;
-  } catch {
-    return false;
-  }
-}
-
 interface Subscription {
   subscriptionId: string;
   connectionId: string;
@@ -147,14 +144,6 @@ export interface ConversationTopicPublisherOptions {
   subscriberBufferMaxBytes?: number;
 }
 
-export interface ConversationSubscriberBufferLimits {
-  maxOps?: number;
-  /** 字节下限（默认 1MiB）；实际上限见 conversationSubscriberBufferByteLimit。 */
-  maxBytes?: number;
-  /** 当前 wire snapshot logical frame 的保守上界；缺省 0 = 只按下限裁决。 */
-  snapshotBytesUpperBound?: number;
-}
-
 export class ProjectionPayloadTooLargeError extends Error {
   readonly reasonCode = "proto.payloadTooLarge";
 
@@ -168,7 +157,6 @@ export class ProjectionPayloadTooLargeError extends Error {
 
 // 运行中正文必须给 TurnError/TurnComplete 的 bounded terminal patch 留出空间；否则正文
 // 恰好占满 16MiB 后，停止 turn 的终态本身也无法进入可传输 snapshot。
-export const PROJECTION_TERMINAL_RESERVE_BYTES = 64 * 1024;
 
 // row.actions 的 schema 只有 4 个 true 布尔值和一个短枚举；含 JSON key/父级包装不足
 // 128 bytes。批量 checkpoint 之间按 wire tail 的每行完整预留，保证延迟 materialize
@@ -180,70 +168,6 @@ const HYDRATION_SEQUENCE_NUMBER_OCCURRENCES = 2;
 
 function hydrationSequenceNumberBytes(sequenceNumber: number): number {
   return String(sequenceNumber).length * HYDRATION_SEQUENCE_NUMBER_OCCURRENCES;
-}
-
-export type ConversationSubscriberBufferResult =
-  | {
-      kind: "buffered";
-      deltas: ConversationDelta[];
-      encodedBytes: number;
-    }
-  | { kind: "overflow" };
-
-function nonNegativeHardBound(value: number | undefined, maximum: number, name: string): number {
-  const resolved = value ?? maximum;
-  if (!Number.isFinite(resolved) || resolved < 0) {
-    throw new RangeError(`${name} must be a non-negative finite number`);
-  }
-  return Math.min(Math.floor(resolved), maximum);
-}
-
-/**
- * subscriber buffer 的实际字节上限 = min(max(下限, snapshot 上界), 16MiB - 64KiB)（05 §3）。
- * 修复原因：overflow 的意义是用更小的 snapshot 换掉积压 delta；旧实现固定 1MiB，单条大
- * delta（如 3MiB bash 输出的 tool row upsert）就会降级为 snapshot，而 snapshot 因同一行仍在
- * 尾部窗口只会更大，还让客户端整份替换、丢掉已分页的历史行，turn navigator 随即全量重新
- * 分页——长 session 中每轮循环一次。外层钳位给帧外壳留出 assembly 余量，deltas 帧仍 <=16MiB。
- */
-export function conversationSubscriberBufferByteLimit(
-  floorBytes: number,
-  snapshotBytesUpperBound: number,
-): number {
-  return Math.min(
-    Math.max(floorBytes, snapshotBytesUpperBound),
-    PROTOCOL_V4_LIMITS.logicalFrameAssemblyMaxBytes - PROJECTION_TERMINAL_RESERVE_BYTES,
-  );
-}
-
-/**
- * profile filter 后的 delta 进入此纯函数；先与现有 buffer 合并并 coalesce，
- * 再按 op/UTF-8 bytes 双限额裁决——限额必须真正执行，只存裸 delta[] 不裁决的话，
- * 慢订阅者会持续堆积并最终生成不可控的大帧。
- */
-export function appendConversationSubscriberBuffer(
-  current: readonly ConversationDelta[],
-  incoming: readonly ConversationDelta[],
-  limits: ConversationSubscriberBufferLimits = {},
-): ConversationSubscriberBufferResult {
-  const maxOps = nonNegativeHardBound(
-    limits.maxOps,
-    PROTOCOL_V4_LIMITS.subscriberBufferMaxOps,
-    "maxOps",
-  );
-  const maxBytes = nonNegativeHardBound(
-    limits.maxBytes,
-    PROTOCOL_V4_LIMITS.subscriberBufferMaxBytes,
-    "maxBytes",
-  );
-  const byteLimit = conversationSubscriberBufferByteLimit(
-    maxBytes,
-    limits.snapshotBytesUpperBound ?? 0,
-  );
-  const deltas = coalesceConversationDeltas([...current, ...incoming]);
-  if (deltas.length > maxOps) return { kind: "overflow" };
-  const encodedBytes = utf8JsonByteLength({ kind: "deltas", deltas });
-  if (encodedBytes > byteLimit) return { kind: "overflow" };
-  return { kind: "buffered", deltas, encodedBytes };
 }
 
 export class ConversationTopicPublisher {
@@ -288,6 +212,17 @@ export class ConversationTopicPublisher {
 
   getSnapshot(): ConversationSnapshot {
     return this.projection.getSnapshot();
+  }
+
+  /** 初始化只读事实沿既有投影水位发布，不保存第二份运行状态。 */
+  setRuntimeInitialization(
+    state: NonNullable<ConversationSnapshot["runtimeInitialization"]>,
+  ): void {
+    this.projection.setRuntimeInitialization(state);
+    this.wireSnapshotBytesUpperBound = this.measureWireSnapshotBytes(this.getWireSnapshot());
+    this.appendDeltas(this.currentSeq, [
+      { op: "state.updated", patch: statePatchSchema.parse(this.getSnapshot()) },
+    ]);
   }
 
   /** 测试/闸门共用的 logical TopicFrame 字节口径（不是裸 snapshot 大小）。 */
@@ -597,7 +532,11 @@ export class ConversationTopicPublisher {
       if (deltas === null) throw new ProjectionPayloadTooLargeError(candidateBytes);
       this.wireSnapshotBytesUpperBound = nextUpperBound;
     }
-    this.log.push({ seq: event.sequenceNumber, deltas });
+    this.appendDeltas(event.sequenceNumber, deltas);
+  }
+
+  private appendDeltas(seq: number, deltas: ConversationDelta[]): void {
+    this.log.push({ seq, deltas });
     while (this.log.length > this.retention) {
       const evicted = this.log.shift();
       if (evicted) this.floorSeq = evicted.seq;
@@ -663,8 +602,41 @@ export class ConversationTopicPublisher {
       }
     }
 
+    const previous = this.projection.getSnapshot();
+    if (previous.runtimeInitialization) {
+      // 首帧已对外发布，最终恢复不得让同一 epoch 的 seq/revision 倒退。
+      candidate.projection.setRuntimeInitialization(
+        previous.runtimeInitialization,
+        previous.seq + 1,
+        previous.revision + 1,
+      );
+    }
     this.projection = candidate.projection;
-    if (usedBatchHydration) {
+    const current = this.getSnapshot();
+    if (
+      previous.runtimeInitialization &&
+      previous.rows.window.length === current.rows.window.length &&
+      previous.rows.window.every(
+        (row, index) =>
+          row.rowId === current.rows.window[index]?.rowId &&
+          row.kind === current.rows.window[index]?.kind,
+      )
+    ) {
+      // 正常初始化只补控制/摘要，不能用尾窗 snapshot 丢掉用户已分页读出的历史与滚动锚点。
+      // 真正改变历史结构（如 compact 修复）仍走既有完整 snapshot 边界。
+      const deltas: ConversationDelta[] = [
+        { op: "state.updated", patch: statePatchSchema.parse(current) },
+      ];
+      current.rows.window.forEach((row, index) => {
+        if (JSON.stringify(row) !== JSON.stringify(previous.rows.window[index]))
+          deltas.push({ op: "row.upserted", row });
+      });
+      this.wireSnapshotBytesUpperBound = this.measureWireSnapshotBytes(this.getWireSnapshot());
+      this.appendDeltas(current.seq, deltas);
+      return;
+    }
+
+    if (usedBatchHydration || previous.runtimeInitialization) {
       // 批量重放会把派生 actions 延迟到最终 materialization；若允许客户端
       // 用逐事件旧快照的中间 base 续这份日志，batch 从未持有的旧 canEdit/canRetry 无法被
       // 定点撤销。rehydrate 本来就要求所有现有订阅 resync，因此在当前 seq 建立 snapshot

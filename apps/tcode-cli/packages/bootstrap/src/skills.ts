@@ -6,7 +6,7 @@ import { resolveBundledSkillRoots } from "./app/bundled-skills.js";
 import { getCliStorageRoot } from "./app/paths.js";
 import { filterVisualizeSkillRoots } from "./app/visualize-skill-gate.js";
 import { resolveTCodePlugins } from "./plugins.js";
-import { collectDisabledPaths } from "./skill-command-overrides.js";
+import { collectDisabledPaths, collectEnabledPaths } from "./skill-command-overrides.js";
 
 export interface ListTCodeSkillsOptions {
   env?: NodeJS.ProcessEnv;
@@ -124,6 +124,7 @@ function createSkillDiscovery(options: ListTCodeSkillsOptions):
         ...filterVisualizeSkillRoots(pluginOutcome.skillRoots, options.includeVisualize),
         ...bundledSkillRoots,
       ],
+      enabledPaths: collectEnabledPaths(configResult.config.skillOverrides),
       disabledPaths: collectDisabledPaths(configResult.config.skillOverrides),
     }),
     workingDirectory,

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@tcode/pdf-plugin",
+  "version": "0.2.2",
+  "private": true,
+  "description": "PDF production skills and a PDF viewer panel, published as an official ZCode plugin.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "node ../office-runtime/scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@tcode/office-runtime": "workspace:*"
+  },
+  "office": {
+    "title": {
+      "en": "PDF",
+      "zh-CN": "PDF"
+    },
+    "kinds": [
+      "pdf"
+    ]
+  }
+}

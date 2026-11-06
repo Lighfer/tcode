@@ -249,10 +249,18 @@ export { isValidCronExpr } from "./session/automationCronValidation.js";
 // Skills service — ISkillsService is both a type (interface) and value (descriptor)
 export { ISkillsService } from "./skills/skills.js";
 export { ISkillSyncService } from "./skill-sync/skillSync.js";
+export {
+  IUserConfigSyncService,
+  IDeviceSyncStateService,
+  type IDataSyncCategoryService,
+} from "./data-sync/index.js";
 export { IMcpSyncService } from "./mcp-sync/mcpSync.js";
 export { IPluginSyncService } from "./plugin-sync/pluginSync.js";
 export {
   ICuaPermissionService,
+  type ComputerUseRuntimeFailureView,
+  type ComputerUseRuntimeStatus,
+  type ComputerUseRuntimeStatusFailureCode,
   type CuaPermissionState,
   type CuaPermissionRestartOptions,
   type CuaPermissionStatus,
@@ -291,6 +299,7 @@ export { IClientConfigService } from "./client-config/clientConfig.js";
 export { IHubMessagesService } from "./hub-control/hubMessages.js";
 
 export { IProjectService } from "./project/contract.js";
+export type { ProjectDataMeasure, ProjectDataDeleteResult } from "./project/contract.js";
 export type {
   ProjectTree,
   ProjectTask,

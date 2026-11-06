@@ -1,0 +1,11 @@
+{
+  "name": "restore-legacy-sessions",
+  "version": "0.1.0",
+  "description": "Select and restore legacy ACP-era TCode sessions into the new TCode task and session store.",
+  "author": {
+    "name": "TCode"
+  },
+  "license": "MIT",
+  "skills": "skills",
+  "commands": "commands"
+}

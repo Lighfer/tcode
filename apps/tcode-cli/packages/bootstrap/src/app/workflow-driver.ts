@@ -45,7 +45,6 @@
 //   - **会话静默登记**：dispose 时记下每个会话是否还有在写的 turn。修订一个在飞前驱时，amend
 //     要据它判断「此刻数出来的消息条数可不可信」，才谈得上接续那条未完的 ask。
 
-import type { SessionId, WorkflowEscalatePort } from "@tcode/contracts";
 import type { TurnResult } from "@tcode/core";
 import {
   GENERIC_SUBMIT_PROFILE,
@@ -139,7 +138,7 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
   private readonly stallClock: RunStallClock;
   /**
    * 会话静默账（workflow-driver-quiescence.ts）：dispose 那一刻每个会话还有没有在写的 turn。
-   * 唯一的读者是 amend——接续前驱的在飞 ask 之前它要确认那个会话已经写完了。
+   * amend 查询 turn 静默；App.close 则通过 drain 等待完整的 actor 释放。
    */
   private readonly quiescence: ActorSessionQuiescenceLedger;
 
@@ -200,7 +199,18 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     }
   }
 
-  async createActorSession(
+  createActorSession(
+    actor: ActorRef,
+    persona: PersonaSpec,
+    seed?: ActorSessionSeed,
+  ): Promise<SessionRef> {
+    if (this.disposed) return Promise.reject(new Error("Workflow driver is closed"));
+    const creation = this.createOwnedActorSession(actor, persona, seed);
+    // 工厂异步持久化时 dispose 也必须看得见它，避免新 actor 落在关闭快照之外。
+    return this.trackOwned(creation);
+  }
+
+  private async createOwnedActorSession(
     actor: ActorRef,
     persona: PersonaSpec,
     seed?: ActorSessionSeed,
@@ -230,7 +240,7 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     // 升级端口同构：同样按会话 closure 绑定，同样恒注入（见 ActorRuntimeFactory 的字段注释）。
     // persona 一并入 closure：有效名是**冻结**的（引擎在 createActor 时定下，此后不变），
     // 所以在这里算一次比每次 escalate 现查便宜，也不会中途换名。
-    const escalatePort = this.makeEscalatePort(sessionId, actor, persona);
+    const escalatePort = makeSessionEscalatePort(this.escalationHost, sessionId, actor, persona);
     // 模型活动面：准入端口随 runtime deps 下传（runner 每次尝试先过闸门），
     // waiting / executing 观察只在有在飞 ask、且它还没被引擎结算/取消时上报——迟到的观察对一个
     // 已完结的 ask 没有意义，引擎侧也会再挡一次。state 在下面才建，所以经 closure 晚绑定。
@@ -248,7 +258,7 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       live,
       // 座位闸门按 **actor** 键入（不是 ask 实例）：per-actor FIFO 保证一个 actor 至多一个在飞
       // ask，所以「工作中的子代理」与「在飞的 ask」是同一个计数，而准入端口本就是按 actor 会话
-      // 造的。
+      // 造的。见 docs/dynamic-workflow/concurrency.md「Park and unpark」。
       ...(this.deps.seatGate === undefined
         ? {}
         : { seat: { gate: this.deps.seatGate, key: refToString(actor) } }),
@@ -286,14 +296,6 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
         ? {}
         : { modelRequestAdmission: modelActivity.admission }),
     });
-    if (seed !== undefined) {
-      await seedActorSession(this.deps, {
-        journaledSessionId: journaled,
-        runtime,
-        seed,
-        sessionId,
-      });
-    }
     state = {
       ref,
       sessionId,
@@ -310,9 +312,24 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       actorName: effectiveActorName(persona),
       transientAttempts: 0,
     };
-    modelActivity.observe(runtime, sessionId);
-    this.sessions.set(sessionId, state);
-    return ref;
+    try {
+      if (seed !== undefined) {
+        await seedActorSession(this.deps, {
+          journaledSessionId: journaled,
+          runtime,
+          seed,
+          sessionId,
+        });
+      }
+      if (this.disposed) throw new Error("Workflow driver closed during actor creation");
+      modelActivity.observe(runtime, sessionId);
+      this.sessions.set(sessionId, state);
+      return ref;
+    } catch (error) {
+      // 创建尚未登记时也属于本 driver；种子恢复失败或关闭抢先到达，都必须释放已创建实例。
+      await releaseActorSessions(this.deps, [state], this.quiescence);
+      throw error;
+    }
   }
 
   startAsk(session: SessionRef, instance: InstanceRef, message: AskMessage): void {
@@ -459,7 +476,9 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
    * 只剩"会话与 turn 的编排"这一件事，而 op 元数、上限执行、git 的固定 argv 集中在一处。
    */
   async executeWorldRead(op: WorldReadOp, args: unknown[]): Promise<unknown> {
-    return await executeWorldRead(this.deps, op, args);
+    if (this.disposed) throw new Error("Workflow driver is closed");
+    const work = executeWorldRead(this.deps, op, args);
+    return await this.trackOwned(work);
   }
 
   /**
@@ -472,7 +491,20 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
    * 「方法在不在」这条第二条通道再表达一次（两条通道会给同一件事两种失败形态）。
    */
   async executeArtifactPublish(request: ArtifactPublishRequest): Promise<ArtifactVersionRecord> {
-    return await executeArtifactPublish(this.deps, request);
+    if (this.disposed) throw new Error("Workflow driver is closed");
+    const work = executeArtifactPublish(this.deps, request);
+    return await this.trackOwned(work);
+  }
+
+  /** IO失败归原调用者处理，资源账本只等真实结算，不把业务失败当清理失败。 */
+  private trackOwned<T>(work: Promise<T>): Promise<T> {
+    this.quiescence.trackRelease(
+      work.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return work;
   }
 
   // ——————————————————————————————— 内部：turn 编排 ———————————————————————————————
@@ -556,20 +588,6 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     // 瞬态重驱）；不是模型层错误才是 driver 侧失败。
     if (handleModelTurnFailure(this.modelFailureHost, state, instance, error)) return;
     this.sink.askFailed(instance, toWorkflowError(error));
-  }
-
-  // ——————————————————————————————— 内部：升级问答桥接 ———————————————————————————————
-
-  /**
-   * 造一个会话级升级端口；实现体在 workflow-driver-escalation.ts（{@link makeSessionEscalatePort}），
-   * 与 {@link makeSessionSubmitPort} 逐条对称的论证也写在那边。
-   */
-  private makeEscalatePort(
-    sessionId: SessionId,
-    actor: ActorRef,
-    persona: PersonaSpec,
-  ): WorkflowEscalatePort {
-    return makeSessionEscalatePort(this.escalationHost, sessionId, actor, persona);
   }
 
   /**

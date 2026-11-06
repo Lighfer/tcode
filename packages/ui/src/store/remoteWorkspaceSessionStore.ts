@@ -7,6 +7,8 @@ import { createRemoteWorkspaceDisconnectedError } from "@/lib/remoteWorkspaceSer
 
 export interface RemoteWorkspaceSession {
   sessionId: string;
+  /** Host descriptor 透传的物理终端服务owner；不由UI推断。 */
+  terminalOwnerId?: string;
   target?: RemoteTarget;
   services: IServiceAccessor;
   dispose?: (reason?: Error) => void;

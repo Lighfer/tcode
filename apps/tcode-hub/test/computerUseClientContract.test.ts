@@ -22,10 +22,14 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
   const hub = await createTestHub();
   const server = await listenOnAddress(hub.app);
   const previous = process.env.TCODE_BASE_URL;
+  const previousAppVersion = process.env.TCODE_APP_VERSION;
+  const previousHostElectron = process.env.TCODE_HOST_ELECTRON_VERSION;
   process.env.TCODE_BASE_URL = server.origin;
+  delete process.env.TCODE_APP_VERSION;
+  delete process.env.TCODE_HOST_ELECTRON_VERSION;
   const storageRoot = resolve(
     repoRoot,
-    ".codex-runtime/tests/computer-use/hub-contract",
+    ".agent-runtime/tests/computer-use/hub-contract",
     String(Date.now()),
   );
   await mkdir(storageRoot, { recursive: true });
@@ -105,10 +109,13 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       storageRoot,
     });
     assert.equal(reinstalled.installed[0].version, fixture.version);
-    // 保留真实完整运行时，仅修订测试版本元数据，验证不同版本的原子更新而非同版本重装。
+    // 使用真实新输入构建的完整分发包，覆盖原生文件与 Electron 契约同时升级。
     const nextFixture = await prepareComputerUseFixture(true);
     const nextArchive = nextFixture.archive;
     const nextRecord = await publishPlugin(hub.hub, nextArchive);
+    // 这里模拟已由主进程确认的新宿主事实；最终包还须验证真实 Main→Host→Agent 传播。
+    process.env.TCODE_APP_VERSION = "0.0.18";
+    process.env.TCODE_HOST_ELECTRON_VERSION = "44.7.0";
     await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
     const publishedPath = pluginArchiveFile(
       hub.hub.paths.pluginsDir,
@@ -129,8 +136,8 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       pluginRoot: reinstalled.installed[0].installPath,
       platform: "win32",
       arch: "x64",
-      electronVersion: "41.0.3",
-      clientVersion: "0.0.11",
+      electronVersion: "44.7.0",
+      clientVersion: "0.0.18",
     });
     await writeFile(publishedPath, await readFile(nextArchive));
     await writeFile(
@@ -155,8 +162,8 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       pluginRoot: client.listInstalledPluginRecords(storageRoot)[0].installPath,
       platform: "win32",
       arch: "x64",
-      electronVersion: "41.0.3",
-      clientVersion: "0.0.11",
+      electronVersion: "44.7.0",
+      clientVersion: "0.0.18",
     });
     assert.equal(updatedDescriptor.pluginVersion, nextFixture.version);
     const updatedManifest = JSON.parse(
@@ -165,7 +172,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
     assert.ok(updatedManifest.files["runtime/helper/dist/tcode/windows-uia-bridge.exe"]);
     assert.equal(
       updatedManifest.files["runtime/helper/build/Release/ax_native.node"],
-      "d6c9684105d05b00478064fe631ffd1fe3792554ccd9b5255e76ccd54054f644",
+      "11f8bc9c053636fd7199a1e5802a82df652db6bf5ae232165bc530da7530b534",
     );
     await writeFile(
       `${storageRoot}/evidence.json`,
@@ -186,6 +193,10 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
   } finally {
     if (previous === undefined) delete process.env.TCODE_BASE_URL;
     else process.env.TCODE_BASE_URL = previous;
+    if (previousAppVersion === undefined) delete process.env.TCODE_APP_VERSION;
+    else process.env.TCODE_APP_VERSION = previousAppVersion;
+    if (previousHostElectron === undefined) delete process.env.TCODE_HOST_ELECTRON_VERSION;
+    else process.env.TCODE_HOST_ELECTRON_VERSION = previousHostElectron;
     await server.close();
     await hub.dispose();
   }

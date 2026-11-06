@@ -1,5 +1,11 @@
 import { resolveExecutionState, type ModelSelection } from "@tcode/shared";
-import { submissionModeSchema, type SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
+import {
+  submissionModeSchema,
+  matchesPermissionModeSelection,
+  type PermissionModeSelection,
+  type SessionConfigState,
+  type SubmissionMode,
+} from "@tcode/shared/tcode-protocol-v4";
 import type { ModelSelectionView } from "@tcode/services";
 import { validateModelSelectionOptions } from "@tcode/provider";
 
@@ -8,7 +14,11 @@ export interface ComposerSubmissionConfig {
   modelSelection: ModelSelection;
   mode: SubmissionMode;
   planEnabled: boolean;
+  permissionModeSelection?: PermissionModeSelection;
 }
+export type ComposerDraftConfig = Partial<SessionConfigState> & {
+  permissionModeSelection?: PermissionModeSelection;
+};
 
 /**
  * Composer 展示/提交用的选型。
@@ -37,7 +47,12 @@ export function shouldAlignSessionModelBeforeSend(phase: string | undefined): bo
 /** 在点击提交的瞬间，把 Composer 意图冻结成本次 Submission 的执行配置。 */
 export function createComposerSubmissionConfig(
   composer:
-    | { mode?: string; planEnabled?: boolean; modelSelection?: ModelSelection }
+    | {
+        mode?: string;
+        planEnabled?: boolean;
+        modelSelection?: ModelSelection;
+        permissionModeSelection?: PermissionModeSelection;
+      }
     | null
     | undefined,
   view: ModelSelectionView | null,
@@ -62,6 +77,12 @@ export function createComposerSubmissionConfig(
     ...(workMode ? { workMode } : {}),
     mode: mode.data === "plan" ? "build" : mode.data,
     planEnabled: resolveExecutionState(composer).planEnabled,
+    ...(matchesPermissionModeSelection(composer)
+      ? {
+          // 同值的新点击也是新意图；保留本次对象身份供accepted精确消费。
+          permissionModeSelection: Object.freeze(composer.permissionModeSelection!),
+        }
+      : {}),
     modelSelection: Object.freeze({
       providerId: selection.providerId,
       modelId: selection.modelId,

@@ -3,6 +3,8 @@ import { sqliteMigrations } from "@tcode/shared/sqlite-migrations";
 import { ProjectRepository } from "./repository.js";
 import type { ProjectDatabasePort, ProjectRepositoryContract } from "./contract.js";
 export type * from "./contract.js";
+export type { ProjectDataRepositoryContract } from "./data-contract.js";
+import { createProjectDataRepository } from "./dataRepository.js";
 
 // 加法迁移的冻结输入：不修改原 tasks 版本 SQL、checksum、归档或未读列。
 const PROJECT_SQL = `
@@ -132,5 +134,14 @@ export function createProjectStorage(options: {
     await options.database.ensureReady();
     return prepare(options.database.getProjectStorageConnection());
   };
-  return { repository };
+  return {
+    repository,
+    dataRepository: async () => {
+      await repository();
+      return createProjectDataRepository(
+        options.database.getProjectStorageConnection(),
+        options.remoteSingleRoot,
+      );
+    },
+  };
 }

@@ -43,6 +43,7 @@ export function createBundledMcpRuntimeConfig(input: {
 }
 
 interface OfficialRuntimeManifestInput {
+  relativeServerPath?: readonly string[];
   pluginName: string;
   retryBudget?: OfficialPluginCacheRetryBudget;
   rootPath: string;
@@ -66,7 +67,10 @@ export function writeOfficialPluginRuntimeManifest(input: OfficialRuntimeManifes
     const mcpServer = asRecord(serverRaw);
     const mcpServerEnv = isRecord(mcpServer.env) ? mcpServer.env : {};
     mcpServer.command = process.execPath;
-    mcpServer.args = [...hostPrefixArgs, join(input.rootPath, ...MCP_SERVER_RELATIVE_PATH)];
+    mcpServer.args = [
+      ...hostPrefixArgs,
+      join(input.rootPath, ...(input.relativeServerPath ?? MCP_SERVER_RELATIVE_PATH)),
+    ];
     mcpServer.env = {
       ...mcpServerEnv,
       // 桌面打包态的 process.execPath 是 TCode Helper。

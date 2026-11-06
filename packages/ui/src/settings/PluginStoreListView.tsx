@@ -1,3 +1,4 @@
+import { isItemBusy } from "./pluginUpdateOperations.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 /* eslint-disable max-lines -- 商店列表页把标题/搜索/已安装条/公开-个人分段/Featured/分类折叠聚合成一个连贯浏览面，拆散反而难以维持 1:1 布局。 */
 import { useMemo, useState } from "react";
@@ -189,7 +190,9 @@ export function PluginStoreListView({
           <div className="mt-1 flex items-center gap-3 overflow-x-auto px-2 pt-2 pb-1 sm:-mx-2">
             {installedItems.map((item) => {
               const displayName = resolveItemDisplayName(item, locale);
-              const updating = actions.operationId === `plugin:update:${item.id}`;
+              const updating = actions.activeOperations.some(
+                (operation) => operation.id === `plugin:update:${item.id}`,
+              );
               return (
                 <ControlHintTooltip key={item.id} title={displayName} side="top" sideOffset={8}>
                   <div className="relative shrink-0">
@@ -211,7 +214,7 @@ export function PluginStoreListView({
                         data-plugin-id={item.id}
                         aria-label={intl.formatMessage({ id: "settings.plugins.detail.update" })}
                         className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-success text-success-foreground shadow-sm transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused disabled:opacity-60"
-                        disabled={actions.operationId !== null}
+                        disabled={isItemBusy(item, actions)}
                         onClick={(event) => {
                           event.stopPropagation();
                           actions.onUpdate(item.id);
@@ -332,8 +335,8 @@ function StoreSection({
 }) {
   return (
     <section className={className}>
-      <div className="pb-2">
-        <h2 className="text-ui-lg font-semibold text-foreground">{title}</h2>
+      <div className="px-2 pb-2">
+        <h2 className="text-ui-lg font-medium text-foreground">{title}</h2>
       </div>
       <div aria-hidden="true" className="h-px bg-surface" />
       <div className="mt-2">{children}</div>

@@ -1,0 +1,33 @@
+{
+  "upstream": "ZCode",
+  "sourceCommit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "plugin": "presentations",
+  "version": "0.2.1",
+  "productionSkills": "保留固定a9官方生产能力及既有离线适配；本轮额外修复统一本地预检/入口脚本，逐文件原始及适配哈希见files。",
+  "adaptations": [
+    "本地依赖检查与禁止自动安装",
+    "当前配置模型的视觉检查",
+    "既有PDF外联拦截与离线字体/浏览器",
+    "LibreOffice隔离配置与有界进程",
+    "本地预检识别用户项目已有Node依赖，真实缺项/成功退出，不自动安装"
+  ],
+  "files": [
+    {
+      "path": "skills/pptx/LICENSE.txt",
+      "bytes": 549,
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
+    },
+    {
+      "path": "skills/pptx/SKILL.md",
+      "bytes": 54990,
+      "sha256": "efddbf0c4115f845fa74de7e0eb0e6dfc585c5ada7197473eac9af7ea72eb97a"
+    },
+    {
+      "path": "scripts/check-offline-env.mjs",
+      "bytes": 3193,
+      "sha256": "a7dd166fd13393a42731837c9be9b8d3382f9f505e91354992eb93ca8e9e2d67",
+      "adaptation": "本地预检优先解析当前项目Node依赖，再保留插件和显式NODE_PATH回退；不下载/安装",
+      "source": "TCode本地依赖检查"
+    }
+  ]
+}

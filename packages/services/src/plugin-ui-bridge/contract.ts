@@ -126,8 +126,10 @@ export interface IPluginUiBridgeService {
   ): Promise<PluginUiListResourceTemplatesResult>;
   subscribeResource(params: PluginUiResourceSubscriptionParams): Promise<void>;
   unsubscribeResource(params: PluginUiResourceSubscriptionParams): Promise<void>;
-  /** 已启用插件的面板入口；插件启停后由 UI 重新拉取（不缓存）。 */
-  listSurfaces(params: PluginUiWorkspaceTarget): Promise<PluginUiSurfaceEntry[]>;
+  /** 默认返回已启用面板；管理页可只读已解析的停用声明，不启动MCP或探测页面。 */
+  listSurfaces(
+    params: PluginUiWorkspaceTarget & { includeDisabled?: boolean },
+  ): Promise<PluginUiSurfaceEntry[]>;
 }
 
 export const IPluginUiBridgeService = createServiceDescriptor<IPluginUiBridgeService>(

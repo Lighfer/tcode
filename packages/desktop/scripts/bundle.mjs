@@ -12,6 +12,7 @@ import process from "node:process";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { collectRuntimeModuleClosureEntries } from "./runtime-dependency-closure.mjs";
+import { verifySandboxedPreloadsInAsar } from "./sandboxed-preload-policy.mjs";
 import { resolveDesktopProductIdentity } from "./desktop-product-identity.mjs";
 import { resolveElectronUpdateManifestName } from "./update-feed.mjs";
 import {
@@ -681,6 +682,8 @@ function verifyPackagedRuntimeDependencies(os, arch) {
   if (!existsSync(appAsarPath)) {
     throw new Error(`打包产物缺少 app.asar: ${appAsarPath}`);
   }
+  const preloads = verifySandboxedPreloadsInAsar(appAsarPath);
+  console.log(`[bundle] sandbox preload 入口检查通过：${preloads.length}`);
 
   // pnpm hoisted 依赖布局下，electron-builder 可能把运行时代码本体装进 app.asar，
   // 却漏掉它真正解析时仍要去根 node_modules 找的子依赖。

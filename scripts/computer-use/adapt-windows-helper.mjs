@@ -1,8 +1,9 @@
+import { adaptWindowsGhostLifecycle } from "./adapt-windows-ghost-lifecycle.mjs";
 import { createHash } from "node:crypto";
 
-const ORIGINAL_HELPER_SHA256 = "88b7e601df94cae155f34fd771f9aaeda41dfb0bbadcc33daf89d434a364196e";
+const ORIGINAL_HELPER_SHA256 = "fccf66e0d28a251e24e1bf8fffe6498eb3ff66b40819d4b7fa5cba63d56e9d9c";
 
-/** 仅适配获准修复的三处 Windows 行为，保留原版 helper 消息与其他原生调用。 */
+/** 保留三个Windows操作修复，并接通当前父子IPC的原会话光标收尾。 */
 export function adaptWindowsHelper(source) {
   if (createHash("sha256").update(source).digest("hex") !== ORIGINAL_HELPER_SHA256)
     throw new Error("Windows helper 来源哈希不符，停止适配");
@@ -20,8 +21,8 @@ export function adaptWindowsHelper(source) {
     body = body.replace(before, after);
   }
   replaceOnce(
-    "function createAxWinReadOnlySource(native, sourceOptions = {}) {",
-    `function createAxWinReadOnlySource(native, sourceOptions = {}) {
+    "  native = instrumentWindowsOperationNative(native);",
+    `  native = instrumentWindowsOperationNative(native);
   const tcodeLiveGuard = tcodeCreateLiveGuard(native);
   const tcodeRequireLiveElement = (ref) => {
     const element = tcodeLiveGuard.findLive(ref);
@@ -36,8 +37,8 @@ export function adaptWindowsHelper(source) {
     "      tcodeLiveGuard.remember(snap);\n      const adapted = adaptSnapshot2(snap);",
   );
   replaceOnce(
-    "    readElement: (ref) => {\n      const el = native.readElement(ref);\n      return el ? adaptElement2(el) : null;\n    },",
-    "    readElement: (ref) => {\n      const el = tcodeLiveGuard.findLive(ref);\n      return el ? adaptElement2(el) : null;\n    },",
+    "    readElement: (ref) => {\n      const el = native.readElement(ref);",
+    "    readElement: (ref) => {\n      const el = tcodeLiveGuard.findLive(ref);",
   );
   replaceOnce(
     "      const el = native.elementAtPoint?.(x, y);",
@@ -61,7 +62,12 @@ export function adaptWindowsHelper(source) {
       const window = tcodeLiveGuard.getWindow(ref);
       const start = textRange ? textRange[0] : 0;
       const length = textRange ? textRange[1] : 0;
-      return adaptOutcome(await tcodeSelectText({pid:window.pid,windowId:window.windowId,reference:ref,start,length}));
+      const result = await tcodeSelectText({pid:window.pid,windowId:window.windowId,reference:ref,start,length});
+      // 桥接可能在派发后无法确认结果；明确报错并保留不确定性，避免上层把回执误报为成功。
+      if (!result.ok) throw new BrokerError("internal", "Windows 文本选择未能确认。", {
+        action_sent: true, dispatch_status: "possibly_sent", ax_error: result.axError ?? "unknown"
+      });
+      return adaptOutcome(result);
     }`,
   );
   source = (prefix + body + suffix).replace(
@@ -74,37 +80,34 @@ export function adaptWindowsHelper(source) {
     if (source.split(before).length !== 2) throw new Error("Windows 剪贴板适配入口不唯一");
     source = source.replace(before, after);
   }
-  replaceHelper(
-    "const begun = providedPaste.begin(text, format);",
-    "const begun = await providedPaste.begin(text, format);",
-  );
+  // 新版原生 Windows 粘贴已等待读取确认；保留原路径，仅缺项时使用本地回退。
   replaceHelper(
     "const marked = providedPaste.markDispatched?.(begun.token) ?? null;",
     "const marked = await (providedPaste.markDispatched?.(begun.token) ?? null);",
   );
   replaceHelper(
     "          const dispatchedAt = Date.now();",
-    `          if (brokerInfo.platform === "win32" && marked && !marked.ok) {
+    `          if (brokerInfo.platform === "win32" && providedPaste.tcodeTextOnly === true && marked && !marked.ok) {
             throw new BrokerError("internal", "Windows 剪贴板派发前已被替换，未发送粘贴操作。", {action_sent:false,reason:"pasteboard_changed_during_paste"});
           }
           const dispatchedAt = Date.now();`,
   );
-  replaceHelper("providedPaste.finish(begun.token);", "await providedPaste.finish(begun.token);");
   replaceHelper(
     'if (format !== "text" && !providedPaste) {',
-    'if (format !== "text" && (!providedPaste || brokerInfo.platform === "win32")) {',
+    'if (format !== "text" && (!providedPaste || providedPaste.tcodeTextOnly === true)) {',
   );
   replaceHelper(
     "      finish: (token) => pasteboardFinishProvidedPaste(token)\n    } : void 0,",
     '      finish: (token) => pasteboardFinishProvidedPaste(token)\n    } : platform2 === "win32" && hasNativeClipboard ? tcodeCreateProvidedPaste() : void 0,',
   );
   return {
-    source,
+    source: adaptWindowsGhostLifecycle(source),
     sourceSha256: ORIGINAL_HELPER_SHA256,
     adaptations: [
       "Windows 元素操作以当前窗口树及原始 runtime ID 校验，不发送已移除元素的操作",
       "仅文本选择改用随包 Windows UI Automation 桥接程序",
       "Windows 文本粘贴等待系统读取确认后恢复剪贴板，沿用原版键盘派发及 helper 消息格式",
+      "Windows光标生命周期仅经当前父子IPC复用原协调器，以同次请求派发归属阻止跨代迟到hide，不启用PiP或改原生模块",
     ],
   };
 }

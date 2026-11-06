@@ -79,3 +79,11 @@ TCode 不再提供智谱 / Z.ai / BigModel 官方账号、OAuth、编程套餐�
 - 新拉到的远端模型默认不勾选；已在实例中的只展示为已添加
 - 「清空」确认后当前实例模型列表为空，Base URL / API Key 仍在
 - 获取失败或缺少连接配置时，成员保持原样并提示原因
+
+## 随包模型目录更新
+
+内置发布revision按TCode自身单调递增。新增Kimi Code国内/国际、MiniMax M Plan、阿里云Coding/Token Plan、腾讯TokenHub、火山方舟/套餐、阶跃、硅基流动及OpenCode相关模板，完整保留官方模型能力、选项、别名和供应商规则；第三方highspeed是其API模型名，不作为官方账号套餐删除。官方Z.ai/BigModel模板及account供应商仍排除。
+
+更新只应用官方3.16.2到3.17.2的规则差异；TCode已经收紧的模型匹配边界、通用上下文默认值和本地Hub/个人配置所有权保持。模板中的联网地址仅在用户配置/启用供应商后使用，不因目录加载自动探测。Hub受管规则仍优先，旧个人模型与隐藏成员不覆盖。四个新增供应商图标随包固定，不运行时下载。
+
+验收包含完整新模板、Kimi/MiniMax新型号的templateModelRules、无account或官方模板、revision前进、原默认窗口与匹配边界保留、Hub与个人设置加载回归以及离线图标。

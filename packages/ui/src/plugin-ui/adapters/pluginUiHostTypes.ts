@@ -58,6 +58,10 @@ export interface Page {
   task: string;
   visible: boolean;
   snapshot(): UsePluginUiHostResult;
+  start(): void;
+  updateToolFeed(
+    input: Pick<UsePluginUiHostInput, "toolCallId" | "toolInput" | "toolResult" | "toolCancelled">,
+  ): void;
   subscribe(listener: () => void): () => void;
   update(input: UsePluginUiHostInput): void;
   bind(node: HTMLElement, sidebar: boolean): () => void;

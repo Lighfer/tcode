@@ -11,11 +11,15 @@ import type {
   TCodeAgentMcpServer,
   TCodeMcpListMode,
   TCodeMcpListResult,
+  TCodeWorkspaceMcpTrustResult,
+  WorkspaceMcpTrustDecision,
 } from "@tcode/shared";
 import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IMcpSyncService {
+  /** 仅转发声明审核决定；是否仍为同一声明及授权持久化由目标 Agent 判定。 */
+  setWorkspaceMcpTrust?(params: WorkspaceMcpTrustDecision): Promise<TCodeWorkspaceMcpTrustResult>;
   loadMcpFromUserDirectory(
     request?: LoadCliMcpFromUserDirectoryRequest,
   ): Promise<LoadCliMcpFromUserDirectoryResult>;

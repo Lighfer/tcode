@@ -1,7 +1,14 @@
 {
   "files": {
     "visualize.css": {
-      "sha256": "67aea8a8ab5c4b98dd39b949d8cb895f45af3994de17357376cb824ef280d39c"
+      "sha256": "f75125ca6efcf855d8f354984f603f81a4cfc758b476698be1cc665630c00a41",
+      "originalSha256": "f75125ca6efcf855d8f354984f603f81a4cfc758b476698be1cc665630c00a41",
+      "source": {
+        "project": "ZCode",
+        "commit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+        "path": "apps/zcode-cli/packages/visualize-plugin/skills/visualize/assets/visualize.css"
+      },
+      "adaptations": []
     },
     "visualize.html": {
       "sha256": "cce0a885e89dbc52c29df1b9cdd4184074f48da2344d4a4f0aac4ee3d97d5008"

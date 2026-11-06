@@ -5,6 +5,7 @@ export interface RemoteWorkspaceServicePortRegistration {
   port: MessagePort;
   sessionId: string;
   target: RemoteTarget;
+  terminalOwnerId?: string;
 }
 
 export function parseRemoteWorkspaceServicePortMessage(
@@ -23,7 +24,11 @@ export function parseRemoteWorkspaceServicePortMessage(
   const sessionId = typeof event.data.sessionId === "string" ? event.data.sessionId : null;
   const target = "target" in event.data ? (event.data.target as RemoteTarget | null) : null;
   if (!port || !attachmentId || !sessionId || !target) return null;
-  return { attachmentId, port, sessionId, target };
+  const terminalOwnerId =
+    typeof event.data.terminalOwnerId === "string" && event.data.terminalOwnerId.trim()
+      ? event.data.terminalOwnerId
+      : undefined;
+  return { attachmentId, port, sessionId, target, terminalOwnerId };
 }
 
 export function notifyRemoteWorkspaceServicePortReady(

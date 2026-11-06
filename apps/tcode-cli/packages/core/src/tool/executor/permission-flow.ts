@@ -21,10 +21,7 @@ import { createErrorResult, createPermissionErrorResult } from "./errors.js";
 import { emitPermissionDenied, emitPermissionResolved } from "./events.js";
 import { applyPreToolPermissionDecision } from "./hook-flow.js";
 import { applyMemoryFilePermission } from "./memory-file-permission.js";
-import {
-  resolveRuntimePermissionCapability,
-  resolveRuntimePermissionContext,
-} from "./permission-capability.js";
+import { resolveRuntimePermissionContext } from "./permission-capability.js";
 import { preparePermissionInput } from "./permission-input.js";
 import { snapshotPermissionInput } from "./permission-input.js";
 import { reviewPermissionDecision } from "./permission-model-review.js";
@@ -96,22 +93,15 @@ export async function resolveToolPermission(
           }),
         ),
       };
-    const rulePolicy = entry.resolvePermissionRulePolicy?.(executionInput, context);
-    let decision = deps.permissionService.checkPermission(
-      {
-        toolName: toolCall.name,
-        input: executionInput,
-        riskLevel: entry.metadata.riskLevel,
-        mode,
-        planEnabled: deps.sessionModePort?.isPlanEnabled?.(),
-        prePlanMode: deps.sessionModePort?.getPrePlanMode(),
-        // 草稿预批与实际工具输入共用已准备的 cwd，不能在合并 Guarded 时漏传。
-        workingDirectory: context.workingDirectory,
-      },
-      resolveRuntimePermissionCapability(entry, executionInput, context),
+    const { rulePolicy, decision: staticDecision } = checkStaticToolPermission(deps, {
+      context,
+      entry,
+      executionInput,
+      mode,
       projectRules,
-      rulePolicy,
-    );
+      toolName: toolCall.name,
+    });
+    let decision = staticDecision;
     if (firstInput && decision.approvalMode !== "user-once") {
       decision = applyPreToolPermissionDecision(decision, preToolHookResult, mode);
     }
@@ -199,10 +189,15 @@ export async function resolveToolPermission(
     }
 
     // 工具预览只能控制普通审批，不能覆盖 Guarded 的单次确认。
-    const approval =
+    const toolApproval =
       decision.approvalMode === "user-once"
         ? { gate: "ask" as const }
         : resolveToolApproval(deps, toolCall, entry, executionInput, traceContext);
+    // Plan 判定自带的策略必须压过工具默认选项，不能记住一条跳过后续 Plan 询问的规则。
+    const approval =
+      decision.optionsPolicy && toolApproval.gate === "ask"
+        ? { ...toolApproval, optionsPolicy: decision.optionsPolicy }
+        : toolApproval;
     if (approval.gate === "proceed") {
       telemetry?.setPermissionDecision("not_required");
       return { allowed: true, executionInput, permissionWaitMs };
@@ -362,3 +357,4 @@ export async function resolveToolPermission(
     };
   }
 }
+import { checkStaticToolPermission } from "./permission-static.js";

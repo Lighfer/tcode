@@ -31,7 +31,7 @@ pnpm --dir apps/tcode-hub package:image                          # Linux ARM64�
 pnpm --dir apps/tcode-hub package:image --platform linux/amd64   # 服务器是 AMD64 时
 ```
 
-打包前需要设置环境变量 `TCODE_HUB_SKILLS_DIR`，指向已完成离线验证的技能包目录（含 `verification.json`、`archify.tcode-skill`、`ui-ux-pro-max.tcode-skill`，生成与验证方法见 [offline-skills.md](./offline-skills.md)「镜像随包技能的验证记录」）；缺少时脚本在构建镜像之前就会报错停止。构建 arm64 包时，Docker 要从 Docker Hub 拉取 `node:24-alpine` 的 arm64 变体，构建机需要能访问它。
+打包默认使用 Git 固定的 `apps/tcode-cli/dependencies/hub-skills` 中两份真实技能包及验证记录，不需要复制其他机器的运行目录。显式指定 `TCODE_HUB_SKILLS_DIR` 时仍校验该目录中的包与 `verification.json`，缺件或校验失败会在构建镜像前停止，见 [offline-skills.md](./offline-skills.md)。构建 arm64 包时，Docker 要准备 `node:24-alpine` 的 arm64 变体；可预先准备并转运构建缓存。
 
 产物在 `apps/tcode-hub/dist/release/`：`tcode-hub-<版本>-linux-<arm64|amd64>.tar.gz` 与同名 `.sha256`。
 脚本会做静态自检，通过才生成压缩包。**arm64 包没有在 arm64 环境运行过**，首次部署后请按第 3 节的
@@ -43,12 +43,20 @@ pnpm --dir apps/tcode-hub package:image --platform linux/amd64   # 服务器是 
 
 ```powershell
 $env:TCODE_ENV = "production"            # 必须，否则打出的是不会自动更新的 Preview 测试包
-$env:TCODE_SKIP_REMOTE_ASSETS = "1"      # 没有外网或没有 xz 时必须
+$env:TCODE_SKIP_REMOTE_ASSETS = "1"      # 桌面包与下面的远端组件分别准备和交付
 pnpm bundle:desktop -- --os win --arch x64
 ```
 
 产物在 `packages/desktop/dist`：安装包、`.blockmap`、`latest.yml`。多个系统的产物用
 `collect-release-assets.mjs` 汇总成一个发布目录。
+
+### 2.3 Windows 客户端使用的远端组件
+
+WSL、Docker 与 SSH 的 server/Agent 不由 Hub 镜像自动生成，也不能只交付桌面安装包。使用同一份正式源码和锁文件设置 `TCODE_ENV=production`，执行 `pnpm prepare:remote-assets`，由原构建脚本生成 `packages/desktop/mock-cdn/releases/0.0.18/manifest-<platform>.json` 及 `packages/desktop/mock-cdn/components/` 中被引用的内容寻址归档。现有目标为 `linux-x64`、`linux-arm64`、`darwin-x64`、`darwin-arm64`；这些是远端组件，不是其他系统的桌面安装包。
+
+Node 固定为 24.14.0，官方归档来源、长度和摘要在 `third-party/runtime/remote-node-distributions.json`，通过 `scripts/source-assets.mjs` 统一验证；构建下载使用普通缓存或明确设置的 `TCODE_NODE_DIST_MIRROR`，镜像不能改变校验字节。当前采用官方 tar.gz，不需要额外安装 xz。glm 包包含当前 CJS Agent、适用插件、完整 npm 11.9.0、内置模型规则与声明；资产存在不改变远端 Browser/Computer Use 准入条件。
+
+交付时将 `components/` 放到 Hub 数据目录的 `static/zcode/electron/releases/components/`，再将四份 manifest 放到 `static/zcode/electron/releases/0.0.18/`。必须先放完整组件、最后放清单，不要误放到 `static/zcode/electron/components/`。取回公开 manifest 并按其中 `artifactPath` 下载核对 SHA-256，再用原客户端部署入口验证。保留旧内容寻址归档和旧版本清单供回退；未验证的平台不能以 Linux x64 结果代替。
 
 ## 3. 服务器：部署 Hub
 

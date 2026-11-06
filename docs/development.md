@@ -21,6 +21,8 @@
 
 非 Windows 桌面机还需 Python 3 与原生 C/C++ 工具链，macOS 使用 Xcode Command Line Tools：桌面 `postinstall` 的 `node-pty-rebuild.mjs` 会调用 `electron-rebuild`。Windows 命中随依赖提供的 `node-pty` 预编译文件时跳过本机编译；`ssh2` 的可选 crypto 加速编译失败会使用库自带回退，不能把它与安装命令的最终退出状态混淆。仅重建 Computer Use Windows 插件时还需系统 .NET Framework 4.x / UI Automation，见对应发布手册。系统工具和下载缓存不属于必须加入 Git 的产品资源。
 
+四办公查看器的MCP和UI由正式bundle自包含，生产技能调用的Python、docx/pptxgenjs等npm库、LibreOffice和字体不随四包安装。开发构建成功不等于用户端具备生产依赖；准确逐路径前置、内网离线准备及缺项检查见 [离线插件手册](./offline-plugins.md#内置办公插件的生产依赖)。正式源码还原和安装包验收不能从QA的Python、NODE_PATH、LibreOffice提取目录取得隐含依赖。
+
 ### 1.2 网络要求
 
 开发机与打包机需要联网；TCode 与 Hub 运行时不需要。
@@ -29,7 +31,7 @@
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm install`           | npm 仓库 `https://registry.npmjs.org`（`.npmrc`）；Electron 二进制镜像 `https://npmmirror.com/mirrors/electron/`（`mise.toml` 的 `ELECTRON_MIRROR`） |
 | `pnpm bundle:desktop`    | electron-builder 辅助二进制镜像（默认 `registry.npmmirror.com`，见 `packages/desktop/scripts/bundle.mjs`）                                           |
-| `prepare:remote-assets`  | `cdn.npmmirror.com` 与本机 `xz`；用 `TCODE_SKIP_REMOTE_ASSETS=1` 跳过，安装包内容不受影响                                                            |
+| `prepare:remote-assets`  | 固定Node24.14官方声明与同摘要镜像、支持gzip的系统tar；不再需要xz。桌面本地构建可用 `TCODE_SKIP_REMOTE_ASSETS=1` 跳过，远端资源仍须单独交付           |
 | `pnpm ... package:image` | Docker Hub（拉取基础镜像 `node:24-alpine`）                                                                                                          |
 
 不用 `mise` 时，`pnpm install` 之前自行设置环境变量，否则 Electron 二进制会去默认源下载：
@@ -54,9 +56,9 @@ pnpm bootstrap          # 构建各包并准备桌面运行时（默认不准备
 
 #### 换机与纯 Git 还原
 
-不需要复制旧机器的 `.codex-runtime`。`pnpm verify:source-assets` 校验内置内容插件、Visualize / Gen UI 四个离线库及许可证、Computer Use 原版输入和完整分发基线；bootstrap 和桌面运行时准备也会在构建前执行同一检查。资源缺失或哈希不符时先从 Git 还原，不能用旧缓存或跳过检查代替。
+不需要复制旧机器的 `.agent-runtime`。`pnpm verify:source-assets` 校验内置内容插件、Visualize / Gen UI 四个离线库及许可证、Computer Use 原版输入和完整分发基线；bootstrap 和桌面运行时准备也会在构建前执行同一检查。资源缺失或哈希不符时先从 Git 还原，不能用旧缓存或跳过检查代替。
 
-主锁不登记 `.codex-runtime` 中的临时 QA 项目，bootstrap 固定使用 `--frozen-lockfile`，不会在换机初始化时重新选择产品依赖。临时测试工程应独立管理依赖与锁文件；正常开发改依赖时先显式执行 `pnpm install`，审核并提交相应锁文件。
+主锁不登记 `.agent-runtime` 中的临时 QA 项目，bootstrap 固定使用 `--frozen-lockfile`，不会在换机初始化时重新选择产品依赖。临时测试工程应独立管理依赖与锁文件；正常开发改依赖时先显式执行 `pnpm install`，审核并提交相应锁文件。
 
 | 本地内容                                                                                                   | Git 中的处理                                                   | 换机后的来源                                                                              |
 | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -64,9 +66,9 @@ pnpm bootstrap          # 构建各包并准备桌面运行时（默认不准备
 | 仓库外 `zcode-reverse/computer-use-extracted` 中打包器实际使用的资源                                       | 只归档最小原版输入与来源记录                                   | 同目录的 `*-inputs.zip`，插件打包默认自动解包；不纳入完整安装器                           |
 | `visualize-plugin/skills/visualize/assets/vendor`                                                          | 保留四个离线库、四份许可及清单，修正被宽泛忽略的规则           | Git 原始文件；Windows 检出不转换换行                                                      |
 | `packages/desktop/src/renderer/src/plugin-sandbox/genUiTweakRuntime.js`、`.d.ts` 与 `genUiTweakHelpers.js` | 精确例外入库；运行时持有状态，无状态辅助分离以满足文件规模门禁 | 没有对应的 `.ts` 生成入口，不能当作构建缓存排除                                           |
-| `.codex-runtime/computer-use/recovered`                                                                    | 不重复入库                                                     | 客户端引用的 host / frames 已在 `packages/tcode-cua/vendor`；插件完整运行时由固定归档提供 |
-| `.codex-runtime/generated`、`dist`、`out`、`bundled-*`、生成的 `libs.generated.ts` / `browser-client.mjs`  | 继续忽略                                                       | 既有构建步骤重新生成                                                                      |
-| `.codex-runtime/toolchain`、npm / pnpm / Electron 缓存                                                     | 继续忽略                                                       | 安装本节固定工具链与锁文件依赖；完全断网时由打包机预备缓存                                |
+| `.agent-runtime/computer-use/recovered`                                                                    | 不重复入库                                                     | 客户端引用的 host / frames 已在 `packages/tcode-cua/vendor`；插件完整运行时由固定归档提供 |
+| `.agent-runtime/generated`、`dist`、`out`、`bundled-*`、生成的 `libs.generated.ts` / `browser-client.mjs`  | 继续忽略                                                       | 既有构建步骤重新生成                                                                      |
+| `.agent-runtime/toolchain`、npm / pnpm / Electron 缓存                                                     | 继续忽略                                                       | 安装本节固定工具链与锁文件依赖；完全断网时由打包机预备缓存                                |
 | 凭据、个人配置、测试数据、截图、日志、旧安装包                                                             | 继续忽略                                                       | 不属于源码还原输入，不复制入库                                                            |
 
 Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重建该 Windows 插件需要 Windows x64 自带的 .NET Framework 4.x / UI Automation；跨平台 Hub 测试直接使用真实分发基线，不要求宿主执行 Windows 二进制。详见 [computer-use-release.md](./computer-use-release.md)。
@@ -134,7 +136,7 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
 - Hub 的数据目录建议放在仓库外。`.gitignore` 只忽略默认位置 `apps/tcode-hub/data/`，
   放进仓库其它位置会被 Git 当成未跟踪文件。
 - 改行为前先改对应 spec，再写失败的测试，最后实现；交互改动需要 E2E 场景。
-- 开发与测试生成的脚本、日志、截图、临时文件、隔离数据均放在 `.codex-runtime/`；将 `TEMP`、`TMP` 指向其 `tmp/`。
+- 开发与测试生成的脚本、日志、截图、临时文件、隔离数据均放在 `.agent-runtime/`；将 `TEMP`、`TMP` 指向其 `tmp/`。
   桌面打包可设置 `TCODE_DESKTOP_DIST_DIR`，Hub 镜像包可用 `--out` 指向该目录的 `artifacts/`，只保留最新版构建产物。
 
 图片数量的契约与验收场景见 `packages/provider/model-image-limits.spec.md`，旧版升级见 `apps/tcode-hub/legacy-upgrade.spec.md`。图片能力协商需要同时覆盖旧客户端结构、旧缓存迁移、界面发送前检查、Agent admission、编辑重试和三种模型协议。升级测试必须使用实际旧安装包下载并重启安装，源码测试不能替代升级与数据保留证据。
@@ -147,7 +149,8 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
 
 | 用途            | 命令                                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------------- |
-| 类型检查        | `pnpm typecheck`（`tsc -b`，含 `apps/tcode-hub`）；要强制重编译见下                               |
+| 类型检查        | `pnpm typecheck`（`tsc -b`，含 `apps/tcode-hub`，Desktop仅覆盖Host）；要强制重编译见下            |
+| Desktop完整类型 | `pnpm exec tsc -b packages/desktop`：Main、Host、Scheduler、Preload、Renderer                     |
 | Lint            | `pnpm lint`（oxlint）：不得新增 error 与 warning，对比改动前后的输出                              |
 | 格式            | `pnpm fmt:check`；只检查自己改的文件用 `pnpm exec oxfmt --check <文件...>`，修复去掉 `--check`    |
 | 架构            | `pnpm architecture:check --changed`；读模块上下文 `pnpm architecture:context <module-id>`         |
@@ -156,6 +159,8 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
 
 强制重编译（避开 `tsc -b` 的增量缓存）：把根 `package.json` 里 `typecheck` 脚本的项目列表接在
 `pnpm exec tsc -b --force` 后面。
+
+Electron/Main、Preload或Renderer有变更时，根类型检查之外还须执行Desktop完整图，不能用根命令通过代替。检查普通输出目录后，仍须重新生产构建再做产物验收，不与生产构建并行写同一目录。
 
 ### 4.2 单元测试
 
@@ -170,7 +175,7 @@ pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/test/turnM
 
 - 部分 CLI 测试依赖构建产物，先执行 `pnpm --filter "@tcode/adapters..." build`（包含 contracts、dynamic-workflow 等依赖）；
   仅构建 contracts 与 dynamic-workflow 不足以加载 `hub-marketplace.test.ts` 所需的 adapters 公共入口。
-- Computer Use 完整包契约测试默认读取 Git 固定的真实 0.6.5 ZIP，或使用仅测试用途的 `TCODE_CUA_TEST_ARCHIVE` 指定完整 ZIP。测试自动在 `.codex-runtime/tests` 解包，并仅修订版本元数据生成更新夹具；原生文件与完整性验证仍使用真实完整包。无需准备历史运行目录。
+- Computer Use 完整包契约测试默认读取 Git 固定的原字节 0.6.5 ZIP 和 `manifest.json` 的真实 `distributionNext` 完整新包；也可用仅测试用途的 `TCODE_CUA_TEST_ARCHIVE` 显式指定完整旧包输入。测试在 `.agent-runtime/tests` 隔离解包，真实安装／升级使用两份各自 SDK、原生文件与完整性清单一致的完整包，不再只改旧包版本元数据制造升级。下载篡改等失败用例只改隔离 Hub 副本以验证拒绝与保旧，不修改 Git 基线。历史元数据模拟记录不替代当前真实升级证据；无需准备旧机器运行目录。
 - CLI 历史大文件的逐文件有限额度例外由项目所有者批准，规则与退出条件见 `docs/code-quality.spec.md`。新增文件继续使用默认 400 行上限。
 - 涉及随机值、时间、并发的测试要重复运行多次再判定稳定。Hub 曾有一个测试改动签名末位字符，
   因 base64url 末位只有 4 位有效，约 1/16 的概率解码结果不变而偶发失败；已改为修改首位字符。
@@ -183,14 +188,14 @@ pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/test/turnM
 含别名的测试会在加载阶段报 `Cannot find package '@/lib'`（这是测试文件没能加载，不是断言失败），
 所以 UI 测试要加 `--tsconfig packages/ui/tsconfig.json` 单独运行。
 
-部分 `.test.mjs` 会复用 TypeScript 夹具，也需要加载 `tsx`；仅用 `node --test` 不能把夹具中的
-`.js` 引用解析到对应 `.ts` 源文件。
+JavaScript 测试同时枚举 `.test.mjs` 与 `.test.cjs`，其中包括 Computer Use 的永久 CommonJS 测试。
+部分用例复用 TypeScript 夹具，也需要加载 `tsx`；仅用 `node --test` 不能把夹具中的 `.js` 引用解析到对应 `.ts` 源文件。
 
 下面是实际使用过的 PowerShell 写法：
 
 ```powershell
-$mjs = @(git ls-files --cached --others --exclude-standard -- "*.test.mjs" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
-node --import tsx --test @mjs
+$js = @(git ls-files --cached --others --exclude-standard -- "*.test.mjs" "*.test.cjs" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
+node --import tsx --test @js
 
 $ts = @(git ls-files --cached --others --exclude-standard -- "*.test.ts" "*.test.tsx" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
 $ui = @($ts | Where-Object { $_ -like "packages/ui/*" })
@@ -205,7 +210,7 @@ pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test @ui
 bash 等价写法（未实测）：
 
 ```bash
-git ls-files -z --cached --others --exclude-standard -- '*.test.mjs' | xargs -0 node --import tsx --test
+git ls-files -z --cached --others --exclude-standard -- '*.test.mjs' '*.test.cjs' | xargs -0 node --import tsx --test
 git ls-files -z --cached --others --exclude-standard -- '*.test.ts' '*.test.tsx' ':!packages/ui' | xargs -0 -n 40 pnpm exec tsx --test
 git ls-files -z --cached --others --exclude-standard -- 'packages/ui/*.test.ts' 'packages/ui/*.test.tsx' | xargs -0 pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test
 ```
@@ -232,7 +237,7 @@ git ls-files -z --cached --others --exclude-standard -- 'packages/ui/*.test.ts' 
 
    ```powershell
    $env:TCODE_ENV = "production"
-   $env:TCODE_SKIP_REMOTE_ASSETS = "1"      # 无外网或没有 xz 时必须，安装包内容不受影响
+   $env:TCODE_SKIP_REMOTE_ASSETS = "1"      # 本地桌面构建不重复准备远端资源；远端组件另行打包交付
    pnpm bundle:desktop -- --os win --arch x64
    ```
 
@@ -283,7 +288,7 @@ pnpm --dir apps/tcode-hub smoke:image     # 构建机原生架构的运行时冒
 ```
 
 - 插件市场契约测试（`test/pluginClientContract.test.ts`）经真实客户端代码运行，依赖 `@tcode/contracts` 的构建产物（被 Git 忽略）；首次运行或清理产物后，先执行 `pnpm --dir apps/tcode-cli/packages/contracts build`。Computer Use 完整包契约测试另需完整 Windows x64 包，见本手册对应测试输入的说明。
-- 前置输入：`package:image` 要求环境变量 `TCODE_HUB_SKILLS_DIR` 指向已完成离线验证的技能包目录（含 `verification.json`、`archify.tcode-skill`、`ui-ux-pro-max.tcode-skill`，摘要与证明不一致会拒绝打包；格式、生成流程与已知限制见 [offline-skills.md](./offline-skills.md)「镜像随包技能的验证记录」）；`smoke:image` 复制的是 `dist/skills`，需先由 `package:image` 生成。
+- 前置输入：`package:image` 默认由 `scripts/source-assets.mjs` 校验并复制 Git 固定的 `apps/tcode-cli/dependencies/hub-skills`，不依赖运行目录。显式 `TCODE_HUB_SKILLS_DIR` 仍支持已完成实测的其他输入，摘要与证明不符即拒绝；来源、验证范围和限制见 [offline-skills.md](./offline-skills.md)「镜像随包技能的验证记录」。`smoke:image` 使用已生成的 `dist/skills`，需先执行 `package:image`。
 - 首次启动要先登记随包技能再开始监听（amd64 容器实测约 10 秒，tmpfs 与绑定挂载的耗时相当，与磁盘无关；宿主机分阶段测得两个包合计约 5.4 秒，其中 gzip 解压约 4.0 秒，其余是 JSON 解析与逐文件校验，容器内的耗时更长；重启约 1 秒），所以 `smokeChecks.mjs` 先等待 Hub 开始监听，最长 120 秒。此前的 15 秒窗口会让首个检查在较慢的机器上误判失败。
 - 产物：`apps/tcode-hub/dist/release/tcode-hub-<版本>-linux-<arm64|amd64>.tar.gz` 与同名 `.sha256`。
   包内有 `image.tar`、`compose.yaml`、`load-image.sh`、`README.txt`、`SHA256SUMS`。
@@ -300,8 +305,7 @@ pnpm --dir apps/tcode-hub smoke:image     # 构建机原生架构的运行时冒
 
 ## 7. 同步上游
 
-本仓库的基线版本号是 0.0.6，源码来自 ZCode（`zai-org/ZCode`）。下面是建议流程；
-截至撰写时还没有执行过任何一次上游同步，所以流程本身没有实战验证。
+源码来自 ZCode（`zai-org/ZCode`），已按提交完成过 3.16.2 同步。本轮按 `upstream-sync-3.17.2.plan.md` 继续同步到固定目标提交；实现与验收状态以该计划及本轮实际记录为准，不把历史结果当作当前通过。
 
 1. 添加上游远端并抓取（会修改 Git 配置，先与用户确认）：`git remote add upstream <上游地址>`、`git fetch upstream`。
 2. 查看待同步内容：`git log HEAD..upstream/main --oneline`，逐个评估是否需要。
@@ -386,7 +390,7 @@ rg -n -i "\bk[c]ode\b|k[c]ode-|-k[c]ode|_k[c]ode|k[c]ode_" . -g '!node_modules' 
 
 最终外联报告位于 .codex-runtime/evidence/final-egress/result.json。八类场景包含启动、空闲75秒、15设置页、模型会话、真MCP工具、实际分享发布、插件/收件箱和更新；解析拦截、代理、进程树250ms采样和NetLog相互补位。Node正向对照192.0.2.1与Chromium更新请求均被观察到，覆盖内未发现未授权目标；这不能证明绝对不存在。
 
-当前人工Hub入口为 http://127.0.0.1:9559/admin/，临时令牌 tcode-review-20261001；清单和重开命令见 .codex-runtime/manual-review/人工验收清单.html。凭据不写入源码和报告。
+人工验收使用本任务隔离 Hub 和临时数据目录；地址、重开命令与当前状态保存在该任务记录中，不作为长期服务入口。管理令牌通过安全环境或既有受控配置提供，不写入手册、源码或报告。
 
 ### 9.3 未覆盖的环境与限制
 
@@ -483,7 +487,7 @@ rg -n -i "\bk[c]ode\b|k[c]ode-|-k[c]ode|_k[c]ode|k[c]ode_" . -g '!node_modules' 
 - 升级与回滚演练（WSL amd64，隔离目录、随机管理令牌，演练前后没有残留的 `tcode-hub` 容器、镜像与网络）：用 0.1.0 包首次部署并写入一个配置项，再换成 0.2.0 包——停止服务、备份 `data/`、给旧镜像加 `previous` 标签、载入新包、`docker compose up -d`。容器被重新创建并换用新镜像，管理概览显示的 Hub 版本由 0.1.0 变为 0.2.0，写入的配置项保留，日志没有 error；随后停止服务、把 `data/` 还原为备份、用 `TCODE_HUB_IMAGE=tcode-hub:previous` 启动，版本回到 0.1.0，配置项仍在。限制：两个包出自同一份源码，只有版本号不同，演练验证的是升级与回滚的操作流程，不能证明跨代码版本的数据兼容；没有用生产数据演练；arm64 没有演练。演练脚本放在 `.codex-runtime/tmp`，没有进入仓库。
 - 冒烟的一次失败与修复：第一次 `smoke:image` 有 5 项失败（`fetch failed`），之后两次全部通过。根因是首次启动要先登记随包技能（约 10 秒）再开始监听，而检查脚本只等 15 秒。把容器限制为 0.4 核可以复现同样的失败形态：修改前的脚本 11 项中失败 10 项，修改后的脚本全部通过（Hub 41 秒后才开始监听）。检查脚本的等待上限改为 120 秒。第一次失败时 Hub 为什么比平常慢（此后 4 次实测 9.7 至 11 秒），原因没有确认。
 - arm64 没有在 arm64 环境运行过，其运行时行为由「amd64 冒烟 + 静态自检」推断。ARM 机器上的首次启动耗时没有实测，可能长于 10 秒。
-- 随包技能的来源与验证范围：两个包由 Hub「准备上游最新版本」在本机生成，固定的是准备当天的上游提交——Archify 3.1.0（`68be1e09…`）与 UI UX Pro Max 1.0.0-56ea9cf174ed（`56ea9cf1…`），不一定是此前发布过的版本。验证在禁用网络、没有 Node/Python 的 Windows 10 企业版沙盒里做：包展开到含中文与空格的路径，Archify 的 10 类示例全部通过四道门禁，UI UX Pro Max 的 16 组检索全部成功，执行前后原始文件摘要一致；另独立重新下载上游文件逐个比对，一致。这不是 [offline-skills.md](./offline-skills.md)「发布验证」清单的全部：安装中断重试、新旧版本切换、个人同名冲突、卸载、Hub 下架、错误摘要、不支持平台以及 Windows 11 与真实终端都没有执行，发布到生产 Hub 前仍需补齐。验证中发现两点，没有改动：Archify 的浏览器门禁只认 Chrome/Chromium 而客户端不设 `ARCHIFY_CHROME`，只有 Edge 的终端上 `finalize` 会因门禁被跳过而退出码为 2；UI UX Pro Max 首次运行会写入一个 `.pyc`。详见 offline-skills.md。`verification.json` 与证据在 `.codex-runtime/skills-verified`。
+- 随包技能的当前固定输入来自 Hub 真实已发布包：Archify 3.0.1（`7f483b61e8f68d0d5c3219d2c943c5381c8db0b1`）及 UI UX Pro Max 1.0.0-50d8a7de0900（`50d8a7de0900119855614541f15a1a616691eb33`）。包、许可证、来源及由实际输出生成的验证记录在 `apps/tcode-cli/dependencies/hub-skills`，新设备只从 Git 还原。独立来源比对、随包 Node/Python 的三十项 Archify 生成检查与十六项 UI UX 检索均已执行，原文件未改；标准网络入口拒绝且未观察到连接尝试。这不等同网卡断网、Archify browser-check 或客户端完整安装维护通过，详见 [offline-skills.md](./offline-skills.md)。旧记录中的其他准备版本和运行目录不能作为当前镜像输入。
 - 模型配置抽屉保存中，原生按钮、折叠头与分段控件不受表单整体禁用约束，仍可操作；没有做整体锁定，因为统一加 `inert` 会带来焦点恢复风险。
 - 终端「清理长期离线终端」「删除」只在 Hub 数据库内操作，已删除终端的客户端下一次心跳会重新登记；这是预期行为，不是失败。
 - 概览「较昨日」涨幅在昨日请求极少时会出现很大的百分比（例如 123456600%），按实际数据显示，没有封顶。
@@ -492,15 +496,15 @@ rg -n -i "\bk[c]ode\b|k[c]ode-|-k[c]ode|_k[c]ode|k[c]ode_" . -g '!node_modules' 
 
 完整桌面类型检查必须先于生产构建执行。`pnpm exec tsc -b packages/desktop --pretty false` 会向 `out/host` 等目录输出普通模块，不能把检查后的目录直接当成运行或发版产物，也不能与生产构建、打包或运行验收并行。检查结束后执行 `TCODE_ENV=production` 的桌面生产构建，再打包并验证同一份稳定产物；在 Windows PowerShell 中按本手册的环境变量设置方式操作。
 
-## 本轮上游同步的开发与验证入口
+## 历史aac475上游同步的开发与验证入口
 
-来源固定为 ZCode 提交 aac4755666d09fdcd70272fcf063c077a639015f，范围与本地适配见 [同步记录](./upstream-sync-aac475.md) 和 [规格](./upstream-sync.spec.md)。按能力移植，不整仓合并，不恢复官方账号、套餐、闲时任务、遥测、手机中继或 Server 直连。
+本节记录历史ZCode提交aac4755666d09fdcd70272fcf063c077a639015f的工具与验收条件，范围与本地适配见[历史同步记录](./upstream-sync-aac475.md)和[规格](./upstream-sync.spec.md)。当前3.16.3/3.17.2同步以[实施计划](./upstream-sync-3.17.2.plan.md)、[来源清单](./upstream-sync-3.17.2.sources.json)和[验收记录](./upstream-sync-3.17.2.validation.md)为准，不能复用历史产物作为当前通过证据。同步按能力移植，不整仓合并，不恢复官方账号、套餐、闲时任务、遥测、手机中继或Server直连。
 
-测试入口仍以各包当前 package.json 和测试文件为准。本轮移植的测试、Vitest 4.1.1、WDIO 9 / electron-service 9.2.1、覆盖率工具、分片、fixture 准入和报告 viewer 放在 .codex-runtime/upstream-sync/qa，未成为新的根仓库 CI。报告服务只监听回环，测试使用隔离的数据根。不得通过模糊的 tests 参数选择全部上游测试；先枚举实际文件清单，再执行并保存清单和结果。
+测试入口仍以各包当前 package.json 和测试文件为准。本轮移植的测试、Vitest 4.1.1、WDIO 9 / electron-service 9.2.1、覆盖率工具、分片、fixture 准入和报告 viewer 放在 .agent-runtime/upstream-sync/qa，未成为新的根仓库 CI。报告服务只监听回环，测试使用隔离的数据根。不得通过模糊的 tests 参数选择全部上游测试；先枚举实际文件清单，再执行并保存清单和结果。
 
 pnpm typecheck 的桌面范围包含 Host；检查全部桌面子工程时另执行 pnpm exec tsc -b packages/desktop --pretty false，覆盖 Main、Host、Scheduler、Preload、Renderer。必须同时执行 pnpm lint、格式及架构检查。文档内容、许可、固定 vendor 字节不应被格式化工具意外重写。
 
-真实 Electron 夹具需要当前构建的 Agent 和 renderer，不能复用历史安装包作为新证据。Windows 上测试长目录会触发 Chromium IndexedDB 路径限制，可临时映射 .codex-runtime 到空闲盘符，文件实际仍位于该目录，结束撤销映射。用于布局断言的夹具可以关闭原生窗口遮挡优化，报告要说明测试条件；不得用超时或伪造动画帧掩盖产品同步问题。
+真实 Electron 夹具需要当前构建的 Agent 和 renderer，不能复用历史安装包作为新证据。Windows 上测试长目录会触发 Chromium IndexedDB 路径限制，可临时映射 .agent-runtime 到空闲盘符，文件实际仍位于该目录，结束撤销映射。用于布局断言的夹具可以关闭原生窗口遮挡优化，报告要说明测试条件；不得用超时或伪造动画帧掩盖产品同步问题。
 
 网络相关验收包括设置完整读取/保存、默认关闭、允许列表与 CSP、内网 HTTP/WS、代理变化期间的旧请求拒绝、维护暂停、实例撤销、窗口清理及固定离线脚本。页面登记和网络更新共用 Main 串行入口，Renderer 只响应失效事件，经既有 prepare 创建新实例。
 

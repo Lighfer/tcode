@@ -133,6 +133,8 @@ export const ServiceChannels = {
   SkillSync: "skill-sync",
   /** SSH 远程 MCP 同步服务 */
   McpSync: "mcp-sync",
+  UserConfigSync: "user-config-sync",
+  DeviceSyncState: "device-sync-state",
   /** SSH 远程 plugin 同步服务 */
   PluginSync: "plugin-sync",
   /** 插件管理服务 */
@@ -173,6 +175,8 @@ export type ServiceChannelName = (typeof ServiceChannels)[keyof typeof ServiceCh
 
 /** Electron IPC 频道名。仅在 preload ↔ main 之间使用。 */
 export const PlatformChannels = {
+  GetRemoteProviderProvisioningStatus: "tcode:remote-provider-provisioning-status",
+  RetryRemoteProviderProvisioning: "tcode:remote-provider-provisioning-retry",
   /** 打开系统目录选择框 */
   SelectDirectory: "tcode:select-directory",
   /** 打开系统文件选择框 */
@@ -239,6 +243,8 @@ export const PlatformChannels = {
   BrowserViewReady: "tcode:browser-view-ready",
   /** Main → Renderer：agent 正在操作某个 browser-use tab，renderer 临时显示状态图标 */
   BrowserViewOperation: "tcode:browser-view-operation",
+  BrowserViewLoadUrl: "tcode:browser-view-load-url",
+  BrowserViewDownloadStarted: "tcode:browser-view-download-started",
   /** Main → Renderer：browser visibility capability 显示/隐藏 IAB 右侧面板 */
   BrowserViewVisibility: "tcode:browser-view-visibility",
   /** Main → Renderer：Agent 设置/重置目标 tab viewport */
@@ -452,6 +458,7 @@ export const PlatformChannels = {
   PluginSandboxDispose: "tcode:plugin-sandbox-dispose",
   PluginSandboxRefreshNetworkPolicy: "tcode:plugin-sandbox-refresh-network-policy",
   PluginSandboxCopyImage: "tcode:plugin-sandbox-copy-image",
+  PluginSandboxExecutionActive: "tcode:plugin-sandbox-execution-active",
   /** renderer → main：一次性消费插件 UI 沙箱 guest 的用户手势 token */
   PluginSandboxConsumeUserGesture: "tcode:plugin-sandbox-consume-user-gesture",
   /** renderer → main：查询自身 webContents id，作为沙箱登记的 owner */
@@ -670,6 +677,14 @@ export const HostResponseTypes = {
 
 /** 平台频道的请求/响应类型映射 */
 export interface PlatformChannelMap {
+  [PlatformChannels.GetRemoteProviderProvisioningStatus]: {
+    request: { remoteSessionId: string; waitForIdle?: boolean };
+    response: ProviderProvisioningLaneStatus;
+  };
+  [PlatformChannels.RetryRemoteProviderProvisioning]: {
+    request: { remoteSessionId: string };
+    response: ProviderProvisioningLaneStatus;
+  };
   [PlatformChannels.SelectDirectory]: {
     request: void;
     response: string | null;
@@ -808,6 +823,14 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.OpenBrowserUrl]: {
     request: EmbeddedBrowserOpenUrlRequest;
+    response: void;
+  };
+  [PlatformChannels.BrowserViewLoadUrl]: {
+    request: { webContentsId: number; url: string };
+    response: void;
+  };
+  [PlatformChannels.BrowserViewDownloadStarted]: {
+    request: { webContentsId: number; urls: string[] };
     response: void;
   };
   [PlatformChannels.BrowserViewReady]: {
@@ -1203,3 +1226,4 @@ export const PluginSandboxChannels = {
   /** main → guest：{ sandboxId, initId, names } + port1[]，shell 据此建立宿主端口 */
   Init: "tcode:plugin-sandbox-init",
 } as const;
+import type { ProviderProvisioningLaneStatus } from "./provider-provisioning.js";

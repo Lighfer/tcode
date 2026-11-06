@@ -4,7 +4,8 @@
  * 只做三件事：汇聚三路数据源、门控权限查询、把结果交给纯函数推导。
  * 判定规则本身全部在 lib/cuaComposerEntryState.ts，这里不复制任何一条分支。
  */
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { isPluginOperationBusy } from "@/settings/pluginUpdateOperations.js";
 import { isRemoteWorkspaceIdentity, resolveComputerUsePluginId } from "@tcode/shared";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useServices } from "@/hooks/useServices.js";
@@ -19,7 +20,7 @@ import {
   supportsLocalWindowsCuaEntry,
 } from "@/lib/cuaPlatform.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { getVisibleTaskMetas, getWorkspaceState } from "@/store/tcodeSessionStoreSelectors.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
@@ -52,6 +53,7 @@ export function useCuaComposerEntry({
 }: UseCuaComposerEntryParams): CuaComposerEntryController {
   const platform = usePlatform();
   const services = useServices();
+  const pluginStore = useScopedPluginManagementStore(services.pluginManagementService);
   const { settings } = useSettings();
   const openSettingsTab = useOptionalTabStore((state) => state.openSettingsTab);
 
@@ -70,29 +72,26 @@ export function useCuaComposerEntry({
   // 隐藏处理——若反过来默认展示，新用户会先闪一下按钮再消失，且后台白跑一轮权限查询。
   const hiddenBySettings = settings?.computerUseComposerEntryHidden !== false;
 
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
-  const pluginStoreError = usePluginManagementStore((state) => state.error);
+  const plugins = pluginStore((state) => state.plugins);
+  const pluginToggling = pluginStore((state) =>
+    isPluginOperationBusy(cuaPluginId, state.activeOperations),
+  );
+  const pluginStoreError = pluginStore((state) => state.error);
   // store.error 是插件面共享字段（marketplace/validate/load/任意插件 setEnabled
   // 失败都写）。只有失败操作的目标是 tcode-cua 时才映射为本按钮的错误态，
   // 归属由 store 的 lastFailedPluginId 记录。
-  const lastFailedPluginId = usePluginManagementStore((state) => state.lastFailedPluginId);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
+  const lastFailedPluginId = pluginStore((state) => state.lastFailedPluginId);
+  const initializePlugins = pluginStore((state) => state.initialize);
   const cuaPlugin = plugins.find((plugin) => plugin.id === cuaPluginId);
   const pluginEnabled = cuaPlugin?.enabled === true;
 
   const pluginManagementService = services.pluginManagementService;
   const platformSupported = (macLocalDesktop || windowsLocalDesktop) && isLocalWorkspace;
-  // 插件列表是按钮状态的必要输入。store 是全局单例且 initialize 内部按 workspaceKey 做了
-  // in-flight 去重 + 缓存复用，因此与设置页共用同一条初始化路径不会放大 plugins/list 请求。
-  const initializedKeyRef = useRef<string | null>(null);
+  // 每个入口持有自己的投影；同服务/身份的在途IO仍由既有加载器合并。
   useEffect(() => {
     if (!platformSupported || hiddenBySettings || !workspacePath || !pluginManagementService) {
       return;
     }
-    const key = `${workspacePath}\0${workspaceIdentity ?? ""}`;
-    if (initializedKeyRef.current === key) return;
-    initializedKeyRef.current = key;
     void initializePlugins({
       workspacePath,
       ...(workspaceIdentity ? { workspaceIdentity } : {}),
@@ -114,9 +113,7 @@ export function useCuaComposerEntry({
   // permissionStatus 恒为 null；resolveUiState 把 null 归入 idle 中性态（非 error）。
   const { status: permissionStatus } = useCuaPermissionStatus(null, workspaceIdentity);
 
-  // session-busy 判定粒度是 workspace：切换插件会让该 workspace 全部会话的
-  // 工具集变化、prompt 缓存失效，影响面与禁用面必须一致，因此不能只看当前 task。
-  // 复用 getWorkspaceState 的 identity→path fallback，避免这里重写一份 workspaceKey 规则。
+  // 保留原workspace运行态输入，沿现有identity→path规则读取；当前导航入口不据此禁用点击。
   const workspaceSessionBusy = useTCodeSessionStore((state) => {
     const workspaceState = getWorkspaceState(state, workspacePath, workspaceIdentity);
     const runtimeBusy = Object.values(workspaceState.taskRuntimeByTaskId ?? {}).some(
@@ -124,13 +121,10 @@ export function useCuaComposerEntry({
         RUNNING_TASK_STATUSES.has(runtime.status) || Boolean(runtime.activeInputId?.trim()),
     );
     if (runtimeBusy) return true;
-    // 根因：V4 snapshot 已进入可停止的模型轮次时，workspace runtime 投影可能短暂
-    // 回到 ready；task index 仍权威记录 persist status=running。只看 runtime 会让
-    // CUA 入口在真实执行中保持可点击。合并两条既有事实源，任一 running 都锁住。
+    // Runtime短暂回到ready时任务索引仍可能记录running；兼容输入保留两路原事实，不改变维护权限。
     return getVisibleTaskMetas(workspaceState).some((task) => task.status === "running");
   });
-  // 当前 pane 的 snapshot.control.canStop 比 workspace 投影更早到达；两者 OR
-  // 既保证本 composer 立即锁定，也保留同 workspace 其它 composer 的共享锁。
+  // 当前pane与workspace运行态合并后仍仅是投影输入，不在UI建立新的维护锁。
   const sessionBusy = currentSessionBusy || workspaceSessionBusy;
 
   const view = useMemo(
@@ -141,7 +135,7 @@ export function useCuaComposerEntry({
         hiddenBySettings,
         permissionServiceAvailable: Boolean(services.cuaPermissionService),
         pluginEnabled,
-        pluginToggling: togglingPluginId === cuaPluginId,
+        pluginToggling,
         pluginError: Boolean(pluginStoreError) && lastFailedPluginId === cuaPluginId,
         permissionStatus: permissionStatus ?? null,
         sessionBusy,
@@ -158,7 +152,7 @@ export function useCuaComposerEntry({
       pluginStoreError,
       sessionBusy,
       services.cuaPermissionService,
-      togglingPluginId,
+      pluginToggling,
       windowsLocalDesktop,
     ],
   );

@@ -1,24 +1,15 @@
+import { officePluginDefinition } from "./official-office-plugin-definition.js";
+import type { OfficialPluginDefinition } from "./official-plugin-definition-types.js";
+export type {
+  OfficialPluginDefinition,
+  OfficialPluginListingSeed,
+} from "./official-plugin-definition-types.js";
 import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@tcode/contracts";
 
 // 内置插件的商店信息 seed（原样写入官方 marketplace.json 的条目 raw，键名与 CDN 目录
 // schema 一致：displayName_i18n / examplePrompts_i18n 等），解析复用 adapter 的
 // parseEntryStoreListing。内置插件不再声明远程 icon：UI 使用随包图标，缺失时降级为默认图标，
 // 避免商店页面向公网 CDN 发起图片请求。
-export interface OfficialPluginListingSeed {
-  displayName?: string;
-  displayName_i18n?: Record<string, string>;
-  description_i18n?: Record<string, string>;
-  category?: string;
-  author?: { name: string; url?: string };
-  icon?: string;
-  homepage?: string;
-  privacyPolicy?: string;
-  termsOfService?: string;
-  heroImage?: string;
-  examplePrompts?: string[];
-  examplePrompts_i18n?: Record<string, string[]>;
-}
-
 const OFFICIAL_BROWSER_USE_PLUGIN_NAME = "browser-use";
 export const OFFICIAL_BROWSER_USE_PLUGIN_ID = `${OFFICIAL_BROWSER_USE_PLUGIN_NAME}@${TCODE_OFFICIAL_PLUGIN_MARKETPLACE}`;
 /**
@@ -34,26 +25,6 @@ export const OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME = "node-repl-host";
 export const OFFICIAL_NODE_REPL_HOST_PLUGIN_ID = `${OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME}@${TCODE_OFFICIAL_PLUGIN_MARKETPLACE}`;
 const OFFICIAL_CUA_PLUGIN_NAME = "computer-use";
 export const OFFICIAL_CUA_PLUGIN_ID = `${OFFICIAL_CUA_PLUGIN_NAME}@${TCODE_OFFICIAL_PLUGIN_MARKETPLACE}`;
-
-export interface OfficialPluginDefinition {
-  // 内容型 plugin (无 MCP server / 无系统依赖) 可以设为 true,
-  // 这样用户首次 `/skill <name>` 就能用,不必先 `tcode plugins enable`。
-  // 默认 false 保持 ios-simulator / android-emulator 这类重负载 plugin 原来行为。
-  defaultEnabled?: boolean;
-  listing?: OfficialPluginListingSeed;
-  /**
-   * 由宿主为该官方插件提供、但不属于 plugin manifest 的 MCP server。
-   * 仅用于产品归属和设置页状态展示；运行时仍保留宿主 identity。
-   */
-  hostMcpServerNames?: readonly string[];
-  name: string;
-  /** filesystem/SEA seed 缺少任一项时拒绝生成残缺的官方插件缓存。 */
-  requiredSeedPaths?: readonly string[];
-  rootCandidates: readonly string[];
-  /** Extra top-level paths intentionally staged as plugin runtime assets. */
-  runtimeTopLevelPaths?: readonly string[];
-  version: string;
-}
 
 const TCODE_AUTHOR = { name: "TCode" } as const;
 
@@ -77,13 +48,14 @@ const OFFICIAL_CUA_REQUIRED_SEED_PATHS = [
   "skills/computer-use/SKILL.md",
 ] as const;
 
-// tcode-guide 原本没有 requiredSeedPaths，seed 丢文件时会静默装出一个
-// 没有 /workflow 命令的插件——症状是命令不存在，没有任何诊断。commands/ 与技能正文都钉住。
+// Guide 的配置与诊断技能是该版本的实际入口；工作流技能沿既有独立内置技能所有者装配。
 const OFFICIAL_TCODE_GUIDE_REQUIRED_SEED_PATHS = [
-  "commands/workflow.md",
-  "skills/dynamic-workflows/SKILL.md",
-  "skills/dynamic-workflows/examples.md",
-  "skills/dynamic-workflows/patterns.md",
+  "skills/tcode-configuration-guide/SKILL.md",
+  "skills/diagnosing-commands/SKILL.md",
+  "skills/diagnosing-hooks/SKILL.md",
+  "skills/diagnosing-mcp/SKILL.md",
+  "skills/diagnosing-plugins/SKILL.md",
+  "skills/diagnosing-skills/SKILL.md",
 ] as const;
 
 export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = [
@@ -129,7 +101,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../visualize-plugin",
       "../../../visualize-plugin",
     ],
-    version: "0.1.0",
+    version: "0.1.1",
   },
   {
     // 无 listing：宿主不进市场、不对用户露出。它必须始终可用，因为 node_repl 的注册门禁
@@ -147,7 +119,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../node-repl-host",
       "../../../node-repl-host",
     ],
-    version: "0.6.0",
+    version: "0.7.0",
   },
   {
     listing: {
@@ -160,6 +132,14 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       },
     },
     name: "android-emulator",
+    runtimeTopLevelPaths: ["dist"],
+    requiredSeedPaths: [
+      ".tcode-plugin/plugin.json",
+      "package.json",
+      "dist/mcp/server.js",
+      "skills/android-dev/SKILL.md",
+      "commands/android-dev.md",
+    ],
     rootCandidates: [
       "packages/android-emulator-plugin",
       "../android-emulator-plugin",
@@ -207,21 +187,12 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     },
     name: "document-skills",
     requiredSeedPaths: [
-      "agents/visual-judge.md",
       "commands/document-skills.md",
       "skills/document-skills/SKILL.md",
       "scripts/check-offline-env.mjs",
       "references/upstream-source.json",
       "package.json",
-      "skills/pdf/scripts/offline-render-policy.cjs",
-      ...["docx", "pdf", "pptx", "xlsx"].flatMap((skill) => [
-        `skills/${skill}/SKILL.md`,
-        `skills/${skill}/LICENSE.txt`,
-      ]),
-      "skills/docx/scripts/document.py",
-      "skills/docx/scripts/postcheck.py",
-      "skills/pdf/scripts/pdf.py",
-      "skills/xlsx/xlsx.py",
+      ...["docx", "pdf", "pptx", "xlsx"].map((format) => `references/licenses/${format}.txt`),
     ],
     runtimeTopLevelPaths: ["references", "package.json"],
     rootCandidates: [
@@ -230,28 +201,12 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../document-skills-plugin",
       "../../../document-skills-plugin",
     ],
-    version: "0.1.8",
+    version: "0.1.9",
   },
-  {
-    // 沿用原聚合文档插件的官方搜图能力，仅拆出独立开关；认证仍由官方 MCP adapter 注入。
-    defaultEnabled: true,
-    listing: {
-      author: TCODE_AUTHOR,
-      category: "productivity",
-      displayName: "Image Search",
-      displayName_i18n: { "zh-CN": "搜图" },
-      description_i18n: { "zh-CN": "查找插图与参考配图。" },
-    },
-    name: "image-search",
-    requiredSeedPaths: [".mcp.json"],
-    rootCandidates: [
-      "packages/image-search-plugin",
-      "../image-search-plugin",
-      "../../image-search-plugin",
-      "../../../image-search-plugin",
-    ],
-    version: "0.1.1",
-  },
+  officePluginDefinition("documents", "docx", "0.2.1", "Word 文档"),
+  officePluginDefinition("pdf", "pdf", "0.2.2", "PDF 文档"),
+  officePluginDefinition("presentations", "pptx", "0.2.1", "演示文稿"),
+  officePluginDefinition("spreadsheets", "xlsx", "0.2.1", "电子表格"),
   {
     listing: {
       author: TCODE_AUTHOR,
@@ -263,6 +218,14 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       },
     },
     name: "ios-simulator",
+    runtimeTopLevelPaths: ["dist"],
+    requiredSeedPaths: [
+      ".tcode-plugin/plugin.json",
+      "package.json",
+      "dist/mcp/server.js",
+      "skills/ios-dev/SKILL.md",
+      "commands/ios-dev.md",
+    ],
     rootCandidates: [
       "packages/ios-simulator-plugin",
       "../ios-simulator-plugin",
@@ -282,6 +245,14 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       },
     },
     name: "restore-legacy-sessions",
+    requiredSeedPaths: [
+      ".tcode-plugin/plugin.json",
+      "skills/restore-legacy-sessions/SKILL.md",
+      "skills/restore-legacy-sessions/scripts/scan-legacy-sessions.mjs",
+      "skills/restore-legacy-sessions/scripts/restore-conversation.mjs",
+      "skills/restore-legacy-sessions/scripts/restore-message-parts.mjs",
+      "skills/restore-legacy-sessions/scripts/restore-store-writes.mjs",
+    ],
     rootCandidates: [
       "packages/restore-legacy-sessions-plugin",
       "../restore-legacy-sessions-plugin",
@@ -316,6 +287,10 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "skills/plugin-creator/scripts/marketplace-files.mjs",
       "skills/plugin-creator/scripts/upsert-dev-marketplace.mjs",
       "skills/plugin-creator/scripts/scaffold-files.mjs",
+      "skills/plugin-creator/scripts/lib.mjs",
+      "skills/plugin-creator/scripts/legacy-scaffold-files.mjs",
+      "skills/plugin-creator/scripts/legacy-upsert-dev-marketplace.mjs",
+      "skills/plugin-creator/scripts/legacy-marketplace-files.mjs",
       "skills/plugin-creator/scripts/validate-plugin.mjs",
       "skills/plugin-creator/references/plugin-json-spec.md",
       "skills/plugin-creator/references/installing-and-updating.md",
@@ -369,7 +344,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../tcode-guide-plugin",
       "../../../tcode-guide-plugin",
     ],
-    version: "0.2.0",
+    version: "0.3.0",
   },
   {
     // 产品决策：电脑控制回退为默认关闭，需用户在设置页显式开启。

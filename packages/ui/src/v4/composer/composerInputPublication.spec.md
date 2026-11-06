@@ -1,0 +1,7 @@
+# 输入法正文发布与生命周期草稿
+
+Lexical独占编辑器正文，React草稿只接收已发布Markdown。普通dirty update只序列化当前状态一次，正文相同不重复发布；IME候选阶段不序列化Markdown，只发布raw/trimmed布尔投影维持发送控件，compositionend最终更新或下一动画帧发布一次。新组合开始取消旧帧，卸载取消回调。
+
+切任务、工作区、关窗、提交前的草稿flush必须读取当前编辑器Markdown及JSON，不读可能落后的textRef。发送在任何await前读取同一编辑器事实并冻结原scope；只有权威接纳才清除原草稿。保留mention/inlineReference节点、附件与模型配置，失败保留正文。
+
+验收中文候选键不触发全量父级发布，结束同文不重复发布；composition中切任务/返回和关窗重开草稿正确；鼠标发送读取最终正文，首字符/清空/程序化插入正常。性能用真实逐键输入，与原生Microsoft Pinyin/TSF验收分开记录，合成composition不冒充原生IME。

@@ -148,7 +148,13 @@ sequenceDiagram
 
 video2code 与界面编辑器的完整内网分发、固定来源及验收要求见 [offline-plugins.spec.md](offline-plugins.spec.md)。
 
-Computer Use 以管理员发布的完整 zip 分发，沿用本节的发布、清单、下载和 SHA-256 校验接口，不增加专用运行服务。插件包包含 Windows x64 SDK、运行时、helper、原生模块、技能、文档及必需依赖，最低客户端版本为 0.0.11；安装后由用户显式启用。首次版本为 0.6.4，获准修复的文本选择、过期元素校验和粘贴时序以 0.6.5 发布，不替换相同版本的原包。插件、Hub 与客户端版本独立，来源组件的原版版本和鉴权限制作另行登记。
+Computer Use 以管理员发布的完整 zip 分发，沿用本节的发布、清单、下载和 SHA-256 校验接口，不增加专用运行服务。插件包含 Windows x64 SDK、运行时、helper、原生模块、技能、文档及必需依赖；安装后由用户显式启用。已发布 0.6.5（最低客户端 0.0.11、Electron 41.0.3）保持原字节，0.6.6 使用 ZCode 3.17.2 原始组件（最低客户端 0.0.18、Electron 44.7.0）。同版本不同字节拒绝发布，来源组件与分发版本分别记录。
+
+Hub 0.2.1 仅为这两个 Computer Use 版本保留兼容记录和真实 ZIP，不扩展其它插件的版本历史。发布从受校验 ZIP 内 `computer-use-runtime.json` 读取兼容字段，并验证声明文件哈希；0.6.5 还必须匹配固定原包 SHA-256。发布 0.6.6 前必须已有已验证的 0.6.5，旧数据库只有当前 0.6.5 时先校验其真实 ZIP 再登记，缺失或异常直接拒绝新发布，不删除旧记录或旧包。
+
+新客户端仅向内网 Hub 市场发送 `X-TCode-Plugin-Runtime` JSON 头：`appVersion` 来自已有 `TCODE_APP_VERSION`，`electronVersion` 来自 Main 实际进程经受控 `TCODE_HOST_ELECTRON_VERSION` 启动环境传给 Host/Agent 的事实，另含实际 `platform`、`arch`。独立 Node 不猜宿主，远端无此事实。这不是鉴权。缺失或畸形头选择 0.6.5；明确非 Windows x64 的有效请求不列出 Computer Use；Windows x64、客户端不低于 0.0.18 且 Electron 精确为 44.7.0 才选择已发布的 0.6.6，其余选择旧包。不得依赖旧客户端不认识的最低版本字段阻止其更新。清单响应带 `Vary: X-TCode-Plugin-Runtime`，禁止中间缓存跨能力复用。
+
+兼容选择先识别 Node 的平台与架构字段，再检查现代客户端所需的版本事实。远端或独立 CLI 清除宿主 Electron 环境后仍发送实际平台与架构：可识别的非 Windows x64 不列出 Computer Use；Windows x64 缺少 Electron 事实仍选择 0.6.5。无法识别平台或架构的缺失、畸形头按旧端处理，不从缺少 Electron 信息推断为 Windows。
 
 Hub 托管管理员发布的插件包，客户端把它当作默认登记的第二个市场（id 固定为 `tcode-hub`），
 用户无需手工添加市场源即可在插件商店的「公开」分段看到并安装这些插件。
@@ -159,12 +165,12 @@ Hub 托管管理员发布的插件包，客户端把它当作默认登记的第�
   以及 `source`：`{ "source": "url", "type": "zip", "url": "<对外地址>/marketplace/plugins/<名称>/<sha256>.zip", "sha256": "<64 位十六进制>" }`；
   发布时指定了压缩包内子目录则追加 `path`。清单不含 `icon`（内网站点为 http，客户端只加载 https 图标），
   商店使用默认图标。
-- `GET|HEAD /marketplace/plugins/<名称>/<sha256>.zip`：只提供数据库中登记的当前版本；
+- `GET|HEAD /marketplace/plugins/<名称>/<sha256>.zip`：提供数据库中登记的当前版本；Computer Use 额外允许这两个已登记兼容版本；
   文件内容按 sha256 寻址，因此 `Cache-Control: public, max-age=31536000, immutable`。
   名称或哈希格式非法返回 400，未登记返回 404。
 - 客户端下载 zip 后按清单中的 `sha256` 校验；Hub 侧发布时计算该值，客户端拒绝任何不匹配的包。
 - 客户端打开商店时按需刷新清单（缓存超过 1 分钟才请求）。同名插件被替换或下架后，旧包地址立即失效，
-  仍持有旧清单的客户端在下一次刷新前安装会得到 404，刷新后恢复；这是内容寻址下有意的取舍，不保留历史版本。
+  仍持有旧清单的客户端在下一次刷新前安装会得到 404，刷新后恢复；除 Computer Use 必要兼容版本外，不保留其它插件历史版本。
 - 为让客户端接受内网 http 下载地址，客户端的 zip 来源校验在「HTTPS 或回环地址」之外，
   额外允许与客户端服务端点同源的 http 地址（端点即 Hub 自身）；其它 http 地址仍被拒绝，
   以避免第三方市场借插件下载探测内网。
@@ -178,7 +184,7 @@ Hub 托管管理员发布的插件包，客户端把它当作默认登记的第�
   否则要求只有唯一顶层目录（GitHub 下载的仓库压缩包即此形态）并取该目录；
 - 插件清单依次查找 `.tcode-plugin/plugin.json`、`.claude-plugin/plugin.json`、`.codex-plugin/plugin.json`，
   必须是 JSON 对象且 `name` 匹配 `^[a-z0-9][a-z0-9._-]{0,127}$`，`version` 缺省为 `0.0.0`；
-- 插件名以清单中的 `name` 为准，同名再次发布即替换为新包并删除旧包文件。
+- 插件名以清单中的 `name` 为准，同名再次发布即替换为新包并删除旧包文件；Computer Use 的两个已登记兼容包例外保留，下架时一并删除。
 
 ### 模型配置
 
@@ -563,8 +569,8 @@ CLI 是始终可用的管理入口（不依赖 `HUB_ADMIN_TOKEN`）；网页管�
 不一致时直接拒绝，不假装验证过）。它使用带时间戳的独立标签、容器名与隔离目录，只清理自己创建的容器与镜像。
 冒烟另建同名的专用 `--internal` 网络，测试结束后回收，不使用或修复宿主机默认 `docker0`，
 避免默认桥接不可用时中断验收，也避免改动已有服务的网络。容器不发布宿主机端口，所有探测由 `docker exec` 执行。
-测试数据默认绑定到仓库根 `.codex-runtime/hub-smoke/<时间戳>/`，不创建命名卷；可用 `--data-dir <目录>` 指定
-同一根目录下的其它隔离位置。脚本不删除数据目录，便于检查失败证据与统一清理，目录必须位于 `.codex-runtime/` 内。
+测试数据默认绑定到仓库根 `.agent-runtime/hub-smoke/<时间戳>/`，不创建命名卷；可用 `--data-dir <目录>` 指定
+同一根目录下的其它隔离位置。脚本不删除数据目录，便于检查失败证据与统一清理，目录必须位于 `.agent-runtime/` 内。
 检查逻辑由 `scripts/image-package/smokeChecks.mjs` 经 `docker cp` 放进容器，再用 `docker exec` 执行，
 不依赖宿主机的端口转发，也避免了 Windows 与 WSL 之间的命令行转义问题：
 

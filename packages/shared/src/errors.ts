@@ -27,6 +27,19 @@ export interface NormalizedUnknownError {
   code?: string;
 }
 
+/** 当前远端连接边界可稳定识别的失败，不包含设备或Host业务状态。 */
+export const REMOTE_CONNECTION_ERROR_CODES = [
+  "remote-authentication-failed",
+  "remote-authentication-unsupported",
+  "remote-connection-unknown",
+] as const;
+export type RemoteConnectionErrorCode = (typeof REMOTE_CONNECTION_ERROR_CODES)[number];
+
+/** 仅用于跨Host/RPC边界保留已知分类；其它错误继续原有中文提示。 */
+export function isRemoteConnectionErrorCode(value: unknown): value is RemoteConnectionErrorCode {
+  return typeof value === "string" && REMOTE_CONNECTION_ERROR_CODES.some((code) => code === value);
+}
+
 export const TCODE_FILE_LOCK_TIMEOUT_ERROR_CODE = "TCODE_FILE_LOCK_TIMEOUT" as const;
 
 export function stringifyUnknownValue(value: unknown): string {

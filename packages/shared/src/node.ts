@@ -36,3 +36,8 @@ export {
 export * from "./node/networkCapture.js";
 export { resolveAdditionalDirectoryNamespaces } from "./node/additionalDirectoryNamespaces.js";
 export { deriveSessionCreationId } from "./node/sessionCreationId.js";
+export { getAgentUserInstructionsFilePath } from "./node/userInstructionsPath.js";
+export {
+  hasLegacyOfficeSkillDisabledPath,
+  type OfficialOfficeSkillPath,
+} from "./node/officeSkillCompatibility.js";

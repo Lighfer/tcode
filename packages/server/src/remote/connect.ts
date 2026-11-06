@@ -6,6 +6,7 @@ import { RemoteServiceAccess } from "@tcode/client";
 import {
   SERVICE_AUTHORITY_MODE_ENV,
   TCODE_APP_VERSION_ENV,
+  TCODE_HOST_ELECTRON_VERSION_ENV,
   TCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
   TCODE_DYNAMIC_WORKFLOW_MODE_ENV,
   formatLogPrefix,
@@ -375,6 +376,8 @@ function buildRemoteServerCommand(
 ): string {
   const envParts = [
     `${SERVICE_AUTHORITY_MODE_ENV}="desktop-attached-remote"`,
+    // 远端Node不拥有本机Electron宿主，覆盖远端shell遗留值使插件兼容选择保持legacy。
+    `${TCODE_HOST_ELECTRON_VERSION_ENV}=''`,
     'TCODE_SERVER_RUNTIME_ROOT="$HOME/.tcode/server"',
   ];
   for (const [key, value] of Object.entries(

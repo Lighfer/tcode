@@ -290,27 +290,32 @@ async function stopLocalBashBackgroundTask(
 
 export async function cancelRunningRuntimeBackgroundTasks(
   this: AgentRuntimeInternal,
-  input: { reason: "subagent_cancelled"; traceContext?: TraceContext },
+  input: { reason: "subagent_cancelled" | "session_closed"; traceContext?: TraceContext },
 ): Promise<void> {
-  if (this.config.taskType !== "subagent_child") return;
+  if (input.reason === "subagent_cancelled" && this.config.taskType !== "subagent_child") return;
   const traceContext = input.traceContext ?? this.rootTraceContext;
   const tasks = Object.values(this.runtimeTaskRegistry.all()).filter(
     (task) =>
       task.type === "local_bash" && task.isBackgrounded === true && task.status === "running",
   );
 
-  for (const task of tasks) {
-    this.logger?.info?.("Cancelling subagent background task during runtime cleanup", {
-      ...traceContextToLogContext(traceContext),
-      event: "runtime.background_task.cleanup_cancel",
-      module: "core.runtime",
-      reason: input.reason,
-      taskId: task.taskId,
-    });
-    await this.stopBackgroundTask(task.taskId, {
-      traceContext,
-    });
-  }
+  // 一个执行端口停止失败不能跳过其他所属进程；全部结算后统一暴露失败。
+  const results = await Promise.allSettled(
+    tasks.map(async (task) => {
+      this.logger?.info?.("Cancelling subagent background task during runtime cleanup", {
+        ...traceContextToLogContext(traceContext),
+        event: "runtime.background_task.cleanup_cancel",
+        module: "core.runtime",
+        reason: input.reason,
+        taskId: task.taskId,
+      });
+      await this.stopBackgroundTask(task.taskId, {
+        traceContext,
+      });
+    }),
+  );
+  const errors = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+  if (errors.length) throw new AggregateError(errors, "后台任务资源释放失败");
 }
 
 export function buildBackgroundTaskPayload(

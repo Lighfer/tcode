@@ -24,6 +24,7 @@ export interface ModelExecutor {
 }
 
 export interface CreateModelOptions {
+  requestCapabilities?: Model["requestCapabilities"];
   providerId: ModelProviderId;
   modelId: ModelId;
   displayName?: string;
@@ -37,7 +38,9 @@ export function createModel(input: CreateModelOptions): Model {
   return new ExecutableModel(input);
 }
 
+/** 绑定模型选项与协议能力，复用既有执行器；派生 bind 不改变模型身份或请求能力。 */
 class ExecutableModel implements Model {
+  readonly requestCapabilities?: Model["requestCapabilities"];
   readonly providerId: ModelProviderId;
   readonly modelId: ModelId;
   readonly displayName?: string;
@@ -47,6 +50,7 @@ class ExecutableModel implements Model {
   private readonly executor: ModelExecutor;
 
   constructor(input: CreateModelOptions) {
+    this.requestCapabilities = input.requestCapabilities;
     this.providerId = input.providerId;
     this.modelId = input.modelId;
     this.displayName = input.displayName;
@@ -63,6 +67,7 @@ class ExecutableModel implements Model {
       modelId: this.modelId,
       displayName: this.displayName,
       properties: this.properties,
+      requestCapabilities: this.requestCapabilities,
       optionSpecs: this.optionSpecs,
       options: { ...this.options, ...options },
       executor: this.executor,

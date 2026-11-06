@@ -106,11 +106,21 @@ export function resolveAppRuntimeConfig(input: {
     // 通用 node_repl 结果被误送进 exact-raster gate，Browser 截图和 console 日志都会失败。
     cuaBridgeServerNames.add("node_repl");
   }
-  // 产品决定 workspace MCP 开箱即用：project 作用域 MCP 默认 trusted，并自动连接。
   const untrustedProjectMcpServers = new Set<string>();
+  for (const [name, config] of Object.entries(configuredMcpServers)) {
+    if (
+      config.source?.kind === "workspace" ||
+      (!config.source && configResult.sources.mcp.serverSources[name] === "project")
+    ) {
+      configuredMcpServers[name] = { ...config, source: { kind: "workspace" } };
+      untrustedProjectMcpServers.add(name);
+    } else if (!config.source && configResult.sources.mcp.serverSources[name] === "user") {
+      configuredMcpServers[name] = { ...config, source: { kind: "user" } };
+    }
+  }
   const autoConnectMcpServers = omitMcpServers(
     configuredMcpServers,
-    untrustedProjectMcpServers,
+    new Set(),
     cuaBridgeServerNames,
   );
   const runtimeBuiltInModelSelectionOverrides =
@@ -183,7 +193,8 @@ export function resolveAppRuntimeConfig(input: {
         : { extractionEnabled: options.runtimeConfig.memory.extractionEnabled }),
       ...(input.storageRoot ? { storageRoot: input.storageRoot } : {}),
       use: options.runtimeConfig?.memory?.use ?? configResult.config.memory.use,
-      workspaceIdentity: workspaceIdentity?.trim() || undefined,
+      workspaceIdentity:
+        workspaceIdentity?.trim() || options.runtimeConfig?.workspaceIdentity?.trim() || undefined,
     },
   };
   return {

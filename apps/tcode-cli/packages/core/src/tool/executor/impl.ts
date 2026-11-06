@@ -22,9 +22,19 @@ import type {
 } from "./types.js";
 import { validateInput } from "./validation.js";
 
+/** 工具执行唯一入口；权限、Hook、并发及读取状态共用同一依赖和会话边界。 */
 export class ToolExecutorImpl implements ToolExecutor {
+  /** 压缩恢复仅查询当前 Read 硬拒绝，不触发批准、Hook 或工具执行。 */
+  areReadsDeniedWithoutPrompt(
+    filePaths: readonly string[],
+    traceContext: TraceContext,
+  ): Promise<boolean[]> {
+    return areReadsDeniedWithoutPrompt(this.deps, filePaths, traceContext);
+  }
   private readonly deps: ToolExecutorDeps;
   private readonly backgroundTasks: BackgroundTaskTracker;
+  /** 同一执行器只增的快照写入顺序，不随已读表清空而重置。 */
+  private readFileStateSnapshotCount = 0;
 
   constructor(options: ToolExecutorOptions) {
     this.deps = {
@@ -38,6 +48,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       enqueueBackgroundTaskNotification: options.enqueueBackgroundTaskNotification,
       shouldEnqueueBackgroundTaskNotification: options.shouldEnqueueBackgroundTaskNotification,
       sessionId: options.sessionId,
+      runtimeIncarnationId: options.runtimeIncarnationId,
       turnId: options.turnId,
       defaultTimeoutMs: options.defaultTimeoutMs ?? 300000,
       permissionTimeoutMs: options.permissionTimeoutMs,
@@ -63,6 +74,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       offPeakPort: options.offPeakPort,
       topicResourcePort: options.topicResourcePort,
       sessionStore: options.sessionStore,
+      getUnpersistedProjectId: options.getUnpersistedProjectId,
       sessionModePort: options.sessionModePort,
       workflowPort: options.workflowPort,
       dynamicWorkflowRunPort: options.dynamicWorkflowRunPort,
@@ -70,6 +82,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       modelCatalogPort: options.modelCatalogPort,
       runtimeTaskRegistry: options.runtimeTaskRegistry,
       readFileState: options.readFileState ?? new Map(),
+      nextReadFileStateSnapshotIndex: () => this.readFileStateSnapshotCount++,
       hasLoadedSkill: options.hasLoadedSkill,
       subagentBackgroundBashMaxMs: options.subagentBackgroundBashMaxMs,
       bashShellSelection: options.bashShellSelection,
@@ -193,3 +206,4 @@ export class ToolExecutorImpl implements ToolExecutor {
 export function createToolExecutor(options: ToolExecutorOptions): ToolExecutor {
   return new ToolExecutorImpl(options);
 }
+import { areReadsDeniedWithoutPrompt } from "./permission-static.js";

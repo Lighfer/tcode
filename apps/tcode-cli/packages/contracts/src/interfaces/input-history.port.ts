@@ -34,6 +34,8 @@ export interface RecordInputHistoryInput {
 export interface RecallPreviousInputHistoryInput {
   projectID: ProjectId;
   skip?: number;
+  /** 旧项目ID有损时，仅用完整绑定workspace证明关联会话历史归属；不认领无session旧行。 */
+  workspace?: { workspacePath: string; workspaceIdentity?: string };
 }
 
 export interface InputHistoryStorePort {

@@ -1,5 +1,5 @@
 // `plugins/listUiSurfaces`：工作区级只读投影，
-// 返回已启用插件清单 `ui.surfaces[]` 的合法条目。与 plugin-reference-catalog.ts 同因分文件：plugins.ts 已近门禁。
+// 默认返回已启用插件；管理页可读取禁用声明，不启动MCP或Helper。
 import {
   tcodePluginsListUiSurfacesParamsSchema,
   type TCodePluginUiSurface,
@@ -11,11 +11,12 @@ import { parseParams, type TCodeProtocolAgentServerContext } from "./server-type
 
 export function listPluginUiSurfacesFromPlugins(
   plugins: readonly PluginMetadata[],
+  includeDisabled = false,
 ): TCodePluginUiSurface[] {
   const surfaces: TCodePluginUiSurface[] = [];
   for (const plugin of plugins) {
     // 禁用插件没有运行时 MCP，入口不可用；解析仍保留在 metadata 里供管理页展示。
-    if (!plugin.enabled) continue;
+    if (!includeDisabled && !plugin.enabled) continue;
     for (const surface of plugin.uiSurfaces ?? []) {
       surfaces.push({
         pluginId: plugin.id,
@@ -41,5 +42,5 @@ export async function listPluginUiSurfaces(
     logger: context.logger,
     workingDirectory: params.workspace.workspacePath,
   });
-  return { surfaces: listPluginUiSurfacesFromPlugins(outcome.plugins) };
+  return { surfaces: listPluginUiSurfacesFromPlugins(outcome.plugins, params.includeDisabled) };
 }

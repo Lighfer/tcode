@@ -78,6 +78,8 @@ export interface HostInitMessage {
   type: typeof HostMessageTypes.InitLocal;
   hostId?: string;
   databaseStartupId?: string;
+  /** Main窗口的实际浏览器资源身份，Host桥重建不能重新生成。 */
+  browserBackendIdentity?: { id: string; generation: number };
   deliveryKind?: TaskRealtimeHostDeliveryKind;
   deviceMid?: string;
   workspacePath?: string;
@@ -218,6 +220,7 @@ export function spawnHostProcess(
     handleBrowserExecuteRequest?: (params: {
       win: BrowserWindow;
       requestId: string;
+      controlScopeId?: string;
       browserId?: string;
       browserGeneration?: number;
       sessionId: string;
@@ -475,6 +478,7 @@ export function spawnHostProcess(
           ? handler({
               win,
               requestId,
+              controlScopeId: result.data.controlScopeId,
               browserId: result.data.browserId,
               browserGeneration: result.data.browserGeneration,
               sessionId: result.data.sessionId,

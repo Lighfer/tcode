@@ -114,7 +114,7 @@ Chromium 参数：
 
 ## 6. 辅助脚本
 
-辅助脚本、日志、截图、隔离数据与测试夹具均存放在仓库根 `.codex-runtime/` 下；测试进程的 `TEMP`、`TMP`
+辅助脚本、日志、截图、隔离数据与测试夹具均存放在仓库根 `.agent-runtime/` 下；测试进程的 `TEMP`、`TMP`
 也指向该目录。清理范围应仅包含本次生成的资料，构建产物只保留最新版。
 
 **捕获代理**（`netcap-proxy.mjs`，`node netcap-proxy.mjs 9556 proxy.jsonl`）：只记录目标并一律返回 502，不向任何外部转发。
@@ -245,6 +245,20 @@ for (const [host, count] of [...hosts].sort()) console.log(String(count).padStar
 - 已知曾被这套方法发现并修复的问题：Chromium 在 Session 创建后从公网下载拼写词典，
   见 `packages/desktop/src/main/desktopSpellcheckPolicy.ts`。同类的 Chromium 内置联网行为（组件更新、后台网络服务）
   需要在新版 Electron 升级后重新验证。
+- CLI 以 `--browser-use=headless` 启动时，Agent 用系统已安装的 Chrome 或 Edge 作为托管浏览器（`cdp` 后端）。
+  这个浏览器进程自身会访问厂商服务，属于已知外联，目前没有处理：
+  - 对照实验只用 Playwright 加与 CLI 相同的启动参数拉起浏览器并访问回环页面，不含任何 TCode 逻辑。
+    Chrome 156.0.8078.74 的 NetLog 出现 `clients2.google.com`、`update.googleapis.com`、`dl.google.com`、`www.gstatic.com`、
+    `accounts.google.com`、`www.google.com`、`content-autofill.googleapis.com`；
+    Edge 156.0.4314.58 出现 `edge.microsoft.com`、`www.bing.com`。两者的连接采样都看到 3 条非回环 443 连接，
+    进程均为浏览器自己的 NetworkService。
+  - 完整运行 CLI 时的进程树采样里，非回环 443 连接全部属于浏览器 NetworkService，CLI 自身与插件 MCP 进程没有
+    （300ms 轮询采样，不是网卡级抓包，可能漏掉瞬时连接）。
+  - Playwright 默认带的 `--disable-background-networking`、`--disable-component-update`、`--disable-sync` 不能阻止品牌版浏览器的这些请求。
+  - 桌面应用的应用内浏览器（Electron webview）不走这条路径，不受影响。
+  - 验证 headless 时，请把浏览器 NetworkService 进程的请求单独列为「浏览器自身外联」，不要与 TCode 进程的外联混在一起，
+    也不能把「应用代码没有主动发起」写成「没有外联」。可选的处置方案（改用自带 Chromium、用 `--host-resolver-rules` 屏蔽厂商服务域名等）
+    各有离线分发或版本维护成本，尚未决定。
 - 自动更新检查会请求 Hub 地址（默认 `192.168.9.164:51234`）。按本文的参数验证时，请求在解析阶段就被改写失败，
   连接采样里不会出现它，只能在 NetLog 里看到；不带 `--host-resolver-rules` 运行时，Hub 不可达则采样里应当出现该目标的连接尝试（推断，本次没有实测）。
   两种情况都属于允许清单，报告里按「Hub 地址」列出即可。

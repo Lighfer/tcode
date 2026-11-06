@@ -15,12 +15,24 @@ export function PluginUiToolCallView(props: PluginUiToolCallViewProps) {
       {...(props.surface ? { "data-plugin-ui-surface": props.surface } : {})}
     >
       {props.fallback}
-      {props.sidePaneActive ? (
+      {/* 握手前失败没有能力快照，仍须保留原卡片的错误与重试入口。 */}
+      {props.sidePaneActive || (!props.inlineAllowed && props.host.phase !== "error") ? (
         <div
           className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2 text-ui-sm text-foreground-subtle"
           data-testid="plugin-ui-side-pane-placeholder"
         >
-          <span>{props.openedLabel}</span>
+          <span>{props.sidePaneActive ? props.openedLabel : props.openLabel}</span>
+          {!props.sidePaneActive && props.onOpenSidePane ? (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid={TID_PLUGIN_UI_OPEN_SIDE_PANE}
+              onClick={props.onOpenSidePane}
+            >
+              <PanelRightOpenIcon className="size-4" />
+              {props.openLabel}
+            </Button>
+          ) : null}
         </div>
       ) : (
         <div className="relative">

@@ -98,7 +98,11 @@ export function Root(props: RootProps) {
          * 大会话消息动作里会出现大量 tooltip。Provider 如果跟随每个 tooltip 实例创建，
          * React 点击切换任务时会同步构造数量级相同的 Radix 上下文树；根层共享一次即可保留零延迟配置。
          */}
-        <ServiceProvider services={props.services}>
+        <ServiceProvider
+          services={props.services}
+          composerClientNamespace={props.composerClientNamespace}
+          terminalOwnerId={props.terminalOwnerId}
+        >
           <PlatformProvider platform={props.platform}>
             <HubMessageInboxProvider>
               <StoreProvider broadcastService={props.services.broadcastService}>
@@ -421,6 +425,8 @@ function RootInner({
     handleConnectRemote,
     handleReconnectRemoteWorkspace,
     handleRemoteWorkspaceTabsClosed,
+    removeRemoteProjectEntries,
+    restoreRemoteProjectEntries,
   } = useRemoteWorkspaceHistory({
     intl,
     services,
@@ -690,6 +696,7 @@ function RootInner({
       localWorkspacePath={localWorkspacePathForRemoteConnection}
       isWindowsDesktop={isWindowsDesktop}
       remoteWorkspaceSessions={remoteWorkspaceSessions}
+      onOpenHistory={(key) => handleReconnectRemoteWorkspace(key, { throwOnFailure: true })}
       open={remoteConnectionDialogOpen}
       onOpenChange={handleRemoteConnectionDialogOpenChange}
       onFlowActiveChange={setRemoteConnectionInProgress}
@@ -724,7 +731,12 @@ function RootInner({
     previousRemoteConnectionInProgressRef.current = remoteConnectionInProgress;
   }, [remoteConnectionInProgress, resetRemoteConnectionLogs]);
 
+  const remoteProjectEntryActions = {
+    remove: removeRemoteProjectEntries,
+    restore: restoreRemoteProjectEntries,
+  };
   const settingsLayerProps = {
+    remoteProjectEntryActions,
     isDesktop,
     isMacDesktop,
     isWindowsDesktop,
@@ -788,6 +800,7 @@ function RootInner({
         ) : null
       ) : (
         <RootWorkspaceContent
+          remoteProjectEntryActions={remoteProjectEntryActions}
           workspaceScopedServices={workspaceScopedServices}
           workspaceShellPath={workspaceShellPath}
           workspaceIdentity={workspaceShellIdentity}

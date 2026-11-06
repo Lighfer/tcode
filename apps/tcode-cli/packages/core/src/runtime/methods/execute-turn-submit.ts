@@ -1,3 +1,4 @@
+import { acceptSubmissionModelSelection } from "./submission-model-selection.js";
 import type { TurnState } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { ExecuteTurnOptions, TurnResult } from "../types.js";
@@ -19,6 +20,16 @@ export async function executeTurn(
   );
   return await enqueueCancellableRuntimeCommand<TurnResult, PromptRuntimeCommand>(this, {
     abortSignal: options?.abortSignal,
+    onCommandAccepted: () => {
+      void acceptSubmissionModelSelection(
+        this,
+        options?.intent,
+        options?.traceContext ?? this.rootTraceContext,
+        options?.modelExecution,
+      ).catch((error) =>
+        this.logger?.warn("已接纳输入的模型选择投影失败", { error: String(error) }),
+      );
+    },
     createCommand: ({ reject, resolve }) => ({
       attachments,
       createdAt: new Date(),

@@ -1,16 +1,19 @@
 import { spawn, execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
-import type { DockerConnectOptions } from "@tcode/shared";
+import type { DockerConnectOptions, RemoteConnectionErrorCode } from "@tcode/shared";
 import type {
   IRemoteBackend,
   RemoteEnvironment,
   RemoteUploadOptions,
   StdioStream,
 } from "@tcode/server/remote/backend.js";
-import { createCloseEventController } from "@tcode/server/remote/closeEvent.js";
 import {
-  isDockerAvailable,
+  createCloseEventController,
+  resolveRemoteExitCode,
+} from "@tcode/server/remote/closeEvent.js";
+import {
+  probeDockerDaemon,
   listDockerContainers,
   resolveDockerCommand,
   type DockerContainerInfo,
@@ -41,9 +44,11 @@ function buildDockerExecArgs(containerName: string, commandArgs: string[]): stri
   return ["exec", "-i", containerName, ...commandArgs];
 }
 
+/** 拥有本连接的一次性 Docker 命令与共享探测；失败探测可显式重试，不拥有全局 daemon。 */
 export class DockerBackend implements IRemoteBackend {
   private readonly dockerCommand = resolveDockerCommand();
   private readonly options: DockerConnectOptions;
+  private availabilityPromise: Promise<void> | null = null;
   private resolvedInfoPromise: Promise<ResolvedDockerInfo> | null = null;
 
   constructor(options: DockerConnectOptions) {
@@ -200,11 +205,12 @@ export class DockerBackend implements IRemoteBackend {
           onClose.fire(code);
         };
 
-        child.on("exit", (code) => {
-          fireOnce(code ?? 0);
+        // 被信号终止时 code 为 null，不能当作成功，见 resolveRemoteExitCode。
+        child.on("exit", (code, signal) => {
+          fireOnce(resolveRemoteExitCode(code, signal));
         });
-        child.on("close", (code) => {
-          fireOnce(code ?? 0);
+        child.on("close", (code, signal) => {
+          fireOnce(resolveRemoteExitCode(code, signal));
         });
 
         resolve({
@@ -240,11 +246,35 @@ export class DockerBackend implements IRemoteBackend {
     // Docker backend 的命令都是一次性子进程，没有常驻连接需要显式清理。
   }
 
+  async diagnoseExecFailure(): Promise<void> {
+    // exec 为了冷启动预算不预跑 daemon 探测（见 exec 注释），所以只在命令失败后探测一次。
+    // 丢弃之前成功的结果：daemon 可能在那之后停止，旧缓存会把这次失败误判成命令自身失败。
+    this.availabilityPromise = null;
+    await this.ensureAvailable();
+  }
+
   private async ensureAvailable(): Promise<void> {
-    const available = await isDockerAvailable();
-    if (!available) {
-      throw new Error("当前系统未检测到可用的 Docker 环境");
+    if (!this.availabilityPromise) {
+      // 同一backend的多条命令共用daemon探测，避免每次exec重复启动CLI；
+      // 失败清空promise，后续显式重试仍可重新检测。
+      this.availabilityPromise = probeDockerDaemon().catch((error: unknown) => {
+        this.availabilityPromise = null;
+        // Bug 原因：旧逻辑经 isDockerAvailable 只拿到 false，连接错误只剩“未检测到可用的
+        // Docker 环境”，无法区分 docker 未安装、daemon 未启动与 socket 权限不足。这里保留
+        // docker CLI 原因供详细信息与日志使用；显式标为未分类，避免原因里的 “permission
+        // denied” 等文本被归一化成“没有容器写入权限”这类不相符的分类。
+        const detail = error instanceof Error ? error.message.trim() : String(error);
+        throw Object.assign(
+          new Error(
+            detail
+              ? `当前系统未检测到可用的 Docker 环境：${detail}`
+              : "当前系统未检测到可用的 Docker 环境",
+          ),
+          { code: "remote-connection-unknown" satisfies RemoteConnectionErrorCode },
+        );
+      });
     }
+    await this.availabilityPromise;
   }
 
   private async resolveInfo(): Promise<ResolvedDockerInfo> {

@@ -42,6 +42,7 @@ import {
 } from "@/RemoteConnectionWizardChrome.js";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { RemoteConnectionHistoryList } from "@/remote-connection/RemoteConnectionHistoryList.js";
 import type { VariantProps } from "class-variance-authority";
 
 interface RemoteConnectionDialogProps {
@@ -62,6 +63,7 @@ interface RemoteConnectionDialogProps {
   onFlowRequestIdChange?: (requestId: string | null) => void;
   preferredKind?: RemoteTarget["kind"];
   preferredWslDistro?: string;
+  onOpenHistory?: (workspaceIdentity: string) => Promise<void>;
 }
 
 export function RemoteConnectionDialog({
@@ -82,6 +84,7 @@ export function RemoteConnectionDialog({
   onFlowRequestIdChange,
   preferredKind,
   preferredWslDistro,
+  onOpenHistory,
 }: RemoteConnectionDialogProps) {
   const { intl } = useTCodeIntl();
   const confirmDialog = useConfirmDialog();
@@ -496,18 +499,27 @@ export function RemoteConnectionDialog({
                 </div>
               ) : null}
 
-              <div className="w-full min-h-0 flex-1">
+              <div className="w-full min-h-0 flex-1 overflow-y-auto">
                 {currentStep === "kind" ? (
-                  <RemoteConnectionKindStep
-                    kind={kind}
-                    availableKinds={availableKinds}
-                    onKindChange={setKind}
-                    onCancel={() => closeDialog()}
-                    onNext={() => {
-                      resetFeedback();
-                      setCurrentStep("settings");
-                    }}
-                  />
+                  <div className="flex min-h-full flex-col gap-4">
+                    {onOpenHistory && remoteWorkspaceSessions.length > 0 ? (
+                      <RemoteConnectionHistoryList
+                        history={remoteWorkspaceSessions}
+                        onOpen={onOpenHistory}
+                        onSelected={() => applyOpenState(false)}
+                      />
+                    ) : null}
+                    <RemoteConnectionKindStep
+                      kind={kind}
+                      availableKinds={availableKinds}
+                      onKindChange={setKind}
+                      onCancel={() => closeDialog()}
+                      onNext={() => {
+                        resetFeedback();
+                        setCurrentStep("settings");
+                      }}
+                    />
+                  </div>
                 ) : null}
 
                 {currentStep === "settings" ? (

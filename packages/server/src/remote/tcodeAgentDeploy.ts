@@ -29,12 +29,56 @@ import {
   REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS,
 } from "@tcode/server/remote/tcodeAgentOfficialPluginAssets.js";
 import { repairLegacyRemoteOfficialPluginDirectoryPermissions } from "@tcode/server/remote/tcodeAgentOfficialPluginPermissionRepair.js";
+import { validateOptionalRemoteDirectory } from "@tcode/server/remote/remoteAssetOptionalDirectory.js";
 import {
   checkRemoteAssetComponentIdentity,
   writeRemoteAssetComponentMeta,
 } from "@tcode/server/remote/remoteAssetLiveIdentity.js";
 
 const REMOTE_AGENT_RUNTIME_BASE = `${REMOTE_BASE}/agents`;
+const AGENT_DIRECTORY_ASSETS = [
+  { relativePath: "provider", requiredFiles: ["tcode-builtin.json"] },
+  {
+    relativePath: "node-runtime/npm",
+    requiredFiles: ["package.json", "bin/npm-cli.js", "bin/npx-cli.js", "LICENSE"],
+  },
+];
+
+/** 内置模型配置、npm与Agent来自同一glm组件；健康SHA路径仍检查真实文件类型。 */
+async function installRemoteAgentDirectories(input: {
+  backend: IRemoteBackend;
+  installer: RemoteAssetInstaller;
+  platformArch: string;
+  remoteProviderDir: string;
+  repairOnly: boolean;
+  forceRefresh: boolean;
+}): Promise<void> {
+  for (const asset of AGENT_DIRECTORY_ASSETS) {
+    const remoteDir = `${input.remoteProviderDir}/${asset.relativePath}`;
+    if (input.repairOnly) {
+      // WSL的UNC存在性检查也接受目录；必须读取文件类型，避免坏入口永久跳过修复。
+      if (
+        await validateOptionalRemoteDirectory(
+          input.backend,
+          remoteDir,
+          asset.requiredFiles,
+          undefined,
+          "installed-copy",
+        )
+      )
+        continue;
+    }
+    await input.installer.installDirectory({
+      componentId: TCODE_AGENT_PROVIDER,
+      sourceRelativePath: `${TCODE_AGENT_RUNTIME.bundledResourceDir}/${input.platformArch}/${asset.relativePath}`,
+      remoteDir,
+      requiredRelativePaths: asset.requiredFiles,
+      // 旧归档确实无该目录时保兼容；新归档由构建requiredPaths严格保证。
+      optionalSource: true,
+      forceRefresh: input.forceRefresh,
+    });
+  }
+}
 
 export interface DeployTCodeAgentRuntimeOptions extends RemoteAssetDeployOptions {
   platformArch: string;
@@ -223,6 +267,14 @@ export async function deployTCodeAgentRuntime(
       loggers,
     })
   ) {
+    await installRemoteAgentDirectories({
+      backend,
+      installer: options.installer,
+      platformArch: options.platformArch,
+      remoteProviderDir,
+      repairOnly: true,
+      forceRefresh: false,
+    });
     return;
   }
 
@@ -266,6 +318,14 @@ export async function deployTCodeAgentRuntime(
     // 2) packages 替换成功后再安装编译产物 tcode.cjs（跨平台同一份，glm 组件里就是它）。
     await installBundle();
   }
+  await installRemoteAgentDirectories({
+    backend,
+    installer: options.installer,
+    platformArch: options.platformArch,
+    remoteProviderDir,
+    repairOnly: false,
+    forceRefresh: forceRefreshRuntimeAsset,
+  });
   // 3) 写入 wrapper（即 resolver 期望的 tcode-agent），用远端已部署的 node 执行 tcode.cjs。
   await deployRemoteAgentWrapper({
     backend,

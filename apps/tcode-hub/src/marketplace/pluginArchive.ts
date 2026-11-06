@@ -1,4 +1,9 @@
 import * as yauzl from "yauzl";
+import { createHash } from "node:crypto";
+import {
+  readComputerUseCompatibility,
+  type ComputerUseCompatibility,
+} from "./computerUseCompatibility.js";
 
 export const PLUGIN_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
@@ -25,6 +30,7 @@ interface PluginArchiveInfo {
   /** 仅当发布时显式指定了压缩包内的插件目录才有值。 */
   archivePath?: string;
   manifest: Record<string, unknown>;
+  computerUse?: ComputerUseCompatibility;
 }
 
 interface ArchiveIndex {
@@ -202,7 +208,40 @@ async function readArchiveInfo(
       throw new Error(`插件目录下没有插件清单（查找 ${MANIFEST_PATHS.join("、")}）`);
     }
     const { manifest, name, version } = parseManifest(await readEntryText(zip, manifestEntry));
-    return { name, version, manifest, ...(explicitPath ? { archivePath: explicitPath } : {}) };
+    const computerUse =
+      name === "computer-use"
+        ? await readComputerUseCompatibility({
+            version,
+            readText: async (path) => {
+              const entry = index.files.get(`${prefix}${path}`);
+              if (!entry) throw new Error(`Computer Use 缺少文件：${path}`);
+              return readEntryText(zip, entry);
+            },
+            hashFile: async (path) => {
+              const entry = index.files.get(`${prefix}${path}`);
+              if (!entry) throw new Error(`Computer Use 缺少文件：${path}`);
+              return new Promise<string>((resolveHash, reject) =>
+                zip.openReadStream(entry, (error, stream) => {
+                  if (error || !stream) {
+                    reject(error ?? new Error("读取插件文件失败"));
+                    return;
+                  }
+                  const hash = createHash("sha256");
+                  stream.on("data", (chunk) => hash.update(chunk));
+                  stream.once("error", reject);
+                  stream.once("end", () => resolveHash(hash.digest("hex")));
+                }),
+              );
+            },
+          })
+        : undefined;
+    return {
+      name,
+      version,
+      manifest,
+      ...(computerUse ? { computerUse } : {}),
+      ...(explicitPath ? { archivePath: explicitPath } : {}),
+    };
   } finally {
     zip.close();
   }

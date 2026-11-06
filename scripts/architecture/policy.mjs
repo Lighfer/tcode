@@ -183,8 +183,23 @@ export function isException(policy, rule, file, cwd) {
   return policy.exceptions.some(
     (exception) =>
       exception.rule === rule &&
+      // 有界行数例外只改变该精确文件的上限，不能作为无上限豁免。
+      !(rule === "max-file-lines" && exception.maxLines !== undefined) &&
       exception.paths.some(
         (pattern) => relative === pattern || relative.startsWith(pattern.replace(/\*\*$/, "")),
       ),
   );
+}
+
+/** 返回精确文件的已批准行数上限；未命中时沿用全局规则，不扩大目录范围。 */
+export function maxFileLinesFor(policy, file, cwd) {
+  const relative = posix(path.relative(cwd, file));
+  const bounded = policy.exceptions.find(
+    (entry) =>
+      entry.rule === "max-file-lines" &&
+      entry.paths.includes(relative) &&
+      Number.isSafeInteger(entry.maxLines) &&
+      entry.maxLines >= policy.global.maxFileLines,
+  );
+  return bounded?.maxLines ?? policy.global.maxFileLines;
 }

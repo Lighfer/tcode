@@ -1,3 +1,4 @@
+import { resolveSessionFallbackModelSelection } from "../input-admission.js";
 // queue 命令组：deleteQueueItem / editQueueItem / reorderQueueItem / setAutoDrain /
 // setFollowupMode / sendQueuedNow（原生重做，组文件样板见 session-flow.ts）。
 // 决策逻辑直驱 core（app 层 queue API，批1 已搬运）；queueItemId ≡ core 的
@@ -10,7 +11,7 @@ import type {
 } from "@tcode/shared/tcode-protocol-v4";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { inputIntentMetadataFromQueueItem } from "../input-intent.js";
-import { startPromptTurn } from "../prompt-turn.js";
+import { startPromptTurn, turnBackgroundAttributionOf } from "../prompt-turn.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost } from "../types.js";
 import {
@@ -25,14 +26,14 @@ import { commandExecutionContextOf } from "../executor.js";
 export { V4SessionIdleTimeoutError } from "./session-flow.js";
 
 /** sendQueuedNow 在投影里查不到该项原文（已被 drain/删除或 id 无效）→ 拒绝。 */
-class V4QueueItemTextUnavailableError extends Error {
+export class V4QueueItemTextUnavailableError extends Error {
   constructor(queueItemId: string) {
     super(`v4 sendQueuedNow queue item text unavailable: ${queueItemId}`);
     this.name = "V4QueueItemTextUnavailableError";
   }
 }
 
-class V4QueueItemReservedError extends Error {
+export class V4QueueItemReservedError extends Error {
   readonly reasonCode = "guard.queueItemReserved";
   constructor(queueItemId: string) {
     super(`v4 sendQueuedNow queue item already reserved: ${queueItemId}`);
@@ -48,7 +49,7 @@ class V4QueuePromotionCommitError extends Error {
   }
 }
 
-class V4QueueItemNotEditableError extends Error {
+export class V4QueueItemNotEditableError extends Error {
   readonly reasonCode = "guard.queueItemNotEditable";
   constructor(queueItemId: string) {
     super(`v4 queue item is not editable: ${queueItemId}`);
@@ -225,7 +226,14 @@ async function sendQueuedNow(
       throw new V4QueueItemReservedError(payload.queueItemId);
     }
     if (queueItem.kind === "compact") {
-      await startManualCompact(host, record, queueItem.sourceCommandId, foregroundPromotionLeaseId);
+      // 提升复用已持久化的 compact 意图；旧记录在此固定兼容会话选择。
+      const intent = inputIntentMetadataFromQueueItem(queueItem, queueItem.text);
+      intent.modelSelection ??= resolveSessionFallbackModelSelection(record);
+      await startManualCompact(host, record, {
+        inputId: queueItem.sourceCommandId,
+        foregroundPromotionLeaseId,
+        intent,
+      });
       leaseReleaseOwnedByBackground = true;
     } else if (queueItem.kind === "sendGoalCommand") {
       const intent = inputIntentMetadataFromQueueItem(queueItem, objective ?? queueItem.text);
@@ -251,6 +259,7 @@ async function sendQueuedNow(
         ...(preempted && !attachments?.length ? { inputPresentation: "user_steer" as const } : {}),
         intent,
         requireIdle: true,
+        ...turnBackgroundAttributionOf({ automationId: queueItem.automationId }),
         toolDisallowlist: queueItem.toolDisallowlist,
         ...(attachments ? { attachments } : {}),
       });

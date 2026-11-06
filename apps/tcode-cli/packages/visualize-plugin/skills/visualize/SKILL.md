@@ -31,7 +31,7 @@ Read this file in full before authoring. Reread truncated ranges in smaller call
 
 - Write only an HTML fragment: no `<!doctype>`, `<html>`, `<head>`, or `<body>`.
 - Write literal markup: use `<div class="card">Hi</div>` plus a real newline, never `<div class=\"card\">Hi</div>\n`. Never embed the fragment in an inline Python, JavaScript, or shell string. Read it back; rewrite literal `\"` or `\n`.
-- Keep CSS and JavaScript in the fragment only when base classes are insufficient. Load static resources only from the CDN allowlist. Never use `fetch`, XHR, WebSocket, or other API calls.
+- Keep CSS and JavaScript in the fragment only when base classes are insufficient. Load only bundled static resources through their exact host-mapped URLs. Never use `fetch`, XHR, WebSocket, or other API calls.
 - Give the fragment root a unique ID and select it with `document.getElementById(...)`. Never derive the root from `document.currentScript`; scripts may sit outside the root.
 - Keep visualizations under 1 MB. Aggregate, bin, downsample, reduce precision, or drop unused fields from large inline datasets.
 - Check that JavaScript has no undefined identifiers, every queried element exists, and the primary interaction updates the visual. The bundled `python3 scripts/render.py <absolute-fragment-path> [<destination>.html] [--serve]` can wrap a fragment as standalone HTML or temporarily serve it for browser inspection when a preview would help with layout, theme, or runtime behavior. The rendered preview places the fragment inside a sandboxed iframe: scope Playwright locators to `page.frameLocator("iframe")` and evaluation to that frame.
@@ -58,13 +58,13 @@ Read this file in full before authoring. Reread truncated ranges in smaller call
 ### External resources
 
 - Floating UI Core 1.7.3 / DOM 1.7.4, Lucide 1.17.0, and D3 7.9.0 are bundled. Keep their prescribed script URLs unchanged: the Desktop host resolves those exact URLs locally, and standalone export embeds the files. Use a literal `<script src="...">` for D3 so exports remain offline; do not add another copy or fetch a fallback. Other versions, query strings, libraries, fonts, and map data are not bundled by this rule.
-- The CSP allows only `cdnjs.cloudflare.com`, `esm.sh`, `cdn.jsdelivr.net`, `unpkg.com`, `fonts.googleapis.com`, `fonts.gstatic.com`, and `fonts.bunny.net`. Other origins are blocked and fail silently.
+- TCode resolves only the exact bundled library URLs locally. All other external scripts, styles, fonts, images, and network fallbacks are blocked; do not add Internet origins to CSP or download missing resources.
 
 ## Exporting an existing visualization
 
 - Keep the fragment as the editable inline source. When the user explicitly asks to save, export, or publish a visualization that is already shown in the conversation, render it with `python3 scripts/render.py <absolute-fragment-path> <destination>.html`.
 - Apply this export flow only when the user explicitly asks to turn the existing inline source or visualization into a website. For a general website request, build a new responsive site in the output directory or open project, without applying this skill's guidance.
-- Keep only `window.tcode.widgetState` and `window.tcode.setWidgetState` calls from window\.tcode.\* when exporting: the standalone wrapper supplies fallback state storage. Replace other host-only interactions before using the standalone HTML outside TCode.
+- Keep only `window.zcode.widgetState` and `window.zcode.setWidgetState` calls from window\.zcode.\* when exporting: the standalone wrapper supplies fallback state storage. Replace other host-only interactions before using the standalone HTML outside TCode.
 - The TCode inline host does not provide Sites publishing. Export standalone HTML when requested; use an available hosting workflow only when the user asks to publish.
 
 ## Runtime styles
@@ -97,14 +97,14 @@ Read this file in full before authoring. Reread truncated ranges in smaller call
 Choose the smallest composition that fits.
 
 - Prefer interaction detail over permanent panels, toolbars, repeated legends, or long stacks. Add only requested controls, use one mechanism per state, and never invent search, filter, or reset controls.
-- Keep filters, selections, and other presentation-only interactions local. For drill-down actions that ask TCode to investigate or explain selected data, call `await window.tcode.sendFollowUpMessage({ prompt, title })`, where the optional `title` is a concise confirmation-dialog heading of up to 250 characters. Include the selected values and requested investigation in the prompt, and label the action clearly.
-- For external destinations, use a normal `<a href="https://example.com/subscribe">` link. If a button needs scripted handling, call `await window.tcode.openExternal({ href })` from its user click handler; see [API](references/api.md#external-links). Use an absolute HTTP(S) URL. Keep `#fragment` links for navigation within the page.
+- Keep filters, selections, and other presentation-only interactions local. For drill-down actions that ask TCode to investigate or explain selected data, call `await window.zcode.sendFollowUpMessage({ prompt, title })`, where the optional `title` is a concise confirmation-dialog heading of up to 250 characters. Include the selected values and requested investigation in the prompt, and label the action clearly.
+- For external destinations, use a normal `<a href="https://example.com/subscribe">` link. If a button needs scripted handling, call `await window.zcode.openExternal({ href })` from its user click handler; see [API](references/api.md#external-links). Use an absolute HTTP(S) URL. Keep `#fragment` links for navigation within the page.
 - Show only metrics that explain the requested behavior. Put live values in control headers or on the visual before cards. Treat maxima as ceilings, not targets. Never invent qualitative scores, status cards, or secondary fact grids to fill space.
 
 ### Remembering inline interaction state
 
-- Read saved state from `window.tcode.widgetState` when rendering. Listen for `tcode:set_globals` and apply `event.detail.globals.widgetState` when present. Use defaults for missing or incompatible state.
-- After meaningful interactions, call `window.tcode.setWidgetState({ modelContent, privateContent }).catch(() => {})`. Updates are acknowledged after the host persists them. Both fields accept JSON or `null` and may be omitted (treated as `null`). Each call replaces the snapshot; keep it under 16 KiB. Never save on load or state events.
+- Read saved state from `window.zcode.widgetState` when rendering. Listen for `zcode:set_globals` and apply `event.detail.globals.widgetState` when present. Use defaults for missing or incompatible state.
+- After meaningful interactions, call `window.zcode.setWidgetState({ modelContent, privateContent }).catch(() => {})`. Updates are acknowledged after the host persists them. Both fields accept JSON or `null` and may be omitted (treated as `null`). Each call replaces the snapshot; keep it under 16 KiB. Never save on load or state events.
 - Put choices useful for follow-up questions in `modelContent`, UI details worth restoring in `privateContent`, and transient or recomputable values in memory. Only `modelContent` may reach the model: delivery is best-effort and not guaranteed across clients. Never rely on it; saving never starts a turn. No secrets or images.
 
 ### UI mockups
@@ -180,6 +180,8 @@ Choose the smallest composition that fits.
 
 - Let utilities own geometry, appearance, and interaction. Use the matching utility for every button and form control. Never restyle utilities, descendants, or pseudo-elements: no custom sizes, spacing, borders, radii, shadows, colors, or interaction states.
 
+Use the host typography scale: body and controls use the body size; h1 is body +4px, h2 +2px, h3–h6 the body size. Container radii step down xl → lg → md → sm through visible card/widget nesting. Layout wrappers do not add a level. Controls use the matching parent radius automatically. Primary controls are neutral; chart series and links retain their separate accent colors.
+
 ### Surfaces and layout
 
 - `.card`: The only card-like HTML surface. Use its base class unchanged for a necessary numeric summary, selected-item summary, or bounded interactive field. Before adding a fill, border, radius, or shadow to any layout container, either use `.card` or leave it transparent and unframed; never recreate card chrome on rows, panels, tiles, sections, or wrappers. Keep charts, maps, diagrams, tables, controls, and the whole visualization unframed. Never nest cards; show 2-4 summaries near the top only when useful. Structural groupings and repeated content are not bounded interactive fields. Organize them with layout or visual marks, not container chrome.
@@ -215,6 +217,7 @@ Choose the smallest composition that fits.
 
 - Place related inputs and buttons on one row, aligned at their vertical centers. Put labels and values on a separate row above them.
 - `.btn`: Use for a content-sized secondary action. Add `.btn-primary` for one main action per control group or `.btn-ghost` for low emphasis.
+- `.btn-secondary`: Use for a filled secondary action. `.btn-xs`, `.btn-sm`, `.btn-lg` select 20px, 24px, 32px heights; default is 28px. Touch targets retain their minimum size.
 - `.btn-block`: Add to a `.btn` only when the action should intentionally fill the available inline space. Never use it for ordinary row actions.
 - `<a>`: Use for links. Add `.btn` to style a link as a button.
 - `[data-tooltip]`: Use for concise supplementary plain text on static or dynamic triggers; the sandbox handles hover, focus, and touch and creates `.tooltip` elements. Keep essential content visible and triggers labeled. Never use `title`, custom markup, or initialization. Example: `<button type="button" data-tooltip="Reset view">Reset</button>`.
@@ -225,6 +228,7 @@ Choose the smallest composition that fits.
 - `.form-control`: Pair a native text, date, file, or color input—or a textarea—with `.form-label`.
 - `.form-control-color`: Add to `.form-control` for a compact native color input.
 - `.form-select`: Pair a native select with `.form-label`.
+- Ordinary fields use 36px height. Add `.form-control-sm` / `.form-select-sm` for compact 28px fields, or `.form-control-xs` / `.form-select-xs` for 24px inline fields. Keep default fields for ordinary forms.
 - `.form-range`: Pair a native range with a visible label; put its current value and units immediately before it.
 
 ### Tables
@@ -244,7 +248,7 @@ Choose the smallest composition that fits.
 
 ## Charts
 
-- Prefer inline SVG for simple charts and version-pinned approved-CDN libraries when native interaction, scales, legends, or layout materially improve the result.
+- Prefer inline SVG for simple charts and version-pinned locally bundled libraries at host-mapped URLs when native interaction, scales, legends, or layout materially improve the result.
 - Resolve theme colors before passing them to canvas or chart APIs that cannot parse CSS variables or `light-dark(...)`; redraw when the theme changes.
 - Use a tooltip unless it would distract from a simple, directly labeled chart. Keep chart-library tooltips and grouped legend interactions native; never replace them with a custom one-point tooltip. For SVG, attach `data-tooltip` directly to the real pointer-accessible mark and include its label, value, and units; the sandbox handles themed positioning, keyboard focus, and touch.
 - Animate transitions between chart states so lines and marks move to their new values, resampling paths when point counts differ. Do not animate initial appearance or use fade-only effects; never loop motion, and honor `prefers-reduced-motion`.
@@ -273,5 +277,5 @@ Choose the smallest composition that fits.
 
 - Emit inline references only when the Desktop context advertises Gen UI and supplies its session output directory; otherwise return an ordinary HTML artifact. Paths must be absolute on the executor, inside that session directory, with no symlinks or parent traversal. The host renders completed assistant messages only.
 - The frame starts at 240px, follows content height up to 10,000px, and has a host-compensated 5px paint gutter. These are implementation limits, not a target height or a reason to add padding. Secondary annotations are optional; there is no required footer.
-- `window.tcode` exposes widget state, state saving, follow-up messages, and `openExternal({ href })`. See [API](references/api.md) for external links, acknowledgement, cancellation, and Tweak object bindings. The standalone export supplies state fallback, not Agent access.
+- `window.zcode` exposes widget state, state saving, follow-up messages, and `openExternal({ href })`. See [API](references/api.md) for external links, acknowledgement, cancellation, and Tweak object bindings. The standalone export supplies state fallback, not Agent access.
 - Older Unicode references and `::visualize{path="..."}` references remain supported for historical replies. Generate the `::visualize` JSON reference described above for new replies.

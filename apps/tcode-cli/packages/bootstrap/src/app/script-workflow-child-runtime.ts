@@ -34,7 +34,7 @@ import {
   type WorkflowEscalatePort,
   type WorkflowSubmitPort,
 } from "@tcode/contracts";
-import { collectDisabledPaths } from "../skill-command-overrides.js";
+import { collectDisabledPaths, collectEnabledPaths } from "../skill-command-overrides.js";
 import { parseProviderQualifiedModelSelection } from "./provider-registry-selection.js";
 import type { TCodeAppOptions } from "./types.js";
 
@@ -234,6 +234,7 @@ function createRuntimeDeps(
     executionPort:
       deps.appOptions.executionPort ??
       createNodeExecutionAdapter({
+        logger: deps.logger,
         onToolExecResource: deps.appOptions.onToolExecResource,
         network: {
           httpProxy: deps.configResult.config.network.httpProxy,
@@ -287,6 +288,7 @@ export function createWorkflowChildSkillPort(
       extraRoots: deps.configResult.config.skills.roots,
       extraResolvedRoots: [...deps.pluginSkillRoots],
       // 脚本 workflow child runtime 不能绕过用户禁用的 SKILL.md 路径。
+      enabledPaths: collectEnabledPaths(deps.configResult.config.skillOverrides),
       disabledPaths: collectDisabledPaths(deps.configResult.config.skillOverrides),
     })
   );

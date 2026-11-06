@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { resolveExecutionState, type ExecutionState } from "@tcode/shared";
+import type { ExecutionState } from "@tcode/shared";
 import { readRuntimeExecutionState } from "../execution-state.js";
 import { persistForkSessionConfig, buildForkSessionConfigEntries } from "../fork-session-config.js";
 import {
@@ -58,6 +58,9 @@ import type {
 } from "../types.js";
 import { cloneModelSelection } from "../model-selection.js";
 import type { ModelSelection } from "@tcode/contracts";
+import { readRuntimeSessionProjectIdentity } from "../helpers/project-identity-upgrade.js";
+import { resolveForkModelSelection } from "../fork-model-selection.js";
+import { resolveForkExecutionState } from "../fork-execution-state.js";
 
 function stableForkError(message: string, context: Record<string, unknown> = {}): Error {
   return createCoreError(CoreErrorType.InvalidStateTransition, message, {
@@ -67,44 +70,6 @@ function stableForkError(message: string, context: Record<string, unknown> = {})
 }
 
 const MODEL_SELECTION_ENTRY_SUFFIX = ":runtime-model-selection";
-
-function modelSelectionFromMessage(message: MessageWithParts): ModelSelection | undefined {
-  if (message.info.role === "user") {
-    return message.info.modelSelection && cloneModelSelection(message.info.modelSelection);
-  }
-  if (!message.info.modelId || !message.info.providerId) return undefined;
-  return {
-    modelId: message.info.modelId,
-    providerId: message.info.providerId,
-    ...(message.info.reasoningLevel
-      ? { options: { reasoningLevel: message.info.reasoningLevel } }
-      : {}),
-  };
-}
-
-function resolveForkModelSelection(
-  runtime: AgentRuntimeInternal,
-  messages: readonly MessageWithParts[],
-  explicit?: ModelSelection,
-): ModelSelection | undefined {
-  if (explicit) return cloneModelSelection(explicit);
-  const historical = [...messages].reverse().map(modelSelectionFromMessage).find(Boolean);
-  const runtimeSelection = runtime.getSessionModelSelection();
-  const identity = historical ?? runtimeSelection;
-  if (!identity) return undefined;
-  const historicalOptions = historical?.options;
-  const reasoningLevel =
-    historicalOptions?.reasoningLevel ?? runtimeSelection?.options?.reasoningLevel;
-  return {
-    modelId: identity.modelId,
-    providerId: identity.providerId,
-    ...(reasoningLevel !== undefined
-      ? {
-          options: reasoningLevel !== undefined ? { reasoningLevel } : {},
-        }
-      : {}),
-  };
-}
 
 function buildModelSelectionEntry(
   childSessionId: SessionId,
@@ -598,11 +563,10 @@ async function commitAtomicConversationFork(
   const historicalInfo = [...options.messages]
     .reverse()
     .find((message) => message.info.role === "assistant")?.info;
-  // 保留原 stable fork 的历史权限选择，不能让新增 entry 把它覆盖成父任务当前权限。
-  const executionState =
-    kind === "selection_side_chat" || historicalInfo?.role !== "assistant"
-      ? currentExecutionState
-      : resolveExecutionState(historicalInfo);
+  const executionState = resolveForkExecutionState(
+    currentExecutionState,
+    historicalInfo?.role === "assistant" ? historicalInfo : undefined,
+  );
   // 辅助对话明确不复制 Goal target/verifier entries，不能仍将
   // 父消息的 goalBoundary 交给 strict fork clone，否则任意 Goal 状态都会要求不存在的
   // child-local identity。只移除用于 Goal 恢复的 boundary，保留父对话正文作为模型上下文。
@@ -810,7 +774,7 @@ export async function createSelectionSideConversation(
   if (!this.sessionStore?.commitForkBundle) {
     throw stableForkError("Selection side chat requires commitForkBundle");
   }
-  const parentSession = await this.sessionStore.getSession(this.sessionId);
+  const parentSession = await readRuntimeSessionProjectIdentity(this);
   if (!parentSession) throw stableForkError(`Session not found: ${this.sessionId}`);
   const parentMessages = await this.sessionStore.messages({ sessionID: this.sessionId });
   const activeMessages = forkSourceMessagesForSession(parentMessages, parentSession);
@@ -908,7 +872,7 @@ export async function forkConversationFromMessage(
     });
   }
 
-  const parentSession = await this.sessionStore.getSession(this.sessionId);
+  const parentSession = await readRuntimeSessionProjectIdentity(this);
   if (!parentSession) {
     throw createCoreError(CoreErrorType.SessionNotFound, `Session not found: ${this.sessionId}`, {
       context: {
@@ -1055,7 +1019,7 @@ export async function forkStableConversationAtMessage(
   if (!this.sessionStore?.commitForkBundle) {
     throw stableForkError("Stable fork requires commitForkBundle");
   }
-  const parentSession = await this.sessionStore.getSession(this.sessionId);
+  const parentSession = await readRuntimeSessionProjectIdentity(this);
   if (!parentSession) throw stableForkError(`Session not found: ${this.sessionId}`);
   const parentMessages = await this.sessionStore.messages({ sessionID: this.sessionId });
   const activeMessages = forkSourceMessagesForSession(parentMessages, parentSession);
@@ -1082,7 +1046,7 @@ export async function forkConversationBeforeMessage(
   if (!this.sessionStore?.commitForkBundle) {
     throw stableForkError("Fork requires a session adapter");
   }
-  const parentSession = await this.sessionStore.getSession(this.sessionId);
+  const parentSession = await readRuntimeSessionProjectIdentity(this);
   if (!parentSession) throw stableForkError(`Session not found: ${this.sessionId}`);
   const parentMessages = await this.sessionStore.messages({
     sessionID: this.sessionId,

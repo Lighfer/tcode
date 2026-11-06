@@ -3,15 +3,19 @@
 // ============================================================
 
 import { readFile, stat } from "node:fs/promises";
-import { arch, homedir, release } from "node:os";
+import { arch, release } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { formatLocalIsoDate } from "@tcode/contracts";
+import { USER_INSTRUCTIONS_MAX_BYTES } from "@tcode/shared";
+import { getAgentUserInstructionsFilePath } from "@tcode/shared/node";
 import type {
   ContextSourceDiagnostic,
   ContextSourcePort,
   ContextSourceRequest,
+  ContextSourceResolveOptions,
   ContextSourceSnapshot,
   EnvInfo,
+  GitContext,
   PackageManager,
   ProjectContext,
   ProjectType,
@@ -19,15 +23,16 @@ import type {
   ResolvedUserInstructions,
   UserInstructionsOptions,
 } from "@tcode/contracts";
-import { resolveGitSnapshot } from "./git-snapshot.js";
+import { findGitRoot, resolveGitSnapshot, resolveIsGitRepository } from "./git-snapshot.js";
 
 const DEFAULT_PRIORITY_FILES = ["AGENTS.md"];
-const DEFAULT_MAX_BYTES = 100 * 1024;
+const DEFAULT_MAX_BYTES = USER_INSTRUCTIONS_MAX_BYTES;
 
 export interface NodeContextSourceAdapterOptions {
   env?: NodeJS.ProcessEnv;
 }
 
+/** 读取当前宿主与工作区上下文的 adapter；环境与 Git 可独立刷新，用户指令仍由会话初始化加载。 */
 export class NodeContextSourceAdapter implements ContextSourcePort {
   private readonly env: NodeJS.ProcessEnv;
 
@@ -42,7 +47,11 @@ export class NodeContextSourceAdapter implements ContextSourcePort {
 
     const envInfo =
       request.envInfo ??
-      (await this.detectEnvInfo(workingDirectory, request.effectiveShellDisplayName));
+      (await this.detectEnvInfo(
+        workingDirectory,
+        request.effectiveShellDisplayName,
+        await resolveIsGitRepository(workingDirectory, projectRoot),
+      ));
     const userInstructions = request.userInstructions
       ? await resolveUserInstructions(
           {
@@ -67,21 +76,44 @@ export class NodeContextSourceAdapter implements ContextSourcePort {
     };
   }
 
-  private async detectEnvInfo(
-    workingDirectory: string,
-    effectiveShellDisplayName?: string,
+  async resolveEnvironment(
+    request: Pick<ContextSourceRequest, "workingDirectory" | "effectiveShellDisplayName">,
   ): Promise<EnvInfo> {
+    const workingDirectory = resolve(request.workingDirectory);
+    return {
+      ...this.hostEnvironment(workingDirectory, request.effectiveShellDisplayName),
+      isGitRepository: await resolveIsGitRepository(workingDirectory),
+    };
+  }
+
+  async resolveGitContext(
+    request: Pick<ContextSourceRequest, "workingDirectory">,
+    options?: ContextSourceResolveOptions,
+  ): Promise<GitContext> {
+    return resolveGitSnapshot(resolve(request.workingDirectory), options?.signal);
+  }
+
+  private hostEnvironment(workingDirectory: string, effectiveShellDisplayName?: string): EnvInfo {
     const shellPath = this.env.SHELL ?? this.env.ComSpec ?? this.env.COMSPEC ?? "";
     const shell = effectiveShellDisplayName ?? (shellPath ? basename(shellPath) : "unknown");
-    const gitSnapshot = await resolveGitSnapshot(workingDirectory);
     return {
       cwd: workingDirectory,
       platform: process.platform,
       shell,
       osVersion: `${process.platform} ${release()} ${arch()}`,
       nodeVersion: process.version,
-      ...gitSnapshot,
     };
+  }
+
+  private async detectEnvInfo(
+    workingDirectory: string,
+    effectiveShellDisplayName: string | undefined,
+    isGitRepository: boolean,
+  ): Promise<EnvInfo> {
+    // 修复原因：findProjectRoot 已经从同一个目录向上查找过 `.git`，快照里再查一遍，
+    // 每次 context 初始化都多做一轮 stat。是否在仓库由调用方先判断好传入。
+    const git = await resolveGitSnapshot(workingDirectory, undefined, isGitRepository);
+    return { ...this.hostEnvironment(workingDirectory, effectiveShellDisplayName), ...git };
   }
 }
 
@@ -234,17 +266,12 @@ async function findDefaultUserInstructionFile(
     return undefined;
   }
 
-  const filePath = join(resolveUserHomeDir(env), ".tcode", "AGENTS.md");
+  const filePath = getAgentUserInstructionsFilePath(env);
   if (await isFile(filePath)) {
     return { filePath, fileName: "AGENTS.md" };
   }
 
   return undefined;
-}
-
-function resolveUserHomeDir(env: NodeJS.ProcessEnv): string {
-  const envHome = env.HOME?.trim() || env.USERPROFILE?.trim();
-  return envHome && envHome.length > 0 ? envHome : homedir();
 }
 
 async function detectProjectContext(projectRoot: string): Promise<ProjectContext> {
@@ -318,23 +345,7 @@ async function detectProjectContext(projectRoot: string): Promise<ProjectContext
 }
 
 async function findProjectRoot(startDir: string): Promise<string | null> {
-  let current = resolve(startDir);
-
-  while (current !== dirname(current)) {
-    if (await hasGitMarker(current)) return current;
-    current = dirname(current);
-  }
-
-  return null;
-}
-
-async function hasGitMarker(directory: string): Promise<boolean> {
-  try {
-    await stat(join(directory, ".git"));
-    return true;
-  } catch {
-    return false;
-  }
+  return (await findGitRoot(resolve(startDir))) ?? null;
 }
 
 async function isFile(path: string): Promise<boolean> {

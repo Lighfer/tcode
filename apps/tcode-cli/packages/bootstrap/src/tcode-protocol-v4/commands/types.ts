@@ -51,6 +51,8 @@ export type V4StableForkTargetResolution =
  * 结构兼容：binder 直接把旧 record 对象透传进来；v4 自持会话注册表后由其提供同形对象。
  */
 export interface V4SessionRecordView {
+  /** 原记录的物理关闭事实；只有释放重试可继续访问。 */
+  retiring?: true;
   app: TCodeApp;
   /**
    * 会话根 traceContext（traceId 位于 sessionId 之上，对应整条任务链）。

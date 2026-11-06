@@ -1,3 +1,4 @@
+import type { CompactSummaryPersistenceOptions } from "./methods/compact-persistence.js";
 import type { BackgroundBashOutputResult } from "@tcode/shared";
 import type { RuntimeInputPresentation } from "@tcode/contracts";
 import type {
@@ -257,7 +258,7 @@ export interface AgentRuntimeTurnMethods {
     options: RuntimeBackgroundStopOptions,
   ): Promise<RuntimeBackgroundStopResult>;
   cancelRunningRuntimeBackgroundTasks(input: {
-    reason: "subagent_cancelled";
+    reason: "subagent_cancelled" | "session_closed";
     traceContext?: TraceContext;
   }): Promise<void>;
   hasRunningBackgroundTasks(): boolean;
@@ -361,11 +362,7 @@ export interface AgentRuntimeTurnMethods {
     summary: string,
     compactBoundary: CompactBoundaryPayload,
     traceContext: TraceContext,
-    options?: {
-      model?: Model;
-      operationId?: string;
-      postCompactReminderEntries?: readonly RuntimeMessageEntry[];
-    },
+    options?: CompactSummaryPersistenceOptions,
   ): Promise<void>;
   persistUserPrompt(
     messageID: MessageId,
@@ -399,7 +396,7 @@ export interface AgentRuntimeTurnMethods {
     messageID: MessageId;
     sessionId: SessionId;
     source: SyntheticUserMessageSource;
-    text: string;
+    text: string | readonly string[];
     traceContext: TraceContext;
     metadata?: Record<string, unknown>;
     visibility?: MessageVisibility;

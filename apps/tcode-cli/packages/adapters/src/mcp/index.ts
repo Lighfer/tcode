@@ -1,3 +1,16 @@
+import {
+  getStdioTransportPid,
+  getStdioTransportExitInfo,
+  isStdioTransportProcessAlive,
+} from "./stdio-transport-state.js";
+import { attachMcpStdioLogging, sanitizeMcpStdioStderr } from "./stdio-diagnostics.js";
+import { mcpRequestMeta } from "./request-context-meta.js";
+import {
+  applyMcpNodeFallbackEnv,
+  type McpNodeFallback,
+  type McpNodeFallbackProvider,
+} from "./node-fallback.js";
+export { createMcpNodeFallbackProvider, type McpNodeFallbackProvider } from "./node-fallback.js";
 import { createMcpAppConnectionIdentity } from "./connection-config.js";
 import { resolveHostNodeRuntime, resolvePluginNodeCommand } from "../host-node-runtime.js";
 import {
@@ -110,6 +123,7 @@ const DEFAULT_MCP_TIMEOUT_MS = 30_000;
 const MCP_PING_TIMEOUT_MS = 5_000;
 const MAX_MCP_VERSION_PROBE_TIMEOUT_MS = 5_000;
 const MCP_STDIO_STDERR_LOG_MAX_CHARS = 4_000;
+const MCP_STDIO_ERROR_MESSAGE_MAX_CHARS = 512;
 /**
  * span → request id 的暂存条数上限。正常情况下每条都会在同一次 tool call 结束时被取走，
  * 留下的只有无人认领的（如连接期请求），几十条足够，纯为防止长会话下无界增长。
@@ -117,6 +131,8 @@ const MCP_STDIO_STDERR_LOG_MAX_CHARS = 4_000;
 const MAX_TRACKED_SERVER_REQUEST_IDS = 64;
 
 export interface CreateMcpAdapterOptions {
+  /** stdio 连接使用的宿主解释器回退；缺省保持原连接行为。 */
+  nodeFallback?: McpNodeFallbackProvider;
   clientName?: string;
   clientVersion?: string;
   connectionContext?: McpConnectionContext;
@@ -242,8 +258,10 @@ function isSupportedElicitationMode(mode: unknown): boolean {
   return mode === undefined || (typeof mode === "string" && SUPPORTED_ELICITATION_MODES.has(mode));
 }
 
+/** 拥有各服务的SDK连接、物理资源与订阅；关闭等待在途创建，失败保留资源以供显式重试。 */
 class NodeMcpAdapter implements McpPort {
   private readonly adapterInstanceId = randomUUID();
+  private readonly nodeFallback?: McpNodeFallbackProvider;
   private readonly clientName: string;
   private readonly clientVersion: string;
   private readonly connectionContext?: McpConnectionContext;
@@ -277,6 +295,9 @@ class NodeMcpAdapter implements McpPort {
     Pick<McpServerStatus, "failureKind" | "serverRequestId">
   >();
   private readonly records = new Map<string, McpServerRecord>();
+  private closingStarted = false;
+  private closePromise?: Promise<void>;
+  private readonly closePhysicalResources = createMcpPhysicalResourceCloser();
   private readonly workingDirectory?: string;
   private readonly elicitation?: McpElicitationPort;
   private readonly notifications?: McpNotificationPort;
@@ -288,6 +309,7 @@ class NodeMcpAdapter implements McpPort {
   private readonly activeCallTraces = new Map<string, McpElicitationTrace>();
 
   constructor(options: CreateMcpAdapterOptions) {
+    this.nodeFallback = options.nodeFallback;
     this.clientName = options.clientName ?? "tcode";
     this.clientVersion = options.clientVersion ?? "0.0.0";
     this.connectionContext = options.connectionContext;
@@ -305,10 +327,15 @@ class NodeMcpAdapter implements McpPort {
     this.notifications = options.notifications;
   }
 
+  private assertOpen(): void {
+    if (this.closingStarted) throw new Error("MCP adapter 已关闭");
+  }
+
   async connectConfiguredServers(
     servers: Record<string, McpServerConfig>,
     options: McpConnectOptions = {},
   ): Promise<McpConnectionSnapshot> {
+    this.assertOpen();
     const startedAt = Date.now();
     const serverNames = Object.keys(servers);
     this.logger?.info("MCP configured servers connection started", {
@@ -370,6 +397,7 @@ class NodeMcpAdapter implements McpPort {
     config: McpServerConfig,
     options: McpConnectOptions = {},
   ): Promise<McpServerStatus> {
+    if (this.closingStarted) throw new Error("MCP adapter 已关闭");
     const startedAt = Date.now();
     const timeoutMs = config.timeoutMs ?? DEFAULT_MCP_TIMEOUT_MS;
     const generation = this.nextConnectionGeneration(name);
@@ -383,6 +411,8 @@ class NodeMcpAdapter implements McpPort {
       transport: config.type,
     });
     await this.closeRecord(name);
+
+    if (this.closingStarted) throw new Error("MCP adapter 已关闭");
 
     if (config.enabled === false) {
       const status = this.createStatus(config, "disabled");
@@ -461,6 +491,7 @@ class NodeMcpAdapter implements McpPort {
   // connected；设置页刷新读到的就是这份"无声死亡"的旧快照，看起来像刷新按钮没生效。
   // ping 是 MCP 基础协议方法，用它把 transport 存活性显式化。
   async pingServer(name: string, options: { timeoutMs?: number } = {}): Promise<boolean> {
+    this.assertOpen();
     const record = this.records.get(name);
     if (!record?.client || record.status.status !== "connected") {
       return false;
@@ -541,6 +572,7 @@ class NodeMcpAdapter implements McpPort {
     request: McpListResourcesRequest,
     options: McpCallToolOptions = {},
   ): Promise<McpListResourcesResult> {
+    this.assertOpen();
     const { record, deadline, timeoutMessage } = await this.resolveForResourceRequest(
       request.serverName,
       "resources/list",
@@ -563,6 +595,7 @@ class NodeMcpAdapter implements McpPort {
     request: McpListResourcesRequest,
     options: McpCallToolOptions = {},
   ): Promise<McpListResourceTemplatesResult> {
+    this.assertOpen();
     const { record, deadline, timeoutMessage } = await this.resolveForResourceRequest(
       request.serverName,
       "resources/templates/list",
@@ -592,6 +625,7 @@ class NodeMcpAdapter implements McpPort {
     request: McpResourceSubscriptionRequest,
     options: McpCallToolOptions = {},
   ): Promise<void> {
+    this.assertOpen();
     const { record, deadline, timeoutMessage } = await this.resolveForResourceRequest(
       request.serverName,
       "resources/subscribe",
@@ -677,14 +711,20 @@ class NodeMcpAdapter implements McpPort {
   }
 
   /** 断连重连后按登记表重放 subscribe（A3）；单条失败不影响其它。 */
-  private async replayResourceSubscriptions(serverName: string, client: McpClient): Promise<void> {
+  private async replayResourceSubscriptions(
+    serverName: string,
+    client: McpClient,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const uris = this.resourceSubscriptions.uris(serverName);
     if (uris.length === 0) return;
     if (!client.getServerCapabilities()?.resources?.subscribe) return;
     for (const uri of uris) {
+      signal?.throwIfAborted();
       try {
-        await client.subscribeResource({ uri });
+        await client.subscribeResource({ uri }, { signal });
       } catch (error) {
+        if (signal?.aborted) throw error;
         this.logger?.warn("MCP resource subscription replay failed", {
           event: "mcp.resource.subscribe",
           mcpServerName: serverName,
@@ -774,6 +814,7 @@ class NodeMcpAdapter implements McpPort {
     request: McpCallToolRequest,
     options: McpCallToolOptions = {},
   ): Promise<McpToolCallResult> {
+    this.assertOpen();
     const timeoutMs =
       options.timeoutMs ??
       this.records.get(request.serverName)?.config.timeoutMs ??
@@ -868,6 +909,7 @@ class NodeMcpAdapter implements McpPort {
     request: McpReadResourceRequest,
     options: McpCallToolOptions = {},
   ): Promise<McpReadResourceResult> {
+    this.assertOpen();
     const timeoutMs =
       options.timeoutMs ??
       this.records.get(request.serverName)?.config.timeoutMs ??
@@ -1429,14 +1471,25 @@ class NodeMcpAdapter implements McpPort {
     }
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise;
+    this.closingStarted = true;
+    const closing = this.closeAllRecords();
+    this.closePromise = closing;
+    void closing.catch(() => {
+      if (this.closePromise === closing) this.closePromise = undefined;
+    });
+    return closing;
+  }
+
+  private async closeAllRecords(): Promise<void> {
     const startedAt = Date.now();
     const serverCount = this.records.size;
-    for (const name of this.records.keys()) {
-      this.nextConnectionGeneration(name);
-    }
-    await Promise.all(Array.from(this.records.keys()).map((name) => this.closeRecord(name)));
-    this.records.clear();
+    await closeMcpAdapterRecords(
+      this.records,
+      (name) => this.nextConnectionGeneration(name),
+      (name) => this.closeRecord(name),
+    );
     this.connectionDiagnosticByServer.clear();
     this.logger?.info("MCP adapter closed", {
       durationMs: Date.now() - startedAt,
@@ -1519,8 +1572,21 @@ class NodeMcpAdapter implements McpPort {
     let transport: McpTransport | undefined;
     let failureKind: McpServerFailureKind =
       config.type === "stdio" ? "process_start_failed" : "network_unreachable";
+    // 保存原record，代际失效后仍需持有迟到资源，不能因map已切换而丢掉关闭重试依据。
+    const ownerRecord = this.records.get(name);
 
     try {
+      signal.throwIfAborted();
+      // shim 文件准备也属于连接期限；取消后不能继续创建迟到传输。
+      const nodeFallback =
+        config.type === "stdio" && this.nodeFallback
+          ? await withTimeout(
+              this.nodeFallback.resolve(),
+              timeoutMs,
+              `MCP 服务 ${name} 的 Node 回退准备超时`,
+              signal,
+            )
+          : undefined;
       const transportBundle = await this.createTransport(
         config,
         name,
@@ -1528,9 +1594,18 @@ class NodeMcpAdapter implements McpPort {
         oauthAuthorizationTimeoutMs,
         workingDirectory,
         signal,
+        nodeFallback,
       );
       transport = transportBundle.transport;
-      getRecentStderr = this.attachStdioLogging(name, transport);
+      if (ownerRecord) ownerRecord.transport = transport;
+      // factory 可能在取消后才返回；取得的transport仍需清理，但不得再启动SDK握手。
+      signal.throwIfAborted();
+      getRecentStderr = attachMcpStdioLogging(
+        name,
+        transport,
+        this.logger,
+        MCP_STDIO_STDERR_LOG_MAX_CHARS,
+      );
       client = new Client(
         {
           name: this.clientName,
@@ -1547,6 +1622,7 @@ class NodeMcpAdapter implements McpPort {
           },
         },
       );
+      if (ownerRecord) ownerRecord.client = client;
       this.installElicitationHandler(client, name);
       this.installNotificationHandlers(client, name);
       this.updateCurrentRecord(name, generation, {
@@ -1602,13 +1678,15 @@ class NodeMcpAdapter implements McpPort {
       this.connectionDiagnosticByServer.delete(name);
       this.records.set(name, {
         client,
+        abortController: ownerRecord?.abortController,
+        connecting: ownerRecord?.connecting,
         config,
         status,
         tools,
         transport,
       });
       // A3：重连（同一 adapter 实例）后按登记表重放订阅；首次连接登记表为空，直接跳过。
-      await this.replayResourceSubscriptions(name, client);
+      await this.replayResourceSubscriptions(name, client, signal);
       const mcpTransportPid = getStdioTransportPid(transport);
       const mcpProcessIdentity =
         mcpTransportPid != null && this.connectionContext
@@ -1692,7 +1770,7 @@ class NodeMcpAdapter implements McpPort {
           : undefined;
       if (trigger && authorizationCodeOAuthConfig && config.type !== "stdio") {
         // negotiation 失败时 SDK 已关闭 transport，不可复用；Phase 2 也不需要 transport。
-        await this.closeClientAndTransport(name, client, transport);
+        await this.closeClientAndTransport(name, client, transport, error);
         const outcome = await this.runInteractiveOAuthAuthorization({
           config,
           generation,
@@ -1878,16 +1956,26 @@ class NodeMcpAdapter implements McpPort {
     const displayMessage = responseDiagnostic?.serverRequestId
       ? `${message} - ${responseDiagnostic.serverRequestId}`
       : message;
+    const recentStderr = getRecentStderr?.();
+    // 子进程缺包等原因只写 stderr；附加同次脱敏证据，不据文本修改失败分类或重试。
+    const statusMessage =
+      config.type === "stdio"
+        ? [
+            sanitizeMcpStdioStderr(displayMessage).slice(0, MCP_STDIO_ERROR_MESSAGE_MAX_CHARS),
+            recentStderr,
+          ]
+            .filter(Boolean)
+            .join("\n\n")
+        : displayMessage;
     const status = this.createStatus(config, "failed", {
-      error: displayMessage,
+      error: statusMessage,
       failureKind,
       ...(responseDiagnostic?.serverRequestId
         ? { serverRequestId: responseDiagnostic.serverRequestId }
         : {}),
     });
-    const recentStderr = getRecentStderr?.();
     const mcpTransportPid = getStdioTransportPid(transport);
-    await this.closeClientAndTransport(name, client, transport);
+    await this.closeClientAndTransport(name, client, transport, error);
     if (!this.isCurrentConnection(name, generation)) {
       return this.records.get(name)?.status ?? status;
     }
@@ -1916,6 +2004,7 @@ class NodeMcpAdapter implements McpPort {
     _oauthAuthorizationTimeoutMs?: number,
     workingDirectory?: string,
     signal?: AbortSignal,
+    nodeFallback?: McpNodeFallback,
   ): Promise<{ transport: McpTransport }> {
     if (config.type === "stdio") {
       // Hub 插件与内置插件共用当前 Host 的解释器；无需终端另装 Node。
@@ -1927,10 +2016,13 @@ class NodeMcpAdapter implements McpPort {
           cwd: config.cwd
             ? resolve(workingDirectory ?? this.workingDirectory ?? process.cwd(), config.cwd)
             : (workingDirectory ?? this.workingDirectory),
-          env: {
-            ...buildMcpStdioEnv({ env: this.env, network: this.network }),
-            ...launch.env,
-          },
+          env: applyMcpNodeFallbackEnv(
+            {
+              ...buildMcpStdioEnv({ env: this.env, network: this.network }),
+              ...launch.env,
+            },
+            nodeFallback,
+          ),
           stderr: "pipe",
           ...(isOfficialAuthConfig(config) && config.official
             ? {
@@ -2087,35 +2179,19 @@ class NodeMcpAdapter implements McpPort {
     };
   }
 
-  private attachStdioLogging(name: string, transport: McpTransport): () => string | undefined {
-    const stderrBuffer = createBoundedTextBuffer(MCP_STDIO_STDERR_LOG_MAX_CHARS);
-    const stderr = (
-      transport as {
-        stderr?: { on(event: "data", handler: (chunk: Buffer) => void): void };
-      }
-    ).stderr;
-    stderr?.on("data", (chunk) => {
-      const text = chunk.toString("utf8");
-      stderrBuffer.append(text);
-      this.logger?.debug("MCP stdio stderr", {
-        event: "mcp.stdio.stderr",
-        mcpServerName: name,
-        stderr: sanitizeMcpStdioStderr(text).slice(0, MCP_STDIO_STDERR_LOG_MAX_CHARS),
-      });
-    });
-    return () => {
-      const text = stderrBuffer.read();
-      if (!text) return undefined;
-      // 生产日志里单独的 Connection closed 无法定位 stdio MCP 子进程退出原因。
-      // 只在失败事件附带尾部 stderr，并先脱敏，避免把凭据或高频输出写入生产日志。
-      return sanitizeMcpStdioStderr(text).slice(-MCP_STDIO_STDERR_LOG_MAX_CHARS);
-    };
-  }
-
   private async closeRecord(name: string): Promise<void> {
     const record = this.records.get(name);
     if (!record) return;
     record.abortController?.abort(new Error(`MCP server ${name} connection closed`));
+    const connecting = record.connecting;
+    if (connecting) {
+      // 只在外部关闭路径等待创建与内部清理；failConnection不能反向等待自己的connecting。
+      try {
+        await connecting;
+      } finally {
+        if (record.connecting === connecting) record.connecting = undefined;
+      }
+    }
     if (!record.client && !record.transport) return;
     await this.closeClientAndTransport(name, record.client, record.transport);
   }
@@ -2124,6 +2200,7 @@ class NodeMcpAdapter implements McpPort {
     name: string,
     client?: McpClient,
     transport?: McpTransport,
+    primaryError?: unknown,
   ): Promise<void> {
     const startedAt = Date.now();
     const mcpTransportPid = getStdioTransportPid(transport);
@@ -2131,26 +2208,17 @@ class NodeMcpAdapter implements McpPort {
     if (client) client.onclose = undefined;
     // MCP SDK close 只保证直接 stdio 子进程退出，npx/npm wrapper 拉起的 MCP server
     // 或 chrome-devtools-mcp watchdog 可能残留；这里先按进程树显式回收，再走 SDK close 清理协议状态。
-    await this.terminateStdioProcessTree(name, transport);
-
     try {
-      await client?.close();
-    } catch (error) {
-      this.logger?.debug("MCP client close failed", {
-        error: error instanceof Error ? error.message : String(error),
-        event: "mcp.client.close.failed",
-        mcpServerName: name,
-      });
-    }
-
-    try {
-      await transport?.close();
-    } catch (error) {
-      this.logger?.debug("MCP transport close failed", {
-        error: error instanceof Error ? error.message : String(error),
-        event: "mcp.transport.close.failed",
-        mcpServerName: name,
-      });
+      await this.closePhysicalResources(client, transport, (retry) =>
+        this.terminateStdioProcessTree(name, transport, retry),
+      );
+    } catch (cleanupError) {
+      // 连接主因与清理失败都必须可见，不能因新增真实关闭错误传播而覆盖首个异常。
+      if (primaryError !== undefined)
+        throw new AggregateError([primaryError, cleanupError], "MCP 连接失败且资源清理未完成", {
+          cause: primaryError,
+        });
+      throw cleanupError;
     }
     if (
       this.connectionContext &&
@@ -2171,9 +2239,16 @@ class NodeMcpAdapter implements McpPort {
     });
   }
 
-  private async terminateStdioProcessTree(name: string, transport?: McpTransport): Promise<void> {
+  private async terminateStdioProcessTree(
+    name: string,
+    transport?: McpTransport,
+    retry = false,
+  ): Promise<void> {
     const pid = getStdioTransportPid(transport);
-    if (pid == null) return;
+    if (pid == null) {
+      if (retry) throw new Error("MCP 进程树清理未完成且已失去根进程所有权，不能使用旧PID重试");
+      return;
+    }
 
     try {
       await terminateMcpStdioProcessTree(pid);
@@ -2187,6 +2262,7 @@ class NodeMcpAdapter implements McpPort {
         pid,
         status: "failed",
       });
+      throw error;
     }
   }
 
@@ -2283,31 +2359,6 @@ class NodeMcpAdapter implements McpPort {
       serverRequestId: extra.serverRequestId,
     };
   }
-}
-
-function mcpRequestMeta(request: McpCallToolRequest): Record<string, unknown> {
-  // nodeRepl.requestMeta 暴露。TCode 所有 MCP server 都可忽略这些扩展键；node_repl browser
-  // bridge 则以它们作为回到当前 BrowserControlPort session 的唯一关联依据。runtime_scope
-  // 不能从 child session id 猜测，必须由实际执行工具的 runtime 显式透传。
-  const requestContext = {
-    ...(request.trace ? { trace_id: request.trace.traceId } : {}),
-    ...(request.trace?.spanId ? { span_id: request.trace.spanId } : {}),
-    ...(request.trace?.parentSpanId ? { parent_span_id: request.trace.parentSpanId } : {}),
-    ...(request.trace?.sessionId ? { session_id: request.trace.sessionId } : {}),
-    ...(request.trace?.turnId ? { turn_id: request.trace.turnId } : {}),
-    ...(request.runtimeScope ? { runtime_scope: request.runtimeScope } : {}),
-    ...(request.workspacePath ? { workspace_path: request.workspacePath } : {}),
-    ...(request.workspaceIdentity ? { workspace_identity: request.workspaceIdentity } : {}),
-    ...(request.workspaceKey ? { workspace_key: request.workspaceKey } : {}),
-    ...(request.remoteSessionId ? { remote_session_id: request.remoteSessionId } : {}),
-    ...(request.clientMode ? { client_mode: request.clientMode } : {}),
-    ...(request.deliveryKind ? { delivery_kind: request.deliveryKind } : {}),
-    ...(request.turnId && !request.trace?.turnId ? { turn_id: request.turnId } : {}),
-  };
-  return {
-    ...requestContext,
-    "com.tcode/request-context": requestContext,
-  };
 }
 
 function resolveVersionNegotiationMode(config: McpServerConfig): VersionNegotiationMode {
@@ -2419,64 +2470,6 @@ function hasAuthorizationHeader(headers: Record<string, string> | undefined): bo
   return Object.keys(headers).some((name) => name.toLowerCase() === "authorization");
 }
 
-function createBoundedTextBuffer(maxChars: number): {
-  append(text: string): void;
-  read(): string;
-} {
-  let value = "";
-  return {
-    append(text: string) {
-      if (!text) return;
-      value = `${value}${text}`;
-      if (value.length > maxChars) {
-        value = value.slice(-maxChars);
-      }
-    },
-    read() {
-      return value;
-    },
-  };
-}
-
-function sanitizeMcpStdioStderr(text: string): string {
-  const sensitiveKey = String.raw`(?:api[_-]?key|access[_-]?key|secret(?:[_-]?key)?|private[_-]?key|token|password|passwd|pass|mysql_pass|mysql_password)`;
-  let result = text.replace(/(bearer\s+)[^\s"']+/gi, "$1[Redacted]");
-  result = result.replace(
-    /(\bauthorization\b\s*[:=]\s*)(bearer\s+)?[^\r\n]+/gi,
-    (_match, prefix: string, bearer: string | undefined) =>
-      `${prefix}${bearer ? "Bearer " : ""}[Redacted]`,
-  );
-  result = result.replace(new RegExp(`([?&]${sensitiveKey}=)[^&\\s]+`, "gi"), "$1[Redacted]");
-  result = result.replace(
-    new RegExp(`(["']${sensitiveKey}["']\\s*:\\s*)(["'])(?:(?!\\2).)*\\2`, "gi"),
-    "$1$2[Redacted]$2",
-  );
-  result = result.replace(
-    new RegExp(`(\\b${sensitiveKey}\\b\\s*[:=]\\s*)(["']?)[^\\s"',;)}]+`, "gi"),
-    "$1$2[Redacted]",
-  );
-  return result.replace(/([a-z][a-z0-9+.-]*:\/\/)[^:\s/@]+:[^@\s/]+@/gi, "$1[Redacted]@");
-}
-
-function getStdioTransportPid(transport?: McpTransport): number | undefined {
-  if (!(transport instanceof StdioClientTransport)) return undefined;
-  const pid = transport.pid;
-  return typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : undefined;
-}
-
-function getStdioTransportExitInfo(transport?: McpTransport):
-  | {
-      exitCode: number | null;
-      signal: NodeJS.Signals | null;
-    }
-  | undefined {
-  return transport instanceof ProcessTreeStdioClientTransport ? transport.processExit : undefined;
-}
-
-function isStdioTransportProcessAlive(transport?: McpTransport): boolean {
-  return transport instanceof ProcessTreeStdioClientTransport && transport.processAlive;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -2488,3 +2481,7 @@ function isPeerAnsweredError(error: unknown): boolean {
   if (error instanceof ProtocolError) return true;
   return isRecord(error) && typeof error.code === "number";
 }
+import {
+  closeMcpAdapterRecords,
+  createMcpPhysicalResourceCloser,
+} from "./physical-resource-close.js";

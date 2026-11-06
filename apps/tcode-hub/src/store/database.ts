@@ -121,6 +121,13 @@ const MIGRATIONS: readonly string[] = [
   // 仅追加分享静态快照列；旧分享保持空值，原始 rows 和摘要不重新计算。
   `ALTER TABLE shares ADD COLUMN content_blocks_json TEXT;
    ALTER TABLE shares ADD COLUMN content_blocks_sha256 TEXT;`,
+  // 只保留真实 Computer Use 两版本，现有 plugins 当前记录及其他业务数据不重写。
+  `CREATE TABLE computer_use_versions (
+     version TEXT PRIMARY KEY CHECK (version IN ('0.6.5', '0.6.6')),
+     sha256 TEXT NOT NULL UNIQUE,
+     record_json TEXT NOT NULL,
+     compatibility_json TEXT NOT NULL
+   );`,
 ];
 
 function migrate(db: HubDatabase): void {

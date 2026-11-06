@@ -1,7 +1,6 @@
+import { isHiddenReminderMessage } from "../helpers/conversation.js";
 import { restorePermissionGrantMarker } from "../helpers/permission-grant-resume.js";
 import { restoreSessionWorkMode } from "../session-work-mode.js";
-import { executionStateSchema, resolveExecutionState } from "@tcode/shared";
-import { SESSION_ENTRY_EXECUTION_STATE } from "@tcode/contracts";
 import {
   CoreErrorType,
   HookEventName,
@@ -36,6 +35,9 @@ import {
 import { resetProjectMemoryRecall } from "../helpers/project-memory-recall.js";
 import { restoreDynamicWorkflowActivationOnResume } from "./dynamic-workflow-activation.js";
 import { repairPersistedRemoteSessionPaths } from "../helpers/persisted-remote-session-path-repair.js";
+import { ensureSessionProjectIdentity } from "../helpers/project-identity-upgrade.js";
+import { restoreRuntimeExecutionState } from "../helpers/resume-execution-state.js";
+import { resolveWorkspaceBindingIdentity } from "../helpers/project.js";
 import {
   restoreWorkspaceCheckpointEntries,
   restoreWorkspaceFileRewindEntries,
@@ -64,16 +66,24 @@ export async function resumeFromStore(
       recoverable: true,
     });
   }
-  const session = await repairPersistedRemoteSessionPaths(this.sessionStore, persistedSession, {
-    onPersistenceFailure: (error) => {
-      this.logger?.warn("Session path repair persistence failed; using in-memory repair", {
-        ...traceContextToLogContext(traceContext),
-        errorMessage: error instanceof Error ? error.message : String(error),
-        event: "session.path_repair.persist_failed",
-        module: "core.runtime",
-        sessionId: this.sessionId,
-      });
+  const repairedSession = await repairPersistedRemoteSessionPaths(
+    this.sessionStore,
+    persistedSession,
+    {
+      onPersistenceFailure: (error) => {
+        this.logger?.warn("Session path repair persistence failed; using in-memory repair", {
+          ...traceContextToLogContext(traceContext),
+          errorMessage: error instanceof Error ? error.message : String(error),
+          event: "session.path_repair.persist_failed",
+          module: "core.runtime",
+          sessionId: this.sessionId,
+        });
+      },
     },
+  );
+  const session = await ensureSessionProjectIdentity(this.sessionStore, repairedSession, {
+    workspacePath: this.config.workspacePath ?? this.workspaceRoot,
+    workspaceIdentity: resolveWorkspaceBindingIdentity(this.config),
   });
 
   const messages =
@@ -111,7 +121,7 @@ export async function resumeFromStore(
 
   this.workingDirectory = session.directory;
   this.config.taskType = session.taskType;
-  if (this.config.memory) {
+  if (this.config.memory && !this.config.memory.workspaceIdentity?.trim()) {
     // Memory root 必须使用会话落盘时的 workspace identity，不能沿用进程启动 workspace。
     this.config.memory.workspaceIdentity = session.workspaceID
       ? String(session.workspaceID)
@@ -135,6 +145,8 @@ export async function resumeFromStore(
     workspaceRoot: this.workspaceRoot,
   });
   await this.ensureContextInitialized(traceContext);
+  this.sessionStartGitPrefetch = false;
+  this.repositoryRecheckPending = true;
   const recoveredCompactTimelineCount = await this.recoverInterruptedCompactTimelines(
     messages,
     traceContext,
@@ -148,6 +160,7 @@ export async function resumeFromStore(
     rewindKeptMessageIds,
     rewindTargetMessageId,
   });
+  refreshRestoredAnnouncements(this);
   announceSessionShellEnvironmentNoticeAfterResume(this, {
     persistedEnvInfo,
     restore: shellRestore,
@@ -181,29 +194,7 @@ export async function resumeFromStore(
   await restoreWorkspaceCheckpointEntries(this, traceContext);
   await restoreWorkspaceFileRewindEntries(this, traceContext);
   const restoredEvents = await this.eventStore.getEvents(this.sessionId);
-  const restoredModeEvents = restoredEvents.filter(
-    (event) =>
-      event.type === SessionEventType.SessionCreated ||
-      event.type === SessionEventType.SessionModeChanged,
-  );
-  const restoredMode =
-    restoredModeEvents.length > 0 ? this.eventReducer.reduce(restoredModeEvents).mode : undefined;
-  const resolvedMode = options?.modeOverride ?? restoredMode ?? session.permission?.mode;
-  if (resolvedMode !== undefined) {
-    // cold resume 会先把 checkpoint/rewind 等局部事件恢复到新的内存 eventStore。
-    // 这些事件不携带 mode，若仅按“存在任意事件”reduce，会用默认 build 覆盖 headless yolo。
-    // 只有权威 mode 事件能恢复历史值；本次 invocation 的显式/default mode 仍保持最高优先级。
-    Object.assign(this.config, resolveExecutionState({ mode: resolvedMode }));
-  }
-  // 会话自己的新记录优先于项目偏好；旧记录仅兼容读取，不批量回填。
-  const executionEntries = await this.sessionStore.sessionEntries?.({
-    sessionID: this.sessionId,
-    type: SESSION_ENTRY_EXECUTION_STATE,
-  });
-  const savedExecution = executionStateSchema.safeParse(executionEntries?.at(-1)?.data);
-  if (savedExecution.success && options?.modeOverride === undefined) {
-    Object.assign(this.config, savedExecution.data);
-  }
+  await restoreRuntimeExecutionState(this, session, restoredEvents, options);
   // onDemand 会话的工具面随记录恢复（launch.md「On demand: activation」）：entry 在场，或历史里
   // 有过 `/workflow` / 十个工具的调用。要在首轮之前完成，所以放在 resume 里而不是等下一次 turn。
   await restoreDynamicWorkflowActivationOnResume.call(this, messages);
@@ -215,7 +206,8 @@ export async function resumeFromStore(
     persistedMessages: messages,
   });
   this.turnNumber = activeMessages.filter(
-    (message) => message.info.role === "user" && !message.info.summary,
+    (message) =>
+      message.info.role === "user" && !message.info.summary && !isHiddenReminderMessage(message),
   ).length;
   this.sessionPersisted = true;
   await syncPersistedSessionTitleForResume.call(this, {
@@ -444,3 +436,4 @@ export function injectTargetStateIntoMessageHistory(
     ].join("\n"),
   );
 }
+import { refreshRestoredAnnouncements } from "./context-refresh.js";

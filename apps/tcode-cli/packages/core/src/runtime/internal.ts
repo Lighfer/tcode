@@ -64,6 +64,7 @@ import type { WorkspaceHookRuntimeAdmissionPort } from "../hooks/workspace-hook-
 export interface AgentRuntimeInternal
   extends AgentRuntimeCoreMethods, AgentRuntimeTurnMethods, AgentRuntimeHookMethods {
   sessionId: SessionId;
+  readonly runtimeIncarnation: Readonly<{ id: string; creationOrdinal: number }>;
   turnNumber: number;
   config: AgentRuntimeConfig;
   permissionService: PermissionService;
@@ -96,6 +97,10 @@ export interface AgentRuntimeInternal
   contextBuilder: ContextBuilder | null;
   contextInitialized: boolean;
   contextSourceSnapshot?: ContextSourceSnapshot;
+  /** 仅新会话首次公告可消费初始化Git；冷恢复不能把旧快照当作新探测。 */
+  sessionStartGitPrefetch?: boolean;
+  nonGitDirectories?: Set<string>;
+  repositoryRecheckPending?: boolean;
   latestContextBuildResult?: ContextBuildResult;
   memoryRoot?: string;
   memoryIndexContent?: string;
@@ -109,6 +114,18 @@ export interface AgentRuntimeInternal
   mcpPort?: McpPort;
   mcpStartupPromise?: Promise<McpConnectionSnapshot>;
   residencyBlockingWorkCount: number;
+  residencyBlockingWork: Set<Promise<unknown>>;
+  workChanged: Set<() => void>;
+  shutdownController: AbortController;
+  retirement?: Promise<void>;
+  resourceClose?: Promise<void>;
+  retirementEvent?: Promise<void>;
+  finishRuntimeRetirement(): Promise<void>;
+  ownedWorkClose?: Promise<void>;
+  readonly shutdownSignal: AbortSignal;
+  beginShutdown(): void;
+  closeOwnedWork(): Promise<void>;
+  closeBrowserSession(): Promise<void>;
   mcpInitialized: boolean;
   mcpToolsRegistered: boolean;
   /** 初始化 / 上次刷新时注册的 MCP 工具名与集合签名。 */

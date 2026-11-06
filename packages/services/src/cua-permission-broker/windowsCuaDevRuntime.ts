@@ -17,6 +17,8 @@ export interface WindowsCuaRuntime {
   addonPath: string;
   command: string;
   commandEnv: Record<string, string>;
+  /** 只由已校验插件版本派生，旧Helper不能接收不认识的新参数。 */
+  helperArgs?: readonly string[];
 }
 
 export interface WindowsCuaRuntimeFileSystem {
@@ -91,7 +93,7 @@ export async function resolveWindowsCuaRuntime(
   if (options.pluginRoot) {
     const descriptor = await resolveInstalledComputerUseRuntime({
       pluginRoot: options.pluginRoot,
-      clientVersion: options.clientVersion,
+      clientVersion: options.clientVersion ?? (options.env ?? process.env).TCODE_APP_VERSION,
       platform: options.platform,
       arch: options.arch,
       electronVersion: options.electronVersion,
@@ -102,6 +104,7 @@ export async function resolveWindowsCuaRuntime(
       addonPath: descriptor.nativeAddon,
       command: process.execPath,
       commandEnv: { ELECTRON_RUN_AS_NODE: "1" },
+      ...(descriptor.pluginVersion === "0.6.6" ? { helperArgs: ["--ghost-cursor-overlay"] } : {}),
     };
   }
 

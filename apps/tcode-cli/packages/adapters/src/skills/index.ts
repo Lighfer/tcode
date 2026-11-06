@@ -1,10 +1,14 @@
+import {
+  hasLegacyOfficeSkillDisabledPath,
+  matchesLegacyOfficeSkillRequest,
+} from "../office-compat.js";
 import { resolveSkillAlias } from "./alias.js";
 import { resolveHubSkillContent } from "@tcode/shared/node";
 // ============================================================
 // Node Skill Adapter
 // ============================================================
 
-import { realpathSync } from "node:fs";
+import { safeRealpathSync, normalizeSkillOverridePath } from "./override-path.js";
 import { open, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type {
@@ -41,20 +45,26 @@ export interface NodeSkillAdapterOptions extends SkillRootResolutionOptions {
   // 被禁用的 SKILL.md 绝对路径集合（来自 config.json 的 skill.<path>.enable=false）。
   // 命中的 skill 在发现阶段直接剔除，使 discover/load/inspect 全链路保持一致。
   disabledPaths?: Iterable<string>;
+  /** 当前路径显式启用，仅覆盖旧官方聚合路径的继承禁用。 */
+  enabledPaths?: Iterable<string>;
 }
 
 export class NodeSkillAdapter implements SkillPort {
   private readonly disabledPaths: ReadonlySet<string>;
+  private readonly enabledPaths: ReadonlySet<string>;
   private readonly pluginNameBySkillRoot = new Map<string, Promise<string | undefined>>();
 
   constructor(private readonly options: NodeSkillAdapterOptions = {}) {
+    this.enabledPaths = new Set(
+      Array.from(options.enabledPaths ?? [], (path) => normalizeSkillOverridePath(resolve(path))),
+    );
     this.disabledPaths = new Set(
       Array.from(options.disabledPaths ?? []).flatMap((path) => {
         const resolvedPath = resolve(path);
         const canonicalPath = safeRealpathSync(resolvedPath);
         return canonicalPath && canonicalPath !== resolvedPath
-          ? [resolvedPath, canonicalPath]
-          : [resolvedPath];
+          ? [normalizeSkillOverridePath(resolvedPath), normalizeSkillOverridePath(canonicalPath)]
+          : [normalizeSkillOverridePath(resolvedPath)];
       }),
     );
   }
@@ -78,7 +88,7 @@ export class NodeSkillAdapter implements SkillPort {
         throwIfAborted(options);
         const parsed = await this.parseSkill(path, root, diagnostics);
         if (!parsed) continue;
-        if (await this.isDisabledSkillPath(parsed.path)) continue;
+        if (await this.isDisabledSkillPath(parsed)) continue;
         totalDiscovered++;
         // 同名技能可能来自不同技能生态或版本，不能只按 name 去重；路径才是安装项身份。
         if (selected.has(parsed.path)) {
@@ -242,15 +252,14 @@ export class NodeSkillAdapter implements SkillPort {
     };
   }
 
-  private async isDisabledSkillPath(path: string): Promise<boolean> {
-    const resolvedPath = resolve(path);
-    if (this.disabledPaths.has(resolvedPath)) {
-      return true;
-    }
+  private async isDisabledSkillPath(skill: SkillMetadata): Promise<boolean> {
+    const resolvedPath = resolve(skill.path);
     const canonicalPath = await realpath(resolvedPath).catch(() => resolvedPath);
-    // UI 可能把 symlink 目标真实路径写入 config，而 agent 从 ~/.tcode/skills 的链接路径扫描。
-    // 同时比对扫描路径和真实路径，避免同一个 SKILL.md 因路径形态不同绕过禁用开关。
-    return this.disabledPaths.has(canonicalPath);
+    const currentPaths = [resolvedPath, canonicalPath].map(normalizeSkillOverridePath);
+    // 当前安装项的显式禁用最先判断，链接和真实路径共享同一事实。
+    if (currentPaths.some((path) => this.disabledPaths.has(path))) return true;
+    if (currentPaths.some((path) => this.enabledPaths.has(path))) return false;
+    return hasLegacyOfficeSkillDisabledPath(skill, this.disabledPaths);
   }
 
   private async resolvePluginName(skillRootPath: string): Promise<string | undefined> {
@@ -405,7 +414,11 @@ function parseScalar(value: string | undefined): string | undefined {
 }
 
 function matchesSkillRequest(skill: SkillMetadata, requestName: string): boolean {
-  return skill.name === requestName || skill.qualifiedName === requestName;
+  return (
+    skill.name === requestName ||
+    skill.qualifiedName === requestName ||
+    matchesLegacyOfficeSkillRequest(skill, requestName)
+  );
 }
 
 async function readPluginNameForSkillRoot(skillRootPath: string): Promise<string | undefined> {
@@ -431,14 +444,6 @@ async function readPluginNameFromManifest(manifestPath: string): Promise<string 
       : undefined;
   } catch (error) {
     if (isNotFoundError(error)) return undefined;
-    return undefined;
-  }
-}
-
-function safeRealpathSync(path: string): string | undefined {
-  try {
-    return realpathSync(path);
-  } catch {
     return undefined;
   }
 }

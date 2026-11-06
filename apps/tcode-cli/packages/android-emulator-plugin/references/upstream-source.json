@@ -1,0 +1,10 @@
+{
+  "project": "ZCode",
+  "commit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "path": "apps/zcode-cli/packages/android-emulator-plugin",
+  "adaptations": [
+    "TCode品牌/环境/路径与官方市场身份",
+    "内网离线执行，不自动下载工具",
+    "本轮测试放任务QA"
+  ]
+}

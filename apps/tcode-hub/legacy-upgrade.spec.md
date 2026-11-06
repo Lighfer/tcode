@@ -25,4 +25,4 @@ sequenceDiagram
 
 验收使用保留的真实0.0.6生产包/更新器：更高版本发现、下载/失败重试、差分回退、完整sha512及原数据保持。重启安装需要隔离Windows环境；Sandbox占用时如实报告执行范围，不以模拟冒充安装成功。旧Hub数据库拷贝到本轮隔离目录验证迁移，旧控制严格解码兼容。
 
-交付最新Windows x64生产安装包、blockmap、latest.yml、preview.yml；linux/arm64 Hub离线部署包、校验值及中文发布说明。ARM硬件、模拟运行与静态验证分别说明。最后执行根typecheck、lint、架构、源码完整枚举、Hub/UI/实际客户端及打包零外联。临时文件仅在`.codex-runtime`。
+交付最新Windows x64生产安装包、blockmap、latest.yml、preview.yml；linux/arm64 Hub离线部署包、校验值及中文发布说明。ARM硬件、模拟运行与静态验证分别说明。最后执行根typecheck、lint、架构、源码完整枚举、Hub/UI/实际客户端及打包零外联。临时文件仅在`.agent-runtime`。

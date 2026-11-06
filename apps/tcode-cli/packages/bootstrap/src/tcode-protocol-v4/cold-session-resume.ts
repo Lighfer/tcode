@@ -3,7 +3,7 @@
 // gateway READY hydration 路径。从 v4-gateway 拆出（单一职责 + max-lines）。
 //
 // 语义要点：
-// - 这里只保留既有 runtime activation 单飞；完整 READY 水位由 gateway 负责；
+// - 物理实例由Server的生命周期owner串行；完整READY水位由Gateway负责；
 // - 错误分型（项目规范：不靠错误文本分流）：
 //   fault.subscribe.sessionNotFound（store 里也没有 / 宿主不支持恢复）
 //   vs fault.subscribe.resumeFailed（恢复中途失败，保留原始 cause）。
@@ -23,6 +23,7 @@ export interface ColdSessionResumeHost {
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
     additionalDirectories?: string[],
+    retryInitialization?: boolean,
   ): Promise<ColdSessionResumeOutcome>;
   onDebug?(message: string): void;
   onError?(scope: string, error: unknown, context?: Record<string, unknown>): void;
@@ -42,9 +43,6 @@ export class V4SubscribeSessionUnavailableError extends Error {
 }
 
 export class ColdSessionResumeCoordinator {
-  /** sessionId → 进行中的 runtime activation；settle 后立即释放。 */
-  private readonly flights = new Map<string, Promise<MessageWithParts[] | undefined>>();
-
   constructor(private readonly host: ColdSessionResumeHost) {}
 
   ensureResumed(
@@ -52,28 +50,16 @@ export class ColdSessionResumeCoordinator {
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
     additionalDirectories?: string[],
+    retryInitialization?: boolean,
   ): Promise<MessageWithParts[] | undefined> {
-    const inFlight = this.flights.get(sessionId);
-    if (inFlight) {
-      this.host.onDebug?.(`cold resume joined existing flight session=${sessionId}`);
-      return inFlight;
-    }
-    this.host.onDebug?.(`cold resume flight created session=${sessionId}`);
-    const flight = this.resume(
+    // physical创建/关闭由Server同一controller串行；这里不再保存第二份activation Map。
+    return this.resume(
       sessionId,
       resumeThoughtLevel,
       workspace,
       additionalDirectories,
-    ).finally(() => {
-      this.flights.delete(sessionId);
-      this.host.onDebug?.(`cold resume flight cleared session=${sessionId}`);
-    });
-    this.flights.set(sessionId, flight);
-    return flight;
-  }
-
-  clear(): void {
-    this.flights.clear();
+      retryInitialization,
+    );
   }
 
   private async resume(
@@ -81,6 +67,7 @@ export class ColdSessionResumeCoordinator {
     resumeThoughtLevel?: string,
     workspace?: TCodeWorkspaceRef,
     additionalDirectories?: string[],
+    retryInitialization?: boolean,
   ): Promise<MessageWithParts[] | undefined> {
     const resume = this.host.resumePersistedSession;
     if (!resume) {
@@ -98,6 +85,7 @@ export class ColdSessionResumeCoordinator {
         resumeThoughtLevel,
         workspace,
         additionalDirectories,
+        retryInitialization,
       );
     } catch (error) {
       this.host.onError?.("v4.subscribe.resume", error, {

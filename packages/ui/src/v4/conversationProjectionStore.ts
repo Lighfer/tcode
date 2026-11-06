@@ -21,6 +21,7 @@ import {
   type TopicFrameDeliveryKind,
 } from "@tcode/shared/tcode-protocol-v4";
 import { logger } from "@/logger.js";
+import { advanceConversationRowsPartition } from "@/v4/conversationRowsPartition.js";
 import type { ConversationTurnNavigatorHydrationResult } from "@/v4/conversationTurnNavigatorHelpers.js";
 import type { ConversationTransport } from "@/v4/transport.js";
 import { ConversationRowPool } from "@/v4/conversationRowSharing.js";
@@ -412,6 +413,7 @@ export class ConversationProjectionStore {
   async connect(
     options: {
       forceSnapshot?: boolean;
+      retryInitialization?: string;
       initialOverflowRetry?: boolean;
       rendererPrepareStartedAt?: number;
     } = {},
@@ -440,6 +442,9 @@ export class ConversationProjectionStore {
       const result = await this.transport.subscribe({
         topic: this.topic,
         base: snapshot ? { logEpoch: snapshot.logEpoch, seq: snapshot.seq } : undefined,
+        ...(options.retryInitialization
+          ? { retryInitialization: options.retryInitialization }
+          : {}),
       });
       if (generation !== this.generation || this.closed) {
         // 过期代际：这份订阅已无人消费，立即退订。
@@ -606,7 +611,10 @@ export class ConversationProjectionStore {
   retry(): Promise<void> {
     this.clearRuntimeRecycleRetry();
     this.runtimeRecycleRetryAttempt = 0;
-    return this.connect();
+    const initialization = this.state.snapshot?.runtimeInitialization;
+    return this.connect(
+      initialization?.status === "failed" ? { retryInitialization: initialization.attemptId } : {},
+    );
   }
 
   /** row command/query 的 epoch/entity authority 失效，复用 same-sub recovery 收敛。 */
@@ -734,6 +742,8 @@ export class ConversationProjectionStore {
     const applied = applyConversationDeltas(current, frame.payload.deltas);
     // seq 是快照对齐水位（R-03），delta 帧应用完推进到帧右端点。
     const next = this.shareDeltaRows({ ...applied, seq: frame.toSeq }, frame.payload.deltas);
+    // 同步通知前登记当前rows的纯分区，尾部流式帧才可复用旧历史派生。
+    advanceConversationRowsPartition(current.rows.window, next.rows.window, frame.payload.deltas);
     logSubagentProjectionTransition(this.topic, current, next, "deltas");
     const removedFromRowId = frame.payload.deltas.reduce<number | null>(
       (earliest, delta) =>
@@ -802,18 +812,25 @@ export class ConversationProjectionStore {
       else if (delta.op === "row.delta") rememberIds.add(delta.rowId);
     }
     if (shareIds.size === 0 && rememberIds.size === 0) return snapshot;
+    for (const rowId of shareIds) rememberIds.delete(rowId);
+    const rows = snapshot.rows.window;
     let window: ConversationRow[] | null = null;
-    snapshot.rows.window.forEach((row, index) => {
+    // 流式目标集中在窗口尾部，找齐即停；缺失目标仍扫描全窗，保留原共享语义。
+    let remaining = shareIds.size + rememberIds.size;
+    for (let index = rows.length - 1; index >= 0 && remaining > 0; index -= 1) {
+      const row = rows[index]!;
       if (shareIds.has(row.rowId)) {
+        remaining -= 1;
         const shared = this.rowPool.shareRow(this.topic, row);
         if (shared !== row) {
-          window ??= [...snapshot.rows.window];
+          window ??= [...rows];
           window[index] = shared;
         }
       } else if (rememberIds.has(row.rowId)) {
+        remaining -= 1;
         this.rowPool.remember(this.topic, row);
       }
-    });
+    }
     return window === null ? snapshot : { ...snapshot, rows: { ...snapshot.rows, window } };
   }
 

@@ -133,6 +133,8 @@ export interface SettingsSyncPluginImportResult {
   status: SettingsSyncPluginImportStatus;
   skipReason?: SettingsSyncPluginSkipReason;
   version?: string;
+  /** 导入、登记或回滚冲突的可读原因；旧结果缺省兼容。 */
+  errorMessage?: string;
 }
 
 export type SettingsSyncMcpServerImportStatus = "imported" | "skipped" | "failed";

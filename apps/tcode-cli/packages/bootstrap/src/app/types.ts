@@ -23,7 +23,6 @@ import type {
   ExecuteTurnOptions,
   ExpertWorkflowCommandResult,
   ProviderRuntimeHeadersPort,
-  PresentationSurface,
   ResumeSessionResult,
   StartSavedWorkflowRunResult,
   AmendWorkflowRunSettingsInput,
@@ -135,6 +134,10 @@ export type RevokeWorkspaceHookTrustInput =
 export type TCodeAppRuntimeConfigInput = AgentRuntimeConfig;
 
 export interface TCodeAppOptions {
+  /** 启动失败且清理仍失败时，将句柄交给现有进程资源 owner，供显式重试或退出收尾。 */
+  onStartupCleanupFailed?: (
+    handle: import("./startup-resource-close.js").StartupCleanupHandle,
+  ) => void;
   /** 运行实例创建时固定的附加目录，供环境投影和能力发现使用。 */
   additionalDirectories?: readonly string[];
   sessionId?: SessionId;
@@ -341,6 +344,8 @@ export interface TCodeApp extends McpAppAccess {
    * coordinator 并重发 admission 状态，否则已信任 Hook 继续被拒、banner 不刷新。
    */
   reloadWorkspaceHookTrust(): Promise<void>;
+  /** 批准记录变化只刷新待审核提示，不授予连接权限或重新连接。 */
+  reloadWorkspaceMcpTrust?(): Promise<void>;
   close?(): Promise<void>;
   getMode(): CollaborationMode;
   getModel(): string;
@@ -824,23 +829,7 @@ export interface ResolveLatestSessionOptions {
   sessionStore?: SessionStorePort;
 }
 
-export interface RunTCodeProtocolAgentOptions {
-  /** 入口拥有退出时限；bootstrap 只编排取消和资源清理，不直接退出进程。 */
-  lifecycle?: {
-    readonly signal: AbortSignal;
-    readonly deadlineAt: number | undefined;
-    requestShutdown(error?: Error): void;
-  };
-  /** Desktop 内部命令：只运行原存储准备并退出。 */
-  prepareStorageOnly?: boolean;
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
-  input?: NodeJS.ReadableStream;
-  output?: NodeJS.WritableStream;
-  presentationSurface?: PresentationSurface;
-  version?: string;
-  providerEndpointRoutingPort?: ProviderEndpointRoutingPort;
-}
+export type { RunTCodeProtocolAgentOptions } from "./protocol-run-options.js";
 
 export interface ListTCodeSessionsOptions {
   directory?: string;

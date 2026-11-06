@@ -55,6 +55,34 @@ const feedback = z
 
 export type SharedMarketOrder = z.infer<typeof marketOrder>;
 export type SharedHelpConfig = z.infer<typeof feedback>;
+const uiRecommendations = z
+  .array(
+    z
+      .object({
+        pluginId,
+        surfaceId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(128)
+          .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/u),
+      })
+      .strict(),
+  )
+  .max(64);
+
+/** 推荐只引用公开市场身份，不改变个人安装、启停与实际 surface 可用性。 */
+export function parseSharedUiRecommendations(value: unknown): z.infer<typeof uiRecommendations> {
+  const parsed = uiRecommendations.safeParse(value);
+  if (!parsed.success) throw new Error("插件推荐需要公开插件完整ID和有效surfaceId列表，最多64项");
+  return parsed.data.filter(
+    (item, index, values) =>
+      values.findIndex(
+        (other) => other.pluginId === item.pluginId && other.surfaceId === item.surfaceId,
+      ) === index,
+  );
+}
+
 export function parseSharedMarketOrder(value: unknown): SharedMarketOrder | null {
   if (value === null) return null;
   if (value && typeof value === "object")

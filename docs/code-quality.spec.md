@@ -6,6 +6,12 @@
 
 CLI 的 .oxlintrc.json 显式继承根规则，只为本轮检查发现的既有大文件记录当前有效行数上限。例外不关闭规则，不使用目录通配，不适用于新文件；继续增长会再次触发错误。全局 400 行上限、架构边界和其它 Lint 规则保持不变，后续专项拆分时删除对应例外。
 
+2026-11-05 项目所有者批准固定 ZCode `a9fe401eede6e6e5e01be9048679c206fe6f02d9` 引入的七份办公查看运行时文件保留原职责与实现片段。架构原始行数上限以 `architecture-policy.yaml` 的七个精确文件 `maxLines` 为权威；有效代码行数以 CLI `.oxlintrc.json` 对应精确文件上限为权威。上限分别为 server 567/529、main 799/742、shell parts 572/541、DocxView 441/414、PdfView 726/664、PptxView 431/407、XlsxView 471/427（前者架构原始行数、后者 Lint 有效行数）。这些例外不匹配子路径或同名前缀文件，不修改架构基线；以后本地扩展提取到不超过全局上限的小模块，不继续提高本批上限。新增文件仍受全局 400 行限制。CSS 不属于 TypeScript/JavaScript 行数门禁；上游 E2E 脚本及测试夹具放入任务 QA 目录。
+
+Turbo按各包cwd执行Lint，Office包的.oxlintrc.json显式继承CLI配置，并以包相对路径逐项投影同七个已批上限；这是与现有core包相同的配置入口。CLI根的完整路径规则和包内规则必须一致，不增加文件、目录通配或上限，修复仅使真实包命令应用已批例外，其他文件仍为400行。
+
+同批图像预览的 `packages/ui/src/image-preview-editor/ImagePreviewSurface.tsx` 保留上游同一 history、gesture、export 和 savePending 所有者，根 `.oxlintrc.json` 仅对该精确文件设置有效 465 行上限（物理 469 行），删除无界 disable，继续增长仍失败。PDF 离线生产脚本 `html2pdf-next.js` 从旧聚合路径移至 `packages/pdf-plugin/skills/pdf/scripts/`，原字节及原有效 480 行上限均保留，CLI 规则只移动精确路径，不新增目录豁免。
+
 编译生成的 dist-types 声明不纳入源码格式检查。Bash 命令注册表由原有确定性生成器唯一维护，格式工具不改写该生成文件；registry:check 继续逐字节验证生成结果，不能以格式化替代生成契约。
 
 注册表来源校验和使用规范化的正斜杠相对路径，使同一份依赖在 Windows、macOS 和 Linux 上产生相同结果；文件内容字节与目录枚举顺序不变。
@@ -23,7 +29,9 @@ CLI 运行模式直接复用 contracts 的 CollaborationMode，包含 guarded；
 
 ## 测试与产物
 
-新增验收脚本、测试、数据、日志与截图均位于 .codex-runtime；既有测试仅修正过期契约和夹具获取方式。夹具在运行目录生成，不依赖某次开发留下的归档。当前客户端版本从包配置读取，插件版本从插件源配置读取，不把易变版本写死在断言中。
+许可证声明仍由原licenses.mjs notices生成，锁定生产图先按完整workspace集合读取；实装生产图按同一集合逐工作区顺序查询完整Infinity深度，避免当前Windows全图并发读取的EMFILE。包含无脚本工作区及全部传递依赖，不把分批读取当筛选；最终仍用原assertProductionGraphs核版本集合，并保原许可、override、来源与reviewRequired规则。
+
+新增验收脚本、测试、数据、日志与截图均位于 .agent-runtime；既有测试仅修正过期契约和夹具获取方式。夹具在运行目录生成，不依赖某次开发留下的归档。当前客户端版本从包配置读取，插件版本从插件源配置读取，不把易变版本写死在断言中。
 
 最新 Windows 生产安装包在隔离环境验证安装、旧版升级、旧配置和历史会话保留、重新启动与实际模型会话。不得改动日常用户配置、生产 Hub 或实际安装。产品版本变化同时更新根、desktop 包配置与随包更新说明；本地构建不触发发布或 Git 提交。
 

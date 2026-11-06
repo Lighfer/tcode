@@ -49,7 +49,7 @@ interface SessionSubagentProjection {
 
 interface ProjectSessionSubagentsInput {
   revision: number;
-  parentSession: SessionInfo;
+  parentSession?: Pick<SessionInfo, "revert">;
   messages: readonly MessageWithParts[];
   childSessionsById: ReadonlyMap<string, SessionInfo>;
   childMessagesById: ReadonlyMap<string, readonly MessageWithParts[]>;
@@ -145,14 +145,14 @@ function subagentEventRelations(
 }
 
 function activeBranchMessages(
-  session: SessionInfo,
+  session: Pick<SessionInfo, "revert"> | undefined,
   messages: readonly MessageWithParts[],
 ): MessageWithParts[] {
   return selectActiveConversationBranch(messages, {
-    branchCutAfterMessageId: session.revert?.branchCutAfterMessageID,
-    rewindCreatedMessageId: session.revert?.createdMessageID,
-    rewindKeptMessageIds: session.revert?.keptMessageIDs,
-    rewindTargetMessageId: session.revert?.targetMessageID,
+    branchCutAfterMessageId: session?.revert?.branchCutAfterMessageID,
+    rewindCreatedMessageId: session?.revert?.createdMessageID,
+    rewindKeptMessageIds: session?.revert?.keptMessageIDs,
+    rewindTargetMessageId: session?.revert?.targetMessageID,
   });
 }
 
@@ -213,7 +213,7 @@ function candidateFromToolPart(
 }
 
 function collectCandidates(
-  session: SessionInfo,
+  session: Pick<SessionInfo, "revert"> | undefined,
   messages: readonly MessageWithParts[],
   parentEvents?: readonly SessionEvent[],
 ): SubagentCandidate[] {
@@ -230,7 +230,7 @@ function collectCandidates(
 }
 
 export function collectSubagentChildSessionIds(
-  session: SessionInfo,
+  session: Pick<SessionInfo, "revert"> | undefined,
   messages: readonly MessageWithParts[],
   parentEvents?: readonly SessionEvent[],
 ): string[] {

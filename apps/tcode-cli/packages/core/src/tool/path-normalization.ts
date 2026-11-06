@@ -2,7 +2,7 @@
 // Tool Path Normalization Helpers
 // ============================================================
 
-import path, { normalize } from "node:path";
+import path from "node:path";
 import { platform as currentPlatform } from "node:process";
 
 export type ToolPathPlatform = NodeJS.Platform;
@@ -17,7 +17,10 @@ export function normalizeToolPathForComparison(
   platform: ToolPathPlatform = currentPlatform,
 ): string {
   const normalized =
-    platform === "win32" ? normalizeWindowsToolPath(filePath) : normalize(filePath);
+    // 显式平台与宿主可以不同，规范化必须和后续边界判断使用同一套路径语法。
+    platform === "win32"
+      ? normalizeWindowsToolPath(filePath)
+      : getToolPathApi(platform).normalize(filePath);
   return normalized.normalize("NFC");
 }
 

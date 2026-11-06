@@ -2,6 +2,60 @@ version: 1
 
 # 存量模块先标记为 legacy；新模块或完成迁移的模块设置 managed: true。
 modules:
+  - id: data-sync-service
+    roots: [packages/services/src/data-sync]
+    managed: true
+    requires: [services, shared]
+    publicEntrypoints:
+      - packages/services/src/data-sync/index.ts
+      - packages/services/src/data-sync/contract.ts
+      - packages/services/src/data-sync/node.ts
+    layers:
+      contract: contract.ts
+      adapters: .
+    layerOrder: [contract, adapters]
+    owner: remote
+  - id: data-sync
+    roots: [packages/ui/src/data-sync]
+    managed: true
+    requires: [services, shared, ui]
+    publicEntrypoints:
+      - packages/ui/src/data-sync/index.ts
+      - packages/ui/src/data-sync/contract.ts
+    layers:
+      contract: contract.ts
+      domain: domain
+      app: app
+      ui: .
+    layerOrder: [contract, domain, app, ui]
+    owner: remote
+  - id: workspace-mcp-trust
+    roots: [apps/tcode-cli/packages/bootstrap/src/workspace-mcp-trust]
+    managed: true
+    requires: [tcode-cli, shared]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/bootstrap/src/workspace-mcp-trust/index.ts
+      - apps/tcode-cli/packages/bootstrap/src/workspace-mcp-trust/contract.ts
+    layers: { adapters: . }
+    owner: cli
+  - id: provider-tool-rounds
+    roots:
+      - apps/tcode-cli/packages/core/src/runtime/provider-tool-rounds
+    managed: true
+    requires: [tcode-cli]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/core/src/runtime/provider-tool-rounds/contract.ts
+    layers: { app: . }
+    owner: agent
+  - id: provider-builtin-tool-compat
+    roots:
+      - apps/tcode-cli/packages/adapters/src/model/provider-builtin-tool-compat
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - apps/tcode-cli/packages/adapters/src/model/provider-builtin-tool-compat/contract.ts
+    layers: { adapters: . }
+    owner: agent
   - id: sqlite-migrations
     roots: [packages/shared/src/sqlite-migrations]
     managed: true
@@ -93,6 +147,22 @@ modules:
   - id: tcode-cli
     roots: [apps/tcode-cli]
     managed: false
+  - id: node-repl-call-ledger
+    roots: [apps/tcode-cli/packages/node-repl-host/src/call-ledger]
+    managed: true
+    requires: [tcode-cli]
+    publicEntrypoints: [apps/tcode-cli/packages/node-repl-host/src/call-ledger/contract.ts]
+    layers: { adapters: . }
+    owner: agent
+  - id: office-runtime
+    roots: [apps/tcode-cli/packages/office-runtime]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - apps/tcode-cli/packages/office-runtime/index.ts
+      - apps/tcode-cli/packages/office-runtime/contract.ts
+    layers: { app: . }
+    owner: plugin
   - id: tcode-hub
     roots: [apps/tcode-hub/src]
     managed: true
@@ -248,4 +318,33 @@ global:
   forbidDeepImports: true
   managedOnly: true
 
-exceptions: []
+exceptions:
+  # 固定 a9fe401 上游引入文件的当前上限；本地新增职责应提取小模块，不再提高上限。
+  - id: office-server-upstream-a9
+    rule: max-file-lines
+    paths: [apps/tcode-cli/packages/office-runtime/src/adapters/server.ts]
+    maxLines: 567
+  - id: office-main-upstream-a9
+    rule: max-file-lines
+    paths: [apps/tcode-cli/packages/office-runtime/ui/main.tsx]
+    maxLines: 799
+  - id: office-shell-upstream-a9
+    rule: max-file-lines
+    paths: [apps/tcode-cli/packages/office-runtime/ui/shell/parts.tsx]
+    maxLines: 572
+  - id: office-docx-upstream-a9
+    rule: max-file-lines
+    paths: [apps/tcode-cli/packages/office-runtime/ui/viewers/DocxView.tsx]
+    maxLines: 441
+  - id: office-pdf-upstream-a9
+    rule: max-file-lines
+    paths: [apps/tcode-cli/packages/office-runtime/ui/viewers/PdfView.tsx]
+    maxLines: 726
+  - id: office-pptx-upstream-a9
+    rule: max-file-lines
+    paths: [apps/tcode-cli/packages/office-runtime/ui/viewers/PptxView.tsx]
+    maxLines: 431
+  - id: office-xlsx-upstream-a9
+    rule: max-file-lines
+    paths: [apps/tcode-cli/packages/office-runtime/ui/viewers/XlsxView.tsx]
+    maxLines: 471

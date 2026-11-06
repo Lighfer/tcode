@@ -1,3 +1,8 @@
+import { handleAutomationPauseRequest } from "./automationPauseRequest.js";
+import {
+  v4SessionDataMeasureResultSchema,
+  v4SessionDataPurgeResultSchema,
+} from "@tcode/shared/tcode-protocol-v4";
 import { projectRemoteTaskIndex } from "../session/remoteTaskIndexProjection.js";
 import { createSessionViaCommand } from "./createSessionViaCommand.js";
 import { resolveSessionDirectoryTarget } from "./sessionDirectoryLineage.js";
@@ -60,7 +65,11 @@ import {
 /* oxlint-disable eslint(max-lines) -- TCode Protocol transport、通知 wiring 和 app-facing session 方法必须共享同一个 client/emitter 上下文。 */
 import { randomUUID } from "node:crypto";
 import { deriveSessionCreationId } from "@tcode/shared/node";
-import { ensureIndependentPlanSupport } from "./independentPlanSupport.js";
+import {
+  ensureIndependentPlanSupport,
+  negotiateRuntimeCapabilities,
+} from "./independentPlanSupport.js";
+import { resolveRuntimePreferencesDirectoryTarget } from "./runtimePreferencesDirectory.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Emitter } from "@tcode/rpc";
@@ -358,12 +367,14 @@ import {
   collectBrowserAmbientContext,
   type BrowserAmbientContextExecutor,
 } from "./tcodeAgentBrowserAmbientContext.js";
+import { buildBrowserExecuteRelayInput } from "./tcodeAgentBrowserExecuteRelay.js";
 import {
   createCuaOperationTurnTracker,
   type CuaOperationWorkspaceTarget,
   type CuaOperationStateReporter,
+  type CuaPipSessionLifecycleMetadata,
+  type CuaPipSessionLifecycleEvent,
 } from "./cuaOperationTurnTracker.js";
-import type { PipSessionEvent } from "@tcode/tcode-cua/pip-session";
 import { registerMemoryDiagnosticsProvider } from "#src/memoryDiagnostics.js";
 
 const logger = createServiceLogger("tcode-agent-service");
@@ -1004,7 +1015,8 @@ interface CreateTCodeAgentServiceOptions extends Omit<
   cuaOperationStateReporter?: CuaOperationStateReporter;
   onCuaPipSessionLifecycle?: (
     workspace: CuaOperationWorkspaceTarget,
-    event: Exclude<PipSessionEvent, { kind: "focus-changed" }>,
+    event: CuaPipSessionLifecycleEvent,
+    metadata?: CuaPipSessionLifecycleMetadata,
   ) => void;
   /**
    * 用户选择的读取点（launch.md「The user's choice」）：拥有设置权威的 Host 注入，每次使用时读取
@@ -1145,6 +1157,7 @@ export function createTCodeAgentService(
   });
   const sessionEventSequenceStates = new Map<string, SessionEventSequenceState>();
   const wiredClients = new WeakSet<TCodeProtocolClient>();
+  const mcpProbeTargets = createMcpProbeTargetRegistry();
   const clientDisposables = new WeakMap<TCodeProtocolClient, IDisposable[]>();
   const pendingPermissions = new Map<string, PendingPermissionRequest>();
   const pendingUserInputs = new Map<string, PendingPermissionRequest>();
@@ -1821,7 +1834,28 @@ export function createTCodeAgentService(
   function handleSessionEvent(
     workspace: TCodeAgentWorkspaceTarget,
     event: TCodeSessionEvent,
+    client: TCodeProtocolClient,
   ): void {
+    if (event.type === "permission.resolved" || event.type === "userInput.resolved") {
+      const payload = event.payload;
+      if (
+        payload &&
+        typeof payload === "object" &&
+        "requestId" in payload &&
+        typeof payload.requestId === "string"
+      ) {
+        const requestId = payload.requestId;
+        const target = { ...workspace, sessionId: event.sessionId, requestId };
+        const requests =
+          event.type === "permission.resolved" ? pendingPermissions : pendingUserInputs;
+        const key =
+          event.type === "permission.resolved"
+            ? permissionRequestKey(target)
+            : userInputRequestKey(target);
+        // 镜像只负责反向请求去重；正常/取消终态由CLI权威发布，旧client不能清理新代请求。
+        if (requests.get(key)?.client === client) requests.delete(key);
+      }
+    }
     const normalizedEvent = normalizeSessionEventSeq(workspace, event);
     if (!shouldDeliverLiveSessionEvent(workspace, normalizedEvent)) {
       return;
@@ -1937,11 +1971,18 @@ export function createTCodeAgentService(
         }
 
         if (message.method === tcodeProtocolMethods.computerUseOperationEvent) {
+          // 旧client的迟到旁路事件不能在进程换代后重新接管浮层资源。
+          const isCurrent = () =>
+            !client.isDisposed && processManager.getExistingClient(workspace) === client;
+          if (!isCurrent()) return;
           const parsed = tcodeComputerUseOperationEventSchema.safeParse(message.params);
           if (parsed.success) {
             // v4 会话不会投影 legacy session/event，CUA 提示必须直接消费 runtime sideband，
             // 避免把两条独立事件流的 sequenceNumber/seq 混为同一顺序域。
-            cuaOperationTurnTracker?.accept(workspace, parsed.data);
+            cuaOperationTurnTracker?.accept(workspace, parsed.data, {
+              identity: client,
+              isCurrent,
+            });
           } else {
             logger.warn(undefined, "丢弃无效 TCode Protocol Computer Use operation event", {
               issues: parsed.error.issues.map((issue) => ({
@@ -1958,7 +1999,7 @@ export function createTCodeAgentService(
         if (message.method === "session/event") {
           const parsed = tcodeSessionEventSchema.safeParse(message.params);
           if (parsed.success) {
-            handleSessionEvent(workspace, parsed.data);
+            handleSessionEvent(workspace, parsed.data, client);
           } else {
             const rawParams =
               typeof message.params === "object" && message.params !== null
@@ -2098,6 +2139,20 @@ export function createTCodeAgentService(
         }
       }),
       client.onRequest((request) => {
+        if (
+          lane === "mcp-status" &&
+          request.method === tcodeProtocolMethods.interactionRequestOfficialMcpAuthHeaders
+        ) {
+          const parsed = tcodeOfficialMcpAuthHeadersRequestParamsSchema.safeParse(request.params);
+          if (!parsed.success || !mcpProbeTargets.resolve(client, parsed.data.workspace)) {
+            // 在来源判定和凭据解析之前拒绝；管理目录不能被当成任意探测目标的聊天owner。
+            void client.respondError(request.id, {
+              code: -32602,
+              message: "MCP 探测目标未登记或不属于当前连接",
+            });
+            return;
+          }
+        }
         if (request.method === tcodeProtocolMethods.sessionRequestRuntimePreferences) {
           const reportResponseFailure = (error: unknown): void => {
             logger.debug(undefined, "运行时偏好响应发送失败", {
@@ -2137,10 +2192,9 @@ export function createTCodeAgentService(
                   options?.resolveSessionDirectories &&
                   parsed.data.scope === "runtime-materialization"
                 ) {
-                  preferences.additionalDirectories = await options.resolveSessionDirectories({
-                    ...workspace,
-                    sessionId: parsed.data.sessionId,
-                  });
+                  preferences.additionalDirectories = await options.resolveSessionDirectories(
+                    resolveRuntimePreferencesDirectoryTarget(workspace, parsed.data),
+                  );
                 }
               } catch (error) {
                 await client.respondError(request.id, {
@@ -2451,29 +2505,16 @@ export function createTCodeAgentService(
             });
             return;
           }
+          // 入参构造集中在 buildBrowserExecuteRelayInput：此前内联构造漏掉 controlScopeId，
+          // Main 收不到 scope 会拒绝 openScope，导致该后端上的 tab 命令全部失败。
           void executor
-            .execute({
-              requestId: parsed.data.requestId,
-              ...(parsed.data.browserId ? { browserId: parsed.data.browserId } : {}),
-              ...(parsed.data.browserGeneration !== undefined
-                ? { browserGeneration: parsed.data.browserGeneration }
-                : {}),
-              sessionId: parsed.data.sessionId,
-              ...(parsed.data.turnId ? { turnId: parsed.data.turnId } : {}),
-              workspaceKey: parsed.data.workspaceKey ?? resolveWorkspaceKey(workspace),
-              workspacePath: parsed.data.workspacePath ?? workspace.workspacePath,
-              ...((parsed.data.workspaceIdentity ?? workspace.workspaceIdentity)
-                ? {
-                    workspaceIdentity: parsed.data.workspaceIdentity ?? workspace.workspaceIdentity,
-                  }
-                : {}),
-              ...(parsed.data.remoteSessionId
-                ? { remoteSessionId: parsed.data.remoteSessionId }
-                : {}),
-              clientMode: parsed.data.clientMode ?? "desktop-continuous",
-              sessionContext: parsed.data.sessionContext ?? "live",
-              command: parsed.data.command,
-            })
+            .execute(
+              buildBrowserExecuteRelayInput(parsed.data, {
+                workspaceKey: resolveWorkspaceKey(workspace),
+                workspacePath: workspace.workspacePath,
+                workspaceIdentity: workspace.workspaceIdentity,
+              }),
+            )
             .then((result) => client.respond(request.id, result))
             .catch((error: unknown) => {
               void client.respond(request.id, {
@@ -2661,6 +2702,10 @@ export function createTCodeAgentService(
           return;
         }
 
+        if (request.method === tcodeProtocolMethods.automationPause) {
+          void handleAutomationPauseRequest(client, request, automationService, workspace);
+          return;
+        }
         if (request.method === tcodeProtocolMethods.automationDelete) {
           const parsed = tcodeAutomationDeleteParamsSchema.safeParse(request.params);
           if (!parsed.success) {
@@ -2801,11 +2846,14 @@ export function createTCodeAgentService(
     if (active && isReusableActiveClientEntry(params, active)) {
       active.workspace = params;
       await active.interactionPreferencesReady;
+      if (options?.resolveSessionDirectories)
+        await negotiateRuntimeCapabilities(active.client, true);
       return active;
     }
 
     const client = await processManager.getClient(params);
     wireClient(client, params, "chat");
+    if (options?.resolveSessionDirectories) await negotiateRuntimeCapabilities(client, true);
 
     // processManager 会按 workspaceKey 对并发启动 single-flight。await 期间若另一条
     // read/write 路径已登记同一 client，必须复用现有 entry，不能把已提升的写能力降回 false。
@@ -3615,6 +3663,21 @@ export function createTCodeAgentService(
       );
     },
 
+    async measureSessionData(params) {
+      const { client } = await resolveGlobalSavedWorkflowCarrier();
+      return client.request(
+        V4_METHODS.sessionDataMeasure,
+        { sessionIds: params.sessionIds, directories: params.directories },
+        v4SessionDataMeasureResultSchema,
+      );
+    },
+    async purgeSessionData({ workspace, ...params }) {
+      if (!isLocalActiveWorkspaceClient(workspace)) throw new Error("project.data-local-only");
+      const client = await getReadOnlyClient(workspace, "existing-only").catch(() =>
+        getPluginManagementClient(),
+      );
+      return client.request(V4_METHODS.sessionDataPurge, params, v4SessionDataPurgeResultSchema);
+    },
     async getTaskTokenUsage(params: TCodeAgentTaskTokenUsageParams) {
       const client = await getReadOnlyClient(params);
       // session/usage → v4/conversation/usage（同上；task 是 UI 投影概念，
@@ -3770,9 +3833,24 @@ export function createTCodeAgentService(
       );
     },
 
+    async setWorkspaceMcpTrust(params) {
+      const client = await getReadOnlyClient(params);
+      return client.request(
+        tcodeProtocolMethods.workspaceMcpTrust,
+        {
+          workspace: buildWorkspaceRef(params),
+          serverName: params.serverName,
+          declarationDigest: params.declarationDigest,
+          trusted: params.trusted,
+        },
+        tcodeWorkspaceMcpTrustResultSchema,
+      );
+    },
+
     async listMcpServerStatuses(params: TCodeAgentListMcpServerStatusesParams) {
       const requestMcpList = async (options?: { omitMcpServers?: boolean; omitMode?: boolean }) => {
         const client = await getMcpStatusClient();
+        mcpProbeTargets.remember(client, params);
         return client.request(
           tcodeProtocolMethods.mcpList,
           {
@@ -4733,10 +4811,9 @@ export function createTCodeAgentService(
         pending.request.scope === "runtime-materialization"
       ) {
         try {
-          preferences.additionalDirectories = await options.resolveSessionDirectories({
-            ...pending.workspace,
-            sessionId: pending.request.sessionId,
-          });
+          preferences.additionalDirectories = await options.resolveSessionDirectories(
+            resolveRuntimePreferencesDirectoryTarget(pending.workspace, pending.request),
+          );
         } catch (error) {
           await pending.client.respondError(pending.protocolRequestId, {
             code: -32603,
@@ -5029,6 +5106,9 @@ export function createTCodeAgentService(
           ...(additionalDirectories !== undefined ? { additionalDirectories } : {}),
           ...(params.base ? { base: params.base } : {}),
           ...(params.visibility ? { visibility: params.visibility } : {}),
+          ...(params.retryInitialization
+            ? { retryInitialization: params.retryInitialization }
+            : {}),
         },
         v4ConversationSubscribeResultSchema,
       );
@@ -5923,13 +6003,18 @@ export function createTCodeAgentService(
       );
     },
 
-    async listPluginUiSurfaces(params: TCodeAgentWorkspaceTarget) {
+    async listPluginUiSurfaces(params: TCodeAgentWorkspaceTarget & { includeDisabled?: boolean }) {
       // 面板只在已有会话时可打开，此时 workspace agent 必然存在；走 read-only client 读它解析好的清单，
       // 不用独立插件管理进程（那边没有本 workspace 的启停状态上下文，与 mcp/readResource 同理）。
       const client = await getReadOnlyClient(params);
       return client.request(
         tcodeProtocolMethods.pluginsListUiSurfaces,
-        { workspace: buildWorkspaceRef(params) },
+        {
+          workspace: buildWorkspaceRef(params),
+          ...(params.includeDisabled === undefined
+            ? {}
+            : { includeDisabled: params.includeDisabled }),
+        },
         tcodePluginsListUiSurfacesResultSchema,
       );
     },
@@ -6058,3 +6143,5 @@ export function createTCodeAgentService(
   };
   return service;
 }
+import { tcodeWorkspaceMcpTrustResultSchema } from "@tcode/shared";
+import { createMcpProbeTargetRegistry } from "./mcpProbeTargets.js";

@@ -30,6 +30,7 @@ import {
   reconcileHubMarketplaceRecord,
   isRuntimeHubMarketplaceRecord,
   isRuntimeHubMarketplaceUrl,
+  buildHubMarketplaceRuntimeHeaders,
 } from "./hub-marketplace.js";
 import { enumeratePluginComponents, type PluginComponentGroup } from "./plugin-components.js";
 import { applyNetworkEgressEnv } from "../network/subprocess-env.js";
@@ -712,7 +713,7 @@ async function requestMarketplaceJson(
     maxResponseBytes: MARKETPLACE_JSON_MAX_BYTES,
     timeoutMs: isRuntimeHubMarketplaceUrl(url) ? Math.min(timeoutMs, 3000) : timeoutMs,
   });
-  let currentHeaders = headers;
+  let currentHeaders = buildHubMarketplaceRuntimeHeaders(url, headers);
   let currentUrl = url;
   for (let redirectCount = 0; redirectCount <= MARKETPLACE_JSON_MAX_REDIRECTS; redirectCount += 1) {
     const response = await client.request(

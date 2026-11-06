@@ -6,7 +6,12 @@ import {
 import { ConversationSharePopover } from "@/conversation-share-interaction/ConversationSharePopover.js";
 import { createConversationSharePreflightResponseHandlers } from "@/conversation-share-interaction/conversationSharePreflightResponse.js";
 import { scheduleConversationSharePreflightRequest } from "@/conversation-share-interaction/conversationSharePreflightRequest.js";
-import { PluginUiSessionProvider } from "@/plugin-ui/index.js";
+import {
+  PluginUiSessionProvider,
+  registerPluginUiPaneSession,
+  useOpenPluginUi,
+} from "@/plugin-ui/index.js";
+import { useDraftPluginUiOpen } from "@/plugin-ui/adapters/useDraftPluginUiOpen.js";
 import { useModelFallbackChainSync } from "@/v4/composer/useModelFallbackChainSync.js";
 import { isImageCountLimitError } from "@/lib/chatAttachmentErrors.js";
 import { resolveSelectionSideInheritedModel } from "@/lib/selectionSideInheritedModel.js";
@@ -128,6 +133,7 @@ import { ConversationDraftEmptyState } from "@/v4/ConversationDraftEmptyState.js
 import { ConversationDraftSuggestedPromptsContainer } from "@/v4/ConversationDraftSuggestedPromptsContainer.js";
 import { ConversationHeader, type PaneWorkspaceBadge } from "@/v4/ConversationHeader.js";
 import { ConversationQueuePanel } from "@/v4/ConversationQueuePanel.js";
+import { V4_PRIMARY_PANE_ID } from "@/v4/paneLayoutTree.js";
 import { projectPendingGuideQueue } from "@/v4/pendingGuideProjection.js";
 import { PendingCommandRecoveryBanner } from "@/v4/PendingCommandRecoveryBanner.js";
 import { WorkspaceHookPendingBanner } from "@/v4/WorkspaceHookPendingBanner.js";
@@ -149,6 +155,9 @@ import { ConversationBottomDockTransition } from "@/v4/ConversationBottomDockTra
 import { ensureConversationShareAttempt } from "@/v4/conversationShareAttempt.js";
 import { resolveConversationSelectionTooltipEnabled } from "@/v4/conversationShareModePolicy.js";
 import { buildConversationTurnRenderUnits } from "@/v4/conversationTurnRenderUnits.js";
+import { getConversationRowsPartition } from "./conversationRowsPartition.js";
+import { selectWorkflowJoinRowsInPartition } from "./workflowJoinRowsPartition.js";
+import { useShallow } from "zustand/react/shallow";
 import { SessionPluginReferenceIconBoundary } from "@/v4/SessionPluginReferenceIconProvider.js";
 import {
   resolveConversationStatusPanelVariant,
@@ -187,7 +196,7 @@ import {
   type AssistantPreviewPptxAutoOpenTarget,
 } from "@/v4/assistantPreviewPptxAutoOpen.js";
 import {
-  hasPluginReferenceUserRows,
+  hasPluginReferenceRowsInPartition,
   isSessionPluginCatalogReady,
 } from "@/v4/pluginReferenceIconProjection.js";
 import { shouldResyncForStaleAuthority } from "@/v4/staleAuthorityRecovery.js";
@@ -201,7 +210,7 @@ import type {
   ConversationFindMatchState,
 } from "@/v4/legacyChatViewTypes.js";
 import type { SessionLease } from "@/v4/sessionDataLayer.js";
-import { V4InteractionDialogs } from "@/v4/V4InteractionDialogs.js";
+import { ConversationSessionInteractions } from "@/v4/ConversationSessionInteractions.js";
 import {
   useScopedConversationTelemetryForegroundEnabled,
   useScopedConversationTelemetrySupervisor,
@@ -412,6 +421,8 @@ function submissionConfigFromCommand(
   return {
     modelSelection: candidate.modelSelection as ComposerSubmissionConfig["modelSelection"],
     mode: candidate.mode as ComposerSubmissionConfig["mode"],
+    permissionModeSelection:
+      candidate.permissionModeSelection as ComposerSubmissionConfig["permissionModeSelection"],
     planEnabled:
       typeof candidate.planEnabled === "boolean"
         ? candidate.planEnabled
@@ -661,6 +672,7 @@ function SessionPaneContent({
   const [lease, setLease] = useState<SessionLease | null>(null);
   const state = useConversationProjection(lease);
   const snapshot = state.snapshot;
+  const rowsPartition = snapshot ? getConversationRowsPartition(snapshot.rows.window) : null;
   const newlyCreatedSessionIdRef = useRef<string | null>(null);
   const shareDraft = useConversationShareSelectionStore((storeState) =>
     sessionId ? storeState.drafts[sessionId] : undefined,
@@ -724,22 +736,25 @@ function SessionPaneContent({
     [pendingShareRowIds, shareDraft],
   );
   const shareRenderUnits = useMemo(
-    () => buildConversationTurnRenderUnits(snapshot?.rows.window ?? []),
-    [snapshot?.rows.window],
+    // 分享未打开时不需要目录，避免普通流式帧重复物化完整历史。
+    () => (shareActive ? buildConversationTurnRenderUnits(snapshot?.rows.window ?? []) : null),
+    [shareActive, snapshot?.rows.window],
   );
   const shareItems = useMemo(
     () =>
-      buildConversationShareItems(shareRenderUnits, {
-        assistantEmptyPreview: intl.formatMessage({
-          id: "chat.turnNavigator.emptyAssistant",
-        }),
-        assistantRunningPreview: intl.formatMessage({
-          id: "chat.turnNavigator.runningAssistant",
-        }),
-        userFallbackPreview: intl.formatMessage({
-          id: "chat.turnNavigator.userFallback",
-        }),
-      }),
+      shareRenderUnits
+        ? buildConversationShareItems(shareRenderUnits, {
+            assistantEmptyPreview: intl.formatMessage({
+              id: "chat.turnNavigator.emptyAssistant",
+            }),
+            assistantRunningPreview: intl.formatMessage({
+              id: "chat.turnNavigator.runningAssistant",
+            }),
+            userFallbackPreview: intl.formatMessage({
+              id: "chat.turnNavigator.userFallback",
+            }),
+          })
+        : [],
     [intl, shareRenderUnits],
   );
   const eligibleShareItems = useMemo(
@@ -824,6 +839,7 @@ function SessionPaneContent({
     ],
   );
   const eligibleShareProductTurnIds = useMemo(() => {
+    if (eligibleShareItems.length === 0) return [];
     const rowsById = new Map((snapshot?.rows.window ?? []).map((row) => [row.rowId, row]));
     const seen = new Set<string>();
     return eligibleShareItems.flatMap((item) => {
@@ -1015,13 +1031,13 @@ function SessionPaneContent({
   }, [lease, sessionId]);
   const pluginReferenceIconsEnabled =
     isSessionPluginCatalogReady(state.status, sessionId, snapshot?.sessionId) &&
-    hasPluginReferenceUserRows(snapshot?.rows.window ?? []);
+    Boolean(rowsPartition && hasPluginReferenceRowsInPartition(rowsPartition));
   // send_result 的落定信号：用户消息真正画进对话历史。z-code 没有乐观渲染，
   // 气泡必须等投影回流出 userInput row 才出现，所以 ACK accepted 不能算发送完成。
   // 取 useEffect 而非 store 订阅回调 —— effect 在 DOM commit 之后跑，此刻气泡已在屏幕上。
   useEffect(() => {
     const rows = snapshot?.rows.window;
-    if (!rows || rows.length === 0) return;
+    if (!conversationTelemetry || !rows || rows.length === 0) return;
     // 不能只取最后一条 userInput：后台结果行可能紧随其后插到尾部，
     // 只看尾部会漏掉用户自己那条，误判成 render_timeout。supervisor 侧按
     // 待渲染表 O(1) 过滤，历史回填 / 切会话重载推来的老 row 不会误触发。
@@ -1256,8 +1272,10 @@ function SessionPaneContent({
     handleDraftSwitchMode,
     promoteComposerDraft,
     captureAcceptedModelSelection,
+    captureAcceptedPermissionModeSelection,
     replaceComposerDraft,
     updateComposerContent,
+    observeDraftPermissionGrant,
   } = useDraftConfigControl({
     workspacePath,
     workspaceIdentity,
@@ -1427,6 +1445,10 @@ function SessionPaneContent({
         submission && (sessionId === null || targetSessionId === sessionId)
           ? captureAcceptedModelSelection(submission.modelSelection)
           : undefined;
+      const acceptPermission =
+        submission && (sessionId === null || targetSessionId === sessionId)
+          ? captureAcceptedPermissionModeSelection(submission.permissionModeSelection)
+          : undefined;
       const envelope = createCommandEnvelope({
         type,
         sessionId: targetSessionId,
@@ -1518,6 +1540,7 @@ function SessionPaneContent({
       }
       pendingCommandRegistry.applyAck(envelope, ack);
       if (ack.status === "accepted") {
+        acceptPermission?.();
         acceptSelection?.();
         acceptRecent?.();
       }
@@ -1601,6 +1624,7 @@ function SessionPaneContent({
     },
     [
       captureAcceptedModelSelection,
+      captureAcceptedPermissionModeSelection,
       conversationTelemetry,
       lease,
       provider,
@@ -1858,15 +1882,17 @@ function SessionPaneContent({
   );
   // 发起 toolCallId → 静态图：图是 run 的属性，
   // 三种来源的轮尾 run 卡都到这一张表取图。行窗口一遍建成，随窗口重建。
+  const selectWorkflowRows = useShallow(selectWorkflowJoinRowsInPartition);
+  const workflowRows = selectWorkflowRows(rowsPartition);
   const workflowGraphByToolCallId = useMemo(
-    () => buildWorkflowGraphByToolCallId(snapshot?.rows.window),
-    [snapshot?.rows.window],
+    () => buildWorkflowGraphByToolCallId(workflowRows),
+    [workflowRows],
   );
   // 工作流工具行 → 草稿位置：稿号与
   // 「后面还有更新的一稿」都只能从行序读出，行窗口一遍建成，随窗口重建。
   const workflowDraftByToolCallId = useMemo(
-    () => buildWorkflowDraftByToolCallId(snapshot?.rows.window),
-    [snapshot?.rows.window],
+    () => buildWorkflowDraftByToolCallId(workflowRows),
+    [workflowRows],
   );
   // Workflow 通知 manifest 的升级条目 Waiting→Answered 联查表（runId → 停驻 qid 集合）。
   const workflowRunPendingQuestionsByRunId = useMemo(
@@ -2305,7 +2331,7 @@ function SessionPaneContent({
   // ── 草稿态 v4 draft session 预热（m5）──
   // pane 未绑定会话时后台建 phase=draft 会话作预热载体：配置写 CAS 直达、首发复用。
   // 对外绑定语义不变（shell activeTaskId 仍 null），预热会话只是 pane 内部 effective 订阅目标。
-  const { binding: prewarmBinding } = useDraftSessionPrewarm({
+  const { binding: prewarmBinding, waitForSession: waitForDraftSession } = useDraftSessionPrewarm({
     enabled: sessionId === null && draftAgentStartupAllowed && !projectUnavailable,
     workspaceKey,
     paneId: JSON.stringify([paneId, newTaskScopeId, projectDirectoriesKey]),
@@ -2334,6 +2360,54 @@ function SessionPaneContent({
     (targetSessionId: string, submission: ComposerSubmissionConfig) => Promise<void>
   >(async () => undefined);
   const effectiveSessionId = sessionId ?? prewarmSessionId;
+  const openPluginUi = useOpenPluginUi();
+  // 冷历史首帧可读不代表Runtime已激活；旧发送端无该字段时沿原兼容合同。
+  const pluginUiRuntimeReady = Boolean(
+    effectiveSessionId &&
+    lease?.sessionId === effectiveSessionId &&
+    snapshot?.sessionId === effectiveSessionId &&
+    (!snapshot.runtimeInitialization || snapshot.runtimeInitialization.status === "ready"),
+  );
+  useDraftPluginUiOpen({
+    workspacePath,
+    workspaceIdentity,
+    primary: paneId === V4_PRIMARY_PANE_ID,
+    focused,
+    sessionId,
+    readOnly,
+    runtimeReady: pluginUiRuntimeReady,
+    effectiveSessionId,
+    open: openPluginUi,
+  });
+  useEffect(() => {
+    if (sessionId === null && effectiveSessionId && pluginUiRuntimeReady && snapshot)
+      observeDraftPermissionGrant(effectiveSessionId, snapshot.config);
+  }, [
+    sessionId,
+    effectiveSessionId,
+    pluginUiRuntimeReady,
+    snapshot?.config,
+    observeDraftPermissionGrant,
+  ]);
+  useLayoutEffect(() => {
+    if (!effectiveSessionId || !pluginUiRuntimeReady || readOnly) return;
+    return registerPluginUiPaneSession(
+      paneId,
+      sessionId,
+      { workspacePath, workspaceIdentity, remoteSessionId, sessionId: effectiveSessionId },
+      sessionId === null ? prewarmBinding?.retain : undefined,
+    );
+  }, [
+    paneId,
+    sessionId,
+    effectiveSessionId,
+    pluginUiRuntimeReady,
+    workspacePath,
+    workspaceIdentity,
+    remoteSessionId,
+    readOnly,
+    prewarmBinding,
+  ]);
   const showModelChangeNotice = useCallback(
     (
       sourceModel: ModelSelectionSource | null,
@@ -2492,6 +2566,9 @@ function SessionPaneContent({
       switch (command.kind) {
         case "compact":
           type = "compact";
+          // 压缩沿本次冻结选型；不能回落旧会话模型，也不能把草稿Plan/模式带入摘要执行。
+          if (!submission) return false;
+          payload = { modelSelection: submission.modelSelection };
           break;
         case "sendGoalCommand":
           type = "sendGoalCommand";
@@ -2647,7 +2724,9 @@ function SessionPaneContent({
         // resumeGoal 等控制命令也不应被发送消息确认框截获。
         return "confirmationRequired" as const;
       }
-      const sessionTargetBeforeSend = sessionId ?? prewarmBindingRef.current?.sessionId ?? null;
+      // 首发等待原协调器捕获的一代；创建在途不是失败，不能并行再造会话。
+      const draftPrewarmForSend = sessionId === null ? await waitForDraftSession() : null;
+      const sessionTargetBeforeSend = sessionId ?? draftPrewarmForSend?.sessionId ?? null;
       if (sessionTargetBeforeSend) {
         // 屏障只保证已经入队的命令完成；若点击配置时预热 session/snapshot 尚未
         // 就绪，命令可能当时没有目标。空闲会话发送前 best-effort 对齐 runtime；
@@ -2692,7 +2771,7 @@ function SessionPaneContent({
           );
           return;
         }
-        const prewarm = prewarmBindingRef.current;
+        const prewarm = draftPrewarmForSend;
         if (prewarm?.beginPromotion()) {
           try {
             const consumed = await dispatchSlashCommand(
@@ -2724,39 +2803,12 @@ function SessionPaneContent({
             throw error;
           }
         }
-        const draftConfigPayload = buildDraftCreateConfigPayload(
-          { ...draftConfigRef.current, modelSelection: submission.modelSelection },
-          appFollowupMode,
-        );
-        const createAck = await dispatchSubmissionCommand(
-          "createSession",
-          { workspaceId: workspaceKey, ...draftConfigPayload },
-          null,
-        );
-        if (createAck.status !== "accepted") {
-          throw new Error(createAck.reasonCode ?? "createSession 被拒绝");
-        }
-        const createResult = createAck.result;
-        if (!createResult || createResult.type !== "createSession") {
-          throw new Error("createSession 缺少 sessionId");
-        }
-        const newSessionId = createResult.sessionId;
-        handleDraftSessionCreated(newSessionId, groupedDraftTaskAtSend, createSourceAtSend);
-        await dispatchSlashCommand(
-          draftSlashCommand,
-          newSessionId,
-          0,
-          heldQueueDisposition,
-          expectedHeldQueueItemIds,
-          submission,
-          (messageId) => reportDraftCreated(newSessionId, createSourceAtSend, messageId),
-        );
-        return;
+        throw new Error("草稿会话已切换，请重新发送");
       }
       if (!sessionId) {
         // 草稿附件在 composer 中已绑定预热 session 完成预传。
         // 这里只提交 ready ref，禁止在 send click 内再启动上传。
-        const prewarm = prewarmBindingRef.current;
+        const prewarm = draftPrewarmForSend;
         if (prewarm?.beginPromotion()) {
           try {
             const ack = await dispatchSubmissionCommand(
@@ -2802,84 +2854,7 @@ function SessionPaneContent({
             throw error;
           }
         }
-        // fallback：无预热（创建失败/已丢弃）时现场建会话。草稿已选 config 随
-        // createSession 携带（CLI 归并请求与 runtime 缺省，首发即用草稿选择）。
-        // fallback 有 prewarm 投影时必须以 Agent 当前配置为 base；只有从未拿到投影
-        // 才使用冻结的初始化元组。否则 provider fallback 后会把 localStorage 旧模型重新写回。
-        const draftConfigPayload = buildDraftCreateConfigPayload(
-          { ...draftConfigRef.current, modelSelection: submission.modelSelection },
-          appFollowupMode,
-        );
-        if (readyAttachments.length === 0 && !sharedContextRefs?.length) {
-          const ack = await dispatchSubmissionCommand(
-            "createSession",
-            {
-              workspaceId: workspaceKey,
-              firstInput: { text: effectiveText, ...submission },
-              ...draftConfigPayload,
-            },
-            null,
-            undefined,
-            undefined,
-            options?.telemetrySeed,
-            undefined,
-            createSourceAtSend,
-          );
-          if (ack.status !== "accepted") {
-            throw new Error(ack.reasonCode ?? "createSession 被拒绝");
-          }
-          const result = ack.result;
-          if (!result || result.type !== "createSession") {
-            throw new Error("createSession 缺少 sessionId");
-          }
-          handleDraftSessionCreated(
-            result.sessionId,
-            groupedDraftTaskAtSend,
-            createSourceAtSend,
-            ack.commandId,
-          );
-          return;
-        }
-        // 本地 desktop localPath 是零拷贝 ready，不依赖 attachment transaction；极短窗口内
-        // 预热 session 可能还未返回。此时仍可先创建空 session，再提交现成 ref，发送点击内
-        // 不做任何附件上传，也不会让非 ready 附件绕过 composer 门禁。
-        const createAck = await dispatchSubmissionCommand(
-          "createSession",
-          { workspaceId: workspaceKey, ...draftConfigPayload },
-          null,
-        );
-        if (createAck.status !== "accepted") {
-          throw new Error(createAck.reasonCode ?? "createSession 被拒绝");
-        }
-        const createResult = createAck.result;
-        if (!createResult || createResult.type !== "createSession") {
-          throw new Error("createSession 缺少 sessionId");
-        }
-        const newSessionId = createResult.sessionId;
-        const sendAck = await dispatchSubmissionCommand(
-          "sendText",
-          {
-            ...(inputSource ? { source: inputSource } : {}),
-            text: effectiveText,
-            attachments: readyAttachments,
-            ...submission,
-            ...(sharedContextRefs?.length ? { context_refs: sharedContextRefs } : {}),
-          },
-          newSessionId,
-          undefined,
-          undefined,
-          options?.telemetrySeed,
-        );
-        if (sendAck.status !== "accepted") {
-          throw new Error(sendAck.reasonCode ?? "sendText 被拒绝");
-        }
-        handleDraftSessionCreated(
-          newSessionId,
-          groupedDraftTaskAtSend,
-          createSourceAtSend,
-          sendAck.commandId,
-        );
-        return;
+        throw new Error("草稿会话已切换，请重新发送");
       }
       // 附件 ref 已在 composer 预传状态机中收口。
       const ack = await dispatchSubmissionCommand(
@@ -2921,6 +2896,7 @@ function SessionPaneContent({
       captureAcceptedModelSelection,
       dispatchSlashCommand,
       ensureDraftModelReadyForSend,
+      waitForDraftSession,
       availableSelectionSideSlashCommandNames,
       appSlashCommands,
       appFollowupMode,
@@ -3599,9 +3575,18 @@ function SessionPaneContent({
       if (!sessionId) return;
       const parsed = parseV4VisibleSlashCommand(command);
       if (!parsed) return;
-      void dispatchSlashCommand(parsed, sessionId, snapshotRef.current?.revision, undefined);
+      const submission = createSubmissionFromComposer();
+      if (!submission) return;
+      void dispatchSlashCommand(
+        parsed,
+        sessionId,
+        snapshotRef.current?.revision,
+        undefined,
+        undefined,
+        submission,
+      );
     },
-    [dispatchSlashCommand, sessionId],
+    [createSubmissionFromComposer, dispatchSlashCommand, sessionId],
   );
 
   // 误停排障需要区分按钮与 Esc；普通 info 在生产禁用，必须走生命周期日志。
@@ -3733,7 +3718,9 @@ function SessionPaneContent({
 
   // subscribe ACK 会先把 store 置 live，initial snapshot 稍后才到；只看
   // status 会在无投影窗口提前启用编辑器。正式 session 必须等首个 snapshot 才可输入。
-  const connecting = sessionId !== null && (state.status === "connecting" || snapshot === null);
+  const connecting =
+    sessionId !== null &&
+    (snapshot === null || (state.status === "connecting" && !snapshot.runtimeInitialization));
   const queueEditActiveForCurrentComposer =
     queueEditOperation?.sessionId === sessionId && queueEditOperation.workspaceKey === workspaceKey;
   const errored = sessionId !== null && state.status === "error";
@@ -4427,6 +4414,7 @@ function SessionPaneContent({
       onSendCompressionCommand={handleSendCompressionCommand}
       error={composerError}
       onDismissError={handleDismissComposerError}
+      onRetryInitialization={handleRetrySubscribe}
       onOpenModelSettings={handleOpenModelSettings}
       onOpenCodeViewer={onOpenCodeViewer}
       suppressGoalCommands={selectionSideChat}
@@ -4539,10 +4527,11 @@ function SessionPaneContent({
       ) : null}
       {/* v4 权限/问答等待态只是 runtime 的阻塞交互，必须和 composer
           共享 timeline bottom dock；渲染在 SessionPane 外层会脱离主列宽度并挤占下半屏。 */}
-      {sessionId && snapshot ? (
-        <V4InteractionDialogs
+      {snapshot ? (
+        <ConversationSessionInteractions
           key="conversation-interactions"
           sessionId={sessionId}
+          prewarmSessionId={prewarmSessionId}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
           remoteSessionId={remoteSessionId ?? undefined}

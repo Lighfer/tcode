@@ -1,3 +1,4 @@
+import type { SessionDataFilesPort } from "@tcode/adapters/storage";
 import {
   createRootTraceContext,
   createTraceId,
@@ -58,6 +59,8 @@ export interface TCodeProtocolAgentDependencies {
   /** 兼容旧测试/嵌入调用；新代码应通过 sessionResidentPoolOptions 设置 low-water。 */
   sessionResidentTargetCount?: number;
   sessionStore?: SessionStorePort;
+  /** CLI自身存储文件的唯一清理执行面，不接受任意路径删除。 */
+  sessionDataFiles?: SessionDataFilesPort;
   version?: string;
   /** 受信 Host 管理的 Hook policy；workspace/project 配置不得覆盖。 */
   workspaceHookPolicyProvider?: WorkspaceHookPolicyProvider;
@@ -82,6 +85,8 @@ export interface TCodeProtocolToolInputTransmissionState {
 }
 
 export interface TCodeProtocolSessionRecord {
+  /** 物理实例关闭已开始；保留失败owner供重试，不再接受业务输入。 */
+  retiring?: true;
   /** 当前实例实际接纳的目录，派生会话继承；不是项目组织状态的副本。 */
   additionalDirectories?: readonly string[];
   app: TCodeApp;
@@ -129,6 +134,11 @@ export interface TCodeProtocolClientRequestOptions {
 }
 
 export interface TCodeProtocolAgentServerContext {
+  sessionDirectorySourceEnabled?: boolean;
+  sessionWorkspaceRoutingEnabled?: boolean;
+  /** Server装配的唯一物理生命周期owner；Gateway只保留水合与投影flight。 */
+  sessionLifecycle?: import("../session-lifecycle/index.js").SessionLifecycleController;
+  runtimeResources?: import("./runtime-resources.js").ProtocolRuntimeResources;
   /** 进程退出期间，迟到的异步物化不能重新登记 session。 */
   assertServing?: () => void;
   deps: TCodeProtocolAgentResolvedDependencies;
@@ -324,7 +334,7 @@ export function protocolTraceFromTraceContext(context: TraceContext): TCodeProto
 export function requireSession(
   context: TCodeProtocolAgentServerContext,
   sessionId: string,
-  options: { deliveryKind?: TCodeDeliveryKind; operation?: string } = {},
+  options: { deliveryKind?: TCodeDeliveryKind; operation?: string; allowRetiring?: boolean } = {},
 ): TCodeProtocolSessionRecord {
   const record = context.sessions.get(sessionId);
   if (!record) {
@@ -342,6 +352,12 @@ export function requireSession(
     throw new ProtocolRequestError(
       tcodeProtocolErrorCodes.sessionUnavailable,
       `Session is not active: ${sessionId}`,
+    );
+  }
+  if (record.retiring && !options.allowRetiring) {
+    throw new ProtocolRequestError(
+      tcodeProtocolErrorCodes.sessionUnavailable,
+      `会话运行时正在释放：${sessionId}`,
     );
   }
   return record;

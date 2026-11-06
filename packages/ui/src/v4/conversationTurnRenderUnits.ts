@@ -1,4 +1,11 @@
-import type { PluginUiRowPinResolver } from "@/plugin-ui/index.js";
+import type {
+  ConversationTurnRenderUnit,
+  BuildConversationTurnRenderUnitsOptions,
+} from "./conversationTurnRenderUnitTypes.js";
+export type {
+  ConversationTurnRenderUnit,
+  BuildConversationTurnRenderUnitsOptions,
+} from "./conversationTurnRenderUnitTypes.js";
 import type {
   AssistantTextRow,
   ConversationRow,
@@ -7,9 +14,8 @@ import type {
   TimelineMarkerRow,
   TurnHeaderRow,
   UserInputRow,
-  WorkflowLaunchMeta,
 } from "@tcode/shared/tcode-protocol-v4";
-import type { AssistantWorkRow, ConversationTurnFlowItem } from "@/v4/conversationTurnFlowItems.js";
+import type { AssistantWorkRow } from "@/v4/conversationTurnFlowItems.js";
 import {
   isWorkflowLaunchUserInputRow,
   resolveWorkflowLaunchMeta,
@@ -19,10 +25,6 @@ import {
   resolveConversationTurnWorkDurationMs,
   resolveConversationTurnWorkStatus,
 } from "@/v4/conversationTurnWorkSegments.js";
-import type {
-  ConversationTurnWorkSegment,
-  ConversationTurnWorkStatus,
-} from "@/v4/conversationTurnWorkSegments.js";
 
 export type { AssistantWorkRow, ConversationTurnFlowItem } from "@/v4/conversationTurnFlowItems.js";
 export type {
@@ -30,53 +32,7 @@ export type {
   ConversationTurnWorkStatus,
 } from "@/v4/conversationTurnWorkSegments.js";
 
-export interface ConversationTurnRenderUnit {
-  key: string;
-  turnId: string;
-  header?: TurnHeaderRow;
-  visibleUserInputs: UserInputRow[];
-  assistantWorkRows: AssistantWorkRow[];
-  /**
-   * 所有 visual work segment 的历史行聚合，仅供复制、预览和旧调用兼容。
-   * 实际折叠边界读取 workSegments，且各段内部必须保持 CLI row 全序。
-   */
-  assistantHistoryRows: AssistantWorkRow[];
-  /** 操作正文锚点之后、真正轮尾 marker 之前的 row；保持 CLI 全序原位渲染。 */
-  assistantFollowingRows: AssistantWorkRow[];
-  assistantTailRows: AssistantWorkRow[];
-  /** Browser 自动轮尾截图：完成态渲染在 file diff 摘要之后、消息操作栏之前。 */
-  browserTurnEndRows: AssistantWorkRow[];
-  /** turn-local Hook product rows；不进入 assistant work/折叠，只供轮尾详情 action。 */
-  hookInvocations: HookInvocationRow[];
-  /** 整轮全部 assistant text 段，用于复制/预览聚合，不代表渲染位置。 */
-  assistantTextRows: AssistantTextRow[];
-  /** 轻边界（modelChange）：渲染在 user 输入之前的轮顶分隔。 */
-  leadingBoundaryRows: TimelineMarkerRow[];
-  /** 完成态轮尾最终正文；fork/retry/action/preview 只挂这一段。 */
-  latestAssistantTextRow?: AssistantTextRow;
-  /** 同一 product turn 内 user/assistant 的可见交错顺序；相邻工作行保持成组。 */
-  flowItems: ConversationTurnFlowItem[];
-  /** 原始输入与每条 accepted guide 分别对应一个独立视觉工作段。 */
-  workSegments?: ConversationTurnWorkSegment[];
-  renderRows: ConversationRow[];
-  isLastTurn: boolean;
-  isRunning: boolean;
-  assistantHistoryDefaultOpen: boolean;
-  timelineOnly: boolean;
-  /** turn 级聚合工作状态，仅供旧调用兼容；新组件消费 workSegments[].workStatus。 */
-  workStatus?: ConversationTurnWorkStatus;
-  startedAt?: number;
-  /** 中枢直接启动轮的启动元数据（规则见 `workflowLaunchTurn.ts`）；在场时轮由 run 卡呈现、无用户气泡。 */
-  workflowLaunch?: WorkflowLaunchMeta;
-}
-
-interface BuildConversationTurnRenderUnitsOptions {
-  nowMs?: number;
-  sessionPhase?: SessionPhase;
-  pluginUiPinResolver?: PluginUiRowPinResolver;
-}
-
-interface DraftTurnRenderUnit {
+export interface DraftTurnRenderUnit {
   key: string;
   turnId: string;
   header?: TurnHeaderRow;
@@ -198,7 +154,8 @@ function isCompletionBlockingWorkRowRunning(row: AssistantWorkRow): boolean {
   }
 }
 
-function resolveTurnRunning(
+/** 优先读取权威轮头；仅旧投影缺轮头时才按session终态及阻塞工作行派生。 */
+export function resolveTurnRunning(
   draft: DraftTurnRenderUnit,
   options: BuildConversationTurnRenderUnitsOptions,
 ): boolean {
@@ -231,7 +188,8 @@ function shouldForceOpenAbnormalHistory(
   return sessionPhase === "completedInterrupted" || sessionPhase === "error";
 }
 
-function materializeDraftUnit(
+/** 从单轮分组派生可见边界、正文和工作段，不修改协议行或运行状态。 */
+export function materializeDraftUnit(
   draft: DraftTurnRenderUnit,
   index: number,
   total: number,
@@ -374,7 +332,8 @@ function createDraftUnit(turnId: string): DraftTurnRenderUnit {
   };
 }
 
-function shouldKeepRenderUnit(unit: ConversationTurnRenderUnit): boolean {
+/** 只过滤无可见内容且不运行的视图单元，不改变CLI回合事实。 */
+export function shouldKeepRenderUnit(unit: ConversationTurnRenderUnit): boolean {
   // 隐形行清零后（投影不再产不可渲染 marker），任何工作行都可渲染；
   // 「哪些 marker 可渲染」不再是 UI 的判断。
   return (
@@ -388,7 +347,8 @@ function shouldKeepRenderUnit(unit: ConversationTurnRenderUnit): boolean {
   );
 }
 
-function normalizeRenderUnitPosition(
+/** 合并分区后归一化最后一轮和默认展开；无变化时保留原unit引用。 */
+export function normalizeRenderUnitPosition(
   unit: ConversationTurnRenderUnit,
   index: number,
   total: number,
@@ -442,6 +402,20 @@ export function buildConversationTurnRenderUnits(
   rows: readonly ConversationRow[],
   options: BuildConversationTurnRenderUnitsOptions = {},
 ): ConversationTurnRenderUnit[] {
+  const units = groupConversationDraftUnits(rows);
+  const materializedUnits = units.map((unit, index) =>
+    materializeDraftUnit(unit, index, units.length, options),
+  );
+  const keptUnits = materializedUnits.filter(shouldKeepRenderUnit);
+  return keptUnits.map((unit, index) =>
+    normalizeRenderUnitPosition(unit, index, keptUnits.length, options),
+  );
+}
+
+/** 按CLI全序聚合同一回合；全量构建与分区选择器共用，避免两种分组语义。 */
+export function groupConversationDraftUnits(
+  rows: readonly ConversationRow[],
+): DraftTurnRenderUnit[] {
   const units: DraftTurnRenderUnit[] = [];
   const unitByTurnId = new Map<string, DraftTurnRenderUnit>();
 
@@ -474,11 +448,5 @@ export function buildConversationTurnRenderUnits(
     unit.assistantWorkRows.push(row);
   }
 
-  const materializedUnits = units.map((unit, index) =>
-    materializeDraftUnit(unit, index, units.length, options),
-  );
-  const keptUnits = materializedUnits.filter(shouldKeepRenderUnit);
-  return keptUnits.map((unit, index) =>
-    normalizeRenderUnitPosition(unit, index, keptUnits.length, options),
-  );
+  return units;
 }

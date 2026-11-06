@@ -3,6 +3,7 @@ import { access } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stageAgentBundle } from "../packages/desktop/scripts/stage-agent-bundle.mjs";
+import { stageBundledNpm } from "../packages/desktop/scripts/bundled-npm-assets.mjs";
 import { runCommand } from "./spawn-command.mjs";
 
 // adapters tsc 在内存受限机器上会 OOM（exit 134），给整条构建链路提高堆上限。
@@ -50,6 +51,10 @@ const cliWorkspaceBuilds = [
 // 连接 MCP 才报错，造成“Helper ready 但 CUA 工具不存在”的半启动状态。所有普通 Dev 必需的
 // 独立 MCP runtime 必须集中登记，并在构建后验证真实入口文件，再允许 Agent bundle 启动。
 const requiredDevPluginRuntimeBuilds = [
+  ...["android-emulator", "ios-simulator"].map((name) => ({
+    packageName: `@tcode/${name}-plugin`,
+    artifactPath: `${name}-plugin/dist/mcp/server.js`,
+  })),
   {
     // node_repl 宿主：Browser Use 与 Computer Use 共用，产物归属独立包。
     packageName: "@tcode/node-repl-host",
@@ -60,6 +65,10 @@ const requiredDevPluginRuntimeBuilds = [
     packageName: "@tcode/browser-use-plugin",
     artifactPath: "browser-use-plugin/scripts/browser-client.mjs",
   },
+  ...["documents", "pdf", "presentations", "spreadsheets"].map((name) => ({
+    packageName: `@tcode/${name}-plugin`,
+    artifactPath: `${name}-plugin/dist/server.mjs`,
+  })),
 ];
 const defaultBuildFilters = [
   ...cliWorkspaceBuilds.map(({ packageName }) => packageName),
@@ -91,11 +100,12 @@ async function verifyRequiredDevPluginRuntimeArtifacts() {
  *
  * dev 只跑宿主平台，所以 platformKey 直接取 process；打包链的跨平台 target 由它自己解析。
  */
-function stageDevAgentBundle() {
-  stageAgentBundle({
+async function stageDevAgentBundle() {
+  const { stagedBundlePath } = stageAgentBundle({
     repoRoot,
     platformKey: `${process.platform}-${process.arch}`,
   });
+  await stageBundledNpm({ repoRoot, glmDir: dirname(stagedBundlePath) });
 }
 
 async function runBootstrapWithRemoteBuild() {
@@ -138,7 +148,7 @@ async function runBootstrapWithRemoteBuild() {
 
 if (useBootstrapWithRemoteBuild) {
   await runBootstrapWithRemoteBuild();
-  stageDevAgentBundle();
+  await stageDevAgentBundle();
   process.exit(0);
 }
 
@@ -159,7 +169,7 @@ if (!useTurboBuild) {
     env: pnpmRunEnv,
     stdio: "inherit",
   });
-  stageDevAgentBundle();
+  await stageDevAgentBundle();
   process.exit(0);
 }
 
@@ -180,4 +190,4 @@ runCommand(
     stdio: "inherit",
   },
 );
-stageDevAgentBundle();
+await stageDevAgentBundle();

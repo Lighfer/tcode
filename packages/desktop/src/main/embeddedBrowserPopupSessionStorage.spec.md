@@ -43,6 +43,6 @@ sequenceDiagram
 
 存储不可访问或副本过期时不无限重试，不读取其他 guest 作为兜底。网页仍按既有新标签流程打开；诊断日志仅描述复制失败，不记录内容或完整敏感地址。
 
-先在 .codex-runtime 中增加针对错误宿主、错误 guest、跨来源、重复消费、过期释放、来源导航与独立副本的测试，再实现。真实 Electron 验证必须读取子页最早的内联脚本结果，覆盖并发、连续派生、父子独立、显式 noopener、跨来源、普通新标签和重载。随后在真实案件系统固定验证登录、主页“更多”、案件打开与查询，最后用原模型和参数做技能验收。执行类型、Lint 和架构检查，区分未覆盖场景。
+先在 .agent-runtime 中增加针对错误宿主、错误 guest、跨来源、重复消费、过期释放、来源导航与独立副本的测试，再实现。真实 Electron 验证必须读取子页最早的内联脚本结果，覆盖并发、连续派生、父子独立、显式 noopener、跨来源、普通新标签和重载。随后在真实案件系统固定验证登录、主页“更多”、案件打开与查询，最后用原模型和参数做技能验收。执行类型、Lint 和架构检查，区分未覆盖场景。
 
 依据：[MDN sessionStorage](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage)、[Electron 新窗口处理](https://www.electronjs.org/docs/latest/api/window-open)。

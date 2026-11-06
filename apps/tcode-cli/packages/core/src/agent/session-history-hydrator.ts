@@ -1,4 +1,15 @@
-import { parseAgentListingDelta } from "./agent-listing-metadata.js";
+import {
+  splitProviderToolRoundParts,
+  assistantTextFromParts,
+  assistantReasoningFromParts,
+} from "./provider-tool-hydration.js";
+import { STREAM_RECOVERY_DISCARDED_ERROR_NAME } from "@tcode/contracts";
+import {
+  isProviderExecutedToolPartMetadata,
+  withCompactGroupKey,
+} from "../runtime/provider-tool-rounds/contract.js";
+import { createRuntimeAssistantEntry, createRuntimeToolResultEntry } from "./message-history.js";
+import { runtimeMessageMetadataFromPartMetadata } from "./runtime-message-metadata.js";
 import { runtimeInputMetadata } from "./runtime-input-presentation.js";
 // ============================================================
 // Session History Hydration - rebuild provider-visible context
@@ -10,7 +21,6 @@ import type {
   MessagePart,
   MessageWithParts,
   ModelMessageContentBlock,
-  ModelReasoningContentBlock,
   MessageId,
   ToolArtifactStorePort,
   ToolPart,
@@ -118,15 +128,31 @@ export async function hydrateMessageHistoryFromSession(input: {
         continue;
       }
 
-      const entries = await userEntriesFromParts(parts, input.artifactStore);
-      if (entries.length === 0) continue;
       const presentation = runtimeInputMetadata(
         (message.info.metadata as Record<string, unknown> | undefined)?.inputPresentation,
       );
+      const entries = await userEntriesFromParts(
+        parts,
+        input.artifactStore,
+        presentation?.inputPresentation === "task_notification",
+      );
+      if (entries.length === 0) continue;
+      const boundaryPart = parts.find(isActiveCompactionBoundaryPart);
+      if (boundaryPart?.type === "compaction" && boundaryPart.compactBoundary && entries[0])
+        entries[0] = {
+          ...entries[0],
+          metadata: {
+            ...legacySyntheticRuntimeMetadata(),
+            ...entries[0].metadata,
+            compactBoundary: { boundaryId: boundaryPart.compactBoundary.boundaryId },
+          },
+        };
       input.history.addEntries(
         presentation
           ? entries.map((entry) =>
-              entry.kind === "attachment" ? entry : { ...entry, metadata: presentation },
+              entry.kind === "attachment"
+                ? entry
+                : { ...entry, metadata: { ...entry.metadata, ...presentation } },
             )
           : entries,
       );
@@ -134,34 +160,93 @@ export async function hydrateMessageHistoryFromSession(input: {
       continue;
     }
 
-    const text = assistantTextFromParts(parts);
-    const reasoning = assistantReasoningFromParts(parts);
-    const toolParts = selectToolPartsForHistory(parts.filter(isToolPart));
+    // 断流重试 / 执行模型回退作废的 attempt：正文、思考和服务端内置工具轮次从不进入 live history
+    // （服务端轮次在流中提前落盘），冷恢复必须同样剔除；退回前已结算的本地工具调用与结果
+    // 已提交到 live history，继续保留。不能靠「作废消息恰好没有这些 part」的隐式前提。
+    const assistantParts =
+      message.info.error?.name === STREAM_RECOVERY_DISCARDED_ERROR_NAME
+        ? parts.filter(
+            (part) =>
+              part.type !== "text" &&
+              part.type !== "reasoning" &&
+              !(isToolPart(part) && isProviderExecutedToolPartMetadata(part.metadata)),
+          )
+        : parts;
+
+    const assistantModel =
+      message.info.modelId && message.info.providerId
+        ? { modelId: message.info.modelId, providerId: message.info.providerId }
+        : undefined;
+    // 服务端内置工具在流中按顺序落盘：工具 part 之前的 reasoning/text 属于同一轮。
+    // 与 live history 一致，每轮回放为 assistant(text, [工具]) + tool(结果)，剩下的走原逻辑。
+    const { rounds: providerRounds, remainingParts } = splitProviderToolRoundParts(assistantParts);
+    // 这条消息拆出的所有 assistant entry 共用分组键：compact 按数据库消息定持久化边界，两边组数才一致。
+    const compactGroupKey = providerRounds.length > 0 ? message.info.id : undefined;
+    input.history.addEntries(
+      withCompactGroupKey(
+        providerRounds.flatMap((round) => {
+          const toolPart = round.toolPart;
+          return [
+            createRuntimeAssistantEntry(
+              assistantTextFromParts(round.parts),
+              [{ id: toolPart.callID, input: toolPart.state.input, name: toolPart.tool }],
+              assistantReasoningFromParts(round.parts),
+              assistantModel,
+            ),
+            createRuntimeToolResultEntry(
+              toolPart.callID,
+              toolPart.tool,
+              toolPart.state.status === "completed"
+                ? toolPart.state.output
+                : toolPart.state.status === "error"
+                  ? toolPart.state.error
+                  : INTERRUPTED_TOOL_RESULT,
+              toolPart.state.status === "error",
+            ),
+          ];
+        }),
+        compactGroupKey,
+      ),
+    );
+
+    const text = assistantTextFromParts(remainingParts);
+    const reasoning = assistantReasoningFromParts(remainingParts);
+    const toolParts = selectToolPartsForHistory(remainingParts.filter(isToolPart));
+    // 有服务端内置工具轮次时，持久化 usage 是服务端多轮请求的合计，不能当上下文估算锚点；
+    // 与 live 一致不挂 tokens，也不为它保留空 assistant。
+    const contextUsage = compactGroupKey ? undefined : message.info.tokens;
     // live history 会保留带合法 provider usage 的空 assistant 作为估算锚点，
     // 旧 hydration 却无条件丢弃它，导致重启前后的 context estimate 不一致。
     if (
       text.trim().length === 0 &&
       reasoning.length === 0 &&
       toolParts.length === 0 &&
-      !persistedTokenUsageBaseline(message.info.tokens)
+      !persistedTokenUsageBaseline(contextUsage)
     ) {
+      if (providerRounds.length > 0) appliedMessageCount++;
       continue;
     }
 
-    input.history.addAssistant(
-      text,
-      toolParts.map(
-        (part): ToolCallInput => ({
-          id: part.callID,
-          input: part.state.input,
-          name: providerToolNameFromPart(part),
-        }),
+    const finalToolCalls = toolParts.map(
+      (part): ToolCallInput => ({
+        id: part.callID,
+        input: part.state.input,
+        name: providerToolNameFromPart(part),
+      }),
+    );
+    input.history.addEntries(
+      withCompactGroupKey(
+        [
+          createRuntimeAssistantEntry(
+            text,
+            finalToolCalls,
+            reasoning,
+            assistantModel,
+            contextUsage,
+          ),
+        ],
+        compactGroupKey,
       ),
-      reasoning,
-      message.info.modelId && message.info.providerId
-        ? { modelId: message.info.modelId, providerId: message.info.providerId }
-        : undefined,
-      message.info.tokens,
     );
     appliedMessageCount++;
 
@@ -285,6 +370,7 @@ function dedupeParts(parts: MessagePart[]): MessagePart[] {
 async function userEntriesFromParts(
   parts: MessagePart[],
   artifactStore: ToolArtifactStorePort | undefined,
+  keepTextBlocks = false,
 ): Promise<RuntimeMessageEntry[]> {
   const attachments: UserMessageAttachment[] = [];
   const promptBlocks: ModelMessageContentBlock[] = [];
@@ -320,7 +406,7 @@ async function userEntriesFromParts(
   }
 
   const prompt =
-    attachments.length > 0
+    attachments.length > 0 || (keepTextBlocks && promptBlocks.length > 1)
       ? promptBlocks
       : promptBlocks
           .map((block) => (block.type === "text" ? block.text : ""))
@@ -484,67 +570,6 @@ function metadataFromSyntheticTextPart(
   }
 
   return legacySyntheticRuntimeMetadata();
-}
-
-function runtimeMessageMetadataFromPartMetadata(
-  metadata: Record<string, unknown> | undefined,
-): RuntimeMessageMetadata | undefined {
-  const runtimeMessage = metadata?.runtimeMessage;
-  if (!isRecord(runtimeMessage)) return undefined;
-
-  const presentation = runtimeInputMetadata(runtimeMessage.inputPresentation);
-  if (presentation) return presentation;
-  const source = runtimeMessage.source;
-  if (source === "agent_listing_delta") {
-    const delta = parseAgentListingDelta(runtimeMessage.agentListingDelta);
-    return { source, ...(delta ? { agentListingDelta: delta } : {}) };
-  }
-  if (source === "real_user") {
-    return realUserRuntimeMetadata();
-  }
-  if (source === "legacy_synthetic") {
-    return legacySyntheticRuntimeMetadata();
-  }
-  if (source === "todo_reminder") {
-    return todoReminderRuntimeMetadata();
-  }
-  if (isKnownSystemReminderSource(source)) {
-    return systemReminderRuntimeMetadata(source);
-  }
-
-  return undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function assistantTextFromParts(parts: MessagePart[]): string {
-  const chunks: string[] = [];
-
-  for (const part of parts) {
-    if (part.type === "text" && !part.ignored) {
-      chunks.push(part.text);
-    }
-  }
-
-  return chunks.join("\n\n");
-}
-
-function assistantReasoningFromParts(parts: MessagePart[]): ModelReasoningContentBlock[] {
-  const blocks: ModelReasoningContentBlock[] = [];
-
-  for (const part of parts) {
-    if (part.type === "reasoning") {
-      blocks.push({
-        type: "reasoning",
-        text: part.text,
-        providerOptions: part.metadata ? { ...part.metadata } : undefined,
-      });
-    }
-  }
-
-  return blocks;
 }
 
 function isToolPart(part: MessagePart): part is ToolPart {

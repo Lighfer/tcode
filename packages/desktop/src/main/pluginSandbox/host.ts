@@ -8,8 +8,6 @@ import {
 import { applyDesktopSessionNetworkPolicy } from "../desktopNetworkPolicy.js";
 import {
   BrowserWindow,
-  clipboard,
-  nativeImage,
   MessageChannelMain,
   app,
   dialog,
@@ -28,7 +26,9 @@ import { formatPluginSandboxPermissionDialogText } from "./permissions.js";
 import type { PluginSandboxAssetSource } from "./protocol.js";
 import { createPluginSandboxRegistry } from "./registry.js";
 import { preparePluginSandboxSession } from "./session.js";
-import { sandboxCaptureSchema, scaleCaptureRect } from "./capture.js";
+import { createSandboxCaptureHandler } from "./captureHandler.js";
+import { createPluginSandboxExecution } from "./execution.js";
+import { DesktopBrowserScreenshotActivityController } from "../browserView/browserScreenshotActivityController.js";
 
 export interface PluginSandboxHost {
   clearBrowserData(): Promise<void>;
@@ -126,6 +126,7 @@ export function installPluginSandboxHost(input: {
   // partition 持久且按可信 App 身份隔离：dispose 关闭 guest 和端口，
   // 不撤 protocol handler、不清存储；存储清理走已有清除所有数据入口。
   const onDispose = (record: PluginSandboxRecord) => {
+    execution.release(record.sandboxId);
     detachByKey.get(record.sandboxId)?.();
     detachByKey.delete(record.sandboxId);
     const guest = guests.get(record.sandboxId);
@@ -142,6 +143,18 @@ export function installPluginSandboxHost(input: {
       readNetworkPolicy: () => networkPolicy,
       ...(input.registryMaxEntries !== undefined ? { maxEntries: input.registryMaxEntries } : {}),
     });
+
+  const execution = createPluginSandboxExecution({
+    registry,
+    getGuest: (id) => guests.get(id),
+    activity: new DesktopBrowserScreenshotActivityController({
+      fromId: (id) => BrowserWindow.fromId(id),
+      fromWebContentsId: (id) => electronWebContents.fromId(id) ?? null,
+      log: (message) => input.logger?.warn(message),
+    }),
+    windowId: (guest) =>
+      guest.hostWebContents ? BrowserWindow.fromWebContents(guest.hostWebContents)?.id : undefined,
+  });
 
   // 页面浏览器权限闸门：确认框由 main 原生弹出，父窗口是登记该沙箱的宿主窗口，页面无法伪造。
   const resolveLocale = (): Locale =>
@@ -311,6 +324,7 @@ export function installPluginSandboxHost(input: {
         return;
       }
       guests.set(sandboxId, guest);
+      execution.attached(sandboxId, guest);
       guest.once("destroyed", () => {
         if (guests.get(sandboxId) === guest) guests.delete(sandboxId);
       });
@@ -345,30 +359,10 @@ export function installPluginSandboxHost(input: {
       throw new Error("插件页面网络配置只能由应用窗口更新");
     await host.refreshNetworkPolicy();
   });
-  ipcMain.handle(PlatformChannels.PluginSandboxCopyImage, async (event, value: unknown) => {
-    const request = sandboxCaptureSchema.parse(value);
-    const record = registry.get(request.sandboxId);
-    const guest = guests.get(request.sandboxId);
-    const isCurrent = () =>
-      record &&
-      registry.get(request.sandboxId) === record &&
-      record.ownerWebContentsId === event.sender.id &&
-      record.initId === request.initId &&
-      !event.sender.isDestroyed() &&
-      guest &&
-      !guest.isDestroyed() &&
-      guests.get(request.sandboxId) === guest;
-    if (!isCurrent() || !guest) throw new Error("Sandbox capture is no longer available");
-    const captured = await guest.capturePage();
-    // 截图期间页面可能释放或换代；旧请求不得把错误页面的图像写入剪贴板。
-    if (!isCurrent()) throw new Error("Sandbox capture is no longer available");
-    const cropped = captured.crop(scaleCaptureRect(request, captured.getSize()));
-    clipboard.writeImage(
-      process.platform === "win32"
-        ? nativeImage.createFromBitmap(cropped.toBitmap(), cropped.getSize())
-        : cropped,
-    );
-  });
+  ipcMain.handle(
+    PlatformChannels.PluginSandboxCopyImage,
+    createSandboxCaptureHandler(registry, (id) => guests.get(id)),
+  );
   ipcMain.handle(
     PlatformChannels.PluginSandboxDispose,
     (event, sandboxId: unknown, initId: unknown) => {

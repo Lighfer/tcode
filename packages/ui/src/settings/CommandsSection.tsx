@@ -26,7 +26,7 @@ import {
   PluginSearchEmptyState,
 } from "@/settings/PluginInstallEmptyState.js";
 import { resolvePluginDisplayName } from "@/settings/pluginStoreListing.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
+import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
 import {
   selectCommandsForScope,
   selectPluginsForScope,
@@ -79,6 +79,7 @@ export function CommandsSection({
   );
   const { commandsService, pluginManagementService, settingsSyncService } =
     listServiceResolution.services;
+  const pluginStore = useScopedPluginManagementStore(pluginManagementService);
 
   const {
     commands,
@@ -130,13 +131,13 @@ export function CommandsSection({
     setFormScopeKey("user");
   }, [editingCommand, formScopeKey, workspaceTabs]);
 
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const pluginStoreWorkspacePath = usePluginManagementStore((state) => state.workspacePath);
-  const pluginStoreWorkspaceIdentity = usePluginManagementStore((state) => state.workspaceIdentity);
-  const pluginConfigScope = usePluginManagementStore((state) => state.configScope);
-  const installedPlugins = usePluginManagementStore((state) => state.installedPlugins);
-  const availablePlugins = usePluginManagementStore((state) => state.availablePlugins);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
+  const plugins = pluginStore((state) => state.plugins);
+  const pluginStoreWorkspacePath = pluginStore((state) => state.workspacePath);
+  const pluginStoreWorkspaceIdentity = pluginStore((state) => state.workspaceIdentity);
+  const pluginConfigScope = pluginStore((state) => state.configScope);
+  const installedPlugins = pluginStore((state) => state.installedPlugins);
+  const availablePlugins = pluginStore((state) => state.availablePlugins);
+  const initializePlugins = pluginStore((state) => state.initialize);
 
   useEffect(() => {
     if (!workspacePath || !listServiceResolution.rpcReady) return;

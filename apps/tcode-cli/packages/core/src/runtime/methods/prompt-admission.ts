@@ -102,6 +102,7 @@ export async function admitPrompt(
         intent: admissionIntent(options?.intent, delivery ?? "queue"),
         queryId: options?.queryId,
         toolDisallowlist: options?.toolDisallowlist,
+        automationId: options?.automationId,
         traceContext: options?.traceContext,
       });
     }
@@ -119,6 +120,7 @@ export async function admitPrompt(
       intent: admissionIntent(options?.intent, delivery),
       queryId: options?.queryId,
       toolDisallowlist: options?.toolDisallowlist,
+      automationId: options?.automationId,
       traceContext: options?.traceContext,
     });
   }

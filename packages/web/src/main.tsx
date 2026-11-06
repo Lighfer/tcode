@@ -152,6 +152,7 @@ function createWebPlatform(
           },
         }
       : {}),
+    canOpenLocalFiles: false,
     canSelectFilePath: false,
     // Web 端无法打开系统目录选择框
     selectDirectory: () => Promise.resolve(null),

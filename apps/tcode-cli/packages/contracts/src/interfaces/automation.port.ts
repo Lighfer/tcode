@@ -45,4 +45,6 @@ export interface AutomationPort {
   update(input: CronUpdateInput): Promise<CronAutomation>;
   list(): Promise<CronAutomation[]>;
   delete(input: CronDeleteInput): Promise<boolean>;
+  /** 当前可信执行轮的目标；只在任务仍active且enabled时暂停，返回真实变更结果。 */
+  pause?(input: { id: string }): Promise<boolean>;
 }

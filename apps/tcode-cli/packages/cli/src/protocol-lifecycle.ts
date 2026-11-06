@@ -16,7 +16,7 @@ export function createProtocolProcessLifecycle(
     exitProcess?: (code: number) => void;
   } = {},
 ) {
-  const source = options.input ?? process.stdin;
+  const source: NodeJS.ReadableStream = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
   const stderr = options.stderr ?? process.stderr;
   const input = new PassThrough();
@@ -37,7 +37,11 @@ export function createProtocolProcessLifecycle(
         (process.env.TCODE_E2E_COVERAGE === "1" ? COVERAGE_FLUSH_ALLOWANCE_MS : 0);
     deadlineAt = Date.now() + timeoutMs;
     // 保持 ref：即使初始化 Promise 永不 settle、已经没有 IO，也必须交付终态。
-    deadlineTimer = setTimeout(() => exit(exitCode), timeoutMs);
+    deadlineTimer = setTimeout(() => {
+      // EOF只表示输入关闭，不代表Runtime已释放；耗尽预算不能按原0码伪报成功。
+      stderr.write("TCode Protocol清理未完成，已达到进程退出时限。\n");
+      exit(exitCode === 0 ? 1 : exitCode);
+    }, timeoutMs);
     if (error) controller.abort(error);
     else
       drainTimer = setTimeout(
@@ -77,6 +81,7 @@ export function createProtocolProcessLifecycle(
     requestShutdown: stop,
     complete(code: number): Promise<void> {
       completion ??= (async () => {
+        if (exitCode === 0 && code !== 0) exitCode = code;
         stop(code === 0 ? undefined : new Error("Protocol command failed"), code);
         if (drainTimer) clearTimeout(drainTimer);
         controller.abort(new Error("Protocol command completed"));

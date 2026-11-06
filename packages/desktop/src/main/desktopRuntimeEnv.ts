@@ -7,6 +7,7 @@ import { listSSHConfigAliasesFromLocalConfig } from "@tcode/services/node";
 import { DEV_HELPER_APP_NAME, HELPER_APP_NAME } from "@tcode/tcode-cua/broker/helperConstants";
 import {
   TCODE_APP_VERSION_ENV,
+  TCODE_HOST_ELECTRON_VERSION_ENV,
   TCODE_BUILD_COMMIT_ID_ENV,
   TCODE_AGENT_RUNTIME,
   TCODE_COMMIT,
@@ -549,6 +550,8 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
   // 三层里有两层不写这个键，空对象无法覆盖 inheritedEnv，所以先无条件删掉继承值再按决策 spread 回去。
   // 少了这一行，production 包和 dev 的非法取值都会原样穿透到 Host。
   delete inheritedEnv[TCODE_DYNAMIC_WORKFLOW_MODE_ENV];
+  // 宿主版本只能来自实际Electron Main，不能沿用用户shell伪值或独立Node版本。
+  delete inheritedEnv[TCODE_HOST_ELECTRON_VERSION_ENV];
 
   return {
     ...inheritedEnv,
@@ -569,6 +572,9 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     // 模型请求默认 header 由 agent 进程构造，过去只继承 shell env 导致桌面启动时拿不到 app 版本。
     // 这里从 main 进程显式下发，agent 子进程继承 host env 后即可稳定写入请求 header。
     [TCODE_APP_VERSION_ENV]: TCODE_VERSION,
+    ...(process.versions.electron
+      ? { [TCODE_HOST_ELECTRON_VERSION_ENV]: process.versions.electron }
+      : {}),
     // Telemetry 的构建身份必须来自 Desktop 编译期元数据，不能让 Agent 在运行时读取
     // 工作树或根据安装路径猜测；否则同一产品版本的不同修复包无法在 ARMS 中区分。
     [TCODE_BUILD_COMMIT_ID_ENV]: TCODE_COMMIT,

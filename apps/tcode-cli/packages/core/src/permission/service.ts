@@ -12,13 +12,14 @@ import {
   type PermissionRuleValue,
   type PermissionRuleset,
   type PermissionUpdate,
-  type CollaborationMode,
   type ModelToolSideEffectScope,
   type RiskLevel,
-  type ToolPermissionSpec,
 } from "@tcode/contracts";
 import { OFFICIAL_CUA_PERMISSION_RULE_TOOL_NAME } from "@tcode/shared";
-import { resolvePlanModeTransitionPermission } from "./plan-mode-policy.js";
+import {
+  resolvePlanModeTransitionPermission,
+  resolvePlanToolPermission,
+} from "./plan-mode-policy.js";
 import { webFetchRuleSubjects, wildcardToRegExp } from "./rule-matching.js";
 import { isPreapprovedWorkflowDraftWrite } from "./workflow-draft-path.js";
 import { applyPermissionUpdates } from "../tool/executor/permission-rules.js";
@@ -32,58 +33,23 @@ import type { ToolPermissionRulePolicy } from "../tool/types.js";
 /** 草稿免确认的规则号。 */
 const WORKFLOW_DRAFT_PREAPPROVED_RULE_ID = "tool.workflowDraft.preapproved";
 
-export interface PermissionContext {
-  toolName: string;
-  input: unknown;
-  riskLevel: RiskLevel;
-  mode: CollaborationMode;
-  planEnabled?: boolean;
-  prePlanMode?: Exclude<CollaborationMode, "plan">;
-  /**
-   * 会话工作目录。判定相对路径的落点用（目前只有 workflow 草稿免确认这一条），
-   * 可选：拿不到工作目录的调用方照常按其余规则判定，不会因此少一层确认。
-   */
-  workingDirectory?: string;
-}
-
-export interface PermissionToolCapability {
-  userApprovalRule?: string;
-  allowedInPlanMode?: boolean;
-  alwaysAsk?: boolean;
-  readOnly?: boolean;
-  destructive?: boolean;
-  requiresUserInteraction?: boolean;
-  sideEffectScope?: ModelToolSideEffectScope;
-  riskLevel?: RiskLevel;
-  needsApproval?: boolean;
-  permissionCapabilityGroup?: PermissionCapabilityGroupType;
-  permission?: ToolPermissionSpec;
-}
-
-export type PermissionBehavior = "allow" | "ask" | "deny";
-
-export interface PermissionDecisionResult {
-  approvalMode?: "user-once";
-  decision: PermissionBehavior;
-  allowed: boolean;
-  reason?: string;
-  modifiedInput?: unknown;
-  escalated: boolean;
-  mode: CollaborationMode;
-  ruleId: string;
-  riskLevel: RiskLevel;
-  sideEffectScope?: ModelToolSideEffectScope;
-  /**
-   * 该 ask 来自工具的 alwaysAsk 声明，不是模式或规则推导出来的。下游（PreToolUse hook 的
-   * allow 覆盖）靠这个结构化标记识别"不可抹掉的确认"，而不是去匹配 ruleId 字符串。
-   */
-  alwaysAsk?: boolean;
-}
-
+import type {
+  PermissionContext,
+  PermissionToolCapability,
+  PermissionBehavior,
+  PermissionDecisionResult,
+} from "./permission-types.js";
+export type {
+  PermissionContext,
+  PermissionToolCapability,
+  PermissionBehavior,
+  PermissionDecisionResult,
+} from "./permission-types.js";
 // -----------------------------------------------
 // Permission Service
 // -----------------------------------------------
 
+/** 会话权限规则的唯一判定者；Plan 只收紧基础模式，询问和执行仍由工具执行器协调。 */
 export class PermissionService {
   /**
    * 会话级 allow 规则（「Always allow in this session」）。
@@ -98,6 +64,7 @@ export class PermissionService {
     this.sessionRules = applyPermissionUpdates(this.sessionRules, updates);
   }
 
+  /** 按工具能力、当前模式和项目规则判定本次输入，不执行工具或写入授权。 */
   checkPermission(
     context: PermissionContext,
     toolCapability?: PermissionToolCapability,
@@ -112,6 +79,11 @@ export class PermissionService {
         ? this.allow(context, capability, planModeTransition.ruleId, planModeTransition.reason)
         : this.deny(context, capability, planModeTransition.ruleId, planModeTransition.reason);
     }
+
+    const planEnabled = context.planEnabled ?? context.mode === "plan";
+    const planDecision = planEnabled ? this.checkPlanMode(context, capability) : undefined;
+    // 普通ask、alwaysAsk和项目审批都不能把Plan硬禁止降成用户确认后执行。
+    if (planDecision?.decision === "deny") return planDecision;
 
     if (capability.requiresUserInteraction) {
       if (this.config.disallowedTools.has(context.toolName)) {
@@ -132,17 +104,8 @@ export class PermissionService {
     }
 
     // 独立 Plan 优先于 Guarded 的 YOLO 基础策略，审批不能解除 Plan 的执行限制。
-    const planEnabled = context.planEnabled ?? context.mode === "plan";
     if (!planEnabled && context.mode === "guarded" && toolCapability?.userApprovalRule) {
-      return {
-        ...this.ask(
-          context,
-          capability,
-          toolCapability.userApprovalRule,
-          "Dangerous command requires your approval for this execution",
-        ),
-        approvalMode: "user-once",
-      };
+      return this.guardedSingleUseAsk(context, capability, toolCapability.userApprovalRule);
     }
 
     // 保留 staging 的工具级确认，不被 Guarded 普通调用的 YOLO 基础策略跳过。
@@ -209,7 +172,17 @@ export class PermissionService {
     }
 
     if (planEnabled) {
-      return this.checkPlanMode(context, capability);
+      // Plan 原先替换基础模式，并跳过 Guarded 确认；现在只收紧，允许通过后仍保留单次确认。
+      if (context.mode === "guarded" && toolCapability?.userApprovalRule)
+        return this.guardedSingleUseAsk(context, capability, toolCapability.userApprovalRule);
+      if (planDecision) return planDecision;
+      if (context.mode === "yolo" || context.mode === "guarded")
+        return this.allow(
+          context,
+          capability,
+          "mode.yolo",
+          "Yolo mode bypasses permission prompts",
+        );
     }
 
     if (this.matchesProjectRules(projectRules, "allow", context, capability, rulePolicy)) {
@@ -221,6 +194,22 @@ export class PermissionService {
       );
     }
 
+    // 无模型可控目标的自暂停是当前调度授权的可恢复控制操作；显式deny/ask和Plan上限仍优先。
+    if (
+      context.toolName === "CronPauseSelf" &&
+      capability.permissionName === "automation.pause" &&
+      capability.sideEffectScope === "workspace" &&
+      capability.riskLevel === "low" &&
+      !capability.destructive &&
+      !capability.needsApproval
+    ) {
+      return this.allow(
+        context,
+        capability,
+        "tool.automationPauseSelf.preapproved",
+        "当前自动化执行轮只能暂停自身任务",
+      );
+    }
     if (this.isPreapprovedWebFetchRequest(context)) {
       return this.allow(
         context,
@@ -444,48 +433,36 @@ export class PermissionService {
     return false;
   }
 
+  /** 危险命令始终单次人工确认，不写入持久允许规则。 */
+  private guardedSingleUseAsk(
+    context: PermissionContext,
+    capability: ResolvedPermissionCapability,
+    ruleId: string,
+  ): PermissionDecisionResult {
+    return {
+      ...this.ask(
+        context,
+        capability,
+        ruleId,
+        "Dangerous command requires your approval for this execution",
+      ),
+      approvalMode: "user-once",
+    };
+  }
+
   private checkPlanMode(
     context: PermissionContext,
     capability: ResolvedPermissionCapability,
-  ): PermissionDecisionResult {
-    if (capability.readOnly && !capability.destructive) {
-      return this.allow(
-        context,
-        capability,
-        "mode.plan.readOnly",
-        "Plan mode allows read-only tool execution",
-      );
-    }
-
-    if (this.isMcpToolCapability(capability) && !capability.destructive) {
-      return this.allow(
-        context,
-        capability,
-        "mode.plan.mcp",
-        "Plan mode allows non-destructive MCP tool execution",
-      );
-    }
-
-    if (
-      capability.allowedInPlanMode &&
-      capability.sideEffectScope === "session" &&
-      !capability.destructive &&
-      !capability.needsApproval
-    ) {
-      return this.allow(
-        context,
-        capability,
-        "mode.plan.explicitSessionCapability",
-        "Plan mode allows this explicit non-destructive session control action",
-      );
-    }
-
-    return this.deny(
-      context,
-      capability,
-      "mode.plan.nonReadOnly",
-      "Plan mode only allows read-only, non-destructive tools",
-    );
+  ): PermissionDecisionResult | undefined {
+    const result = resolvePlanToolPermission(context.mode, capability);
+    if (!result) return undefined;
+    const decision =
+      result.behavior === "deny"
+        ? this.deny(context, capability, result.ruleId, result.reason)
+        : result.behavior === "ask"
+          ? this.ask(context, capability, result.ruleId, result.reason)
+          : this.allow(context, capability, result.ruleId, result.reason);
+    return result.optionsPolicy ? { ...decision, optionsPolicy: result.optionsPolicy } : decision;
   }
 
   private isMcpToolCapability(capability: ResolvedPermissionCapability): boolean {
@@ -696,6 +673,9 @@ export class PermissionService {
       ruleId,
       sideEffectScope: capability.sideEffectScope,
       ...(capability.alwaysAsk ? { alwaysAsk: true } : {}),
+      ...(decision === "ask" && (context.planEnabled ?? context.mode === "plan")
+        ? { optionsPolicy: "no-always-allow" as const }
+        : {}),
     };
   }
 }

@@ -1,3 +1,7 @@
+import { createProjectDataCommands } from "#src/project/data/project-data.js";
+import type { ProjectDataPort } from "#src/project/data/contract.js";
+import type { ProjectDataRepositoryContract } from "#src/project-storage/index.js";
+export { createProjectDataPort } from "#src/project/data/project-data-port.js";
 import { Emitter, type Event } from "@tcode/rpc";
 import type { FileEntry } from "@tcode/shared";
 import { z } from "zod";
@@ -55,6 +59,7 @@ const saveProjectSchema = z
     id: z.string().min(1).optional(),
     hostId: z.string().min(1).optional(),
     restoreProjectId: z.string().min(1).optional(),
+    reuseExistingRoot: z.boolean().optional(),
     name: z.string().optional(),
     defaultName: z.string().optional(),
     roots: z.array(z.string().min(1)).optional(),
@@ -62,6 +67,13 @@ const saveProjectSchema = z
     pinned: z.boolean().optional(),
   })
   .strict()
+  .refine(
+    (value) =>
+      !value.reuseExistingRoot ||
+      (value.roots?.length === 1 &&
+        Object.keys(value).every((key) => ["roots", "hostId", "reuseExistingRoot"].includes(key))),
+    "project.invalid-directory-open",
+  )
   .refine((value) => !(value.id && value.restoreProjectId), "project.ambiguous-save")
   .refine(
     (value) => !value.restoreProjectId || value.roots !== undefined,
@@ -70,6 +82,7 @@ const saveProjectSchema = z
 
 export function createProjectService(options: {
   repository(): Promise<ProjectRepositoryContract>;
+  data?: { port: ProjectDataPort; repository(): Promise<ProjectDataRepositoryContract> };
   workspaceDirectory: string;
   ownerHostId?: string;
   /** 远端继续保持原单目录边界，不依赖常驻服务身份。 */
@@ -93,6 +106,12 @@ export function createProjectService(options: {
     changeEmitter.fire();
   };
   const service: IProjectService = {
+    ...createProjectDataCommands({
+      repository: options.repository,
+      ownerHostId: options.remoteSingleRoot ? "remote" : options.ownerHostId,
+      data: options.data,
+      changed,
+    }),
     onDidChange: changeEmitter.event,
     async migrateRetainedProjects(roots) {
       if (!options.remoteSingleRoot) throw new Error("project.remote-migration-only");
@@ -154,6 +173,8 @@ export function createProjectService(options: {
       input = saveProjectSchema.parse(input);
       const remote = await route(input.hostId);
       if (remote) return remote.saveProject(input);
+      if (input.reuseExistingRoot && options.remoteSingleRoot)
+        throw new Error("project.invalid-directory-open");
       const roots = input.roots
         ? [
             ...new Set(
@@ -182,6 +203,24 @@ export function createProjectService(options: {
       if (remote) return remote.deleteProject(id);
       (await options.repository()).deleteProject(id);
       await changed();
+    },
+    async restoreProject(id, hostId) {
+      z.string().min(1).parse(id);
+      const remote = await route(hostId);
+      if (remote) return remote.restoreProject(id);
+      const repository = await options.repository();
+      const project = repository
+        .readTree({ includeDeleted: true, includeTasks: false })
+        .projects.find((entry) => entry.id === id);
+      if (!project) throw new Error("project.not-found");
+      if (!project.deleted) return project;
+      // 恢复不能依赖目录当前存在，否则移走目录的项目无法撤销移除。
+      const result = repository.saveProject({
+        restoreProjectId: id,
+        roots: project.roots.map((root) => root.rootPath),
+      });
+      await changed();
+      return result;
     },
     async moveTask(input) {
       const remote = await route(input.hostId);

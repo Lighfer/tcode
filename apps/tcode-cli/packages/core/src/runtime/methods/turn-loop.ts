@@ -1,6 +1,15 @@
+import {
+  appendRuntimeContextAnnouncements,
+  appendRuntimeSkillsAnnouncement,
+  appendRequestAnnouncements,
+  persistAnnouncements,
+} from "./context-refresh.js";
+import { querySourceForTask } from "./turn-model-step-usage.js";
+import { inputRoleOf } from "../helpers/provider-entry-origins.js";
+import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import { getTurnTools } from "./turn-tool-visibility.js";
 import { appendRuntimeAgentListing } from "../helpers/agent-listing.js";
-import { beginLocalTurnPreparation } from "@tcode/contracts";
+import { ASK_USER_QUESTION_TOOL_NAME, beginLocalTurnPreparation } from "@tcode/contracts";
 import {
   CompactPhase,
   CompactReason,
@@ -10,8 +19,9 @@ import {
 } from "../deps.js";
 import {
   buildRuntimeModeReminderBody,
-  buildPlanModeExitReminderBody,
   buildRuntimeOutputStyleReminderBody,
+  buildSilentTurnReminderBody,
+  buildPlanModeExitReminderBody,
   buildTodoReminderBody,
   buildRuntimeProviderRequestMessages,
   createCompactRapidRefillError,
@@ -19,6 +29,7 @@ import {
   shouldBuildTodoReminder,
 } from "../helpers/index.js";
 import {
+  isRuntimeAttachmentEntry,
   systemReminderAttachmentEntry,
   todoReminderRuntimeMetadata,
 } from "../../agent/message-history.js";
@@ -53,7 +64,11 @@ export async function runRegularTurnLoop(
     const drainedSteerForNextRequest = state.drainedSteerForNextRequest;
     state.drainedSteerForNextRequest = undefined;
 
-    if (state.modelStepCount > 0 && !outputTokenRecoveryActive) {
+    if (
+      state.inputAttachmentCollectionPending &&
+      state.modelStepCount > 0 &&
+      !outputTokenRecoveryActive
+    ) {
       const drainedRuntimeCommands = await this.drainPendingRuntimeCommandsForActiveLoop();
       state.backgroundSubagentResultConsumed ||=
         drainedRuntimeCommands.backgroundSubagentResultConsumed;
@@ -63,6 +78,22 @@ export async function runRegularTurnLoop(
         state.repeatedToolCallSignature = undefined;
         state.repeatedToolCallStreakCount = 0;
       }
+    }
+
+    const finishMcp = beginLocalTurnPreparation(state.turnTraceContext, "mcp");
+    await this.initializeMcp(state.turnTraceContext);
+    // tools/list_changed 只在回合开始前生效。
+    await this.refreshMcpToolsIfChanged(state.turnTraceContext);
+    finishMcp();
+    throwIfTurnAborted(state.turnAbortSignal);
+    const finishTools = beginLocalTurnPreparation(state.turnTraceContext, "tools");
+    const tools = getTurnTools(this, state);
+    finishTools();
+    // 只在新输入或完整工具批次后收集；同一请求重试不重复推进提醒历史。
+    if (state.inputAttachmentCollectionPending) {
+      state.inputAttachmentCollectionPending = false;
+      if (!endsWithNewTurnInput(state.turnRequestState.entries))
+        await collectInputAttachments(this, state, tools);
     }
 
     if (state.completedRealToolResultBatch && !outputTokenRecoveryActive) {
@@ -113,75 +144,16 @@ export async function runRegularTurnLoop(
     }
     throwIfTurnAborted(state.turnAbortSignal);
 
-    const finishMcp = beginLocalTurnPreparation(state.turnTraceContext, "mcp");
-    await this.initializeMcp(state.turnTraceContext);
-    // tools/list_changed 只在回合开始前生效。
-    await this.refreshMcpToolsIfChanged(state.turnTraceContext);
-    finishMcp();
-    throwIfTurnAborted(state.turnAbortSignal);
-    const finishTools = beginLocalTurnPreparation(state.turnTraceContext, "tools");
-    const tools = getTurnTools(this, state);
-    finishTools();
-    if (!outputTokenRecoveryActive) {
-      await appendRuntimeAgentListing(this, state.turnRequestState, tools, state.turnTraceContext);
-    }
-    if (!outputTokenRecoveryActive && this.needsPlanModeExitReminder) {
-      this.needsPlanModeExitReminder = false;
-      commitTurnRequestEntries(this, state.turnRequestState, [
-        systemReminderAttachmentEntry("plan_mode_exit", buildPlanModeExitReminderBody()),
-      ]);
-    }
-    const runtimeModeReminderBody = outputTokenRecoveryActive
-      ? null
-      : buildRuntimeModeReminderBody(
-          state.turnRequestState.entries,
-          this.getMode(),
-          this.getPlanEnabled(),
-        );
-    if (runtimeModeReminderBody) {
-      commitTurnRequestEntries(this, state.turnRequestState, [
-        systemReminderAttachmentEntry("runtime_mode", runtimeModeReminderBody),
-      ]);
-    }
-    if (
-      !outputTokenRecoveryActive &&
-      tools.some((tool) => tool.name === "TodoWrite") &&
-      shouldBuildTodoReminder(state.turnRequestState.entries)
-    ) {
-      const currentTodos = await this.readSessionTodosForContext(state.turnTraceContext);
-      const reminderBody = buildTodoReminderBody(currentTodos);
-      commitTurnRequestEntries(this, state.turnRequestState, [
-        systemReminderAttachmentEntry("todo_reminder", reminderBody),
-      ]);
-      await this.persistSyntheticUserNoticeForSession({
-        messageID: createMessageId(),
-        metadata: { runtimeMessage: todoReminderRuntimeMetadata() },
-        sessionId: this.sessionId,
-        source: "todo_reminder",
-        text: reminderBody,
-        traceContext: state.turnTraceContext,
-      });
-    }
-    const outputStyleReminderBody =
-      state.modelStepCount === 0
-        ? buildRuntimeOutputStyleReminderBody(state.turnOutputStyle)
-        : null;
-    if (outputStyleReminderBody) {
-      // output_style 是 provider-visible 的当前 turn runtime attachment，
-      // 需要进入内存历史参与后续 request 的增量轨迹；但不把它落 session。
-      commitTurnRequestEntries(this, state.turnRequestState, [
-        systemReminderAttachmentEntry("output_style", outputStyleReminderBody),
-      ]);
-    }
+    await appendRequestAnnouncements(
+      this,
+      state.turnRequestState,
+      state.turnTraceContext,
+      state.turnAbortSignal,
+    );
     // （2026-09-12）：原"回合开始注入 plugin_ui_state reminder"已删除，插件给模型的信息
     // 一律走 ui/update-model-context。
     const providerEntries = [...state.turnRequestState.entries];
-    // Dream 可能在同一 turn 的首个模型请求期间完成；每次 attachment collection 都检查，
-    // 才能把一次性更新放进紧随其后的模型请求，而不是延迟到下一次用户输入。
-    const memoryUpdate = outputTokenRecoveryActive
-      ? undefined
-      : consumePendingProjectMemoryUpdate(this);
-    const requestEntries = memoryUpdate ? [...providerEntries, memoryUpdate] : providerEntries;
+    const requestEntries = providerEntries;
     // 修复原因：provider-visible user ordering projection 会改变最终 latest user 落点，
     // cache-control 必须在 projection 后统一设置，避免 raw synthetic entry 抢占缓存锚点。
     const providerProjection = buildRuntimeProviderRequestMessages(this, {
@@ -231,4 +203,135 @@ export async function runRegularTurnLoop(
       break;
     }
   }
+}
+
+/**
+ * 新轮通知与 peer 消息开启的轮次，首个请求不收集输入附件。
+ * 请求前公告不受影响，照常运行并在投影时冒泡到通知之前。只看历史判断，resume/fork/rewind 后
+ * 自然一致；调用工具后最后一条变成 tool result，后续请求照常收集。
+ */
+function endsWithNewTurnInput(entries: readonly RuntimeMessageEntry[]): boolean {
+  const latest = entries.findLast((entry) => !isRuntimeAttachmentEntry(entry));
+  return latest !== undefined && inputRoleOf(latest) === "new_turn";
+}
+
+/**
+ * 输入附件收集，按固定顺序依次执行；各项保留自己的触发条件。
+ * 全部写入历史，resume 后前缀不变。todo 提醒先提交再落盘，其余先持久化成功再提交。
+ */
+async function collectInputAttachments(
+  runtime: AgentRuntimeInternal,
+  state: RegularTurnLoopState,
+  tools: ReturnType<typeof getTurnTools>,
+): Promise<void> {
+  await appendRuntimeContextAnnouncements(
+    runtime,
+    state.turnRequestState,
+    state.model,
+    state.turnOutputStyle,
+    state.turnTraceContext,
+    state.turnAbortSignal,
+  );
+  await appendRuntimeAgentListing(runtime, state.turnRequestState, tools, state.turnTraceContext);
+  await appendRuntimeSkillsAnnouncement(runtime, state.turnRequestState, state.turnTraceContext);
+  // 退出提醒由历史推导（最近的 plan 提醒之后没有退出提醒），内存标记只是额外触发。
+  // 修复原因：只看内存标记时，冷恢复后标记丢失，计划模式的退出提醒不会发出。
+  if (
+    !runtime.getPlanEnabled() &&
+    (runtime.needsPlanModeExitReminder || isPlanModeExitPending(state.turnRequestState.entries))
+  ) {
+    await persistAnnouncements(
+      runtime,
+      state.turnRequestState,
+      [systemReminderAttachmentEntry("plan_mode_exit", buildPlanModeExitReminderBody())],
+      state.turnTraceContext,
+    );
+    runtime.needsPlanModeExitReminder = false;
+  }
+  const runtimeModeReminderBody = buildRuntimeModeReminderBody(
+    state.turnRequestState.entries,
+    runtime.getMode(),
+    runtime.getPlanEnabled(),
+    runtime.config.taskType === "subagent_child"
+      ? {
+          askUserQuestionAvailable: tools.some((tool) => tool.name === ASK_USER_QUESTION_TOOL_NAME),
+        }
+      : undefined,
+  );
+  if (runtimeModeReminderBody) {
+    // 只写内存会在冷恢复时丢失提醒与计数边界；复用动态公告的持久化和 hydration。
+    await persistAnnouncements(
+      runtime,
+      state.turnRequestState,
+      [systemReminderAttachmentEntry("runtime_mode", runtimeModeReminderBody)],
+      state.turnTraceContext,
+    );
+  }
+  if (
+    tools.some((tool) => tool.name === "TodoWrite") &&
+    shouldBuildTodoReminder(state.turnRequestState.entries)
+  ) {
+    const currentTodos = await runtime.readSessionTodosForContext(state.turnTraceContext);
+    const reminderBody = buildTodoReminderBody(currentTodos);
+    commitTurnRequestEntries(runtime, state.turnRequestState, [
+      systemReminderAttachmentEntry("todo_reminder", reminderBody),
+    ]);
+    await runtime.persistSyntheticUserNoticeForSession({
+      messageID: createMessageId(),
+      metadata: { runtimeMessage: todoReminderRuntimeMetadata() },
+      sessionId: runtime.sessionId,
+      source: "todo_reminder",
+      text: reminderBody,
+      traceContext: state.turnTraceContext,
+    });
+  }
+  const silentReminderBody =
+    state.modelStepCount > 0 && querySourceForTask(runtime.config.taskType) === "main_turn"
+      ? buildSilentTurnReminderBody(state.turnRequestState.entries)
+      : null;
+  if (silentReminderBody) {
+    // 历史是计数的唯一来源；先持久化再提交，避免失败后留下已提醒的虚假标记。
+    await persistAnnouncements(
+      runtime,
+      state.turnRequestState,
+      [systemReminderAttachmentEntry("silent_turn_reminder", silentReminderBody)],
+      state.turnTraceContext,
+    );
+  }
+  // （2026-09-12）：原"回合开始注入 plugin_ui_state reminder"已删除，插件给模型的信息
+  // 一律走 ui/update-model-context。
+  // output_style 每次收集都产出，不去重。修复原因：只在首步发且不落 session 时，
+  // 工具批次后的请求缺少它，resume 后的前缀也会变化。
+  const outputStyleReminderBody = buildRuntimeOutputStyleReminderBody(state.turnOutputStyle);
+  // Dream 可能在同一 turn 的首个模型请求期间完成；每次收集都检查，把一次性更新放进紧随其后的请求。
+  // 修复原因：作为只属于单次请求的 entry 时，后续请求缺少它，同一会话内的请求前缀因此变化。
+  const pendingMemoryUpdate = runtime.pendingMemoryUpdate;
+  const memoryUpdate = consumePendingProjectMemoryUpdate(runtime);
+  try {
+    await persistAnnouncements(
+      runtime,
+      state.turnRequestState,
+      [
+        ...(outputStyleReminderBody
+          ? [systemReminderAttachmentEntry("output_style", outputStyleReminderBody)]
+          : []),
+        ...(memoryUpdate ? [memoryUpdate] : []),
+      ],
+      state.turnTraceContext,
+    );
+  } catch (error) {
+    // 修复原因：更新先取出再写库，写库失败时这条一次性更新会永久丢失。
+    // 放回去由下一次收集再发；期间 Dream 产生了更新的版本时保留新的。
+    runtime.pendingMemoryUpdate ??= pendingMemoryUpdate;
+    throw error;
+  }
+}
+
+function isPlanModeExitPending(entries: readonly RuntimeMessageEntry[]): boolean {
+  const latest = entries.findLast(
+    (entry) =>
+      isRuntimeAttachmentEntry(entry) &&
+      (entry.metadata.source === "runtime_mode" || entry.metadata.source === "plan_mode_exit"),
+  );
+  return latest?.metadata?.source === "runtime_mode";
 }

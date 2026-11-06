@@ -1,4 +1,5 @@
 import type {
+  ProviderProvisioningLaneStatus,
   EmbeddedBrowserPermissionPromptEvent,
   EmbeddedBrowserPermissionResolveRequest,
   EmbeddedBrowserSitePermissionUpdateRequest,
@@ -285,6 +286,15 @@ const desktopPreloadApi = {
     ipcRenderer.invoke(PlatformChannels.BindRemoteWorkspaceSessionContext, context),
   disposeRemoteSession: (sessionId: string): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.DisposeRemoteSession, sessionId),
+  getRemoteProviderProvisioningStatus: (params: {
+    remoteSessionId: string;
+    waitForIdle?: boolean;
+  }): Promise<ProviderProvisioningLaneStatus> =>
+    ipcRenderer.invoke(PlatformChannels.GetRemoteProviderProvisioningStatus, params),
+  retryRemoteProviderProvisioning: (params: {
+    remoteSessionId: string;
+  }): Promise<ProviderProvisioningLaneStatus> =>
+    ipcRenderer.invoke(PlatformChannels.RetryRemoteProviderProvisioning, params),
   isDockerAvailable: (): Promise<boolean> => ipcRenderer.invoke(PlatformChannels.IsDockerAvailable),
   listWSLDistros: () => ipcRenderer.invoke(PlatformChannels.ListWSLDistros),
   listDockerContainers: () => ipcRenderer.invoke(PlatformChannels.ListDockerContainers),
@@ -381,6 +391,16 @@ const desktopPreloadApi = {
     return () => ipcRenderer.removeListener(PlatformChannels.OpenBrowserUrl, handler);
   },
   /** 注册 agent 首次 browser 命令建好受控 view 的回调（自动开 browser-use tab），返回 disposer */
+  onBrowserViewDownloadStarted: (
+    callback: (payload: { webContentsId: number; urls: string[] }) => void,
+  ): (() => void) => {
+    const handler = (_event: unknown, payload: { webContentsId: number; urls: string[] }) =>
+      callback(payload);
+    ipcRenderer.on(PlatformChannels.BrowserViewDownloadStarted, handler);
+    return () => {
+      ipcRenderer.removeListener(PlatformChannels.BrowserViewDownloadStarted, handler);
+    };
+  },
   onBrowserViewReady: (
     callback: (payload: {
       workspaceKey: string;
@@ -682,6 +702,8 @@ const desktopPreloadApi = {
   /** 截取当前窗口，用于错误反馈携带现场画面 */
   captureWindowScreenshot: () => ipcRenderer.invoke(PlatformChannels.CaptureWindowScreenshot),
   // CDP-on-guest pivot：`<webview>` guest dom-ready 后上报 webContentsId 给 main attach。
+  browserViewLoadUrl: (payload: { webContentsId: number; url: string }): Promise<void> =>
+    ipcRenderer.invoke(PlatformChannels.BrowserViewLoadUrl, payload),
   browserViewAttachGuest: (payload: {
     key: string;
     webContentsId: number;
@@ -865,6 +887,7 @@ ipcRenderer.on(
       attachmentId?: string;
       sessionId?: string;
       target?: RemoteTarget;
+      terminalOwnerId?: string;
     },
   ) => {
     const [port] = event.ports;
@@ -875,6 +898,7 @@ ipcRenderer.on(
           attachmentId: payload.attachmentId,
           sessionId: payload.sessionId,
           target: payload.target,
+          terminalOwnerId: payload.terminalOwnerId,
         },
         "*",
         [port],

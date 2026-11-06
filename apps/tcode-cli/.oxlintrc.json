@@ -876,7 +876,7 @@
     },
     {
       "files": [
-        "packages/document-skills-plugin/skills/pdf/scripts/html2pdf-next.js"
+        "packages/pdf-plugin/skills/pdf/scripts/html2pdf-next.js"
       ],
       "rules": {
         "max-lines": [
@@ -888,7 +888,114 @@
           }
         ]
       }
+    },
+    {
+      "files": [
+        "packages/office-runtime/src/adapters/server.ts"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 529,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/office-runtime/ui/main.tsx"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 742,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/office-runtime/ui/shell/parts.tsx"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 541,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/office-runtime/ui/viewers/DocxView.tsx"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 414,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/office-runtime/ui/viewers/PdfView.tsx"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 664,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/office-runtime/ui/viewers/PptxView.tsx"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 407,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/office-runtime/ui/viewers/XlsxView.tsx"
+      ],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 427,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
     }
   ],
-  "ignorePatterns": ["packages/visualize-plugin/skills/visualize/assets/vendor/**"]
+  "ignorePatterns": [
+    "packages/visualize-plugin/skills/visualize/assets/vendor/**"
+  ]
 }

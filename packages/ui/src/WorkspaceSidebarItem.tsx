@@ -1142,6 +1142,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
         </CollapsibleContent>
       </Collapsible>
       <RemoteSyncDialogs
+        remoteSessionId={tab.remoteSessionId}
         canSyncSkills={showRemoteSkillSyncAction}
         canSyncMcp={showRemoteSkillSyncAction}
         canSyncPlugins={showRemoteSkillSyncAction}

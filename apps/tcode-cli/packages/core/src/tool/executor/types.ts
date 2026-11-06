@@ -21,6 +21,7 @@ import type {
   TopicResourcePort,
   PdfDocumentPort,
   PermissionBrokerPort,
+  ProjectId,
   SessionEvent,
   SessionId,
   SessionModePort,
@@ -98,6 +99,8 @@ export type ToolPermissionReviewer = (
 ) => Promise<ToolPermissionReviewResult>;
 
 export interface ToolExecutorOptions {
+  /** Runtime创建执行器时固定的实例身份。 */
+  runtimeIncarnationId?: string;
   reviewPermission?: ToolPermissionReviewer;
   agentTelemetry?: AgentExecutionTelemetryPort;
   agentTelemetryActorKind?: AgentTelemetryActorKind;
@@ -134,6 +137,8 @@ export interface ToolExecutorOptions {
   offPeakPort?: OffPeakPort;
   topicResourcePort?: TopicResourcePort;
   sessionStore?: SessionStorePort;
+  /** 仅由当前Runtime在尚未落行时提供原项目身份；缺席时保留旧调用方合同。 */
+  getUnpersistedProjectId?: () => ProjectId | undefined;
   sessionModePort?: SessionModePort;
   workflowPort?: WorkflowPort;
   /** workflow run 端口；按工具名查表时 CreateWorkflow 的后台生命周期提供者。 */
@@ -167,6 +172,11 @@ export interface ToolExecutorOptions {
 }
 
 export interface ToolExecutor {
+  /** 压缩恢复只探测当前Read硬拒绝，不触发Hook、审批、模型或执行。 */
+  areReadsDeniedWithoutPrompt(
+    filePaths: readonly string[],
+    traceContext: TraceContext,
+  ): Promise<boolean[]>;
   /** 同一权限链供 MCP App 使用；返回审批后的输入，不执行 handler / 不做模型结果投影。 */
   authorizeAppTool?(
     toolCall: ExecutableToolCall,
@@ -201,6 +211,7 @@ export interface ToolExecutor {
 
 export interface ToolExecuteOptions {
   automationTurn?: boolean;
+  automationId?: string;
   offPeakTurn?: boolean;
   signal?: AbortSignal;
   traceContext?: TraceContext;
@@ -213,6 +224,9 @@ export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
 }
 
 export interface ToolExecutorDeps {
+  /** 不从工具cwd推导；已持久化或失去未落行所有权时返回缺席。 */
+  getUnpersistedProjectId?: () => ProjectId | undefined;
+  runtimeIncarnationId?: string;
   reviewPermission?: ToolPermissionReviewer;
   agentTelemetry?: AgentExecutionTelemetryPort;
   agentTelemetryActorKind?: AgentTelemetryActorKind;
@@ -258,6 +272,7 @@ export interface ToolExecutorDeps {
   modelCatalogPort?: ModelCatalogPort;
   runtimeTaskRegistry?: RuntimeTaskRegistry;
   readFileState: ReadFileStateMap;
+  nextReadFileStateSnapshotIndex: () => number;
   hasLoadedSkill?: (skillName: string) => boolean;
   subagentBackgroundBashMaxMs?: number;
   bashShellSelection?: ExecutionShellSelection;

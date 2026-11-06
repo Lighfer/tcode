@@ -40,6 +40,7 @@ function ensureComparableCheckpoints(left: GitCheckpointMeta, right: GitCheckpoi
   }
 }
 
+/** 检查点公开操作在同工作区资源锁内串行，覆盖repo与manifest，不持有任务运行态。 */
 export function createGitCheckpointService(options?: {
   store?: GitCheckpointStore;
   repo?: GitCheckpointRepo;
@@ -61,51 +62,59 @@ export function createGitCheckpointService(options?: {
 
   return {
     async createCheckpoint(params: GitRepositoryRequest): Promise<GitCheckpointMeta> {
-      const checkpointId = randomUUID();
-      const meta = await repo.createCheckpoint({
-        workspacePath: params.workspacePath,
-        checkpointId,
+      return store.withWorkspaceLock(params.workspacePath, async () => {
+        const checkpointId = randomUUID();
+        const meta = await repo.createCheckpoint({
+          workspacePath: params.workspacePath,
+          checkpointId,
+        });
+        await store.save(meta);
+        return meta;
       });
-      await store.save(meta);
-      return meta;
     },
 
     async diffCheckpoints(params: GitCheckpointDiffQuery): Promise<GitCheckpointDiff> {
-      const [from, to] = await Promise.all([
-        loadCheckpoint(params.workspacePath, params.fromCheckpointId),
-        loadCheckpoint(params.workspacePath, params.toCheckpointId),
-      ]);
-      ensureComparableCheckpoints(from, to);
-      return await repo.diffCheckpoints({
-        workspacePath: params.workspacePath,
-        from,
-        to,
+      return store.withWorkspaceLock(params.workspacePath, async () => {
+        const [from, to] = await Promise.all([
+          loadCheckpoint(params.workspacePath, params.fromCheckpointId),
+          loadCheckpoint(params.workspacePath, params.toCheckpointId),
+        ]);
+        ensureComparableCheckpoints(from, to);
+        return await repo.diffCheckpoints({
+          workspacePath: params.workspacePath,
+          from,
+          to,
+        });
       });
     },
 
     async restoreBetweenCheckpoints(
       params: GitCheckpointRestoreQuery,
     ): Promise<GitCheckpointRestoreResult> {
-      const [from, to] = await Promise.all([
-        loadCheckpoint(params.workspacePath, params.fromCheckpointId),
-        loadCheckpoint(params.workspacePath, params.toCheckpointId),
-      ]);
-      ensureComparableCheckpoints(from, to);
-      return await repo.restoreBetweenCheckpoints({
-        workspacePath: params.workspacePath,
-        from,
-        to,
-        force: params.force,
+      return store.withWorkspaceLock(params.workspacePath, async () => {
+        const [from, to] = await Promise.all([
+          loadCheckpoint(params.workspacePath, params.fromCheckpointId),
+          loadCheckpoint(params.workspacePath, params.toCheckpointId),
+        ]);
+        ensureComparableCheckpoints(from, to);
+        return await repo.restoreBetweenCheckpoints({
+          workspacePath: params.workspacePath,
+          from,
+          to,
+          force: params.force,
+        });
       });
     },
 
     async deleteCheckpoint(params: GitCheckpointRequest): Promise<void> {
-      const checkpoint = await loadCheckpoint(params.workspacePath, params.checkpointId);
-      await repo.deleteCheckpoint({
-        workspacePath: params.workspacePath,
-        checkpoint,
+      return store.withWorkspaceLock(params.workspacePath, async () => {
+        const checkpoint = await loadCheckpoint(params.workspacePath, params.checkpointId);
+        await repo.deleteCheckpoint({
+          workspacePath: params.workspacePath,
+          checkpoint,
+        });
+        await store.delete(params.workspacePath, params.checkpointId);
       });
-      await store.delete(params.workspacePath, params.checkpointId);
     },
   };
 }

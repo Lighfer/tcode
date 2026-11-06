@@ -35,9 +35,8 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { ConversationTurnGroup } from "@/v4/ConversationTurnGroup.js";
 import {
-  deriveLogicalUiInstances,
-  getPluginUiDisclosureVersion,
-  getPluginUiManualPin,
+  createLogicalUiInstancesSelector,
+  getPluginUiDisclosureSnapshot,
   setPluginUiInstanceDerivation,
   subscribePluginUiDisclosure,
   type PluginUiRowPinResolver,
@@ -47,15 +46,15 @@ import type { AssistantFeedbackHandler } from "@/v4/ConversationRowView.js";
 import { ConversationTurnNavigator } from "@/v4/ConversationTurnNavigator.js";
 import { syncConversationShareSelectionPanelLayout } from "@/v4/conversationShareSelectionPanelLayout.js";
 import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
+import { getConversationRowsPartition } from "./conversationRowsPartition.js";
+import { createConversationTurnRenderUnitsSelector } from "./conversationTurnRenderUnitSelector.js";
+import { createConversationTurnNavigatorQueryRowIdsSelector } from "./conversationTurnNavigatorSelectors.js";
 import { splitConversationTimelineLiveTail } from "@/v4/conversationTimelineLiveTail.js";
 import {
   getConversationContentWidthClassName,
   getConversationStatusPanelOffsetClassName,
 } from "@/v4/conversationLayout.js";
-import {
-  buildConversationTurnRenderUnits,
-  type ConversationTurnRenderUnit,
-} from "@/v4/conversationTurnRenderUnits.js";
+import { type ConversationTurnRenderUnit } from "@/v4/conversationTurnRenderUnits.js";
 import {
   resolveConversationTurnNavigatorActiveQueryRowId,
   resolveConversationTurnNavigatorHydrationRetryDelayMs,
@@ -424,56 +423,59 @@ function ConversationTimelineImpl({
     return () => observer.disconnect();
   }, [hasHeaderSlot]);
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
-  // 时间线漏接上游实例推导会让同资源的多条成功记录各自建立卡片；同一推导同时决定锚点和折叠。
-  const pluginUiDerivation = useMemo(() => deriveLogicalUiInstances(rows), [rows]);
+  const rowsPartition = getConversationRowsPartition(rows);
+  const selectPluginUiDerivation = useMemo(() => createLogicalUiInstancesSelector(), []);
+  const pluginUiDerivation = useMemo(
+    () => selectPluginUiDerivation(rows, rowsPartition),
+    [rows, rowsPartition, selectPluginUiDerivation],
+  );
   useEffect(() => {
     setPluginUiInstanceDerivation(sessionKey, pluginUiDerivation);
   }, [pluginUiDerivation, sessionKey]);
-  const pluginUiDisclosureVersion = useSyncExternalStore(
+  const pluginUiPins = useSyncExternalStore(
     subscribePluginUiDisclosure,
-    getPluginUiDisclosureVersion,
-    getPluginUiDisclosureVersion,
+    () => getPluginUiDisclosureSnapshot(sessionKey),
+    () => getPluginUiDisclosureSnapshot(sessionKey),
   );
-  const pluginUiPinResolver = useMemo<PluginUiRowPinResolver>(() => {
-    // 手动固定 / 收起变化（version 递增）时重建 resolver，折叠边界随之重算。
-    void pluginUiDisclosureVersion;
-    return (toolCallId) => ({
+  const pluginUiPinResolver = useMemo<PluginUiRowPinResolver>(
+    () => (toolCallId) => ({
       disposition: pluginUiDerivation.byToolCallId[toolCallId],
-      manualPinned: getPluginUiManualPin(sessionKey, toolCallId),
-    });
-  }, [pluginUiDerivation, sessionKey, pluginUiDisclosureVersion]);
-  const renderUnits = useMemo(
-    () =>
-      buildConversationTurnRenderUnits(rows, {
-        nowMs: liveNowMs,
-        sessionPhase,
-        pluginUiPinResolver,
-      }),
-    [liveNowMs, pluginUiPinResolver, rows, sessionPhase],
+      manualPinned: pluginUiPins.get(toolCallId),
+    }),
+    [pluginUiDerivation, pluginUiPins],
   );
+  const selectRenderUnits = useMemo(() => createConversationTurnRenderUnitsSelector(), []);
+  const renderUnits = useMemo(
+    () => selectRenderUnits(rowsPartition, { nowMs: liveNowMs, sessionPhase, pluginUiPinResolver }),
+    [liveNowMs, pluginUiPinResolver, rowsPartition, selectRenderUnits, sessionPhase],
+  );
+  const renderUnitCount = renderUnits.history.length + renderUnits.tail.length;
   const { virtualizedUnits, liveUnit, liveUnitIndex } = useMemo(
     () => splitConversationTimelineLiveTail(renderUnits),
     [renderUnits],
   );
-  const hasRunningUnit = useMemo(() => renderUnits.some((unit) => unit.isRunning), [renderUnits]);
+  const historyHasRunningUnit = useMemo(
+    () => renderUnits.history.some((unit) => unit.isRunning),
+    [renderUnits.history],
+  );
+  const hasRunningUnit = historyHasRunningUnit || renderUnits.tail.some((unit) => unit.isRunning);
+  const selectTurnNavigatorQueryRowIds = useMemo(
+    () => createConversationTurnNavigatorQueryRowIdsSelector(),
+    [],
+  );
   const turnNavigatorQueryRowIds = useMemo(
-    () =>
-      new Set(
-        renderUnits.flatMap((unit) =>
-          unit.visibleUserInputs.filter((row) => row.origin === "realUser").map((row) => row.rowId),
-        ),
-      ),
-    [renderUnits],
+    () => selectTurnNavigatorQueryRowIds(renderUnits),
+    [renderUnits, selectTurnNavigatorQueryRowIds],
   );
   const turnNavigatorQueryRowIdsRef = useRef(turnNavigatorQueryRowIds);
   turnNavigatorQueryRowIdsRef.current = turnNavigatorQueryRowIds;
-  const centeredEmptyLayout = centerEmptyStateWithDock && renderUnits.length === 0;
+  const centeredEmptyLayout = centerEmptyStateWithDock && renderUnitCount === 0;
   const responsiveCenteredEmptyLayout = centeredEmptyLayout && !compactEmptyStateWithDock;
   // 高频值经 ref 供稳定回调读取（不进依赖数组）。
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const unitsRef = useRef(renderUnits);
-  unitsRef.current = renderUnits;
+  const unitCountRef = useRef(renderUnitCount);
+  unitCountRef.current = renderUnitCount;
   const virtualizedUnitsRef = useRef(virtualizedUnits);
   virtualizedUnitsRef.current = virtualizedUnits;
   const liveTailRef = useRef<HTMLDivElement>(null);
@@ -809,7 +811,7 @@ function ConversationTimelineImpl({
   const commitFollowing = useCallback((following: boolean) => {
     if (followingRef.current === following) return;
     followingRef.current = following;
-    setBackToBottomVisible(shouldShowBackToBottom(following, unitsRef.current.length));
+    setBackToBottomVisible(shouldShowBackToBottom(following, unitCountRef.current));
   }, []);
 
   const clearUserScrollIntent = useCallback(() => {
@@ -992,7 +994,7 @@ function ConversationTimelineImpl({
 
     window.addEventListener("resize", sync);
     return () => window.removeEventListener("resize", sync);
-  }, [syncMessageLayerMask, renderUnits.length === 0]);
+  }, [syncMessageLayerMask, renderUnitCount === 0]);
 
   const buildCurrentScrollMemoryState = useCallback(
     (element: HTMLDivElement): ChatSessionScrollMemoryState => {
@@ -1118,7 +1120,7 @@ function ConversationTimelineImpl({
       }
       contentWidthResizeActiveRef.current = false;
     };
-  }, [renderUnits.length === 0, scrollToBottom]);
+  }, [renderUnitCount === 0, scrollToBottom]);
 
   useLayoutEffect(() => {
     const element = liveTailRef.current;
@@ -1196,7 +1198,7 @@ function ConversationTimelineImpl({
       element.scrollTop = resolveChatSessionScrollRestoreTop(state, element);
       lastObservedScrollTopRef.current = element.scrollTop;
       followingRef.current = false;
-      setBackToBottomVisible(shouldShowBackToBottom(false, unitsRef.current.length));
+      setBackToBottomVisible(shouldShowBackToBottom(false, unitCountRef.current));
       syncTurnNavigatorViewport(element);
       userAdjustedScrollSinceRestoreRef.current = false;
       cacheCurrentScrollMemoryState(element);
@@ -1424,9 +1426,21 @@ function ConversationTimelineImpl({
         syncTurnNavigatorViewport(element);
         return;
       }
-      virtualizer.scrollToIndex(unitIndex, { align: "start", behavior });
+      // find随后按真实Range定位；只做粗定位，避免scrollToIndex持续校正争夺滚动权。
+      const offset = virtualizer.getOffsetForIndex(unitIndex, "start")?.[0];
+      if (offset !== undefined) scrollRef.current?.scrollTo({ top: offset, behavior });
     },
     [clearUserScrollIntent, commitFollowing, liveUnitIndex, syncTurnNavigatorViewport, virtualizer],
+  );
+
+  const isMountedLayoutMeasured = useCallback(
+    () =>
+      !isContentWidthChanging() &&
+      virtualizer.getVirtualItems().every((row) => {
+        const node = virtualizer.elementsCache.get(row.key);
+        return node?.isConnected && measureRowHeight(node, undefined) === row.size;
+      }),
+    [isContentWidthChanging, virtualizer],
   );
 
   useConversationTimelineFind({
@@ -1445,6 +1459,7 @@ function ConversationTimelineImpl({
     searchResultHighlightRequest,
     onSearchResultHighlightDone,
     scrollToUnit,
+    isMountedLayoutMeasured,
   });
 
   const saveCurrentScrollMemoryRef = useRef(saveCurrentScrollMemory);
@@ -1457,7 +1472,7 @@ function ConversationTimelineImpl({
     };
   }, []);
 
-  const rowCount = renderUnits.length;
+  const rowCount = renderUnitCount;
   const rowWindowKey = `${rows.length}:${rows[0]?.rowId ?? "none"}:${rows[rows.length - 1]?.rowId ?? "none"}`;
   const pendingGuideKey = pendingGuides.map((item) => item.queueItemId).join(":");
 
@@ -1480,7 +1495,7 @@ function ConversationTimelineImpl({
     const pendingRestoreWait = resolvePendingScrollMemoryRestoreWait(
       restoredState,
       scrollRef.current,
-      unitsRef.current.length > 0,
+      unitCountRef.current > 0,
     );
     pendingDetachedScrollRestoreRef.current =
       scrollMemoryKey && restoredState && pendingRestoreWait
@@ -1756,7 +1771,7 @@ function ConversationTimelineImpl({
         data-markdown-table-layout-root="true"
         data-row-count={rows.length}
         data-window-row-count={rows.length}
-        data-render-unit-count={renderUnits.length}
+        data-render-unit-count={renderUnitCount}
         data-total-row-count={totalCount}
         data-following={backToBottomVisible ? "false" : "true"}
         data-loading-older={loadingOlder ? "true" : "false"}
@@ -1803,7 +1818,7 @@ function ConversationTimelineImpl({
           // V4 已自管 prepend、吸底和记忆锚点；和其它虚拟列表一致，应从内容子树禁用锚点候选。
           style={{ overflowAnchor: "none" }}
         >
-          {renderUnits.length === 0 && !headerSlot ? (
+          {renderUnitCount === 0 && !headerSlot ? (
             <div
               className={cn(
                 centeredEmptyLayout

@@ -1,3 +1,5 @@
+import type { ProviderToolRound } from "./provider-tool-rounds/contract.js";
+import type { ExecutionState } from "@tcode/shared";
 import type { GetAgentDefinitions, LoadAgentDefinitions } from "../subagent/definitions.js";
 import type { TopicResourcePort } from "./deps.js";
 import type { RuntimeInputPresentation } from "@tcode/contracts";
@@ -278,6 +280,8 @@ export interface ResumeSessionOptions {
    * 必须高于历史 session mode；交互式 resume 未指定时保持 undefined，让历史 mode 生效。
    */
   modeOverride?: CollaborationMode;
+  /** 子会话恢复使用父级本次执行状态，覆盖历史落盘权限。 */
+  executionStateOverride?: ExecutionState;
 }
 
 export interface MainTurnCacheHitAggregate {
@@ -751,6 +755,7 @@ export interface PermissionDecisionResult {
 
 export interface ExecuteToolsOptions {
   automationTurn?: boolean;
+  automationId?: string;
   offPeakTurn?: boolean;
   signal?: AbortSignal;
   traceContext?: TraceContext;
@@ -857,6 +862,8 @@ export interface RunModelTextRequestOptions {
 }
 
 export interface RuntimeModelStreamSnapshot {
+  /** 当前轮之前已在服务端执行的工具轮次，供中断提交恢复。 */
+  providerToolRounds?: readonly ProviderToolRound[];
   reasoning: ModelReasoningContentBlock[];
   text: string;
 }
@@ -870,6 +877,8 @@ export interface StreamedToolExecutionResult {
 }
 
 export interface RuntimeModelTextResult {
+  /** 前序服务端工具轮次；text/reasoning 仅属于最后一轮。 */
+  providerToolRounds?: ProviderToolRound[];
   contextUsageBreakdown?: ContextUsageBreakdownItem[];
   finishReason: string;
   providerMetadata?: Record<string, unknown>;

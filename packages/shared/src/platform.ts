@@ -106,6 +106,26 @@ export interface BrowserViewCloseTabRequest {
 
 export const LOCAL_MEDIA_PREVIEW_SCHEME = "tcode-media";
 
+export const BROWSER_LOCAL_PREVIEW_SCHEME = "tcode-html";
+
+/** 仅还原展示/外部打开地址；目录授权和签名校验始终由 main 执行。 */
+export function browserPreviewSourceUrl(input: string): string {
+  try {
+    const url = new URL(input);
+    if (url.protocol !== `${BROWSER_LOCAL_PREVIEW_SCHEME}:`) return input;
+    const [, directory, ...segments] = url.pathname.split("/");
+    const root = new URL(decodeURIComponent(directory ?? ""));
+    if (root.protocol !== "file:" || root.host || !root.pathname.endsWith("/")) return input;
+    const source = new URL(segments.join("/"), root);
+    if (!source.href.startsWith(root.href)) return input;
+    source.search = url.search;
+    source.hash = url.hash;
+    return source.href;
+  } catch {
+    return input;
+  }
+}
+
 export function buildLocalMediaPreviewUrl(path: string): string {
   const url = new URL(`${LOCAL_MEDIA_PREVIEW_SCHEME}://local/preview`);
   url.searchParams.set("path", path);
@@ -566,6 +586,17 @@ export interface WindowUnreadProjection {
 }
 
 export interface IPlatformService {
+  /** 只读当前窗口已注册远端lane的执行结果，不返回配置或凭据。 */
+  getRemoteProviderProvisioningStatus?(params: {
+    remoteSessionId: string;
+    waitForIdle?: boolean;
+  }): Promise<ProviderProvisioningLaneStatus>;
+  /** 用户明确重试当前已注册lane，来源和目标仍由Main既有协调器决定。 */
+  retryRemoteProviderProvisioning?(params: {
+    remoteSessionId: string;
+  }): Promise<ProviderProvisioningLaneStatus>;
+  /** 可通过当前平台的原生应用打开本机文件；缺省时不显示依赖此能力的入口。 */
+  canOpenLocalFiles?: boolean;
   /** 当前平台的文件选择框是否能返回 agent 可访问的本地绝对路径 */
   canSelectFilePath?: boolean;
 
@@ -796,7 +827,15 @@ export interface IPlatformService {
   ): () => void;
 
   /** browser-use 命中真实 tab 时刷新标签页操作状态，返回 disposer。 */
+  /** 通过 Main 已授权的浏览器视图加载地址，不由 renderer 直接控制 WebContents。 */
+  browserViewLoadUrl?(payload: { webContentsId: number; url: string }): Promise<void>;
+
   onBrowserViewOperation?(handler: (payload: BrowserViewOperationPayload) => void): () => void;
+
+  /** 当前页面触发真实下载时通知标签页；URL 集合包含重定向链，返回 disposer。 */
+  onBrowserViewDownloadStarted?(
+    handler: (payload: { webContentsId: number; urls: string[] }) => void,
+  ): () => void;
 
   /** browser visibility capability：显式显示/隐藏当前 IAB browser-use pane。 */
   onBrowserViewVisibility?(
@@ -1134,3 +1173,4 @@ export interface EmbeddedBrowserSitePermissionUpdateRequest {
 export interface EmbeddedBrowserSitePermissionResetRequest {
   origin: string;
 }
+import type { ProviderProvisioningLaneStatus } from "./provider-provisioning.js";

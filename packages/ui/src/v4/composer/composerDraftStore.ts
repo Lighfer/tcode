@@ -11,7 +11,11 @@
 import { logger } from "@/logger.js";
 import { isProjectDraftScope, buildComposerScopeKey } from "@/lib/composerScope.js";
 import { modelSelectionSchema, type ModelSelection } from "@tcode/shared";
-import { submissionModeSchema, type SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
+import {
+  submissionModeSchema,
+  type PermissionModeSelection,
+  type SubmissionMode,
+} from "@tcode/shared/tcode-protocol-v4";
 import type { ComposerMentionPrefill } from "@/store/tcodeSessionStoreTypes.js";
 
 export interface V4ComposerDraft {
@@ -21,6 +25,9 @@ export interface V4ComposerDraft {
   /** 有合法 mode 表示已经初始化；没有模型仍是明确空态，不能按旧文本草稿补默认。 */
   mode?: SubmissionMode;
   planEnabled?: boolean;
+  /** 数据迁移版本不是授权；只有实际点击产生的配对选择才进入Submission。 */
+  permissionStateVersion?: 2;
+  permissionModeSelection?: PermissionModeSelection;
   /** 已处理的工具变更，防止重连快照再次覆盖用户选择。 */
   lastPlanTransitionId?: string;
   lastPermissionGrantId?: string;
@@ -100,6 +107,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function readDraft(value: unknown): V4ComposerDraft | null {
   if (!isRecord(value) || typeof value.text !== "string") return null;
   const mode = submissionModeSchema.safeParse(value.mode);
+  const currentPermissionFormat = value.permissionStateVersion === 2;
   const selection = modelSelectionSchema.safeParse(value.modelSelection);
   // 坏 options 不应连带丢掉可确定的模型身份；不读取旧 provider/model/thought 别名。
   const identity = isRecord(value.modelSelection)
@@ -128,7 +136,15 @@ function readDraft(value: unknown): V4ComposerDraft | null {
       ? { editorStateJson: value.editorStateJson }
       : {}),
     ...(hasMention ? { mention: mention as unknown as ComposerMentionPrefill } : {}),
-    ...(mode.success ? { mode: mode.data === "plan" ? ("build" as const) : mode.data } : {}),
+    ...(mode.success
+      ? {
+          mode:
+            mode.data === "plan" || (!currentPermissionFormat && mode.data !== "guarded")
+              ? ("build" as const)
+              : mode.data,
+        }
+      : {}),
+    permissionStateVersion: 2,
     ...(typeof value.planEnabled === "boolean"
       ? { planEnabled: value.planEnabled }
       : mode.success
@@ -200,7 +216,10 @@ export function persistV4ComposerDraft(
   ) {
     delete file.scopes[scopeId];
   } else {
-    file.scopes[scopeId] = { ...draft, updatedAt: Date.now() };
+    // 用户点击只在当前Renderer生命周期内有效，不能借冷草稿重放成新授权。
+    const stored = { ...draft };
+    delete stored.permissionModeSelection;
+    file.scopes[scopeId] = { ...stored, permissionStateVersion: 2, updatedAt: Date.now() };
   }
   return writeDraftFile(key, file);
 }

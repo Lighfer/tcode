@@ -154,6 +154,14 @@ export interface StoreCategoryGroup {
   items: StorePluginItem[];
 }
 
+/** 只有现有bridge确认的真实面板声明才显示打开入口，安装信息或MCP组件不能代替声明。 */
+export function isUiPluginItem(
+  item: StorePluginItem,
+  declaredPluginIds?: ReadonlySet<string>,
+): boolean {
+  return item.installed && declaredPluginIds?.has(item.id) === true;
+}
+
 /** 个人分段的市场分组：marketplace 是排序键，title 是展示名。 */
 export interface PersonalMarketplaceGroup {
   marketplace: string;

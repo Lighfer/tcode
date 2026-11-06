@@ -53,10 +53,13 @@ import { AutomationsSection } from "@/settings/AutomationsSection.js";
 import { PluginsSection } from "@/settings/PluginsSection.js";
 import { HooksSection } from "@/settings/HooksSection.js";
 import { WorkspaceFileSearchSection } from "@/settings/WorkspaceFileSearchSection.js";
+import { ProjectManagement } from "@/project-sidebar/index.js";
+import { PersonalizationSection } from "@/settings/PersonalizationSection.js";
 import { MemorySettingsSection } from "@/settings/MemorySettingsSection.js";
 import { BrowserSettingsSection } from "@/settings/BrowserSettingsSection.js";
 import { ComputerUseSection } from "@/settings/ComputerUseSection.js";
 import { ShortcutSettingsSection } from "@/settings/ShortcutSettingsSection.js";
+import { DataSyncSection } from "@/data-sync/ui/DataSyncSection.js";
 import { ConfigBackupSection } from "@/settings/ConfigBackupSection.js";
 import { MigrationSection } from "@/settings/MigrationSection.js";
 import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
@@ -90,6 +93,7 @@ import {
   resolveSettingsSectionForPlatform,
 } from "./settingsPageHelpers.js";
 import { AppearanceSectionContent } from "./settingsCodePreview.js";
+import type { ProjectRemoteEntryActions } from "@/project-sidebar/index.js";
 import type { SettingsSectionId } from "@/lib/settingsNavigation.js";
 import { requestPluginStoreOpen } from "@/lib/pluginStoreNavigation.js";
 import {
@@ -161,6 +165,7 @@ function SettingsSidebarButton({
 }
 
 export function SettingsPage({
+  remoteProjectEntryActions,
   isDesktop,
   isWindowsDesktop,
   isMacDesktop,
@@ -171,6 +176,7 @@ export function SettingsPage({
   onLogout,
   user,
 }: {
+  remoteProjectEntryActions?: ProjectRemoteEntryActions;
   isDesktop?: boolean;
   isWindowsDesktop?: boolean;
   isMacDesktop?: boolean;
@@ -1438,6 +1444,15 @@ export function SettingsPage({
                             workspaceIdentity={activeWorkspaceIdentity}
                             workspacePath={activeWorkspacePath}
                           />
+                        ) : activeSection === "projects" ? (
+                          <ServiceProvider services={localHostServices}>
+                            <ProjectManagement remoteEntryActions={remoteProjectEntryActions} />
+                          </ServiceProvider>
+                        ) : activeSection === "personalization" ? (
+                          <PersonalizationSection
+                            settingService={localHostServices.settingService}
+                            isDesktop={isDesktop}
+                          />
                         ) : activeSection === "memory" ? (
                           <ServiceProvider services={localHostServices}>
                             {/* Memory catalog 始终使用本地 Host，避免远程 workspace 误读本机数据。 */}
@@ -1506,6 +1521,10 @@ export function SettingsPage({
                           />
                         ) : activeSection === "usage" ? (
                           <UsageStatsSection activeTab="app" />
+                        ) : activeSection === "dataSync" ? (
+                          <ServiceProvider services={localHostServices}>
+                            <DataSyncSection />
+                          </ServiceProvider>
                         ) : activeSection === "configBackup" ? (
                           <ServiceProvider services={localHostServices}>
                             <ConfigBackupSection />

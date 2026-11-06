@@ -1,6 +1,10 @@
 import { projectRemoteTaskIndex } from "./session/remoteTaskIndexProjection.js";
 export { createRemoteWorkspaceIdentityAccess } from "./remoteWorkspaceIdentityAccess.js";
-import { createProjectService, IProjectService } from "./project/index.js";
+import { createProjectService, createProjectDataPort, IProjectService } from "./project/index.js";
+import {
+  getWorkspaceCheckpointDirectory,
+  withWorkspaceCheckpointLock,
+} from "./git/repo/gitCheckpointStore.js";
 import { createProjectStorage } from "./project-storage/index.js";
 import { createDynamicWorkflowClientConfig, normalizeDynamicWorkflowMode } from "@tcode/shared";
 export { localRuntimeNetworkCapture } from "./tcode-agent/localRuntimeNetworkCapture.js";
@@ -24,7 +28,11 @@ import { IOutputStyleService } from "./output-style/outputStyle.js";
 export { createOutputStyleService } from "./output-style/outputStyleService.js";
 export { createRemoteOutputStyleService } from "./output-style/remoteOutputStyleService.js";
 import type { ComputerUsePluginRuntimeDescriptor } from "@tcode/tcode-cua/plugin-runtime";
-import { resolveEffectiveComputerUseRuntime } from "./plugins/computerUsePluginRuntime.js";
+import {
+  evaluateEffectiveComputerUseRuntime,
+  toComputerUseRuntimeStatus,
+  type ComputerUseRuntimeEvaluation,
+} from "./plugins/computerUsePluginRuntime.js";
 export { resolveEffectiveComputerUseRuntime } from "./plugins/computerUsePluginRuntime.js";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -283,6 +291,7 @@ import { IBroadcastService } from "./broadcast/broadcast.js";
 import { ITCodeTaskService } from "./session/tcodeTaskService.js";
 import { ITCodeAgentService } from "./tcode-agent/tcodeAgent.js";
 import type { CuaOperationStateReporter } from "./tcode-agent/cuaOperationTurnTracker.js";
+import type { BrowserAmbientContextExecutor } from "./tcode-agent/tcodeAgentBrowserAmbientContext.js";
 import { ITCodeSessionService } from "./tcode-session/tcodeSession.js";
 import {
   createUnsupportedConversationShareService,
@@ -389,19 +398,23 @@ import {
   buildAgentRuntimeEnv,
 } from "./runtime-tools/agentProxyEnv.js";
 import { ensureAppCaCert } from "./runtime-tools/appCaCert.js";
-import { buildHelperOpenArgs, isCuaLocalDevelopmentRuntime } from "@tcode/tcode-cua/broker/server";
+import {
+  buildHelperOpenArgs,
+  isCuaLocalDevelopmentRuntime,
+  parseWindowsGhostSessionEvent,
+} from "@tcode/tcode-cua/broker/server";
 import { mintBrokerSocketPath } from "@tcode/tcode-cua/broker";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
 import { createOfficialMcpAuthHeadersResolver } from "./official-mcp/officialMcpCredentials.js";
 import {
   BROKER_SOCKET_ENV,
   BROKER_UNAVAILABLE_ENV,
-  clearCuaProductHelperAgentEnvUnavailable,
+  pendingCuaProductHelperRecoveryGeneration,
+  commitCuaProductHelperRecoveryGeneration,
   createCuaPipSessionService,
   createCuaProductMcpServerResolver,
   createProductCuaHelperHost,
   CuaHelperLifecycleManager,
-  CuaProductHelperWorkspaceRegistry,
   hasCuaProductHelperAgentEnvUnavailable,
   ICuaPermissionService,
   ICuaPipSessionService,
@@ -440,9 +453,6 @@ import {
   formatLogPrefix,
   type ServiceAuthorityMode,
   resolveRuntimeTCodeEndpointOrigin,
-  type BrowserBackendDescriptor,
-  type BrowserClientMode,
-  type BrowserCommand,
   isTCodeCuaMcpCommand,
   isTCodeCuaMcpPackageArg,
   isTCodeCuaInternalFeatureEnabled,
@@ -752,6 +762,13 @@ export function createDynamicCuaProductMcpServerResolver(options: {
       }
       await resolver.restartAfterPermissionGrant(onboardingSessionId);
     },
+    async reconcileRecoveredHelper() {
+      // 恢复准入只委托仍启用且属于当前宿主的resolver；不启动另一套Helper或回收Agent。
+      if (!(await options.isPluginEnabled())) return;
+      const resolver = await options.getResolver();
+      if (!resolver || options.isResolverCurrent?.(resolver) === false) return;
+      await resolver.reconcileRecoveredHelper();
+    },
   };
 }
 
@@ -858,6 +875,12 @@ export function createWindowsCuaHelperHost(options: {
     },
     async checkHealth(timeoutMs?: number) {
       return withActiveHost((activeHost) => activeHost.checkHealth(timeoutMs));
+    },
+    async publishSessionLifecycle(event, metadata) {
+      // 终态清理只能使用已有Helper。即使插件刚关闭，也不能为清理启动或解析新一代。
+      if (stopped || !host?.publishSessionLifecycle)
+        return { applied: false, reason: "helper-unavailable" };
+      return host.publishSessionLifecycle(event, metadata);
     },
     async waitForTransport(timeoutMs?: number) {
       return withActiveHost((activeHost) => {
@@ -1065,12 +1088,16 @@ export async function buildCuaProductHelperAgentEnv(
   if (hasCuaProductHelperAgentEnvUnavailable(host)) {
     // marker 可能已过时：权限授予或后台冷启动完成后，Helper 已恢复，但内置插件尚未加载，
     // 没有新的 resolver 调用来清理 marker。历史上这会让第二次打开应用仍显示 0 tools。
-    // 只做一次有界短探针：健康时清 marker 并下发当前 live tuple，否则立即 fail-closed。
+    // 只做一次有界短探针：健康且故障代际未变时提交恢复并下发当前live tuple，否则fail-closed。
     // 此处和 reconcileRecoveredHelper 都只收敛后续 spawn 的 admission，不回收已有 Agent。
     if (host.running && host.checkHealth) {
       try {
+        const recoveryGeneration = pendingCuaProductHelperRecoveryGeneration(host);
         await host.checkHealth(CUA_PRODUCT_HELPER_SPAWN_READY_DEADLINE_MS);
-        clearCuaProductHelperAgentEnvUnavailable(host);
+        // 探针等待中可能出现新故障；只能提交探针前观察到且仍在运行的恢复代际。
+        if (recoveryGeneration !== null && host.running) {
+          commitCuaProductHelperRecoveryGeneration(host, recoveryGeneration);
+        }
       } catch {
         // helper 仍在恢复（冷启动 / 轮换在途）——不阻塞，交给下一次 demand boundary。
       }
@@ -1265,7 +1292,7 @@ export function createLocalServices(options: {
   providerProvisioningTargetEnabled?: boolean;
   /** Desktop Host 私有通知；只在 Source 成功持久化后请求 Main 调度远端镜像。 */
   onProviderProvisioningSourceChanged?: (
-    trigger: Exclude<ProviderProvisioningTrigger, "environment-online">,
+    trigger: Exclude<ProviderProvisioningTrigger, "environment-online" | "user-retry">,
   ) => void;
   serviceAuthorityMode?: ServiceAuthorityMode;
   cuaProductMcpServerResolver?: CuaProductMcpServerResolver;
@@ -1277,33 +1304,7 @@ export function createLocalServices(options: {
     runtimeSurface?: "desktop_local_host" | "remote_workspace_host";
   };
   /** browser-use 执行桥（host→main WebContentsView+CDP）；desktop host 注入，缺省则 browser 不可用。 */
-  browserControlExecutor?: {
-    list(input: {
-      requestId: string;
-      sessionId: string;
-      turnId?: string;
-      workspaceKey: string;
-      workspacePath: string;
-      workspaceIdentity?: string;
-      remoteSessionId?: string;
-      clientMode: BrowserClientMode;
-      sessionContext: "live" | "cached";
-    }): Promise<BrowserBackendDescriptor[]>;
-    execute(input: {
-      requestId: string;
-      browserId?: string;
-      browserGeneration?: number;
-      sessionId: string;
-      turnId?: string;
-      workspaceKey: string;
-      workspacePath: string;
-      workspaceIdentity?: string;
-      remoteSessionId?: string;
-      clientMode: BrowserClientMode;
-      sessionContext: "live" | "cached";
-      command: BrowserCommand;
-    }): Promise<{ ok: boolean; [k: string]: unknown }>;
-  };
+  browserControlExecutor?: BrowserAmbientContextExecutor;
   /** Windows desktop-local Host 的 CUA turn 状态投影；其它 authority 会在装配层拒绝。 */
   cuaOperationStateReporter?: CuaOperationStateReporter;
   /** Desktop Host 请求 Main 登记已校验的插件 UI HTML，换取沙箱句柄。 */
@@ -1429,6 +1430,7 @@ export function createLocalServices(options: {
   // mcpSync/hooks 里引用 tcodeAgentService 的闭包是惰性调用，声明顺序不影响初始化。
   const skillsService = createSkillsService({ isDesktopRuntime: true });
   const mcpSyncService = createMcpSyncService({
+    setWorkspaceMcpTrust: (params) => tcodeAgentService.setWorkspaceMcpTrust(params),
     // mcp/list 的 host 消费点收拢到 mcpSync 服务；真实状态检查仍在 agent 进程。
     listMcpServerStatuses: (params) => tcodeAgentService.listMcpServerStatuses(params),
   });
@@ -1448,7 +1450,6 @@ export function createLocalServices(options: {
   // 代际 fence（dispose 仅来自显式 workspace 生命周期）；③ 不创建定时健康探测，checkHealth 只在
   // CUA spawn/resolve 等按需边界执行；④ Helper restart 尽可能复用 host transport，既有 Agent
   // 的 session、进程与 MCP stream 保持不变。
-  const cuaProductHelperWorkspaceRegistry = new CuaProductHelperWorkspaceRegistry();
   // createDefaultCuaProductHelper() 在 tcodeAgentService 存在之前就要组装 resolver，
   // 但"是否有活跃 turn"这个信号只有 tcodeAgentService 建好之后才能查询。用前向引用占位——resolver 真正
   // 调用 hasActiveTurn() 发生在后续某次 resolveMcpServers（异步），那时 hasActiveTurnRef 早已被赋值。
@@ -1465,26 +1466,47 @@ export function createLocalServices(options: {
       : undefined;
   let cuaPackageAdmission: Promise<void> | undefined;
   let releaseCuaPackageAdmission: (() => void) | undefined;
-  const resolveWindowsComputerUseForContext = async (
+  // 有效运行时只有这一条解析：helper 装配与设置页状态查询（cuaPermissionService.getRuntimeStatus）
+  // 共用，同一安装得到同一结论。读取插件列表失败不是校验失败，由调用方处理。
+  const evaluateWindowsComputerUseForContext = async (
     context?: CuaProductMcpServerResolverContext,
-  ): Promise<ComputerUsePluginRuntimeDescriptor | undefined> => {
+  ): Promise<ComputerUseRuntimeEvaluation> => {
     if (
       options?.serviceAuthorityMode !== "desktop-local" ||
       !context?.workspacePath ||
       !computerUsePluginServiceRef
     )
-      return undefined;
+      return { state: "inactive" };
+    return await evaluateEffectiveComputerUseRuntime({
+      pluginService: computerUsePluginServiceRef,
+      context: {
+        workspacePath: context.workspacePath,
+        ...(context.workspaceIdentity ? { workspaceIdentity: context.workspaceIdentity } : {}),
+        ...(typeof context.remoteSessionId === "string"
+          ? { remoteSessionId: context.remoteSessionId }
+          : {}),
+      },
+    });
+  };
+  const resolveWindowsComputerUseForContext = async (
+    context?: CuaProductMcpServerResolverContext,
+  ): Promise<ComputerUsePluginRuntimeDescriptor | undefined> => {
     try {
-      return await resolveEffectiveComputerUseRuntime({
-        pluginService: computerUsePluginServiceRef,
-        context: {
-          workspacePath: context.workspacePath,
-          ...(context.workspaceIdentity ? { workspaceIdentity: context.workspaceIdentity } : {}),
-          ...(typeof context.remoteSessionId === "string"
-            ? { remoteSessionId: context.remoteSessionId }
-            : {}),
-        },
-      });
+      const evaluation = await evaluateWindowsComputerUseForContext(context);
+      if (evaluation.state === "ready") return evaluation.descriptor;
+      if (evaluation.state === "unavailable") {
+        // 本次不装配 helper；原因码与版本事实便于定位，与设置页展示的原因同源。
+        createServiceLogger("cua-product-helper").warn(
+          undefined,
+          "Computer Use 插件运行时校验失败",
+          {
+            code: evaluation.failure.code,
+            message: evaluation.failure.message,
+            ...(evaluation.failure.details ? { details: evaluation.failure.details } : {}),
+          },
+        );
+      }
+      return undefined;
     } catch (error) {
       createServiceLogger("cua-product-helper").warn(undefined, "Computer Use 插件运行时校验失败", {
         message: error instanceof Error ? error.message : String(error),
@@ -1719,6 +1741,16 @@ export function createLocalServices(options: {
   // 因为 resolver 优先复用既有 socket/token；裸 host.restart() 可能 fresh 新凭据，使已有 Agent
   // 继续持有旧 transport，无法连接新的 broker。
   const cuaPermissionService: ICuaPermissionService = {
+    // 设置页读取 Windows 运行时校验结果：只读，不 acquire、不启动 helper、不改变插件事实。
+    // 与 helper 装配共用 evaluateWindowsComputerUseForContext；投影只含状态、原因码与版本事实。
+    async getRuntimeStatus(workspacePath: string, workspaceIdentity?: string) {
+      const evaluation = await evaluateWindowsComputerUseForContext(
+        workspacePath
+          ? { workspacePath, ...(workspaceIdentity ? { workspaceIdentity } : {}) }
+          : undefined,
+      );
+      return toComputerUseRuntimeStatus(evaluation);
+    },
     async getStatus(
       workspacePath: string,
       workspaceIdentity?: string,
@@ -2002,8 +2034,49 @@ export function createLocalServices(options: {
     // TCode 只发布 turn/session 事实；面板 terminal policy 由 producer coordinator 决定。
     ...(options?.serviceAuthorityMode === "desktop-local"
       ? {
-          onCuaPipSessionLifecycle: (_workspace, event) => {
-            void cuaPipSessionService.publishLifecycle(event);
+          onCuaPipSessionLifecycle: (workspace, event, metadata) => {
+            if (metadata?.isCurrentSource && !metadata.isCurrentSource()) return;
+            if (process.platform !== "win32") {
+              // 物理Runtime退役只释放Windows代际资源，不是公开PiP会话永久关闭。
+              if (event.kind !== "runtime-retired")
+                void cuaPipSessionService.publishLifecycle(event);
+              return;
+            }
+            if (
+              workspace.workspaceIdentity &&
+              isRemoteWorkspaceIdentity(workspace.workspaceIdentity)
+            )
+              return;
+            const parsed = parseWindowsGhostSessionEvent(event);
+            const helper = defaultCuaProductHelperLifecycle.peek()?.helper;
+            // 同步捕获当前owner；不进入acquire/准入，不因插件关闭遗漏已有光标组的释放。
+            if (
+              !parsed ||
+              !helper ||
+              !isDefaultCuaProductHelperCurrent(helper) ||
+              !helper.host.publishSessionLifecycle
+            )
+              return;
+            void helper.host
+              .publishSessionLifecycle(parsed, metadata)
+              .then((result) => {
+                if (!result.applied)
+                  createServiceLogger("cua-product-helper").debug(
+                    undefined,
+                    "Windows光标生命周期未应用",
+                    { kind: parsed.kind, reason: result.reason },
+                  );
+              })
+              .catch((cause: unknown) => {
+                createServiceLogger("cua-product-helper").warn(
+                  undefined,
+                  "Windows光标生命周期发布失败",
+                  {
+                    kind: parsed.kind,
+                    error: cause instanceof Error ? cause.message : String(cause),
+                  },
+                );
+              });
           },
         }
       : {}),
@@ -2047,9 +2120,6 @@ export function createLocalServices(options: {
       // resolveSpawnEnv 在 terminal fence 后重新启动 Helper；必须在真正构造 env 前校验代际。
       const cuaProductHelperHost =
         helper && isDefaultCuaProductHelperCurrent(helper) ? helper.host : undefined;
-      // 等待 Helper 启动前登记。Registry 只记录尝试过 admission 的 workspace，
-      // 供后续配置/生命周期 bookkeeping 使用；recovery 只清理 marker，不回收已有 Agent。
-      cuaProductHelperWorkspaceRegistry.setEnabled(context, Boolean(cuaProductHelperHost));
       let cuaProductHelperEnv: Record<string, string> = {};
       if (!helper && cuaPluginEnabled && process.platform === "darwin") {
         // 懒启动：无托管 host 时注入稳定 socket；无 token（身份模式）、无 pluginAuthority
@@ -2061,7 +2131,6 @@ export function createLocalServices(options: {
           [BROKER_SOCKET_ENV]: resolveBrokerSocketPath(),
           [TCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: randomBytes(16).toString("hex"),
         };
-        cuaProductHelperWorkspaceRegistry.setEnabled(context, false);
       } else if (cuaProductHelperHost && helper) {
         const candidateEnv = await buildCuaProductHelperAgentEnv(
           cuaProductHelperHost,
@@ -2072,7 +2141,6 @@ export function createLocalServices(options: {
         if (isDefaultCuaProductHelperCurrent(helper)) {
           cuaProductHelperEnv = candidateEnv;
         } else {
-          cuaProductHelperWorkspaceRegistry.setEnabled(context, false);
           cuaProductHelperEnv = {
             [BROKER_UNAVAILABLE_ENV]: "broker_unavailable: helper lifecycle is disposed",
           };
@@ -2292,6 +2360,29 @@ export function createLocalServices(options: {
     workspaceFileSearchFilter: options?.workspaceFileSearchFilter,
   });
   const projectService = createProjectService({
+    ...(!isDesktopAttachedRemote
+      ? {
+          data: {
+            repository: projectStorage.dataRepository,
+            port: createProjectDataPort({
+              agent: {
+                measure: (params) => {
+                  if (!tcodeAgentService.measureSessionData)
+                    throw new Error("project.data-unavailable");
+                  return tcodeAgentService.measureSessionData(params);
+                },
+                purge: (params) => {
+                  if (!tcodeAgentService.purgeSessionData)
+                    throw new Error("project.data-unavailable");
+                  return tcodeAgentService.purgeSessionData(params);
+                },
+              },
+              checkpointDirectory: getWorkspaceCheckpointDirectory,
+              withCheckpointLock: withWorkspaceCheckpointLock,
+            }),
+          },
+        }
+      : {}),
     repository: projectStorage.repository,
     workspaceDirectory: join(getTCodeDataRootDir(), "workspace"),
     remoteSingleRoot: isDesktopAttachedRemote,
@@ -2374,6 +2465,7 @@ export function createLocalServices(options: {
     .register(ISkillsService, skillsService)
     .register(ISkillSyncService, createSkillSyncService())
     .register(IMcpSyncService, mcpSyncService)
+    .register(IUserConfigSyncService, createUserConfigSyncService())
     // 合并 MCP/Plugin Management 服务装配时误删了 plugin-sync 注册，
     // RemoteServiceAccess 仍会请求该频道，导致本地候选枚举超时、远端同步无法开始。
     .register(IPluginSyncService, pluginSyncService)
@@ -2471,6 +2563,14 @@ export function createLocalServices(options: {
   // Helper 懒启动：不预热——Helper 由 SDK 首次 CUA 调用拉起（spawn env 注入
   // 稳定 socket），或用户显式授权流（restartHelper）拉起。启动即零 Helper 常驻。
 
+  if (options.serviceAuthorityMode === "desktop-local") {
+    services.register(
+      IDeviceSyncStateService,
+      createDeviceSyncStateService({
+        filePath: join(resolveAppConfigDir(), "data-sync-state.json"),
+      }),
+    );
+  }
   providerRuntimes.set(services, providerRuntime);
   providerProvisioningSources.set(services, providerProvisioningSource);
   providerProvisioningTriggerDisposers.set(services, providerProvisioningDisposers);
@@ -2605,3 +2705,6 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
     ?.disposeAndWait()
     .catch(() => {});
 }
+import { IUserConfigSyncService, IDeviceSyncStateService } from "./data-sync/contract.js";
+import { createUserConfigSyncService, createDeviceSyncStateService } from "./data-sync/node.js";
+export { createUserConfigSyncService, createDeviceSyncStateService } from "./data-sync/node.js";

@@ -18,6 +18,8 @@ export interface AgentProfile {
   name: string;
   path?: string;
   permissionMode?: AgentPermissionMode;
+  /** 仅由CLI插件loader设置，声明只能收紧父权限；不进入跨进程strict schema。 */
+  permissionModeRestrictOnly?: boolean;
   skills?: readonly string[];
   source: AgentProfileSource;
   systemPrompt: string;

@@ -12,6 +12,8 @@ import {
   AlarmClock,
   Anchor,
   Brain,
+  UserRound,
+  FolderTree,
   Blocks,
   Globe2,
   Cable,
@@ -20,6 +22,7 @@ import {
   FileSearch,
   Sparkles,
   Archive,
+  ArrowLeftRight,
 } from "lucide-react";
 import { isSettingsSectionEnabled, type SettingsSectionId } from "@/lib/settingsNavigation.js";
 import type { Theme } from "@/useTheme.js";
@@ -81,6 +84,12 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     icon: Sparkles,
     titleId: "settings.promptEnhance.title",
     groupId: "basics",
+  },
+  {
+    id: "personalization",
+    icon: UserRound,
+    titleId: "settings.personalization.title",
+    groupId: "agentCapabilities",
   },
   {
     id: "memory",
@@ -166,6 +175,18 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     groupId: "basics",
   },
   {
+    id: "projects",
+    icon: FolderTree,
+    titleId: "projectManagement.nav",
+    groupId: "dataAndStats",
+  },
+  {
+    id: "dataSync",
+    icon: ArrowLeftRight,
+    titleId: "remoteSync.title",
+    groupId: "dataAndStats",
+  },
+  {
     id: "configBackup",
     icon: Archive,
     titleId: "settings.configBackup.title",
@@ -182,7 +203,10 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
 // 兼容既有只读消费者：默认配置代表不带桌面平台能力的 Web 视图；
 // macOS/Windows/Linux 必须继续通过 createSettingsPageConfig 动态加入 Computer Use。
 export const SETTINGS_SECTIONS = BASE_SETTINGS_SECTIONS.filter(
-  (section) => section.id !== "computerUse" && isSettingsSectionEnabled(section.id),
+  (section) =>
+    section.id !== "computerUse" &&
+    section.id !== "dataSync" &&
+    isSettingsSectionEnabled(section.id),
 );
 
 export interface SettingsPageConfigOptions {
@@ -195,6 +219,7 @@ export function createSettingsPageConfig(options: SettingsPageConfigOptions = {}
   // 本次只交付 Windows Hub 插件；导航可见性与插件开关分离，安装前也能看到安装提示。
   const showComputerUse = options.isWindowsDesktop === true;
   const settingsSections = BASE_SETTINGS_SECTIONS.filter((section) => {
+    if (section.id === "dataSync" && !options.isDesktop) return false;
     if (section.id === "computerUse" && !showComputerUse) return false;
     return isSettingsSectionEnabled(section.id);
   });

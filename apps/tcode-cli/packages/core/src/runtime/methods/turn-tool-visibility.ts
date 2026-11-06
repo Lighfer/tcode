@@ -1,6 +1,7 @@
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
   AUTOMATION_MUTATION_TOOL_NAMES,
+  AUTOMATION_SELF_PAUSE_TOOL_NAME,
   OFF_PEAK_MUTATION_TOOL_NAMES,
   isAutomationMutationRestrictedTurn,
   isOffPeakCreateRestrictedTurn,
@@ -22,6 +23,10 @@ function buildTurnDisallowedTools(state: RegularTurnLoopState): Set<string> | nu
     for (const toolName of AUTOMATION_MUTATION_TOOL_NAMES) {
       tools.add(toolName);
     }
+  }
+  if (!state.automationId?.trim()) {
+    // 普通轮、伪输入编号或denylist都不提供暂停目标，必须从provider工具面隐藏。
+    tools.add(AUTOMATION_SELF_PAUSE_TOOL_NAME);
   }
   if (isOffPeakCreateRestrictedTurn(state)) {
     // D49：闲时执行轮禁止再创建闲时任务（免费池自我放大）；OffPeakList 只读保留。
