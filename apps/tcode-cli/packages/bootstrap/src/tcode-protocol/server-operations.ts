@@ -156,6 +156,7 @@ interface SessionStartupPreferences {
   modelContextBudgetStrategy: TCodeModelContextBudgetStrategy;
   nativeSearchEnhancementsEnabled: boolean;
   disabledWebTools: readonly string[];
+  webFetchPrivateNetworkEnabled: boolean;
   resolveInitialBashShellSelection: () => Promise<ExecutionShellSelection | undefined>;
 }
 
@@ -3312,6 +3313,7 @@ async function requestSessionRuntimePreferences(
         modelContextBudgetStrategy: DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
         nativeSearchEnhancementsEnabled: true,
         webFetchEnabled: false,
+        webFetchPrivateNetworkEnabled: false,
         webSearchEnabled: false,
       };
     }
@@ -3335,6 +3337,7 @@ async function resolveSessionStartupPreferences(
       modelContextBudgetStrategy: DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
       nativeSearchEnhancementsEnabled: source.parent.nativeSearchEnhancementsEnabled,
       disabledWebTools: source.parent.disabledWebTools,
+      webFetchPrivateNetworkEnabled: source.parent.webFetchPrivateNetworkEnabled,
       resolveInitialBashShellSelection: async () => inheritedShellSelection,
     };
   }
@@ -3357,6 +3360,7 @@ async function resolveSessionStartupPreferences(
     modelContextBudgetStrategy: DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
     nativeSearchEnhancementsEnabled: runtimePreferences.nativeSearchEnhancementsEnabled,
     disabledWebTools: resolveDisabledWebTools(runtimePreferences),
+    webFetchPrivateNetworkEnabled: runtimePreferences.webFetchPrivateNetworkEnabled,
     resolveInitialBashShellSelection: async () => {
       const executionPreferences = await requestSessionRuntimePreferences(
         context,
@@ -3471,6 +3475,8 @@ async function createRecord(
         startupPreferences.disabledWebTools,
       ),
       nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
+      // “允许网页抓取访问本机和内网”随 session 创建/恢复固定，子代理通过 runtimeConfig 沿用。
+      webFetchPrivateNetworkEnabled: startupPreferences.webFetchPrivateNetworkEnabled,
       modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
       // Memory Settings 是现有 CLI features.memory/use 之外的总开关。只在关闭时
       // 写入 override，避免开启值反向覆盖用户已有的 CLI 禁用配置。
@@ -3535,6 +3541,7 @@ async function createRecord(
     modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
     nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
     disabledWebTools: startupPreferences.disabledWebTools,
+    webFetchPrivateNetworkEnabled: startupPreferences.webFetchPrivateNetworkEnabled,
     ...(parentSessionId ? { parentSessionId } : {}),
     persistence: "persistence" in params ? (params.persistence ?? "immediate") : "immediate",
     protocolEventSequences: new Map(),

@@ -14,7 +14,10 @@ import {
   WEBFETCH_USER_AGENT,
 } from "./webfetch-constants.js";
 import { extractReadableContent, maybePersistRawContent } from "./webfetch-content.js";
-import { assertWebFetchLiteralEgress } from "./webfetch-egress-guard.js";
+import {
+  assertWebFetchLiteralEgress,
+  type WebFetchEgressOptions,
+} from "./webfetch-egress-guard.js";
 import { webFetchError } from "./webfetch-errors.js";
 import { emitNetworkRequestStatus } from "./webfetch-trace.js";
 import type {
@@ -45,13 +48,17 @@ export async function fetchAndExtractContent(options: {
   }
 
   const redirects: WebFetchRedirect[] = [];
+  // 内网开关在会话创建时固定，同一次抓取的每一跳重定向都按它判断。
+  const egressOptions: WebFetchEgressOptions = {
+    allowPrivateNetwork: options.context.webFetchPrivateNetworkEnabled === true,
+  };
   let currentUrl = options.url;
   let response: HttpClientResponse | undefined;
 
   for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount += 1) {
     // TCode WebFetch 从 agent runtime 所在机器出网；移除 DNS preflight 后，
     // 每个真实 GET 前仍要阻断 URL 字面量本地/私网目标，避免 NO_PROXY 绕过安全边界。
-    await assertWebFetchLiteralEgress(currentUrl);
+    await assertWebFetchLiteralEgress(currentUrl, egressOptions);
 
     const requestId = `net_${crypto.randomUUID()}`;
     const requestStartedAt = new Date();
@@ -131,7 +138,13 @@ export async function fetchAndExtractContent(options: {
 
     // 网络层按响应类别收口，避免重定向/HTTP 错误误进入正文抽取和模型处理。
     if (!isRedirectStatus(response.status)) break;
-    const redirect = classifyRedirect(response, currentUrl, redirects, options.originalUrl);
+    const redirect = classifyRedirect(
+      response,
+      currentUrl,
+      redirects,
+      options.originalUrl,
+      egressOptions,
+    );
     if (isFetchTerminalResult(redirect)) return redirect;
     currentUrl = redirect;
   }
@@ -178,6 +191,7 @@ function classifyRedirect(
   currentUrl: URL,
   redirects: WebFetchRedirect[],
   originalUrl: string,
+  egressOptions: WebFetchEgressOptions,
 ): HttpErrorFetchContent | RedirectFetchContent | URL {
   const location = readHeader(response.headers, "location");
   if (typeof location !== "string" || location.trim() === "") {
@@ -191,7 +205,7 @@ function classifyRedirect(
     to: displayNextUrl,
     status: response.status,
   };
-  if (!isPermittedRedirect(currentUrl, nextUrl)) {
+  if (!isPermittedRedirect(currentUrl, nextUrl, egressOptions)) {
     return {
       type: "redirect",
       originalUrl: currentUrl.toString(),

@@ -22,6 +22,10 @@ import {
   MAX_WEBFETCH_MODEL_BYTES,
   WEBFETCH_TOOL_NAME,
 } from "./webfetch-constants.js";
+import {
+  assertWebFetchLiteralEgress,
+  type WebFetchEgressOptions,
+} from "./webfetch-egress-guard.js";
 import { fetchAndExtractContent } from "./webfetch-network.js";
 import { processFetchedContent } from "./webfetch-processing.js";
 import type {
@@ -52,7 +56,13 @@ interface FreshWebFetchContent {
 export const webFetchHandler: ToolHandler = async (input, context) => {
   const parsed = WebFetchInputSchema.parse(input) as WebFetchInput;
   const startedAt = Date.now();
-  const normalizedUrl = normalizeWebFetchUrl(parsed.url);
+  const egressOptions: WebFetchEgressOptions = {
+    allowPrivateNetwork: context.webFetchPrivateNetworkEnabled === true,
+  };
+  const normalizedUrl = normalizeWebFetchUrl(parsed.url, egressOptions);
+  // 缓存按 URL 存放，且会跨会话保留；先做一次字面量出站检查，
+  // 内网开关关闭后同一个内网 URL 才不会命中此前开启时写入的缓存。
+  assertWebFetchLiteralEgress(normalizedUrl, egressOptions);
   const cacheKey = parsed.url;
   const cached = getWebFetchCache(cacheKey);
   const content =

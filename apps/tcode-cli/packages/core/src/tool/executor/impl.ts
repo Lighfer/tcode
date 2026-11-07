@@ -66,6 +66,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       model: options.model,
       embeddedSearchBackend: options.embeddedSearchBackend,
       nativeSearchEnhancementsEnabled: options.nativeSearchEnhancementsEnabled,
+      webFetchPrivateNetworkEnabled: options.webFetchPrivateNetworkEnabled,
       skillPort: options.skillPort,
       subagentPort: options.subagentPort,
       coordinatorResponsePort: options.coordinatorResponsePort,

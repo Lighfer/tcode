@@ -1883,7 +1883,10 @@ const zhCN: Record<string, string> = {
     "在新建会话或应用重启后恢复的会话中使用增强 Find 和 Grep。当前会话保持现有设置；Windows 的 Find 保持不变。",
   "settings.webFetch": "网页抓取（WebFetch）",
   "settings.webFetchDescription":
-    "允许 Agent 读取指定网址的内容；抓取到的内容可能连同处理提示一并发送给模型。出于安全考虑只访问公网地址，localhost 与内网地址会被拒绝。默认关闭，仅对新建会话和应用重启后恢复的会话生效，当前会话保持现有设置。",
+    "允许 Agent 读取指定网址的内容；抓取到的内容可能连同处理提示一并发送给模型。出于安全考虑默认只访问公网地址，localhost 与内网地址会被拒绝，需要时可在下一项允许。默认关闭，仅对新建会话和应用重启后恢复的会话生效，当前会话保持现有设置。",
+  "settings.webFetchPrivateNetwork": "允许网页抓取访问本机和内网",
+  "settings.webFetchPrivateNetworkDescription":
+    "允许 WebFetch 访问 localhost、*.local、回环和私网地址（如 127.0.0.1、10.x、172.16–31.x、192.168.x），内网页面内容同样可能发送给模型；链路本地（含 169.254.x 云元数据地址）和 0.0.0.0 等保留地址仍然拒绝。需先开启网页抓取。默认关闭，仅对新建会话和应用重启后恢复的会话生效，当前会话保持现有设置。",
   "settings.webSearch": "网络搜索（WebSearch）",
   "settings.webSearchDescription":
     "允许 Agent 通过支持原生搜索的模型提供商联网搜索，搜索内容会发送给该提供商。仅当前所用模型在模型设置里声明了“原生联网搜索”时才会生效，模型不支持时开启后也不会有搜索。默认关闭，仅对新建会话和应用重启后恢复的会话生效，当前会话保持现有设置。",

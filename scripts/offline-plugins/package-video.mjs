@@ -10,7 +10,9 @@ import { adaptVideoHooks } from "./package-video-hooks.mjs";
 const sourceRoot = dirname(fileURLToPath(import.meta.url));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const CHUNK_BYTES = 45 * 1024 * 1024;
-const VERSION = "0.6.2-tcode.2";
+// 发布版本沿用 Hub 离线插件的约定：修改运行行为时上游补丁号加一并加 `-tcode.1`。
+// 既有客户端的更新比较器会忽略预发布段，仅提升 `-tcode.N` 的修订号不会让已安装用户看到更新。
+const VERSION = "0.6.3-tcode.1";
 
 /** 先读取唯一固定资源入口，所有后续解包路径均来自已核对长度和摘要的清单。 */
 export async function packageOfflineVideoPlugin({

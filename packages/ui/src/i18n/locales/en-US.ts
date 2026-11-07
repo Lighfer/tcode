@@ -2014,7 +2014,10 @@ const enUS: Record<string, string> = {
     "Use enhanced Find and Grep in new sessions and sessions restored after an app restart. Active sessions keep their current setting; Find remains unchanged on Windows.",
   "settings.webFetch": "Web fetch (WebFetch)",
   "settings.webFetchDescription":
-    "Let the agent read the content of a given URL. Fetched content may be sent to the model together with the processing prompt. For security it only reaches public addresses; localhost and intranet addresses are refused. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
+    "Let the agent read the content of a given URL. Fetched content may be sent to the model together with the processing prompt. For security it only reaches public addresses by default; localhost and intranet addresses are refused unless you allow them in the next setting. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
+  "settings.webFetchPrivateNetwork": "Allow web fetch to reach this machine and the intranet",
+  "settings.webFetchPrivateNetworkDescription":
+    "Let WebFetch reach localhost, *.local, loopback and private addresses (such as 127.0.0.1, 10.x, 172.16–31.x, 192.168.x). Intranet page content may also be sent to the model. Link-local addresses (including the 169.254.x cloud metadata address) and reserved addresses such as 0.0.0.0 stay blocked. Requires web fetch to be on. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
   "settings.webSearch": "Web search (WebSearch)",
   "settings.webSearchDescription":
     "Let the agent search the web through a model provider with native search support. Search queries are sent to that provider. It only takes effect when the model in use is marked as supporting native web search in Model settings; otherwise turning it on has no effect. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",

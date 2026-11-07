@@ -204,6 +204,8 @@ export interface AgentRuntimeConfig {
   embeddedSearchBackend?: EmbeddedSearchBackend;
   /** 根 Session runtime 创建时固定；false 只关闭 Bash 的 bfs/ugrep prelude。 */
   nativeSearchEnhancementsEnabled?: boolean;
+  /** 根 Session runtime 创建时固定；true 才允许 WebFetch 访问本机和内网地址，缺省只访问公网，子代理沿用。 */
+  webFetchPrivateNetworkEnabled?: boolean;
   memory?: MemoryRuntimeConfig;
   /** 历史恢复允许未绑定；只有完整选择才能创建本轮执行 Model。 */
   modelSelection?: ModelSelection;

@@ -361,6 +361,9 @@ export const TID_SETTINGS_SECTION_NAV = "settings-section-nav";
 export const TID_SETTINGS_NATIVE_SEARCH_SWITCH = "settings-native-search-switch";
 /** 常规设置中的 WebFetch 联网工具开关 */
 export const TID_SETTINGS_WEB_FETCH_SWITCH = "settings-web-fetch-switch";
+/** 常规设置中“允许网页抓取访问本机和内网”开关 */
+export const TID_SETTINGS_WEB_FETCH_PRIVATE_NETWORK_SWITCH =
+  "settings-web-fetch-private-network-switch";
 /** 常规设置中的 WebSearch 联网工具开关 */
 export const TID_SETTINGS_WEB_SEARCH_SWITCH = "settings-web-search-switch";
 /** 设置页「提示词增强」总开关 */

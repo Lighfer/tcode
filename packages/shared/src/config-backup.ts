@@ -41,6 +41,7 @@ export const CONFIG_BACKUP_PORTABLE_SETTING_KEYS = [
   "providerFamilyDomain",
   "nativeSearchEnhancementsEnabled",
   "webFetchEnabled",
+  "webFetchPrivateNetworkEnabled",
   "webSearchEnabled",
   "memoryEnabled",
   "managedSystemRoleEnabled",

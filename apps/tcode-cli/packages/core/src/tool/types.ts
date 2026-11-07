@@ -162,6 +162,11 @@ export interface ToolExecutionContext {
   browserDocumentationRoot?: string;
   fileSystemPort?: FileSystemPort;
   httpClientPort?: HttpClientPort;
+  /**
+   * 会话创建时固定：用户已在设置里开启“允许网页抓取访问本机和内网”。
+   * WebFetch 据此放行本机主机名、回环与私网地址；缺省按关闭处理，只访问公网。
+   */
+  webFetchPrivateNetworkEnabled?: boolean;
   imageProcessorPort?: ImageProcessorPort;
   pdfDocumentPort?: PdfDocumentPort;
   model?: Model;

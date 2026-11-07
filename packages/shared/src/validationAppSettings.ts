@@ -479,6 +479,8 @@ const appSettingsObjectSchema = z.object({
   providerFamilyDomainMigrated: z.boolean().default(false),
   nativeSearchEnhancementsEnabled: z.boolean().default(true),
   webFetchEnabled: z.boolean().default(false),
+  /** 允许 WebFetch 访问本机和内网地址；默认关闭，只在 webFetchEnabled 开启时有意义。 */
+  webFetchPrivateNetworkEnabled: z.boolean().default(false),
   webSearchEnabled: z.boolean().default(false),
   onboardingOccupation: appSettingsOccupationSchema.nullish(),
   proactiveSuggestionsEnabled: z.boolean().optional(),
@@ -580,6 +582,7 @@ export const appSettingsPatchSchema = z.object({
   providerFamilyDomainMigrated: z.boolean().optional(),
   nativeSearchEnhancementsEnabled: z.boolean().optional(),
   webFetchEnabled: z.boolean().optional(),
+  webFetchPrivateNetworkEnabled: z.boolean().optional(),
   webSearchEnabled: z.boolean().optional(),
   onboardingOccupation: z
     .enum([

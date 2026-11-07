@@ -2223,6 +2223,7 @@ export function createTCodeAgentService(
                     askUserQuestionAutoResolutionEnabled: true,
                     nativeSearchEnhancementsEnabled: true,
                     webFetchEnabled: false,
+                    webFetchPrivateNetworkEnabled: false,
                     webSearchEnabled: false,
                     memoryEnabled: false,
                   },

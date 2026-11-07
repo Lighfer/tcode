@@ -353,6 +353,8 @@ export interface AppSettings {
   nativeSearchEnhancementsEnabled?: boolean;
   /** 新建或冷恢复 Session 是否向模型提供 WebFetch 工具；默认关闭。 */
   webFetchEnabled?: boolean;
+  /** 新建或冷恢复 Session 是否允许 WebFetch 访问本机和内网地址；默认关闭，仅在 WebFetch 开启时有意义。 */
+  webFetchPrivateNetworkEnabled?: boolean;
   /** 新建或冷恢复 Session 是否向模型提供 WebSearch 工具；默认关闭。 */
   webSearchEnabled?: boolean;
   /** 新建或冷恢复 Session 是否启用 Memory；默认关闭。 */

@@ -95,6 +95,8 @@ export interface TCodeProtocolSessionRecord {
   nativeSearchEnhancementsEnabled: boolean;
   /** 创建时因设置关闭而未注册的联网工具名，派生会话继承同一屏蔽范围。 */
   disabledWebTools: readonly string[];
+  /** 创建时固定的“允许网页抓取访问本机和内网”取值，派生会话继承。 */
+  webFetchPrivateNetworkEnabled: boolean;
   modelContextBudgetStrategy: TCodeModelContextBudgetStrategy;
   createdAt: number;
   deliveryKind?: TCodeDeliveryKind;

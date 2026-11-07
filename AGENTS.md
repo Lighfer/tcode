@@ -41,6 +41,12 @@
 - `CONTEXT.md`：插件商店领域词汇；修改相关 UI 前阅读。
 - `DESIGN.md`：UI 设计规范；修改 UI 前阅读。
 
+`apps/tcode-cli` 不在根目录 `pnpm typecheck` 与 `pnpm fmt:check` 的覆盖范围内，需要单独检查：
+
+- 类型检查与 Lint 用 `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail typecheck` 与 `lint`；`pnpm --dir apps/tcode-cli typecheck` 经 turbo 执行，在本机会失败。
+- 格式检查在 `apps/tcode-cli` 目录下对改动文件运行 `pnpm exec oxfmt --check <文件>`；整目录检查带有既有的格式问题，不作为门禁。
+- 修改 `packages/contracts` 或 `packages/core` 源码后，先执行 `pnpm --dir apps/tcode-cli/packages/contracts build` 或 `pnpm --dir apps/tcode-cli/packages/core build`，再对下游包做类型检查或运行测试；下游包解析到编译后的 `dist`，不先构建会拿到旧类型。
+
 ## 源码还原与固定资源
 
 - 还原规则见 `scripts/source-assets.spec.md`。Git 必须包含构建、内置插件及完整包契约测试所需的固定资源；`.agent-runtime` 只存可再生工具链、缓存、解包、测试数据、日志和产物，不作为产品依赖来源，不整目录提交。新设备不应复制其他机器的运行目录。
@@ -102,6 +108,7 @@ TCode 面向内网，运行时不得主动访问互联网。
 - 代码改动使用 `.agents/skills/architecture-governance/SKILL.md`，先运行架构检查，再读取目标模块的受控上下文。
 - 避免重复状态和多条写入路径。明确唯一所有者、接口、依赖方向、事件顺序与幂等边界，不能用超时掩盖同步问题。
 - 有行为改动时先补充对应测试；交互改动需要 E2E 场景。检查测试与实现是否一致，并实际执行可用的验证。未执行或环境受限时如实说明。
+- 测试夹具必须使用与线上同形的载荷或事件序列，不能用只对被测函数成立的合成数据；断言要精确到要求的文案或分支，不用 `A|B` 之类的宽松匹配兜底。数据来自检查点、事件或持久化记录的汇总类改动，合入前必须在真实客户端复测一次。
 - 修复 bug 时用中文注释说明原因和修复依据。发现设计缺陷时先与用户对齐，不不断增加兜底分支。
 - 涉及状态、时序、远端或异步同步的方案，用图展示所有者及事件顺序。
 - 必须执行 `pnpm typecheck` 和 `pnpm lint`，报告真实结果，不将已有失败写成通过。
@@ -115,6 +122,7 @@ TCode 面向内网，运行时不得主动访问互联网。
 - 通过依赖注入处理 Desktop、Web、本地和远程环境的差异，并兼顾 Windows、macOS 和 Linux。
 - Zustand 状态位于 `packages/ui/src/store/`。广播同步的主题、语言等字段需要防止回环；UI 局部状态不应被误当作服务端事实。
 - hooks 中含 JSX 的文件使用 `.tsx`。
+- 布局逻辑通过 CSS 变量传给组件时，必须有契约测试，证明变量被写入、也被消费方以预期的属性读取；变量改名时测试同步失败。
 
 ## 进程、协议与远程控制
 

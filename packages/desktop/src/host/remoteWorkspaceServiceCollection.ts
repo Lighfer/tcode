@@ -187,6 +187,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
                 settings.askUserQuestionAutoResolutionEnabled !== false,
               nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
               webFetchEnabled: settings.webFetchEnabled === true,
+              webFetchPrivateNetworkEnabled: settings.webFetchPrivateNetworkEnabled === true,
               webSearchEnabled: settings.webSearchEnabled === true,
               memoryEnabled: settings.memoryEnabled === true,
               modelContextBudgetStrategy,

@@ -2087,6 +2087,8 @@ export const tcodeSessionRuntimePreferencesResultSchema = z
     nativeSearchEnhancementsEnabled: z.boolean(),
     // 联网工具默认关闭；旧 Host 缺少字段时同样按关闭处理，避免会话意外获得联网能力。
     webFetchEnabled: z.boolean().default(false),
+    // 内网访问同样默认关闭；旧 Host 缺少字段时按关闭处理，WebFetch 继续只访问公网。
+    webFetchPrivateNetworkEnabled: z.boolean().default(false),
     webSearchEnabled: z.boolean().default(false),
     memoryEnabled: z.boolean().default(false),
     askUserQuestionAutoResolutionEnabled: z.boolean().default(true),
