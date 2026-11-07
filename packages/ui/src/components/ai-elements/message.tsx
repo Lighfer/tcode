@@ -80,6 +80,7 @@ import {
 import {
   normalizeWorkspaceRelativeFilePath,
   parseMarkdownFileLinkTarget,
+  rebaseMarkdownRelativeTarget,
   resolveMarkdownFileLink,
 } from "@/lib/markdownFileLink.js";
 import { stripBalancedAssistantPathQuotes } from "@/lib/assistantPathQuotes.js";
@@ -361,6 +362,11 @@ export type MessageResponseProps = {
   streaming?: boolean;
   streamingAnimationKey?: string;
   workspacePath?: string;
+  /**
+   * Markdown 文件预览专用：文件所在目录相对工作区根的路径（`/` 分隔，根目录为空串）。
+   * 设置后，相对图片与相对链接以该目录为基准；缺省（聊天消息）按工作区根解析。
+   */
+  relativeLinkBaseDirectory?: string;
   workspaceHomePath?: string;
   workspaceIdentity?: string;
   workspaceRemoteSessionId?: string;
@@ -798,21 +804,38 @@ function shouldRewriteMarkdownFileLinkHref(href: string): boolean {
   );
 }
 
-function rewriteLocalFileMarkdownTargetsRehypePlugin() {
+interface RewriteLocalFileMarkdownTargetsOptions {
+  /** 文件预览里文档所在目录（相对工作区根）；缺省按工作区根解析。 */
+  relativeLinkBaseDirectory?: string;
+}
+
+function rewriteLocalFileMarkdownTargetsRehypePlugin(
+  options: RewriteLocalFileMarkdownTargetsOptions = {},
+) {
+  const { relativeLinkBaseDirectory } = options;
+
   return (tree: HastElementNode) => {
     const visitNode = (node: HastElementNode) => {
       const targetProperty = node.tagName === "a" ? "href" : node.tagName === "img" ? "src" : null;
-      if (
-        node.type === "element" &&
-        targetProperty &&
-        typeof node.properties?.[targetProperty] === "string" &&
-        shouldRewriteMarkdownFileLinkHref(node.properties[targetProperty])
-      ) {
-        // markdown 图片和链接一样会先经过 rehype-harden。`file://` 会被安全层硬拦，
-        // 裸文件名又会被当成未知 URL；这里在 harden 前统一规整成本地路径/相对路径。
-        node.properties[targetProperty] = formatMarkdownFileLinkTargetHref(
-          node.properties[targetProperty],
-        );
+      const properties = node.properties;
+      const target = targetProperty && properties ? properties[targetProperty] : undefined;
+      if (node.type === "element" && targetProperty && properties && typeof target === "string") {
+        // 文件预览里的相对目标以文档所在目录为基准。必须在 harden 之前改写：
+        // harden 会按 URL 归一把 `../` 丢掉，之后无法还原相对层级。
+        // 只改写原本就会被当作本地文件的写法，以及 `../` 开头的路径；越过工作区根的目标
+        // rebase 返回 null，沿用既有处理，保持不可解析。
+        const rebasedTarget =
+          relativeLinkBaseDirectory !== undefined &&
+          (target.startsWith("../") || shouldRewriteMarkdownFileLinkHref(target))
+            ? rebaseMarkdownRelativeTarget(relativeLinkBaseDirectory, target)
+            : null;
+        if (rebasedTarget) {
+          properties[targetProperty] = rebasedTarget;
+        } else if (shouldRewriteMarkdownFileLinkHref(target)) {
+          // markdown 图片和链接一样会先经过 rehype-harden。`file://` 会被安全层硬拦，
+          // 裸文件名又会被当成未知 URL；这里在 harden 前统一规整成本地路径/相对路径。
+          properties[targetProperty] = formatMarkdownFileLinkTargetHref(target);
+        }
       }
 
       node.children?.forEach(visitNode);
@@ -826,6 +849,18 @@ const messageRehypePlugins: PluggableList = [
   rewriteLocalFileMarkdownTargetsRehypePlugin,
   ...Object.values(defaultRehypePlugins),
 ];
+
+/** 聊天消息沿用固定的插件列表；文件预览带基准目录时才生成新的列表。 */
+function resolveMessageRehypePlugins(relativeLinkBaseDirectory: string | undefined): PluggableList {
+  if (relativeLinkBaseDirectory === undefined) {
+    return messageRehypePlugins;
+  }
+
+  return [
+    [rewriteLocalFileMarkdownTargetsRehypePlugin, { relativeLinkBaseDirectory }],
+    ...Object.values(defaultRehypePlugins),
+  ];
+}
 
 const messageDefaultRemarkPlugins: PluggableList = Object.entries(defaultRemarkPlugins).map(
   ([name, plugin]) => {
@@ -858,6 +893,7 @@ export function buildMessageStreamdownRenderKey(params: {
   attachmentReaderEpoch?: number;
   codeBlockTheme: BundledTheme;
   fontSizePx: number;
+  relativeLinkBaseDirectory?: string;
   renderTCodeFileCitations?: boolean;
   sessionId?: string;
   workspacePath?: string;
@@ -879,6 +915,11 @@ export function buildMessageStreamdownRenderKey(params: {
     params.workspaceHomePath ?? "",
     params.workspaceIdentity ?? "",
     params.workspaceRemoteSessionId ?? "",
+    // 基准目录只存在于改写插件里，不改 key 的话同内容的文档换目录后不会重新渲染。
+    // 区分“未设置”与“工作区根（空串）”。
+    params.relativeLinkBaseDirectory === undefined
+      ? "-"
+      : `dir=${params.relativeLinkBaseDirectory}`,
   ].join(":");
 }
 
@@ -1299,6 +1340,7 @@ export const messageResponsePropsAreEqual = (
   nextProps.streaming === prevProps.streaming &&
   nextProps.streamingAnimationKey === prevProps.streamingAnimationKey &&
   nextProps.workspacePath === prevProps.workspacePath &&
+  nextProps.relativeLinkBaseDirectory === prevProps.relativeLinkBaseDirectory &&
   nextProps.workspaceHomePath === prevProps.workspaceHomePath &&
   nextProps.workspaceIdentity === prevProps.workspaceIdentity &&
   nextProps.workspaceRemoteSessionId === prevProps.workspaceRemoteSessionId &&
@@ -1321,6 +1363,7 @@ export const MessageResponse = memo(
     onOpenExternalUrl,
     renderTCodeFileCitations = false,
     workspacePath,
+    relativeLinkBaseDirectory,
     workspaceHomePath,
     workspaceIdentity,
     workspaceRemoteSessionId,
@@ -1355,8 +1398,8 @@ export const MessageResponse = memo(
         // 显式传 remarkPlugins 会覆盖 Streamdown 默认插件；
         // citation 必须和默认 GFM 插件一起传入，否则表格会退化成普通段落。
         ...messageDefaultRemarkPlugins,
-        // Windows 绝对路径链接里的 `\.` 会在 remark 解析期被当成标点转义吃掉
-        // rehype 阶段已经看不到原文。这条还原必须无条件生效，不能挂在 citation 开关下。
+        // Windows 绝对路径（链接目标与未加反引号的正文）里的 `\.` 会在 remark 解析期被当成
+        // 标点转义吃掉，rehype 阶段已经看不到原文。这条还原必须无条件生效，不能挂在 citation 开关下。
         windowsFileLinkEscapeRemarkPlugin,
         ...(renderTCodeFileCitations && workspacePath
           ? [createTCodeFileCitationRemarkPlugin(workspacePath, workspaceHomePath)]
@@ -1396,12 +1439,17 @@ export const MessageResponse = memo(
         ],
       [codePreviewSettings.lightTheme, codePreviewSettings.darkTheme],
     );
+    const rehypePlugins = useMemo(
+      () => resolveMessageRehypePlugins(relativeLinkBaseDirectory),
+      [relativeLinkBaseDirectory],
+    );
     const streamdownRenderKey = useMemo(() => {
       return (
         buildMessageStreamdownRenderKey({
           attachmentReaderEpoch: getAttachmentReaderEpoch(readAttachment),
           codeBlockTheme,
           fontSizePx: codePreviewSettings.fontSizePx,
+          relativeLinkBaseDirectory,
           renderTCodeFileCitations,
           sessionId,
           workspacePath,
@@ -1416,6 +1464,7 @@ export const MessageResponse = memo(
       codePreviewSettings.fontSizePx,
       wrapLongLines,
       forceCodeWrap,
+      relativeLinkBaseDirectory,
       renderTCodeFileCitations,
       readAttachment,
       sessionId,
@@ -1643,7 +1692,7 @@ export const MessageResponse = memo(
           controls={STREAMDOWN_CONTROLS}
           // Streamdown 的 harden 插件会在自定义 a renderer 之前把 file:// 标成 [blocked]。
           // 这里先把 file URI 规整成本地路径 href，让后续 resolveMarkdownFileLink 统一走预览/文件树打开逻辑。
-          rehypePlugins={messageRehypePlugins}
+          rehypePlugins={rehypePlugins}
           remarkPlugins={messageRemarkPlugins}
           shikiTheme={shikiTheme}
           // markdown 正文流式淡入会在重渲染时让历史文本整段重新闪烁。

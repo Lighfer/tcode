@@ -111,7 +111,8 @@ export const workspaceCheckpointArtifactSchema = z
             path: z.string().min(1),
             existedBefore: z.boolean(),
             beforeContent: z.string().nullable(),
-            afterContent: z.string().optional(),
+            // null 表示这次变更之后文件不存在（ApplyPatch 的删除与移动源）；缺省表示没有记录变更后内容。
+            afterContent: z.string().nullable().optional(),
             afterContentLength: z.number().int().nonnegative().optional(),
             structuredPatch: z.array(diffHunkSchema),
           })

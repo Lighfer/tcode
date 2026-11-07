@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { agentBundleExtraResources } from "./agent-bundle-resources.mjs";
+import { stageKoffiIntoBundledAgents, verifyStagedKoffi } from "./koffi-package-assets.mjs";
+
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+// adapters 包声明了 koffi 依赖，暂存时从它出发解析已安装的 koffi。
+const koffiPackageRoot = resolve(repoRoot, "apps/tcode-cli/packages/adapters");
+
+// 从 electron-builder 自身解析 app-builder-lib，与打包时实际使用的复制实现保持一致。
+const electronBuilderRequire = createRequire(
+  createRequire(import.meta.url).resolve("electron-builder"),
+);
+const { FileMatcher, copyFiles } = electronBuilderRequire("app-builder-lib/out/fileMatcher.js");
+
+async function stageAgentTree(t, platformKey, targetPlatform) {
+  const root = await mkdtemp(join(tmpdir(), "tcode-agent-resources-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const desktopRoot = join(root, "desktop");
+  const stagedGlmDir = join(desktopRoot, "bundled-agents", platformKey, "glm");
+  await mkdir(join(stagedGlmDir, "packages"), { recursive: true });
+  await writeFile(join(stagedGlmDir, "tcode.cjs"), "// agent bundle");
+  await writeFile(join(stagedGlmDir, "tcode.cjs.map"), "{}");
+  if (targetPlatform)
+    stageKoffiIntoBundledAgents({ koffiPackageRoot, glmDir: stagedGlmDir, targetPlatform });
+  return { desktopRoot, resourcesDir: join(root, "resources") };
+}
+
+// 与 electron-builder 的 getFileMatchers 一致：from 相对包根解析，to 相对 resources 目录解析。
+async function copyExtraResources({ desktopRoot, resourcesDir, entries }) {
+  const matchers = entries.map(
+    (entry) =>
+      new FileMatcher(
+        resolve(desktopRoot, entry.from),
+        resolve(resourcesDir, entry.to),
+        (value) => value,
+        entry.filter,
+      ),
+  );
+  await copyFiles(matchers);
+}
+
+test("Windows 目标的 Agent 条目复制后，安装包目录带有 koffi 入口和原生文件", async (t) => {
+  const targetPlatform = { os: "win32", arch: "x64" };
+  const { desktopRoot, resourcesDir } = await stageAgentTree(t, "win32-x64", targetPlatform);
+
+  await copyExtraResources({
+    desktopRoot,
+    resourcesDir,
+    entries: agentBundleExtraResources("win32-x64"),
+  });
+
+  assert.deepEqual(verifyStagedKoffi({ resourcesDir, targetPlatform }), []);
+  assert.ok(existsSync(join(resourcesDir, "glm", "tcode.cjs")), "Agent 入口应被复制");
+  assert.ok(!existsSync(join(resourcesDir, "glm", "tcode.cjs.map")), "sourcemap 不应随包");
+});
+
+test("只复制整个 glm 目录会丢掉根下的 node_modules（electron-builder 的内置过滤）", async (t) => {
+  const targetPlatform = { os: "win32", arch: "x64" };
+  const { desktopRoot, resourcesDir } = await stageAgentTree(t, "win32-x64", targetPlatform);
+  const [glmEntry] = agentBundleExtraResources("win32-x64");
+
+  await copyExtraResources({ desktopRoot, resourcesDir, entries: [glmEntry] });
+
+  assert.equal(verifyStagedKoffi({ resourcesDir, targetPlatform }).length, 1);
+});
+
+test("非 Windows 目标只有 glm 条目，不引用不存在的 node_modules 来源", () => {
+  for (const platformKey of ["darwin-arm64", "linux-x64"]) {
+    const entries = agentBundleExtraResources(platformKey);
+    assert.deepEqual(
+      entries.map((entry) => entry.to),
+      ["glm"],
+      `${platformKey} 不应有 koffi 条目`,
+    );
+  }
+});

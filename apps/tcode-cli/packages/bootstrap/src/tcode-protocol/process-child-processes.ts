@@ -21,6 +21,7 @@ export function listChildProcesses(
         serverName: process.serverName,
         mcpSource: process.mcpSource,
         ...(pluginName ? { pluginName } : {}),
+        sessionIds: process.sessionIds,
       };
     }),
   };

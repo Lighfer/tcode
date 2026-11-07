@@ -186,6 +186,27 @@ export function createCuaPipSessionService(options: {
     replayTimer.unref?.();
   };
 
+  /**
+   * 记录一条没能送达的事件。
+   *
+   * 窗口焦点变化由用户切换窗口触发，频率不受会话生命周期约束，丢掉一条不是需要排查的异常；
+   * 服务未启用（没有安装或没有开启电脑控制）是配置状态，不是投递故障。这两类丢弃只写 debug，
+   * 否则每次切换窗口都会向生产日志追加一条 warn（实测一天 200 条，占 warn 总数的 85%）。
+   * 其余生命周期事件每轮只有常数条，丢失会让 PiP 停在上一轮的完成态，仍保留 warn。
+   */
+  const logSkippedDelivery = (
+    message: string,
+    event: PipSessionEvent,
+    skipReason: string,
+  ): void => {
+    const context = { ...eventLogContext(event), skipReason };
+    if (event.kind === "focus-changed" || skipReason === "service-disabled") {
+      logger.debug(undefined, message, context);
+      return;
+    }
+    logger.warn(undefined, message, context);
+  };
+
   const publish = (event: PipSessionEvent): Promise<void> => {
     if (disposed) return Promise.resolve();
     const operation = tail.then(async () => {
@@ -215,18 +236,20 @@ export function createCuaPipSessionService(options: {
             }
             // Bug 诊断：Helper 常驻但凭据交接失败时，过去会静默丢掉 turn-started，PiP
             // 永久停在上一轮完成态。生命周期事件每轮只有常数条，生产 warn 不会随帧刷盘。
-            logger.warn(undefined, "[cua-pip-session] event delivery skipped", {
-              ...eventLogContext(event),
-              skipReason: resolution.skipReason,
-            });
+            logSkippedDelivery(
+              "[cua-pip-session] event delivery skipped",
+              event,
+              resolution.skipReason,
+            );
           } else {
             // service-disabled / service-disposed 过去完全静默 return，
             // 于是「一条 PiP 事件都没发」与「发了但被拒」在日志上不可区分——排查时只能反推
             // 投递链上四处静默早退。生命周期事件每轮常数条，warn 不会随帧刷盘。
-            logger.warn(undefined, "[cua-pip-session] event delivery dropped", {
-              ...eventLogContext(event),
-              skipReason: resolution.skipReason,
-            });
+            logSkippedDelivery(
+              "[cua-pip-session] event delivery dropped",
+              event,
+              resolution.skipReason,
+            );
           }
           return;
         }

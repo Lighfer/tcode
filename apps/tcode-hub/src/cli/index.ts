@@ -26,6 +26,7 @@ export function printHelp(): void {
     ...COMMANDS.flatMap((command) => command.usage.map((line) => `  ${line}`)),
     "",
     "环境变量: HUB_HOST HUB_PORT HUB_DATA_DIR HUB_PUBLIC_URL HUB_WEB_DIR 与 HUB_SHARE_* 系列上限",
+    "排查: 设置 HUB_DEBUG=1 后，命令失败时在原因之后附带调用堆栈",
     "管理台: 设置 HUB_ADMIN_TOKEN（至少 16 个字符）后在 /admin 提供管理页；可选 HUB_ADMIN_WEB_DIR、HUB_ADMIN_MAX_UPLOAD_MB",
   ];
   console.log(lines.join("\n"));

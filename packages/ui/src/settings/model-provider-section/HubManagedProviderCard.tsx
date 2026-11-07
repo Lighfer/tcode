@@ -6,10 +6,18 @@ import { Card, CardContent } from "@/components/ui/card.js";
 import { Input } from "@/components/ui/input.js";
 import { useHubPersonalKey } from "@/hooks/useHubPersonalKey.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { resolveHubManagedKeyState, type HubManagedKeyState } from "@/lib/hubManagedKeyState.js";
 import {
+  getProviderFormApiKey,
   getProviderFormLabel,
   type ProviderSettingsFormProvider,
 } from "@/lib/providerSettingsFormTypes.js";
+
+const HUB_KEY_STATE_MESSAGE_ID = {
+  personal: "hub.key.personal",
+  shared: "hub.key.shared",
+  missing: "hub.key.missing",
+} as const satisfies Record<HubManagedKeyState, string>;
 
 /** 受管字段只读；输入框仅接受用户新输入的个人密钥，不回显共享密钥。 */
 export function HubManagedProviderCard({
@@ -24,6 +32,10 @@ export function HubManagedProviderCard({
   const [feedback, setFeedback] = useState("");
   const [keyDraft, setKeyDraft] = useState("");
   const personalKey = useHubPersonalKey(provider.providerId);
+  const keyState = resolveHubManagedKeyState({
+    personalKeyConfigured: personalKey.configured,
+    effectiveApiKey: getProviderFormApiKey(provider),
+  });
   const label = getProviderFormLabel(provider);
   const test = async (modelId: string) => {
     setPending(modelId);
@@ -83,11 +95,7 @@ export function HubManagedProviderCard({
               {intl.formatMessage({ id: "settings.modelProvider.apiKey" })}
             </dt>
             <dd className="space-y-2">
-              <p>
-                {personalKey.configured
-                  ? intl.formatMessage({ id: "hub.key.personal" })
-                  : intl.formatMessage({ id: "hub.key.shared" })}
-              </p>
+              <p>{intl.formatMessage({ id: HUB_KEY_STATE_MESSAGE_ID[keyState] })}</p>
               <Input
                 aria-label={intl.formatMessage({ id: "hub.key.label" })}
                 type="password"

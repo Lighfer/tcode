@@ -19,6 +19,12 @@ export interface PermissionContext {
    * 可选：拿不到工作目录的调用方照常按其余规则判定，不会因此少一层确认。
    */
   workingDirectory?: string;
+  /**
+   * 会话工作区根目录与附加目录，只用于判定 edit 模式的“工作区编辑放行”范围（见 edit-scope.ts）。
+   * 缺席时按工作目录判定；两者都缺席则写入目标无法证明在范围内，不放行。
+   */
+  workspaceRoot?: string;
+  additionalDirectories?: readonly string[];
 }
 
 export interface PermissionToolCapability {

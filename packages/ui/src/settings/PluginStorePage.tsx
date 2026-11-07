@@ -42,6 +42,7 @@ import {
 import { PluginUninstallConfirmDialog } from "@/settings/PluginUninstallConfirmDialog.js";
 import { usePluginUninstall } from "@/settings/usePluginUninstall.js";
 import { consumePluginStoreOpenTarget } from "@/lib/pluginStoreNavigation.js";
+import { describeServiceFailure } from "@/lib/serviceFailureMessage.js";
 import { SettingsBreadcrumbReporter } from "@/settings/SettingsHeaderBreadcrumb.js";
 import {
   buildPluginStoreTryMention,
@@ -68,6 +69,12 @@ export function PluginStorePage({
   onOpenDraftUi,
 }: PluginStorePageProps) {
   const { intl, locale } = useTCodeIntl();
+  // 插件操作失败时宿主返回底层英文原文（fetch failed、Plugin not found 等），展示前换成中文原因。
+  const describeError = useCallback(
+    (message: string) =>
+      describeServiceFailure(message, (id, values) => intl.formatMessage({ id }, values)),
+    [intl],
+  );
   const { order: storeOrder, refresh: refreshStoreOrder } = usePluginStoreOrder();
   const { pluginManagementService, skillsService } = useServices();
   const pluginStore = useScopedPluginManagementStore(pluginManagementService);
@@ -307,7 +314,7 @@ export function PluginStorePage({
     if (!succeeded) {
       const message = pluginStore.getState().error;
       if (message) {
-        toast(message);
+        toast(describeError(message));
       }
       return;
     }
@@ -324,18 +331,19 @@ export function PluginStorePage({
       return;
     }
     toast(intl.formatMessage({ id: "settings.plugins.checkForUpdates.none" }));
-  }, [intl, pluginManagementService, updateMarketplace]);
+  }, [describeError, intl, pluginManagementService, updateMarketplace]);
 
   const handleAddMarketplace = useCallback(
     async (source: string) => {
       const succeeded = await addMarketplace(source, pluginManagementService);
       // 添加市场源的错误要和提交入口同层展示；否则全局错误条会被 Dialog 遮罩压到下面。
-      setAddMarketplaceError(succeeded ? null : (pluginStore.getState().error ?? null));
+      const failureMessage = pluginStore.getState().error;
+      setAddMarketplaceError(succeeded || !failureMessage ? null : describeError(failureMessage));
       // 自定义市场不属于公开分段；添加成功后直接切到「个人」，让用户立刻看到刚加的来源。
       if (succeeded) setSegment("personal");
       return succeeded;
     },
-    [addMarketplace, pluginManagementService],
+    [addMarketplace, describeError, pluginManagementService],
   );
 
   const handleUsePrompt = useCallback(
@@ -491,7 +499,7 @@ export function PluginStorePage({
           className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
           data-testid="plugin-store-error"
         >
-          {error}
+          {describeError(error)}
         </div>
       ) : null}
 

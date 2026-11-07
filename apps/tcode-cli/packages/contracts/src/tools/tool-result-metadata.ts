@@ -86,6 +86,31 @@ export const fileDiffToolResultDisplayPayloadSchema = z
   })
   .strict();
 
+/**
+ * ApplyPatch 一次改动多个文件时的展示载荷：每个文件一项，diff 字段含义与 file_diff 一致。
+ * 工具行与变更分组的逐文件统计、终端已修改文件列表读取它；限长规则见 core 的 apply-patch.spec.md。
+ * shared 协议的 toolResultDisplaySchema 有同形成员，两侧必须同步。
+ */
+export const fileDiffsToolResultDisplayPayloadSchema = z
+  .object({
+    kind: z.literal("file_diffs"),
+    files: z.array(
+      z
+        .object({
+          filePath: z.string().min(1),
+          type: z.enum(["add", "update", "delete", "move"]),
+          movePath: z.string().min(1).optional(),
+          additions: z.number().int().nonnegative(),
+          deletions: z.number().int().nonnegative(),
+          structuredPatch: z.array(toolResultDisplayDiffHunkSchema),
+          truncated: z.boolean().optional(),
+        })
+        .strict(),
+    ),
+    truncated: z.boolean().optional(),
+  })
+  .strict();
+
 export const localAgentMessageToolResultDisplayPayloadSchema = z
   .object({
     kind: z.literal("local_agent_message"),
@@ -284,6 +309,7 @@ const bashOutputDisplaySchema = z
 export const toolResultDisplayPayloadSchema = z.discriminatedUnion("kind", [
   bashOutputDisplaySchema,
   fileDiffToolResultDisplayPayloadSchema,
+  fileDiffsToolResultDisplayPayloadSchema,
   localAgentMessageToolResultDisplayPayloadSchema,
   taskStopToolResultDisplayPayloadSchema,
   taskOutputToolResultDisplayPayloadSchema,
@@ -303,6 +329,9 @@ export const toolResultDisplayPayloadSchema = z.discriminatedUnion("kind", [
 
 export type FileDiffToolResultDisplayPayload = z.infer<
   typeof fileDiffToolResultDisplayPayloadSchema
+>;
+export type FileDiffsToolResultDisplayPayload = z.infer<
+  typeof fileDiffsToolResultDisplayPayloadSchema
 >;
 export type LocalAgentMessageToolResultDisplayPayload = z.infer<
   typeof localAgentMessageToolResultDisplayPayloadSchema

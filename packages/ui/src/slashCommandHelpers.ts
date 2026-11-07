@@ -87,7 +87,23 @@ export function normalizeSlashCommandValue(name: string): string {
   return name.trim().replace(/^\/+/, "");
 }
 
-export function buildSlashSuggestions(commands: TCodeSlashCommand[]): PromptInputSuggestionItem[] {
+/**
+ * 内置命令说明的本地化键。协议目录里的 summary 固定是英文，界面按当前语言覆盖；
+ * 名单之外的内置命令与全部自定义命令（说明来自用户文件）保持协议原文。
+ * 命令的存在与否仍以 CLI catalog 为准，这里只决定“怎么写说明”，不追加命令。
+ */
+const BUILTIN_SLASH_DESCRIPTION_MESSAGE_IDS: Readonly<Record<string, string>> = {
+  compact: "chat.slash.builtin.compact",
+  goal: "chat.slash.builtin.goal",
+  init: "chat.slash.builtin.init",
+  plan: "chat.slash.builtin.plan",
+  workflow: "chat.slash.builtin.workflow",
+};
+
+export function buildSlashSuggestions(
+  commands: TCodeSlashCommand[],
+  formatBuiltinDescription?: (messageId: string) => string,
+): PromptInputSuggestionItem[] {
   return commands.flatMap((command) => {
     const value = normalizeSlashCommandValue(command.name);
     // UI 曾同时维护内建白名单、GLM `/goal` fallback 和 v4 追加目录，
@@ -96,14 +112,29 @@ export function buildSlashSuggestions(commands: TCodeSlashCommand[]): PromptInpu
     if (!value) {
       return [];
     }
+    const messageId =
+      command.source === "custom" ? undefined : BUILTIN_SLASH_DESCRIPTION_MESSAGE_IDS[value];
+    const description =
+      messageId && formatBuiltinDescription
+        ? formatBuiltinDescription(messageId)
+        : command.description;
     return [
       {
         id: `slash:${value}`,
         trigger: "/",
         value,
         label: command.inputHint?.trim() || `/${value}`,
-        description: command.description,
-        keywords: [...new Set([value, command.name, command.description, command.inputHint ?? ""])],
+        description,
+        // 协议原文（英文）继续参与搜索，保证两种语言的输入习惯都能命中同一条命令。
+        keywords: [
+          ...new Set([
+            value,
+            command.name,
+            command.description,
+            description,
+            command.inputHint ?? "",
+          ]),
+        ],
       },
     ];
   });

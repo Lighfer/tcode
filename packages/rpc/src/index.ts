@@ -78,6 +78,7 @@ export {
   type IChannelServer,
   type IChannelClient,
   ChannelServer,
+  type ChannelServerListenError,
   ChannelClient,
   getDelayedChannel,
 } from "./channels.js";

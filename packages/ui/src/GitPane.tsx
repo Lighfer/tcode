@@ -24,6 +24,7 @@ import {
   getErrorMessage,
   getGitPaneDiffFindContent,
   getSourceMessageId,
+  isBranchSourceWithoutBase,
 } from "@/GitPane/helpers.js";
 import { GitPaneChangeCard } from "@/GitPaneChangeCard.js";
 import { getFileChangeFindState } from "@/GitPane/fileChangeFindSearch.js";
@@ -150,6 +151,14 @@ export function GitPane({
       };
     }
 
+    // 没有上游分支就没有比较基准，“全部分支更改”必然为空，不能当成普通的“没有改动”。
+    if (isBranchSourceWithoutBase(currentSourceOption.id, gitState.summary.trackingBranchName)) {
+      return {
+        title: intl.formatMessage({ id: "git.empty.noUpstreamTitle" }),
+        description: intl.formatMessage({ id: "git.empty.noUpstreamDescription" }),
+      };
+    }
+
     return {
       title: intl.formatMessage({ id: "git.empty.title" }),
       description: intl.formatMessage({ id: "git.empty.description" }),
@@ -160,6 +169,7 @@ export function GitPane({
     gitState.loading,
     gitState.summary.isGitAvailable,
     gitState.summary.isRepository,
+    gitState.summary.trackingBranchName,
     intl,
   ]);
 

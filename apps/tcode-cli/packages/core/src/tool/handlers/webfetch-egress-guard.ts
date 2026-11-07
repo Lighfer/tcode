@@ -15,10 +15,16 @@ export function assertWebFetchLiteralEgress(url: URL): void {
   const hostname = normalizeHostname(url.hostname);
 
   if (isLocalHostname(hostname)) {
-    throw webFetchError("EgressBlocked", "WebFetch cannot access private or local hostnames", {
-      hostname,
-      url: url.toString(),
-    });
+    // 拒绝回环与内网目标是出于安全考虑的固定策略；提示写明限制来源，
+    // 避免用户和模型把它当成可重试的网络故障。
+    throw webFetchError(
+      "EgressBlocked",
+      "WebFetch 不能访问本机或内网主机名（localhost、*.localhost）。这是出于安全考虑的限制，用于防止联网工具访问本机和内网服务；需要读取本机或内网内容时，请改用文件工具或在终端中处理。",
+      {
+        hostname,
+        url: url.toString(),
+      },
+    );
   }
 
   // DNS preflight 在部分网络下 1s 内无法完成，会让公网 URL 在真实 fetch 前失败。
@@ -30,11 +36,15 @@ export function assertWebFetchLiteralEgress(url: URL): void {
 function assertPublicIpAddress(address: string, context: { hostname: string; url: URL }): void {
   if (isPublicIpAddress(address)) return;
 
-  throw webFetchError("EgressBlocked", "WebFetch cannot access private or local IP addresses", {
-    address,
-    hostname: context.hostname,
-    url: context.url.toString(),
-  });
+  throw webFetchError(
+    "EgressBlocked",
+    "WebFetch 不能访问本机、内网或保留地址（如 127.0.0.1、10.x、172.16–31.x、192.168.x、169.254.x 以及 IPv6 本地地址）。这是出于安全考虑的限制，用于防止联网工具访问本机和内网服务；需要读取本机或内网内容时，请改用文件工具或在终端中处理。",
+    {
+      address,
+      hostname: context.hostname,
+      url: context.url.toString(),
+    },
+  );
 }
 
 function isPublicIpAddress(address: string): boolean {

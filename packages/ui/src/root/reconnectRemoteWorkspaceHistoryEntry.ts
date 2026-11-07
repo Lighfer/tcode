@@ -9,10 +9,12 @@ import {
   createRemoteTargetFromSnapshot,
   resolveRemoteWorkspaceSessionIdentity,
 } from "@/lib/remoteWorkspaceHistory.js";
+import { resolveCanonicalRemoteTarget } from "@/lib/remoteWorkspaceCanonicalTarget.js";
 import { logger } from "@/logger.js";
 import {
   bindRemoteWorkspaceIdentity,
   bindRemoteWorkspacePath,
+  getRemoteWorkspaceSession,
 } from "@/store/remoteWorkspaceSessionStore.js";
 import { refreshRemotePinnedTasksForSession } from "@/store/remotePinnedTaskStore.js";
 import { refreshRemoteTimelineTasksForSession } from "@/store/remoteTimelineTaskStore.js";
@@ -55,11 +57,20 @@ type ManualReconnectRemoteWorkspaceParams = {
     mutation: ReturnType<typeof buildRemoteWorkspaceSessionMutation>,
   ) => Promise<RemoteWorkspaceSessionEntry>;
   getRemoteSessions: () => RemoteWorkspaceSessionEntry[];
-  logger: Pick<typeof logger, "warn">;
+  logger: Pick<typeof logger, "info" | "warn">;
   toast: typeof toast;
   shouldKeepReconnectedWorkspace?: (
     context: Pick<RemoteWorkspaceSessionEntry, "workspacePath" | "workspaceIdentity">,
   ) => boolean;
+  /**
+   * 旧历史条目按用户填写的原始目标保存，连接成功后确认的规范身份与之不同时调用。
+   * 调用方负责把原断连标签换成规范身份，后续的保留校验按新身份判断。
+   */
+  onWorkspaceIdentityMigrated?: (migration: {
+    previousWorkspaceIdentity: string;
+    workspaceIdentity: string;
+    workspacePath: string;
+  }) => void;
   onWorkspaceActivated?: (target: { workspacePath: string; workspaceIdentity: string }) => void;
   options?: ReconnectRemoteWorkspaceOptions;
 };
@@ -97,6 +108,7 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   logger,
   toast,
   shouldKeepReconnectedWorkspace,
+  onWorkspaceIdentityMigrated,
   onWorkspaceActivated,
   options,
 }: ManualReconnectRemoteWorkspaceParams): Promise<void> {
@@ -117,6 +129,9 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   });
   let resolvedWorkspacePath = sessionEntry.workspacePath;
   let resolvedWorkspaceIdentity = fallbackWorkspaceIdentity;
+  // 仅当连接后确认的实际目标（WSL 的发行版与用户）与历史里保存的不同才有值，
+  // 此时历史条目与断连标签都要从旧身份迁到规范身份；路径经 realpath 归一变化不属于迁移。
+  let migratedFromWorkspaceIdentity: string | undefined;
   const isCurrent = () =>
     !shouldKeepReconnectedWorkspace ||
     shouldKeepReconnectedWorkspace({
@@ -151,10 +166,24 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
       sessionId,
       sessionEntry.workspacePath,
     );
+    // WSL 历史条目可能保存了向导里留空的发行版或用户，Main 连接前已把它们解析为具体值。
+    // Host 的订阅校验按解析后的目标构造身份并严格比较，标签与历史必须使用同一份目标，
+    // 否则每个订阅都会被 Host 拒绝。
+    const requestedTarget = reconnectTarget;
+    reconnectTarget = resolveCanonicalRemoteTarget(
+      requestedTarget,
+      getRemoteWorkspaceSession(sessionId)?.target,
+    );
     resolvedWorkspaceIdentity = buildRemoteWorkspaceIdentity(
       resolvedWorkspacePath,
       reconnectTarget,
     );
+    const authorityChanged =
+      buildRemoteWorkspaceIdentity("/", requestedTarget) !==
+      buildRemoteWorkspaceIdentity("/", reconnectTarget);
+    if (authorityChanged && resolvedWorkspaceIdentity !== fallbackWorkspaceIdentity) {
+      migratedFromWorkspaceIdentity = fallbackWorkspaceIdentity;
+    }
 
     if (
       resolvedWorkspacePath !== sessionEntry.workspacePath ||
@@ -195,6 +224,20 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
     }
     bindRemoteWorkspacePath(resolvedWorkspacePath, sessionId);
     bindRemoteWorkspaceIdentity(resolvedWorkspaceIdentity, sessionId);
+    if (migratedFromWorkspaceIdentity) {
+      logger.info("[Root] 旧 WSL 历史条目按规范身份迁移", {
+        workspacePath: resolvedWorkspacePath,
+        previousWorkspaceIdentity: migratedFromWorkspaceIdentity,
+        workspaceIdentity: resolvedWorkspaceIdentity,
+      });
+      // 必须先把断连标签换成规范身份，随后的 upsertWorkspaceTab 才会复用它，
+      // 否则会再创建一个规范身份的标签，旧标签留在列表里。
+      onWorkspaceIdentityMigrated?.({
+        previousWorkspaceIdentity: migratedFromWorkspaceIdentity,
+        workspaceIdentity: resolvedWorkspaceIdentity,
+        workspacePath: resolvedWorkspacePath,
+      });
+    }
     upsertWorkspaceTab(resolvedWorkspacePath, {
       remoteSessionId: sessionId,
       remoteTarget: stripRemoteTargetSecrets(reconnectTarget),
@@ -224,6 +267,7 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
         target: reconnectTarget,
         lastConnectionStatus: "connected",
         touchOpenedAt: true,
+        replacesWorkspaceIdentity: migratedFromWorkspaceIdentity,
       }),
     );
     await Promise.all([
@@ -255,6 +299,7 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
         lastConnectionStatus: "failed",
         lastConnectionError: message,
         touchOpenedAt: false,
+        replacesWorkspaceIdentity: migratedFromWorkspaceIdentity,
       }),
     );
     if (showErrorToast) {

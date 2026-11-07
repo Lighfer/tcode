@@ -42,6 +42,7 @@ import { atomicWriteText } from "#src/fs/atomicFileUtils.js";
 import {
   migrateUserSubagentMarkdown,
   migrateSubagentStateFile,
+  partitionInstalledRecordsAsync,
   scanOfficialPluginCacheRoots,
 } from "@tcode/shared/node";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
@@ -61,6 +62,7 @@ interface AgentsStateFile {
 
 interface InstalledPluginsStateFile {
   plugins?: unknown;
+  integrityVersion?: unknown;
 }
 
 interface PluginConfigSummary {
@@ -74,6 +76,9 @@ interface InstalledPluginRecord {
   name: string;
   scope?: "user" | "workspace";
   projectPath?: string;
+  // 以下两个字段来自磁盘登记，仅用于完整性校验；类型不可信，使用前必须判断是否为字符串。
+  integrity?: unknown;
+  version?: unknown;
 }
 
 interface SubagentsServiceOptions extends SubagentStorageOptions {
@@ -477,7 +482,20 @@ async function readInstalledPluginRecords(
     const raw = await readFile(join(pluginStorageRoot, "installed_plugins.json"), "utf-8");
     const parsed = JSON.parse(raw) as InstalledPluginsStateFile;
     if (!Array.isArray(parsed.plugins)) return [];
-    return parsed.plugins.filter(isInstalledPluginRecord);
+    // 与适配层同一规则：登记带版本标记时只保留通过封印校验的记录，
+    // 避免子代理列表里出现运行时不会加载的插件。
+    const { trusted } = await partitionInstalledRecordsAsync(
+      parsed,
+      parsed.plugins.filter(isInstalledPluginRecord).map((record) => ({
+        id: record.id,
+        installPath: record.installPath,
+        integrity: typeof record.integrity === "string" ? record.integrity : undefined,
+        record,
+        version: typeof record.version === "string" ? record.version : "",
+      })),
+      (item) => item.installPath,
+    );
+    return trusted.map((item) => item.record);
   } catch {
     return [];
   }

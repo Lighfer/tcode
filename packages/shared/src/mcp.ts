@@ -147,6 +147,8 @@ export interface TCodeMcpServer {
   failureKind?: McpServerFailureKind;
   serverRequestId?: string;
   toolCount?: number;
+  /** 暴露给模型的工具定义的估算 token 数；缺省表示尚未测得（未连接、旧版 CLI），不是 0。 */
+  toolDefinitionTokens?: number;
   authorization?: {
     type: "oauth_authorization_code";
     authorizationUrl: string;

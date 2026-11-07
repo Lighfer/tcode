@@ -305,13 +305,26 @@ export function buildRemoteWorkspaceSessionMutation(params: {
   lastConnectionStatus: RemoteWorkspaceSessionEntry["lastConnectionStatus"];
   lastConnectionError?: string;
   touchOpenedAt: boolean;
+  /**
+   * 旧版本按用户填写的原始目标保存的历史身份。连接成功后确认了规范身份，
+   * 且两者不同，该条目被新条目一次性替换：沿用其本机路径与打开时间，并从历史中移除，
+   * 避免同一个目录同时留下旧身份与规范身份两条记录。
+   */
+  replacesWorkspaceIdentity?: string;
 }): RemoteWorkspaceSessionMutation {
+  const replacedEntry = params.replacesWorkspaceIdentity
+    ? (params.remoteSessions.find(
+        (entry) => buildWorkspaceSessionKey(entry) === params.replacesWorkspaceIdentity,
+      ) ?? null)
+    : null;
   const currentEntry =
     findMatchingRemoteWorkspaceSessionEntry(
       params.remoteSessions,
       params.workspacePath,
       params.target,
-    ) ?? null;
+    ) ??
+    replacedEntry ??
+    null;
   const resolvedWorkspaceIdentity =
     params.workspaceIdentity ??
     currentEntry?.workspaceIdentity ??
@@ -339,7 +352,12 @@ export function buildRemoteWorkspaceSessionMutation(params: {
         ? (params.lastConnectionError ?? currentEntry?.lastConnectionError)
         : undefined,
   };
-  const nextRemoteSessions = upsertRemoteWorkspaceSessionEntries(params.remoteSessions, nextEntry);
+  const nextRemoteSessions = upsertRemoteWorkspaceSessionEntries(
+    replacedEntry
+      ? params.remoteSessions.filter((entry) => entry !== replacedEntry)
+      : params.remoteSessions,
+    nextEntry,
+  );
   const nextRemoteWorkspaceKeys = new Set(
     nextRemoteSessions.map((entry) => buildWorkspaceSessionKey(entry)),
   );
@@ -363,6 +381,12 @@ export function buildRemoteWorkspaceSessionMutation(params: {
     for (const credentialKey of collectRemoteWorkspaceCredentialKeys(removedEntry.target)) {
       credentialKeysToDelete.add(credentialKey);
     }
+  }
+
+  // 被替换的旧条目与新条目可能共用同一份凭据（新快照沿用旧快照的凭据键），
+  // 新条目仍引用的凭据不能删除。
+  for (const nextCredentialKey of nextCredentialKeys) {
+    credentialKeysToDelete.delete(nextCredentialKey);
   }
 
   const credentialsToSave: { key: string; value: string }[] = [];

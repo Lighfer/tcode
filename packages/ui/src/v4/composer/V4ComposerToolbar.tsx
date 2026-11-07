@@ -35,6 +35,7 @@ import { ChatContextUsage } from "@/chat-input-toolbar/display.js";
 import { getThoughtLevelLabel } from "@/chat-input-toolbar/thoughtLevelOptions.js";
 import { getNextThoughtLevelValue } from "@/chat-input-toolbar/thoughtLevelOptions.js";
 import type { V4ComposerConfigPicker } from "@/v4/composer/configPickerState.js";
+import type { ComposerDraftConfig } from "@/v4/composer/composerSubmissionConfig.js";
 import { useToolbarShortcutBindings } from "@/v4/composer/toolbarShortcuts.js";
 import {
   resolveModelSelectTriggerDisplay,
@@ -87,7 +88,7 @@ export interface V4ComposerToolbarProps {
   /** 草稿态（sessionId=null），仅区分新任务呈现，不改变选择来源。 */
   draftMode?: boolean;
   /** 当前 scope 的 Composer 选择；新任务与已有会话都只显示这份状态。 */
-  draftConfig?: Partial<SessionConfigState>;
+  draftConfig?: ComposerDraftConfig;
   usage: SessionUsageState | null;
   disabled: boolean;
   /** 单个 composer 内的配置 picker 排他 owner；只属于 renderer-local presentation。 */
@@ -512,7 +513,10 @@ function V4ComposerModelControlsImpl({
           labelVisibilityClassName="hidden @sm/composer:inline-flex"
           indicatorClassName="block group-data-[composer-model-icon=true]/toolbar:hidden"
           triggerLabelClassName="block min-w-0 text-left group-data-[composer-model-icon=true]/toolbar:hidden [&>span]:max-w-full [&>span>span]:block [&>span>span]:truncate"
-          triggerClassName="composer-model-trigger group-data-[composer-model-icon=true]/toolbar:size-7 group-data-[composer-model-icon=true]/toolbar:p-0 group-data-[composer-model-icon=true]/toolbar:gap-0 group-data-[composer-model-icon=true]/toolbar:justify-center"
+          // 修复：useComposerToolbarFit 在整行放不下时把模型可用宽度写进 --composer-model-max-width，
+          // 触发器必须以 max-width 消费它才会截断长模型名；缺少该类时侧边面板打开后输入框变窄，
+          // 长模型名会盖住左侧「增强提示词」与设置图标。变量缺失时 max-width 回到 none，宽布局不受影响。
+          triggerClassName="composer-model-trigger max-w-(--composer-model-max-width) group-data-[composer-model-icon=true]/toolbar:size-7 group-data-[composer-model-icon=true]/toolbar:p-0 group-data-[composer-model-icon=true]/toolbar:gap-0 group-data-[composer-model-icon=true]/toolbar:justify-center"
           triggerIconClassName="hidden group-data-[composer-model-icon=true]/toolbar:inline-flex"
           focusSelectorOnClose={V4_COMPOSER_INPUT_SELECTOR}
           providerSubmenuClassName={providerSubmenuClassName}

@@ -113,7 +113,11 @@ function getBlockedHostReason(url: URL): { hostname: string; message: string } |
   }
 
   if (hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local")) {
-    return { hostname, message: "WebFetch requires a public hostname" };
+    return {
+      hostname,
+      message:
+        "WebFetch 只能访问公网主机名，不能访问 localhost 或 .local 主机。这是出于安全考虑的限制，用于防止联网工具访问本机和内网服务。",
+    };
   }
 
   const ipVersion = getIpAddressVersion(hostname);

@@ -10,6 +10,7 @@ interface MarkdownNode {
   title?: string | null;
   type: string;
   url?: string;
+  value?: string;
 }
 
 // 盘符绝对路径与 UNC。只有命中它们才回原文切片，普通 URL 完全不进本插件的改写面。
@@ -75,6 +76,39 @@ function recoverRawDestination(node: MarkdownNode, source: string): string | nul
   return raw;
 }
 
+// 正文里的盘符绝对路径片段：盘符、冒号、反斜杠，一直到空白为止；
+// 或者片段之外的一次标点转义。片段优先匹配，所以片段内部的 `\.` 不会被当成转义。
+const textPathOrEscapePattern = /([a-zA-Z]:\\\S*)|\\([!-/:-@[-`{-~])/gu;
+
+/**
+ * 还原正文文字节点里被 `\.` 之类转义吞掉的盘符路径反斜杠。
+ *
+ * 没有加反引号的 `C:\proj\.git\config` 在解析期会变成 `C:\proj.git\config`：
+ * 路径含义改变，而磁盘上的真实路径带反斜杠。盘符路径片段内部的反斜杠按字面保留
+ * （只有 `\\` 仍折叠成一个，与标准解析一致），片段之外的转义照常解析。
+ *
+ * 只有「原文按 CommonMark 规则反转义后恰好等于 node.value」才改写：含实体引用等
+ * 其它改写的节点无法与原文一一对应，保持标准解析结果，不写入可能错误的文字。
+ */
+function recoverRawTextValue(node: MarkdownNode, source: string): string | null {
+  const value = node.value;
+  if (typeof value !== "string") return null;
+
+  const start = node.position?.start?.offset;
+  const end = node.position?.end?.offset;
+  if (typeof start !== "number" || typeof end !== "number" || end <= start) return null;
+
+  const raw = source.slice(start, end);
+  if (unescapeCommonMarkPunctuation(raw) !== value) return null;
+
+  const recovered = raw.replace(
+    textPathOrEscapePattern,
+    (_match, path: string | undefined, escaped: string | undefined) =>
+      path === undefined ? (escaped ?? "") : path.replace(/\\\\/gu, "\\"),
+  );
+  return recovered === value ? null : recovered;
+}
+
 export const windowsFileLinkEscapeRemarkPlugin: Plugin =
   function windowsFileLinkEscapeRemarkPlugin() {
     return (tree: unknown, file: unknown) => {
@@ -85,6 +119,9 @@ export const windowsFileLinkEscapeRemarkPlugin: Plugin =
         if (node.type === "link" || node.type === "image" || node.type === "definition") {
           const raw = recoverRawDestination(node, source);
           if (raw !== null) node.url = raw;
+        } else if (node.type === "text") {
+          const recovered = recoverRawTextValue(node, source);
+          if (recovered !== null) node.value = recovered;
         }
 
         node.children?.forEach(visit);

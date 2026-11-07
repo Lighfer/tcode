@@ -34,6 +34,7 @@ electron-updater checkForUpdates / downloadUpdate
 - 更新源是明文 HTTP：manifest 里的 sha512 只校验下载完整性，不证明来源，更新服务器必须限定在受信内网。发布与服务器要求见 `packages/desktop/desktop-release.spec.md`
 - Linux 更新清单文件名跟 electron-updater 一致：x64 读 `latest-linux.yml`（preview 为 `preview-linux.yml`），arm64 读 `latest-linux-arm64.yml`（preview 为 `preview-linux-arm64.yml`）
 - 待安装版本的更新说明来自 manifest 的 `releaseNotes`（Markdown）字段；当前已安装版本以随包 `clientReleaseNotes.json` 为准，非空内容用于更新完成或手动安装后的首次展示，确认后不重复。客户端更新记录不包含使用统计上报或 Hub 功能更新，具体规则见 `packages/desktop/desktop-release.spec.md`
+- 检查更新失败时，主进程日志必须写出底层错误的 message 与 stack：主进程日志对 Error 参数展开 name / message / stack / cause，不能写成 `{}`（原因：Error 的 message、stack 不可枚举，直接 `JSON.stringify` 得到空对象）。界面提示对连接类失败（Hub 未启动、连接被拒绝、域名无法解析等）显示中文原因，其余错误保留底层原文
 
 ## 所有者
 
@@ -45,6 +46,7 @@ electron-updater checkForUpdates / downloadUpdate
 - 未开 preview 时 channel 为 `latest`；开启后为 `preview`；两种通道下 `allowDowngrade` 都为 false
 - 正式包传入更新源覆盖时被忽略并打 warn
 - 未打包开发构建可以使用 generic URL 覆盖
+- Hub 不可达时点“检查更新”，日志里能看到底层错误原文，界面提示为中文原因，而不是 `net::ERR_CONNECTION_REFUSED`
 
 ## 安装交接的唯一状态
 

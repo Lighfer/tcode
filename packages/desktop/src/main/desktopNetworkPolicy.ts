@@ -1,7 +1,6 @@
-import { X509Certificate } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import type { ProxyConfig, Session } from "electron";
 import { EMBEDDED_BROWSER_PARTITION } from "./browserDataManager.js";
+import { createCustomCaCertificateVerifyProcFromFile } from "./customCaCertificateVerify.js";
 
 interface DesktopNetworkPolicySettings {
   httpProxy?: string;
@@ -38,15 +37,7 @@ interface DesktopSessionProvider {
 
 type CertificateVerifyProc = NonNullable<Parameters<Session["setCertificateVerifyProc"]>[0]>;
 
-interface CertificateLike {
-  data?: string;
-  fingerprint?: string;
-  issuerCert?: CertificateLike | null;
-}
-
-const USE_CHROMIUM_DEFAULT_VERIFICATION = -3;
 const ACCEPT_CERTIFICATE = 0;
-const MAX_CERTIFICATE_CHAIN_DEPTH = 16;
 
 export async function applyDesktopChromiumNetworkPolicies(
   sessionProvider: DesktopSessionProvider,
@@ -150,89 +141,6 @@ function buildElectronProxyConfig(
   return proxyConfig;
 }
 
-async function createCustomCaCertificateVerifyProcFromFile(
-  caCertPath: string | undefined,
-  logger: Pick<DesktopNetworkPolicyLogger, "warn">,
-): Promise<CertificateVerifyProc | null> {
-  const trimmed = caCertPath?.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  try {
-    const trustedFingerprints = readCustomCaFingerprintsFromPem(await readFile(trimmed, "utf8"));
-    if (trustedFingerprints.size === 0) {
-      logger.warn(`[desktop-network] custom CA file contains no certificates: ${trimmed}`);
-      return null;
-    }
-    return createCustomCaCertificateVerifyProc(trustedFingerprints);
-  } catch (error) {
-    logger.warn(`[desktop-network] failed to load custom CA file: ${trimmed}`, error);
-    return null;
-  }
-}
-
-function createCustomCaCertificateVerifyProc(
-  trustedFingerprints: ReadonlySet<string>,
-): CertificateVerifyProc | null {
-  if (trustedFingerprints.size === 0) {
-    return null;
-  }
-
-  return (request, callback) => {
-    if (request.verificationResult === "OK") {
-      callback(USE_CHROMIUM_DEFAULT_VERIFICATION);
-      return;
-    }
-
-    if (
-      certificateChainMatchesCustomCa(request.certificate, trustedFingerprints) ||
-      certificateChainMatchesCustomCa(request.validatedCertificate, trustedFingerprints)
-    ) {
-      // renderer 的 Chromium 网络栈不会读取 NODE_EXTRA_CA_CERTS。
-      // 自定义 CA 只能从设置页显式路径进入这里，命中链路后才放行，避免把所有证书错误都绕过。
-      callback(ACCEPT_CERTIFICATE);
-      return;
-    }
-
-    callback(USE_CHROMIUM_DEFAULT_VERIFICATION);
-  };
-}
-
-function readCustomCaFingerprintsFromPem(pem: string): Set<string> {
-  const fingerprints = new Set<string>();
-  const certBlocks =
-    pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
-
-  for (const block of certBlocks) {
-    fingerprints.add(normalizeFingerprint(new X509Certificate(block).fingerprint256));
-  }
-  return fingerprints;
-}
-
-function certificateChainMatchesCustomCa(
-  certificate: CertificateLike,
-  trustedFingerprints: ReadonlySet<string>,
-): boolean {
-  let current: CertificateLike | null | undefined = certificate;
-  const seen = new Set<string>();
-
-  for (let depth = 0; current && depth < MAX_CERTIFICATE_CHAIN_DEPTH; depth += 1) {
-    const fingerprint = readCertificateFingerprint(current);
-    if (fingerprint) {
-      if (trustedFingerprints.has(fingerprint)) {
-        return true;
-      }
-      if (seen.has(fingerprint)) {
-        return false;
-      }
-      seen.add(fingerprint);
-    }
-    current = current.issuerCert;
-  }
-  return false;
-}
-
 function normalizeProxyRules(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) {
@@ -255,19 +163,4 @@ function normalizeProxyBypassRules(value: string | undefined): string | undefine
     .map((token) => token.trim())
     .filter(Boolean);
   return tokens && tokens.length > 0 ? tokens.join(",") : undefined;
-}
-
-function readCertificateFingerprint(certificate: CertificateLike): string | undefined {
-  if (certificate.data) {
-    try {
-      return normalizeFingerprint(new X509Certificate(certificate.data).fingerprint256);
-    } catch {
-      // Electron 也提供 fingerprint 字段；PEM 解析失败时退回该字段做兼容。
-    }
-  }
-  return certificate.fingerprint ? normalizeFingerprint(certificate.fingerprint) : undefined;
-}
-
-function normalizeFingerprint(value: string): string {
-  return value.replace(/[^a-f0-9]/gi, "").toLowerCase();
 }

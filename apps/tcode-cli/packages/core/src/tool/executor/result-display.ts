@@ -16,11 +16,12 @@ import {
   TaskOutputResultSchema,
   TASK_STOP_TOOL_NAME,
   TaskStopOutputSchema,
-  type DiffHunk,
   type NodeReplCuaAppDisplay,
   type ToolResultDisplayPayload,
 } from "@tcode/contracts";
+import { createApplyPatchDisplay } from "./apply-patch-display.js";
 import { createBashResultDisplay } from "./bash-result-display.js";
+import { boundDiffHunks, isDiffHunk } from "./diff-display.js";
 import { countPatchLines } from "../diff.js";
 import { boundDisplayText } from "./display-text.js";
 import { createAskUserQuestionDisplay } from "./ask-user-question-display.js";
@@ -43,8 +44,6 @@ import {
   cuaRequestAccessStatusSchema,
 } from "@tcode/tcode-cua/request-access-contract";
 
-const MAX_DISPLAY_DIFF_HUNKS = 8;
-const MAX_DISPLAY_DIFF_LINES = 160;
 const MAX_SEND_MESSAGE_DISPLAY_FIELD_BYTES = 4 * 1024;
 const MAX_TASK_STOP_DISPLAY_FIELD_BYTES = 16 * 1024;
 export const MAX_NODE_REPL_DISPLAY_IMAGE_BASE64_BYTES = 200 * 1024;
@@ -183,6 +182,8 @@ export function createToolResultDisplay(
   },
 ): ToolResultDisplayPayload | undefined {
   if (toolName === "Bash") return createBashResultDisplay(output);
+
+  if (toolName === "ApplyPatch") return createApplyPatchDisplay(output);
 
   const cuaToolName = readCuaToolName(toolName);
   if (cuaToolName) {
@@ -506,39 +507,4 @@ function compactTaskStopDisplayMessage(output: {
   return output.message === standardMessage
     ? `Successfully stopped task: ${output.task_id}`
     : output.message;
-}
-
-function isDiffHunk(value: unknown): value is DiffHunk {
-  if (!isRecord(value)) return false;
-  return (
-    typeof value.oldStart === "number" &&
-    typeof value.oldLines === "number" &&
-    typeof value.newStart === "number" &&
-    typeof value.newLines === "number" &&
-    Array.isArray(value.lines) &&
-    value.lines.every((line) => typeof line === "string")
-  );
-}
-
-function boundDiffHunks(hunks: DiffHunk[]): { patch: DiffHunk[]; truncated: boolean } {
-  const bounded: DiffHunk[] = [];
-  let remainingLines = MAX_DISPLAY_DIFF_LINES;
-  let truncated = hunks.length > MAX_DISPLAY_DIFF_HUNKS;
-
-  for (const hunk of hunks.slice(0, MAX_DISPLAY_DIFF_HUNKS)) {
-    if (remainingLines <= 0) {
-      truncated = true;
-      break;
-    }
-
-    const lines = hunk.lines.slice(0, remainingLines);
-    bounded.push({ ...hunk, lines });
-    remainingLines -= lines.length;
-    if (lines.length < hunk.lines.length) {
-      truncated = true;
-      break;
-    }
-  }
-
-  return { patch: bounded, truncated };
 }

@@ -122,16 +122,21 @@ function workflowKindIds(vocabulary: WorkflowKindVocabulary): WorkflowKindIds {
   return vocabulary ? AMEND_KIND_IDS : CREATE_KIND_IDS;
 }
 
-/** CreateWorkflow 工具入参里的可选展示名；聊天卡片与运行确认窗共用同一读取规则。 */
+/**
+ * CreateWorkflow 工具入参里的可选展示名；聊天卡片与运行确认窗共用同一读取规则。
+ *
+ * `name` 缺省时取 `saved.name`：按名称运行已保存工作流时模型通常不再传 `name`，工具契约约定展示名
+ * 此时默认取保存工作流的名字（CLI 完成通知的题名兜底链读同一个字段，两处必须一致）。
+ */
 export function readWorkflowName(input: unknown): string | undefined {
-  if (isPlainRecord(input) && typeof input.name === "string") {
-    const trimmed = input.name.trim();
-    if (trimmed.length > 0) {
-      return trimmed;
-    }
+  if (!isPlainRecord(input)) {
+    return undefined;
   }
 
-  return undefined;
+  return (
+    readTrimmedString(input.name) ??
+    (isPlainRecord(input.saved) ? readTrimmedString(input.saved.name) : undefined)
+  );
 }
 
 /** CreateWorkflow 工具入参里的脚本原文；聊天卡片与运行确认窗共用同一读取规则。 */

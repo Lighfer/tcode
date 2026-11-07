@@ -41,6 +41,7 @@ import { StatusDot, type StatusDotTone } from "@/settings/StatusDot.js";
 import { supportsLocalMacCuaPermissionOnboarding } from "@/lib/cuaPlatform.js";
 import { runAfterSuccessfulPluginEnabledChange } from "@/settings/pluginEnabledChange.js";
 import { createCuaPermissionOnboardingOperationId } from "@/lib/cuaPermissionOnboardingOperation.js";
+import { classifyServiceFailure, describeServiceFailure } from "@/lib/serviceFailureMessage.js";
 import { waitForAccessibilityNotStale } from "@/settings/cuaPermissionRestartVerify.js";
 import { requiredCuaPermissionsForFreshStatus } from "@/settings/cuaPermissionPreparation.js";
 import { ExternalLink } from "lucide-react";
@@ -355,7 +356,14 @@ export function ComputerUseSection({
       if (!completed && mountedRef.current) {
         const message = pluginStore.getState().error;
         if (message) {
-          toast(message);
+          // 电脑控制是 Hub 独立分发的插件，没有安装时宿主返回英文的 “Plugin not found”，
+          // 这里直接告诉用户去插件市场安装；其余失败交给通用的中文转换。
+          const failure = classifyServiceFailure(message);
+          toast(
+            failure?.kind === "plugin_not_found" && failure.pluginId === cuaPluginId
+              ? intl.formatMessage({ id: "settings.computerUse.notInstalledToast" })
+              : describeServiceFailure(message, (id, values) => intl.formatMessage({ id }, values)),
+          );
         }
       }
     },

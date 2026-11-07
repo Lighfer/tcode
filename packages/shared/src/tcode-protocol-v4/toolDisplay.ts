@@ -59,6 +59,31 @@ export const toolResultDisplaySchema = z.discriminatedUnion("kind", [
     ),
     truncated: z.boolean().optional(),
   }),
+  // ApplyPatch 多文件结果；与 CLI contracts 的 fileDiffsToolResultDisplayPayloadSchema 同形，
+  // 缺这一成员时 toolOutput.display 会被静默剥掉，工具行与变更分组里就没有这些文件的逐文件统计。
+  z.object({
+    kind: z.literal("file_diffs"),
+    files: z.array(
+      z.object({
+        filePath: z.string().min(1),
+        type: z.enum(["add", "update", "delete", "move"]),
+        movePath: z.string().min(1).optional(),
+        additions: z.number().int().nonnegative(),
+        deletions: z.number().int().nonnegative(),
+        structuredPatch: z.array(
+          z.object({
+            oldStart: z.number().int(),
+            oldLines: z.number().int(),
+            newStart: z.number().int(),
+            newLines: z.number().int(),
+            lines: z.array(z.string()),
+          }),
+        ),
+        truncated: z.boolean().optional(),
+      }),
+    ),
+    truncated: z.boolean().optional(),
+  }),
   z.object({
     kind: z.literal("local_agent_message"),
     status: z.enum(["success", "failed"]),

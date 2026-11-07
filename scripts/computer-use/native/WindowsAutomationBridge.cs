@@ -22,6 +22,8 @@ public sealed class SelectionRequest {
 
 public static class SelectionBridge {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,StringBuilder name,int capacity);
   [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,IntPtr w,IntPtr l,uint flags,uint timeout,out IntPtr result);
   [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true,EntryPoint="SendMessageTimeoutW")] static extern IntPtr GetSelection(IntPtr hwnd,uint msg,ref uint start,ref uint end,uint flags,uint timeout,out IntPtr result);
@@ -85,7 +87,10 @@ public static class SelectionBridge {
     if(value==null) value=document;
     if(value==null||request.start>value.Length||request.length>value.Length-request.start) throw new ArgumentException();
     ValidateBoundary(value,request.start);ValidateBoundary(value,request.start+request.length);
-    element.SetFocus();
+    // UI Automation 的 SetFocus 会激活并置前目标顶层窗口。后台窗口的选择不能因此抢走用户当前窗口，
+    // 与随包文档“操作不会把窗口置前或抢走用户焦点”保持一致；只有目标窗口本来就在前台时才移动应用内焦点。
+    // Edit 类控件的 EM_SETSEL 不依赖焦点；TextPattern 路径由下方的选区回读校验结果，不能确认时按失败返回。
+    if(IsForegroundWindow(window)) element.SetFocus();
     int handle=element.Current.NativeWindowHandle;
     var className=new StringBuilder(256);
     if(handle!=0) GetClassName(new IntPtr(handle),className,className.Capacity);
@@ -109,6 +114,13 @@ public static class SelectionBridge {
     var actual=text.GetSelection();
     if(actual.Length!=1||actual[0].CompareEndpoints(TextPatternRangeEndpoint.Start,selection,TextPatternRangeEndpoint.Start)!=0||actual[0].CompareEndpoints(TextPatternRangeEndpoint.End,selection,TextPatternRangeEndpoint.End)!=0) throw new InvalidOperationException();
     return new[]{request.start,request.length};
+  }
+  // GA_ROOTOWNER：前台窗口是目标窗口所属的弹出对话框或子窗口时，同样视为目标窗口已在前台。
+  static bool IsForegroundWindow(IntPtr window) {
+    const uint GA_ROOTOWNER=3;
+    IntPtr foreground=GetForegroundWindow();
+    if(foreground==IntPtr.Zero) return false;
+    return GetAncestor(foreground,GA_ROOTOWNER)==GetAncestor(window,GA_ROOTOWNER);
   }
   static void ValidateBoundary(string value,int offset) {
     if(offset>0&&offset<value.Length&&Char.IsHighSurrogate(value[offset-1])&&Char.IsLowSurrogate(value[offset])) throw new ArgumentException();

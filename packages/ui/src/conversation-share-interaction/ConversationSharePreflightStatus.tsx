@@ -14,6 +14,7 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   formatConversationShareAllowedArtifacts,
   formatConversationShareArtifactType,
+  isConversationShareConnectionIssueOnly,
   resolveConversationShareIssueMessageId,
   resolveConversationShareWarningMessageId,
 } from "@/lib/conversationShareError.js";
@@ -35,10 +36,16 @@ function ConversationSharePreflightStatusImpl({
   const checking =
     preflight.status === "checking" || preflight.status === "stale" || preflight.status === "idle";
   const statusCount = blockingIssues.length || skippableWarnings.length || deferredIssues.length;
+  // 阻断问题全是服务连接故障时，摘要写“暂时无法检查分享”，不暗示对话内容有问题。
+  const connectionOnly = isConversationShareConnectionIssueOnly(blockingIssues);
   const statusLabel = checking
     ? intl.formatMessage({ id: "conversationShare.partial.preflightChecking" })
     : blockingIssues.length > 0
-      ? intl.formatMessage({ id: "conversationShare.partial.preflightBlocked" })
+      ? intl.formatMessage({
+          id: connectionOnly
+            ? "conversationShare.partial.preflightUnavailable"
+            : "conversationShare.partial.preflightBlocked",
+        })
       : skippableWarnings.length > 0
         ? intl.formatMessage(
             { id: "conversationShare.partial.preflightSkipped" },
@@ -52,7 +59,9 @@ function ConversationSharePreflightStatusImpl({
   const triggerLabel = intl.formatMessage({
     id:
       blockingIssues.length > 0
-        ? "conversationShare.preflight.reviewIssues"
+        ? connectionOnly
+          ? "conversationShare.preflight.reviewUnavailable"
+          : "conversationShare.preflight.reviewIssues"
         : skippableWarnings.length > 0
           ? "conversationShare.preflight.reviewSkipped"
           : "conversationShare.preflight.reviewDeferred",

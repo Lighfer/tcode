@@ -43,7 +43,7 @@ export interface PluginManagementState {
    */
   lastFailedPluginId: string | null;
   togglingPluginId: string | null;
-  activeOperations: ReadonlyArray<{ id: string }>;
+  activeOperations: ReadonlyArray<{ id: string; startedAt?: number }>;
   /** 当前查询目标的发布代际；相同scope换服务也会撤销旧请求。 */
   contextVersion: number;
   operationVersion: number;

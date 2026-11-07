@@ -147,6 +147,36 @@ export function formToJsonDraft(form: FormState): string {
   return JSON.stringify({ [fallbackName]: formToConfig(form) }, null, 2);
 }
 
+type McpJsonDraftResult = { form: FormState; error: null } | { form: null; error: string };
+
+/**
+ * 解析并校验 JSON 页签的草稿。
+ *
+ * 原因：保存按钮在草稿无效时只会变灰，用户看不到是语法错误、一次粘贴了多个服务器还是缺字段。
+ * 失败时返回面向用户的原因，由表单展示；成功时返回可直接保存的表单状态。
+ */
+export function parseMcpJsonDraft(jsonText: string, fallback: FormState): McpJsonDraftResult {
+  let form: FormState;
+  try {
+    form = jsonDraftToForm(jsonText, fallback);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return { form: null, error: `JSON 格式错误：${error.message}` };
+    }
+    return {
+      form: null,
+      error: error instanceof Error ? error.message : "JSON 内容无法解析",
+    };
+  }
+
+  if (form.type === "stdio" ? !form.command.trim() : !form.url.trim()) {
+    const missingField = form.type === "stdio" ? "command（启动命令）" : "url（服务地址）";
+    return { form: null, error: `服务器 ${form.name} 缺少 ${missingField}` };
+  }
+
+  return { form, error: null };
+}
+
 export function jsonDraftToForm(jsonText: string, fallback: FormState): FormState {
   const parsed = JSON.parse(jsonText) as unknown;
 
@@ -156,22 +186,26 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
   if (isRecord(parsed) && isRecord(parsed.mcpServers)) {
     const entries = Object.entries(parsed.mcpServers).filter(([, value]) => isRecord(value));
     if (entries.length !== 1) {
-      throw new Error("JSON 模式暂时只支持一次编辑一个 MCP server");
+      throw new Error(buildMultipleServersMessage(entries.length));
     }
     const [singleName, singleConfig] = entries[0]!;
     serverName = singleName;
     serverConfig = singleConfig;
   } else if (isRecord(parsed)) {
     const entries = Object.entries(parsed).filter(([, value]) => isRecord(value));
-    if (
-      entries.length === 1 &&
-      !("type" in parsed) &&
-      !("command" in parsed) &&
-      !("url" in parsed)
-    ) {
+    const isBareServerConfig = "type" in parsed || "command" in parsed || "url" in parsed;
+    if (!isBareServerConfig && entries.length === 1) {
       const [singleName, singleConfig] = entries[0]!;
       serverName = singleName;
       serverConfig = singleConfig;
+    } else if (!isBareServerConfig) {
+      // 没有 mcpServers 外层、直接并列多个服务器时，整个对象不是某个服务器的配置，
+      // 继续往下走会按表单里的名称报“缺少 url”，用户看不出是粘贴了多个服务器。
+      // 只统计带 type、command 或 url 的条目，单个配置里的 env、headers 等对象字段不算服务器。
+      const serverEntries = entries.filter(([, value]) => looksLikeServerConfig(value));
+      if (serverEntries.length > 1) {
+        throw new Error(buildMultipleServersMessage(serverEntries.length));
+      }
     }
   }
 
@@ -189,7 +223,10 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
     normalizedType = "sse";
   } else if (normalizedConfig.type === "streamableHttp") {
     normalizedType = "streamableHttp";
-  } else if (normalizedConfig.command) {
+  } else if (normalizedConfig.type === "stdio" || normalizedConfig.command) {
+    // 显式声明 stdio 时，即使 command 还是空的也按本地进程处理：
+    // 系统生成的 stdio 模板 command 为空，按命令是否存在判断会把它当成远程服务，
+    // 校验提示缺少 url，切回表单页签时类型也会被改成 http。
     normalizedType = "stdio";
   } else {
     normalizedType = "http";
@@ -219,6 +256,14 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
       ? normalizedConfig.protocolVersion
       : "",
   };
+}
+
+function buildMultipleServersMessage(count: number): string {
+  return `JSON 页签一次只能保存一个 MCP 服务器，当前配置包含 ${count} 个，请只保留一个后保存，其余分次添加`;
+}
+
+function looksLikeServerConfig(value: unknown): boolean {
+  return isRecord(value) && ("type" in value || "command" in value || "url" in value);
 }
 
 // 与 shared 层 convertToTCodeAgentMcpServer 的 isMcpProtocolVersion 守卫保持同一语义：

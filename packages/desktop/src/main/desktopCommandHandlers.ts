@@ -494,7 +494,10 @@ export async function executeDesktopCommand(options: {
       );
       return;
     case DesktopCommandIds.ExportLogs:
-      await exportLogs();
+      await exportLogs({
+        locale: options.currentApplicationLocale,
+        parentWindow: targetWindow,
+      });
       return;
     case DesktopCommandIds.ToggleDevTools:
       targetWindow?.webContents.toggleDevTools();

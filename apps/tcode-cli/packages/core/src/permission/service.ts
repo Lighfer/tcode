@@ -20,6 +20,7 @@ import {
   resolvePlanModeTransitionPermission,
   resolvePlanToolPermission,
 } from "./plan-mode-policy.js";
+import { areEditTargetsWithinScope } from "./edit-scope.js";
 import { webFetchRuleSubjects, wildcardToRegExp } from "./rule-matching.js";
 import { isPreapprovedWorkflowDraftWrite } from "./workflow-draft-path.js";
 import { applyPermissionUpdates } from "../tool/executor/permission-rules.js";
@@ -540,12 +541,25 @@ export class PermissionService {
     capability: ResolvedPermissionCapability,
   ): PermissionDecisionResult {
     if (capability.permissionName === "edit" && capability.sideEffectScope === "workspace") {
-      return this.allow(
-        context,
-        capability,
-        "mode.edit.fileEdit",
-        "Edit mode allows file edit tools",
-      );
+      // 修复：此前 edit 权限工具无条件放行，写到工作区和附加目录之外也不询问，与“工作区编辑放行”
+      // 的规格不符。目标全部在范围内才放行；范围外或无法确定目标时回到常规确认
+      // （mode.build.sideEffect，可由模型代审），判定依据见 model-review.spec.md。
+      if (
+        areEditTargetsWithinScope({
+          toolName: context.toolName,
+          input: context.input,
+          workingDirectory: context.workingDirectory,
+          workspaceRoot: context.workspaceRoot,
+          additionalDirectories: context.additionalDirectories,
+        })
+      ) {
+        return this.allow(
+          context,
+          capability,
+          "mode.edit.fileEdit",
+          "Edit mode allows file edit tools inside the workspace",
+        );
+      }
     }
 
     return this.checkBuildMode(context, capability);

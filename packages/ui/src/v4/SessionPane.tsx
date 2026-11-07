@@ -1272,6 +1272,7 @@ function SessionPaneContent({
     handleDraftSwitchMode,
     promoteComposerDraft,
     captureAcceptedModelSelection,
+    adoptFallbackModelSelection,
     captureAcceptedPermissionModeSelection,
     replaceComposerDraft,
     updateComposerContent,
@@ -2454,16 +2455,23 @@ function SessionPaneContent({
   const handleOnlineModelTransition = useCallback(
     (
       subscribedSessionId: string,
-      _store: SessionLease["store"],
+      store: SessionLease["store"],
       transition: SessionModelTransition,
     ) => {
-      if (!focused || subscribedSessionId !== effectiveSessionId) return;
+      if (subscribedSessionId !== effectiveSessionId) return;
+      // Bug 原因：回合内备用模型接手后会话选型已变，草稿仍停在主模型会让输入栏显示
+      // 非实际模型，下一次发送还把会话改回主模型（再等一遍主模型的重试预算）。
+      // 修复依据：草稿跟随不受聚焦限制，同一会话每个已挂载窗格都要对齐；store 在调用
+      // 监听前已写入新快照，这里读到的 config 就是权威投影。
+      adoptFallbackModelSelection(transition, store.getState().snapshot?.config);
+      if (!focused) return;
       // Bug 原因：自动 fallback 的提示与偏好晋升过去分别由 online 事件和任意
       // snapshot 差异驱动，recovery/历史投影可能静默改写下一草稿。现在两者都只
       // 消费 store 已按 deliveryKind 去重后的同一 realtime online 事件。
       showModelChangeNotice(transition.from, transition.to, transition.origin);
     },
     [
+      adoptFallbackModelSelection,
       effectiveSessionId,
       focused,
       provider,

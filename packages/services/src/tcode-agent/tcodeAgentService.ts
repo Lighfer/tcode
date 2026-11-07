@@ -7,6 +7,10 @@ import { projectRemoteTaskIndex } from "../session/remoteTaskIndexProjection.js"
 import { createSessionViaCommand } from "./createSessionViaCommand.js";
 import { resolveSessionDirectoryTarget } from "./sessionDirectoryLineage.js";
 import {
+  releaseMirroredInteraction,
+  resolvedInteractionOfAck,
+} from "./pendingInteractionMirror.js";
+import {
   resolveAutomationProjectId,
   type AutomationProjectScope,
 } from "./automationProjectScope.js";
@@ -1831,6 +1835,41 @@ export function createTCodeAgentService(
     return rememberBoundedEventId(state.liveEventIds, state.liveEventIdOrder, event.eventId);
   }
 
+  /**
+   * v4 会话不向 Host 投影 legacy `session/event`，permission/userInput 的 `*.resolved`
+   * 事件永远不会到达，镜像只靠上面的事件路径清不掉（诊断计数因此只增不减）。
+   * 用户经 `resolveInteraction` 命令应答并被 CLI 受理后，在这里按同一业务键释放两类镜像；
+   * 命令本身不区分权限还是用户输入，所以两张表都按键尝试。
+   */
+  function releaseResolvedInteractionMirror(
+    workspace: TCodeAgentWorkspaceTarget,
+    resolved: { sessionId: string; interactionId: string },
+    client: TCodeProtocolClient,
+  ): void {
+    const target = {
+      ...workspace,
+      sessionId: resolved.sessionId,
+      requestId: resolved.interactionId,
+    };
+    const permissionReleased = releaseMirroredInteraction(
+      pendingPermissions,
+      permissionRequestKey(target),
+      client,
+    );
+    const userInputReleased = releaseMirroredInteraction(
+      pendingUserInputs,
+      userInputRequestKey(target),
+      client,
+    );
+    logger.debug(undefined, "v4 应答命令已受理，释放 Host 反向请求镜像", {
+      interactionId: resolved.interactionId,
+      permissionReleased,
+      sessionId: resolved.sessionId,
+      userInputReleased,
+      workspaceKey: resolveWorkspaceKey(workspace),
+    });
+  }
+
   function handleSessionEvent(
     workspace: TCodeAgentWorkspaceTarget,
     event: TCodeSessionEvent,
@@ -1853,7 +1892,7 @@ export function createTCodeAgentService(
             ? permissionRequestKey(target)
             : userInputRequestKey(target);
         // 镜像只负责反向请求去重；正常/取消终态由CLI权威发布，旧client不能清理新代请求。
-        if (requests.get(key)?.client === client) requests.delete(key);
+        releaseMirroredInteraction(requests, key, client);
       }
     }
     const normalizedEvent = normalizeSessionEventSeq(workspace, event);
@@ -5207,6 +5246,10 @@ export function createTCodeAgentService(
         }
       }
       const ack: CommandAck = await client.request(V4_METHODS.command, envelope, commandAckSchema);
+      const resolvedInteraction = resolvedInteractionOfAck(envelope, ack);
+      if (resolvedInteraction) {
+        releaseResolvedInteractionMirror(params, resolvedInteraction, client);
+      }
       // Prompt command 在 committed TurnStarted 或 committed WorkspaceHookReviewRequested
       // 任一 authority 到达后即返回；人工审核不能占用 Host RPC，因此继续使用统一默认
       // timeout/watchdog。放宽到审核领域 deadline 只会掩盖串行协议队列死锁。
@@ -5885,20 +5928,58 @@ export function createTCodeAgentService(
     },
     async callMcpToolForUi(params: TCodeAgentCallMcpToolForUiParams) {
       const client = await getReadOnlyClient(params);
-      return client.request(
-        tcodeProtocolMethods.mcpUiCallTool,
-        {
-          workspace: buildWorkspaceRef(params),
-          sessionId: params.sessionId,
-          instance: params.instance,
-          pluginId: params.pluginId,
+      try {
+        return await client.request(
+          tcodeProtocolMethods.mcpUiCallTool,
+          {
+            workspace: buildWorkspaceRef(params),
+            sessionId: params.sessionId,
+            instance: params.instance,
+            pluginId: params.pluginId,
+            serverName: params.serverName,
+            toolName: params.toolName,
+            ...(params.arguments ? { arguments: params.arguments } : {}),
+            callId: params.callId,
+          },
+          tcodeMcpUiCallToolResultSchema,
+        );
+      } catch (error) {
+        if (!isProtocolRequestTimeout(error, tcodeProtocolMethods.mcpUiCallTool)) throw error;
+        // 调用可能停在权限确认上：只终止这一次调用，由 Agent 取消仍在等待的权限请求和调用，
+        // Agent 进程保留（见 tcodeAgentRequestTimeoutPolicy）。取消是尽力而为，失败不覆盖原超时错误。
+        const timeoutMs = error instanceof TCodeProtocolRequestTimeoutError ? error.timeoutMs : 0;
+        logger.warn("插件页面调用等待超时，已请求取消该次调用", {
           serverName: params.serverName,
           toolName: params.toolName,
-          ...(params.arguments ? { arguments: params.arguments } : {}),
           callId: params.callId,
-        },
-        tcodeMcpUiCallToolResultSchema,
-      );
+          timeoutMs,
+        });
+        void client
+          .request(
+            tcodeProtocolMethods.mcpUiCancelCall,
+            {
+              workspace: buildWorkspaceRef(params),
+              sessionId: params.sessionId,
+              instance: params.instance,
+              pluginId: params.pluginId,
+              serverName: params.serverName,
+              callId: params.callId,
+            },
+            tcodeMcpUiCancelCallResultSchema,
+          )
+          .catch((cancelError: unknown) => {
+            logger.warn("插件页面调用超时后的取消请求失败", {
+              serverName: params.serverName,
+              toolName: params.toolName,
+              callId: params.callId,
+              message: cancelError instanceof Error ? cancelError.message : String(cancelError),
+            });
+          });
+        throw new Error(
+          `插件页面调用 ${params.serverName}/${params.toolName} 等待超过 ${Math.round(timeoutMs / 1000)} 秒，已取消。若有待处理的权限确认，请先处理后重试。`,
+          { cause: error },
+        );
+      }
     },
 
     async cancelMcpToolCallForUi(params: TCodeAgentCancelMcpToolCallForUiParams) {

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import type { WindowsJobObjectController } from "../mcp/windows-job-object.js";
 import { BashFileOutput } from "./bash-file-output.js";
 import { readCapturedCwd } from "./cwd-capture.js";
 import { defaultCwdDialect } from "./execution-command.js";
@@ -118,6 +119,11 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
     const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     let finishExit: (state: ExitState) => void = () => undefined;
     let finishResourceTelemetry: (state: ExitState) => void = () => undefined;
+    // Windows Bash 的进程树托管：spawn 后立即开始挂入，终止前必须拿到结果；
+    // 终止时所有权转给 terminateProcessTree，其余路径在 finally 里只关闭句柄、不结束进程。
+    let windowsJobAttach: Promise<WindowsJobObjectController | undefined> | undefined;
+    let windowsJob: WindowsJobObjectController | undefined;
+    let windowsJobTransferred = false;
     // timeout 计时器在 spawn 后才启动（见下），spawn 前的停止只可能来自取消或 adapter 关闭。
     const createPreSpawnStoppedResult = () =>
       this.createStoppedResult(
@@ -138,9 +144,10 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       }
       const startedChild = child;
       terminationRequested = true;
+      windowsJobTransferred = true;
       // root shell exit 不代表其进程组和继承 pipe 的后代已经退出。
       // cancel/close 必须在组长 exit 后仍能清理整个 execution，避免 orphan。
-      this.terminateProcessTree(startedChild, useBashMergedOutput);
+      this.terminateProcessTree(startedChild, useBashMergedOutput, windowsJob);
       if (file) {
         finishExit({ code: timedOut ? 143 : 137 });
         return;
@@ -184,6 +191,7 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
 
     try {
       const prepared = await this.prepareChildSpawn(request);
+      if (useBashMergedOutput) await this.preloadWindowsJobObject();
 
       // shell init snapshot 创建是异步的；用户可能在等待期间取消或关闭 adapter。
 
@@ -212,6 +220,9 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
         prepared.spawnOptions,
       );
       child = spawnedChild;
+      // 修复 Git Bash 取消后孤儿后代残留：MSYS 后代的父进程常不在根进程树内，taskkill /T 追不到，
+      // 需要 spawn 后尽快把根进程挂入 Job Object，终止时按归属一并结束。
+      if (useBashMergedOutput) windowsJobAttach = this.attachWindowsJobObject(spawnedChild);
       finishResourceTelemetry = this.trackBashResources(spawnedChild, useBashMergedOutput, () => ({
         timedOut,
         killed: cancelled || outputLimitExceeded,
@@ -273,6 +284,8 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
           );
         }
       }
+      // 取消可能在挂入完成前到达；等挂入结束后再允许终止，才能把 job 一并交给终止流程。
+      windowsJob = await windowsJobAttach;
       childReadyForTermination = true;
       terminateStartedChild();
 
@@ -398,6 +411,12 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       if (progressTimer) clearInterval(progressTimer);
       if (forceExitTimer) clearTimeout(forceExitTimer);
       options.signal?.removeEventListener("abort", abortHandler);
+      // 命令正常结束（或终止前出错）时，只关闭 job 句柄：不带 KILL_ON_JOB_CLOSE，
+      // 后台进程保持原有的存活语义；取消路径的 job 已由 terminateProcessTree 接管。
+      if (windowsJobAttach && !windowsJobTransferred) {
+        const unusedJob = await windowsJobAttach;
+        if (unusedJob) this.releaseWindowsJobObject(unusedJob, child?.pid, false);
+      }
       this.completeActiveExecution(executionId);
     }
   }

@@ -594,6 +594,11 @@ export const tcodeProcessChildProcessSchema = z
     mcpSource: z.enum(["builtin", "plugin", "custom"]),
     /** 官方/第三方插件的插件名（`plugin:<name>:<key>` 的 name，或官方 host MCP 对应插件）；custom 无 */
     pluginName: nonEmptyString.optional(),
+    /**
+     * 当前持有该进程的会话标识。空数组表示已知没有会话持有；缺省表示 CLI 版本较旧、无法回报，
+     * 界面不能把缺省当作"无会话"。
+     */
+    sessionIds: z.array(nonEmptyString).max(256).optional(),
   })
   .strict();
 export const tcodeProcessChildProcessesResultSchema = z
@@ -707,6 +712,9 @@ export const MCP_SERVER_FAILURE_KINDS = [
   "tool_list_failed",
   "unexpected_disconnect",
   "oauth_authorization_failed",
+  // HTTP、SSE 服务器返回 401、403：区别于网络不可达，提示用户检查请求头里的令牌与权限。
+  "authentication_required",
+  "access_denied",
   "official_origin_untrusted",
   "not_authenticated",
   "coding_plan_required",
@@ -754,6 +762,8 @@ export const tcodeMcpServerStatusSnapshotSchema = z
     workspaceTrust: workspaceMcpTrustReviewSchema.optional(),
     transport: z.enum(["stdio", "http", "sse"]),
     toolCount: z.number().int().nonnegative(),
+    /** 暴露给模型的工具定义的估算 token 数；缺省表示尚未测得（未连接、旧版 CLI），不是 0。 */
+    toolDefinitionTokens: z.number().int().nonnegative().optional(),
     updatedAt: nonEmptyString,
     error: z.string().optional(),
     failureKind: mcpServerFailureKindSchema.optional(),

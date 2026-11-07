@@ -2,6 +2,7 @@ import { mkdirSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { formatTimestamp } from "@tcode/shared";
 import { cleanupExpiredLogFiles, LOG_RETENTION_DAYS } from "./logRetention.js";
+import { formatLogArgument } from "./logArgumentFormat.js";
 import { getAppConfigDir, maybeThrowInjectedFsFault } from "@tcode/services/node";
 
 function getLogDir() {
@@ -74,7 +75,7 @@ function write(level: LogLevel, source: string, ...args: unknown[]) {
   const now = new Date();
   const ts = formatTimestamp(now);
   const pid = process.pid;
-  const message = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
+  const message = args.map(formatLogArgument).join(" ");
   const line = `[${ts}] [${level}] [pid:${pid}] [${source}] ${message}\n`;
   const logDir = getLogDir();
   mkdirSync(logDir, { recursive: true });
@@ -95,7 +96,7 @@ function writeDedicated(filePrefix: string, level: LogLevel, source: string, ...
   const now = new Date();
   const ts = formatTimestamp(now);
   const pid = process.pid;
-  const message = args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ");
+  const message = args.map(formatLogArgument).join(" ");
   const line = `[${ts}] [${level}] [pid:${pid}] [${source}] ${message}\n`;
   const logDir = getLogDir();
   mkdirSync(logDir, { recursive: true });

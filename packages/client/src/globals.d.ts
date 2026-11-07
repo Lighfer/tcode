@@ -40,6 +40,7 @@ import type {
   RemoteSessionClosedEvent,
   RemoteTarget,
   SSHConfigAliasOption,
+  WindowHostExitedEvent,
   RendererTelemetryEventPayload,
   RendererActionTraceBatchV1,
   RendererActionTraceConfigV1,
@@ -141,6 +142,8 @@ declare global {
       onRemoteConnectionLog(handler: (entry: RemoteConnectionRuntimeLog) => void): () => void;
       /** 订阅远程 workspace session 关闭事件，返回 disposer */
       onRemoteSessionClosed(handler: (event: RemoteSessionClosedEvent) => void): () => void;
+      /** 订阅窗口本地服务意外退出事件，返回 disposer */
+      onWindowHostExited?(handler: (event: WindowHostExitedEvent) => void): () => void;
       /** 检查目录是否已在其他窗口打开 */
       activateOrSetWorkspace?(path: string): Promise<{ activated: boolean }>;
       /** 同步当前窗口所有 tab 的 workspace 路径到 main 进程 */
@@ -258,11 +261,12 @@ declare global {
       markHubMessageRead?(id: string): Promise<void>;
       onHubMessageInboxChanged?(callback: () => void): () => void;
       onOpenHubMessageInbox?(callback: (id: string) => void): () => void;
-      /** 导出日志：打包 ~/.tcode/v2 及外部 agent 日志为 zip 并在 Finder 中显示 */
+      /** 导出日志：确认后打包 ~/.tcode/v2 及外部 agent 日志为 zip 并在 Finder 中显示；用户取消时 cancelled 为 true */
       exportLogs(): Promise<{
         success: boolean;
         path?: string;
         error?: string;
+        cancelled?: boolean;
       }>;
       /** 截取当前窗口，用于错误反馈携带现场画面 */
       captureWindowScreenshot?(): Promise<WindowScreenshotResult | null>;

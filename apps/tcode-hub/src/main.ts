@@ -1,7 +1,7 @@
 import { CliOperationError, CliUsageError } from "./cli/command.js";
+import { describeCliFailure } from "./cli/failureOutput.js";
 import { printHelp, runCliCommand } from "./cli/index.js";
 import { createHubContext } from "./context.js";
-import { logError } from "./logger.js";
 import { startServer } from "./server.js";
 
 async function main(): Promise<void> {
@@ -30,7 +30,7 @@ main().catch((error: unknown) => {
   } else if (error instanceof CliOperationError) {
     console.error(error.message);
   } else {
-    logError("执行失败", error);
+    console.error(describeCliFailure(error, process.env.HUB_DEBUG === "1"));
   }
   process.exit(1);
 });

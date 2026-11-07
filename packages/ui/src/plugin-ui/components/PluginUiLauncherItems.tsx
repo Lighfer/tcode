@@ -11,6 +11,7 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import type { OpenPluginUiSideTabRequest } from "@/plugin-ui/contract.js";
 import { documentViewerInstance } from "@/plugin-ui/contract.js";
 import { resolvePluginUiSurfaceTitle } from "@/plugin-ui/adapters/usePluginUiSurfaces.js";
+import { resolveLauncherSurface } from "../domain/launcherSurface.js";
 
 export interface PluginUiLauncherItemsProps {
   workspacePath: string;
@@ -71,7 +72,12 @@ export function PluginUiLauncherItems(props: PluginUiLauncherItemsProps) {
             toast(intl.formatMessage({ id: "settings.plugins.store.ui.unsupported" }));
             return;
           }
-          const resolved = await resolveSurface(pluginId, surfaceId);
+          // 菜单选中后会立即卸载本组件，异步重读的结果会被丢弃；菜单入口只用已加载的清单。
+          const resolved = await resolveLauncherSurface({
+            variant: props.variant ?? "launcher",
+            surface,
+            resolve: () => resolveSurface(pluginId, surfaceId),
+          });
           if (resolved === undefined) return;
           if (!resolved) {
             toast(intl.formatMessage({ id: "settings.plugins.store.ui.unavailable" }));

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { hubModelSettingsSchema, projectHubModelSettings } from "@tcode/shared/hub-model-settings";
 import {
   ApiKeyAccessConfig,
+  HUB_MANAGED_NO_KEY_PLACEHOLDER,
   ProviderApiConfig,
   ProviderConfig,
   ProviderConfigMap,
@@ -105,7 +106,7 @@ export function projectHubManagedRelease(
         group: "standard-personal",
         visibility: "visible",
         // 无 Key 的内网兼容接口仍需满足既有 Registry 的非空认证字段；此占位不代表凭据。
-        access: new ApiKeyAccessConfig({ apiKey: preset.apiKey || "tcode-hub-no-key" }),
+        access: new ApiKeyAccessConfig({ apiKey: preset.apiKey || HUB_MANAGED_NO_KEY_PLACEHOLDER }),
         api: new ProviderApiConfig({ type: preset.apiType, baseUrl: preset.baseUrl }),
         builtinModelIds: preset.modelIds,
       }),

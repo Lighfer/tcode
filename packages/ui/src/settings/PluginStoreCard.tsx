@@ -19,6 +19,7 @@ import {
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { PluginStoreAvatar } from "@/settings/PluginStoreAvatar.js";
+import { PluginStoreInstallButton } from "@/settings/PluginStoreInstallButton.js";
 import {
   canUpdatePluginItem,
   isUiPluginItem,
@@ -26,8 +27,6 @@ import {
   resolveItemDisplayName,
   type StorePluginItem,
 } from "@/settings/pluginStoreListing.js";
-import { runUserAction } from "@/lib/userActionTelemetry.js";
-
 /** 商店条目的通用动作集：列表卡片、详情页共用同一套回调与进行中态判定。 */
 export interface PluginStoreActions {
   onOpenDetail: (pluginId: string) => void;
@@ -41,7 +40,7 @@ export interface PluginStoreActions {
   /** 删除当前 Workspace scope 的显式配置，使其回退到 User。 */
   onResetConfig?: (pluginId: string) => void;
   onUpdate: (pluginId: string) => void;
-  activeOperations: ReadonlyArray<{ id: string }>;
+  activeOperations: ReadonlyArray<{ id: string; startedAt?: number }>;
   togglingPluginId: string | null;
 }
 
@@ -210,48 +209,6 @@ export function PluginStoreItemMenu({
   );
 }
 
-/** 安装/恢复胶囊按钮（未安装条目的卡片与详情页主按钮共用）。 */
-export function PluginStoreInstallButton({
-  item,
-  actions,
-  size = "sm",
-}: {
-  item: StorePluginItem;
-  actions: PluginStoreActions;
-  size?: "sm" | "default" | "lg";
-}) {
-  const { intl } = useTCodeIntl();
-  const installing =
-    actions.activeOperations.some(
-      (operation) => operation.id === `plugin:install:${item.name}@${item.marketplace}`,
-    ) || actions.activeOperations.some((operation) => operation.id === `plugin:restore:${item.id}`);
-  return (
-    <Button
-      type="button"
-      data-testid="plugin-store-install"
-      data-plugin-id={item.id}
-      variant="secondary"
-      size={size}
-      className="rounded-full"
-      disabled={installing}
-      onClick={(event) => {
-        event.stopPropagation();
-        runUserAction({
-          input: { featureId: "extension.plugin", action: "install", trigger: "button" },
-          operation: () => actions.onInstall(item),
-          completed: { resultSource: "optimistic_projection" },
-          failureStage: "plugin_install",
-        });
-      }}
-    >
-      {installing ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-      {installing
-        ? intl.formatMessage({ id: "settings.plugins.marketplace.installing" })
-        : intl.formatMessage({ id: "settings.plugins.store.install" })}
-    </Button>
-  );
-}
-
 /** 已安装条目的「可更新」角标：列表/卡片标题行直接标出哪个插件有更新，与详情页入口共用判定。 */
 export function PluginStoreUpdateBadge({
   item,
@@ -392,10 +349,11 @@ export function PluginStoreCard({
           <div
             data-testid="plugin-store-source-degraded"
             data-plugin-id={item.id}
-            className="mt-0.5 flex items-center gap-1 truncate text-ui-sm text-warning"
+            className="mt-0.5 flex items-start gap-1 text-ui-sm text-warning"
           >
-            <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">
+            <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+            {/* 警告说明了“仍可使用、暂时无法更新”两层含义，不能被省略号截断，窄宽度下允许换行。 */}
+            <span className="min-w-0">
               {intl.formatMessage({ id: "settings.plugins.store.sourceMissing" })}
             </span>
           </div>

@@ -7,6 +7,8 @@ import { parseArgs } from "node:util";
 import { createRequire } from "node:module";
 import { prepareOriginalRuntime } from "./prepare-original-runtime.mjs";
 import { adaptWindowsHelper } from "./adapt-windows-helper.mjs";
+import { adaptComputerUseSdk } from "./adapt-computer-use-sdk.mjs";
+import { adaptComputerUseDocument } from "./adapt-computer-use-docs.mjs";
 import { buildWindowsAutomationBridge } from "./build-windows-bridge.mjs";
 import { fileURLToPath } from "node:url";
 import { extractComputerUseSource } from "./source-archive.mjs";
@@ -16,9 +18,12 @@ const require = createRequire(new URL("../../packages/services/package.json", im
 const { ZipFile } = require("yazl");
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-export async function packageComputerUsePlugin({ source, output, version = "0.6.6" }) {
+/** 已发布或已固定为分发基线的版本；同版本字节不可重建覆盖，新修复必须使用新版本号。 */
+const PROTECTED_VERSIONS = ["0.6.4", "0.6.5", "0.6.6"];
+
+export async function packageComputerUsePlugin({ source, output, version = "0.6.7" }) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("插件版本必须为已确认的三段式版本号");
-  if (["0.6.4", "0.6.5"].includes(version)) throw new Error(`${version} 已发布；不能重建替换原包`);
+  if (PROTECTED_VERSIONS.includes(version)) throw new Error(`${version} 已发布；不能重建替换原包`);
   const out = resolve(output);
   if (existsSync(join(out, `computer-use-${version}-win32-x64.zip`)))
     throw new Error("目标插件 ZIP 已存在，请使用新的隔离输出目录，不覆盖既有产物");
@@ -56,18 +61,14 @@ export async function packageComputerUsePlugin({ source, output, version = "0.6.
     join(extracted, "packages/zcode-cua-plugin/scripts/computer-use-client.mjs"),
     "utf8",
   );
-  if (sha256(sdkSource) !== "ac513cad366cf3a5c07cfce28b5a53a9f9f9cf707bbf2d7bb3194182bbabef4a")
-    throw new Error("原版 Computer Use SDK 来源哈希不符");
-  const sdk = sdkSource.replaceAll(
-    'Symbol.for("zcode.node-repl.computer-use-bridge")',
-    'Symbol.for("tcode.node-repl.computer-use-bridge")',
-  );
-  await writeFile(join(root, "scripts/computer-use-client.mjs"), sdk);
+  // 来源哈希与全部锚点由适配模块核对；任一不符直接抛错，不产出半适配的包。
+  const adaptedSdk = adaptComputerUseSdk(sdkSource);
+  await writeFile(join(root, "scripts/computer-use-client.mjs"), adaptedSdk.source);
   records.push({
     file: "scripts/computer-use-client.mjs",
     source: "packages/zcode-cua-plugin/scripts/computer-use-client.mjs",
-    sourceSha256: sha256(sdkSource),
-    adaptations: ["桥接 Symbol 改为 TCode 现有宿主名称"],
+    sourceSha256: adaptedSdk.sourceSha256,
+    adaptations: adaptedSdk.adaptations,
   });
   await prepareOriginalRuntime(
     join(extracted, "packages/node-repl-host/dist/mcp/server.js"),
@@ -124,18 +125,27 @@ export async function packageComputerUsePlugin({ source, output, version = "0.6.
     sourceSha256: bridgeBuild.sourceSha256,
     build: bridgeBuild,
   });
-  // 文档只改品牌、环境变量和资源路径，不修改 SDK/API 语义。
+  // 文档只改品牌、环境变量和资源路径，不修改 SDK/API 语义；Windows 使用约束与引导语句见适配模块。
   for (const directory of ["docs", "skills"])
     for (const path of await files(join(root, directory))) {
       if (!/\.(md|json)$/.test(path)) continue;
       const content = await readFile(path, "utf8");
-      await writeFile(
-        path,
-        content
-          .replaceAll("ZCODE_", "TCODE_")
-          .replaceAll("zcode-cua-plugin", "computer-use")
-          .replaceAll("ZCode", "TCode"),
-      );
+      const relativePath = relative(root, path).replaceAll("\\", "/");
+      const branded = content
+        .replaceAll("ZCODE_", "TCODE_")
+        .replaceAll("zcode-cua-plugin", "computer-use")
+        .replaceAll("ZCode", "TCode");
+      const adaptedContent = adaptComputerUseDocument(relativePath, branded);
+      await writeFile(path, adaptedContent);
+      if (adaptedContent !== branded) {
+        const record = records.find((item) => item.file === relativePath);
+        if (record)
+          record.adaptations = [
+            "品牌与环境变量名替换",
+            "引导语句只信任电脑控制插件根，缺失时说明原因与处理方式",
+            "补充 Windows 使用约束说明",
+          ];
+      }
     }
   await mkdir(join(root, ".tcode-plugin"), { recursive: true });
   await mkdir(join(root, "source"), { recursive: true });
@@ -165,7 +175,7 @@ export async function packageComputerUsePlugin({ source, output, version = "0.6.
   );
   await writeFile(
     join(root, "SOURCE-NOTICE.md"),
-    `# 来源与适配\n\n组件来自项目所有者提供的 ZCode ${upstreamSource.version} Windows x64 安装包（官方来源和签名见 provenance.json）。原版插件和 Computer Use 组件版本为 ${upstreamSource.componentVersion}；TCode 分发插件版本为 ${version}。原版插件清单声明 MIT，依赖自身的许可文件随包保留。完整来源清单、原文件和适配文件哈希见 provenance.json。\n\nWindows helper 沿用原版命名管道和控制协议；ax_native.node 未修改。项目所有者批准的三项修复为：按当前窗口树校验过期元素；使用 Windows UI Automation / EM_SETSEL 正确设置文本选区；粘贴等待剪贴板读取确认再恢复原内容。随包 windows-uia-bridge.exe 的 C# 源码、编译器版本及哈希单独记录；使用 Windows 自带 .NET Framework 4.x 和 UI Automation，不下载依赖。新增源码按本仓库 LICENSE 分发。\n\nWindows 多会话光标收尾额外复用既有会话协调器：仅当前父进程继承IPC接受原生命周期事件，保会话ID、事件ID、序号与真实取消原因。物理runtime-retired只隐藏可恢复逻辑组，永久session-closed才移除；新实例绑定不改原生组。真实Runtime实例身份经原请求命名空间和主线程账本进入原scope，capture及原生派发只在同一会话记录保存当次归属；迟到旧终态不能隐藏新实例动作，复用旧截图引用的move同样记录。三处库上下文白名单适配单独记录哈希，外层SDK除既有桥接Symbol改名外不变。不通过公开命名管道新增控制入口，不启用macOS PiP。原版 Windows 连接鉴权缺口按项目所有者决定保留，不能作为鉴权校验通过。macOS PiP 不在本包 Windows 功能承诺内。安装后默认关闭；启用和执行过程不下载运行依赖。\n`,
+    `# 来源与适配\n\n组件来自项目所有者提供的 ZCode ${upstreamSource.version} Windows x64 安装包（官方来源和签名见 provenance.json）。原版插件和 Computer Use 组件版本为 ${upstreamSource.componentVersion}；TCode 分发插件版本为 ${version}。原版插件清单声明 MIT，依赖自身的许可文件随包保留。完整来源清单、原文件和适配文件哈希见 provenance.json。\n\nWindows helper 沿用原版命名管道和控制协议；ax_native.node 未修改。项目所有者批准的修复为：按当前窗口树校验过期元素；使用 Windows UI Automation / EM_SETSEL 正确设置文本选区，且后台窗口的选择不再把窗口置前；粘贴等待剪贴板读取确认再恢复原内容。随包 windows-uia-bridge.exe 的 C# 源码、编译器版本及哈希单独记录；使用 Windows 自带 .NET Framework 4.x 和 UI Automation，不下载依赖。新增源码按本仓库 LICENSE 分发。\n\nWindows 多会话光标收尾额外复用既有会话协调器：仅当前父进程继承IPC接受原生命周期事件，保会话ID、事件ID、序号与真实取消原因。物理runtime-retired只隐藏可恢复逻辑组，永久session-closed才移除；新实例绑定不改原生组。真实Runtime实例身份经原请求命名空间和主线程账本进入原scope，capture及原生派发只在同一会话记录保存当次归属；迟到旧终态不能隐藏新实例动作，复用旧截图引用的move同样记录。三处库上下文白名单适配单独记录哈希。外层 SDK 的适配为：桥接 Symbol 改名；失败按提示文案归类为文档约定的错误码；FOREGROUND_REQUIRED 列入禁止重试集合；识别 Windows 的“应用无法解析”文案。helper 另外拒绝绑定 TCode 自己的窗口，并把显示名与 Windows 提示文案中的产品名改为 TCode；鼠标指示覆盖层窗口标题由原生模块绘制，仍为上游名称。文档的引导语句只信任电脑控制插件根，并补充 Windows 使用约束。逐项适配与哈希见 provenance.json。不通过公开命名管道新增控制入口，不启用macOS PiP。原版 Windows 连接鉴权缺口按项目所有者决定保留，不能作为鉴权校验通过。macOS PiP 不在本包 Windows 功能承诺内。安装后默认关闭；启用和执行过程不下载运行依赖。\n`,
   );
   const integrity = {};
   for (const path of await files(root)) {
@@ -230,7 +240,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { values } = parseArgs({
     options: {
       source: { type: "string" },
-      version: { type: "string", default: "0.6.6" },
+      version: { type: "string", default: "0.6.7" },
       out: { type: "string", default: ".agent-runtime/artifacts/computer-use" },
     },
   });

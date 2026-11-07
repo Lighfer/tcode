@@ -489,6 +489,17 @@ export interface RemoteSessionClosedEvent {
   signal: string | null;
 }
 
+/**
+ * 窗口本地服务（Local Host）进程意外退出的通知。
+ *
+ * 只在 Main 没有主动回收该进程、窗口也未销毁时发送；只描述进程事实，
+ * 不改动任务、会话或远程连接状态。
+ */
+export interface WindowHostExitedEvent {
+  /** 进程退出码；Electron 没有给出时为 null。 */
+  exitCode: number | null;
+}
+
 export interface EmbeddedBrowserOpenUrlRequest {
   url: string;
   disposition: "default" | "foreground-tab" | "background-tab" | "new-window" | "other";
@@ -646,6 +657,9 @@ export interface IPlatformService {
 
   /** 订阅远程 workspace session 关闭事件，返回 disposer */
   onRemoteSessionClosed(handler: (event: RemoteSessionClosedEvent) => void): () => void;
+
+  /** 订阅窗口本地服务意外退出事件，返回 disposer；只有 Desktop 有窗口本地服务，Web 不实现。 */
+  onWindowHostExited?(handler: (event: WindowHostExitedEvent) => void): () => void;
 
   /** 检查目录是否已在其他窗口打开；如果是则激活该窗口并切到对应 tab */
   activateOrSetWorkspace(path: string): Promise<{ activated: boolean }>;
@@ -917,8 +931,11 @@ export interface IPlatformService {
   /** 注册用户点击系统通知后跳转到对应任务的回调，返回 disposer */
   onTaskNotificationClick(handler: (taskId: string) => void): () => void;
 
-  /** 导出日志：打包 ~/.tcode/v2 及外部 agent 日志为 zip 并在系统文件浏览器中显示 */
-  exportLogs(): Promise<{ success: boolean; path?: string; error?: string }>;
+  /**
+   * 导出日志：先让用户确认包内含对话原文，再打包 ~/.tcode/v2 及外部 agent 日志为 zip 并在系统文件浏览器中显示。
+   * 用户在确认框取消时返回 `{ success: false, cancelled: true }`，不是错误，调用方不应提示失败。
+   */
+  exportLogs(): Promise<{ success: boolean; path?: string; error?: string; cancelled?: boolean }>;
 
   /** 截取当前窗口，用于错误反馈携带现场画面；Web fallback 可返回 null */
   captureWindowScreenshot?(): Promise<WindowScreenshotResult | null>;

@@ -1,6 +1,7 @@
 export const hubControlZh = {
   "hub.key.personal": "正在使用个人访问密钥",
   "hub.key.shared": "正在使用 Hub 提供的访问密钥",
+  "hub.key.missing": "Hub 没有为该模型配置访问密钥，请求使用占位值；服务需要鉴权时请填写个人密钥",
   "hub.key.label": "个人访问密钥",
   "hub.key.placeholder": "输入自己的访问密钥，仅保存在本机",
   "hub.key.save": "保存个人密钥",
@@ -36,12 +37,15 @@ export const hubControlZh = {
   "hub.inbox.description": "查看管理员发送的通知。消息仅按文本显示。",
   "hub.inbox.open": "查看 Hub 消息",
   "hub.inbox.unread": "未读",
+  "hub.inbox.expired": "已过期",
   "hub.inbox.empty": "暂无消息",
   "hub.inbox.choose": "选择一条消息查看正文",
 };
 export const hubControlEn: Record<keyof typeof hubControlZh, string> = {
   "hub.key.personal": "Using your personal access key",
   "hub.key.shared": "Using the access key provided by Hub",
+  "hub.key.missing":
+    "Hub has no access key for this model; requests carry a placeholder value. Enter a personal key if the service needs authentication",
   "hub.key.label": "Personal access key",
   "hub.key.placeholder": "Enter your key; stored only on this computer",
   "hub.key.save": "Save personal key",
@@ -79,6 +83,7 @@ export const hubControlEn: Record<keyof typeof hubControlZh, string> = {
     "Read notifications from your administrator. Messages are displayed as plain text.",
   "hub.inbox.open": "View Hub messages",
   "hub.inbox.unread": "Unread",
+  "hub.inbox.expired": "Expired",
   "hub.inbox.empty": "No messages",
   "hub.inbox.choose": "Select a message to read it",
 };

@@ -28,8 +28,12 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { logger } from "@/logger.js";
+import { notifyMcpAppliesToNewTasks } from "@/settings/mcpApplyScopeNotice.js";
 import { McpServerForm } from "@/settings/McpServerForm.js";
 import { McpServerList, McpStatusDot } from "@/settings/McpServerList.js";
+import { ToolDefinitionBudgetBanner } from "@/settings/ToolDefinitionBudgetBanner.js";
+import { ToolDefinitionStat } from "@/settings/ToolDefinitionStat.js";
+import { summarizeToolDefinitions } from "@/settings/toolDefinitionBudget.js";
 import { useWorkspaceMcpTrust } from "@/settings/useWorkspaceMcpTrust.js";
 import {
   formToConfig,
@@ -64,6 +68,7 @@ import { McpServersImportDialog } from "@/settings/ExternalAgentImportDialog.js"
 import { RemoteSyncDialogs, shouldShowRemoteSyncActions } from "@/settings/RemoteSyncActions.js";
 import { useMcpStore } from "@/store/mcpStore.js";
 import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js";
+import { selectActiveTaskContextWindow, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useBaseWorkspaceServices, useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
@@ -508,7 +513,12 @@ function PluginMcpServerList({
               </span>
             </div>
             <div className="min-w-0">
-              <div className="truncate text-ui-base font-medium text-foreground">{item.name}</div>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="truncate text-ui-base font-medium text-foreground">
+                  {item.name}
+                </span>
+                <ToolDefinitionStat toolCount={item.toolCount} tokens={item.toolDefinitionTokens} />
+              </div>
               {item.status === "error" ? (
                 <McpFailurePresentation error={item.error} failureKind={item.failureKind} />
               ) : (
@@ -538,6 +548,15 @@ function PluginMcpServerList({
       }}
     />
   );
+}
+
+/** 插件分组标题上的工具定义合计；该插件的服务器都未测得时不显示。 */
+function PluginToolDefinitionTotal({ items }: { items: PluginMcpServerItem[] }) {
+  const summary = summarizeToolDefinitions(items);
+
+  return summary ? (
+    <ToolDefinitionStat toolCount={summary.toolCount} tokens={summary.tokens} />
+  ) : null;
 }
 
 interface McpSettingsSectionProps {
@@ -1228,6 +1247,17 @@ export function McpSettingsSection({
     [filteredServers],
   );
   const hideInstalledGroup = Boolean(query.trim()) && installedServers.length === 0;
+  // 汇总条只在没有搜索词时显示：搜索会过滤列表，此时的合计不再代表真正生效的全部工具。
+  const activeTaskContextWindow = useTCodeSessionStore((state) =>
+    activeWorkspacePath
+      ? selectActiveTaskContextWindow(state, activeWorkspacePath, activeWorkspaceIdentity)
+      : null,
+  );
+  const toolDefinitionSummary = useMemo(
+    () =>
+      query.trim() ? null : summarizeToolDefinitions([...installedServers, ...pluginMcpServers]),
+    [installedServers, pluginMcpServers, query],
+  );
   useEffect(() => {
     onVisibleCountChange?.(filteredMcpCount);
   }, [filteredMcpCount, onVisibleCountChange]);
@@ -1237,6 +1267,7 @@ export function McpSettingsSection({
 
   async function handleToggle(id: string, enabled: boolean) {
     await toggleServer(id, enabled);
+    notifyMcpAppliesToNewTasks(intl);
 
     if (!enabled) {
       // 禁用后的 unknown 只是本地展示态；toggleServer 已经作废旧请求，
@@ -1291,6 +1322,7 @@ export function McpSettingsSection({
     setShowForm(false);
     setEditingServer(null);
     onFormScopeKeyChange?.(null);
+    notifyMcpAppliesToNewTasks(intl);
   }
 
   async function handleDelete(server: TCodeMcpServer) {
@@ -1314,6 +1346,7 @@ export function McpSettingsSection({
     setShowForm(false);
     setEditorMode("form");
     onFormScopeKeyChange?.(null);
+    notifyMcpAppliesToNewTasks(intl);
   }
 
   function handleEdit(server: TCodeMcpServer) {
@@ -1474,6 +1507,12 @@ export function McpSettingsSection({
           })}
         />
       ) : null}
+      {mcpProjectionReady && toolDefinitionSummary ? (
+        <ToolDefinitionBudgetBanner
+          summary={toolDefinitionSummary}
+          contextWindow={activeTaskContextWindow}
+        />
+      ) : null}
       <div
         className={!mcpProjectionReady || hasEmptySearchResult ? "hidden" : "space-y-6"}
         data-mcp-list-layout="grouped"
@@ -1561,6 +1600,7 @@ export function McpSettingsSection({
           >
             <SettingsResourceGroupHeader
               count={group.items.length}
+              meta={<PluginToolDefinitionTotal items={group.items} />}
               title={resolvePluginDisplayName(
                 {
                   name: group.pluginName,

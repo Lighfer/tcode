@@ -2,6 +2,7 @@
 import { hubControlEn } from "./hub-control.js";
 const enUS: Record<string, string> = {
   "project.currentDirectoryUnclassified": "Current directory (no project)",
+  "project.thisComputer": "This computer",
   "project.create": "New project",
   "project.edit": "Edit project",
   "project.name": "Project name",
@@ -85,6 +86,7 @@ const enUS: Record<string, string> = {
   "conversationShare.issue.invalidServiceResponse":
     "The share service returned an unreadable response. Try again later.",
   "conversationShare.preflight.reviewIssues": "Review share issues",
+  "conversationShare.preflight.reviewUnavailable": "Can't check sharing right now, view why",
   "conversationShare.preflight.reviewSkipped": "Files will be skipped · Details",
   "conversationShare.preflight.reviewDeferred": "Some files need checking · Details",
   "conversationShare.partial.preflightUnavailable":
@@ -297,6 +299,12 @@ const enUS: Record<string, string> = {
   "offPeak.chatCreated.open": "Go to idle-time tasks",
   "settings.computerUse.disabledToast":
     "Computer Use is disabled. Existing conversations require a TCode restart to take effect.",
+  "settings.computerUse.notInstalledToast":
+    "The Computer Use plugin is not installed yet. Install “Computer Use” from the plugin store first, then enable it.",
+  "serviceFailure.pluginNotFound":
+    "Plugin {pluginId} was not found. Install it from the plugin store first, then enable it.",
+  "serviceFailure.unreachable":
+    "Can't reach the service. Check your network, or ask your administrator to confirm the TCode Hub service is running, then try again.",
   "settings.modelProvider.connectionUnavailableNotice": "The current plan is unavailable.",
   "settings.modelProvider.switchConnection": "Switch to “{connection}”",
   "settings.modelProvider.connectionSuggestionStale":
@@ -778,6 +786,7 @@ const enUS: Record<string, string> = {
   "browser.back": "Back",
   "browser.forward": "Forward",
   "browser.reload": "Refresh",
+  "browser.stopLoading": "Stop loading",
   "browser.more": "More browser actions",
   "browser.openExternal": "Open in default browser",
   "browser.devtools": "Open DevTools",
@@ -903,6 +912,11 @@ const enUS: Record<string, string> = {
   "chat.toolbar.model.loadFailedRetry": "Models failed to load. Retry",
   "chat.toolbar.model.remoteWaiting": "Waiting for remote models",
   "chat.toolbar.model.targetMissing": "No model target",
+  "chat.toolbar.model.notice.reasoningLevelChanged":
+    "The reasoning levels for this model have changed. Please choose a level again.",
+  "chat.toolbar.model.notice.modelUnavailable":
+    "The selected model is no longer available and may have been removed by an administrator. Please choose another model.",
+  "chat.toolbar.model.notice.reselect": "Choose again",
   "settings.subagents.modelLoadFailed": "The model list failed to load.",
   "root.modelSelection.loadFailed": "Model configuration failed to load.",
   "modelTrajectory.openSourceDirectory": "Open source folder",
@@ -1061,6 +1075,9 @@ const enUS: Record<string, string> = {
   "git.empty.notRepositoryTitle": "This workspace is not inside a Git repository",
   "git.empty.notRepositoryDescription":
     "Open a Git repository directory and this pane will show changes scoped to the current workspace.",
+  "git.empty.noUpstreamTitle": "No upstream branch to compare with",
+  "git.empty.noUpstreamDescription":
+    "All branch changes compares the current branch with its upstream branch (remote). No upstream branch is set, so there is nothing to show. Push and set an upstream to see the differences, or switch to another source.",
   "git.empty.lastTurnTitle": "The current task has no last-turn file changes yet",
   "git.empty.lastTurnDescription":
     "Once the agent writes files, this view will reuse the existing task snapshot as a read-only review surface.",
@@ -1456,6 +1473,12 @@ const enUS: Record<string, string> = {
     "The error is isolated to this section, so the rest of the app can keep running. Try this section again first, and refresh the app if the issue keeps happening.",
   "appError.sectionRetry": "Try this section again",
   "appError.sectionHint": "Diagnostic details have been recorded to help investigation.",
+  "windowHost.exited.title": "Local service stopped",
+  "windowHost.exited.description":
+    "This window's local service exited unexpectedly (exit code {exitCode}). Running tasks in this window can't continue and new tasks can't start. Restarting reloads this window, and unsent input may be lost.",
+  "windowHost.exited.unknownExitCode": "unknown",
+  "windowHost.exited.restart": "Restart local service",
+  "windowHost.exited.dismiss": "Dismiss",
 
   // Workspace
   "workspace.openWorkspace": "Open workspace",
@@ -1991,10 +2014,10 @@ const enUS: Record<string, string> = {
     "Use enhanced Find and Grep in new sessions and sessions restored after an app restart. Active sessions keep their current setting; Find remains unchanged on Windows.",
   "settings.webFetch": "Web fetch (WebFetch)",
   "settings.webFetchDescription":
-    "Let the agent read the content of a given URL. Fetched content may be sent to the model together with the processing prompt. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
+    "Let the agent read the content of a given URL. Fetched content may be sent to the model together with the processing prompt. For security it only reaches public addresses; localhost and intranet addresses are refused. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
   "settings.webSearch": "Web search (WebSearch)",
   "settings.webSearchDescription":
-    "Let the agent search the web through a model provider with native search support. Search queries are sent to that provider. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
+    "Let the agent search the web through a model provider with native search support. Search queries are sent to that provider. It only takes effect when the model in use is marked as supporting native web search in Model settings; otherwise turning it on has no effect. Off by default; applies to new sessions and sessions restored after an app restart, while active sessions keep their current setting.",
   "settings.webTools.saveError": "Settings were not saved",
   "settings.memory": "Memory",
   "settings.memory.workspaceMemory": "Workspace Memory",
@@ -2086,7 +2109,7 @@ const enUS: Record<string, string> = {
   "settings.httpProxyNoProxyPlaceholder": "e.g. localhost,127.0.0.1,::1,.example.com,*.corp.com",
   "settings.httpProxyCaCertPath": "Custom certificate",
   "settings.httpProxyCaCertPathDescription":
-    "Optional. Set a PEM root certificate path to inject it as NODE_EXTRA_CA_CERTS for models, MCP, and command tools, and to trust it in renderer certificate verification. Restart the app to take effect.",
+    "Optional. Set a PEM root certificate path to inject it as NODE_EXTRA_CA_CERTS for models, MCP, and command tools, and to trust it in certificate verification for the app UI and the built-in browser. Sites issued by this root open normally; other certificate errors such as expiry or hostname mismatch are still rejected. Restart the app to take effect.",
   "settings.httpProxyCaCertPathPlaceholder": "e.g. /Users/name/certs/root-ca.pem",
   "settings.httpProxySavedHint": "Network proxy settings saved. Restart the app to take effect.",
   "settings.desktopChromiumHardwareAcceleration": "Chrome hardware acceleration",
@@ -2248,6 +2271,10 @@ const enUS: Record<string, string> = {
     "The same passphrase encrypts and decrypts the archive. Use at least {min} characters.",
   "settings.configBackup.passphrasePlaceholder": "Enter passphrase",
   "settings.configBackup.passphraseTooShort": "Passphrase must be at least {min} characters",
+  "settings.configBackup.error.decrypt":
+    "The passphrase is incorrect, or the backup file is damaged and cannot be decrypted",
+  "settings.configBackup.error.invalidPackage":
+    "The backup file format is invalid or comes from an unsupported version",
   "settings.configBackup.local": "Local file",
   "settings.configBackup.localDescription":
     "Export the encrypted archive to a file, or import one to overwrite portable settings on this machine.",
@@ -2538,7 +2565,21 @@ const enUS: Record<string, string> = {
   "settings.mcp.statusOnlyUnsupported":
     "This TCode Agent cannot refresh OAuth status. Upgrade or restart TCode, then reopen MCP settings to run a full refresh.",
   "settings.mcp.refreshFailed": "Failed to refresh MCP status: {error}",
+  "settings.mcp.appliesToNewTasks.title": "MCP changes apply to new tasks only",
+  "settings.mcp.appliesToNewTasks.description":
+    "Existing tasks keep their current tools. Start a new task to use this change.",
   "settings.mcp.status.toolCount": "{count} tools",
+  "settings.mcp.toolDefinition.stat": "{toolCount} tools · ~{tokens} tokens",
+  "settings.mcp.toolBudget.summary":
+    "MCP tool definitions take about {tokens} tokens ({toolCount} tools from {serverCount} servers)",
+  "settings.mcp.toolBudget.ratio":
+    "About {percent}% of the current conversation model's context ({window} tokens)",
+  "settings.mcp.toolBudget.unmeasured":
+    "{count} more servers are not measured yet (not connected, or tool list not fetched)",
+  "settings.mcp.toolBudget.warning":
+    "Tool definitions use a large share of the context. Turn off MCP servers or plugins you do not need right now to leave more room for the conversation.",
+  "settings.mcp.toolBudget.threshold": "Warn at",
+  "settings.mcp.toolBudget.thresholdAria": "Tool definition share warning threshold (percent)",
   "settings.mcp.status.connectedReason": "Connected and available.",
   "settings.mcp.status.connectingReason": "Connecting to the MCP runtime.",
   "settings.mcp.status.errorReason": "The MCP server failed to connect.",
@@ -2580,6 +2621,10 @@ const enUS: Record<string, string> = {
   "settings.mcp.failure.unexpected_disconnect": "The MCP connection was closed unexpectedly.",
   "settings.mcp.failure.oauth_authorization_failed":
     "MCP authorization was not completed or timed out. Authorize again.",
+  "settings.mcp.failure.authentication_required":
+    "The MCP server requires authentication (HTTP 401). Check that the token in this server's request headers is valid.",
+  "settings.mcp.failure.access_denied":
+    "The MCP server denied access (HTTP 403). Confirm the current token has the required permissions.",
   "settings.mcp.failure.official_origin_untrusted":
     "The MCP server URL failed the security check. The connection was blocked.",
   "settings.mcp.failure.not_authenticated":
@@ -2674,12 +2719,14 @@ const enUS: Record<string, string> = {
   "settings.plugins.toggle.enable": "Enable {plugin}",
   "settings.plugins.toggle.disable": "Disable {plugin}",
   "settings.plugins.toggle.pending": "Updating {plugin}...",
-  "settings.plugins.toggle.enabled": "Enabled {plugin}",
-  "settings.plugins.toggle.disabled": "Disabled {plugin}",
+  "settings.plugins.toggle.enabled":
+    "Enabled {plugin}. Open conversations keep their current tool list; the change applies to new conversations.",
+  "settings.plugins.toggle.disabled":
+    "Disabled {plugin}. Open conversations keep their current tool list; the change applies to new conversations.",
   "settings.plugins.toggle.workspaceEnabled":
-    "Enabled {plugin} in this workspace (overriding User default)",
+    "Enabled {plugin} in this workspace (overriding User default). Open conversations keep their current tool list; the change applies to new conversations.",
   "settings.plugins.toggle.workspaceDisabled":
-    "Disabled {plugin} in this workspace (overriding User default)",
+    "Disabled {plugin} in this workspace (overriding User default). Open conversations keep their current tool list; the change applies to new conversations.",
   "settings.plugins.toggle.failed": "Couldn't update {plugin}. Try again.",
   "settings.modelProviderDescription":
     "Manage custom model providers. Once configured, they can be selected during chat.",
@@ -3075,6 +3122,9 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.presetEmpty": "Not synced yet. Complete OAuth login first.",
   "settings.modelProvider.customTitle": "Custom providers",
   "settings.modelProvider.refresh": "Refresh",
+  "settings.modelProvider.refreshed":
+    "Model settings reloaded (Hub model settings sync automatically)",
+  "settings.modelProvider.refreshFailed": "Could not reload model settings. Try again later",
   "settings.modelProvider.reorderProvider": "Drag to reorder provider",
   "settings.modelProvider.reorderModel": "Drag to reorder model",
   "settings.modelProvider.empty": "No custom model providers yet",
@@ -3415,7 +3465,7 @@ const enUS: Record<string, string> = {
   "settings.plugins.store.install": "Install",
   "settings.plugins.store.paidPlanBadge": "Coding Plan",
   "settings.plugins.store.requiresPaidPlan": "This plugin works better with a Coding Plan",
-  "settings.plugins.store.tryNow": "Try now",
+  "settings.plugins.store.tryNow": "Use in new chat",
   "settings.plugins.store.sourceMissing":
     "Marketplace source is missing. This plugin remains usable, but updates are unavailable.",
   "settings.plugins.store.menu.label": "More actions",
@@ -3444,7 +3494,7 @@ const enUS: Record<string, string> = {
   "settings.plugins.store.info.privacyPolicy": "Privacy policy",
   "settings.plugins.store.info.termsOfService": "Terms of service",
   "settings.plugins.store.personalEmpty":
-    "No plugins from personal sources yet. Use Create to add a marketplace source.",
+    "No plugins from personal sources yet. Click Add at the top right and choose Add plugin marketplace to add a marketplace source.",
   "settings.plugins.filter.label": "Status filter",
   "settings.plugins.footerSummary": "{total} plugins · {enabled} enabled",
   "settings.plugins.searchPlaceholder": "Search plugins...",
@@ -3496,14 +3546,14 @@ const enUS: Record<string, string> = {
   "settings.plugins.detail.updateNewSessionsNote": "Takes effect in new sessions",
   "settings.plugins.checkForUpdates": "Check for updates",
   "settings.plugins.checkForUpdates.found": "Found {count} plugin update(s) available",
-  "settings.plugins.checkForUpdates.none": "All installed plugins are up to date",
+  "settings.plugins.checkForUpdates.none": "No updates found for installed plugins",
   "settings.plugins.list.updateAvailable": "Update",
   "settings.plugins.list.versionChanged": "Changed",
   "settings.plugins.restore": "Restore",
   "settings.plugins.restorableBuiltins.title": "Restore built-in plugins",
   "settings.plugins.uninstall.confirmTitle": "Uninstall {name}?",
   "settings.plugins.uninstall.confirmDescription":
-    "This removes the plugin's cached files, its data directory, and any saved configuration. This cannot be undone.",
+    "This removes the plugin's cached files, its data directory, and any saved configuration. This cannot be undone. Open conversations keep their current tool list; the change applies to new conversations.",
   "settings.plugins.uninstall.confirm": "Uninstall",
   "settings.plugins.detail.empty": "Select a plugin to view details.",
   "settings.plugins.detail.enabled": "Enabled",
@@ -3554,6 +3604,9 @@ const enUS: Record<string, string> = {
   "settings.plugins.marketplace.back": "Back",
   "settings.plugins.marketplace.get": "Get",
   "settings.plugins.marketplace.installing": "Installing…",
+  "settings.plugins.marketplace.installingElapsed": "Installing… {seconds}s",
+  "settings.plugins.marketplace.installingHint":
+    "Installing copies and verifies every file in the plugin, which can take over a minute when there are many files. Please don't click again.",
   "settings.plugins.marketplace.componentsLoading": "Loading components…",
   "settings.plugins.marketplace.componentsError":
     "Couldn't load the component list. Showing available info only.",
@@ -4080,6 +4133,8 @@ const enUS: Record<string, string> = {
   "settings.modelFallback.title": "Backup models",
   "settings.modelFallback.description":
     "If the current model times out, is rate limited, or returns a server error, continue the same turn in this order. Authentication errors and content refusals stay on the current model.",
+  "settings.modelFallback.scope":
+    'Applies only to the project "{project}"; each project has its own list.',
   "settings.modelFallback.empty": "No backup models",
   "settings.modelFallback.add": "Add a backup model",
   "settings.modelFallback.remove": "Remove",
@@ -4200,6 +4255,34 @@ const enUS: Record<string, string> = {
   "chat.goalVerification.openSummary": "Expand summary",
   "chat.goalBanner.label": "Goal",
   "chat.apiRetryStatus": "Reconnecting... {attempt}/{maxRetries}",
+  "chat.apiRetryStatus.withReason": "Reconnecting... {attempt}/{maxRetries} · {reason}",
+  "chat.apiRetryReason.connection_refused": "Connection refused",
+  "chat.apiRetryReason.dns_failed": "Address not resolved",
+  "chat.apiRetryReason.timeout": "Connection timed out",
+  "chat.apiRetryReason.tls": "Certificate check failed",
+  "chat.apiRetryReason.proxy": "Proxy connection failed",
+  "chat.apiRetryReason.network": "Network connection failed",
+  "chat.apiRetryReason.rate_limited": "Too many requests",
+  "chat.apiRetryReason.server_error": "Server error",
+  "chat.apiRetryReason.invalid_response": "Unrecognized response",
+  "chat.error.modelFailure.connection_refused":
+    "The model service refused the connection. Check the model address and port, and make sure the service is running.",
+  "chat.error.modelFailure.dns_failed":
+    "Could not resolve the model service address. Check that the model address is correct.",
+  "chat.error.modelFailure.timeout":
+    "Connecting to the model service timed out. Check the model address, network, or proxy settings.",
+  "chat.error.modelFailure.tls":
+    "The certificate check for the model service failed. Check the certificate and connection settings.",
+  "chat.error.modelFailure.proxy":
+    "Connecting to the model service through the proxy failed. Check the proxy settings.",
+  "chat.error.modelFailure.network":
+    "Could not connect to the model service. Check the model address, network, or proxy settings.",
+  "chat.error.modelFailure.rate_limited":
+    "The model service is receiving too many requests. Try again later.",
+  "chat.error.modelFailure.server_error":
+    "The model service returned a server error. Try again later.",
+  "chat.error.modelFailure.invalid_response":
+    "The model service returned content that could not be recognized. Make sure it is compatible with the current API format.",
   "chat.target.title": "Goal",
   "chat.target.status.active": "Active",
   "chat.target.status.paused": "Paused",
@@ -4290,6 +4373,9 @@ const enUS: Record<string, string> = {
     "After compression, the context used by this conversation is still larger than the target model's available context after reserving maximum output. Model switching was canceled.",
   "chat.toolbar.mode.label": "Switch mode",
   "chat.toolbar.mode.approvalTitle": "How should TCode actions be approved?",
+  "chat.toolbar.mode.fullAccessOnce.marker": "Next message only",
+  "chat.toolbar.mode.fullAccessOnce.hint":
+    'Applies to the next message only, then returns to "{mode}"',
   // CUA composer entry button
   "chat.toolbar.computerUse.label": "Computer Use",
   "chat.toolbar.computerUse.tooltip.idle":
@@ -4604,7 +4690,7 @@ const enUS: Record<string, string> = {
     "Could not reach the local agent; global workflows are unavailable.",
   "workflows.hub.empty.title": "No saved workflows in your open projects yet",
   "workflows.hub.empty.hint":
-    "Design a workflow with TCode in chat, then have it save the workflow to a project once it works. Projects that aren't open don't appear here.",
+    "Design a workflow with TCode in chat, then have it save the workflow to a project once it works. Workflows saved in projects that aren't open, or in tasks that don't belong to any project (the default workspace), don't appear here.",
   "workflows.hub.noWorkspace": "Open a workspace to see its workflows.",
   "workflows.hub.loadError": "Could not read workflows: {error}",
   "workflows.hub.invalid": "{count} files could not be read",
@@ -5100,6 +5186,8 @@ const enUS: Record<string, string> = {
   "chat.attachments.maxFiles": "You can attach up to {count} attachments",
   "chat.attachments.imageCountLimit":
     "You selected {count} images. This model allows up to {max}. Remove images before sending.",
+  "chat.attachments.imageInputUnsupported":
+    "The current model does not support image input, so the {count} attached image(s) will not be sent to it. Switch to a model with image support, or remove the images.",
   "settings.modelProvider.maxImages": "Maximum images",
   "tcode.error.IMAGE_COUNT_LIMIT_EXCEEDED":
     "The image count exceeds this model's current limit. Remove some images and retry. Your draft and conversation are preserved.",
@@ -5213,6 +5301,11 @@ const enUS: Record<string, string> = {
   "chat.slash.emptyUnavailable":
     "No slash commands have been broadcast for the current TCode Agent session",
   "chat.slash.emptyResults": "No matching slash commands",
+  "chat.slash.builtin.compact": "Compact the current conversation with optional instructions.",
+  "chat.slash.builtin.goal": "Show or set the current session goal.",
+  "chat.slash.builtin.init": "Create or update workspace AGENTS.md instructions.",
+  "chat.slash.builtin.plan": "Switch to Plan mode and optionally send a task.",
+  "chat.slash.builtin.workflow": "Design and launch a dynamic workflow for a task.",
   // Errors
   "chat.error.connectionLost": "Connection to agent lost",
   "chat.error.processExited": "Agent process exited unexpectedly",
@@ -5274,7 +5367,7 @@ const enUS: Record<string, string> = {
   "chat.permission.responseFailed": "Approval did not complete. Please retry.",
   "chat.permission.fullAccess": "Full access",
   "chat.permission.fullAccess.description":
-    "Grant the agent full access without further confirmation.",
+    "Grant the agent full access without further confirmation. Command-line tools can reach the network directly, outside the web tool switches.",
   "chat.permission.allowCommand.description":
     "Do not ask again for matching commands in this project",
   "chat.permission.allowCommand": "Always allow this command",
@@ -5306,6 +5399,7 @@ const enUS: Record<string, string> = {
   "chat.permission.workflow.saved.scope.project": "project",
   "chat.permission.workflow.saved.args": "Arguments",
   "chat.permission.workflow.save.title": "Save this workflow to the project?",
+  "chat.permission.workflow.save.globalTitle": "Save this workflow as a global workflow?",
   "chat.permission.workflow.save.overwriteTitle": "Overwrite the existing saved workflow?",
   "chat.permission.workflow.save.overwriteHint":
     "A workflow with this name already exists at this path. Saving replaces the whole file.",
@@ -5356,6 +5450,8 @@ const enUS: Record<string, string> = {
   "chat.permission.allowAlways.description.file": "Do not ask again for the same file operation",
   "chat.permission.allowAlways.description.generic":
     "Do not ask again for the same permission request",
+  "chat.permission.inputTruncated":
+    "Long content; only the beginning is shown ({count} characters in total)",
   "chat.permission.denyOnce.description": "Reject it for now",
   "chat.permission.denyAlways.description.command": "Always reject the same command in the future",
   "chat.permission.denyAlways.description.file":
@@ -5467,6 +5563,15 @@ const enUS: Record<string, string> = {
   "resourceManager.sampling": "Sampling metrics",
   "resourceManager.column.process": "Process",
   "resourceManager.column.pid": "PID",
+  "resourceManager.mcpSessions.title": "MCP usage by session",
+  "resourceManager.mcpSessions.summary":
+    "{sessionCount} sessions hold {processCount} MCP processes, {memory} in total",
+  "resourceManager.mcpSessions.session": "Session {id}",
+  "resourceManager.mcpSessions.shared": "Shared by {count} sessions",
+  "resourceManager.mcpSessions.unowned": "Held by no session",
+  "resourceManager.mcpSessions.rowUsage": "{processCount} processes · {memory}",
+  "resourceManager.mcpSessions.policy":
+    "Recycling: a session with no subscribers and no background tasks is recycled together with its MCP processes after {idleMinutes} minutes idle; when more than {highWater} sessions are resident, the least recently used are recycled down to {target}.",
 
   // Feedback
   "feedback.center.title": "Feedback",
@@ -6766,6 +6871,7 @@ const enUS: Record<string, string> = {
   "browser.permission.resetDone": "Permissions reset. Reload the page to request access again.",
   "browser.permission.allowOnce": "Allow for this app run",
   "browser.permission.allowAlways": "Allow on this site",
+  "browser.permission.denyThisTime": "Don’t allow",
   "browser.permission.blockAlways": "Block",
   "browser.permission.cancel": "Cancel",
   "browser.permission.share": "Share",

@@ -247,6 +247,7 @@ export type {
   TaskNotificationPayload,
   UpdateCheckResultPayload,
   UpdateStatePayload,
+  WindowHostExitedEvent,
   WSLDistro,
   TCodeStdioTapDevState,
 } from "./platform.js";
@@ -307,6 +308,7 @@ export * from "./settings-sync.js";
 export * from "./config-backup.js";
 export * from "./uuid.js";
 export * from "./usage-stats.js";
+export * from "./sessionResidentPolicy.js";
 export * from "./forceUpdate.js";
 export * from "./intranetProbe.js";
 export * from "./intranetDefaults.js";

@@ -408,6 +408,8 @@ function ownerToRow(
     groupLabel,
     cpuPercent,
     memoryBytes,
+    // 后代进程与 MCP 根进程同属一个连接，沿用同一份会话归属；旧版 CLI 未回报时不带字段。
+    ...(child.sessionIds ? { mcpSessionIds: child.sessionIds } : {}),
   };
 }
 

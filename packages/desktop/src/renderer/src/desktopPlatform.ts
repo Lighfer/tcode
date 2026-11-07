@@ -20,6 +20,7 @@ export function createDesktopPlatform(options: {
     createTempTextAttachment: (payload) => window.tcode.createTempTextAttachment(payload),
     onRemoteConnectionLog: (handler) => window.tcode.onRemoteConnectionLog(handler),
     onRemoteSessionClosed: (handler) => window.tcode.onRemoteSessionClosed(handler),
+    onWindowHostExited: (handler) => window.tcode.onWindowHostExited?.(handler) ?? (() => {}),
     activateOrSetWorkspace: (path) =>
       window.tcode.activateOrSetWorkspace?.(path) ?? Promise.resolve({ activated: false }),
     connectRemote: (remoteOptions, requestId, context) =>

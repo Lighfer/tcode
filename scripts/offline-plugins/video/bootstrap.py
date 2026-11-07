@@ -13,6 +13,7 @@ import runpy
 import shutil
 import site
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -38,22 +39,88 @@ def external_path(path: Path) -> str:
     return text[4:] if text.startswith("\\\\?\\") else text
 
 
-def contained(root: Path, name: str) -> Path:
-    """归档路径及已落盘真实路径必须同时处于指定目录，拒绝符号链接和盘符逃逸。"""
+def named_target(root: Path, name: str) -> Path:
+    """只做归档路径的字面检查：不含反斜杠、盘符、空段、当前目录和上级目录。"""
     parts = name.split("/")
     if "\\" in name or any(p in ("", ".", "..") or ":" in p or "\0" in p for p in parts):
         raise ValueError(f"离线归档路径无效：{name}")
-    target = root.joinpath(*parts)
+    return root.joinpath(*parts)
+
+
+def contained(root: Path, name: str) -> Path:
+    """归档路径及已落盘真实路径必须同时处于指定目录，拒绝符号链接和盘符逃逸。"""
+    target = named_target(root, name)
     if not target.resolve().is_relative_to(root.resolve()):
         raise ValueError(f"离线归档路径越界：{name}")
     return target
 
 
-def verify_files(directory: Path, records: list[dict]) -> None:
+def verify_files(directory: Path, records: list[dict]) -> dict[str, list[int]]:
+    """逐文件核对大小与 SHA-256，返回校验时读取的文件大小与修改时间（纳秒）。
+
+    元数据在计算摘要之前读取：校验期间文件被改动时，下次启动的元数据比对必然不一致，会重新完整校验。
+    """
+    stamps: dict[str, list[int]] = {}
     for record in records:
         path = contained(directory, record["file"])
-        if path.is_symlink() or not path.is_file() or path.stat().st_size != record["bytes"] or digest(path) != record["sha256"]:
+        if path.is_symlink() or not path.is_file():
             raise RuntimeError(f"离线运行文件缺失或校验失败：{record['file']}")
+        info = path.stat()
+        if info.st_size != record["bytes"] or digest(path) != record["sha256"]:
+            raise RuntimeError(f"离线运行文件缺失或校验失败：{record['file']}")
+        stamps[record["file"]] = [info.st_size, info.st_mtime_ns]
+    return stamps
+
+
+VERIFIED_STAMP = ".verified.json"
+
+
+def stamp_matches(root: Path, manifest: dict) -> bool:
+    """已展开的运行环境（约 3 万个文件、700 MB）每次启动都完整计算摘要会让两个 MCP 进程各等数秒。
+
+    首次完整校验通过后登记每个文件的大小与修改时间；只有登记属于同一份运行归档，
+    且全部文件的元数据仍与登记一致时才跳过摘要计算。该比对用于发现解包不完整和文件被误改，
+    不防御刻意伪造修改时间的本机用户；任何不一致、缺失或登记损坏都回到完整校验。
+    """
+    try:
+        stamp = json.loads((root / VERIFIED_STAMP).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(stamp, dict) or stamp.get("payloadSha256") != manifest["payloadSha256"]:
+        return False
+    recorded = stamp.get("files")
+    if not isinstance(recorded, dict) or len(recorded) != len(manifest["files"]):
+        return False
+    for record in manifest["files"]:
+        expected = recorded.get(record["file"])
+        try:
+            # lstat 不跟随符号链接：被替换成链接的文件会因非普通文件而判定不一致。
+            info = os.lstat(named_target(root, record["file"]))
+        except OSError:
+            return False
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_size != record["bytes"]
+            or expected != [info.st_size, info.st_mtime_ns]
+        ):
+            return False
+    return True
+
+
+def verify_runtime(root: Path, manifest: dict) -> None:
+    """校验已展开的运行环境：登记命中时只读元数据，否则完整校验并刷新登记。"""
+    if stamp_matches(root, manifest):
+        return
+    started = time.monotonic()
+    stamps = verify_files(root, manifest["files"])
+    temporary = root / ".verified.next.json"
+    temporary.write_text(
+        json.dumps({"payloadSha256": manifest["payloadSha256"], "files": stamps}, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    os.replace(temporary, root / VERIFIED_STAMP)
+    # 只在完整校验时留一行，便于在 MCP 日志里区分“首次/元数据变化”与“登记命中”。
+    print(f"离线运行环境已完整校验 {len(stamps)} 个文件，用时 {time.monotonic() - started:.1f} 秒。", file=sys.stderr)
 
 
 def prepare_runtime(plugin: Path, data: Path, manifest: dict) -> Path:
@@ -79,7 +146,7 @@ def prepare_runtime(plugin: Path, data: Path, manifest: dict) -> Path:
         try:
             ready = root / ".ready.json"
             if ready.is_file():
-                verify_files(root, manifest["files"])
+                verify_runtime(root, manifest)
                 return root
             archive = root / ".payload.tar.xz"
             hasher = hashlib.sha256()
@@ -112,7 +179,8 @@ def prepare_runtime(plugin: Path, data: Path, manifest: dict) -> Path:
                         shutil.copyfileobj(src, dst)
             if seen != set(expected):
                 raise RuntimeError("离线运行归档与文件清单不一致")
-            verify_files(root, manifest["files"])
+            # 新展开的环境没有登记；完整校验后同时写入元数据登记，之后的启动不再逐文件计算摘要。
+            verify_runtime(root, manifest)
             temporary = root / ".ready.next.json"
             temporary.write_text(json.dumps({"payloadSha256": manifest["payloadSha256"]}), encoding="utf-8")
             os.replace(temporary, ready)
@@ -192,6 +260,10 @@ def main() -> None:
         # 此处只提供宿主传入的数据目录及包内入口，不执行大型解包、后台预热或联网探测。
         pointer_root = Path.cwd() / ".v2c"
         pointer_root.mkdir(parents=True, exist_ok=True)
+        # 命令行工具不继承插件环境变量，只能从工作区里的指针文件找到离线入口，所以指针不能挪到数据目录。
+        # 指针文件含本机绝对路径，不应被提交；忽略规则只列指针文件和它自己，切片、关键帧、网站构建产物是
+        # 用户要的结果，仍按用户的 Git 配置处理。
+        (pointer_root / ".gitignore").write_text("tcode-runtime.json\nplugin_root\n.gitignore\n", encoding="utf-8")
         pointer = {"pluginRoot": str(plugin), "dataRoot": str(data)}
         (pointer_root / "tcode-runtime.json").write_text(json.dumps(pointer), encoding="utf-8")
         (pointer_root / "plugin_root").write_text(str(plugin), encoding="utf-8")

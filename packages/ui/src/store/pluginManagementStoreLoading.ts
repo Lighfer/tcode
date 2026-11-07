@@ -81,7 +81,8 @@ export function beginPluginOperation(
   get: () => PluginManagementState,
   id: string,
 ): () => void {
-  const entry = { id };
+  // startedAt 供慢操作（如体积较大的插件安装）在界面上显示已耗时，操作本身不依赖它。
+  const entry = { id, startedAt: Date.now() };
   set({
     activeOperations: [...get().activeOperations, entry],
     operationVersion: get().operationVersion + 1,

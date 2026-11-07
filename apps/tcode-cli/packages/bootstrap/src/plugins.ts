@@ -517,10 +517,7 @@ export async function removeTCodePluginMarketplace(
   options: RemoveTCodeMarketplaceOptions,
 ): Promise<void> {
   const { pluginStorageRoot } = resolvePluginContext(options);
-  await removeMarketplace({
-    marketplace: options.marketplace,
-    storageRoot: pluginStorageRoot,
-  });
+  await removeMarketplace({ ...options, storageRoot: pluginStorageRoot });
 }
 
 export async function updateTCodePluginMarketplace(
@@ -722,6 +719,7 @@ export async function installTCodeMarketplacePlugin(
       workingDirectory,
     });
     installed = await installMarketplacePlugin({
+      logger: options.logger,
       signal: options.abortSignal,
       marketplace: options.marketplace,
       name: options.pluginName,
@@ -785,6 +783,7 @@ export async function uninstallTCodeMarketplacePlugin(
     );
     if (installedRecord) {
       const removed = await uninstallMarketplacePlugin({
+        logger: options.logger,
         pluginId,
         // 卸载语义即彻底清除：除非调用方显式传 removeCache=false，否则连缓存与 data 目录一起删。
         removeCache: options.removeCache ?? true,

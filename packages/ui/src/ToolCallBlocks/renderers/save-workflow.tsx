@@ -103,6 +103,25 @@ export function readSaveWorkflowInput(input: unknown): SaveWorkflowInput {
   };
 }
 
+/**
+ * 保存确认的标题文案键。覆盖同名工作流是独立问句，与作用域无关；
+ * 新建时按作用域区分，全局保存不能写成“保存到项目里”，否则标题与下方落点（全局目录）互相矛盾。
+ */
+export function resolveSaveWorkflowTitleId(input: {
+  overwrite: boolean;
+  scope: string | undefined;
+}):
+  | "chat.permission.workflow.save.overwriteTitle"
+  | "chat.permission.workflow.save.globalTitle"
+  | "chat.permission.workflow.save.title" {
+  if (input.overwrite) {
+    return "chat.permission.workflow.save.overwriteTitle";
+  }
+  return input.scope === "global"
+    ? "chat.permission.workflow.save.globalTitle"
+    : "chat.permission.workflow.save.title";
+}
+
 export function SaveWorkflowOverwriteBadge({ label }: { label: string }) {
   return (
     <span className={OVERWRITE_BADGE_CLASSNAME} data-workflow-overwrite-badge="true">

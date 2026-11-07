@@ -29,6 +29,7 @@ import {
   removeRemoteWorkspaceSessionEntries,
 } from "@/lib/remoteWorkspaceHistory.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
+import { resolveCanonicalRemoteTarget } from "@/lib/remoteWorkspaceCanonicalTarget.js";
 import { logger } from "@/logger.js";
 import { isWorkspaceTab, type TabStoreState, type WindowTabState } from "@/store/tabStore.js";
 import {
@@ -88,6 +89,8 @@ function shouldPersistRemoteWorkspaceFailure(params: {
 interface RemoteWorkspaceTabStoreReader {
   getState(): {
     tabs: WindowTabState[];
+    /** 旧历史条目迁移到规范身份时，把原断连标签换成新身份。 */
+    rebindWorkspaceTabIdentity: (tabId: string, workspaceIdentity: string) => void;
   };
 }
 
@@ -299,13 +302,17 @@ export async function reconnectRemoteWorkspaceGroup(params: {
 function shouldKeepRemoteWorkspaceInTabs(params: {
   tabStoreApi: RemoteWorkspaceTabStoreReader;
   workspacePath: string;
+  /** 标签当前应具备的身份；旧历史条目迁移后是规范身份。 */
   workspaceIdentity?: string;
   expectedTabId?: string;
   requestId?: string;
   pendingRequests?: ReadonlyMap<string, string>;
+  /** 重连请求登记时使用的键；身份迁移后与标签当前身份不同，缺省取标签身份。 */
+  pendingRequestKey?: string;
 }): boolean {
   const reconnectWorkspaceKey = params.workspaceIdentity?.trim() || params.workspacePath;
-  if (params.requestId && params.pendingRequests?.get(reconnectWorkspaceKey) !== params.requestId)
+  const pendingRequestKey = params.pendingRequestKey ?? reconnectWorkspaceKey;
+  if (params.requestId && params.pendingRequests?.get(pendingRequestKey) !== params.requestId)
     return false;
   return params.tabStoreApi
     .getState()
@@ -404,6 +411,9 @@ export async function openRemoteWorkspaceFromHistoryEntry({
   if (requestId) {
     pendingReconnectRequestIds?.set(workspaceKey, requestId);
   }
+  // 旧历史条目迁移到规范身份后，已有的断连标签随之换身份；保留校验按标签当前身份查找，
+  // 重连请求仍以发起时的键登记。
+  let tabWorkspaceIdentity = sessionEntry.workspaceIdentity;
   try {
     await reconnectImpl({
       sessionEntry,
@@ -425,11 +435,20 @@ export async function openRemoteWorkspaceFromHistoryEntry({
         shouldKeepRemoteWorkspaceInTabs({
           tabStoreApi,
           workspacePath: sessionEntry.workspacePath,
-          workspaceIdentity: sessionEntry.workspaceIdentity,
+          workspaceIdentity: tabWorkspaceIdentity,
           expectedTabId: existingWorkspaceTab?.id,
           requestId,
           pendingRequests: pendingReconnectRequestIds,
+          pendingRequestKey: workspaceKey,
         }),
+      onWorkspaceIdentityMigrated: ({ workspaceIdentity }) => {
+        if (existingWorkspaceTab) {
+          tabStoreApi
+            .getState()
+            .rebindWorkspaceTabIdentity(existingWorkspaceTab.id, workspaceIdentity);
+        }
+        tabWorkspaceIdentity = workspaceIdentity;
+      },
       onWorkspaceActivated: (target) => {
         logger.debug("[Root] 远程历史 workspace ready，提交 tab 与 draft 激活", target);
         onWorkspaceActivated?.(target);
@@ -523,12 +542,15 @@ export async function selectRemoteWorkspaceProjectFromDialog({
   if (!remoteSession) {
     throw new Error(loadingMessage);
   }
-  const remoteTarget = connectionTarget ?? remoteSession.target;
-  if (!remoteTarget) {
+  const requestedTarget = connectionTarget ?? remoteSession.target;
+  if (!requestedTarget) {
     // 手机 web relay 复用 remote session store 只做服务路由，没有本地可重连 target。
     // 远程历史的选目录/持久化流程必须有 target，缺失时直接阻断，避免把无 target 的桥接 session 写进历史。
     throw new Error(`远程 workspace session 缺少连接目标: ${sessionId}`);
   }
+  // WSL 向导允许发行版与 Linux 用户留空，Main 连接前已解析为具体值并登记到会话。
+  // 身份、历史与标签必须用解析后的目标构造，否则 Host 的订阅校验会按另一个身份拒绝每个订阅。
+  const remoteTarget = resolveCanonicalRemoteTarget(requestedTarget, remoteSession.target);
 
   const canonicalPath = await resolveRemoteWorkspaceCanonicalPath(sessionId, path);
   const workspaceIdentity = buildRemoteWorkspaceIdentity(canonicalPath, remoteTarget);
@@ -846,6 +868,9 @@ export function useRemoteWorkspaceHistory({
         // 重连期间只静默回填 ready 的 remoteSessionId；激活统一由 reconnect helper
         // 在回填之后执行，避免 active tab 暴露 remote-waiting 中间态。
         const upsertWorkspaceTab = tabStoreApi.getState().ensureWorkspaceTab;
+        // 旧历史条目迁移到规范身份后，标签身份随之变化；保留校验要按标签当前身份查找，
+        // 重连请求仍以发起时的键登记。
+        let tabWorkspaceIdentity = sessionEntry.workspaceIdentity;
         logger.debug("[Root] 远程 workspace 重连中，保留当前 conversation", {
           workspaceKey,
         });
@@ -869,11 +894,16 @@ export function useRemoteWorkspaceHistory({
             shouldKeepRemoteWorkspaceInTabs({
               tabStoreApi,
               workspacePath: sessionEntry.workspacePath,
-              workspaceIdentity: sessionEntry.workspaceIdentity,
+              workspaceIdentity: tabWorkspaceIdentity,
               expectedTabId: workspaceTab.id,
               requestId,
               pendingRequests: pendingReconnectRequestIdsRef.current,
+              pendingRequestKey: workspaceKey,
             }),
+          onWorkspaceIdentityMigrated: ({ workspaceIdentity }) => {
+            tabStoreApi.getState().rebindWorkspaceTabIdentity(workspaceTab.id, workspaceIdentity);
+            tabWorkspaceIdentity = workspaceIdentity;
+          },
           onWorkspaceActivated: (target) => {
             logger.debug("[Root] 远程 workspace ready，提交 tab 与 draft 激活", target);
             onWorkspaceActivated?.(target);

@@ -35,7 +35,11 @@ interface ElicitationDialogProps {
   onFormDraftChange?: (requestId: string, draft: ElicitationFormDraft) => void;
 }
 
-type ElicitationAutoResolutionSnoozeSource = "panelHover" | "answer" | "navigation" | "countdown";
+type ElicitationAutoResolutionSnoozeSource =
+  | "panelPointerDown"
+  | "answer"
+  | "navigation"
+  | "countdown";
 
 const ELICITATION_FINAL_MINUTE_MS = 60_000;
 const PLAN_APPROVAL_APPROVE_VALUE = "approve";
@@ -964,7 +968,10 @@ function ElicitationDialogContent({
         tabIndex={activeOptionIndex < 0 ? 0 : -1}
         data-elicitation-dialog-card="true"
         className="relative z-1 flex w-full max-h-[min(72dvh,42rem)] flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xs outline-none"
-        onMouseEnter={() => reportFirstInteraction("panelHover")}
+        // 只有按下指针才算介入，悬停不算：用户离开电脑时指针常停在卡片上，点发送按钮发出的提问
+        // 也会出现在指针下，浏览器会在布局变化时补发 mouseenter，把它当成介入会让自动继续
+        // 在第 60 秒前后悄悄永久失效。规则见 ElicitationDialog.spec.md。
+        onPointerDownCapture={() => reportFirstInteraction("panelPointerDown")}
         onKeyDown={handleCardKeyDown}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { BrowserWindow, MessageChannelMain } from "electron";
 import type { MessagePortMain, UtilityProcess as ElectronUtilityProcess } from "electron";
 import {
-  buildRemoteWorkspaceIdentity,
   sanitizeRemoteConnectionLog,
   buildRemoteEnvironmentKey,
   buildSshRemoteHostKey,
@@ -21,6 +20,10 @@ import type {
   RemoteDisconnectReason,
   RemoteGaugeTransition,
 } from "./desktopRemoteUsageArmsTelemetry.js";
+import {
+  resolveBindWorkspaceIdentity,
+  resolveConnectWorkspaceIdentity,
+} from "./desktopRemoteWorkspaceIdentity.js";
 import type { RemoteAssetDirs } from "./desktopRuntimeEnv.js";
 import {
   ProviderProvisioningEnvironmentCoordinator,
@@ -662,6 +665,24 @@ export function createRemoteWorkspaceSessionManager(options: {
     if (pendingByRequestKey.has(key)) {
       throw new Error(`远程连接 requestId 重复，requestId=${resolvedRequestId}`);
     }
+    // Renderer 可能按向导里留空的发行版或用户构造身份，而 Host 的订阅校验使用解析后的实际目标。
+    // 身份必须以实际目标为准，否则会话建立后每个订阅都会被 Host 拒绝。
+    const connectIdentity = resolveConnectWorkspaceIdentity({
+      target: resolvedTarget,
+      workspacePath: context?.workspacePath,
+      workspaceIdentity: context?.workspaceIdentity,
+    });
+    if (connectIdentity.correctedFrom) {
+      options.logger.info(
+        "[window-host-remote] 连接请求携带的工作区身份与实际目标不一致，已按实际目标改写",
+        {
+          requestId: resolvedRequestId,
+          workspacePath: context?.workspacePath,
+          requestedWorkspaceIdentity: connectIdentity.correctedFrom,
+          workspaceIdentity: connectIdentity.workspaceIdentity,
+        },
+      );
+    }
     emitConnectionLog(win, {
       requestId: resolvedRequestId,
       level: "info",
@@ -682,7 +703,9 @@ export function createRemoteWorkspaceSessionManager(options: {
         target: resolvedTarget,
         remoteAssets: options.resolveRemoteAssetDirs(),
         ...(context?.workspacePath ? { workspacePath: context.workspacePath } : {}),
-        ...(context?.workspaceIdentity ? { workspaceIdentity: context.workspaceIdentity } : {}),
+        ...(connectIdentity.workspaceIdentity
+          ? { workspaceIdentity: connectIdentity.workspaceIdentity }
+          : {}),
       });
     });
   }
@@ -702,9 +725,14 @@ export function createRemoteWorkspaceSessionManager(options: {
     if (expectedWebContentsId != null && route.webContentsId !== expectedWebContentsId) {
       throw new Error(`远程 workspace session 不属于当前窗口，sessionId=${sessionId}`);
     }
-    const workspaceIdentity =
-      context.workspaceIdentity?.trim() ||
-      buildRemoteWorkspaceIdentity(context.workspacePath, route.descriptor.target);
+    // 身份必须与会话的实际目标一致：Renderer 之后用它关联标签页、任务与历史，
+    // Main 不能静默改写；不一致时在这里失败，而不是等 Host 订阅阶段才拒绝。
+    const workspaceIdentity = resolveBindWorkspaceIdentity({
+      sessionId,
+      target: route.descriptor.target,
+      workspacePath: context.workspacePath,
+      workspaceIdentity: context.workspaceIdentity,
+    });
     const child = options.windowHostProcessMap.get(route.webContentsId);
     const win = BrowserWindow.getAllWindows().find(
       (candidate) => candidate.webContents.id === route.webContentsId,

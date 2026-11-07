@@ -25,6 +25,8 @@ interface PlanToolCapability {
   needsApproval: boolean;
   permissionName?: string;
   allowedInPlanMode: boolean;
+  /** 工具本身就是向用户发起确认的入口（ExitPlanMode、AskUserQuestion）。 */
+  requiresUserInteraction?: boolean;
   sideEffectScope?: ModelToolSideEffectScope;
 }
 
@@ -47,6 +49,17 @@ export function resolvePlanToolPermission(
           ruleId: "mode.plan.readOnly",
           reason: "Plan mode allows read-only tool execution",
         };
+  }
+  // 计划流程的交互工具本身就是用户审批入口。ExitPlanMode 非只读，若落到最后的硬禁止，
+  // 计划永远无法在 Plan 中提交确认；这里不返回决定，由 PermissionService 的
+  // tool.userInteraction 单次询问把决定交给用户。限定 session/userInteraction 范围且非破坏性，
+  // 其余写入类工具不能借 requiresUserInteraction 绕过 Plan 的硬禁止。
+  if (
+    capability.requiresUserInteraction &&
+    !capability.destructive &&
+    (capability.sideEffectScope === "session" || capability.sideEffectScope === "userInteraction")
+  ) {
+    return undefined;
   }
   if (capability.permissionName === "mcp" && !capability.destructive) {
     if (mode === "yolo" || mode === "guarded") return undefined;

@@ -20,6 +20,7 @@ import { resolveToolApproval } from "./approval-gate.js";
 import { createErrorResult, createPermissionErrorResult } from "./errors.js";
 import { emitPermissionDenied, emitPermissionResolved } from "./events.js";
 import { applyPreToolPermissionDecision } from "./hook-flow.js";
+import { applyEditScopePermission } from "./edit-scope-permission.js";
 import { applyMemoryFilePermission } from "./memory-file-permission.js";
 import { resolveRuntimePermissionContext } from "./permission-capability.js";
 import { preparePermissionInput } from "./permission-input.js";
@@ -106,6 +107,15 @@ export async function resolveToolPermission(
       decision = applyPreToolPermissionDecision(decision, preToolHookResult, mode);
     }
     firstInput = false;
+    // 链接逃逸复核排在 Memory 专用放行之前：降为询问后，Memory Markdown 仍可按原规则放行。
+    decision = await applyEditScopePermission({
+      deps,
+      decision,
+      executionInput,
+      toolName: toolCall.name,
+      workingDirectory: context.workingDirectory,
+      workspaceRoot: context.workspaceRoot,
+    });
     decision = applyMemoryFilePermission({
       decision,
       executionInput,

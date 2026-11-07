@@ -1027,6 +1027,7 @@ export const hostResourceUsageProcessSchema = z
     groupLabel: nonEmptyStringSchema,
     cpuPercent: z.number().finite().nonnegative(),
     memoryBytes: z.number().finite().nonnegative(),
+    mcpSessionIds: z.array(nonEmptyStringSchema).max(256).optional(),
   })
   .strict();
 

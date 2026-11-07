@@ -12,7 +12,12 @@ import {
   modifiedItems,
 } from "../../lib/modelRules/parameters.js";
 import { modelSuggestions } from "../../lib/modelRules/suggestions.js";
-import { buildPresetPayload, MAX_MODEL_COUNT, type PresetFormIssue } from "../../lib/presetForm.js";
+import {
+  buildPresetPayload,
+  defaultThinkingByRules,
+  MAX_MODEL_COUNT,
+  type PresetFormIssue,
+} from "../../lib/presetForm.js";
 import { ConnectionSection } from "./ConnectionSection.js";
 import { ModelEditor } from "./ModelEditor.js";
 import type { ModelRowInfo } from "./ModelList.js";
@@ -47,7 +52,9 @@ interface PresetFormProps extends PresetDraft {
 function PresetForm({ preset, rules, presets, onClose, onSaved }: PresetFormProps) {
   const { message } = App.useApp();
   const { busy, run } = useAction();
-  const draft = usePresetDraft(preset);
+  // 客户端未识别的新模型默认「不支持」思考，避免通用写法被网关拒绝，见 model-parameters.spec.md。
+  const defaultThinkingOf = useMemo(() => defaultThinkingByRules(rules), [rules]);
+  const draft = usePresetDraft(preset, defaultThinkingOf);
   const { values, keyAction, selectedId } = draft;
   const { apiType } = values;
   // 地址输入过程中不逐字重算识别结果，停顿后再更新。

@@ -18,12 +18,15 @@ function assertTarget(value: unknown, target: RemoteTarget): void {
   }
   if (!value || typeof value !== "object") return;
   const input = value as Record<string, unknown>;
-  if (
-    typeof input.workspacePath === "string" &&
-    input.workspaceIdentity &&
-    input.workspaceIdentity !== buildRemoteWorkspaceIdentity(input.workspacePath, target)
-  )
-    throw new Error("任务身份不属于当前远端连接");
+  if (typeof input.workspacePath === "string" && input.workspaceIdentity) {
+    // 身份串只含 authority 与路径（不含密码或密钥），可以完整写入错误消息，
+    // 便于区分是 WSL 默认用户/发行版留空还是路径归一差异造成的不一致。
+    const expectedIdentity = buildRemoteWorkspaceIdentity(input.workspacePath, target);
+    if (input.workspaceIdentity !== expectedIdentity)
+      throw new Error(
+        `任务身份不属于当前远端连接: workspaceIdentity=${String(input.workspaceIdentity)}, 当前连接对应的身份=${expectedIdentity}, workspacePath=${input.workspacePath}`,
+      );
+  }
   // 仅检查服务参数中的任务引用，不解析用户文本、命令载荷或工具结果。
   for (const field of [
     "task",

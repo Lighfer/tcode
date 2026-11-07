@@ -18,6 +18,7 @@ import {
   recipesFor,
   type SeriesRecipe,
 } from "../../lib/modelRules/series.js";
+import { thinkingModeOf } from "../../lib/modelRules/thinking.js";
 import { AdvancedSection } from "./AdvancedSection.js";
 import { CapabilitySection } from "./CapabilitySection.js";
 import { CapacitySection } from "./CapacitySection.js";
@@ -37,6 +38,20 @@ const RECIPE_GROUPS: ReadonlyArray<{ kind: SeriesRecipe["kind"]; label: string }
   { kind: "builtin", label: "照搬官方接口的配置" },
   { kind: "self-hosted", label: "自建 vLLM / SGLang（仅标准对话接口）" },
 ];
+
+/**
+ * 头部说明。未识别且思考为「不支持」时（新加入模型的默认），提示服务支持思考时要自己选请求写法，
+ * 否则管理员不知道为什么没有思考选项。
+ */
+function summaryText(recognized: boolean, thinkingUnsupported: boolean): string {
+  if (recognized) {
+    return "已按客户端对这个模型的默认值预填，只需要修改与实际服务不一致的项目；改动过的项目会标出，可单独恢复默认。";
+  }
+  if (thinkingUnsupported) {
+    return "客户端没有这个模型的专门规则，思考已按「不支持」保存；服务支持思考时，请在「思考」里选择请求写法。其余项目是通用默认值，请按模型服务的实际能力修改。";
+  }
+  return "客户端没有这个模型的专门规则，下面是通用默认值，请按模型服务的实际能力修改；也可以用「快速配置」套用常见系列。";
+}
 
 /** 方案的依据没有公开部署文档支撑时给出提醒色，其余为普通提示。 */
 function recipeNoteType(recipe: SeriesRecipe): "info" | "warning" {
@@ -66,6 +81,8 @@ export function ModelEditor({ rules, identity, overrides, upstream, onChange }: 
     [builtin, effective],
   );
   const family = familyOf(modelId);
+  const thinkingUnsupported =
+    !recognized && modified.has("thinking") && thinkingModeOf(effective.reasoningLevels) === "off";
 
   const ctx: EditorContext = {
     apiType,
@@ -99,9 +116,7 @@ export function ModelEditor({ rules, identity, overrides, upstream, onChange }: 
           )}
         </div>
         <p className="model-editor__summary">
-          {recognized
-            ? "已按客户端对这个模型的默认值预填，只需要修改与实际服务不一致的项目；改动过的项目会标出，可单独恢复默认。"
-            : "客户端没有这个模型的专门规则，下面是通用默认值，请按模型服务的实际能力修改；也可以用「快速配置」套用常见系列。"}
+          {summaryText(recognized, thinkingUnsupported)}
           新增参数在 TCode 0.0.9 起生效，更早的客户端仍可正常连接与升级。
         </p>
         <div className="model-editor__tools">

@@ -11,6 +11,7 @@ import {
   MousePointerClick,
   RefreshCw,
   TriangleAlertIcon,
+  X,
 } from "lucide-react";
 import {
   TID_BROWSER_ADDRESS_INPUT,
@@ -36,6 +37,7 @@ import {
 import { Input } from "@/components/ui/input.js";
 import {
   isDefaultBrowserOpenableUrl,
+  resolveBrowserReloadControl,
   type BrowserGuestFailure,
   type BrowserState,
 } from "@/embeddedBrowserHelpers.js";
@@ -53,6 +55,7 @@ export function BrowserToolbar({
   onOpenDevTools,
   onPickElement,
   onReload,
+  onStopLoading,
   onToggleResponsiveMode,
   onSubmit,
   isElementPickerActive,
@@ -70,11 +73,15 @@ export function BrowserToolbar({
   onOpenDevTools: () => void;
   onPickElement: () => void;
   onReload: () => void;
+  /** 页面加载中点击同一位按钮时停止当前加载（见 `resolveBrowserReloadControl`）。 */
+  onStopLoading: () => void;
   onToggleResponsiveMode: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   isElementPickerActive: boolean;
   isResponsiveMode: boolean;
 }) {
+  const reloadControl = resolveBrowserReloadControl(browserState.isLoading);
+
   return (
     <form
       onSubmit={(event) =>
@@ -102,11 +109,17 @@ export function BrowserToolbar({
         onClick={onGoForward}
       />
       <BrowserIconButton
-        icon={<RefreshCw className={`h-4 w-4 ${browserState.isLoading ? "animate-spin" : ""}`} />}
-        title={formatMessage({ id: "browser.reload" })}
+        icon={
+          reloadControl.mode === "stop" ? (
+            <X className="h-4 w-4" />
+          ) : (
+            <RefreshCw className="h-4 w-4" />
+          )
+        }
+        title={formatMessage({ id: reloadControl.titleId })}
         disabled={!browserState.isReady}
         dataTestId={TID_BROWSER_REFRESH_BUTTON}
-        onClick={onReload}
+        onClick={reloadControl.mode === "stop" ? onStopLoading : onReload}
       />
       <div
         className="group/browser-address relative min-w-0 flex-1"

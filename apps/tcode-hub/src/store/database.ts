@@ -128,6 +128,18 @@ const MIGRATIONS: readonly string[] = [
      record_json TEXT NOT NULL,
      compatibility_json TEXT NOT NULL
    );`,
+  // 版本白名单由发布校验代码单一持有，表里的 CHECK 只会让每个新版本都要改结构（0.6.7 即被它拒绝）。
+  // 重建为无 CHECK 的同构表并带走既有记录；该表没有外键引用，重建不影响其他数据。
+  `CREATE TABLE computer_use_versions_next (
+     version TEXT PRIMARY KEY,
+     sha256 TEXT NOT NULL UNIQUE,
+     record_json TEXT NOT NULL,
+     compatibility_json TEXT NOT NULL
+   );
+   INSERT INTO computer_use_versions_next (version, sha256, record_json, compatibility_json)
+     SELECT version, sha256, record_json, compatibility_json FROM computer_use_versions;
+   DROP TABLE computer_use_versions;
+   ALTER TABLE computer_use_versions_next RENAME TO computer_use_versions;`,
 ];
 
 function migrate(db: HubDatabase): void {

@@ -42,10 +42,11 @@ import { parsePluginUiSurfaces } from "./ui-surfaces.js";
 import { listPluginHookSources } from "./hook-sources.js";
 import { enumeratePluginComponents } from "./plugin-components.js";
 import {
-  listInstalledPluginRecords,
+  inspectInstalledPluginRecords,
   normalizeAuthorValue,
   resolveInstalledPluginRoot,
 } from "./marketplace.js";
+import { toUntrustedRecordDiagnostic } from "./installed-integrity.js";
 import { loadBundledOfficialPluginRootsSync } from "./official-marketplace.js";
 import type {
   LoadedPlugin,
@@ -273,7 +274,9 @@ export class NodePluginAdapter implements PluginPort {
         source: "official" as const,
       })),
     );
-    for (const installed of listInstalledPluginRecords(request.storageRoot)) {
+    const inspected = inspectInstalledPluginRecords(request.storageRoot);
+    diagnostics.push(...inspected.rejected.map(toUntrustedRecordDiagnostic));
+    for (const installed of inspected.records) {
       candidates.push({
         defaultEnabled: false,
         marketplace: installed.marketplace,

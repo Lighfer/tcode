@@ -71,6 +71,8 @@ export const applyPatchHandler: ToolHandler = async (input, context) => {
     });
   }
 
+  assertEachPathTouchedOnce(sections, context);
+
   const trace = traceFor(context);
   const changes: VerifiedPatchChange[] = [];
   for (const section of sections) {
@@ -138,21 +140,72 @@ async function verifyAdd(
   trace: TraceContext,
 ): Promise<VerifiedPatchChange> {
   const filePath = resolvePatchPath(section.path, context);
-  try {
-    await context.fileSystemPort!.stat({ path: filePath, trace }, { signal: context.abortSignal });
-    throw createPatchError(`File already exists: ${filePath}`, ApplyPatchErrorCode.FILE_EXISTS, {
-      filePath,
-      toolCallId: context.toolCallId,
-    });
-  } catch (error) {
-    if (!isFileSystemPortError(error) || error.code !== "not_found") throw error;
-  }
+  await assertPathAbsent(filePath, "File", context, trace);
   return {
     filePath,
     type: "add",
     oldContent: "",
     newContent: section.contents,
   };
+}
+
+/**
+ * 目标路径必须不存在，否则以 FILE_EXISTS 拒绝；用于新增文件和移动目标。
+ * 目标已存在时写入会静默覆盖原内容，而这份原内容既不会进入工作区检查点，也无法撤销。
+ */
+async function assertPathAbsent(
+  filePath: string,
+  description: "File" | "Move destination",
+  context: Parameters<typeof applyPatchHandler>[1],
+  trace: TraceContext,
+): Promise<void> {
+  try {
+    await context.fileSystemPort!.stat({ path: filePath, trace }, { signal: context.abortSignal });
+  } catch (error) {
+    if (isFileSystemPortError(error) && error.code === "not_found") return;
+    throw error;
+  }
+
+  throw createPatchError(
+    `${description} already exists: ${filePath}`,
+    ApplyPatchErrorCode.FILE_EXISTS,
+    {
+      filePath,
+      toolCallId: context.toolCallId,
+    },
+  );
+}
+
+/**
+ * 同一个文件在一次补丁里只允许出现一次，移动的源和目标同样计入。
+ * 各段都按补丁之前的磁盘内容分别校验，同一路径出现多次时，后一段会覆盖前一段的结果，
+ * 工作区检查点里“变更前”的内容也就不可靠，所以在写入任何文件之前拒绝。
+ */
+function assertEachPathTouchedOnce(
+  sections: readonly ParsedPatch[],
+  context: Parameters<typeof applyPatchHandler>[1],
+): void {
+  const seen = new Set<string>();
+  for (const section of sections) {
+    const paths = [resolvePatchPath(section.path, context)];
+    if (section.type === "update" && section.movePath) {
+      paths.push(resolvePatchPath(section.movePath, context));
+    }
+
+    for (const path of paths) {
+      if (seen.has(path)) {
+        throw createPatchError(
+          `Patch touches the same file more than once: ${path}. Merge all hunks for one file into a single section.`,
+          ApplyPatchErrorCode.INVALID_PATCH,
+          {
+            filePath: path,
+            toolCallId: context.toolCallId,
+          },
+        );
+      }
+      seen.add(path);
+    }
+  }
 }
 
 async function verifyDelete(
@@ -186,6 +239,11 @@ async function verifyUpdate(
   }
 
   const filePath = resolvePatchPath(section.path, context);
+  const movePath = section.movePath ? resolvePatchPath(section.movePath, context) : undefined;
+  if (movePath) {
+    await assertPathAbsent(movePath, "Move destination", context, trace);
+  }
+
   const read = await readExisting(filePath, context, trace);
   let patched: string;
   try {
@@ -202,7 +260,6 @@ async function verifyUpdate(
     );
   }
 
-  const movePath = section.movePath ? resolvePatchPath(section.movePath, context) : undefined;
   return {
     filePath,
     type: movePath ? "move" : "update",
@@ -250,6 +307,9 @@ function toOutputFileChange(change: VerifiedPatchChange): ApplyPatchFileChange {
     structuredPatch,
     additions,
     deletions,
+    // 工作区检查点按这两个字段记录变更前后的内容；新增没有变更前，删除没有变更后。
+    originalFile: change.type === "add" ? null : change.oldContent,
+    content: change.type === "delete" ? null : change.newContent,
   };
 }
 

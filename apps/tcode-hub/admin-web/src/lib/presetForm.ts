@@ -5,6 +5,7 @@ import type {
   ProviderPresetEntry,
   ProviderPresetPayload,
 } from "../api/types.js";
+import type { BuiltinRules, ModelIdentity } from "./modelRules/builtinRules.js";
 import { checkOptionMap } from "./modelRules/expression.js";
 import {
   applyOverrides,
@@ -60,6 +61,28 @@ export function emptyPresetForm(): PresetFormValues {
   };
 }
 
+/** 模型的思考覆盖值（档位与请求写法）。 */
+type ThinkingOverride = NonNullable<HubModelSettings["reasoningLevel"]>;
+
+/**
+ * 给新加入草稿的模型决定默认思考；返回 `undefined` 表示沿用客户端的默认值。
+ * 是否套用由界面按客户端内置规则是否识别该模型决定，表单层只负责把结果写进草稿。
+ */
+export type DefaultThinkingOf = (identity: ModelIdentity) => ThinkingOverride | undefined;
+
+/** 「不支持」思考：只有一个 disabled 档位且映射为空，请求里不带任何思考字段；每次返回新对象，草稿之间互不共享。 */
+const unsupportedThinking = (): ThinkingOverride => ({ values: ["disabled"], map: "{}" });
+
+/**
+ * 未识别模型的默认思考。客户端对未识别模型使用同时携带多种字段的通用写法，默认档位的取值
+ * 与部分网关的约定不符时，首条消息就会被上游拒绝；服务是否支持思考、用哪种写法只有管理员知道，
+ * 所以在管理员明确选择之前先按「不支持」保存。已识别的模型沿用客户端的默认值。
+ * 识别结果取决于模型 ID、接口类型与服务地址，按调用那一刻草稿里的值判断。
+ */
+export function defaultThinkingByRules(rules: Pick<BuiltinRules, "recognizes">): DefaultThinkingOf {
+  return (identity) => (rules.recognizes(identity) ? undefined : unsupportedThinking());
+}
+
 /** Hub 不回显 Key，编辑时 Key 输入框始终从空开始。 */
 export function formFromPreset(preset: ProviderPresetEntry): PresetFormValues {
   return {
@@ -74,14 +97,30 @@ export function formFromPreset(preset: ProviderPresetEntry): PresetFormValues {
   };
 }
 
-/** 新建时复用已有配置的连接与模型清单；名称、访问密钥与模型参数留给使用者另行设置。 */
-export function formFromConnection(preset: ProviderPresetEntry): PresetFormValues {
+/**
+ * 新建时复用已有配置的连接与模型清单；名称、访问密钥与模型参数留给使用者另行设置。
+ * 复制来的模型同样是新加入新配置的模型，未识别的按 `defaultThinkingOf` 套用默认思考。
+ */
+export function formFromConnection(
+  preset: ProviderPresetEntry,
+  defaultThinkingOf?: DefaultThinkingOf,
+): PresetFormValues {
+  const defaults: Array<[string, HubModelSettings]> = [];
+  for (const modelId of preset.modelIds) {
+    const reasoningLevel = defaultThinkingOf?.({
+      modelId,
+      apiType: preset.apiType,
+      baseUrl: preset.baseUrl,
+    });
+    if (reasoningLevel) defaults.push([modelId, { reasoningLevel }]);
+  }
   return {
     ...emptyPresetForm(),
     apiType: preset.apiType,
     baseUrl: preset.baseUrl,
     modelIds: [...preset.modelIds],
     defaultModelId: preset.defaultModelId,
+    modelSettings: new Map(defaults),
   };
 }
 
@@ -105,14 +144,37 @@ export function isValidModelId(modelId: string): boolean {
   );
 }
 
-/** 追加模型：已存在的跳过，总数不超过上限；列表原先为空时第一个新模型成为默认模型。 */
-export function addModels(values: PresetFormValues, modelIds: readonly string[]): PresetFormValues {
+/**
+ * 追加模型：已存在的跳过，总数不超过上限；列表原先为空时第一个新模型成为默认模型。
+ * `defaultThinkingOf` 给出新加入模型的默认思考，已在列表里的模型保持原有设置。
+ */
+export function addModels(
+  values: PresetFormValues,
+  modelIds: readonly string[],
+  defaultThinkingOf?: DefaultThinkingOf,
+): PresetFormValues {
   const next = [...values.modelIds];
+  const defaults: Array<[string, HubModelSettings]> = [];
   for (const modelId of modelIds) {
     if (next.length >= MAX_MODEL_COUNT) break;
-    if (!next.includes(modelId)) next.push(modelId);
+    if (next.includes(modelId)) continue;
+    next.push(modelId);
+
+    const reasoningLevel = defaultThinkingOf?.({
+      modelId,
+      apiType: values.apiType,
+      baseUrl: values.baseUrl,
+    });
+    if (reasoningLevel) defaults.push([modelId, { reasoningLevel }]);
   }
-  return { ...values, modelIds: next, defaultModelId: values.defaultModelId || (next[0] ?? "") };
+  return {
+    ...values,
+    modelIds: next,
+    // 没有默认思考要写入时沿用原 Map，避免无谓地产生新对象。
+    modelSettings:
+      defaults.length > 0 ? new Map([...values.modelSettings, ...defaults]) : values.modelSettings,
+    defaultModelId: values.defaultModelId || (next[0] ?? ""),
+  };
 }
 
 /** 移除模型及其参数；移除的是默认模型时改用第一个剩余模型。 */
@@ -143,18 +205,26 @@ export function setModelSettings(
 /**
  * 接口类型决定默认的思考与输出长度写法；换类型后这两项的覆盖值不再适用，一并恢复为默认。
  * `reset` 表示确实清除了已有的覆盖值，供界面提示。
+ * 思考写法被清除的模型，若 `defaultThinkingOf` 给出默认思考（未识别模型回到「不支持」），
+ * 就写回该默认，而不是落回客户端的通用写法；原本没有思考覆盖值的模型不受影响。
  */
 export function changeApiType(
   values: PresetFormValues,
   apiType: ProviderPresetApiType,
+  defaultThinkingOf?: DefaultThinkingOf,
 ): { values: PresetFormValues; reset: boolean } {
   if (apiType === values.apiType) return { values, reset: false };
   let reset = false;
   const modelSettings = new Map<string, HubModelSettings>();
   for (const [modelId, settings] of values.modelSettings) {
     const items = modifiedItems(settings);
-    reset ||= items.includes("thinking") || items.includes("outputMap");
-    const kept = restoreItem(restoreItem(settings, "thinking"), "outputMap");
+    const clearedThinking = items.includes("thinking");
+    reset ||= clearedThinking || items.includes("outputMap");
+    const restored = restoreItem(restoreItem(settings, "thinking"), "outputMap");
+    const reasoningLevel = clearedThinking
+      ? defaultThinkingOf?.({ modelId, apiType, baseUrl: values.baseUrl })
+      : undefined;
+    const kept = reasoningLevel ? { ...restored, reasoningLevel } : restored;
     if (Object.keys(kept).length > 0) modelSettings.set(modelId, kept);
   }
   return { values: { ...values, apiType, modelSettings }, reset };

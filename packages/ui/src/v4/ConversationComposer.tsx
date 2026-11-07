@@ -28,6 +28,14 @@ import {
 } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { buildComposerScopeKey } from "@/lib/composerScope.js";
+import {
+  resolveImageInputUnsupportedNotice,
+  resolveModelInputFormat,
+} from "@/lib/composerImageInputNotice.js";
+import {
+  resolveComposerModelSelectionNotice,
+  type ComposerModelSelectionNotice,
+} from "@/lib/composerModelSelectionNotice.js";
 import { countImageAttachments, getModelImageLimitIssue } from "@tcode/shared/model-image-limit";
 import { toast } from "@/components/ui/toast.js";
 import {
@@ -186,11 +194,20 @@ import { ConversationSelectionReferenceChip } from "@/v4/composer/ConversationSe
 import type { AttachmentPutFn } from "@/v4/composer/attachmentUpload.js";
 import { useScopedConversationTelemetrySupervisor } from "@/v4/telemetry/ConversationTelemetryAttachment.js";
 import type { ConversationPromptTelemetrySeed } from "@/v4/telemetry/conversationTelemetrySupervisor.js";
-import type { ComposerSubmissionConfig } from "@/v4/composer/composerSubmissionConfig.js";
+import type {
+  ComposerDraftConfig,
+  ComposerSubmissionConfig,
+} from "@/v4/composer/composerSubmissionConfig.js";
 import { buildV4ConversationPromptTelemetryExtraDetail } from "@/v4/telemetry/conversationPromptTelemetry.js";
 import { resolveAttachableShareContext } from "@/lib/conversationShareContext.js";
 
 const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = { status: "loading" };
+
+/** 草稿选型失效提示对应的文案 ID，见 composerModelSubmission.spec.md「选择失效提示」。 */
+const MODEL_SELECTION_NOTICE_MESSAGE_ID = {
+  "reasoning-level-changed": "chat.toolbar.model.notice.reasoningLevelChanged",
+  "model-unavailable": "chat.toolbar.model.notice.modelUnavailable",
+} as const satisfies Record<ComposerModelSelectionNotice, string>;
 
 export interface ConversationComposerSendOptions {
   /** MCP 页面或交互视图的输入来源；随同一输入事实持久化。 */
@@ -386,7 +403,7 @@ interface ConversationComposerProps {
   /** draft 态无 snapshot，但仍可 createSession 首发。 */
   draftMode?: boolean;
   /** renderer 当前草稿配置意图；只在 draftMode 下覆盖迟到的 prewarm projection。 */
-  draftConfig?: Partial<SessionConfigState>;
+  draftConfig?: ComposerDraftConfig;
   /** SessionPane 注入的完整 Draft owner；生产路径不再由编辑器直接覆盖持久记录。 */
   composerDraft: V4ComposerDraft;
   updateComposerContent: (
@@ -1412,12 +1429,7 @@ function ConversationComposerImpl({
           return;
         }
         const selectedModel = submission?.modelSelection ?? modelSelectionView?.effectiveSelection;
-        const inputFormat =
-          selectedModel &&
-          modelSelectionView?.providers
-            .find((item) => item.providerId === selectedModel.providerId)
-            ?.models.find((item) => item.modelId === selectedModel.modelId)?.config.properties
-            ?.inputFormat;
+        const inputFormat = resolveModelInputFormat(modelSelectionView, selectedModel);
         const imageIssue = getModelImageLimitIssue(
           inputFormat,
           countImageAttachments(readyAttachmentRefs),
@@ -1833,7 +1845,16 @@ function ConversationComposerImpl({
   );
 
   // ── 附件预览网格 ──
+  // 草稿里已选的模型或档位失效（受管模型被 Hub 改了档位或删除）时，发送按钮没有可提交的选型而
+  // 不可用；这里从目标 Host 的解析结果派生说明，不单独存状态，见 composerModelSubmission.spec.md。
+  const modelSelectionNotice = resolveComposerModelSelectionNotice(modelSelectionView);
   const composerAttachments = attachmentsApi.attachments;
+  // 当前模型明确不支持图片时，请求里的图片会被省略；这里从草稿状态派生提醒，不单独存状态。
+  const imageInputUnsupportedNotice = resolveImageInputUnsupportedNotice({
+    view: modelSelectionView,
+    selection: modelSelectionView?.effectiveSelection,
+    imageCount: composerAttachments.filter(isImageChatComposerAttachment).length,
+  });
   const orderedComposerAttachments = useMemo(() => {
     // 媒体组（图片/视频）优先、文件在后；组内保持添加顺序。
     const media: (typeof composerAttachments)[number][] = [];
@@ -1928,6 +1949,8 @@ function ConversationComposerImpl({
                   }
                   data-testid={testId(TID_V4_ATTACHMENT, attachment.id)}
                   data-upload-status={attachment.uploadStatus}
+                  // 图片、视频方块里没有文件名文字，多个附件时靠悬停提示核对是哪一个文件。
+                  title={isMediaAttachment ? attachment.filename : undefined}
                   className={
                     isMediaAttachment
                       ? "relative size-12 overflow-hidden rounded-lg bg-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:border after:border-border after:content-['']"
@@ -2546,10 +2569,48 @@ function ConversationComposerImpl({
             {intl.formatMessage({ id: followupFallbackMessageKey(followup.reasonCode) })}
           </p>
         ) : null}
+        {modelSelectionNotice ? (
+          <div
+            role="status"
+            data-model-selection-notice={modelSelectionNotice}
+            className="flex items-start gap-2 p-3 text-ui-base text-warning"
+          >
+            <InfoIcon className="mt-0.5 size-4 shrink-0" />
+            <span className="min-w-0 flex-1">
+              {intl.formatMessage({ id: MODEL_SELECTION_NOTICE_MESSAGE_ID[modelSelectionNotice] })}
+            </span>
+            {/* 不自动弹出菜单：Hub 同步通常发生在用户输入过程中，自动展开会抢走输入焦点。 */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 shrink-0 px-2"
+              disabled={disabled || runtimeBlocked}
+              onClick={() => handleConfigPickerOpenChange("model", true)}
+            >
+              {intl.formatMessage({ id: "chat.toolbar.model.notice.reselect" })}
+            </Button>
+          </div>
+        ) : null}
         {attachmentsApi.attachmentError ? (
           <p className="flex items-start gap-2 p-3 text-ui-base text-warning">
             <InfoIcon className="mt-0.5 size-4 shrink-0" />
             <span>{attachmentsApi.attachmentError}</span>
+          </p>
+        ) : null}
+        {imageInputUnsupportedNotice ? (
+          <p
+            role="status"
+            data-image-input-unsupported
+            className="flex items-start gap-2 p-3 text-ui-base text-warning"
+          >
+            <InfoIcon className="mt-0.5 size-4 shrink-0" />
+            <span>
+              {intl.formatMessage(
+                { id: "chat.attachments.imageInputUnsupported" },
+                { count: imageInputUnsupportedNotice.imageCount },
+              )}
+            </span>
           </p>
         ) : null}
       </div>

@@ -13,6 +13,7 @@ import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
+import { basenameFromPath } from "@/lib/chatAttachmentMetadata.js";
 import {
   readWorkspaceModelFallbackChain,
   workspaceModelFallbackKey,
@@ -86,6 +87,15 @@ export function ModelFallbackSetting({
         <p className="text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "settings.modelFallback.description" })}
         </p>
+        {/* 备用模型按项目保存：切换到另一个项目后列表为空是正常现象，这里写明当前列表属于哪个项目。 */}
+        {workspacePath ? (
+          <p className="text-ui-sm text-foreground-subtle">
+            {intl.formatMessage(
+              { id: "settings.modelFallback.scope" },
+              { project: basenameFromPath(workspacePath) },
+            )}
+          </p>
+        ) : null}
       </div>
       {workspaceKey ? (
         <div className="flex flex-col gap-2">

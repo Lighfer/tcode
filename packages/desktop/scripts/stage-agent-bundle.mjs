@@ -20,8 +20,14 @@ import {
 } from "node:fs";
 import { basename, resolve } from "node:path";
 import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "./official-content-plugin-assets.mjs";
+import {
+  resolveKoffiTargetPlatform,
+  stageKoffiIntoBundledAgents,
+} from "./koffi-package-assets.mjs";
 
 export const AGENT_BUNDLE_SOURCE_RELATIVE = "apps/tcode-cli/packages/cli/dist/tcode.cjs";
+// adapters 包声明了 koffi 依赖；从它出发解析已安装的 koffi，与 Job Object 代码的依赖来源一致。
+const KOFFI_PACKAGE_ROOT_RELATIVE = "apps/tcode-cli/packages/adapters";
 
 export function resolveAgentBundlePaths({ repoRoot, platformKey }) {
   const glmDir = resolve(repoRoot, "packages", "desktop", "bundled-agents", platformKey, "glm");
@@ -49,6 +55,17 @@ export function stageAgentBundle({ repoRoot, platformKey, log = console.log }) {
   rmSync(glmDir, { recursive: true, force: true });
   mkdirSync(glmDir, { recursive: true });
   copyFileSync(cliBundlePath, stagedBundlePath);
+  // tcode.cjs 把 koffi 作为 external；Windows 的进程树托管（Job Object）依赖它。
+  // 0.0.18 漏了这一步，安装包里没有 glm/node_modules，所有 MCP 进程树都退回逐条 taskkill。
+  const koffiTarget = resolveKoffiTargetPlatform(platformKey);
+  if (koffiTarget) {
+    const nativePath = stageKoffiIntoBundledAgents({
+      koffiPackageRoot: resolve(repoRoot, KOFFI_PACKAGE_ROOT_RELATIVE),
+      glmDir,
+      targetPlatform: koffiTarget,
+    });
+    log(`[stage:agent-bundle] staged koffi ${nativePath}`);
+  }
   stageOfficialContentPlugins({ glmDir, repoRoot, log });
   const meta = {
     runtime: "electron-node",

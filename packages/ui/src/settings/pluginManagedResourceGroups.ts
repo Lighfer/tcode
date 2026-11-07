@@ -96,6 +96,8 @@ export interface PluginMcpServerItem {
   serverRequestId?: string;
   status?: McpServerStatus;
   toolCount?: number;
+  /** 暴露给模型的工具定义的估算 token 数；缺省表示尚未测得，不是 0。 */
+  toolDefinitionTokens?: number;
 }
 
 interface PluginMcpServerGroup {
@@ -288,7 +290,13 @@ function mapPluginRuntimeStatus(
   snapshot: TCodeMcpServerStatusSnapshot | undefined,
 ): Pick<
   PluginMcpServerItem,
-  "authorization" | "error" | "failureKind" | "serverRequestId" | "status" | "toolCount"
+  | "authorization"
+  | "error"
+  | "failureKind"
+  | "serverRequestId"
+  | "status"
+  | "toolCount"
+  | "toolDefinitionTokens"
 > {
   if (!snapshot) {
     return {};
@@ -301,6 +309,7 @@ function mapPluginRuntimeStatus(
         authorization: snapshot.authorization,
         status: snapshot.status,
         toolCount: snapshot.toolCount,
+        toolDefinitionTokens: snapshot.toolDefinitionTokens,
       };
     case "disconnected":
       return {
@@ -310,6 +319,7 @@ function mapPluginRuntimeStatus(
         serverRequestId: snapshot.serverRequestId,
         status: snapshot.status,
         toolCount: snapshot.toolCount,
+        toolDefinitionTokens: snapshot.toolDefinitionTokens,
       };
     case "failed":
       return {
@@ -318,6 +328,7 @@ function mapPluginRuntimeStatus(
         serverRequestId: snapshot.serverRequestId,
         status: "error",
         toolCount: snapshot.toolCount,
+        toolDefinitionTokens: snapshot.toolDefinitionTokens,
       };
     case "disabled":
       return {
@@ -326,6 +337,7 @@ function mapPluginRuntimeStatus(
         serverRequestId: snapshot.serverRequestId,
         status: "unknown",
         toolCount: snapshot.toolCount,
+        toolDefinitionTokens: snapshot.toolDefinitionTokens,
       };
     case "untrusted":
       return {
@@ -334,6 +346,7 @@ function mapPluginRuntimeStatus(
         serverRequestId: snapshot.serverRequestId,
         status: "unknown",
         toolCount: snapshot.toolCount,
+        toolDefinitionTokens: snapshot.toolDefinitionTokens,
       };
   }
 }

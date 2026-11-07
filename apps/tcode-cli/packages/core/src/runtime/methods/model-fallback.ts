@@ -1,3 +1,4 @@
+import type { ModelCatalogEntry, ModelSelection } from "@tcode/contracts";
 import {
   MODEL_FALLBACK_CHAIN_LIMIT,
   normalizeModelFallbackChain,
@@ -59,6 +60,99 @@ export function selectNextModelFallback(input: {
 }
 
 export { MODEL_FALLBACK_CHAIN_LIMIT, normalizeModelFallbackChain };
+
+/**
+ * 备用模型沿用主模型的思考档位；备用模型不支持该档位时取它声明的最高档，
+ * 与用户主动选模型时补齐档位的规则一致。备用模型没有声明任何档位时返回 undefined。
+ */
+export function pickFallbackReasoningLevel(input: {
+  primaryLevel: string | undefined;
+  backupLevels: readonly string[];
+}): string | undefined {
+  if (input.primaryLevel !== undefined && input.backupLevels.includes(input.primaryLevel)) {
+    return input.primaryLevel;
+  }
+  return input.backupLevels.at(-1);
+}
+
+/** 一次备用模型启用的计划：交给模型工厂的选型，以及目录里已能确认的不可用原因。 */
+export interface FallbackSelectionPlan {
+  /**
+   * 完整选型。模型工厂要求选型必须带思考档位，缺档位会直接拒绝创建；
+   * 备用链只保存供应商与模型，修复前正是因为没有补档位，备用模型一次都没有启用成功。
+   */
+  selection: ModelSelection;
+  /** 补齐后的实际档位，日志与会话事件使用同一个值。 */
+  reasoningLevel: string | undefined;
+  /** 目录已确认备用模型不可用时的中文原因；存在时不应再尝试创建。 */
+  unavailableReason?: string;
+}
+
+/**
+ * 为备用模型生成启用选型。
+ * `catalog` 是 `ModelCatalogPort.listModels()` 的现读视图；宿主没有提供目录端口时为 undefined，
+ * 此时只能沿用主模型当前档位，备用模型是否接受由创建结果判断。
+ */
+export function planFallbackSelection(input: {
+  target: ModelFallbackRef;
+  primaryReasoningLevel: string | undefined;
+  catalog: readonly ModelCatalogEntry[] | undefined;
+}): FallbackSelectionPlan {
+  const { target, primaryReasoningLevel, catalog } = input;
+  const entry = catalog?.find(
+    (item) => item.providerId === target.providerId && item.modelId === target.modelId,
+  );
+  const reasoningLevel = entry
+    ? pickFallbackReasoningLevel({
+        primaryLevel: primaryReasoningLevel,
+        backupLevels: entry.reasoningLevels,
+      })
+    : primaryReasoningLevel;
+  const selection: ModelSelection = {
+    providerId: target.providerId,
+    modelId: target.modelId,
+    ...(reasoningLevel === undefined ? {} : { options: { reasoningLevel } }),
+  };
+
+  if (catalog && !entry) {
+    return {
+      selection,
+      reasoningLevel,
+      unavailableReason: "不在当前可选的模型列表中，可能已被删除或停用",
+    };
+  }
+  if (entry?.disabledReason) {
+    return {
+      selection,
+      reasoningLevel,
+      unavailableReason: `当前不可选用（${entry.disabledReason}）`,
+    };
+  }
+  return { selection, reasoningLevel };
+}
+
+/** 链里一个无法启用的备用模型及原因。 */
+export interface FallbackFailure {
+  providerId: string;
+  modelId: string;
+  reason: string;
+}
+
+/** 汇总链里每个无法启用的备用模型，作为追加到原错误消息末尾的一行提示。 */
+export function formatFallbackFailureNote(failures: readonly FallbackFailure[]): string {
+  const items = failures.map((item) => `${item.providerId}/${item.modelId}（${item.reason}）`);
+  return `备用模型未能启用：${items.join("；")}`;
+}
+
+/**
+ * 把备用模型无法启用的原因追加到最终要展示的错误消息末尾，同一条提示只追加一次。
+ * 非 Error 值没有可写的 message，保持原样；不能为了提示另抛错误掩盖原失败。
+ */
+export function appendFallbackFailureNote(error: unknown, note: string): void {
+  if (!(error instanceof Error)) return;
+  if (error.message.includes(note)) return;
+  error.message = `${error.message}\n${note}`;
+}
 
 function reasonFromStatusCode(statusCode: number | undefined): string | null {
   if (statusCode === 429) return "rate_limited";

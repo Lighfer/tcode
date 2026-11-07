@@ -41,6 +41,7 @@ import { getMainLaunchPartialMarks } from "./desktopLaunchMarks.js";
 import { BroadcastHub } from "./broadcastHub.js";
 import type { TaskRealtimeBus } from "./taskRealtimeBus.js";
 import { createHostLogRelay } from "./hostLogRelay.js";
+import { notifyWindowHostExit } from "./desktopHostExitNotice.js";
 import {
   registerHostAgentProcess,
   registerHostProcess,
@@ -658,12 +659,25 @@ export function spawnHostProcess(
       dependencies.broadcastHub.unregister(windowId);
     }
     unregisterHostProcess(label);
+    let registeredAsWindowLocalHost = false;
     for (const [wcId, process] of dependencies.windowHostProcessMap) {
       if (process === child) {
         dependencies.windowHostProcessMap.delete(wcId);
+        registeredAsWindowLocalHost = true;
         break;
       }
     }
+    // 窗口本地服务意外退出时，界面此前没有任何提示，窗口表现为点什么都没有反应。
+    // 主动回收由 disposeHostProcess 在调用时登记，其清除标记的退出监听器晚于本监听器注册，
+    // 所以此处 disposingHostProcesses 仍能识别主动回收的进程。
+    notifyWindowHostExit({
+      win,
+      label,
+      exitCode: code,
+      intentional: disposingHostProcesses.has(child),
+      registeredAsWindowLocalHost,
+      logger: dependencies.logger,
+    });
   });
 
   return child;

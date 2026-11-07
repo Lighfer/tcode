@@ -3,8 +3,9 @@ import { create } from "zustand";
 import type { ConversationShareAccessMode, ConversationShareRejection } from "@tcode/shared";
 import type { ConversationShareFailureIssue } from "@tcode/services";
 
-export const DEFAULT_CONVERSATION_SHARE_ACCESS_MODE: ConversationShareAccessMode =
-  "public_importable";
+// 默认取暴露面最小的「仅自己可见」：对外开放必须由用户在弹层里显式改选，
+// 而不是勾选披露确认之后顺带就把链接发给所有拿到链接的人。
+export const DEFAULT_CONVERSATION_SHARE_ACCESS_MODE: ConversationShareAccessMode = "private";
 
 export interface ConversationShareAttempt {
   key: string;

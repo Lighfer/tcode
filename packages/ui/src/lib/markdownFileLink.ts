@@ -176,6 +176,104 @@ function resolveContainedWorkspaceRelativePath(
   return joinFilePath(workspacePath, normalizedRelativePath.replaceAll("/", separator));
 }
 
+/**
+ * 取文档相对工作区根的路径；文档不在工作区内时返回 null。
+ * Windows 盘符路径大小写不敏感：同一个文件在文件树与工作区设置里的盘符大小写可能不同，
+ * 只在比较前缀时忽略大小写，返回值保留文档原有写法。
+ */
+function toWorkspaceRelativeDocumentPath(
+  documentPath: string,
+  workspacePath: string,
+): string | null {
+  const normalizedDocument = documentPath.replace(/\\/g, "/");
+  const normalizedWorkspace = workspacePath.replace(/\\/g, "/").replace(/\/+$/, "");
+  const isWindowsPath =
+    /^[a-zA-Z]:/.test(normalizedWorkspace) || normalizedWorkspace.startsWith("//");
+  const comparableDocument = isWindowsPath ? normalizedDocument.toLowerCase() : normalizedDocument;
+  const comparableWorkspace = isWindowsPath
+    ? normalizedWorkspace.toLowerCase()
+    : normalizedWorkspace;
+  if (!comparableDocument.startsWith(`${comparableWorkspace}/`)) {
+    return null;
+  }
+
+  return normalizedDocument.slice(normalizedWorkspace.length + 1);
+}
+
+/**
+ * 计算 Markdown 文件所在目录相对工作区根的路径（`/` 分隔，工作区根目录返回空串）。
+ *
+ * 文件预览里的相对链接和图片按文档所在目录解析；聊天消息没有“所在文件”，不使用本函数。
+ * 文档在工作区外、路径越过工作区根，或缺少文档路径、工作区路径（绝对路径时必需）时返回
+ * undefined，调用方保持按工作区根解析。
+ */
+export function resolveMarkdownDocumentBaseDirectory(
+  workspacePath: string | undefined,
+  documentPath: string | undefined,
+): string | undefined {
+  if (!documentPath) {
+    return undefined;
+  }
+
+  let relativeDocumentPath: string | null;
+  if (isAbsoluteFilePath(documentPath)) {
+    relativeDocumentPath = workspacePath
+      ? toWorkspaceRelativeDocumentPath(documentPath, workspacePath)
+      : null;
+  } else {
+    relativeDocumentPath = documentPath;
+  }
+  if (relativeDocumentPath === null) {
+    return undefined;
+  }
+
+  const normalizedPath = normalizeWorkspaceRelativeFilePath(relativeDocumentPath);
+  if (normalizedPath === null) {
+    return undefined;
+  }
+
+  const lastSeparatorIndex = normalizedPath.lastIndexOf("/");
+  return lastSeparatorIndex < 0 ? "" : normalizedPath.slice(0, lastSeparatorIndex);
+}
+
+/**
+ * 把文档相对目标改写成工作区根相对目标（`./a/b.png`），交给既有的文件链接解析链路。
+ *
+ * 外链、锚点、绝对路径、`~/` 路径、`file://` 等不是本地相对路径，返回 null；
+ * 解析后越过工作区根的目标也返回 null，保持不可解析，不去猜测其他位置。
+ * 保留 `:行号[:列号]` 后缀，文件链接点击后仍能定位到行。
+ */
+export function rebaseMarkdownRelativeTarget(baseDirectory: string, href: string): string | null {
+  const parsedTarget = parseMarkdownFileLinkTarget(href);
+  const targetPath = parsedTarget.path;
+  if (
+    !targetPath ||
+    targetPath.startsWith("/") ||
+    targetPath.startsWith("#") ||
+    targetPath.startsWith("~") ||
+    // 含 http:、mailto:、data: 等协议，也含 `C:/` 这样的盘符绝对路径。
+    /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(targetPath)
+  ) {
+    return null;
+  }
+
+  const rebasedPath = normalizeWorkspaceRelativeFilePath(
+    baseDirectory ? `${baseDirectory}/${targetPath}` : targetPath,
+  );
+  if (!rebasedPath) {
+    return null;
+  }
+
+  if (parsedTarget.lineNumber === null) {
+    return `./${rebasedPath}`;
+  }
+  if (parsedTarget.columnNumber === null) {
+    return `./${rebasedPath}:${parsedTarget.lineNumber}`;
+  }
+
+  return `./${rebasedPath}:${parsedTarget.lineNumber}:${parsedTarget.columnNumber}`;
+}
+
 export function parseMarkdownFileLinkTarget(href: string): ParsedMarkdownFileLink {
   // 只在路径归一化阶段解码一次；入口提前 decode 会让 `%2520` 变成 `%20`，
   // 再由 normalizeMarkdownFilePath 解码成空格，破坏文件名中的字面 percent-escape。

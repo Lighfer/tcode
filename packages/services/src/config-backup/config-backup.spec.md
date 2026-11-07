@@ -29,6 +29,7 @@ WebDAV
 - WebDAV 连接（URL / 用户名 / 远端文件名）可写进 settings；密码只进 `ICredentialService`。
 - 远端已有同名文件时，上传必须带 `overwrite: true`，否则拒绝。
 - 桌面 Local Host 提供真实服务；远程 workspace 集合只提供 local-only 拒绝桩。
+- 备份服务的错误原文保持英文并带稳定 code；界面按 code（解密失败、包格式无效、口令过短）显示中文说明，其余错误（磁盘、网络等）保持底层原文，不掩盖真实原因。
 
 ## 所有者
 
@@ -37,7 +38,7 @@ WebDAV
 ## 验收
 
 - 导出后再导入（同一口令）恢复供应商 API Key 与可迁移设置
-- 错误口令导入失败，本机配置不变
+- 错误口令导入失败，本机配置不变；界面提示为中文说明，不夹带 `Failed to decrypt backup package` 英文原文（`configBackupErrorMessage.test.ts`）
 - 导出包不含 `dataBaseDir`、`recentProjects`、会话字段
 - WebDAV 上传在远端已存在且未确认覆盖时失败
 - 远程 workspace 调用返回 `CONFIG_BACKUP_LOCAL_ONLY`

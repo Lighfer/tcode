@@ -27,6 +27,7 @@ import {
   readHubSkillResponse,
   skillDigest,
 } from "@tcode/shared/hub-skills-node";
+import { createServiceLogger, type ServiceLogger } from "../logger/serviceLogger.js";
 
 interface Receipt extends HubSkillInstalled {
   manifest: ReturnType<typeof hubSkillManifestSchema.parse>;
@@ -47,23 +48,47 @@ async function exists(path: string): Promise<boolean> {
   );
 }
 
-/** 用户技能唯一安装所有者；版本目录不可变，目录链接的原子替换是激活点。 */
+/** 版本目录名为 `<技能 id>-<UUID>`；UUID 固定 36 位，与安装事务记录里的 token 一致。 */
+const VERSION_DIRECTORY_TOKEN_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+function isVersionDirectoryName(name: string): boolean {
+  const separator = name.length - 37;
+  return (
+    separator > 0 &&
+    name[separator] === "-" &&
+    VERSION_DIRECTORY_TOKEN_PATTERN.test(name.slice(separator + 1)) &&
+    hubSkillIdSchema.safeParse(name.slice(0, separator)).success
+  );
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 用户技能唯一安装所有者；版本目录不可变，目录链接的原子替换是激活点。
+ * 没有任何技能入口引用的版本目录（卸载、升级及历史遗留）在写操作后回收，规则见 hubSkillInstaller.spec.md。
+ */
 export class HubSkillInstaller {
   readonly home: string;
   readonly root: string;
   readonly skills: string;
+  private readonly logger: ServiceLogger;
   constructor(
     private readonly options: {
       home?: string;
       endpoint?: () => string;
       request?: typeof fetch;
       platform?: string;
+      logger?: ServiceLogger;
     } = {},
   ) {
     this.home =
       options.home ?? process.env.HOME?.trim() ?? process.env.USERPROFILE?.trim() ?? homedir();
     this.root = join(this.home, ".tcode", "hub-skills");
     this.skills = join(this.home, ".tcode", "skills");
+    this.logger = options.logger ?? createServiceLogger("hub-skill-installer");
   }
   private endpoint() {
     return new URL(this.options.endpoint?.() ?? resolveRuntimeTCodeEndpointOrigin()).origin;
@@ -233,6 +258,8 @@ export class HubSkillInstaller {
         } finally {
           await this.recover();
         }
+        // 只有 try 正常结束（已提交）才会走到这里；安装失败回滚时旧版本目录必须保留。
+        await this.pruneVersions();
       },
       { lockMaxWaitMs: 360000 },
     );
@@ -243,6 +270,72 @@ export class HubSkillInstaller {
       await this.recover();
       if (!(await this.receipt(id))) throw new Error("该技能不由 Hub 市场管理");
       await unlink(join(this.skills, id));
+      await this.pruneVersions();
     });
+  }
+
+  /**
+   * 回收没有任何技能入口引用的版本目录。调用方必须持有安装锁且已完成 recover()，
+   * 此时不存在进行中的安装事务，未被引用的版本目录一定是卸载、升级或旧版本遗留的残留。
+   * 回收是尽力而为：无法确认引用关系时一个目录都不删；单个目录删除失败（例如旧版本进程仍占用文件）
+   * 只记告警，不让已成功的安装或卸载失败，下一次写操作时重试。
+   */
+  private async pruneVersions(): Promise<void> {
+    const versionsRoot = join(this.root, "versions");
+    try {
+      const candidates = (await readdir(versionsRoot)).filter(isVersionDirectoryName);
+      if (candidates.length === 0) return;
+      const referenced = await this.referencedVersionDirectories(versionsRoot);
+      for (const name of candidates) {
+        if (referenced.has(name.toLowerCase())) continue;
+        const path = join(versionsRoot, name);
+        try {
+          // 链接和同名文件不是版本目录，不能当作残留删除。
+          if (!(await lstat(path)).isDirectory()) continue;
+          await rm(path, { recursive: true, force: true });
+          this.logger.info(undefined, "hub skill stale version directory removed", { path });
+        } catch (error) {
+          this.logger.warn(undefined, "hub skill stale version directory removal failed", {
+            path,
+            error: describeError(error),
+          });
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      this.logger.warn(undefined, "hub skill version directory prune skipped", {
+        versionsRoot,
+        error: describeError(error),
+      });
+    }
+  }
+
+  /**
+   * 返回被 `~/.tcode/skills` 下目录链接引用的版本目录名（小写）。
+   * 用 versions 目录的真实路径比较链接目标，避免用户目录本身位于链接或短路径别名之下时误判为“无人引用”；
+   * 任何链接无法解析（悬空链接除外）都向上抛出，由调用方放弃本次回收。
+   */
+  private async referencedVersionDirectories(versionsRoot: string): Promise<Set<string>> {
+    const realVersionsRoot = await realpath(versionsRoot);
+    const entries = await readdir(this.skills).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    const referenced = new Set<string>();
+    for (const entry of entries) {
+      const entryPath = join(this.skills, entry);
+      if (!(await lstat(entryPath)).isSymbolicLink()) continue;
+      const target = await realpath(entryPath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return null;
+        throw error;
+      });
+      if (target === null || !within(realVersionsRoot, target)) continue;
+
+      // 链接指向 versions 下的某个版本目录；指向 versions 根目录本身时没有版本名，不引用任何版本目录。
+      const versionName = relative(realVersionsRoot, target).split(/[\\/]/u)[0];
+      if (!versionName) continue;
+      referenced.add(versionName.toLowerCase());
+    }
+    return referenced;
   }
 }

@@ -24,6 +24,10 @@ export function buildRemoteWorkspaceSessionServices(
     // 分享使用本地登录/API，但 Rows 与文件必须绑定当前远端 connection scope。
     conversationShareService: remoteServices.conversationShareService,
     fileWatcherService: remoteServices.fileWatcherService,
+    // 项目树属于连接所在的 Host。此前沿用本机 base 服务，远端来源读到的是本机项目树：
+    // 本机任务在远端分组下重复出现，保留目录迁移在本机报 project.remote-migration-only，
+    // 远端新建的任务也进不了侧栏。旧端没有该服务时保持缺失，由侧栏回到旧目录列表。
+    projectService: remoteServices.projectService,
     // Provider/Model 事实属于目标 Environment；不能因 merge 先展开 baseServices 而回落到本地。
     modelSelectionService: remoteServices.modelSelectionService,
     providerSettingsService: remoteServices.providerSettingsService,

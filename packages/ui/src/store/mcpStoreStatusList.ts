@@ -62,6 +62,7 @@ export function mergeMcpServerStatusSnapshots(
           status: "error",
           failureKind: "status_unavailable",
           toolCount: undefined,
+          toolDefinitionTokens: undefined,
         };
       }
       return server;
@@ -75,6 +76,7 @@ export function mergeMcpServerStatusSnapshots(
       failureKind: mapped.failureKind,
       serverRequestId: mapped.serverRequestId,
       toolCount: snapshot.toolCount,
+      toolDefinitionTokens: snapshot.toolDefinitionTokens,
       workspaceTrust: snapshot.workspaceTrust,
       changed: false,
       lastConnected:

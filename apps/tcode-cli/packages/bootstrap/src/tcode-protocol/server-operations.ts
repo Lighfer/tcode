@@ -1463,13 +1463,13 @@ interface ActivatedSessionForResume {
 export async function activateSessionForResume(
   context: TCodeProtocolAgentServerContext,
   params: TCodeSessionResumeParams,
-  options: { reusePersistedMessages?: boolean; retryInitialization?: boolean } = {},
+  options: { reusePersistedMessages?: boolean } = {},
 ): Promise<ActivatedSessionForResume> {
   await validateSessionActivationWorkspace(context, params.sessionId, params.workspace);
   const lifecycle = context.sessionLifecycle;
   if (!lifecycle) return activateSessionRuntime(context, params, options);
-  if (options.retryInitialization && lifecycle.getState(params.sessionId).state === "faulted")
-    await lifecycle.dispose(params.sessionId);
+  // 上次关闭失败停在 faulted 的会话，由 lifecycle.initialize 在预检之后重试保留的释放动作；
+  // 这里不再另做一次显式关闭，避免出现第二条与原释放语义不同的关闭路径。
   let activated: ActivatedSessionForResume | undefined;
   const record = await lifecycle.initialize(
     params.sessionId,

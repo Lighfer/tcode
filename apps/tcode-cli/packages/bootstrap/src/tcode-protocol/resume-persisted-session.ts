@@ -7,12 +7,15 @@ import { activateSessionForResume } from "./server-operations.js";
 export function createPersistedSessionResumer(
   context: TCodeProtocolAgentServerContext,
 ): NonNullable<V4GatewayHost["resumePersistedSession"]> {
-  return async (sessionId, resumeThoughtLevel, workspace, additionalDirectories, retryInitialization) => {
+  return async (sessionId, resumeThoughtLevel, workspace, additionalDirectories) => {
     const persisted = await context.deps.sessionStore?.getSession(sessionId as SessionId);
     const active = context.sessions.get(sessionId);
     // 新会话首次活动前没有SQL行；仅投影失败时仍应复用已经ready的真实物理实例。
-    const liveUnpersisted = active?.app.sessionId === sessionId && !active.retiring &&
-      active.app.runtime.isSessionPersisted() === false && context.sessionLifecycle?.isReady(sessionId);
+    const liveUnpersisted =
+      active?.app.sessionId === sessionId &&
+      !active.retiring &&
+      active.app.runtime.isSessionPersisted() === false &&
+      context.sessionLifecycle?.isReady(sessionId);
     if (!persisted && !liveUnpersisted) {
       context.logger?.warn("冷恢复未找到已持久化会话", {
         activeSessionCount: context.sessions.size,
@@ -31,7 +34,7 @@ export function createPersistedSessionResumer(
         ...(resumeThoughtLevel ? { thoughtLevel: resumeThoughtLevel } : {}),
         ...(additionalDirectories !== undefined ? { additionalDirectories } : {}),
       },
-      { reusePersistedMessages: true, retryInitialization },
+      { reusePersistedMessages: true },
     );
     return { status: "resumed", persistedMessages: activated.persistedMessages };
   };

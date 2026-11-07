@@ -11,6 +11,7 @@ import { cn } from "@/components/lib/utils.js";
 import { formatWorkflowArgValue } from "@/ToolCallBlocks/renderers/createWorkflowInput.js";
 import {
   readSaveWorkflowInput,
+  resolveSaveWorkflowTitleId,
   SaveWorkflowOverwriteBadge,
   type WorkflowArgDeclaration,
 } from "@/ToolCallBlocks/renderers/save-workflow.js";
@@ -128,11 +129,7 @@ export function SaveWorkflowPermissionBlock({ request }: { request: TCodePermiss
 
   // 覆盖与新建是两句**不同的问句**，不是同一句话加个标记：用户要在读第一行时就知道
   // 这次操作会不会替换掉已经存在的东西。
-  const title = intl.formatMessage({
-    id: input.overwrite
-      ? "chat.permission.workflow.save.overwriteTitle"
-      : "chat.permission.workflow.save.title",
-  });
+  const title = intl.formatMessage({ id: resolveSaveWorkflowTitleId(input) });
   const fallbackName = intl.formatMessage({ id: "chat.toolCall.workflow.fallbackName" });
   const overwriteLabel = intl.formatMessage({ id: "chat.toolCall.workflow.save.overwrite" });
   const overwriteHint = intl.formatMessage({ id: "chat.permission.workflow.save.overwriteHint" });

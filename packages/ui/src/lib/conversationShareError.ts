@@ -303,6 +303,26 @@ export function resolveConversationShareIssueMessageId(
   return ISSUE_MESSAGE_IDS[issue.code] ?? ISSUE_MESSAGE_IDS.unknown;
 }
 
+/** 这些 code 表示分享服务本身连不上或不可用，与对话内容无关。 */
+const SERVICE_CONNECTION_ISSUE_CODES: ReadonlySet<ConversationShareFailureIssue["code"]> = new Set([
+  "network",
+  "service_unavailable",
+  "connection_unavailable",
+  "service_unreachable",
+]);
+
+/**
+ * 阻断问题是否全部来自分享服务连接故障。
+ * 全部是连接故障时，预检摘要不能写成“有内容无法分享”，否则用户会去检查对话内容而不是服务状态。
+ */
+export function isConversationShareConnectionIssueOnly(
+  issues: readonly ConversationShareFailureIssue[],
+): boolean {
+  return (
+    issues.length > 0 && issues.every((issue) => SERVICE_CONNECTION_ISSUE_CODES.has(issue.code))
+  );
+}
+
 /**
  * 非阻断提示用独立文案：issue 版是「请确认文件仍存在后重试」的阻断语气，
  * warning 版要表达「已跳过、发布照常完成」。

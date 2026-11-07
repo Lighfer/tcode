@@ -12,17 +12,17 @@ import {
 } from "./node-fallback.js";
 export { createMcpNodeFallbackProvider, type McpNodeFallbackProvider } from "./node-fallback.js";
 import { createMcpAppConnectionIdentity } from "./connection-config.js";
+import { nextToolTableVersion } from "./tool-table-version.js";
+import { estimateMcpToolDefinitionTokens } from "./tool-definition-tokens.js";
 import { resolveHostNodeRuntime, resolvePluginNodeCommand } from "../host-node-runtime.js";
+import { classifyMcpConnectionFailure, describeMcpConnectionFailure } from "./http-diagnostics.js";
 import {
   Client,
   ClientCredentialsProvider,
   computeScopeUnion,
   ProtocolError,
-  SdkError,
-  SdkErrorCode,
   SSEClientTransport,
   StreamableHTTPClientTransport,
-  UnsupportedProtocolVersionError,
   type AuthProvider,
   type OAuthClientProvider,
   type VersionNegotiationMode,
@@ -81,12 +81,15 @@ import {
 } from "./network.js";
 import { loadCredentialPair } from "./oauth-credentials.js";
 import {
+  McpOAuthNotAdvertisedError,
+  runMcpInteractiveAuthorizationWithDiagnosis,
+} from "./oauth-diagnosis.js";
+import {
   classifyInteractiveAuthorizationTrigger,
   type InteractiveAuthorizationTrigger,
 } from "./oauth-errors.js";
 import {
   MCP_OAUTH_AUTHORIZATION_TRANSACTION_TTL_MS,
-  runMcpInteractiveAuthorization,
   type McpInteractiveAuthorizationOutcome,
 } from "./oauth-interactive.js";
 import { createMcpOAuthTokenProvider } from "./oauth-provider.js";
@@ -105,7 +108,7 @@ import {
   type McpConnectionContext,
   type McpConnectionPool,
 } from "./pool.js";
-import { terminateMcpStdioProcessTree } from "./process-tree.js";
+import { terminateStdioTransportProcessTree } from "./stdio-process-tree-cleanup.js";
 import { McpResourceSubscriptionRegistry } from "./resource-subscriptions.js";
 import { ProcessTreeStdioClientTransport } from "./stdio-transport.js";
 import type { McpTelemetryTracker } from "./telemetry.js";
@@ -303,8 +306,11 @@ class NodeMcpAdapter implements McpPort {
   private readonly notifications?: McpNotificationPort;
   /** 资源订阅登记表 serverName → uri → subscriberKey；唯一 owner，连接层计数。 */
   private readonly resourceSubscriptions = new McpResourceSubscriptionRegistry();
-  /** tools/list_changed 累计次数，runtime 按此判断是否需要重注册。 */
-  private toolListRevisionCounter = 0;
+  /**
+   * 工具表版本：创建、服务器连接成功（含迟到的后台连接）、收到 tools/list_changed 时各取一个新的
+   * 进程内版本戳，runtime 按此判断是否需要重注册。规则见 pool-lifecycle.spec.md「工具表版本」。
+   */
+  private toolTableVersion = nextToolTableVersion();
   /** 每个 server 当前正在执行的工具调用 trace；elicitation 借此归属到会话 / 工具行。 */
   private readonly activeCallTraces = new Map<string, McpElicitationTrace>();
 
@@ -530,7 +536,7 @@ class NodeMcpAdapter implements McpPort {
   }
 
   toolListRevision(): number {
-    return this.toolListRevisionCounter;
+    return this.toolTableVersion;
   }
 
   async listTools(): Promise<McpToolDescriptor[]> {
@@ -549,7 +555,11 @@ class NodeMcpAdapter implements McpPort {
               record.config.auth?.type === TCODE_OFFICIAL_MCP_AUTH_TYPE,
           ),
         );
-        record.status = { ...record.status, toolCount: record.tools.length };
+        record.status = {
+          ...record.status,
+          toolCount: record.tools.length,
+          toolDefinitionTokens: estimateMcpToolDefinitionTokens(record.tools),
+        };
         record.toolsStale = false;
         this.logger?.info("MCP tool list refreshed after list_changed", {
           event: "mcp.tools.refreshed",
@@ -778,7 +788,7 @@ class NodeMcpAdapter implements McpPort {
     typed.setNotificationHandler(MCP_NOTIFICATION_TOOLS_LIST_CHANGED, () => {
       const record = this.records.get(serverName);
       if (record) record.toolsStale = true;
-      this.toolListRevisionCounter += 1;
+      this.toolTableVersion = nextToolTableVersion();
       this.notifications?.onNotification({ kind: "toolListChanged", serverName });
     });
     typed.setNotificationHandler(MCP_NOTIFICATION_RESOURCES_UPDATED, (notification) => {
@@ -1391,6 +1401,7 @@ class NodeMcpAdapter implements McpPort {
       config: input.config,
       status: this.createStatus(input.config, "connecting", {
         toolCount: input.record.tools.length,
+        toolDefinitionTokens: estimateMcpToolDefinitionTokens(input.record.tools),
       }),
       // 运行期工具已经向 core 广告；恢复期间保留 descriptor，避免设置页/借用端口误判工具消失。
       tools: input.record.tools,
@@ -1452,7 +1463,7 @@ class NodeMcpAdapter implements McpPort {
                 `MCP server ${input.name} OAuth authorization is still in progress; complete it in the browser and reconnect`,
               )
             : outcome.error,
-        failureKind: "oauth_authorization_failed",
+        failureKind: resolveAuthorizationFailureKind(outcome),
         generation: input.generation,
         name: input.name,
         startedAt,
@@ -1670,6 +1681,7 @@ class NodeMcpAdapter implements McpPort {
       const status = this.createStatus(config, "connected", {
         protocolEra: negotiatedProtocolEra,
         toolCount: tools.length,
+        toolDefinitionTokens: estimateMcpToolDefinitionTokens(tools),
       });
       if (!this.isCurrentConnection(name, generation)) {
         await this.closeClientAndTransport(name, client, transport);
@@ -1685,6 +1697,9 @@ class NodeMcpAdapter implements McpPort {
         tools,
         transport,
       });
+      // 连接成功才推进版本：超出调用方等待预算的迟到连接也在这里提交，
+      // runtime 据此在下一次模型请求前登记迟到的工具；失败路径不推进。
+      this.toolTableVersion = nextToolTableVersion();
       // A3：重连（同一 adapter 实例）后按登记表重放订阅；首次连接登记表为空，直接跳过。
       await this.replayResourceSubscriptions(name, client, signal);
       const mcpTransportPid = getStdioTransportPid(transport);
@@ -1797,7 +1812,7 @@ class NodeMcpAdapter implements McpPort {
                   `MCP server ${name} OAuth authorization is still in progress; complete it in the browser and reconnect`,
                 )
               : outcome.error,
-          failureKind: "oauth_authorization_failed",
+          failureKind: resolveAuthorizationFailureKind(outcome),
           generation,
           getRecentStderr,
           listToolsDurationMs,
@@ -1805,16 +1820,13 @@ class NodeMcpAdapter implements McpPort {
           startedAt,
         });
       }
-      // `protocol_negotiation_failed` 枚举与 UI 文案在 shared/i18n 里早已存在，但 adapter
-      // 侧一直没有产出方——auto/pin 模式下 SDK 的 server/discover probe 硬失败（典型：飞书项目
-      // MCP 对未知方法回 HTTP 200 + id:null 的非标 JSON-RPC error，body 过不了
-      // JSONRPCMessageSchema）会一路落到默认 failureKind "network_unreachable"，设置页因此
-      // 显示误导性的"网络不可达"。这里按结构化错误类型（SdkErrorCode / isInstance）识别 SDK
-      // 协商失败并产出正确分类，不依赖错误文本；withTimeout 不包装错误（timeout.ts 只透传
-      // reject），cause 链仅作防御性兜底。
-      const negotiationFailureKind = isProtocolNegotiationFailure(error)
-        ? ("protocol_negotiation_failed" as const)
-        : undefined;
+      // 失败分类按结构化信息（HTTP 状态码、SDK 错误码、cause 链）判定，规则见 http-diagnostics.spec.md：
+      // 此前 SDK 版本协商探测的网络错误和 5xx 都被归为"协议协商失败"，401、403、404 等又落到默认的"网络不可达"。
+      // 连上之后列工具失败仍是 tool_list_failed，不被状态码分类覆盖。
+      const classifiedFailureKind =
+        failureKind === "tool_list_failed"
+          ? undefined
+          : classifyMcpConnectionFailure(error, config.type);
       return this.failConnection({
         client,
         config,
@@ -1826,7 +1838,7 @@ class NodeMcpAdapter implements McpPort {
         name,
         startedAt,
         transport,
-        failureKind: negotiationFailureKind ?? failureKind,
+        failureKind: classifiedFailureKind ?? failureKind,
       });
     }
   }
@@ -1867,7 +1879,7 @@ class NodeMcpAdapter implements McpPort {
           input.trigger.requiredScope,
         );
       }
-      return await runMcpInteractiveAuthorization({
+      return await runMcpInteractiveAuthorizationWithDiagnosis({
         adapterInstanceId: this.adapterInstanceId,
         config: input.oauthConfig,
         credentialStore,
@@ -1933,7 +1945,8 @@ class NodeMcpAdapter implements McpPort {
       startedAt,
       transport,
     } = input;
-    const message = error instanceof Error ? error.message : String(error);
+    // HTTP、SSE 在 SDK 原文后追加底层原因（连接被拒绝的地址与端口等），界面详情与日志共用。
+    const message = describeMcpConnectionFailure(error, config.type);
     // 官方 MCP 鉴权失败的稳定分类必须落进日志：failConnection 原先只记
     // error.message，而多数分类并不出现在 message 文本里（只有 auth-port 那条带上了），
     // 导致 official_mcp_origin_untrusted / official_auth_rejected 等在生产日志里 grep 不到。
@@ -2010,33 +2023,37 @@ class NodeMcpAdapter implements McpPort {
       // Hub 插件与内置插件共用当前 Host 的解释器；无需终端另装 Node。
       const launch = resolvePluginNodeCommand(config, resolveHostNodeRuntime());
       return {
-        transport: new ProcessTreeStdioClientTransport({
-          command: launch.command,
-          args: launch.args ?? [],
-          cwd: config.cwd
-            ? resolve(workingDirectory ?? this.workingDirectory ?? process.cwd(), config.cwd)
-            : (workingDirectory ?? this.workingDirectory),
-          env: applyMcpNodeFallbackEnv(
-            {
-              ...buildMcpStdioEnv({ env: this.env, network: this.network }),
-              ...launch.env,
-            },
-            nodeFallback,
-          ),
-          stderr: "pipe",
-          ...(isOfficialAuthConfig(config) && config.official
-            ? {
-                requestMetaProvider: async () => {
-                  const authMeta = await this.resolveOfficialStdioAuthMeta(
-                    serverName,
-                    config,
-                    signal,
-                  );
-                  return authMeta ? { [OFFICIAL_MCP_AUTH_META_KEY]: authMeta } : undefined;
-                },
-              }
-            : {}),
-        }),
+        transport: new ProcessTreeStdioClientTransport(
+          {
+            command: launch.command,
+            args: launch.args ?? [],
+            cwd: config.cwd
+              ? resolve(workingDirectory ?? this.workingDirectory ?? process.cwd(), config.cwd)
+              : (workingDirectory ?? this.workingDirectory),
+            env: applyMcpNodeFallbackEnv(
+              {
+                ...buildMcpStdioEnv({ env: this.env, network: this.network }),
+                ...launch.env,
+              },
+              nodeFallback,
+            ),
+            stderr: "pipe",
+            ...(isOfficialAuthConfig(config) && config.official
+              ? {
+                  requestMetaProvider: async () => {
+                    const authMeta = await this.resolveOfficialStdioAuthMeta(
+                      serverName,
+                      config,
+                      signal,
+                    );
+                    return authMeta ? { [OFFICIAL_MCP_AUTH_META_KEY]: authMeta } : undefined;
+                  },
+                }
+              : {}),
+          },
+          // Job Object 托管的降级与失败要进入 adapter 自己的日志。
+          this.logger ? { logger: this.logger } : {},
+        ),
       };
     }
 
@@ -2244,26 +2261,13 @@ class NodeMcpAdapter implements McpPort {
     transport?: McpTransport,
     retry = false,
   ): Promise<void> {
-    const pid = getStdioTransportPid(transport);
-    if (pid == null) {
-      if (retry) throw new Error("MCP 进程树清理未完成且已失去根进程所有权，不能使用旧PID重试");
-      return;
-    }
-
-    try {
-      await terminateMcpStdioProcessTree(pid);
-    } catch (error) {
-      this.logger?.warn("MCP stdio process tree cleanup failed", {
-        ...this.connectionContext,
-        error: error instanceof Error ? error.message : String(error),
-        event: "mcp.stdio.process_tree_cleanup.failed",
-        mcpServerName: name,
-        mcpTransportPid: pid,
-        pid,
-        status: "failed",
-      });
-      throw error;
-    }
+    return terminateStdioTransportProcessTree({
+      connectionContext: this.connectionContext,
+      logger: this.logger,
+      name,
+      retry,
+      transport,
+    });
   }
 
   private readonly appConnectionListeners = new Map<string, Set<() => void>>();
@@ -2345,12 +2349,17 @@ class NodeMcpAdapter implements McpPort {
       protocolEra?: McpServerStatus["protocolEra"];
       serverRequestId?: string;
       toolCount?: number;
+      toolDefinitionTokens?: number;
     } = {},
   ): McpServerStatus {
     return {
       status,
       transport: config.type,
       toolCount: extra.toolCount ?? 0,
+      // 只在取得工具表后才带上估算值：缺省表示尚未测得，不能写成 0 冒充已测得。
+      ...(extra.toolDefinitionTokens === undefined
+        ? {}
+        : { toolDefinitionTokens: extra.toolDefinitionTokens }),
       updatedAt: new Date().toISOString(),
       authorization: extra.authorization,
       error: extra.error,
@@ -2367,26 +2376,6 @@ function resolveVersionNegotiationMode(config: McpServerConfig): VersionNegotiat
   if (config.type === "sse") return "legacy";
   if (config.protocolVersion === "legacy") return "legacy";
   return "auto";
-}
-
-/**
- * SDK 版本协商（auto/pin 的 server/discover probe）失败的稳定识别。
- *
- * 结构化判定，禁止匹配错误文本：
- * - `SdkError(SdkErrorCode.EraNegotiationFailed)`：probe 硬失败（含非标 legacy server 的
- *   malformed 200 响应，经 transport 层 Zod 校验失败 + normalizeReply 落入 network-error 分支）；
- * - `UnsupportedProtocolVersionError`：recognized modern error，pin 版本不被 server 接受。
- */
-function isProtocolNegotiationFailure(error: unknown): boolean {
-  if (SdkError.isInstance(error) && error.code === SdkErrorCode.EraNegotiationFailed) {
-    return true;
-  }
-  if (UnsupportedProtocolVersionError.isInstance(error)) return true;
-  const cause = (error as { cause?: unknown } | undefined)?.cause;
-  if (cause !== undefined && cause !== error) {
-    return isProtocolNegotiationFailure(cause);
-  }
-  return false;
 }
 
 function formatVersionNegotiationMode(config: McpServerConfig): string {
@@ -2416,6 +2405,20 @@ function resolveVersionNegotiation(
       timeoutMs: probeTimeoutMs,
     },
   };
+}
+
+/**
+ * 交互授权没有完成时的失败分类。
+ *
+ * 服务器返回 401 却没有任何 OAuth 入口，说明它要的是静态令牌：归为 `authentication_required`，
+ * 设置页提示检查请求头里的令牌；其余情况仍是“授权未完成”。
+ */
+function resolveAuthorizationFailureKind(
+  outcome: McpInteractiveAuthorizationOutcome,
+): McpServerFailureKind {
+  return outcome.status === "failed" && outcome.error instanceof McpOAuthNotAdvertisedError
+    ? "authentication_required"
+    : "oauth_authorization_failed";
 }
 
 function createOAuthAuthorizationStatus(

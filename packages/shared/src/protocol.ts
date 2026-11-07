@@ -213,6 +213,11 @@ export interface ResourceUsageProcess {
   groupLabel: string;
   cpuPercent: number;
   memoryBytes: number;
+  /**
+   * 仅 MCP 进程（含其后代进程）带此字段：当前持有该 MCP 连接的会话标识。
+   * 空数组表示已知没有会话持有；缺省表示不是 MCP 进程或 CLI 版本较旧未回报。
+   */
+  mcpSessionIds?: string[];
   /** false 表示只知道拓扑，指标尚未采到（显示为 —） */
   sampled: boolean;
 }

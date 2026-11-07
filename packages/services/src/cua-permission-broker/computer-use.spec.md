@@ -143,6 +143,8 @@ sequenceDiagram
 
 Windows desktop-local 使用当前窗口现有 helper 的父子 IPC 投递原 CLI 会话生命周期事件，不使用临时开放的 Windows permission broker 增加控制接口，不启用 macOS PiP。原事件的 sessionId、turnId、eventId、sequenceNumber 必须原样贯穿；用户取消依据实际 TurnComplete(resultType=cancelled)，不能以自然淡出或按钮点击当终态证明。
 
+PiP 事件没能送达时的日志级别按事件性质区分：窗口焦点变化由用户切换窗口触发，频率不受会话生命周期约束；服务未启用（没有安装或没有开启电脑控制）是配置状态而不是投递故障。这两类丢弃只写 debug，生产日志不落盘；其余生命周期事件每轮只有常数条，丢失会让 PiP 停在上一轮的完成态，仍保留 warn 和原因码。`cuaPipSessionService.test.ts` 覆盖未启用与凭据不可用两种情形。
+
 旧 sideband schema 严格拒绝未知字段。支持新 schema 的本地 ProcessManager 在最终子进程环境覆盖单一解析能力 `TCODE_CUA_TERMINATION_REASON_SUPPORTED=1`，用户命令环境不能改写它；远端未明确接入则清空。新 CLI 只有显式能力为 1 才给原 turn-completed 附可选 completed/cancelled 原因，缺省继续旧消息形状。此能力只说明消费方解析支持，不是权限、平台或包身份凭据。tracker 保持 PiP 二值 outcome，取消/失败/关闭原因通过独立第三 metadata 交给 Windows IPC，不改变 Mac 事件 schema。
 
 当前 helper 的 Generation、child、stop epoch 是传输唯一所有者。事件不能触发启动或重启；无 helper 明确跳过，旧0.6.5未广告该能力则 unsupported。终态清理不能因插件刚禁用而跳过，A结束只隐藏A、关闭只移除A，不影响仍活跃的B。stop/exit使待回执失效，旧child回执不能提交给新代，也不重发终态。
@@ -198,8 +200,28 @@ sequenceDiagram
 
 ## 交付
 
-Windows 0.6.6 的 Helper 参数只从完整校验后的插件描述派生：该版本追加 `--ghost-cursor-overlay`，0.6.5 保持原参数。默认产品解析链从既有受控 `TCODE_APP_VERSION` 获取客户端版本，不能退回旧版本常量而误拒绝有效安装；显式解析参数仍优先。完整包验证与客户端支持检查成功后才启动 Helper。
+Windows Helper 参数只从完整校验后的插件描述派生：0.6.6 及之后的版本（按语义版本比较不低于 0.6.6，如 0.6.7）追加 `--ghost-cursor-overlay`，0.6.5 及更早保持原参数；插件版本不是合法语义版本时不追加。默认产品解析链从既有受控 `TCODE_APP_VERSION` 获取客户端版本，不能退回旧版本常量而误拒绝有效安装；显式解析参数仍优先。完整包验证与客户端支持检查成功后才启动 Helper。
 
 MCP 交互页面同步的交叉规则：页面桥不能绕过当前 runtime generation 和 lease；维护暂停、更新、停用和卸载撤销对应页面能力，活跃调用的原维护门禁保留。共享 node_repl、窗口 transport、helper 真实退出确认和安装记录事务不被上游装配覆盖。页面旧请求或迟到响应不能重新启动旧 helper 或影响新插件实例。新增交叉测试和隔离桌面证据位于 .agent-runtime/upstream-sync。
 
 本轮交付 TCode 0.0.18 production 安装包、Computer Use 0.6.6 ZIP、来源与适配记录，以及逐项真实验收结果；0.6.4、0.6.5 属于保留的历史分发记录。最终安装、升级、重启、数据保留及零外联检查没有证据时不得标为通过。临时脚本、测试数据、截图、日志和构建证据位于 .agent-runtime/upstream-sync-3.17.2，凭据不进入源码或交付材料。
+
+## 0.6.7 修复轮
+
+0.6.6 的分发字节保持不变；本轮的修复全部进入新版本 0.6.7，由 `scripts/computer-use/package-plugin.mjs` 从固定的原版输入重建。原版 `ax_native.node` 不修改。0.6.7 是尚未发布的候选，不登记到 Hub，也不替换 Git 里的固定分发基线；发布另行授权。
+
+行为规则：
+
+- **失败归类。** 宿主工具层的失败是纯文本、没有 broker 错误码，原版 SDK 因此把全部失败归为 `INTERNAL`。0.6.7 的 SDK 只在没有可用错误码时按现行提示文案归类：应用无法解析（含 Windows 文案）为 `APP_NOT_FOUND`，多个窗口同名为 `AMBIGUOUS_APP`，无法置前为 `FOREGROUND_REQUIRED`，控制已停止为 `CONTROL_STOPPED`，元素索引越界为 `STALE_STATE`，过期元素为 `ELEMENT_UNAVAILABLE`，结果无法确认的失败为 `TIMEOUT`；认不出的失败仍是 `INTERNAL`，不猜测。`FOREGROUND_REQUIRED` 与文档一致，不建议重试。
+- **后台选择文本不置前。** 对后台窗口的文本选择不再调用会激活并置前窗口的 UI Automation 焦点设置，只有目标窗口本来就在前台时才移动应用内焦点；选区仍由回读校验，无法确认按失败返回。
+- **禁止操作 TCode 自己的窗口。** helper 在目标绑定处按进程可执行文件拒绝 TCode 自己的窗口，错误码为 `PERMISSION_DENIED`，没有设置开关。该规则不拦截不带目标的屏幕坐标输入，这一点写入随包文档。
+- **品牌。** helper 显示名与 Windows 提示文案中的产品名改为 TCode；鼠标指示覆盖层窗口标题由原生模块绘制，保持上游名称并在文档说明。
+- **引导语句。** 随包文档和技能中的引导语句只信任 `TCODE_CUA_PLUGIN_ROOT`；缺失时说明插件未启用或在本对话开始之后才启用或停用，并提示新开对话，不再回落到其他插件的根目录而得到“Cannot find module”。
+- **身份校验。** 原版 Windows helper 的连接身份校验临时关闭，原生模块没有可用的校验原语，TCode 一侧无法重新启用；风险保持并写入随包文档与设置页，不写成已校验。
+- **系统文件对话框与写值。** 写入文件名后的实际保存名、读取耗时、写值后文档修改标记因应用而异，随包文档要求保存前重新观察并核对路径，覆盖确认选择“否”。
+
+验收：
+
+- 单元测试固定 SDK 归类、helper 守卫、品牌行替换、文档引导语句与换行风格、桥接源码的 `SetFocus` 保护；全部以原版输入的哈希为前提，锚点缺失或重复直接失败。
+- 真实记事本的前后台探针：后台选择文本前后前台窗口不变且选区正确，目标在前台时仍可选择。
+- 候选包通过本机 Hub 安装到隔离客户端后，真实调用验证各类失败的错误码、TCode 自己窗口被拒绝、引导语句在插件停用时的提示。真实验证结果与未覆盖项登记在运行目录的修复进展报告。

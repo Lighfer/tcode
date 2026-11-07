@@ -222,9 +222,11 @@ function mcpToolsSignature(descriptors: readonly McpToolDescriptor[]): string {
 }
 
 /**
- * 回合开始前刷新 MCP 工具表。只有端口报告 tools/list_changed 计数变化时才重新 listTools
- * （adapter 对收到通知的 server 重拉），再比较工具签名，变了就注销旧的、注册新的并失效工具缓存。
- * 不实现 toolListRevision 的端口（mock / 静态 server）永远不刷新；回合内也不刷新（已拍板）。
+ * 每次模型请求前刷新 MCP 工具表。只有端口报告的工具表版本变化才重新 listTools
+ * （收到 tools/list_changed、服务器首次或重新连接成功含迟到连接、租约内服务器集合变化，
+ * 见 adapters 的 pool-lifecycle.spec.md「工具表版本」），再比较工具签名，
+ * 变了就注销旧的、注册新的并失效工具缓存。
+ * 不实现 toolListRevision 的端口（mock / 静态 server）永远不刷新；工具执行期间也不刷新（已拍板）。
  */
 export async function refreshMcpToolsIfChanged(
   this: AgentRuntimeInternal,
@@ -237,7 +239,17 @@ export async function refreshMcpToolsIfChanged(
   let descriptors: McpToolDescriptor[];
   try {
     descriptors = await mcpPort.listTools();
-  } catch {
+  } catch (error) {
+    // 基准版本保持不变，下一次模型请求前会再次尝试；这里不抛出，避免工具表刷新失败打断本次回合。
+    this.logger?.warn("MCP 工具表刷新失败，沿用已登记的工具并在下一次模型请求前重试", {
+      ...traceContextToLogContext(traceContext),
+      error: error instanceof Error ? error.message : String(error),
+      event: "mcp.tools.reregister_failed",
+      module: "core.runtime",
+      pendingRevision: revision,
+      registeredRevision: this.mcpToolListRevision,
+      status: "failed",
+    });
     return;
   }
   this.mcpToolListRevision = revision;

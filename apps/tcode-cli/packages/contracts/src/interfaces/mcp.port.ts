@@ -120,6 +120,11 @@ export interface McpServerStatus {
   status: McpServerStatusKind;
   transport: McpServerTransportType;
   toolCount: number;
+  /**
+   * 暴露给模型的工具定义（名称、描述、入参 Schema）的估算 token 数，仅在已取得工具表时给出。
+   * 缺省表示尚未测得，不能当作 0 展示；它只用于体量提示，不影响请求内容。
+   */
+  toolDefinitionTokens?: number;
   updatedAt: string;
   error?: string;
   failureKind?: McpServerFailureKind;
@@ -461,8 +466,10 @@ export interface McpPort {
   status(): Promise<Record<string, McpServerStatus>>;
   listTools(): Promise<McpToolDescriptor[]>;
   /**
-   * 自端口创建以来收到 `notifications/tools/list_changed` 的累计次数。
-   * runtime 在回合开始前比较该值，变了才重新 listTools 并重注册；未实现表示端口不会主动变化。
+   * 工具表版本，只增不减，数值本身没有含义，只用于比较是否变化。
+   * 收到 `notifications/tools/list_changed`、服务器首次或重新连接成功（含超出调用方等待预算的
+   * 迟到连接）、租约内服务器集合变化时都会推进。
+   * runtime 在每次模型请求前比较该值，变了才重新 listTools 并重注册；未实现表示端口不会主动变化。
    */
   toolListRevision?(): number;
   callTool(request: McpCallToolRequest, options?: McpCallToolOptions): Promise<McpToolCallResult>;

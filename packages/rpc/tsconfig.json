@@ -18,5 +18,8 @@
     "skipLibCheck": true,
     "lib": ["ES2022", "DOM"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  // 测试用 node:test 运行，rpc 工程本身不带 Node 类型（保持传输层与运行环境无关），
+  // 测试文件不参与构建和 project references 的声明产物。
+  "exclude": ["src/**/*.test.ts"]
 }

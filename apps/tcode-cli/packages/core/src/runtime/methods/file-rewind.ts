@@ -521,6 +521,12 @@ function resolveCheckpointAfterContent(
     return afterContent;
   }
 
+  // ApplyPatch 的删除与移动源文件在变更之后不存在；用 null 对齐 readCurrentFileState 的
+  // “missing” 哈希，否则当前磁盘上缺失的文件会被误判成 external_modified，整批撤销被拒绝。
+  if (afterContent === null) {
+    return null;
+  }
+
   if (!file.existedBefore && file.beforeContent === null && file.structuredPatch.length === 0) {
     return undefined;
   }

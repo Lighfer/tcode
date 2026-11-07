@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { PluginDiagnostic, PluginManifest, PluginStoreListing } from "@tcode/contracts";
+import type {
+  Logger,
+  PluginDiagnostic,
+  PluginManifest,
+  PluginStoreListing,
+} from "@tcode/contracts";
 import {
   isOfficialMarketplaceId,
   TCODE_OFFICIAL_PLUGIN_MARKETPLACE,
@@ -27,12 +32,32 @@ import {
   sanitizePluginId,
 } from "./helpers.js";
 import {
+  getPluginCacheDir,
+  pruneReplacedPluginVersions,
+  removePluginCacheRoot,
+  removeUnusedMarketplaceStaging,
+  snapshotInstallPaths,
+} from "./plugin-cache-cleanup.js";
+import {
   reconcileHubMarketplaceRecord,
   isRuntimeHubMarketplaceRecord,
   isRuntimeHubMarketplaceUrl,
   buildHubMarketplaceRuntimeHeaders,
 } from "./hub-marketplace.js";
 import { enumeratePluginComponents, type PluginComponentGroup } from "./plugin-components.js";
+import {
+  computeInstalledPluginIntegrity,
+  INSTALLED_INTEGRITY_VERSION,
+  partitionInstalledRecords,
+  sealLegacyRecords,
+} from "@tcode/shared/node";
+import {
+  normalizeInstalledPluginsState,
+  parsePluginId,
+  type InstalledPluginRecord,
+  type InstalledPluginsState,
+  type RejectedInstalledPluginRecord,
+} from "./installed-state.js";
 import { applyNetworkEgressEnv } from "../network/subprocess-env.js";
 import { createNodeWebFetchHttpClientAdapter } from "../http/index.js";
 import {
@@ -61,6 +86,8 @@ import {
   isCommandUnavailableError,
   PluginSourceMaterializationError,
 } from "./source-errors.js";
+
+export type { InstalledPluginRecord } from "./installed-state.js";
 
 const execFileAsync = promisify(execFile);
 const KNOWN_MARKETPLACES_FILE = "known_marketplaces.json";
@@ -149,31 +176,11 @@ export interface MarketplaceRefreshFailure {
   message: string;
 }
 
-export interface InstalledPluginRecord {
-  id: string;
-  name: string;
-  marketplace: string;
-  version: string;
-  installPath: string;
-  installedAt: string;
-  updatedAt?: string;
-  scope: "user" | "workspace";
-  dependencies?: string[];
-  source?: unknown;
-  /** 内部崩溃恢复代际；协议/UI 投影不暴露。 */
-  cacheTransactionId?: string;
-}
-
 interface PluginIconSourceRecord {
   name: string;
   icon: string;
   mimeType?: string;
   sha256?: string;
-}
-
-export interface InstalledPluginsState {
-  version: 1;
-  plugins: InstalledPluginRecord[];
 }
 
 export interface MarketplaceInstallResult {
@@ -802,6 +809,7 @@ export async function updateMarketplace(input: {
 }
 
 export async function removeMarketplace(input: {
+  logger?: Logger;
   marketplace: string;
   storageRoot: string;
 }): Promise<void> {
@@ -809,6 +817,15 @@ export async function removeMarketplace(input: {
     (record) => record.id !== input.marketplace,
   );
   await writeKnownMarketplaces(input.storageRoot, known);
+  // 来源暂存目录只在没有已安装插件属于它时回收，规则见 plugin-cache-retention.spec.md。
+  const { plugins } = loadInstalledPluginsSync(input.storageRoot);
+  await removeUnusedMarketplaceStaging(
+    input.storageRoot,
+    input.marketplace,
+    known,
+    plugins,
+    input.logger,
+  );
 }
 
 export function loadMarketplaceManifestSync(
@@ -835,11 +852,47 @@ export async function saveInstalledPlugins(
   storageRoot: string,
   state: InstalledPluginsState,
 ): Promise<void> {
-  await writeJsonFile(join(storageRoot, INSTALLED_PLUGINS_FILE), state);
+  // 写入前已是带封印的登记：缺封印的记录原样保留，不替它们补封，避免把手写记录变成可信记录。
+  // 写入前还是旧版本登记：为清单可读的记录一次性补封，此后新增的无封印记录都会被排除。
+  const alreadySealed =
+    loadInstalledPluginsSync(storageRoot).integrityVersion === INSTALLED_INTEGRITY_VERSION;
+  const plugins = alreadySealed
+    ? state.plugins
+    : sealLegacyRecords(state.plugins, (record) => resolveInstalledPluginRoot(storageRoot, record));
+  await writeJsonFile(join(storageRoot, INSTALLED_PLUGINS_FILE), {
+    ...state,
+    plugins,
+    integrityVersion: INSTALLED_INTEGRITY_VERSION,
+  });
 }
 
+/**
+ * “已安装”的唯一读取入口：带 `integrityVersion` 的登记只返回通过封印校验的记录，
+ * 旧版本登记整体沿用旧规则，避免升级后所有插件同时变成未安装。
+ */
 export function listInstalledPluginRecords(storageRoot: string): InstalledPluginRecord[] {
-  return loadInstalledPluginsSync(storageRoot).plugins;
+  return inspectInstalledPluginRecords(storageRoot).records;
+}
+
+/** 同 `listInstalledPluginRecords`，并返回被排除的记录及原因，供插件发现产出诊断。 */
+export function inspectInstalledPluginRecords(storageRoot: string): {
+  records: InstalledPluginRecord[];
+  rejected: RejectedInstalledPluginRecord[];
+} {
+  const { trusted, rejected } = partitionStoredRecords(
+    storageRoot,
+    loadInstalledPluginsSync(storageRoot),
+  );
+  return { records: trusted, rejected };
+}
+
+function partitionStoredRecords(
+  storageRoot: string,
+  state: InstalledPluginsState,
+): { trusted: InstalledPluginRecord[]; rejected: RejectedInstalledPluginRecord[] } {
+  return partitionInstalledRecords(state, state.plugins, (record) =>
+    resolveInstalledPluginRoot(storageRoot, record),
+  );
 }
 
 export function resolveInstalledPluginRoot(
@@ -853,6 +906,7 @@ export function resolveInstalledPluginRoot(
 }
 
 export async function installMarketplacePlugin(input: {
+  logger?: Logger;
   marketplace: string;
   name: string;
   signal?: AbortSignal;
@@ -876,6 +930,8 @@ export async function installMarketplacePlugin(input: {
     storageRoot: input.storageRoot,
   });
   const state = loadInstalledPluginsSync(input.storageRoot);
+  // cacheMarketplacePlugin 会原地替换登记，升级前的 installPath 要先记下来，升级后保留上一版本。
+  const previousInstallPaths = snapshotInstallPaths(state.plugins);
   const installed: InstalledPluginRecord[] = [];
   const activations: AtomicDirectoryActivation[] = [];
   try {
@@ -910,10 +966,18 @@ export async function installMarketplacePlugin(input: {
     throw appendPluginSourceCleanupError(error, rollbackError);
   }
   for (const activation of activations) await activation.finalize();
+  // 登记与目录都已提交，才回收旧版本；安装失败回滚时旧版本必须保持可用。
+  await pruneReplacedPluginVersions(
+    input.storageRoot,
+    installed,
+    previousInstallPaths,
+    input.logger,
+  );
   return { closure, installed };
 }
 
 export async function uninstallMarketplacePlugin(input: {
+  logger?: Logger;
   pluginId: string;
   storageRoot: string;
   removeCache?: boolean;
@@ -921,11 +985,18 @@ export async function uninstallMarketplacePlugin(input: {
   keepData?: boolean;
 }): Promise<InstalledPluginRecord | null> {
   const state = loadInstalledPluginsSync(input.storageRoot);
-  const index = state.plugins.findIndex((record) => record.id === input.pluginId);
+  // 只处理通过封印校验的记录：手写或被改动的记录携带的 installPath 不可信，
+  // 而 removeCache 会据此递归删除目录；被排除的记录原样留在登记里，重新安装才会覆盖它。
+  const trusted = new Set(partitionStoredRecords(input.storageRoot, state).trusted);
+  const index = state.plugins.findIndex(
+    (record) => record.id === input.pluginId && trusted.has(record),
+  );
   if (index < 0) return null;
   const [removed] = state.plugins.splice(index, 1);
   if (removed && input.removeCache === true) {
     await rm(removed.installPath, { force: true, recursive: true });
+    // 登记指向的版本已删除；升级留下的旧版本目录一并回收（官方市场的种子目录除外），失败只记告警。
+    await removePluginCacheRoot(input.storageRoot, removed, input.logger);
     // 彻底卸载：data/<plugin-id> 是持久化的 per-plugin 目录（含 materialize 的 generated-commands）。
     // 按「卸载最后一份安装时一并删除」语义，保证重装是干净的。
 
@@ -935,6 +1006,17 @@ export async function uninstallMarketplacePlugin(input: {
   }
   // 文件仍被占用时保留权威安装记录，供调用方明确显示并恢复损坏包。
   await saveInstalledPlugins(input.storageRoot, state);
+  if (removed && input.removeCache === true) {
+    // 来源已被移除的孤立插件，在最后一个插件卸载后回收其来源暂存目录。
+    const known = loadKnownMarketplacesSync(input.storageRoot);
+    await removeUnusedMarketplaceStaging(
+      input.storageRoot,
+      removed.marketplace,
+      known,
+      state.plugins,
+      input.logger,
+    );
+  }
   return removed ?? null;
 }
 
@@ -1023,7 +1105,7 @@ export async function describeMarketplacePlugin(input: {
   const pluginId = `${input.name}@${input.marketplace}`;
 
   // 已安装优先：本地目录无需 clone，速度快且离线可用。
-  const installedRecord = loadInstalledPluginsSync(input.storageRoot).plugins.find(
+  const installedRecord = listInstalledPluginRecords(input.storageRoot).find(
     (record) => record.marketplace === input.marketplace && record.name === input.name,
   );
   if (installedRecord) {
@@ -1442,6 +1524,19 @@ async function cacheMarketplacePlugin(input: {
     ...(input.entry.source !== undefined ? { source: input.entry.source } : {}),
     ...(activation ? { cacheTransactionId: activation.transactionId } : {}),
   };
+  // 封印直接读刚激活的 target：此时登记尚未落盘，经 resolveInstalledPluginRoot 读取会落到上一代 backup。
+  const sealed = computeInstalledPluginIntegrity(record, target);
+  if ("reason" in sealed) {
+    // 无法封印的安装不会被读取侧承认为已安装，直接失败比写出“已安装却不可见”的记录更容易排查。
+    const failure = new Error(`插件 ${record.id} 安装后无法生成完整性封印：${sealed.reason}`);
+    try {
+      await activation?.rollback();
+    } catch (rollbackError) {
+      throw appendPluginSourceCleanupError(failure, rollbackError);
+    }
+    throw failure;
+  }
+  record.integrity = sealed.integrity;
   const existingIndex = input.state.plugins.findIndex((plugin) => plugin.id === record.id);
   if (existingIndex >= 0) {
     const { cacheTransactionId: _previousCacheTransactionId, ...previousRecord } =
@@ -2189,56 +2284,6 @@ function defaultMarketplaceSourceFromString(source: string): MarketplaceSource {
   return { source: "url", url: trimmed };
 }
 
-function normalizeInstalledPluginsState(value: unknown): InstalledPluginsState {
-  if (!isRecord(value)) return { version: 1, plugins: [] };
-  const rawPlugins = value.plugins;
-  if (isRecord(rawPlugins)) {
-    return {
-      version: 1,
-      plugins: Object.entries(rawPlugins).flatMap(([pluginId, entry]) =>
-        normalizeInstalledPluginRecordFromMap(pluginId, entry),
-      ),
-    };
-  }
-  const plugins = Array.isArray(rawPlugins) ? rawPlugins : [];
-  return {
-    version: 1,
-    plugins: plugins.filter(isInstalledPluginRecord),
-  };
-}
-
-function normalizeInstalledPluginRecordFromMap(
-  pluginId: string,
-  entry: unknown,
-): InstalledPluginRecord[] {
-  const entries = Array.isArray(entry) ? entry : [entry];
-  return entries.flatMap((item): InstalledPluginRecord[] => {
-    if (!isRecord(item)) return [];
-    const installPath = typeof item.installPath === "string" ? item.installPath : "";
-    if (!installPath) return [];
-    let parsed: { marketplace: string; name: string };
-    try {
-      parsed = parsePluginId(pluginId);
-    } catch {
-      return [];
-    }
-    const scope = item.scope === "project" || item.scope === "local" ? "workspace" : "user";
-    return [
-      {
-        id: pluginId,
-        name: parsed.name,
-        marketplace: parsed.marketplace,
-        version: typeof item.version === "string" ? item.version : DEFAULT_VERSION,
-        installPath,
-        installedAt:
-          typeof item.installedAt === "string" ? item.installedAt : new Date(0).toISOString(),
-        ...(typeof item.lastUpdated === "string" ? { updatedAt: item.lastUpdated } : {}),
-        scope,
-      },
-    ];
-  });
-}
-
 function parseRequiredMarketplaceManifest(value: unknown): PluginMarketplaceManifest {
   const parsed = parseMarketplaceManifest(value);
   if (!parsed) throw new Error("Marketplace manifest is invalid");
@@ -2919,21 +2964,6 @@ async function writeJsonFile(path: string, value: unknown): Promise<void> {
   await writeFileAtomically(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function getPluginCacheDir(
-  storageRoot: string,
-  marketplace: string,
-  name: string,
-  version: string,
-): string {
-  return join(
-    storageRoot,
-    "cache",
-    sanitizePluginId(marketplace),
-    sanitizePluginId(name),
-    sanitizePluginId(version),
-  );
-}
-
 export function getPluginDataDir(storageRoot: string, pluginId: string): string {
   // 与 NodePluginAdapter.discoverPluginsSync 的 dataPath 解析保持一致：<storageRoot>/data/<sanitized-id>。
   return join(storageRoot, "data", sanitizePluginId(pluginId));
@@ -2947,30 +2977,6 @@ function isKnownMarketplaceRecord(value: unknown): value is KnownMarketplaceReco
     typeof value.pluginCount === "number" &&
     isRecord(value.source)
   );
-}
-
-function isInstalledPluginRecord(value: unknown): value is InstalledPluginRecord {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.name === "string" &&
-    typeof value.marketplace === "string" &&
-    typeof value.version === "string" &&
-    typeof value.installPath === "string" &&
-    typeof value.installedAt === "string" &&
-    (value.scope === "user" || value.scope === "workspace")
-  );
-}
-
-function parsePluginId(pluginId: string): { marketplace: string; name: string } {
-  const at = pluginId.lastIndexOf("@");
-  if (at <= 0 || at === pluginId.length - 1) {
-    throw new Error(`Plugin id must use <name>@<marketplace>: ${pluginId}`);
-  }
-  return {
-    name: pluginId.slice(0, at),
-    marketplace: pluginId.slice(at + 1),
-  };
 }
 
 function qualifyDependency(dependency: string, marketplace: string): string {

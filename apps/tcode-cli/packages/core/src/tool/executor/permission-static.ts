@@ -33,6 +33,8 @@ export function checkStaticToolPermission(
       planEnabled: deps.sessionModePort?.isPlanEnabled?.(),
       prePlanMode: deps.sessionModePort?.getPrePlanMode(),
       workingDirectory: context.workingDirectory,
+      workspaceRoot: context.workspaceRoot,
+      additionalDirectories: deps.getAdditionalDirectories?.(),
     },
     resolveRuntimePermissionCapability(entry, executionInput, context),
     input.projectRules,

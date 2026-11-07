@@ -1181,6 +1181,11 @@ function formatRemoteTargetForLog(target: RemoteTarget): string {
   }
 }
 
+function formatAttachmentScopeForLog(scope: WindowHostAttachmentScope): string {
+  if (scope.kind === "local") return "local";
+  return `remote(remoteSessionId=${scope.remoteSessionId}, workspaceIdentity=${scope.workspaceIdentity}, workspacePath=${scope.workspacePath})`;
+}
+
 console.log = (...args: unknown[]) => {
   // 同一连接上下文先过滤再写标准输出、结构化日志和界面，避免某个出口保留原文。
   args = remoteConnectionProgressContext.redact(args);
@@ -1631,7 +1636,14 @@ function exposeServicesOnMessagePort(
   // renderer 会立即发请求但 channel 还没注册，导致 "Unknown channel" 超时错误。
   // attach 模式复用已就绪服务，必须立即初始化新的 RPC MessagePort。
   logger.info(`creating ChannelServer (deferInit=${deferInit})`);
-  const rawServer = new ChannelServer(protocol, "host", 1000, deferInit);
+  const rawServer = new ChannelServer(protocol, "host", 1000, deferInit, (info) => {
+    // 订阅阶段的身份/参数校验失败只终结该订阅，不能让整个窗口 Host 退出；
+    // 日志带上 attachment 的会话与工作区身份，便于定位是哪条连接发出的非法订阅。
+    logger.warn(
+      `RPC 事件订阅在服务端同步失败，已隔离该订阅: channel=${info.channelName}, event=${info.eventName}, scope=${formatAttachmentScopeForLog(attachmentScope)}`,
+      info.error,
+    );
+  });
   const loggedServer = new LoggingChannelServer(rawServer, logRpc);
   const server = new NetworkTelemetryChannelServer(loggedServer);
   const agentService = services.getOptional(ITCodeAgentService);

@@ -11,6 +11,7 @@ import { dismissToast, toast, updateToast } from "@/components/ui/toast.js";
 import { matchesPrimaryShortcut } from "@/lib/keyboardShortcuts.js";
 import { isShortcutRecordingActive } from "@/shortcuts/bindings.js";
 import { isRendererReloadNavigation } from "@/lib/rendererNavigation.js";
+import { describeServiceFailure } from "@/lib/serviceFailureMessage.js";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { shouldPublishCompleteWorkspaceSnapshot } from "@/root/rootPlatformWorkspaceSync.js";
 import {
@@ -312,7 +313,17 @@ export function useRootPlatformEffects({
               toast(intl.formatMessage({ id: "update.toast.devSkipped" }));
               return;
             case "error":
-              toast(intl.formatMessage({ id: "update.toast.error" }, { error: payload.message }));
+              // 主进程回传的是底层英文原文（如 net::ERR_CONNECTION_REFUSED）；连接类失败换成中文原因。
+              toast(
+                intl.formatMessage(
+                  { id: "update.toast.error" },
+                  {
+                    error: describeServiceFailure(payload.message, (id, values) =>
+                      intl.formatMessage({ id }, values),
+                    ),
+                  },
+                ),
+              );
               return;
           }
         })

@@ -30,7 +30,9 @@ import {
 } from "@/terminal/terminalComposedInputFallback.js";
 import { normalizePowerShellReadlineRedraw } from "@/terminal/terminalDataTransform.js";
 import { getHttpLinksForTerminalBufferLine } from "@/terminal/terminalLinks.js";
+import { shouldTerminalSkipAppShortcut } from "@/terminal/terminalShortcutPassthrough.js";
 import { mergeTerminalTheme } from "@/terminal/terminalTheme.js";
+import { useEffectiveShortcutBindings } from "@/shortcuts/useShortcutBindings.js";
 import {
   sidePaneTerminalSessionRegistry,
   createSidePaneTerminalConnection,
@@ -153,9 +155,14 @@ export function TerminalSession({
   );
   const recentInputFallbackHandledDataRef = useRef<TerminalInputFallbackHandledData[]>([]);
 
+  // 终端的按键处理在 xterm 初始化时只注册一次，快捷键生效表（含用户改键）经 ref 读取最新值。
+  const effectiveShortcutBindings = useEffectiveShortcutBindings();
+  const shortcutBindingsRef = useRef(effectiveShortcutBindings);
+
   exitedMessageRef.current = intl.formatMessage({ id: "terminal.exited" });
   exitHandlerRef.current = onExit;
   openBrowserUrlRef.current = onOpenBrowserUrl;
+  shortcutBindingsRef.current = effectiveShortcutBindings;
 
   const flushTerminalServiceResize = useCallback(() => {
     if (resizeInFlightRef.current) {
@@ -537,6 +544,9 @@ export function TerminalSession({
             .catch((err) => logger.warn("[Terminal] paste via shortcut failed:", err));
           return false;
         }
+        // 应用级快捷键（命令中心、侧栏、终端开关等）由 window 监听处理；
+        // 终端不能把同一次按键再写给 PTY，否则输入行会留下 ^K 之类的残留字符。
+        if (shouldTerminalSkipAppShortcut(e, shortcutBindingsRef.current)) return false;
         return true;
       });
 
@@ -893,6 +903,8 @@ export function TerminalSession({
           .catch((err) => logger.warn("[Terminal] paste via shortcut failed:", err));
         return false;
       }
+      // 与上侧 persistent 路径一致：应用级快捷键不再写给 PTY。
+      if (shouldTerminalSkipAppShortcut(e, shortcutBindingsRef.current)) return false;
       return true;
     });
 

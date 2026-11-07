@@ -394,7 +394,12 @@ export function registerPlatformIpcHandlers(options: {
     (_event, request: string | ApplicationIconRequest) => getApplicationIcon(request),
   );
   ipcMain.handle(PlatformChannels.GetDeviceId, () => options.deviceMid);
-  ipcMain.handle(PlatformChannels.ExportLogs, () => exportLogs());
+  ipcMain.handle(PlatformChannels.ExportLogs, (event) =>
+    exportLogs({
+      locale: options.currentApplicationLocale(),
+      parentWindow: BrowserWindow.fromWebContents(event.sender),
+    }),
+  );
   ipcMain.handle(PlatformChannels.CaptureWindowScreenshot, async (event) => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     return captureWindowScreenshot(senderWindow);

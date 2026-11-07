@@ -27,6 +27,7 @@ import {
   displayBrowserUrl,
   isDefaultBrowserOpenableUrl,
   isRecoverableBrowserGuestExitReason,
+  normalizeBrowserLoadFailureMessage,
   normalizeBrowserUrl,
   safeWebviewCall,
   type BrowserState,
@@ -536,7 +537,10 @@ export function UnifiedBrowserView({
             ) {
               setBrowserState((prev) => ({
                 ...prev,
-                errorMessage: intl.formatMessage({ id: "browser.loadFailed" }, { message }),
+                errorMessage: intl.formatMessage(
+                  { id: "browser.loadFailed" },
+                  { message: normalizeBrowserLoadFailureMessage(message) },
+                ),
                 isLoading: false,
               }));
             }
@@ -595,7 +599,7 @@ export function UnifiedBrowserView({
         ...prev,
         errorMessage: intl.formatMessage(
           { id: "browser.loadFailed" },
-          { message: event.errorDescription },
+          { message: normalizeBrowserLoadFailureMessage(event.errorDescription) },
         ),
         loadErrorCode: event.errorCode,
         isLoading: false,
@@ -892,7 +896,10 @@ export function UnifiedBrowserView({
           return;
         setBrowserState((prev) => ({
           ...prev,
-          errorMessage: intl.formatMessage({ id: "browser.loadFailed" }, { message }),
+          errorMessage: intl.formatMessage(
+            { id: "browser.loadFailed" },
+            { message: normalizeBrowserLoadFailureMessage(message) },
+          ),
           isLoading: false,
         }));
       } finally {
@@ -975,6 +982,12 @@ export function UnifiedBrowserView({
   const handleReload = useCallback(() => {
     if (!webview || !browserState.isReady) return;
     runWebviewAction(() => webview.reload());
+  }, [browserState.isReady, runWebviewAction, webview]);
+
+  // 停止后 webview 会发出 did-stop-loading，加载状态与地址栏由那一路统一回写，这里不另设状态。
+  const handleStopLoading = useCallback(() => {
+    if (!webview || !browserState.isReady) return;
+    runWebviewAction(() => webview.stop());
   }, [browserState.isReady, runWebviewAction, webview]);
 
   const handleOpenDevTools = useCallback(() => {
@@ -1123,6 +1136,7 @@ export function UnifiedBrowserView({
         onOpenDevTools={handleOpenDevTools}
         onPickElement={handleTogglePicker}
         onReload={handleReload}
+        onStopLoading={handleStopLoading}
         onToggleResponsiveMode={handleToggleResponsiveMode}
         onSubmit={handleSubmit}
         isElementPickerActive={isWebElementPicking}

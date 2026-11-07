@@ -12,6 +12,7 @@ import { createFileResponse, lookupFileInRoot } from "./staticFiles.js";
 import { resolvePublicOrigin } from "./publicUrl.js";
 import {
   COMPUTER_USE_CAPABILITY_HEADER,
+  latestModernComputerUse,
   selectComputerUseVersion,
 } from "../marketplace/computerUseCompatibility.js";
 import {
@@ -30,7 +31,7 @@ export function registerMarketplaceRoutes(app: Hono, hub: HubContext): void {
     const computerUse = selectComputerUseVersion(
       c.req.header(COMPUTER_USE_CAPABILITY_HEADER),
       hub.plugins.getComputerUseVersion("0.6.5") ?? hub.plugins.get("computer-use"),
-      hub.plugins.getComputerUseVersion("0.6.6"),
+      latestModernComputerUse((version) => hub.plugins.getComputerUseVersion(version)),
     );
     const local = published.filter((plugin) => plugin.name !== "computer-use");
     if (computerUse) local.push(computerUse);

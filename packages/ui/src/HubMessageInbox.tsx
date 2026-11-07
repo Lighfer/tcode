@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useHubMessageInbox } from "@/hooks/useHubMessageInbox.js";
+import { isHubMessageExpired } from "@/hubMessageExpiry.js";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 
@@ -52,9 +53,18 @@ export function HubMessageInboxProvider({ children }: { children: ReactNode }) {
                       className={`w-full min-w-0 rounded-lg border p-3 text-left ${inbox.selected?.id === message.id ? "border-border-hover bg-card-selected" : "border-transparent hover:bg-hover"}`}
                     >
                       <span className="block break-words font-medium">{message.title}</span>
-                      {message.readAt === null ? (
-                        <span className="text-ui-sm text-primary">
-                          {intl.formatMessage({ id: "hub.inbox.unread" })}
+                      {message.readAt === null || isHubMessageExpired(message, inbox.now) ? (
+                        <span className="flex items-center gap-2 text-ui-sm">
+                          {message.readAt === null ? (
+                            <span className="text-primary">
+                              {intl.formatMessage({ id: "hub.inbox.unread" })}
+                            </span>
+                          ) : null}
+                          {isHubMessageExpired(message, inbox.now) ? (
+                            <span className="text-foreground-subtle">
+                              {intl.formatMessage({ id: "hub.inbox.expired" })}
+                            </span>
+                          ) : null}
                         </span>
                       ) : null}
                     </button>
@@ -66,6 +76,9 @@ export function HubMessageInboxProvider({ children }: { children: ReactNode }) {
                   <h3 className="break-words text-ui-lg font-medium">{inbox.selected.title}</h3>
                   <p className="text-ui-sm text-foreground-subtle">
                     {new Date(inbox.selected.createdAt).toLocaleString(locale)}
+                    {isHubMessageExpired(inbox.selected, inbox.now)
+                      ? ` · ${intl.formatMessage({ id: "hub.inbox.expired" })}`
+                      : ""}
                   </p>
                   <p
                     className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"

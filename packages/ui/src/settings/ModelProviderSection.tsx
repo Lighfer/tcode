@@ -3,6 +3,7 @@ import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTyp
 import type { ModelConnectivityResult } from "@tcode/shared";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { toast } from "@/components/ui/toast.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@/hooks/useModelProviders.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
@@ -272,7 +273,18 @@ export function ModelProviderSection({
       presetLoading={false}
       customLoading={customLoading}
       onRefresh={() => {
-        void refreshModelProviderSection({ refresh });
+        void refreshModelProviderSection({
+          refresh,
+          notify: (result) =>
+            toast(
+              intl.formatMessage({
+                id:
+                  result === "refreshed"
+                    ? "settings.modelProvider.refreshed"
+                    : "settings.modelProvider.refreshFailed",
+              }),
+            ),
+        });
       }}
       addProviderLabel={intl.formatMessage({ id: "settings.modelProvider.addProviderAction" })}
       onAddProvider={() => setTemplatePickerOpen(true)}

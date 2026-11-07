@@ -2,6 +2,7 @@
 import { hubControlZh } from "./hub-control.js";
 const zhCN: Record<string, string> = {
   "project.currentDirectoryUnclassified": "当前目录（不关联项目）",
+  "project.thisComputer": "这台电脑",
   "project.create": "新建项目",
   "project.edit": "编辑项目",
   "project.name": "项目名称",
@@ -74,6 +75,7 @@ const zhCN: Record<string, string> = {
     "部分工作流内容只能分享摘要，请查看分享页中的不可用说明。",
   "conversationShare.issue.invalidServiceResponse": "分享服务返回了无法识别的响应，请稍后重试。",
   "conversationShare.preflight.reviewIssues": "有内容无法分享，查看问题",
+  "conversationShare.preflight.reviewUnavailable": "暂时无法检查分享，查看原因",
   "conversationShare.preflight.reviewSkipped": "部分文件将跳过，查看详情",
   "conversationShare.preflight.reviewDeferred": "部分文件待确认，查看详情",
   "conversationShare.partial.preflightUnavailable": "暂时无法检查分享，请按下方提示处理。",
@@ -274,6 +276,11 @@ const zhCN: Record<string, string> = {
   "offPeak.boundSession.hint": "任务将在该会话中执行；执行期间停止会话会取消任务。",
   "offPeak.chatCreated.boundHint": "将在本会话中运行",
   "settings.computerUse.disabledToast": "电脑控制已关闭，已有对话需重启 TCode 后生效。",
+  "settings.computerUse.notInstalledToast":
+    "还没有安装电脑控制插件，请先到插件市场安装“电脑控制”后再启用。",
+  "serviceFailure.pluginNotFound": "没有找到插件 {pluginId}，请先在插件市场安装后再启用。",
+  "serviceFailure.unreachable":
+    "无法连接服务，请检查网络，或联系管理员确认 TCode Hub 服务已启动后重试。",
   "settings.modelProvider.connectionUnavailableNotice": "当前套餐已不可用。",
   "settings.modelProvider.switchConnection": "切换至「{connection}」",
   "settings.modelProvider.connectionSuggestionStale": "套餐状态已变化，请在模型设置中重新选择。",
@@ -699,6 +706,7 @@ const zhCN: Record<string, string> = {
   "browser.back": "后退",
   "browser.forward": "前进",
   "browser.reload": "刷新",
+  "browser.stopLoading": "停止加载",
   "browser.more": "更多浏览器操作",
   "browser.openExternal": "在默认浏览器中打开",
   "browser.devtools": "打开调试工具",
@@ -825,6 +833,10 @@ const zhCN: Record<string, string> = {
   "chat.toolbar.model.loadFailedRetry": "模型加载失败，重试",
   "chat.toolbar.model.remoteWaiting": "等待远程模型",
   "chat.toolbar.model.targetMissing": "暂无模型目标",
+  "chat.toolbar.model.notice.reasoningLevelChanged": "思考档位已变更，请重新选择。",
+  "chat.toolbar.model.notice.modelUnavailable":
+    "所选模型已不可用，可能已被管理员移除，请重新选择。",
+  "chat.toolbar.model.notice.reselect": "重新选择",
   "settings.subagents.modelLoadFailed": "模型列表加载失败。",
   "root.modelSelection.loadFailed": "模型配置加载失败。",
   "modelTrajectory.openSourceDirectory": "打开所在目录",
@@ -974,6 +986,9 @@ const zhCN: Record<string, string> = {
   "git.empty.notRepositoryTitle": "当前 workspace 不在 Git 仓库中",
   "git.empty.notRepositoryDescription":
     "打开一个 Git 仓库目录后，这里会展示当前 workspace 作用域内的改动。",
+  "git.empty.noUpstreamTitle": "没有可比较的上游分支",
+  "git.empty.noUpstreamDescription":
+    "“全部分支更改”会把当前分支和它的上游分支（远端）比较。当前没有设置上游分支，所以没有可显示的差异。推送并设置上游后即可查看，也可以切换到其他来源。",
   "git.empty.lastTurnTitle": "当前任务还没有上一轮文件改动",
   "git.empty.lastTurnDescription":
     "当 agent 产生文件写入后，这里会优先复用现有 task 快照做只读审阅。",
@@ -1342,6 +1357,12 @@ const zhCN: Record<string, string> = {
     "错误已经限制在当前区域，其它功能可以继续使用。你可以先重试这个区域；如果问题持续，再刷新应用。",
   "appError.sectionRetry": "重试此区域",
   "appError.sectionHint": "错误详情已记录到诊断日志里，方便继续排查。",
+  "windowHost.exited.title": "本地服务已退出",
+  "windowHost.exited.description":
+    "本窗口的本地服务异常退出（退出码 {exitCode}），窗口里正在运行的任务无法继续，新任务也无法启动。重启会重新加载本窗口，尚未发送的输入内容可能丢失。",
+  "windowHost.exited.unknownExitCode": "未知",
+  "windowHost.exited.restart": "重启本地服务",
+  "windowHost.exited.dismiss": "关闭提示",
 
   // Workspace
   "workspace.openWorkspace": "打开工作区",
@@ -1862,10 +1883,10 @@ const zhCN: Record<string, string> = {
     "在新建会话或应用重启后恢复的会话中使用增强 Find 和 Grep。当前会话保持现有设置；Windows 的 Find 保持不变。",
   "settings.webFetch": "网页抓取（WebFetch）",
   "settings.webFetchDescription":
-    "允许 Agent 读取指定网址的内容；抓取到的内容可能连同处理提示一并发送给模型。默认关闭，仅对新建会话和应用重启后恢复的会话生效，当前会话保持现有设置。",
+    "允许 Agent 读取指定网址的内容；抓取到的内容可能连同处理提示一并发送给模型。出于安全考虑只访问公网地址，localhost 与内网地址会被拒绝。默认关闭，仅对新建会话和应用重启后恢复的会话生效，当前会话保持现有设置。",
   "settings.webSearch": "网络搜索（WebSearch）",
   "settings.webSearchDescription":
-    "允许 Agent 通过支持原生搜索的模型提供商联网搜索，搜索内容会发送给该提供商。默认关闭，仅对新建会话和应用重启后恢复的会话生效，当前会话保持现有设置。",
+    "允许 Agent 通过支持原生搜索的模型提供商联网搜索，搜索内容会发送给该提供商。仅当前所用模型在模型设置里声明了“原生联网搜索”时才会生效，模型不支持时开启后也不会有搜索。默认关闭，仅对新建会话和应用重启后恢复的会话生效，当前会话保持现有设置。",
   "settings.webTools.saveError": "设置没有保存",
   "settings.memory": "记忆",
   "settings.memory.workspaceMemory": "工作区记忆",
@@ -1952,7 +1973,7 @@ const zhCN: Record<string, string> = {
   "settings.httpProxyNoProxyPlaceholder": "例如 localhost,127.0.0.1,::1,.example.com,*.corp.com",
   "settings.httpProxyCaCertPath": "自定义证书",
   "settings.httpProxyCaCertPathDescription":
-    "可选。填写 PEM 根证书路径后，会作为 NODE_EXTRA_CA_CERTS 注入模型、MCP 与命令工具，并用于渲染层证书校验。修改后需重启应用生效。",
+    "可选。填写 PEM 根证书路径后，会作为 NODE_EXTRA_CA_CERTS 注入模型、MCP 与命令工具，并用于应用界面和内置浏览器的证书校验：由该根证书签发的站点可以正常打开，证书过期、主机名不符等其它错误仍会被拒绝。修改后需重启应用生效。",
   "settings.httpProxyCaCertPathPlaceholder": "例如 /Users/name/certs/root-ca.pem",
   "settings.httpProxySavedHint": "网络代理设置已保存，重启应用后生效",
   "settings.desktopChromiumHardwareAcceleration": "Chrome 硬件加速",
@@ -2107,6 +2128,8 @@ const zhCN: Record<string, string> = {
   "settings.configBackup.passphraseDescription": "导出和导入使用同一口令，至少 {min} 个字符。",
   "settings.configBackup.passphrasePlaceholder": "输入口令",
   "settings.configBackup.passphraseTooShort": "口令至少 {min} 个字符",
+  "settings.configBackup.error.decrypt": "口令不正确，或备份文件已损坏，无法解密",
+  "settings.configBackup.error.invalidPackage": "备份文件格式不正确，或来自不支持的版本",
   "settings.configBackup.local": "本机文件",
   "settings.configBackup.localDescription": "导出加密包到文件，或从文件导入并覆盖本机配置。",
   "settings.configBackup.export": "导出",
@@ -2376,7 +2399,19 @@ const zhCN: Record<string, string> = {
   "settings.mcp.statusOnlyUnsupported":
     "当前 TCode Agent 不支持 OAuth 状态刷新。请升级或重启 TCode，然后重新打开 MCP 设置进行完整刷新。",
   "settings.mcp.refreshFailed": "刷新 MCP 状态失败：{error}",
+  "settings.mcp.appliesToNewTasks.title": "MCP 修改只对新建任务生效",
+  "settings.mcp.appliesToNewTasks.description":
+    "已创建的任务继续使用原来的工具，新建任务后才会用上本次修改。",
   "settings.mcp.status.toolCount": "{count} 个工具",
+  "settings.mcp.toolDefinition.stat": "{toolCount} 个工具 · 约 {tokens} tokens",
+  "settings.mcp.toolBudget.summary":
+    "MCP 工具定义约占 {tokens} tokens（{serverCount} 个服务器共 {toolCount} 个工具）",
+  "settings.mcp.toolBudget.ratio": "约占当前对话模型上下文（{window} tokens）的 {percent}%",
+  "settings.mcp.toolBudget.unmeasured": "另有 {count} 个服务器尚未统计（未连接或工具表未取回）",
+  "settings.mcp.toolBudget.warning":
+    "工具定义已占用较多上下文，可关闭暂时用不到的 MCP 服务器或插件，为对话留出更多空间。",
+  "settings.mcp.toolBudget.threshold": "提示阈值",
+  "settings.mcp.toolBudget.thresholdAria": "工具定义占比提示阈值（百分比）",
   "settings.mcp.status.connectedReason": "已连接并可用。",
   "settings.mcp.status.connectingReason": "正在连接 MCP runtime。",
   "settings.mcp.status.errorReason": "MCP 服务器连接失败。",
@@ -2410,6 +2445,10 @@ const zhCN: Record<string, string> = {
   "settings.mcp.failure.tool_list_failed": "已连接 MCP 服务器，但获取工具列表失败。",
   "settings.mcp.failure.unexpected_disconnect": "MCP 连接已意外断开。",
   "settings.mcp.failure.oauth_authorization_failed": "MCP 授权未完成或已超时，请重新授权。",
+  "settings.mcp.failure.authentication_required":
+    "MCP 服务器要求身份认证（HTTP 401）。请检查该服务器请求头里的令牌是否有效。",
+  "settings.mcp.failure.access_denied":
+    "MCP 服务器拒绝了访问（HTTP 403）。请确认当前令牌具备所需权限。",
   "settings.mcp.failure.official_origin_untrusted": "MCP 服务器地址未通过安全校验，连接已阻止。",
   "settings.mcp.failure.not_authenticated": "当前未登录，请先登录 TCode。",
   "settings.mcp.failure.coding_plan_required":
@@ -2493,10 +2532,14 @@ const zhCN: Record<string, string> = {
   "settings.plugins.toggle.enable": "启用 {plugin}",
   "settings.plugins.toggle.disable": "停用 {plugin}",
   "settings.plugins.toggle.pending": "正在更新 {plugin}…",
-  "settings.plugins.toggle.enabled": "已启用 {plugin}",
-  "settings.plugins.toggle.disabled": "已停用 {plugin}",
-  "settings.plugins.toggle.workspaceEnabled": "已在当前工作区启用 {plugin}（覆盖 User 默认）",
-  "settings.plugins.toggle.workspaceDisabled": "已在当前工作区停用 {plugin}（覆盖 User 默认）",
+  "settings.plugins.toggle.enabled":
+    "已启用 {plugin}。已打开的对话不会立即更新工具列表，新建对话后生效。",
+  "settings.plugins.toggle.disabled":
+    "已停用 {plugin}。已打开的对话不会立即更新工具列表，新建对话后生效。",
+  "settings.plugins.toggle.workspaceEnabled":
+    "已在当前工作区启用 {plugin}（覆盖 User 默认）。已打开的对话不会立即更新工具列表，新建对话后生效。",
+  "settings.plugins.toggle.workspaceDisabled":
+    "已在当前工作区停用 {plugin}（覆盖 User 默认）。已打开的对话不会立即更新工具列表，新建对话后生效。",
   "settings.plugins.toggle.failed": "无法更新 {plugin}，请重试。",
   "settings.modelProviderDescription": "管理自定义模型供应商，配置后可在聊天时选择使用。",
   "settings.modelProvider.add": "添加供应商",
@@ -2682,6 +2725,8 @@ const zhCN: Record<string, string> = {
   "settings.modelProvider.presetEmpty": "尚未同步，请先完成 OAuth 登录。",
   "settings.modelProvider.customTitle": "自定义供应商",
   "settings.modelProvider.refresh": "刷新",
+  "settings.modelProvider.refreshed": "已重新读取模型配置（Hub 的模型配置会自动同步）",
+  "settings.modelProvider.refreshFailed": "重新读取模型配置失败，请稍后重试",
   "settings.modelProvider.reorderProvider": "拖拽调整供应商顺序",
   "settings.modelProvider.reorderModel": "拖拽调整模型顺序",
   "settings.modelProvider.empty": "暂无自定义模型供应商",
@@ -3188,7 +3233,7 @@ const zhCN: Record<string, string> = {
   "settings.plugins.store.install": "安装",
   "settings.plugins.store.paidPlanBadge": "编程套餐",
   "settings.plugins.store.requiresPaidPlan": "这个插件搭配编程套餐可以更好地工作",
-  "settings.plugins.store.tryNow": "立即试用",
+  "settings.plugins.store.tryNow": "在新对话中使用",
   "settings.plugins.store.sourceMissing": "市场来源已缺失。插件仍可使用，但暂时无法更新。",
   "settings.plugins.store.menu.label": "更多操作",
   "settings.plugins.store.menu.enable": "启用",
@@ -3215,7 +3260,8 @@ const zhCN: Record<string, string> = {
   "settings.plugins.store.info.website": "网站",
   "settings.plugins.store.info.privacyPolicy": "隐私政策",
   "settings.plugins.store.info.termsOfService": "服务条款",
-  "settings.plugins.store.personalEmpty": "个人来源还没有插件。用右上角「创建」添加市场源。",
+  "settings.plugins.store.personalEmpty":
+    "个人来源还没有插件。点击右上角「添加」，选择「添加插件市场」即可添加市场源。",
   "settings.plugins.filter.label": "启用状态",
   "settings.plugins.footerSummary": "共 {total} 个插件 · {enabled} 个已启用",
   "settings.plugins.searchPlaceholder": "搜索插件...",
@@ -3266,14 +3312,14 @@ const zhCN: Record<string, string> = {
   "settings.plugins.detail.updateNewSessionsNote": "将在新会话中生效",
   "settings.plugins.checkForUpdates": "检查更新",
   "settings.plugins.checkForUpdates.found": "发现 {count} 个插件可更新",
-  "settings.plugins.checkForUpdates.none": "所有已安装插件已是最新",
+  "settings.plugins.checkForUpdates.none": "没有发现可更新的已安装插件",
   "settings.plugins.list.updateAvailable": "可更新",
   "settings.plugins.list.versionChanged": "版本变化",
   "settings.plugins.restore": "恢复",
   "settings.plugins.restorableBuiltins.title": "恢复内置插件",
   "settings.plugins.uninstall.confirmTitle": "卸载 {name}？",
   "settings.plugins.uninstall.confirmDescription":
-    "将删除该插件的缓存文件、数据目录以及已保存的配置。此操作无法撤销。",
+    "将删除该插件的缓存文件、数据目录以及已保存的配置。此操作无法撤销。已打开的对话不会立即更新工具列表，新建对话后生效。",
   "settings.plugins.uninstall.confirm": "卸载",
   "settings.plugins.detail.empty": "选择一个插件查看详情。",
   "settings.plugins.detail.enabled": "已启用",
@@ -3322,6 +3368,9 @@ const zhCN: Record<string, string> = {
   "settings.plugins.marketplace.back": "返回",
   "settings.plugins.marketplace.get": "获取",
   "settings.plugins.marketplace.installing": "安装中…",
+  "settings.plugins.marketplace.installingElapsed": "安装中… {seconds} 秒",
+  "settings.plugins.marketplace.installingHint":
+    "安装要复制并校验插件的全部文件，文件很多时可能需要一分钟以上，请不要重复点击。",
   "settings.plugins.marketplace.componentsLoading": "正在加载组件…",
   "settings.plugins.marketplace.componentsError": "组件清单加载失败，仅展示可得信息。",
   "settings.plugins.marketplace.componentsRetry": "重试",
@@ -3811,6 +3860,7 @@ const zhCN: Record<string, string> = {
   "settings.modelFallback.title": "备用模型",
   "settings.modelFallback.description":
     "当前模型超时、限流或服务端错误时，按这个顺序继续同一回合。密钥错误和内容拒绝不会更换。",
+  "settings.modelFallback.scope": "仅对项目“{project}”生效，每个项目单独设置。",
   "settings.modelFallback.empty": "还没有备用模型",
   "settings.modelFallback.add": "添加备用模型",
   "settings.modelFallback.remove": "移除",
@@ -3926,6 +3976,27 @@ const zhCN: Record<string, string> = {
   "chat.goalVerification.openSummary": "展开摘要",
   "chat.goalBanner.label": "目标",
   "chat.apiRetryStatus": "重新连接中... {attempt}/{maxRetries}",
+  "chat.apiRetryStatus.withReason": "重新连接中... {attempt}/{maxRetries} · {reason}",
+  "chat.apiRetryReason.connection_refused": "连接被拒绝",
+  "chat.apiRetryReason.dns_failed": "地址无法解析",
+  "chat.apiRetryReason.timeout": "连接超时",
+  "chat.apiRetryReason.tls": "证书校验失败",
+  "chat.apiRetryReason.proxy": "代理连接失败",
+  "chat.apiRetryReason.network": "网络连接失败",
+  "chat.apiRetryReason.rate_limited": "请求过于频繁",
+  "chat.apiRetryReason.server_error": "服务端错误",
+  "chat.apiRetryReason.invalid_response": "返回内容无法识别",
+  "chat.error.modelFailure.connection_refused":
+    "模型服务拒绝连接，请确认模型地址和端口是否正确、服务是否已启动。",
+  "chat.error.modelFailure.dns_failed": "无法解析模型服务地址，请检查模型地址是否填写正确。",
+  "chat.error.modelFailure.timeout": "连接模型服务超时，请检查模型地址、网络或代理设置。",
+  "chat.error.modelFailure.tls": "与模型服务的证书校验失败，请检查证书与连接设置。",
+  "chat.error.modelFailure.proxy": "通过代理连接模型服务失败，请检查代理设置。",
+  "chat.error.modelFailure.network": "无法连接模型服务，请检查模型地址、网络或代理设置。",
+  "chat.error.modelFailure.rate_limited": "模型服务请求过于频繁，请稍后重试。",
+  "chat.error.modelFailure.server_error": "模型服务返回了服务端错误，请稍后重试。",
+  "chat.error.modelFailure.invalid_response":
+    "模型服务返回了无法识别的内容，请确认该服务兼容当前接口格式。",
   "chat.target.title": "目标",
   "chat.target.status.active": "进行中",
   "chat.target.status.paused": "已暂停",
@@ -4019,6 +4090,8 @@ const zhCN: Record<string, string> = {
     "压缩完成后，当前会话已使用的上下文仍大于目标模型预留最大输出后的可用上下文，模型切换已取消。",
   "chat.toolbar.mode.label": "切换模式",
   "chat.toolbar.mode.approvalTitle": "应如何批准 TCode 操作?",
+  "chat.toolbar.mode.fullAccessOnce.marker": "仅下一条",
+  "chat.toolbar.mode.fullAccessOnce.hint": "仅对下一条消息生效，发送后恢复为「{mode}」",
   // CUA 输入框常驻入口按钮
   "chat.toolbar.computerUse.label": "电脑操作",
   "chat.toolbar.computerUse.tooltip.idle": "电脑操作空闲——首次使用时自动启动",
@@ -4356,7 +4429,7 @@ const zhCN: Record<string, string> = {
   "workflows.hub.global.noLocalRuntime": "无法连接本地 agent，全局工作流暂不可用。",
   "workflows.hub.empty.title": "已打开的项目里还没有保存的工作流",
   "workflows.hub.empty.hint":
-    "在对话里让 TCode 设计工作流，跑通之后再让它保存到项目里。未打开的项目不会出现在这里。",
+    "在对话里让 TCode 设计工作流，跑通之后再让它保存到项目里。未打开的项目，以及不属于任何项目的任务（默认工作区）里保存的工作流，不会出现在这里。",
   "workflows.hub.noWorkspace": "打开一个项目以查看它的工作流。",
   "workflows.hub.loadError": "读取工作流失败：{error}",
   "workflows.hub.invalid": "{count} 个文件无法读取",
@@ -4885,6 +4958,8 @@ const zhCN: Record<string, string> = {
   "chat.attachments.maxFiles": "最多只能添加 {count} 个附件",
   "chat.attachments.imageCountLimit":
     "已选 {count} 张图片，当前模型最多允许 {max} 张。请移除图片后发送。",
+  "chat.attachments.imageInputUnsupported":
+    "当前模型不支持图片输入，已添加的 {count} 张图片不会发送给模型。请换用支持图片的模型，或移除图片。",
   "settings.modelProvider.maxImages": "图片数量上限",
   "tcode.error.IMAGE_COUNT_LIMIT_EXCEEDED":
     "图片数量超过当前模型的上限，请移除部分图片后重试。草稿和会话已保留。",
@@ -4990,6 +5065,11 @@ const zhCN: Record<string, string> = {
   "chat.slash.subagents.empty": "没有匹配的子智能体",
   "chat.slash.emptyUnavailable": "没有匹配的命令",
   "chat.slash.emptyResults": "没有匹配的 slash command",
+  "chat.slash.builtin.compact": "压缩当前对话，可附带摘要要求",
+  "chat.slash.builtin.goal": "查看或设置当前会话的目标",
+  "chat.slash.builtin.init": "创建或更新工作区的 AGENTS.md 说明",
+  "chat.slash.builtin.plan": "切换到计划模式，可同时发送任务",
+  "chat.slash.builtin.workflow": "为任务设计并启动动态工作流",
   // 错误
   "chat.error.connectionLost": "与代理的连接已断开",
   "chat.error.processExited": "代理进程意外退出",
@@ -5043,7 +5123,8 @@ const zhCN: Record<string, string> = {
   "chat.permission.allowForSession": "允许本会话",
   "chat.permission.responseFailed": "审批未完成，请重试。",
   "chat.permission.fullAccess": "完全访问",
-  "chat.permission.fullAccess.description": "授予 Agent 完全访问权限，不再确认。",
+  "chat.permission.fullAccess.description":
+    "授予 Agent 完全访问权限，不再确认；命令行工具可直接联网，不受联网开关限制。",
   "chat.permission.allowCommand.description": "项目范围内，后续相同命令不再询问",
   "chat.permission.allowCommand": "始终允许此命令",
   "chat.permission.allowForProject": "始终允许本项目",
@@ -5085,6 +5166,7 @@ const zhCN: Record<string, string> = {
   "chat.permission.workflow.saved.args": "实参",
   // 保存确认窗：覆盖与新建是两句不同的问句，不是同一句话加个标记。
   "chat.permission.workflow.save.title": "把这个工作流保存到项目里？",
+  "chat.permission.workflow.save.globalTitle": "把这个工作流保存为全局工作流？",
   "chat.permission.workflow.save.overwriteTitle": "覆盖已保存的同名工作流？",
   "chat.permission.workflow.save.overwriteHint":
     "该路径下已存在同名工作流，保存会整体替换这个文件。",
@@ -5134,6 +5216,7 @@ const zhCN: Record<string, string> = {
   "chat.permission.allowAlways.description.command": "后续相同命令不再询问",
   "chat.permission.allowAlways.description.file": "后续相同文件操作不再询问",
   "chat.permission.allowAlways.description.generic": "后续相同权限请求不再询问",
+  "chat.permission.inputTruncated": "内容较长，仅显示前部分，共 {count} 个字符",
   "chat.permission.denyOnce.description": "这次先拒绝",
   "chat.permission.denyAlways.description.command": "后续相同命令也会直接拒绝",
   "chat.permission.denyAlways.description.file": "后续相同文件操作也会直接拒绝",
@@ -5150,7 +5233,7 @@ const zhCN: Record<string, string> = {
   "mode.label.glm.edit": "帮我批准",
   "mode.label.glm.plan": "计划模式",
   "mode.label.glm.yolo": "完全访问权限",
-  "mode.description.glm.build": "编辑外部文件和使用互联网时始终询问",
+  "mode.description.glm.build": "编辑文件和使用互联网时始终询问",
   "mode.description.glm.edit": "由当前模型代为批准常规操作，有风险或无法判断时询问",
   "mode.description.glm.plan": "编辑前先出计划。",
   "mode.description.glm.yolo": "可不受限制地访问互联网和电脑上的任何文件",
@@ -5231,6 +5314,15 @@ const zhCN: Record<string, string> = {
   "resourceManager.sampling": "指标采集中",
   "resourceManager.column.process": "进程",
   "resourceManager.column.pid": "PID",
+  "resourceManager.mcpSessions.title": "MCP 会话占用",
+  "resourceManager.mcpSessions.summary":
+    "{sessionCount} 个会话持有 {processCount} 个 MCP 进程，合计 {memory}",
+  "resourceManager.mcpSessions.session": "会话 {id}",
+  "resourceManager.mcpSessions.shared": "多个会话共享（{count} 个会话）",
+  "resourceManager.mcpSessions.unowned": "暂无会话持有",
+  "resourceManager.mcpSessions.rowUsage": "{processCount} 个进程 · {memory}",
+  "resourceManager.mcpSessions.policy":
+    "回收规则：没有订阅、没有后台任务的会话空闲满 {idleMinutes} 分钟后，其 MCP 进程随会话一并回收；常驻会话超过 {highWater} 个时，按最久未使用回收到 {target} 个。",
 
   // 反馈
   "feedback.center.title": "问题上报",

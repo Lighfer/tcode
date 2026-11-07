@@ -13,6 +13,7 @@ Composer 工具栏中段常驻一枚生成指标状态栏，展示当前 product
 - 生成中 `streaming === true`，绿点有脉冲动画；该轮收口后动画停止、数字保留，直到下一轮或 queue 切段把字段清成 null。`prefers-reduced-motion` 下不播放动画。
 - 设置「通用」有「显示生成指标」开关（`composerTurnMetricsVisible`，默认开）。关掉后工具条不渲染胶囊；CLI 仍写入 `snapshot.composerTurnMetrics`，只是展示层不读。缺省或旧配置按开启兼容。
 - 胶囊宽度计入 `useComposerToolbarFit`。整行溢出时先把胶囊收成 `h-7` icon（保留绿点语义：生成中脉冲；tooltip / `aria-label` 仍是完整「首 token · tok/s · 输出」），再收左侧文案，最后才截断或图标化模型名。不再用容器查询把整枚藏掉。
+- 模型名的截断上限由 `useComposerToolbarFit` 写入工具条根节点的 `--composer-model-max-width`；模型触发器必须用 `max-width` 消费该变量（变量缺失时不设上限）。只写变量、触发器不消费时，长模型名不会截断，会盖住左侧「增强提示词」与设置图标。
 - 胶囊高度与工具条其他入口一致（`h-7`），内部 `items-center`；工具条是 `items-end`，高度对齐后底部与「完全访问权限 / 增强提示词 / 模型」同一条线。
 - 胶囊的 tooltip 在生成中同样持续显示：hover 或键盘聚焦后保持到指针离开、失焦或按 Esc，不因时间线贴底时补发的合成 `scroll` 而消失。规则见 `ControlHintTooltip.spec.md`。
 - 冷恢复的历史轮次没有指标，状态栏为空——只有当轮之后新产生的轮次会带上指标。
@@ -56,4 +57,5 @@ TurnStarted 或 queue drain 切段
 - 尾窗裁掉 turnHeader 后状态栏仍在，后续 `state.updated` 继续更新。
 - 关掉「显示生成指标」后工具条没有胶囊；再跑一轮也不出现；重开后有数就显示。
 - 窗口变窄到放不下完整胶囊时，胶囊先变成 icon，发送按钮与模型仍在同一行；hover / 焦点能读出三个数。再窄才轮到模型收成 icon。
+- 打开侧边面板使输入框变窄、且模型名很长（例如「供应商名称/模型名 思考档位」）时，模型名以省略号截断，工具条里各按钮的包围盒互不重叠，「增强提示词」与设置图标仍可点击。
 - 生成中 hover 胶囊，tooltip 持续显示到指针离开；键盘聚焦同样持续，Esc 或失焦后关闭。空闲时行为相同。

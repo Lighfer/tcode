@@ -8,6 +8,20 @@ import type { TCodeAccountAccess, TCodeProviderAccountAccess } from "./tcode-pro
 
 export const ESTIMATED_TOKEN_CHAR_DIVISOR = 3;
 
+/**
+ * 估算文本的 token 数量。
+ *
+ * 这是粗略值，只用于上下文占比与工具定义体量提示，不等同于模型供应商的实际计数。
+ * CLI 上下文统计与 MCP 工具定义体量共用这一实现，保证两处口径一致。
+ */
+export function estimateTokens(text: string): number {
+  // 中文字符通常比英文字符占用更多 token，因此按两个估算字符计入。
+  const chineseChars = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+  const otherChars = text.length - chineseChars;
+
+  return Math.ceil((chineseChars * 2 + otherChars) / ESTIMATED_TOKEN_CHAR_DIVISOR);
+}
+
 export type UsageStatsRange = "all" | "7d" | "30d";
 export type CodingPlanUsageRange = "today" | "7d" | "30d" | "custom";
 export type CodingPlanUsageGranularity = "hour" | "day";

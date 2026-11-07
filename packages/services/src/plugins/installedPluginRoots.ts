@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { partitionInstalledRecordsAsync } from "@tcode/shared/node";
 
 interface InstalledPluginRoot {
   defaultEnabled: boolean;
@@ -13,6 +14,9 @@ interface InstalledPluginRecord {
   id: string;
   installPath: string;
   marketplace: string;
+  // 完整性校验所需；旧登记可能没有这两项，带封印的登记里缺失会让记录被排除。
+  integrity?: string;
+  version: string;
 }
 
 export async function readInstalledPluginRoots(
@@ -55,9 +59,23 @@ async function readInstalledPluginRecords(
     if (!id || !marketplace || !installPath || !isAbsolute(installPath)) {
       continue;
     }
-    records.push({ id, installPath, marketplace });
+    records.push({
+      id,
+      installPath,
+      marketplace,
+      ...(typeof item.integrity === "string" ? { integrity: item.integrity } : {}),
+      version: typeof item.version === "string" ? item.version : "",
+    });
   }
-  return records;
+
+  // 与适配层同一规则：登记带版本标记时只保留通过封印校验的记录，
+  // 避免技能、命令列表里出现运行时不会加载的插件；旧登记整体放行。
+  const { trusted } = await partitionInstalledRecordsAsync(
+    parsed,
+    records,
+    (record) => record.installPath,
+  );
+  return trusted;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

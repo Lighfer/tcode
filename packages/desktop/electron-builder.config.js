@@ -17,6 +17,8 @@ import {
 import { cleanupPackagedSourcemaps } from "./scripts/packaged-sourcemap-cleanup.mjs";
 import { pruneIncompatiblePlatformPackages } from "./scripts/packaged-platform-dependency-prune.mjs";
 import { getTargetPlatform } from "./scripts/target-platform.mjs";
+import { agentBundleExtraResources } from "./scripts/agent-bundle-resources.mjs";
+import { verifyStagedKoffi } from "./scripts/koffi-package-assets.mjs";
 import {
   resolveDesktopArtifactSuffix,
   resolveDesktopProductIdentity,
@@ -458,6 +460,20 @@ function assertPackagedNodePtyPrebuild(context) {
     throw new Error(`node-pty 预编译产物缺失: ${targetBinaryPath}`);
 }
 
+/**
+ * Windows 安装包的 Agent 目录必须带 koffi：MCP stdio 与 Bash 的 Job Object 进程树托管依赖它。
+ * 0.0.18 缺失这一目录且没有任何校验，实际效果是 Job Object 从未生效；其他目标不要求。
+ */
+function assertPackagedAgentKoffi(context, windowsTarget) {
+  const problems = verifyStagedKoffi({
+    resourcesDir: resolvePackagedResourcesDir(context),
+    targetPlatform: { os: windowsTarget.os, arch: windowsTarget.arch },
+  });
+  if (problems.length > 0) {
+    throw new Error(`随包 Agent 的 koffi 校验失败:\n- ${problems.join("\n- ")}`);
+  }
+}
+
 /** @type {import("electron-builder").Configuration} */
 export default {
   appId: desktopProductIdentity.appId,
@@ -573,6 +589,9 @@ export default {
       assertPackagedNodePtyPrebuild(context),
     );
     if (actualWindowsTarget) {
+      runTimedSync("afterPack:assertPackagedAgentKoffi", () =>
+        assertPackagedAgentKoffi(context, actualWindowsTarget),
+      );
       await runTimedAsync("afterPack:writeWindowsInstallManifest", () =>
         writeWindowsInstallManifest(context),
       );
@@ -632,15 +651,12 @@ export default {
           },
         ]
       : []),
-    {
-      // agent 运行时资产，打包到 resources/glm。
-      // 桌面端内置的是 agent 的 JS bundle（glm/tcode.cjs，由 prepare:agent-bundle 生成），
-      // Host 进程用 app 自带的 Electron Node runtime（ELECTRON_RUN_AS_NODE）执行 `tcode.cjs app-server --stdio`，
-      // 不再随包内置独立 Node 二进制。远端 SSH/WSL 仍走原生二进制（无 Electron）。
-      from: `bundled-agents/${targetPlatform.key}/glm`,
-      to: "glm",
-      filter: ["**/*", "!**/*.map"],
-    },
+    // agent 运行时资产，打包到 resources/glm。
+    // 桌面端内置的是 agent 的 JS bundle（glm/tcode.cjs，由 prepare:agent-bundle 生成），
+    // Host 进程用 app 自带的 Electron Node runtime（ELECTRON_RUN_AS_NODE）执行 `tcode.cjs app-server --stdio`，
+    // 不再随包内置独立 Node 二进制。远端 SSH/WSL 仍走原生二进制（无 Electron）。
+    // Windows 目标另有 glm/node_modules（koffi）条目：electron-builder 会丢弃来源根下的 node_modules。
+    ...agentBundleExtraResources(targetPlatform.key),
     {
       // agent shell 之前完全依赖宿主系统 PATH，GUI 启动时经常拿不到用户自己装的 rg。
       // 这里把 ripgrep 作为桌面端内置 runtime tool 打进 resources/tools，

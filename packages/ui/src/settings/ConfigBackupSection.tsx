@@ -21,11 +21,8 @@ import { useServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
+import { resolveConfigBackupErrorDescription } from "@/settings/configBackupErrorMessage.js";
 import { SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function notify(title: string, description?: string) {
   toast(description ? `${title}: ${description}` : title);
@@ -46,6 +43,13 @@ export function ConfigBackupSection() {
   const { settings, update, refresh } = useSettings();
   const credentials = useCredentials();
   const confirm = useConfirmDialog();
+  const describeError = useCallback(
+    (error: unknown) =>
+      resolveConfigBackupErrorDescription(error, (id, values) =>
+        intl.formatMessage({ id }, values),
+      ),
+    [intl],
+  );
   const [passphrase, setPassphrase] = useState("");
   const [webdavUrl, setWebdavUrl] = useState("");
   const [webdavUsername, setWebdavUsername] = useState("");
@@ -128,7 +132,10 @@ export function ConfigBackupSection() {
       notify(intl.formatMessage({ id: "settings.configBackup.exportDone" }));
     } catch (error) {
       logger.warn("[config-backup] export failed", { error });
-      notify(intl.formatMessage({ id: "settings.configBackup.exportFailed" }), errorMessage(error));
+      notify(
+        intl.formatMessage({ id: "settings.configBackup.exportFailed" }),
+        describeError(error),
+      );
     } finally {
       setBusy(false);
     }
@@ -166,7 +173,10 @@ export function ConfigBackupSection() {
       notify(intl.formatMessage({ id: "settings.configBackup.importDone" }));
     } catch (error) {
       logger.warn("[config-backup] import failed", { error });
-      notify(intl.formatMessage({ id: "settings.configBackup.importFailed" }), errorMessage(error));
+      notify(
+        intl.formatMessage({ id: "settings.configBackup.importFailed" }),
+        describeError(error),
+      );
     } finally {
       setBusy(false);
     }
@@ -192,7 +202,7 @@ export function ConfigBackupSection() {
       logger.warn("[config-backup] save webdav failed", { error });
       notify(
         intl.formatMessage({ id: "settings.configBackup.webdavSaveFailed" }),
-        errorMessage(error),
+        describeError(error),
       );
     } finally {
       setBusy(false);
@@ -229,7 +239,7 @@ export function ConfigBackupSection() {
       logger.warn("[config-backup] webdav upload failed", { error });
       notify(
         intl.formatMessage({ id: "settings.configBackup.webdavUploadFailed" }),
-        errorMessage(error),
+        describeError(error),
       );
     } finally {
       setBusy(false);
@@ -257,7 +267,7 @@ export function ConfigBackupSection() {
       logger.warn("[config-backup] webdav download failed", { error });
       notify(
         intl.formatMessage({ id: "settings.configBackup.webdavDownloadFailed" }),
-        errorMessage(error),
+        describeError(error),
       );
     } finally {
       setBusy(false);

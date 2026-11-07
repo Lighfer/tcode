@@ -11,12 +11,15 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useTCodeIntl } from "@/i18n/index.js";
 import { StorageSection } from "./storage/StorageSection.js";
 import { NetworkSection } from "./NetworkSection.js";
+import { McpSessionUsageCard } from "./McpSessionUsageCard.js";
 import { UNSAMPLED_PLACEHOLDER, UsageGroup, UsageMeter } from "./resourceUsageParts.js";
 import {
   clampPercent,
   formatBytes,
   formatPercent,
   groupResourceUsage,
+  summarizeMcpSessionUsage,
+  type McpSessionUsageSummary,
   type ResourceUsageGroupView,
 } from "./resourceUsageView.js";
 
@@ -110,6 +113,10 @@ export function ResourceManagerApp({
   }, [getSnapshot, intl, pollingActive, refreshIntervalMs, setSamplingActive]);
 
   const groups = useMemo(() => groupResourceUsage(snapshot?.processes ?? []), [snapshot]);
+  const mcpSessionUsage = useMemo(
+    () => summarizeMcpSessionUsage(snapshot?.processes ?? []),
+    [snapshot],
+  );
   const toggleGroup = useCallback((category: ResourceUsageCategory) => {
     setExpanded((current) => ({ ...current, [category]: !current[category] }));
   }, []);
@@ -162,6 +169,7 @@ export function ResourceManagerApp({
             snapshot={snapshot}
             error={error}
             groups={groups}
+            mcpSessionUsage={mcpSessionUsage}
             expanded={expanded}
             onToggleGroup={toggleGroup}
           />
@@ -177,6 +185,7 @@ function UsageTabContent({
   snapshot,
   error,
   groups,
+  mcpSessionUsage,
   expanded,
   onToggleGroup,
 }: {
@@ -184,6 +193,8 @@ function UsageTabContent({
   snapshot: ResourceUsageSnapshot | null;
   error: string | null;
   groups: ResourceUsageGroupView[];
+  /** CLI 未回报会话归属（旧版本）时为 null，不显示会话占用 */
+  mcpSessionUsage: McpSessionUsageSummary | null;
   expanded: Record<ResourceUsageCategory, boolean>;
   onToggleGroup: (category: ResourceUsageCategory) => void;
 }) {
@@ -241,6 +252,9 @@ function UsageTabContent({
               systemLabel={intl.formatMessage({ id: "resourceManager.systemUsage" })}
             />
           )}
+          {metric === "memory" && mcpSessionUsage ? (
+            <McpSessionUsageCard summary={mcpSessionUsage} />
+          ) : null}
         </aside>
 
         <section className="flex min-w-0 flex-col gap-3">

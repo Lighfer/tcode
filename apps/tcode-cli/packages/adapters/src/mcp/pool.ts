@@ -2,6 +2,8 @@ import { createMcpConnectionLifecycle, type PoolEntry } from "./connection-lifec
 import { resolveWorkspaceKey, connectionKey } from "./connection-config.js";
 import { createLeaseCancellation } from "./lease-cancellation.js";
 import { withActiveMcpCall } from "./connection-activity.js";
+import { describeMcpCloseError } from "./physical-resource-close.js";
+import { createLeaseToolTableVersion } from "./tool-table-version.js";
 import type {
   Logger,
   McpCallToolOptions,
@@ -106,6 +108,8 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     } = createLeaseCancellation(() => closed);
     let leaseClose: Promise<void> | undefined;
     let sessionStartupReported = false;
+    // 工具表版本按租约合成，规则见 pool-lifecycle.spec.md「工具表版本」。
+    const toolTableVersion = createLeaseToolTableVersion();
 
     const requireEntry = (serverName: string): PoolEntry => {
       assertOpen();
@@ -168,7 +172,27 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       });
       const previousKey = leased.get(serverName);
       let entry = entries.get(key);
-      if (entry?.controller.signal.aborted) throw new Error("MCP 物理连接尚未完成关闭，请重试");
+      // 命中已中止的记录说明它正在关闭，或上次关闭失败后保留了下来。原先这里直接拒绝，而没有任何入口
+      // 会重试那次关闭：workspace 共享的 MCP 服务器一次空闲回收失败，之后该 workspace 的所有会话
+      // 都连不上它，只能重启应用。现在等待同一次 closeEntry（并发共享，失败后再调用会重试 adapter
+      // 保留的失败项），记录删除后再按新连接创建；仍失败就带真实原因拒绝，不使用已中止的连接。
+      while (entry?.controller.signal.aborted) {
+        try {
+          await wait(closeEntry(entry), signal);
+        } catch (error) {
+          // 本租约自己被取消或关闭时保持取消原因；其余是关闭本身失败。
+          if (signal.aborted) throw error;
+          throw new Error(
+            `MCP 物理连接关闭失败，无法重新连接 ${serverName}: ${describeMcpCloseError(error)}`,
+            { cause: error },
+          );
+        }
+        // 等待期间租约、连接池或维护状态可能已变化，按获取入口的原检查再确认一遍。
+        assertOpen();
+        signal.throwIfAborted();
+        if (maintenance.has(serverName)) throw new Error("共享 MCP 宿主正在维护，请稍后重试");
+        entry = entries.get(key);
+      }
       const reused = entry !== undefined;
       let ownerAdded = false;
       if (entry) {
@@ -548,11 +572,10 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         return (await snapshot()).tools;
       },
       toolListRevision(): number {
-        let revision = 0;
-        for (const key of new Set(leased.values())) {
-          revision += entries.get(key)?.adapter.toolListRevision?.() ?? 0;
-        }
-        return revision;
+        return toolTableVersion.read(
+          leased.values(),
+          (key) => entries.get(key)?.adapter.toolListRevision?.() ?? 0,
+        );
       },
       async pingServer(serverName: string, pingOptions?: { timeoutMs?: number }): Promise<boolean> {
         const key = leased.get(serverName);

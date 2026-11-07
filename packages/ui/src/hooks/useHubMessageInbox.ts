@@ -6,6 +6,8 @@ import { usePlatform } from "./usePlatform.js";
 export function useHubMessageInbox() {
   const platform = usePlatform();
   const [messages, setMessages] = useState<readonly HubMessageInboxEntry[]>([]);
+  // 判断“已过期”用的时刻：随每次读取收件箱刷新，渲染本身不读时钟。
+  const [now, setNow] = useState(() => Date.now());
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [canRead, setCanRead] = useState(
@@ -33,6 +35,7 @@ export function useHubMessageInbox() {
       if (current === generation.current) {
         currentMessages.current = next;
         setMessages(next);
+        setNow(Date.now());
       }
     } catch {
       /* 平台暂时不可读时保留现有投影，不把旁路故障显示为会话告警。 */
@@ -89,6 +92,7 @@ export function useHubMessageInbox() {
   return {
     supported: Boolean(platform.getHubMessageInbox),
     messages,
+    now,
     unreadCount: messages.filter((message) => message.readAt === null).length,
     open,
     setOpen,

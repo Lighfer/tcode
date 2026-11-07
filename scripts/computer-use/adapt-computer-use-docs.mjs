@@ -1,0 +1,84 @@
+/**
+ * 随包文档与技能的 TCode 适配（在品牌与环境变量名替换之后执行）。
+ *
+ * 只改动环境变量取值与 Windows 使用约束说明，不改 SDK 接口语义。
+ * 技能文本按需注入模型上下文，补充约束保持精炼；完整说明放在 docs 里。
+ */
+
+const BOOTSTRAP_ROOT_BEFORE = `const root =
+  process.env.TCODE_CUA_PLUGIN_ROOT ??
+  process.env.TCODE_PLUGIN_ROOT ??
+  process.env.CLAUDE_PLUGIN_ROOT;`;
+
+/**
+ * 引导语句只信任电脑控制自己的插件根。
+ *
+ * 原文在 TCODE_CUA_PLUGIN_ROOT 缺失时回落到 TCODE_PLUGIN_ROOT（浏览器插件的根目录），
+ * 电脑控制停用后已有对话照抄引导语句就会去那里找 SDK，得到原始的“Cannot find module”。
+ * 缺失时直接说明原因与处理方式。
+ */
+const BOOTSTRAP_ROOT_AFTER = `const root = process.env.TCODE_CUA_PLUGIN_ROOT;
+if (!root) {
+  throw new Error(
+    "电脑控制插件当前未启用，或是在本对话开始之后才启用或停用的。请在 TCode 设置的插件页确认已启用“电脑控制”，然后新开对话再试。",
+  );
+}`;
+
+const SKILL_PATH = "skills/computer-use/SKILL.md";
+const DOC_PATH = "docs/computer-use.md";
+
+const SKILL_SUPPLEMENT = `
+## TCode 补充约束（Windows）
+
+- 不能操作 TCode 自己的窗口；收到“不能操作 TCode 自己的窗口”的拒绝后改为操作其他应用，不要尝试绕过。
+- 向系统“另存为”“打开”等文件对话框写入文件名后，保存前先重新观察并核对完整保存路径；出现覆盖确认时不要选择“是”，除非用户明确要求覆盖。
+- \`setValue\` 写入后应用可能不会把文档标记为已修改（窗口标题没有“*”）。需要保存时显式使用应用自己的保存功能，并重新观察核对结果。
+- 系统文件对话框的界面树读取较慢（数秒）；读取一次后集中选定目标元素，不要连续重复读取。
+`;
+
+const DOC_SUPPLEMENT = `
+## TCode 在 Windows 上的补充说明
+
+- **不能操作 TCode 自己的窗口。** 按进程识别，没有设置开关。权限确认卡片和设置页属于 TCode 窗口，模型自行点击会绕开用户确认。被拒绝时错误码为 \`PERMISSION_DENIED\`，改为操作其他应用。该限制只作用于按应用、窗口或元素绑定的操作；不带目标的屏幕坐标输入不受它约束，使用时仍须遵守上面的约定。
+- **系统文件对话框。** 对“另存为”“打开”等对话框里的“文件名”文本框使用 \`setValue\` 后，读回和屏幕显示的是新名字，但对话框内部有时仍按原文件名保存（已在经典记事本的另存为中观察到，原因没有查清，也有可能与对话框是否预填了原文件名有关）。保存前重新观察并核对完整保存路径；出现“确认另存为”之类的覆盖确认时选择“否”，除非用户明确要求覆盖。
+- **读取耗时。** 这类对话框的界面树有一百多个元素，单次读取可能需要数秒，偶尔出现“响应丢失”。出现后先观察当前界面，不要自动重放同一个动作；避免连续重复读取。
+- **写值与修改标记。** 经 \`setValue\` 写入文本后，应用不一定把文档标记为已修改（经典记事本的标题不会出现“*”）。关闭前是否提示保存因应用而异；需要保存时显式使用应用的保存功能并核对结果。
+- **身份校验。** 随包的 Windows helper 沿用原版实现，连接身份校验在原版中处于临时关闭状态，任意本地进程可以连接该 helper 的命名管道；原生模块未修改，无法在 TCode 一侧重新启用。仅应在可信的本机环境启用电脑控制。
+- **覆盖层标题。** 鼠标指示覆盖层窗口的标题由原生模块绘制，仍是上游名称，无法在不修改原生模块的前提下更改。
+`;
+
+/** 把文本统一成目标换行风格；上游文档使用 CRLF，替换与追加的内容必须与之一致。 */
+function withNewline(text, newline) {
+  return text.replace(/\r?\n/g, newline);
+}
+
+/** 在文档中把唯一的锚点替换掉；锚点不唯一说明上游文档变化，必须停下检查而不是静默跳过。 */
+function replaceBootstrap(path, content, newline) {
+  const before = withNewline(BOOTSTRAP_ROOT_BEFORE, newline);
+  const occurrences = content.split(before).length - 1;
+  if (occurrences !== 1) {
+    throw new Error(`${path} 的引导语句应当唯一出现，实际 ${occurrences} 次，上游文档可能已变化`);
+  }
+  return content.replace(before, () => withNewline(BOOTSTRAP_ROOT_AFTER, newline));
+}
+
+/**
+ * 适配单个随包文档。
+ *
+ * @param {string} relativePath 相对插件根的路径，使用正斜杠。
+ * @param {string} content 已完成品牌与环境变量名替换的文档文本。
+ * @returns {string} 适配后的文本；与电脑控制无关的文件原样返回。
+ */
+export function adaptComputerUseDocument(relativePath, content) {
+  const supplement =
+    relativePath === SKILL_PATH
+      ? SKILL_SUPPLEMENT
+      : relativePath === DOC_PATH
+        ? DOC_SUPPLEMENT
+        : null;
+  if (supplement === null) return content;
+
+  const newline = content.includes("\r\n") ? "\r\n" : "\n";
+  const replaced = replaceBootstrap(relativePath, content, newline);
+  return replaced.trimEnd() + newline + withNewline(supplement, newline);
+}

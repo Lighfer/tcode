@@ -28,6 +28,13 @@ import { toast } from "./components/ui/toast.js";
 import { showTCodeFeedbackTip } from "@/lib/tcodeFeedback.js";
 import { getProviderBusinessErrorMessageId } from "@/lib/providerBusinessError.js";
 import {
+  classifyModelFailure,
+  composeModelFailureDetail,
+  getModelFailureMessageId,
+  isLocalizableModelFailureMessage,
+  type ModelFailureKind,
+} from "@/lib/modelFailureDisplay.js";
+import {
   isSuspiciousEmptyModelResultMessage,
   resolveOffPeakTicketExpiredBusinessCode,
 } from "@/lib/providerBusinessError.js";
@@ -86,9 +93,35 @@ export function resolveChatErrorBannerDisplayMessage(
     return intl.formatMessage({ id: "tcode.error.modelSuspiciousEmpty" });
   }
 
-  return error.code && LOCALIZED_ERROR_CODES.has(error.code)
-    ? intl.formatMessage({ id: `tcode.error.${error.code}` })
+  if (error.code && LOCALIZED_ERROR_CODES.has(error.code)) {
+    return intl.formatMessage({ id: `tcode.error.${error.code}` });
+  }
+
+  const modelFailureKind = resolveLocalizableModelFailureKind(error);
+  return modelFailureKind
+    ? intl.formatMessage({ id: getModelFailureMessageId(modelFailureKind) })
     : error.message;
+}
+
+/**
+ * 只有 Agent 分类器给出的通用英文说明才会被换成中文原因；供应商自己的报错原文原样展示。
+ */
+function resolveLocalizableModelFailureKind(error: TCodeUiError): ModelFailureKind | null {
+  if (!isLocalizableModelFailureMessage(error.message)) {
+    return null;
+  }
+  return classifyModelFailure({ message: error.message, attribution: error.attribution });
+}
+
+/**
+ * 详情区内容。横幅摘要被换成中文原因时，原始英文说明必须留在详情和复制内容里，
+ * 排查问题的人仍能看到底层错误原文。
+ */
+function resolveChatErrorBannerDetail(error: TCodeUiError): string | undefined {
+  if (!resolveLocalizableModelFailureKind(error)) {
+    return error.detail;
+  }
+  return composeModelFailureDetail(error.message, error.detail);
 }
 
 export function shouldSuppressChatErrorBanner(
@@ -122,6 +155,7 @@ export function ChatErrorBanner({
   const actionButtonClassName = "shrink-0";
   const iconButtonClassName = "shrink-0";
   const localizedErrorMessage = resolveChatErrorBannerDisplayMessage(error, intl);
+  const errorDetail = resolveChatErrorBannerDetail(error);
   const modelConfigMissing = isModelConfigMissingError(error);
   const hookBlocked = error.code === "fault.runtime.hookBlocked";
   if (shouldSuppressChatErrorBanner(error)) {
@@ -142,7 +176,7 @@ export function ChatErrorBanner({
       await navigator.clipboard.writeText(
         buildErrorCopyText({
           message: localizedErrorMessage,
-          detail: error.detail,
+          detail: errorDetail,
           traceId: error.traceId,
           formatMessage: (id: string, values?: Record<string, string>) =>
             intl.formatMessage({ id }, values),
@@ -197,7 +231,7 @@ export function ChatErrorBanner({
           </Button>
         ) : null}
 
-        {!modelConfigMissing && error.detail ? (
+        {!modelConfigMissing && errorDetail ? (
           <>
             <Button
               type="button"
@@ -222,7 +256,7 @@ export function ChatErrorBanner({
                   </DialogDescription>
                 </DialogHeader>
                 <pre className="max-h-[60vh] overflow-auto rounded-xl border border-border bg-surface px-3 py-2 text-ui-base whitespace-pre-wrap text-foreground-subtle">
-                  {error.detail}
+                  {errorDetail}
                 </pre>
               </DialogContent>
             </Dialog>

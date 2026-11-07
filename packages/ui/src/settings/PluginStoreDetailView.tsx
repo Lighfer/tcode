@@ -24,8 +24,8 @@ import { ThemeHeroVisual } from "@/openWorkspacePageThemeHero.js";
 import documentsIconUrl from "@/assets/document-skill-icons/documents@2x.png";
 import pdfIconUrl from "@/assets/document-skill-icons/pdf@2x.png";
 import spreadsheetsIconUrl from "@/assets/document-skill-icons/spreadsheets@2x.png";
+import { PluginStoreInstallButton } from "@/settings/PluginStoreInstallButton.js";
 import {
-  PluginStoreInstallButton,
   PluginStoreOpenUiButton,
   PluginStoreItemMenu,
   PluginStorePaidPlanBadge,
@@ -45,6 +45,9 @@ import {
   describeResultToDisplayGroups,
 } from "@/settings/pluginManagedResourceGroups.js";
 import type { PluginComponentDisplayGroup } from "@/settings/PluginComponentGroups.js";
+import { ToolDefinitionStat } from "@/settings/ToolDefinitionStat.js";
+import type { ToolDefinitionSummary } from "@/settings/toolDefinitionBudget.js";
+import { usePluginToolDefinitionSummary } from "@/settings/usePluginToolDefinitionSummary.js";
 import type { PluginDescribeEntry } from "@/store/pluginManagementStore.js";
 
 // 组件分区顺序与截图一致：MCP 服务器 → 技能 → 命令 → 子智能体 → Hooks。
@@ -112,6 +115,7 @@ export function PluginStoreDetailView({
     [];
   const describeMetadata =
     describeEntry?.status === "loaded" ? describeEntry.data?.metadata : undefined;
+  const toolDefinitionSummary = usePluginToolDefinitionSummary(item.info);
 
   const componentGroups: PluginComponentDisplayGroup[] = item.info
     ? buildInstalledPluginDisplayGroups(item.info)
@@ -234,7 +238,13 @@ export function PluginStoreDetailView({
           </Button>
         </div>
       ) : (
-        orderedGroups.map((group) => <ComponentSection key={group.kind} group={group} />)
+        orderedGroups.map((group) => (
+          <ComponentSection
+            key={group.kind}
+            group={group}
+            toolDefinition={group.kind === "mcp" ? toolDefinitionSummary : null}
+          />
+        ))
       )}
 
       {/* 信息区：listing 优先，manifest（运行时/describe）回退；无值整行省略（ADR-0001）。 */}
@@ -324,7 +334,14 @@ function HeroSection({
   );
 }
 
-function ComponentSection({ group }: { group: PluginComponentDisplayGroup }) {
+function ComponentSection({
+  group,
+  toolDefinition,
+}: {
+  group: PluginComponentDisplayGroup;
+  /** 仅 MCP 分区传入：该插件已测得服务器的工具定义合计；未测得时为 null。 */
+  toolDefinition: ToolDefinitionSummary | null;
+}) {
   const { intl } = useTCodeIntl();
   const Icon = SECTION_ICONS[group.kind];
   return (
@@ -334,6 +351,13 @@ function ComponentSection({ group }: { group: PluginComponentDisplayGroup }) {
           {intl.formatMessage({ id: SECTION_TITLE_IDS[group.kind] })}
         </h2>
         <span className="text-ui-base text-foreground-subtle">{group.count}</span>
+        {toolDefinition ? (
+          <ToolDefinitionStat
+            className="ml-auto"
+            toolCount={toolDefinition.toolCount}
+            tokens={toolDefinition.tokens}
+          />
+        ) : null}
       </div>
       <ul className="mt-1 divide-y divide-border/60">
         {group.items.map((componentItem) => (

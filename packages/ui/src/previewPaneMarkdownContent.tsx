@@ -3,6 +3,7 @@ import { MarkdownSelectionTooltip } from "@/v4/MarkdownSelectionTooltip.js";
 import type { MarkdownSelectionTarget } from "@/lib/conversationSelectionReference.js";
 import { MessageResponse } from "@/components/ai-elements/message.js";
 import type { CodePreviewSettings } from "@/lib/codePreviewSettings.js";
+import { resolveMarkdownDocumentBaseDirectory } from "@/lib/markdownFileLink.js";
 import type { Theme } from "@/useTheme.js";
 
 interface MarkdownPreviewContentProps {
@@ -35,6 +36,11 @@ export function MarkdownPreviewContent({
     () => ({}),
     [content, sourceKey, sourcePath, selectionTarget?.workspaceKey, selectionTarget?.sessionId],
   );
+  // 相对图片与链接以 Markdown 文件所在目录为基准，而不是工作区根（规则见 previewPaneMarkdownContent.spec.md）。
+  const relativeLinkBaseDirectory = useMemo(
+    () => resolveMarkdownDocumentBaseDirectory(workspacePath, sourcePath),
+    [sourcePath, workspacePath],
+  );
   return (
     <div
       ref={rootRef}
@@ -55,6 +61,7 @@ export function MarkdownPreviewContent({
         <MessageResponse
           className="min-w-0 break-words"
           workspacePath={workspacePath}
+          relativeLinkBaseDirectory={relativeLinkBaseDirectory}
           theme={theme}
           codePreviewSettings={codePreviewSettings}
           onOpenExternalUrl={onOpenBrowserUrl}

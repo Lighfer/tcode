@@ -62,6 +62,7 @@ import type {
   RemoteSessionClosedEvent,
   SSHConfigAliasOption,
   TaskNotificationPayload,
+  WindowHostExitedEvent,
   WSLDistro,
   UpdateCheckResultPayload,
   UpdateStatePayload,
@@ -193,6 +194,8 @@ export const PlatformChannels = {
   RemoteConnectionLog: "tcode:remote-connection-log",
   /** Main → Renderer：远程 workspace session 已关闭 */
   RemoteSessionClosed: "tcode:remote-session-closed",
+  /** Main → Renderer：窗口本地服务（Local Host）进程意外退出 */
+  WindowHostExited: "tcode:window-host-exited",
   /** 检查目录是否已在其他窗口打开，如果是则激活该窗口 */
   ActivateOrSetWorkspace: "tcode:activate-or-set-workspace",
   /** 建立 SSH 远程连接 */
@@ -723,6 +726,10 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.RemoteSessionClosed]: {
     request: RemoteSessionClosedEvent;
+    response: void;
+  };
+  [PlatformChannels.WindowHostExited]: {
+    request: WindowHostExitedEvent;
     response: void;
   };
   [PlatformChannels.ActivateOrSetWorkspace]: {

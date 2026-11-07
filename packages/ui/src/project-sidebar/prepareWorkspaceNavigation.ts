@@ -38,6 +38,28 @@ function waitForRegisteredSession(sessionId: string): Promise<void> {
 }
 
 /**
+ * WSL 向导允许发行版与 Linux 用户留空，Main 连接前把它们解析为具体值并登记到会话；
+ * 旧记录保存的是原始目标，按它构造的身份与 Host 校验用的身份不同，之后每次订阅都会被 Host 拒绝，
+ * 标签表现为没有任何响应。这里在登记完成后比较一次，不一致时明确失败并说明处理办法。
+ * 只检查 WSL：SSH 与 Docker 没有这类留空解析，不引入额外判定。
+ */
+function assertWslIdentityMatchesRegisteredTarget(params: {
+  sessionId: string;
+  workspacePath: string;
+  identity: string;
+}): void {
+  const registeredTarget = getRemoteWorkspaceSession(params.sessionId)?.target;
+  if (registeredTarget?.kind !== "wsl") return;
+
+  const expectedIdentity = buildRemoteWorkspaceIdentity(params.workspacePath, registeredTarget);
+  if (expectedIdentity === params.identity) return;
+
+  throw new Error(
+    `项目所属 WSL 的连接目标记录不完整，任务身份与实际连接不一致: sessionId=${params.sessionId}, 项目身份=${params.identity}, 实际连接身份=${expectedIdentity}, workspacePath=${params.workspacePath}。请从远程历史重新连接该工作区一次以更新记录`,
+  );
+}
+
+/**
  * 新目录沿现有窗口连接入口建立独立 logical session；底层传输由既有 registry 决定是否复用。
  * 不对原 session 重新 bind，避免其它任务页和手机 attachment 被新目录换代。
  */
@@ -86,6 +108,7 @@ export async function prepareProjectWorkspaceNavigation(options: {
       unregisterRemoteWorkspaceSession(sessionId);
       return null;
     }
+    assertWslIdentityMatchesRegisteredTarget({ sessionId, workspacePath, identity });
     bindRemoteWorkspacePath(workspacePath, sessionId);
     bindRemoteWorkspaceIdentity(identity, sessionId);
     return { workspacePath, workspaceIdentity: identity, remoteSessionId: sessionId };

@@ -6,7 +6,10 @@ import type { HubContext } from "../context.js";
 import type { PluginRecord } from "../store/plugins.js";
 import { inspectPluginArchive } from "./pluginArchive.js";
 import { extractPluginListing } from "./pluginListing.js";
-import { assertComputerUseArchiveIdentity } from "./computerUseCompatibility.js";
+import {
+  assertComputerUseArchiveIdentity,
+  isModernComputerUseVersion,
+} from "./computerUseCompatibility.js";
 
 const STAGING_DIR_NAME = ".staging";
 
@@ -94,9 +97,9 @@ export async function publishPlugin(
           throw new Error("既有 Computer Use 旧包与登记不符，保留旧版并停止发布");
         hub.plugins.rememberComputerUse(previous, oldInfo.computerUse);
       }
-      if (info.version === "0.6.6" && !hub.plugins.getComputerUseVersion("0.6.5"))
-        throw new Error("发布 Computer Use 0.6.6 前必须先登记完整原字节 0.6.5");
-      if (info.version === "0.6.6") {
+      if (isModernComputerUseVersion(info.version) && !hub.plugins.getComputerUseVersion("0.6.5"))
+        throw new Error(`发布 Computer Use ${info.version} 前必须先登记完整原字节 0.6.5`);
+      if (isModernComputerUseVersion(info.version)) {
         const legacy = hub.plugins.getComputerUseVersion("0.6.5")!;
         if (
           (await hashFile(pluginArchiveFile(hub.paths.pluginsDir, legacy.name, legacy.sha256))) !==

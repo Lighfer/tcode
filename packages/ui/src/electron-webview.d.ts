@@ -73,6 +73,7 @@ declare global {
     goBack(): void;
     goForward(): void;
     reload(): void;
+    stop(): void;
     openDevTools(): void;
     setZoomFactor(factor: number): void;
     addEventListener(

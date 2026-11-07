@@ -16,6 +16,21 @@ export function getModelImageLimitIssue(
     : null;
 }
 
+/**
+ * 判断本次要发送的图片是否会被所选模型整体省略。
+ *
+ * 只有 `supportsImage` 明确为 false 才判定为不支持：未声明（undefined/null）时有效值可能来自更低一层的
+ * 配置，无法断定，不能向用户误报。只用于提示，不改变发送准入。
+ */
+export function getModelImageInputUnsupportedIssue(
+  format: { readonly supportsImage?: boolean | null } | null | undefined,
+  imageCount: number,
+): { readonly code: "IMAGE_INPUT_UNSUPPORTED"; readonly imageCount: number } | null {
+  return format?.supportsImage === false && imageCount > 0
+    ? { code: "IMAGE_INPUT_UNSUPPORTED", imageCount }
+    : null;
+}
+
 export function countImageAttachments(
   attachments:
     | readonly {

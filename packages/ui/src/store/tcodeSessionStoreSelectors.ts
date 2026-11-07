@@ -287,3 +287,26 @@ export function getWorkspaceInitState(
 ): WorkspaceInitState {
   return workspaceState.workspaceInit ?? DEFAULT_WORKSPACE_INIT_STATE;
 }
+
+/**
+ * 读取当前激活任务的模型上下文窗口容量（token）。
+ *
+ * 优先取模型状态事件写入的 contextWindow，其次取运行时 usage 上报的 size。
+ * 没有激活任务，或任务尚未上报窗口时返回 null；调用方不得用猜测的默认窗口代替。
+ */
+export function selectActiveTaskContextWindow(
+  state: TCodeSessionStoreState,
+  workspacePath: string,
+  workspaceIdentity?: string,
+): number | null {
+  const workspaceState = getWorkspaceState(state, workspacePath, workspaceIdentity);
+  const activeTaskId = workspaceState.activeTaskId;
+
+  if (!activeTaskId) {
+    return null;
+  }
+
+  const runtime = workspaceState.taskRuntimeByTaskId[activeTaskId];
+
+  return runtime?.contextWindow ?? runtime?.usage?.size ?? null;
+}

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import * as fs from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep, win32 as windowsPath } from "node:path";
+import { compareSemverVersions } from "@tcode/shared";
 import { resolveInstalledComputerUseRuntime } from "@tcode/tcode-cua/plugin-runtime";
 
 const DEV_ROOT_ENV = "TCODE_CUA_DEV_ROOT";
@@ -75,6 +76,20 @@ const defaultFileSystem: WindowsCuaRuntimeFileSystem = {
 const defaultHashBytes = async (bytes: string | Uint8Array): Promise<string> =>
   createHash("sha256").update(bytes).digest("hex");
 
+/** 0.6.6 起 Helper 支持多会话光标覆盖层参数；更早的 Helper 不认识该参数，传入会启动失败。 */
+const GHOST_CURSOR_OVERLAY_MIN_PLUGIN_VERSION = "0.6.6";
+
+/**
+ * 由已完整校验的插件版本派生 Helper 启动参数。
+ *
+ * 按语义版本比较而不是逐个列举版本号，否则 0.6.7 这类后续修复版会静默丢失光标覆盖层。
+ * 版本不是合法语义版本时返回 undefined，不追加任何参数。
+ */
+export function helperArgsForPluginVersion(pluginVersion: string): readonly string[] | undefined {
+  const comparison = compareSemverVersions(pluginVersion, GHOST_CURSOR_OVERLAY_MIN_PLUGIN_VERSION);
+  return comparison !== null && comparison >= 0 ? ["--ghost-cursor-overlay"] : undefined;
+}
+
 /**
  * Windows 产品运行时解析边界：
  * - 显式开发目录具有最高优先级，配置错误时 fail closed，不能悄悄改用安装资源；
@@ -98,13 +113,14 @@ export async function resolveWindowsCuaRuntime(
       arch: options.arch,
       electronVersion: options.electronVersion,
     });
+    const helperArgs = helperArgsForPluginVersion(descriptor.pluginVersion);
     return {
       root: descriptor.pluginRoot,
       entryPath: descriptor.helperEntry,
       addonPath: descriptor.nativeAddon,
       command: process.execPath,
       commandEnv: { ELECTRON_RUN_AS_NODE: "1" },
-      ...(descriptor.pluginVersion === "0.6.6" ? { helperArgs: ["--ghost-cursor-overlay"] } : {}),
+      ...(helperArgs ? { helperArgs } : {}),
     };
   }
 

@@ -275,6 +275,8 @@ function resolveCheckpointAfterContent(
   file: ReturnType<typeof parseWorkspaceCheckpointArtifact>["files"][number],
 ): string | undefined {
   if (typeof file.afterContent === "string") return file.afterContent;
+  // 变更之后文件不存在（ApplyPatch 的删除与移动源文件）：按空内容统计，行数全部计为删除。
+  if (file.afterContent === null) return "";
   if (!file.existedBefore && file.beforeContent === null && file.structuredPatch.length === 0) {
     return undefined;
   }

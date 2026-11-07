@@ -10,7 +10,7 @@ import { adaptVideoHooks } from "./package-video-hooks.mjs";
 const sourceRoot = dirname(fileURLToPath(import.meta.url));
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const CHUNK_BYTES = 45 * 1024 * 1024;
-const VERSION = "0.6.2-tcode.1";
+const VERSION = "0.6.2-tcode.2";
 
 /** 先读取唯一固定资源入口，所有后续解包路径均来自已核对长度和摘要的清单。 */
 export async function packageOfflineVideoPlugin({

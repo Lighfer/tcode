@@ -4,9 +4,12 @@
 // 安全事实和去激活执行面；pool 只维护 idle TTL、LRU touch、operation lease 与
 // deactivation gate。
 
-export const DEFAULT_SESSION_RESIDENT_TARGET_COUNT = 8;
-export const DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT = 16;
-export const DEFAULT_SESSION_RESIDENT_IDLE_TIMEOUT_MS = 10 * 60 * 1_000;
+import { SESSION_RESIDENT_POLICY } from "@tcode/shared";
+
+// 默认参数的唯一来源是 @tcode/shared：资源管理器向用户展示的也是同一组数字。
+export const DEFAULT_SESSION_RESIDENT_TARGET_COUNT = SESSION_RESIDENT_POLICY.targetCount;
+export const DEFAULT_SESSION_RESIDENT_HIGH_WATER_COUNT = SESSION_RESIDENT_POLICY.highWaterCount;
+export const DEFAULT_SESSION_RESIDENT_IDLE_TIMEOUT_MS = SESSION_RESIDENT_POLICY.idleTimeoutMs;
 
 export type SessionDeactivationReason = "high_water_lru" | "idle_timeout";
 

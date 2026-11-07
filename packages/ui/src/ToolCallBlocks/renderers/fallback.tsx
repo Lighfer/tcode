@@ -1,5 +1,6 @@
 import { WrenchIcon } from "lucide-react";
 import { useCallback, type ReactNode } from "react";
+import { PermissionInputSummary } from "@/ToolCallBlocks/PermissionInputSummary.js";
 import { ToolCallBody } from "@/ToolCallBlocks/ToolCallBody.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
@@ -61,9 +62,14 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
           }
         />
         {!hasInlinePreview && !context.hideRawFallback ? (
-          <pre className="px-4 py-3 rounded-xl bg-surface text-ui-xs mt-1 text-foreground-subtle max-h-50 overflow-auto">
-            {JSON.stringify(toolCall, null, 2)}
-          </pre>
+          context.isPermissionPreview ? (
+            // 确认卡片只展示待审批的入参；整个内部对象（toolId、kind、status、raw）是调试数据。
+            <PermissionInputSummary input={toolCall.input} />
+          ) : (
+            <pre className="px-4 py-3 rounded-xl bg-surface text-ui-xs mt-1 text-foreground-subtle max-h-50 overflow-auto">
+              {JSON.stringify(toolCall, null, 2)}
+            </pre>
+          )
         ) : null}
       </>
     ),
@@ -79,6 +85,8 @@ export function FallbackToolCallBlock(context: FallbackToolCallBlockProps) {
       theme,
       toolCall,
       workspacePath,
+      context.hideRawFallback,
+      context.isPermissionPreview,
     ],
   );
 

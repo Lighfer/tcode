@@ -5,7 +5,6 @@ import { updateUiLocaleInFileConfig, type ConfigResult } from "@tcode/adapters/c
 import {
   McpResourceSubscribeUnsupportedError,
   resolveMcpToolVisibility,
-  SESSION_ENTRY_MODEL_SELECTION,
   traceContextToLogContext,
   type CollaborationMode,
   type ExecutionPort,
@@ -28,6 +27,7 @@ import {
 import {
   createMcpAppProvidedToolEntry,
   createMcpToolEntry,
+  resolveAppPanelPreapproval,
   toMcpToolName,
   type AgentRuntime,
 } from "@tcode/core";
@@ -48,6 +48,7 @@ import {
   resolveRegistryThoughtLevel,
   type ResolvedRegistrySelection,
 } from "./provider-registry-selection.js";
+import { persistSessionModelSelection } from "./session-model-selection-persistence.js";
 import { isClosableSessionStore } from "./session-store.js";
 import { createSubagentObservation } from "./subagent-observation.js";
 import type { PrepareUserExecutionBoundary, TCodeApp } from "./types.js";
@@ -492,7 +493,12 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       const input = await executor.authorizeAppTool(
         { id: crypto.randomUUID(), name: entry.metadata.name, input: args ?? {} },
         entry,
-        { signal: options?.signal, traceContext: deps.traceContext },
+        {
+          signal: options?.signal,
+          traceContext: deps.traceContext,
+          // 服务声明只读或仅供页面使用的桥接工具免逐次确认，规则见 app-panel-preapproval.spec.md。
+          appPanelPreapproval: resolveAppPanelPreapproval(descriptor),
+        },
       );
       // 审批期间连接可能被替换：批准只属于原连接，执行前必须再次验证。
       options?.signal?.throwIfAborted();
@@ -751,42 +757,6 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
       };
     },
   };
-}
-
-async function persistSessionModelSelection(deps: CreateSessionFacadeDeps): Promise<void> {
-  if (!deps.sessionStore.saveSessionEntry) return;
-  const selection = deps.runtime.getSessionModelSelection();
-  if (!selection) return;
-  const timestamp = Date.now();
-  try {
-    await deps.sessionStore.saveSessionEntry({
-      id: `${deps.sessionId}:runtime-model-selection`,
-      sessionID: deps.sessionId,
-      type: SESSION_ENTRY_MODEL_SELECTION,
-      touchSession: false,
-      time: { created: timestamp, updated: timestamp },
-      // 模型与思考档位是 session-local 原子选型；切换后立即落同一稳定 entry，
-      // 不必等下一条消息，也不会在冷恢复时读取 workspace/draft 的全局最新选择。
-      // 同时配置补写不代表用户新活动，不能触发 session.time_updated 变成“刚刚”。
-      data: {
-        modelId: selection.modelId,
-        providerId: selection.providerId,
-        ...(selection.options ? { options: selection.options } : {}),
-      },
-    });
-  } catch (error) {
-    // 选型已经在当前 runtime 生效；持久化失败不能反向伪装成切换失败，但必须留生产日志。
-    deps.logger.warn("Session model selection persistence failed", {
-      ...traceContextToLogContext(deps.traceContext),
-      error: error instanceof Error ? error.message : String(error),
-      event: "session.model_selection.persist_failed",
-      modelId: selection.modelId,
-      module: "bootstrap",
-      providerId: selection.providerId,
-      status: "failed",
-      thoughtLevel: selection.options?.reasoningLevel,
-    });
-  }
 }
 
 /** 仅供仍以 provider/model 字符串工作的内部 App facade；不是 ModelSelection 序列化。 */

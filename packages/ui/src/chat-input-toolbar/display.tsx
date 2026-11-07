@@ -31,6 +31,10 @@ import {
 } from "@/lib/pickerFocus.js";
 import { cn } from "@/components/lib/utils.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import {
+  classifyModelFailure,
+  getModelFailureRetryReasonMessageId,
+} from "@/lib/modelFailureDisplay.js";
 import { logger } from "@/logger.js";
 import {
   ChevronDownIcon,
@@ -131,11 +135,25 @@ export function ChatApiRetryStatus({
     // 继续把这个值渲染成“X 秒后继续”会给用户造成倒计时在卡住的错觉。
     // 这里先收敛成稳定的重试状态文案，只展示第几次重试。
     const formatter = new Intl.NumberFormat(locale);
+    const attemptValues = {
+      attempt: formatter.format(apiRetry.attempt),
+      maxRetries: formatter.format(apiRetry.maxRetries),
+    };
+
+    // 只有计数时用户看不出是地址写错、网络抖动还是服务端故障；能识别出原因就写在计数后面。
+    const failureKind = classifyModelFailure({
+      message: apiRetry.error,
+      statusCode: apiRetry.errorStatus,
+    });
+    if (!failureKind) {
+      return intl.formatMessage({ id: "chat.apiRetryStatus" }, attemptValues);
+    }
+
     return intl.formatMessage(
-      { id: "chat.apiRetryStatus" },
+      { id: "chat.apiRetryStatus.withReason" },
       {
-        attempt: formatter.format(apiRetry.attempt),
-        maxRetries: formatter.format(apiRetry.maxRetries),
+        ...attemptValues,
+        reason: intl.formatMessage({ id: getModelFailureRetryReasonMessageId(failureKind) }),
       },
     );
   }, [apiRetry, intl, locale]);

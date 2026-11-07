@@ -17,7 +17,7 @@ import type {
   TCodeProvider,
   TCodeSlashCommand,
 } from "@tcode/shared";
-import type { SessionConfigState } from "@tcode/shared/tcode-protocol-v4";
+import type { SessionConfigState, SessionModelTransition } from "@tcode/shared/tcode-protocol-v4";
 import type { IModelSelectionService } from "@tcode/services";
 import { completeNewModelSelection } from "@tcode/provider";
 import {
@@ -42,6 +42,7 @@ import {
   type V4ComposerDraft,
 } from "@/v4/composer/composerDraftStore.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
+import { resolveFallbackDraftSelection } from "@/v4/composer/onlineModelFallback.js";
 import { readWorkspaceModelFallbackChain } from "@/lib/modelFallbackSettings.js";
 import { logger } from "@/logger.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
@@ -102,6 +103,14 @@ export interface DraftConfigControl {
     selection: ModelSelection,
     expectedSelection?: ModelSelection,
   ) => () => void;
+  /**
+   * 回合内备用模型接手后，让草稿跟随会话的实际选型；返回是否改写了草稿。
+   * 只改草稿，不派发会话配置命令。用户已另选其他模型时保持不变，规则见 onlineModelFallback.ts。
+   */
+  adoptFallbackModelSelection: (
+    transition: SessionModelTransition,
+    sessionConfig: Pick<SessionConfigState, "modelSelection"> | null | undefined,
+  ) => boolean;
   /** 只在权威accepted调用；旧ACK不得消费期间的新点击或不同scope。 */
   captureAcceptedPermissionModeSelection: (
     selection: ComposerDraftConfig["permissionModeSelection"],
@@ -323,6 +332,40 @@ export function useDraftConfigControl(params: {
           return;
         updateComposerDraft((current) => ({ ...current, modelSelection: selection }));
       };
+    },
+    [scopeKey, updateComposerDraft],
+  );
+  const adoptFallbackModelSelection = useCallback(
+    (
+      transition: SessionModelTransition,
+      sessionConfig: Pick<SessionConfigState, "modelSelection"> | null | undefined,
+    ): boolean => {
+      // 旧 scope 的延迟事件不能写入刚切换到的会话草稿。
+      if (stateRef.current.scopeKey !== scopeKey) return false;
+
+      const draftSelection = draftConfigRef.current.modelSelection;
+      const adopted = resolveFallbackDraftSelection({ transition, sessionConfig, draftSelection });
+      if (!adopted) {
+        logger.debug("[v4-draft-config] 备用模型接手后保持草稿选型", {
+          transitionEventId: transition.eventId,
+          transitionOrigin: transition.origin,
+          draftModel: draftSelection
+            ? `${draftSelection.providerId}/${draftSelection.modelId}`
+            : null,
+          fromModel: `${transition.from.provider}/${transition.from.model}`,
+          toModel: `${transition.to.provider}/${transition.to.model}`,
+        });
+        return false;
+      }
+
+      logger.info("[v4-draft-config] 备用模型接手，草稿跟随会话实际选型", {
+        transitionEventId: transition.eventId,
+        fromModel: `${transition.from.provider}/${transition.from.model}`,
+        toModel: `${adopted.providerId}/${adopted.modelId}`,
+        reasoningLevel: adopted.options?.reasoningLevel ?? null,
+      });
+      updateComposerDraft((current) => ({ ...current, modelSelection: adopted }));
+      return true;
     },
     [scopeKey, updateComposerDraft],
   );
@@ -573,6 +616,7 @@ export function useDraftConfigControl(params: {
     replaceComposerDraft,
     promoteComposerDraft,
     captureAcceptedModelSelection,
+    adoptFallbackModelSelection,
     captureAcceptedPermissionModeSelection,
     handleDraftSelectModel,
     handleDraftSelectThought,

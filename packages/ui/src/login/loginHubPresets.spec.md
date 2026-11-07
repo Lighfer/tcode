@@ -1,5 +1,9 @@
 # 欢迎页消费 Hub 受管模型
 
+> 当前版本没有首次启动欢迎页：`WelcomeScreen` 组件没有入口引用，`Root.tsx` 固定 `welcomeScreenOpen: false`，
+> 全新安装直接进入主界面并提示“当前没有可用模型”。下文的规则只在该组件重新接入后生效；
+> 受管模型的同步、默认选择与只读规则不依赖欢迎页，仍以 `packages/provider/hub-managed-models.spec.md` 为准。
+
 Hub 模型同步由安装级控制监督器持续执行，欢迎页只消费现有 Provider Settings/Model Selection View。
 完整所有者、缓存、只读和故障规则见 `packages/provider/hub-managed-models.spec.md`。
 

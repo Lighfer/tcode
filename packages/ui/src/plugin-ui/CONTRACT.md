@@ -9,7 +9,7 @@ Renderer 模块，层序 `domain → app → adapters → components`；公开�
 - 逻辑键包含 workspace identity（本地 fallback 为路径）、session、plugin、server、resource 和逻辑视图。surface 显式共享；普通工具只按明确的 widgetSessionId 与相同权限范围共享，否则按 toolCallId 隔离。禁止同回合同资源推断合并。
 - UI 不接触插件 HTML、数据库和连接凭据。经 `IPluginUiBridgeService` 获取句柄，平台端口只校验 sandboxId/initId；请求与 live 通知绑定 Agent runtimeId/generation/token/appIdentity。
 - 官方 ext-apps 2.0.0 每活页面一个 AppBridge；握手期限 15 秒。保留 `experimental["zcode/…"]` 的 widgetState、resourceSubscribe、surface、CSP 扩展；不模拟完整 OpenAI API。
-- App-provided tools 在 initialized 后发现与登记；认领后用官方 SDK AbortSignal 执行，模型取消沿 live-only delta 到页面。callId 去重，终态结果不可再写入。页面调用 MCP 的目标由宿主固定，复用 Agent 的权限和审批路径，原始结果直接返回。
+- App-provided tools 在 initialized 后发现与登记；认领后用官方 SDK AbortSignal 执行，模型取消沿 live-only delta 到页面。callId 去重，终态结果不可再写入。页面调用 MCP 的目标由宿主固定，复用 Agent 的权限和审批路径（只读声明与 app-only 桥接调用的预授权规则见 `apps/tcode-cli/packages/core/src/mcp/app-panel-preapproval.spec.md`），原始结果直接返回。
 - 页面 `availableDisplayModes` 是硬约束；inline/fullscreen 对应内联/侧栏，pip 保持当前模式。高度默认 240px、范围 [80,1200]，hostContext 只回传 width/maxHeight，避免高度回环。布局按帧合并。
 - 工具行只从页面owner的握手能力快照派生inlineAllowed，不另存一份允许状态。能力未就绪不认领inline surface或自动打开侧栏；fullscreen-only页面不挂空白内联卡片和固定按钮，改为沿原入口手动打开侧栏。inline-only页面保持内联，即使资源偏好fullscreen也不自动越过能力限制。页面owner在没有锚点时也启动原controller和隐藏承载区，完成握手后才投影实际能力；握手前失败仍显示原卡片的错误与重新加载入口，不等待能力或侧栏就绪。
 - widgetState 仅接受页面主动提交，唯一内存 store 按逻辑键隔离；重建时在 `hostContext["zcode/widgetState"]` 下发。切位置不复制；手动重试、任务淘汰、来源撤销清除；应用重启为空。
@@ -21,6 +21,7 @@ Renderer 模块，层序 `domain → app → adapters → components`；公开�
 - `sendFollowUpMessage` 仍走既有会话动作和手势/可编辑确认；确认完成后验证实例。只读会话不登记动作。`updateModelContext` 只投递到该 workspace/session 的 composer，不是数据库状态。
 - `display.ui` 无效、Web/手机/远程、不支持平台或初始化失败继续普通 MCP 卡回退。工具行替代与折叠策略仍由投影派生；不会另建 accepted-input queue 或改变 continuous/replayable 语义。
 - 工具失败、取消或 `display.ui.isError` 只保留普通工具记录，不占用 inline/侧栏区域、不自动开侧栏，手动固定/showInline/最近回合不能越过此门禁；失败不替代已有成功页面。原始错误结果及页面通知语义保持不变。
+- 侧栏“+”菜单里的插件入口选中后菜单随即卸载，承载它的 hook 实例也随之失效。打开动作必须在选中的同一事件内使用菜单展开时已读取的面板清单直接打开；找不到面板时给出“界面不可用”提示，不得依赖卸载后才返回的异步重读，也不得因目标失效而静默返回。空白页入口常驻挂载，保留打开前重读最新清单的做法。
 
 组件只经 hooks/服务端口访问外部能力；controller 不导入适配器，domain 只做纯计算。侧栏 tab、composer 上下文仍由既有 UI owner 持有，不与页面状态重复写入。
 

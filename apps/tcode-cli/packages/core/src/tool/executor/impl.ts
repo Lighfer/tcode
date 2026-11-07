@@ -8,12 +8,14 @@ import type {
   ToolEntry,
   ToolExecutionResult,
 } from "../types.js";
+import { withAppPanelPreapproval } from "./app-panel-preapproval.js";
 import { BackgroundTaskTracker } from "./background-tasks.js";
 import { executeToolBatch, executeToolSchedule } from "./batch-runner.js";
 import { executeToolCall } from "./call-runner.js";
 import { runPreToolUseHooks } from "./hook-flow.js";
 import { resolveToolPermission } from "./permission-flow.js";
 import type {
+  AuthorizeAppToolOptions,
   ToolBatchExecuteOptions,
   ToolExecuteOptions,
   ToolExecutor,
@@ -96,6 +98,7 @@ export class ToolExecutorImpl implements ToolExecutor {
           options.getWorkingDirectory?.() ??
           options.workingDirectory ??
           "."),
+      getAdditionalDirectories: options.getAdditionalDirectories,
       workspaceIdentity: options.workspaceIdentity,
       remoteSessionId: options.remoteSessionId,
       clientMode: options.clientMode,
@@ -113,7 +116,7 @@ export class ToolExecutorImpl implements ToolExecutor {
   async authorizeAppTool(
     toolCall: ExecutableToolCall,
     entry: ToolEntry,
-    options?: ToolExecuteOptions,
+    options?: AuthorizeAppToolOptions,
   ): Promise<unknown> {
     options?.signal?.throwIfAborted();
     const trace =
@@ -140,7 +143,7 @@ export class ToolExecutorImpl implements ToolExecutor {
     const decision = await resolveToolPermission(
       this.deps,
       toolCall,
-      entry,
+      this.resolveAppPermissionEntry(entry, options),
       input,
       hooks,
       mode,
@@ -154,6 +157,30 @@ export class ToolExecutorImpl implements ToolExecutor {
     if (!decision.allowed)
       throw new Error(decision.result.error?.message ?? "Tool denied by host policy");
     return decision.executionInput;
+  }
+
+  /**
+   * 页面调用的权限判定条目：MCP 侧已判定可预授权时，用“只读、无需确认”的派生条目替换模式默认判定的输入。
+   * 独立计划模式开启时保持原条目，页面调用与模型调用一样按计划模式规则确认；
+   * Hook、项目规则和会话规则仍在原权限链内先于模式默认判定生效。
+   */
+  private resolveAppPermissionEntry(
+    entry: ToolEntry,
+    options: AuthorizeAppToolOptions | undefined,
+  ): ToolEntry {
+    const reason = options?.appPanelPreapproval;
+    if (!reason) return entry;
+
+    if (this.deps.sessionModePort?.isPlanEnabled?.()) return entry;
+
+    // 页面轮询属于高频调用，只写 debug，生产日志不落盘。
+    this.deps.logger?.debug("MCP App 页面调用按预授权规则判定", {
+      event: "tool.permission.app_panel_preapproved",
+      module: "core.tool.executor",
+      toolName: entry.metadata.name,
+      reason,
+    });
+    return withAppPanelPreapproval(entry);
   }
 
   execute(

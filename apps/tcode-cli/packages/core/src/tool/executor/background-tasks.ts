@@ -28,6 +28,7 @@ import {
   updateRuntimeBackgroundTask,
 } from "./background-task-registry.js";
 import { backgroundTaskOutputMetadata } from "./background-task-output.js";
+import { workflowTaskSubject } from "./workflow-task-subject.js";
 import {
   buildWorkflowReportsManifestSection,
   buildWorkflowReportsNotificationSection,
@@ -954,24 +955,6 @@ function workflowSnapshotTerminal(
     ...(stopReason === undefined ? {} : { stopReason }),
     ...(failure === undefined ? {} : { failure }),
   };
-}
-
-function workflowTaskSubject(
-  toolCall: ExecutableToolCall,
-  taskId: string,
-  snapshot: BackgroundTaskSnapshot | undefined,
-  output: Record<string, unknown> | undefined,
-): string {
-  const input = isRecord(toolCall.input) ? toolCall.input : {};
-  return (
-    stringField(input, "description") ??
-    (snapshot && "description" in snapshot ? runtimeString(snapshot.description) : undefined) ??
-    (snapshot && "name" in snapshot ? runtimeString(snapshot.name) : undefined) ??
-    stringField(output, "name") ??
-    stringField(input, "name") ??
-    stringField(input, "scriptPath") ??
-    taskId
-  );
 }
 
 function runtimeString(value: unknown): string | undefined {

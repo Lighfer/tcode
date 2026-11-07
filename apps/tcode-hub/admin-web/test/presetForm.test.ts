@@ -8,6 +8,7 @@ import {
   addModels,
   buildPresetPayload,
   changeApiType,
+  defaultThinkingByRules,
   emptyPresetForm,
   formFromConnection,
   formFromPreset,
@@ -142,6 +143,123 @@ describe("模型列表编辑", () => {
     assert.deepEqual(set.modelSettings.get("qwen3-32b"), { contextWindow: 4096 });
     assert.equal(values.modelSettings.size, 0);
     assert.equal(setModelSettings(set, "qwen3-32b", {}).modelSettings.size, 0);
+  });
+});
+
+describe("未识别模型的默认思考", () => {
+  const NO_THINKING = { values: ["disabled"], map: "{}" };
+  /** 以 known- 开头的视为客户端已识别，其余未识别。 */
+  const defaultThinkingOf = defaultThinkingByRules({
+    recognizes: ({ modelId }) => modelId.startsWith("known-"),
+  });
+
+  it("按客户端规则是否识别决定默认：未识别的为不支持，已识别的沿用客户端默认", () => {
+    const identity = { apiType: "openai-chat-completions", baseUrl: "http://gw/v1" } as const;
+    assert.deepEqual(defaultThinkingOf({ ...identity, modelId: "mystery" }), NO_THINKING);
+    assert.equal(defaultThinkingOf({ ...identity, modelId: "known-a" }), undefined);
+  });
+
+  it("每次返回新对象，草稿之间不共享同一个覆盖值", () => {
+    const identity = {
+      modelId: "mystery",
+      apiType: "openai-chat-completions",
+      baseUrl: "http://gw/v1",
+    } as const;
+    assert.notEqual(defaultThinkingOf(identity), defaultThinkingOf(identity));
+  });
+
+  it("识别时使用草稿里的接口类型与地址", () => {
+    const seen: unknown[] = [];
+    const next = addModels(
+      form({ apiType: "anthropic-messages", baseUrl: "https://gw.test/anthropic" }),
+      ["m1"],
+      defaultThinkingByRules({
+        recognizes: (identity) => {
+          seen.push(identity);
+          return false;
+        },
+      }),
+    );
+    assert.deepEqual(seen, [
+      { modelId: "m1", apiType: "anthropic-messages", baseUrl: "https://gw.test/anthropic" },
+    ]);
+    assert.deepEqual(next.modelSettings.get("m1"), { reasoningLevel: NO_THINKING });
+  });
+
+  it("追加模型时，未识别的新模型带上默认思考，已识别的不带", () => {
+    const next = addModels(emptyPresetForm(), ["known-a", "mystery"], defaultThinkingOf);
+    assert.equal(next.modelSettings.has("known-a"), false);
+    assert.deepEqual(next.modelSettings.get("mystery"), { reasoningLevel: NO_THINKING });
+  });
+
+  it("不传默认思考时行为与原来一致", () => {
+    assert.equal(addModels(emptyPresetForm(), ["mystery"]).modelSettings.size, 0);
+  });
+
+  it("已在列表里的模型保留原有设置，不被默认思考覆盖", () => {
+    const base = setModelSettings(addModels(emptyPresetForm(), ["mystery"]), "mystery", {
+      contextWindow: 65_536,
+    });
+    const next = addModels(base, ["mystery", "other"], defaultThinkingOf);
+    assert.deepEqual(next.modelSettings.get("mystery"), { contextWindow: 65_536 });
+    assert.deepEqual(next.modelSettings.get("other"), { reasoningLevel: NO_THINKING });
+  });
+
+  it("超过数量上限没有加入的模型不留下设置，也不改动原草稿", () => {
+    const full = Array.from({ length: MAX_MODEL_COUNT }, (_, index) => `known-${index}`);
+    const values = form({ modelIds: full, defaultModelId: full[0]! });
+    const next = addModels(values, ["mystery"], defaultThinkingOf);
+    assert.equal(next.modelIds.length, MAX_MODEL_COUNT);
+    assert.equal(next.modelSettings.has("mystery"), false);
+    assert.equal(values.modelSettings.size, 0);
+  });
+
+  it("更换接口类型清除了思考写法后，未识别模型回到默认思考，已识别模型不带", () => {
+    const customThinking = { values: ["low"], map: '{"x": reasoningLevel}' };
+    const values = form({
+      modelIds: ["mystery", "known-a"],
+      modelSettings: new Map([
+        ["mystery", { contextWindow: 4096, reasoningLevel: customThinking }],
+        ["known-a", { reasoningLevel: customThinking }],
+      ]),
+    });
+    const { values: next, reset } = changeApiType(values, "anthropic-messages", defaultThinkingOf);
+    assert.equal(reset, true);
+    assert.deepEqual(next.modelSettings.get("mystery"), {
+      contextWindow: 4096,
+      reasoningLevel: NO_THINKING,
+    });
+    assert.equal(next.modelSettings.has("known-a"), false);
+  });
+
+  it("更换接口类型时，原本没有思考覆盖值的模型沿用原来的行为，不被改成不支持", () => {
+    const values = form({ modelIds: ["mystery"] });
+    const { values: next, reset } = changeApiType(values, "openai-responses", defaultThinkingOf);
+    assert.equal(reset, false);
+    assert.equal(next.modelSettings.has("mystery"), false);
+  });
+
+  it("接口类型没有变化时不套用默认思考", () => {
+    const values = form({
+      modelIds: ["mystery"],
+      modelSettings: new Map([["mystery", { reasoningLevel: { values: ["low"] } }]]),
+    });
+    assert.equal(changeApiType(values, values.apiType, defaultThinkingOf).values, values);
+  });
+
+  it("复制已有配置的连接与模型清单时，未识别的模型同样套用默认思考，其余参数仍不复制", () => {
+    const values = formFromConnection(
+      { ...savedPreset, modelIds: ["known-a", "mystery"], defaultModelId: "mystery" },
+      defaultThinkingOf,
+    );
+    assert.equal(values.modelSettings.has("known-a"), false);
+    assert.deepEqual(values.modelSettings.get("mystery"), { reasoningLevel: NO_THINKING });
+    assert.equal(values.defaultModelId, "mystery");
+  });
+
+  it("打开已保存的配置不套用默认思考：没有思考覆盖值的未识别模型保持原样", () => {
+    const values = formFromPreset({ ...savedPreset, modelIds: ["mystery"], modelSettings: {} });
+    assert.equal(values.modelSettings.size, 0);
   });
 });
 

@@ -15,6 +15,11 @@ interface Entry {
     workspace?: TCodeWorkspaceRef;
   };
   afterStartup?: Promise<void>;
+  /**
+   * 上一次失败的释放动作，仅在 faulted 期间存在。再次打开按原样重试它：close、deactivate
+   * 与初始化失败清理的语义各不相同，不能换成默认释放。
+   */
+  failedRelease?: () => Promise<void>;
   ownerWorkspace?: TCodeWorkspaceRef;
 }
 
@@ -65,6 +70,9 @@ export class SessionLifecycleController {
         if (kind === "create" && entry.snapshot.state === "ready")
           throw new SessionLifecycleError("conflict", "会话实例已经存在");
         if (entry.snapshot.state === "ready") return activate();
+        // 上次关闭失败停在 faulted：预检通过后先重试那次释放，成功才继续创建新实例。
+        // 此前 faulted 一律拒绝并要求“先重试关闭”，界面的重新连接又不带重试标记，只能重启应用。
+        await this.retryFailedRelease(sessionId, entry);
         entry.ownerWorkspace = workspace;
         entry.snapshot.generation += 1;
         this.transition(entry, "starting");
@@ -98,7 +106,11 @@ export class SessionLifecycleController {
   }
 
   /** 创建中关闭保留同一entry的后续资格；不另建队列，不取消未完成的资源取得。 */
-  dispose(sessionId: string, release?: () => Promise<void>, shouldRelease?: () => boolean): Promise<void> {
+  dispose(
+    sessionId: string,
+    release?: () => Promise<void>,
+    shouldRelease?: () => boolean,
+  ): Promise<void> {
     const entry = this.entry(sessionId);
     if (entry.afterStartup) return entry.afterStartup;
     if (entry.flight?.operation === "stop") return entry.flight.promise as Promise<void>;
@@ -125,7 +137,8 @@ export class SessionLifecycleController {
       async () => {
         await this.host.validateActivation(sessionId, workspace);
         this.host.assertCanStop(sessionId);
-        await this.release(sessionId);
+        // faulted 时沿用失败的释放动作；其他状态没有保留动作，走默认释放。
+        await this.release(sessionId, false, this.entry(sessionId).failedRelease);
         this.entry(sessionId).snapshot.generation += 1;
         this.transition(this.entry(sessionId), "starting");
         await this.host.activate(sessionId, workspace);
@@ -161,10 +174,6 @@ export class SessionLifecycleController {
       }
       return Promise.reject(new SessionLifecycleError("conflict", "会话生命周期操作正在进行"));
     }
-    if (entry.snapshot.state === "faulted" && operation !== "stop")
-      return Promise.reject(
-        new SessionLifecycleError("recoveryRequired", "会话资源尚未释放，请先重试关闭"),
-      );
     const deferred = Promise.withResolvers<T>();
     entry.flight = { operation, promise: deferred.promise, workspace };
     entry.snapshot.lastError = null;
@@ -189,15 +198,28 @@ export class SessionLifecycleController {
     return deferred.promise;
   }
 
-  private async release(sessionId: string, initializationFailed = false, release?: () => Promise<void>): Promise<void> {
+  /** faulted 状态下重试保留的释放动作；其他状态无事可做。失败时错误原样上抛，状态保持 faulted。 */
+  private async retryFailedRelease(sessionId: string, entry: Entry): Promise<void> {
+    if (entry.snapshot.state !== "faulted") return;
+    await this.release(sessionId, false, entry.failedRelease);
+  }
+
+  private async release(
+    sessionId: string,
+    initializationFailed = false,
+    release?: () => Promise<void>,
+  ): Promise<void> {
     const entry = this.entry(sessionId);
+    const action = release ?? (() => this.host.release(sessionId, initializationFailed));
     this.transition(entry, "stopping");
     try {
-      if (release) await release();
-      else await this.host.release(sessionId, initializationFailed);
+      await action();
+      entry.failedRelease = undefined;
       entry.ownerWorkspace = undefined;
       this.transition(entry, "unloaded");
     } catch (error) {
+      // 保留这次动作，下一次打开或重启按原样重试。
+      entry.failedRelease = action;
       this.transition(entry, "faulted");
       throw error;
     }

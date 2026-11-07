@@ -16,6 +16,7 @@ import {
   resolveMcpFailureMessageId,
 } from "@/settings/McpFailurePresentation.js";
 import { SettingsResourceList } from "@/settings/SettingsResourceGroup.js";
+import { ToolDefinitionStat } from "@/settings/ToolDefinitionStat.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
 import { CircleIcon, Cable, Loader2Icon, ExternalLink, Plus } from "lucide-react";
 
@@ -139,6 +140,7 @@ function McpServerItem({
               )}
             </span>
           )}
+          <ToolDefinitionStat toolCount={server.toolCount} tokens={server.toolDefinitionTokens} />
         </div>
         <div className="mt-1 truncate text-ui-sm text-foreground-subtle">{description}</div>
         {server.scope === "workspace" && server.workspaceTrust ? (

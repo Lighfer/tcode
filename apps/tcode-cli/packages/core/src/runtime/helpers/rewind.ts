@@ -19,23 +19,29 @@ import type {
 import type { WorkspaceRewindRestoredFile } from "../types.js";
 import { isPlainRecord, isRuntimeDiffHunk } from "./data.js";
 import { sanitizeSystemReminderBody } from "../../system-reminder/source.js";
+import { createStructuredPatch } from "../../tool/diff.js";
 
 export const WORKSPACE_CHECKPOINT_CONTENT_TYPE = "application/vnd.tcode.workspace-checkpoint+json";
 
 interface FileMutationCheckpointCandidate {
-  content?: string;
+  /** 变更后内容；null 表示变更之后文件不存在（删除、移动的源文件）。 */
+  content?: string | null;
   filePath: string;
   originalFile: string | null;
   structuredPatch: DiffHunk[];
   type?: string;
 }
 
+/** ApplyPatch 结果里的文件类型，与 contracts 的 ApplyPatchFileChange.type 一致。 */
+const APPLY_PATCH_FILE_TYPES = new Set(["add", "update", "delete", "move"]);
+
 interface RewindEvaluationItem {
   compactBoundary?: CompactBoundaryPayload;
   id: string;
 }
 
-export function getFileMutationCheckpointCandidate(
+/** Write、Edit 的单文件结果；多文件的 ApplyPatch 结果走 getApplyPatchCheckpointCandidates。 */
+function getFileMutationCheckpointCandidate(
   output: unknown,
 ): FileMutationCheckpointCandidate | undefined {
   if (!isPlainRecord(output)) return undefined;
@@ -55,22 +61,95 @@ export function getFileMutationCheckpointCandidate(
   };
 }
 
+/**
+ * 从工具结果里取出需要写入工作区检查点的文件变更，按发生顺序返回。
+ *
+ * Write、Edit 的结果是单个文件；ApplyPatch 的结果是 `files[]`，每个文件一项。
+ * 无法识别的结果、缺少变更前后内容的旧版 ApplyPatch 结果都返回空数组：宁可不记录检查点，
+ * 也不能记录一份不完整的检查点，让“撤销”只还原其中一部分文件。
+ */
+export function getFileMutationCheckpointCandidates(
+  output: unknown,
+): FileMutationCheckpointCandidate[] {
+  const single = getFileMutationCheckpointCandidate(output);
+  if (single) return [single];
+
+  return getApplyPatchCheckpointCandidates(output);
+}
+
+function getApplyPatchCheckpointCandidates(output: unknown): FileMutationCheckpointCandidate[] {
+  if (!isPlainRecord(output) || !Array.isArray(output.files) || output.files.length === 0) {
+    return [];
+  }
+
+  const candidates: FileMutationCheckpointCandidate[] = [];
+  for (const file of output.files) {
+    if (!isPlainRecord(file)) return [];
+    if (typeof file.filePath !== "string" || file.filePath.length === 0) return [];
+    if (typeof file.type !== "string" || !APPLY_PATCH_FILE_TYPES.has(file.type)) return [];
+    if (!Array.isArray(file.structuredPatch) || !file.structuredPatch.every(isRuntimeDiffHunk)) {
+      return [];
+    }
+    if (file.originalFile !== null && typeof file.originalFile !== "string") return [];
+    if (file.content !== null && typeof file.content !== "string") return [];
+
+    if (file.type !== "move") {
+      candidates.push({
+        content: file.content,
+        filePath: file.filePath,
+        originalFile: file.originalFile,
+        structuredPatch: file.structuredPatch,
+        type: file.type,
+      });
+      continue;
+    }
+
+    // 移动 = 源文件删除 + 目标文件新增；撤销时按相反顺序先删目标、再还原源。
+    if (typeof file.movePath !== "string" || file.movePath.length === 0) return [];
+    candidates.push(
+      {
+        content: null,
+        filePath: file.filePath,
+        originalFile: file.originalFile,
+        structuredPatch: createStructuredPatch({
+          filePath: file.filePath,
+          newContent: "",
+          oldContent: file.originalFile ?? "",
+        }),
+        type: "delete",
+      },
+      {
+        content: file.content,
+        filePath: file.movePath,
+        originalFile: null,
+        structuredPatch: createStructuredPatch({
+          filePath: file.movePath,
+          newContent: file.content ?? "",
+          oldContent: "",
+        }),
+        type: "add",
+      },
+    );
+  }
+
+  return candidates;
+}
+
+/** 把一次工具调用产生的全部文件变更写成同一份检查点工件，文件顺序即变更发生顺序。 */
 export function stringifyWorkspaceCheckpointArtifact(
-  candidate: FileMutationCheckpointCandidate,
+  candidates: readonly FileMutationCheckpointCandidate[],
   result: ToolExecutionResult,
 ): string {
   const artifact: WorkspaceCheckpointArtifact = {
     createdAt: new Date().toISOString(),
-    files: [
-      {
-        ...(candidate.content !== undefined ? { afterContent: candidate.content } : {}),
-        afterContentLength: candidate.content?.length,
-        beforeContent: candidate.originalFile,
-        existedBefore: candidate.originalFile !== null,
-        path: candidate.filePath,
-        structuredPatch: candidate.structuredPatch,
-      },
-    ],
+    files: candidates.map((candidate) => ({
+      ...(candidate.content !== undefined ? { afterContent: candidate.content } : {}),
+      afterContentLength: candidate.content?.length,
+      beforeContent: candidate.originalFile,
+      existedBefore: candidate.originalFile !== null,
+      path: candidate.filePath,
+      structuredPatch: candidate.structuredPatch,
+    })),
     kind: "workspace_file_before_change",
     toolCallId: result.toolCallId,
     toolName: result.toolName,

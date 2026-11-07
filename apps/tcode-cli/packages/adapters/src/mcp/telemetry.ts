@@ -36,6 +36,11 @@ export interface McpTrackedProcess {
   mcpSource: McpTelemetrySource;
   /** `plugin:<name>:<key>` 命名空间里的插件名；builtin host MCP（node_repl）由调用方按官方插件表补齐 */
   pluginName?: string;
+  /**
+   * 当前持有该连接的会话标识（去重并排序）。session 隔离的连接只有一个会话；
+   * workspace 隔离的连接可被多个会话共享；设置页等不带会话的租约不计入，因此可能为空数组。
+   */
+  sessionIds: string[];
 }
 
 export interface McpTelemetryTracker {
@@ -279,11 +284,16 @@ export function createMcpTelemetryTracker(
       for (const connection of connections.values()) {
         if (!connection.process) continue;
         const pluginName = resolvePluginName(connection.serverName);
+        const sessionIds = new Set<string>();
+        for (const sessionId of connection.owners.values()) {
+          if (sessionId !== undefined) sessionIds.add(sessionId);
+        }
         processes.push({
           pid: connection.process.pid,
           serverName: connection.serverName,
           mcpSource: connection.mcpSource,
           ...(pluginName ? { pluginName } : {}),
+          sessionIds: [...sessionIds].sort(),
         });
       }
       return processes;

@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- 外部 Agent 导入弹窗复用 skills/commands 的交互状态机，业务扫描与导入在服务层按类别分开 */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -530,6 +530,11 @@ function ExternalAgentImportDialog({
   const importedResults = useMemo(() => getImportResults(result, category), [category, result]);
   const displayError = error ?? importError;
 
+  // 关闭后再次打开时重新扫描：外部 Agent 的配置可能在对话框关闭期间新增，
+  // 首次打开的扫描由 hook 内部触发，这里只处理之后的打开，避免首次重复扫描。
+  const hasOpenedBeforeRef = useRef(false);
+  const { loadDiscovery } = importState;
+
   useEffect(() => {
     if (!open) {
       return;
@@ -537,6 +542,12 @@ function ExternalAgentImportDialog({
     setResult(null);
     setImportError(null);
     setStep("selection");
+    if (hasOpenedBeforeRef.current) {
+      void loadDiscovery();
+    }
+    hasOpenedBeforeRef.current = true;
+    // 只在打开状态变化时重置，loadDiscovery 随 workspace 变化的更新不应触发重新扫描。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const startImport = useCallback(
@@ -666,8 +677,17 @@ function ExternalAgentImportDialog({
                     onToggleExpanded={importState.toggleExpanded}
                   />
                 ) : (
-                  <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-10 text-center text-ui-base text-foreground-subtle">
+                  <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border bg-surface px-4 py-10 text-center text-ui-base text-foreground-subtle">
                     {intl.formatMessage({ id: `settings.${category}.import.empty` })}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void importState.loadDiscovery()}
+                    >
+                      <RefreshCw className="size-3" aria-hidden="true" />
+                      {intl.formatMessage({ id: "settingsSync.action.rescan" })}
+                    </Button>
                   </div>
                 )}
               </div>

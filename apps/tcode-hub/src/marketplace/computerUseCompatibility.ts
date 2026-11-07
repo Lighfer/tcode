@@ -7,6 +7,27 @@ export const COMPUTER_USE_CAPABILITY_HEADER = "X-TCode-Plugin-Runtime";
 export const LEGACY_COMPUTER_USE_SHA256 =
   "1d83c728bd7c3fc07d6f703ef58c97dd181929248358349dfe27e189239b9396";
 
+/**
+ * 现代客户端（0.0.18 起、Electron 44.7.0）可用的 Computer Use 版本，按发布先后排列。
+ * 白名单而不是版本范围：每个版本都要连同清单字段一起核验后才加入，避免未核验的包被选中。
+ */
+const MODERN_COMPUTER_USE_VERSIONS: readonly string[] = ["0.6.6", "0.6.7"];
+
+export function isModernComputerUseVersion(version: string): boolean {
+  return MODERN_COMPUTER_USE_VERSIONS.includes(version);
+}
+
+/** 返回已登记的最新现代版本；没有任何现代版本登记时为 undefined。 */
+export function latestModernComputerUse(
+  find: (version: string) => PluginRecord | undefined,
+): PluginRecord | undefined {
+  for (const version of [...MODERN_COMPUTER_USE_VERSIONS].reverse()) {
+    const record = find(version);
+    if (record) return record;
+  }
+  return undefined;
+}
+
 /** 发布边界：验证真实运行时清单与所有声明文件，不能靠市场展示元数据声称兼容。 */
 export async function readComputerUseCompatibility(input: {
   version: string;
@@ -17,7 +38,7 @@ export async function readComputerUseCompatibility(input: {
   const expected =
     input.version === "0.6.5"
       ? { minimumClientVersion: "0.0.11", electronVersion: "41.0.3" }
-      : input.version === "0.6.6"
+      : isModernComputerUseVersion(input.version)
         ? { minimumClientVersion: "0.0.18", electronVersion: "44.7.0" }
         : undefined;
   if (
@@ -35,13 +56,13 @@ export async function readComputerUseCompatibility(input: {
   )
     throw new Error("Computer Use 运行时版本或兼容声明不正确");
   if (
-    input.version === "0.6.6" &&
+    isModernComputerUseVersion(input.version) &&
     (manifest.source?.installerSha256 !==
       "41edab524e9636451ba9db3f4d78b68d166e5602401267a14e63317f89c43e48" ||
       manifest.files[manifest.nativeAddon] !==
         "11f8bc9c053636fd7199a1e5802a82df652db6bf5ae232165bc530da7530b534")
   )
-    throw new Error("Computer Use 0.6.6 与已核验官方来源不符");
+    throw new Error(`Computer Use ${input.version} 与已核验官方来源不符`);
   for (const key of ["runtimeEntry", "sdkEntry", "helperEntry", "nativeAddon"])
     if (typeof manifest[key] !== "string" || !Object.hasOwn(manifest.files, manifest[key]))
       throw new Error("Computer Use 运行时缺少必需入口");

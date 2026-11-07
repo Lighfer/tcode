@@ -28,6 +28,7 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { isCoarseTouchDevice } from "@/lib/pickerFocus.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
+import { isOneShotFullAccessPending } from "@/v4/composer/composerPermissionGrant.js";
 import {
   getNextConfigSelectValue,
   useToolbarShortcutBindings,
@@ -66,6 +67,9 @@ function V4ComposerModeSwitchImpl({
     (draftConfig?.mode === "edit" ? { id: "edit", name: "Edit" } : undefined);
   const label = (mode: (typeof modes)[number]) =>
     getModeOptionDisplayLabel(intl, displayProvider, { value: mode.id, name: mode.name });
+  // 菜单里选的完全访问只对紧随的一条消息生效；卡片授权的没有配对选择，不是一次性的。
+  const fullAccessOnce = selected?.id === "yolo" && isOneShotFullAccessPending(draftConfig ?? {});
+  const approvalMode = permissions.find((mode) => mode.id === "build");
   const modeOption = useMemo<TCodeConfigOption>(
     () => ({
       id: "mode",
@@ -124,6 +128,14 @@ function V4ComposerModeSwitchImpl({
               <span className="inline group-data-[composer-compact=true]/mode:hidden">
                 {label(selected)}
               </span>
+              {fullAccessOnce && (
+                <span
+                  data-testid="v4-composer-full-access-once"
+                  className="inline text-ui-sm opacity-80 group-data-[composer-compact=true]/mode:hidden"
+                >
+                  {intl.formatMessage({ id: "chat.toolbar.mode.fullAccessOnce.marker" })}
+                </span>
+              )}
               <ChevronDownIcon className="size-3.5 group-data-[composer-compact=true]/mode:hidden" />
             </Button>
           </DropdownMenuTrigger>
@@ -165,6 +177,14 @@ function V4ComposerModeSwitchImpl({
                     {descriptionId && (
                       <span className="text-ui-sm text-foreground-subtle">
                         {intl.formatMessage({ id: descriptionId })}
+                      </span>
+                    )}
+                    {mode.id === "yolo" && approvalMode && (
+                      <span className="text-ui-sm text-warning">
+                        {intl.formatMessage(
+                          { id: "chat.toolbar.mode.fullAccessOnce.hint" },
+                          { mode: label(approvalMode) },
+                        )}
                       </span>
                     )}
                   </span>

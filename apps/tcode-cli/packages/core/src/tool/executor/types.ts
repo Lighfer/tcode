@@ -41,6 +41,7 @@ import type { PermissionService } from "../../permission/service.js";
 import type { RuntimeTaskRegistry } from "../../runtime-task/registry.js";
 import type { ToolRegistry } from "../registry.js";
 import type { ToolSchedule } from "../scheduler.js";
+import type { AppPanelPreapprovalReason } from "./app-panel-preapproval.js";
 import type {
   BackgroundTaskControlPort,
   ExecutableToolCall,
@@ -163,6 +164,8 @@ export interface ToolExecutorOptions {
   getWorkingDirectory?: () => string;
   setWorkingDirectory?: (cwd: string) => Promise<void> | void;
   getWorkspaceRoot?: () => string;
+  /** 会话附加目录；与工作区根目录共同构成 edit 模式“工作区编辑放行”的范围。 */
+  getAdditionalDirectories?: () => readonly string[];
   getMemoryRoot?: () => string | undefined;
   traceContext?: TraceContext;
   mode?: CollaborationMode;
@@ -181,7 +184,7 @@ export interface ToolExecutor {
   authorizeAppTool?(
     toolCall: ExecutableToolCall,
     entry: import("../types.js").ToolEntry,
-    options?: ToolExecuteOptions,
+    options?: AuthorizeAppToolOptions,
   ): Promise<unknown>;
 
   execute(toolCall: ExecutableToolCall, options?: ToolExecuteOptions): Promise<ToolExecutionResult>;
@@ -221,6 +224,14 @@ export interface ToolExecuteOptions {
 
 export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
   maxConcurrency?: number;
+}
+
+/**
+ * 插件页面调用的授权选项。预授权依据由 MCP 侧按工具描述判定后传入，
+ * 执行器只负责在非计划模式下据此免去模式默认确认，不再自行推断工具性质。
+ */
+export interface AuthorizeAppToolOptions extends ToolExecuteOptions {
+  appPanelPreapproval?: AppPanelPreapprovalReason;
 }
 
 export interface ToolExecutorDeps {
@@ -280,6 +291,7 @@ export interface ToolExecutorDeps {
   getWorkingDirectory: () => string;
   setWorkingDirectory?: (cwd: string) => Promise<void> | void;
   getWorkspaceRoot: () => string;
+  getAdditionalDirectories?: () => readonly string[];
   workspaceIdentity?: string;
   remoteSessionId?: string;
   clientMode?: "desktop-continuous" | "web-remote-replayable";

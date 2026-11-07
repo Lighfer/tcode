@@ -11,6 +11,14 @@ export {
 } from "./node/genUiPaths.js";
 export { scanOfficialPluginCacheRoots } from "./node/officialPluginCache.js";
 export {
+  computeInstalledPluginIntegrity,
+  INSTALLED_INTEGRITY_VERSION,
+  partitionInstalledRecords,
+  partitionInstalledRecordsAsync,
+  sealLegacyRecords,
+  type RejectedRecord,
+} from "./node/installedPluginIntegrity.js";
+export {
   migrateUserSubagentMarkdown,
   migrateSubagentStateFile,
 } from "./node/subagentMarkdownMigration.js";

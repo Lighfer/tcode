@@ -37,6 +37,20 @@ export function getSourceMessageId(sourceId: GitChangeSourceId): string {
   }
 }
 
+/**
+ * “全部分支更改”是否因为没有比较基准而为空。
+ *
+ * 该来源把当前分支和它的上游分支比较；没有上游分支（没有远端，或处于游离 HEAD）时必然为空，
+ * 需要明确说明原因，而不是显示通用的“没有改动”。判断只依赖仓库摘要里随状态读取的上游名，
+ * 不依赖按需读取的分支比较数据，避免后者尚未加载时误报。
+ */
+export function isBranchSourceWithoutBase(
+  sourceId: GitChangeSourceId,
+  trackingBranchName: string | null,
+): boolean {
+  return sourceId === "branch" && !trackingBranchName;
+}
+
 export function getDiffFallbackMessageId(availability: GitDiffResult["availability"]): string {
   switch (availability) {
     case "binary":

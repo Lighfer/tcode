@@ -513,6 +513,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
                 failureKind: status === "error" ? "connection_failed" : undefined,
                 serverRequestId: undefined,
                 toolCount: status === "connected" ? s.toolCount : undefined,
+                toolDefinitionTokens: status === "connected" ? s.toolDefinitionTokens : undefined,
                 changed: status === "error" ? s.changed : false,
                 lastConnected: status === "connected" ? new Date() : s.lastConnected,
               }
@@ -549,6 +550,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
             failureKind: undefined,
             serverRequestId: undefined,
             toolCount: undefined,
+            toolDefinitionTokens: undefined,
           };
         }),
       }));
@@ -576,6 +578,7 @@ export const useMcpStore = create<McpStoreState>((set, get) => {
             failureKind: "status_unavailable",
             serverRequestId: undefined,
             toolCount: undefined,
+            toolDefinitionTokens: undefined,
           };
         }),
       }));

@@ -10,6 +10,7 @@ import {
   isValidModelId,
   removeModel,
   setModelSettings,
+  type DefaultThinkingOf,
   type PresetFormValues,
 } from "../../lib/presetForm.js";
 
@@ -34,8 +35,13 @@ interface AddResult {
 /**
  * 模型配置编辑抽屉的草稿：表单值、密钥处理方式、当前正在编辑参数的模型与校验提示。
  * 任何编辑都会清掉上一次的校验提示，提交时重新校验。
+ * `defaultThinkingOf` 决定新加入草稿的模型（添加、复制连接）以及更换接口类型后被清除思考写法的模型
+ * 的默认思考；打开已保存的配置时不会套用，已保存的参数保持原样。
  */
-export function usePresetDraft(preset: ProviderPresetEntry | null) {
+export function usePresetDraft(
+  preset: ProviderPresetEntry | null,
+  defaultThinkingOf?: DefaultThinkingOf,
+) {
   const [values, setValues] = useState<PresetFormValues>(() =>
     preset ? formFromPreset(preset) : emptyPresetForm(),
   );
@@ -67,19 +73,19 @@ export function usePresetDraft(preset: ProviderPresetEntry | null) {
     },
     /** 返回是否清除了已有的思考与输出长度写法，供界面提示。 */
     changeApiType: (apiType: ProviderPresetApiType): boolean => {
-      const next = changeApiType(values, apiType);
+      const next = changeApiType(values, apiType, defaultThinkingOf);
       replace(next.values);
       return next.reset;
     },
     copyConnection: (source: ProviderPresetEntry) => {
       setKeyActionState("clear");
       setPickedId("");
-      replace(formFromConnection(source));
+      replace(formFromConnection(source, defaultThinkingOf));
     },
     addModels: (modelIds: readonly string[]): AddResult => {
       const valid = modelIds.map((id) => id.trim()).filter(isValidModelId);
       const fresh = [...new Set(valid)].filter((id) => !values.modelIds.includes(id));
-      const next = addModels(values, fresh);
+      const next = addModels(values, fresh, defaultThinkingOf);
       const added = next.modelIds.length - values.modelIds.length;
       if (added > 0) setPickedId(fresh[0]!);
       replace(next);

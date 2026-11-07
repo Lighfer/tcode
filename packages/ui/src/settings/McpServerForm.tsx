@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { McpSource, TCodeMcpServer } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
@@ -19,6 +19,7 @@ import {
   EMPTY_FORM,
   formToJsonDraft,
   jsonDraftToForm,
+  parseMcpJsonDraft,
   serverToForm,
   type FormState,
   type McpEditorMode,
@@ -164,22 +165,24 @@ export function McpServerForm({
     onSave(form, initial);
   }
 
+  // 草稿有内容时实时校验：保存按钮禁用的原因（语法错误、一次多个服务器、缺字段）要展示给用户。
+  const jsonDraftCheck = useMemo(
+    () => (editorMode === "json" && jsonDraft.trim() ? parseMcpJsonDraft(jsonDraft, form) : null),
+    [editorMode, form, jsonDraft],
+  );
+  // 草稿仍是系统按当前表单生成的模板时用户还没动过它，不显示缺字段错误，避免一打开 JSON 页签就出现红字；
+  // 保存按钮仍由 jsonDraftCheck 决定，模板缺字段时保持禁用。
+  const jsonDraftUntouched = editorMode === "json" && jsonDraft === formToJsonDraft(form);
+  const visibleJsonError =
+    jsonError ?? (jsonDraftUntouched ? null : (jsonDraftCheck?.error ?? null));
+
   const canSave = (() => {
     if (editorMode !== "json") {
       return Boolean(
         form.name.trim() && (form.type === "stdio" ? form.command.trim() : form.url.trim()),
       );
     }
-    if (!jsonDraft.trim()) return false;
-    try {
-      const parsedForm = jsonDraftToForm(jsonDraft, form);
-      return Boolean(
-        parsedForm.name.trim() &&
-        (parsedForm.type === "stdio" ? parsedForm.command.trim() : parsedForm.url.trim()),
-      );
-    } catch {
-      return false;
-    }
+    return Boolean(jsonDraftCheck?.form);
   })();
 
   const envToggleLabel =
@@ -241,7 +244,9 @@ export function McpServerForm({
               <code>{`{"mcpServers": {"server-name": {...}}}`}</code>
               {intl.formatMessage({ id: "settings.mcp.form.pasteHintSuffix" })}
             </p>
-            {jsonError && <p className="text-ui-base text-destructive">{jsonError}</p>}
+            {visibleJsonError && (
+              <p className="text-ui-base text-destructive">{visibleJsonError}</p>
+            )}
           </div>
         </div>
       ) : (

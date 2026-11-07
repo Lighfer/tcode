@@ -18,7 +18,7 @@ import type {
 } from "../deps.js";
 import {
   isResolvablePermissionBroker,
-  getFileMutationCheckpointCandidate,
+  getFileMutationCheckpointCandidates,
   WORKSPACE_CHECKPOINT_CONTENT_TYPE,
   stringifyWorkspaceCheckpointArtifact,
   throwIfTurnAborted,
@@ -180,8 +180,9 @@ export async function emitFileMutationCheckpoint(
 ): Promise<void> {
   if (!this.artifactStore || !options.result.success) return;
 
-  const candidate = getFileMutationCheckpointCandidate(options.result.output);
-  if (!candidate) return;
+  // 一次工具调用可能改多个文件（ApplyPatch）：整批写进同一份检查点工件，撤销时整批还原。
+  const candidates = getFileMutationCheckpointCandidates(options.result.output);
+  if (candidates.length === 0) return;
 
   try {
     throwIfTurnAborted(options.abortSignal);
@@ -191,7 +192,7 @@ export async function emitFileMutationCheckpoint(
         turnId: options.traceContext.turnId,
         toolCallId: options.result.toolCallId,
         toolName: options.result.toolName,
-        content: stringifyWorkspaceCheckpointArtifact(candidate, options.result),
+        content: stringifyWorkspaceCheckpointArtifact(candidates, options.result),
         contentType: WORKSPACE_CHECKPOINT_CONTENT_TYPE,
         retention: "session",
         trace: options.traceContext,
@@ -210,24 +211,27 @@ export async function emitFileMutationCheckpoint(
         scope: RewindScope.Workspace,
         snapshotRef: artifact.uri,
         diffRef: artifact.uri,
-        fileCount: 1,
+        fileCount: candidates.length,
       },
       options.traceContext,
     );
     await this.appendEvent(event, options.traceContext);
     options.events.push(event);
-    recordTurnFileChange(this.currentTurnFileChanges, {
-      afterContent: candidate.content,
-      beforeContent: candidate.originalFile,
-      path: candidate.filePath,
-      structuredPatch: candidate.structuredPatch,
-      toolName: options.result.toolName,
-    });
+    for (const candidate of candidates) {
+      recordTurnFileChange(this.currentTurnFileChanges, {
+        // 变更后不存在的文件（删除、移动的源）按空内容统计，行数全部计为删除。
+        afterContent: candidate.content === null ? "" : candidate.content,
+        beforeContent: candidate.originalFile,
+        path: candidate.filePath,
+        structuredPatch: candidate.structuredPatch,
+        toolName: options.result.toolName,
+      });
+    }
 
     this.logger?.debug("Workspace checkpoint created", {
       ...traceContextToLogContext(options.traceContext),
       event: "checkpoint.created",
-      fileCount: 1,
+      fileCount: candidates.length,
       module: "core.runtime",
       status: "completed",
       toolCallId: options.result.toolCallId,
@@ -242,7 +246,8 @@ export async function emitFileMutationCheckpoint(
       ...traceContextToLogContext(options.traceContext),
       errorMessage: error instanceof Error ? error.message : String(error),
       event: "checkpoint.create.failed",
-      filePath: candidate.filePath,
+      fileCount: candidates.length,
+      filePath: candidates[0]?.filePath,
       module: "core.runtime",
       status: "failed",
       toolCallId: options.result.toolCallId,

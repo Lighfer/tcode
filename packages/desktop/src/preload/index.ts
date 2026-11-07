@@ -70,6 +70,7 @@ import type {
   RendererHeapSample,
   PostUpdateReleaseNotesPayload,
   RemoteSessionClosedEvent,
+  WindowHostExitedEvent,
   UpdateCheckResultPayload,
   UpdateStatePayload,
   TCodeStdioTapDevState,
@@ -345,6 +346,13 @@ const desktopPreloadApi = {
       callback(payload as RemoteSessionClosedEvent);
     ipcRenderer.on(PlatformChannels.RemoteSessionClosed, handler);
     return () => ipcRenderer.removeListener(PlatformChannels.RemoteSessionClosed, handler);
+  },
+  /** 订阅当前窗口本地服务意外退出事件，返回 disposer */
+  onWindowHostExited: (callback: (event: WindowHostExitedEvent) => void) => {
+    const handler = (_event: unknown, payload: unknown) =>
+      callback(payload as WindowHostExitedEvent);
+    ipcRenderer.on(PlatformChannels.WindowHostExited, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.WindowHostExited, handler);
   },
   /** 检查目录是否已在其他窗口打开 */
   activateOrSetWorkspace: (path: string): Promise<{ activated: boolean }> =>
@@ -693,11 +701,12 @@ const desktopPreloadApi = {
     ipcRenderer.on(PlatformChannels.OpenHubMessageInbox, listener);
     return () => ipcRenderer.removeListener(PlatformChannels.OpenHubMessageInbox, listener);
   },
-  /** 导出日志：打包 ~/.tcode/v2 及外部 agent 日志为 zip 并在 Finder 中显示 */
+  /** 导出日志：确认后打包 ~/.tcode/v2 及外部 agent 日志为 zip 并在 Finder 中显示；用户取消时 cancelled 为 true */
   exportLogs: (): Promise<{
     success: boolean;
     path?: string;
     error?: string;
+    cancelled?: boolean;
   }> => ipcRenderer.invoke(PlatformChannels.ExportLogs),
   /** 截取当前窗口，用于错误反馈携带现场画面 */
   captureWindowScreenshot: () => ipcRenderer.invoke(PlatformChannels.CaptureWindowScreenshot),

@@ -33,6 +33,7 @@ import {
   useWorkspaceServicesResolution,
 } from "@/hooks/useWorkspaceServices.js";
 import { getPathLeaf } from "@/lib/path.js";
+import { describeServiceFailure } from "@/lib/serviceFailureMessage.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { McpSettingsSection } from "@/settings/McpSettingsSection.js";
 import { SkillsSection } from "@/settings/SkillsSection.js";
@@ -321,6 +322,17 @@ function PluginList({
       pluginService: pluginManagementService,
     });
   }, [initialize, pluginManagementService, configScope, target, targetServiceResolution.rpcReady]);
+  // 插件操作失败时优先展示宿主给出的原因，但底层英文原文（fetch failed、Plugin not found 等）要换成中文；
+  // 宿主没有给出原因时用调用方准备好的兜底文案。
+  const describeStoreFailure = useCallback(
+    (fallback: string) => {
+      const message = pluginStore.getState().error;
+      return message
+        ? describeServiceFailure(message, (id, values) => intl.formatMessage({ id }, values))
+        : fallback;
+    },
+    [intl, pluginStore],
+  );
   const handleSetEnabled = useCallback(
     async (pluginId: string, enabled: boolean) => {
       const plugin = plugins.find((candidate) => candidate.id === pluginId);
@@ -330,8 +342,9 @@ function PluginList({
       const succeeded = await setEnabled(pluginId, enabled, pluginManagementService, configScope);
       if (!succeeded) {
         toast(
-          pluginStore.getState().error ??
+          describeStoreFailure(
             intl.formatMessage({ id: "settings.plugins.toggle.failed" }, { plugin: pluginLabel }),
+          ),
           { variant: "warning" },
         );
         return;
@@ -346,7 +359,16 @@ function PluginList({
             : "settings.plugins.toggle.disabled";
       toast(intl.formatMessage({ id: messageId }, { plugin: pluginLabel }));
     },
-    [configScope, intl, locale, pluginManagementService, plugins, setEnabled, storeItemById],
+    [
+      configScope,
+      describeStoreFailure,
+      intl,
+      locale,
+      pluginManagementService,
+      plugins,
+      setEnabled,
+      storeItemById,
+    ],
   );
   const handleResetPluginConfig = useCallback(
     async (pluginId: string) => {
@@ -357,15 +379,24 @@ function PluginList({
       const restored = await resetPluginConfig(pluginId, pluginManagementService, "workspace");
       if (!restored) {
         toast(
-          pluginStore.getState().error ??
+          describeStoreFailure(
             intl.formatMessage({ id: "settings.plugins.toggle.failed" }, { plugin: pluginLabel }),
+          ),
           { variant: "warning" },
         );
         return;
       }
       toast(intl.formatMessage({ id: "settings.plugins.scope.restored" }, { plugin: pluginLabel }));
     },
-    [intl, locale, pluginManagementService, plugins, resetPluginConfig, storeItemById],
+    [
+      describeStoreFailure,
+      intl,
+      locale,
+      pluginManagementService,
+      plugins,
+      resetPluginConfig,
+      storeItemById,
+    ],
   );
   const uninstall = usePluginUninstall({
     store: pluginStore,

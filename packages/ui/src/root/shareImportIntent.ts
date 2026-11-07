@@ -115,12 +115,28 @@ export function resolveShareImportFailurePresentation(kind: string): {
     | "conversationShare.import.notFound"
     | "conversationShare.import.expired"
     | "conversationShare.import.integrityFailed"
+    | "conversationShare.import.notAllowed"
+    | "conversationShare.import.unsupportedVersion"
     | "conversationShare.import.failed";
   retryable: boolean;
 } {
   if (kind === "authentication_required") {
     return {
       messageId: "conversationShare.import.loginRequired",
+      retryable: false,
+    };
+  }
+  // 只读分享、分享格式版本过新都是重试无法解决的确定性失败。
+  // 之前它们落到通用的网络失败提示，用户会误以为是网络问题；对应文案早已存在，只是没有接上。
+  if (kind === "import_not_allowed") {
+    return {
+      messageId: "conversationShare.import.notAllowed",
+      retryable: false,
+    };
+  }
+  if (kind === "unsupported_schema_version") {
+    return {
+      messageId: "conversationShare.import.unsupportedVersion",
       retryable: false,
     };
   }

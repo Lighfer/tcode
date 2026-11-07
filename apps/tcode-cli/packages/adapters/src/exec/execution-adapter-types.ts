@@ -1,5 +1,6 @@
 import type { SpawnOptions } from "node:child_process";
 import type { TCodeToolExecResource } from "@tcode/shared";
+import type { WindowsJobObjectController } from "../mcp/windows-job-object.js";
 import type { NetworkEgressEnvPolicy } from "../network/subprocess-env.js";
 import type { ResolvedSpawnCommand } from "./execution-command.js";
 import type {
@@ -84,6 +85,12 @@ export interface NodeExecutionAdapterOptions {
   progressIntervalMs?: number;
   progressTailBytes?: number;
   progressThresholdMs?: number;
+  /**
+   * Windows Bash 的进程树托管；默认把根进程挂入不带 KILL_ON_JOB_CLOSE 的 Job Object，
+   * 返回 undefined 表示本次不托管（原生模块不可用等），取消时只剩 taskkill。
+   * 仅供测试注入替身。
+   */
+  windowsJobObjectFactory?: (pid: number) => Promise<WindowsJobObjectController | undefined>;
 }
 
 export type OutputPersistenceMode = "none" | "on_truncate" | "always";

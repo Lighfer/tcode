@@ -1,5 +1,10 @@
 import { applyHubSkillRuntimeEnv } from "@tcode/shared/node";
 import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
+import {
+  attachProcessToWindowsJobObject,
+  preloadWindowsJobObjectApi,
+  type WindowsJobObjectController,
+} from "../mcp/windows-job-object.js";
 import { applyBashSourcesToExecutionRequest } from "./bash-startup-script.js";
 import { createBashResourceTelemetry } from "./bash-resource-telemetry.js";
 import { createCwdCapturePlan } from "./cwd-capture.js";
@@ -146,24 +151,122 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
     };
   }
 
-  protected terminateProcessTree(child: ChildProcess, useBashProcessTreeStop: boolean): void {
+  /** 结束 Windows 进程树的 taskkill；独立成方法，测试可以替换为可控的假进程。 */
+  protected spawnTaskkillTree(pid: number): ChildProcess {
+    return spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+  }
+
+  /**
+   * spawn 之前预加载 Job Object 的原生接口，让 spawn 后的挂入只剩微任务级延迟：
+   * Git Bash 的 `bin\bash.exe` 约 9 ms 就会拉起真正的 bash，挂入前创建的后代不在 job 内。
+   * 注入了自定义 factory（测试）或非 Windows 时不做任何事。
+   */
+  protected async preloadWindowsJobObject(): Promise<void> {
+    if (this.platform !== "win32" || this.options.windowsJobObjectFactory) return;
+    await preloadWindowsJobObjectApi(this.options.logger);
+  }
+
+  /**
+   * 把 Windows Bash 的根进程挂入 Job Object，返回的控制器由调用方持有，
+   * 直到命令正常结束（只关闭句柄）或被取消（交给 terminateProcessTree 终止）。
+   *
+   * 只有 Windows 且进程仍在运行时才挂入；挂入失败不影响命令执行，取消时回退到 taskkill，
+   * 但会带 pid 与原因记一条 warn，避免降级无声无息。
+   */
+  protected async attachWindowsJobObject(
+    child: ChildProcess,
+  ): Promise<WindowsJobObjectController | undefined> {
+    const pid = child.pid;
+    if (this.platform !== "win32" || pid === undefined) return undefined;
+    // 根进程已经退出时没有可托管的对象，也避免把复用的 pid 误挂进 job。
+    if (child.exitCode !== null || child.signalCode !== null) return undefined;
+
+    try {
+      // 不带 KILL_ON_JOB_CLOSE：后台 Bash 在命令结束后允许继续运行，只有显式取消才结束 job 内进程。
+      const factory =
+        this.options.windowsJobObjectFactory ??
+        ((targetPid: number) =>
+          attachProcessToWindowsJobObject(targetPid, {
+            killOnClose: false,
+            ...(this.options.logger ? { logger: this.options.logger } : {}),
+          }));
+      return await factory(pid);
+    } catch (error) {
+      this.options.logger?.warn("Bash 进程树托管挂入失败，取消时只能使用 taskkill", {
+        error: error instanceof Error ? error.message : String(error),
+        event: "execution.bash.job_object_attach.failed",
+        pid,
+      });
+      return undefined;
+    }
+  }
+
+  /**
+   * 释放 Bash 的 Job Object：terminate 为 true 时先结束 job 内全部进程再关闭句柄，
+   * 为 false 时只关闭句柄（job 内进程保持原样）。任何一步失败都不阻断后续步骤，
+   * 只记录带 pid 与原因的 warn。
+   */
+  protected releaseWindowsJobObject(
+    job: WindowsJobObjectController,
+    pid: number | undefined,
+    terminate: boolean,
+  ): void {
+    if (terminate) {
+      try {
+        job.terminate();
+      } catch (error) {
+        this.options.logger?.warn("Bash 进程树托管终止失败", {
+          error: error instanceof Error ? error.message : String(error),
+          event: "execution.bash.job_object_terminate.failed",
+          pid,
+        });
+      }
+    }
+    try {
+      job.close();
+    } catch (error) {
+      this.options.logger?.warn("Bash 进程树托管句柄关闭失败", {
+        error: error instanceof Error ? error.message : String(error),
+        event: "execution.bash.job_object_close.failed",
+        pid,
+      });
+    }
+  }
+
+  /**
+   * 终止子进程树。
+   *
+   * Windows 的 Bash 额外传入 `windowsJob`：`taskkill /T` 只沿 ParentProcessId 向下追根，
+   * Git Bash（MSYS）启动的后代其父进程常不在根进程的树内，取消后会继续存活；
+   * Job Object 按归属回收，所以 taskkill 收尾后再终止 job。
+   * job 的所有权随本调用转移，由这里终止并关闭句柄，shutdown 通过 pendingBashProcessTreeKills 等待完成。
+   */
+  protected terminateProcessTree(
+    child: ChildProcess,
+    useBashProcessTreeStop: boolean,
+    windowsJob?: WindowsJobObjectController,
+  ): void {
     if (!child.pid) {
       child.kill("SIGTERM");
       return;
     }
 
     if (this.platform === "win32") {
-      const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-        stdio: "ignore",
-        windowsHide: true,
-      });
-      const completion = new Promise<void>((resolve) => {
+      const pid = child.pid;
+      const killer = this.spawnTaskkillTree(pid);
+      const taskkillCompletion = new Promise<void>((resolve) => {
         killer.once("error", () => {
           child.kill("SIGKILL");
           resolve();
         });
         killer.once("close", () => resolve());
       });
+      const completion = windowsJob
+        ? taskkillCompletion.then(() => this.releaseWindowsJobObject(windowsJob, pid, true))
+        : taskkillCompletion;
       if (useBashProcessTreeStop) {
         // 直写后不再等待 pipe EOF，shutdown 必须显式等待 taskkill 收尾，避免提前释放资源。
         this.pendingBashProcessTreeKills.set(completion, killer);

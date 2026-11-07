@@ -128,6 +128,36 @@ export function isCertificateBrowserLoadErrorCode(code: number | null | undefine
   return code >= CERTIFICATE_LOAD_ERROR_CODE_MIN && code <= CERTIFICATE_LOAD_ERROR_CODE_MAX;
 }
 
+/** Electron 把主进程里的失败包成 “Error invoking remote method '<内部通道名>': Error: …”。 */
+const ELECTRON_IPC_ERROR_PREFIX = /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u;
+
+/** Chromium 在错误码后附带被加载的地址；地址栏已经显示，错误详情里不重复。 */
+const LOADING_URL_SUFFIX = /\s+loading\s+'[^']*'\s*$/u;
+
+/**
+ * 整理页面加载失败的详情文本。
+ * IPC 调用失败的原文带内部通道名（如 tcode:browser-view-load-url）和完整地址，直接展示会暴露实现细节；
+ * 这里只保留 Chromium 的错误码描述（如 ERR_CERT_AUTHORITY_INVALID (-202)），便于排查。
+ */
+export function normalizeBrowserLoadFailureMessage(message: string): string {
+  return message.replace(ELECTRON_IPC_ERROR_PREFIX, "").replace(LOADING_URL_SUFFIX, "").trim();
+}
+
+/**
+ * 工具栏“刷新”位按页面加载状态切换：加载中变成“停止加载”，空闲时才是“刷新”。
+ *
+ * 慢页面加载期间地址栏已经显示新地址、页面区域仍是上一页，用户无法区分“卡住”与“仍在加载”；
+ * 与常见浏览器一致，这一位在加载中提供停止入口，同时也是加载进行中的可见提示。
+ */
+export function resolveBrowserReloadControl(isLoading: boolean): {
+  mode: "reload" | "stop";
+  titleId: "browser.reload" | "browser.stopLoading";
+} {
+  return isLoading
+    ? { mode: "stop", titleId: "browser.stopLoading" }
+    : { mode: "reload", titleId: "browser.reload" };
+}
+
 export function isAllowedBrowserUrl(url: string): boolean {
   try {
     return ALLOWED_BROWSER_PROTOCOLS.has(new URL(url).protocol);

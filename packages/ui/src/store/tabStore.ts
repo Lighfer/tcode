@@ -111,6 +111,11 @@ export interface TabStoreState {
   addTab: (workspacePath: string, options?: WorkspaceTabOptions) => TabId;
   /** 确保 workspace 出现在任务区数据源中，但不抢走当前焦点 */
   ensureWorkspaceTab: (workspacePath: string, options?: WorkspaceTabOptions) => TabId;
+  /**
+   * 把已有工作区标签的身份换成连接后确认的规范身份。
+   * 标签 ID、排序和草稿归属保持不变，用于旧历史里按原始目标保存的 WSL 条目首次重连成功后的一次性迁移。
+   */
+  rebindWorkspaceTabIdentity: (tabId: TabId, workspaceIdentity: string) => void;
   /** 关闭标签页 */
   closeTab: (tabId: TabId) => void;
   /** 激活指定标签页 */
@@ -343,6 +348,30 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
         ),
       }));
       return tab.id;
+    },
+
+    rebindWorkspaceTabIdentity: (tabId: TabId, workspaceIdentity: string) => {
+      set((state) => {
+        const target = state.tabs.find(
+          (tab): tab is WorkspaceTabState => tab.id === tabId && isWorkspaceTab(tab),
+        );
+        if (!target || target.workspaceIdentity === workspaceIdentity) {
+          return state;
+        }
+
+        const previousIdentity = target.workspaceIdentity;
+        return {
+          tabs: state.tabs.map((tab) =>
+            tab.id === tabId && isWorkspaceTab(tab) ? { ...tab, workspaceIdentity } : tab,
+          ),
+          // 当前身份指向被换掉的旧身份时同步更新，设置页与插件管理按它命中同一个远端。
+          activeWorkspaceIdentity:
+            state.activeTabId === tabId ||
+            (previousIdentity != null && state.activeWorkspaceIdentity === previousIdentity)
+              ? workspaceIdentity
+              : state.activeWorkspaceIdentity,
+        };
+      });
     },
 
     closeTab: (tabId: TabId) => {

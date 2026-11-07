@@ -76,13 +76,26 @@ function readDisplayFileDiffSummaries(...values: unknown[]): RawToolCallFileSumm
 
       seenPaths.add(path);
       const descriptor = resolveFileDisplayDescriptor(path);
+      // file_diffs（ApplyPatch）逐文件带变更类型，映射与下方 raw.changes 路径一致；
+      // 单文件 file_diff（Write/Edit）没有 type，保持“编辑”。
+      const changeType = typeof display.type === "string" ? display.type : undefined;
+      const operationKind: EditOperationKind =
+        changeType === "add"
+          ? "write"
+          : changeType === "update"
+            ? "update"
+            : changeType === "delete"
+              ? "delete"
+              : "edit";
+      const actionLabel =
+        changeType === "add" ? "Created" : changeType === "delete" ? "Deleted" : "Edited";
       // TCode agent 的 edit/write/apply_patch 工具会把真实 diff 放在
       // rawOutput.display(file_diff/file_diffs)。summary 和工具轨迹必须复用这份结构化事实，
       // 否则会出现工具行能展开 diff、底部摘要却只能显示“无法预览”的分叉。
       summaries.push({
         path,
-        actionLabel: "Edited",
-        operationKind: "edit",
+        actionLabel,
+        operationKind,
         fileName: descriptor.fileName,
         filePath: descriptor.filePath,
         fileIconSrc: descriptor.fileIconSrc,

@@ -35,6 +35,7 @@ import {
 import { isEffectiveDevelopmentNodeEnv } from "#src/runtime-tools/nodeEnv.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import { TCodeProtocolClient } from "./tcodeProtocolClient.js";
+import { resolveRequestTimeoutKeepReason } from "./tcodeAgentRequestTimeoutPolicy.js";
 import { TCodeStdioTransport } from "./tcodeStdioTransport.js";
 import { readTCodeStdioTapDevState } from "./tcodeStdioTapDevConfig.js";
 import type { TCodeAgentPresentationSurface } from "./tcodeAgentPresentationSurface.js";
@@ -1325,17 +1326,15 @@ export class TCodeAgentProcessManager {
       if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) {
         return;
       }
-      if (event.method === "workspace/cancelGenerateText") {
-        warnLog(
-          "TCode agent cancel notification timed out; keeping client (best-effort control plane)",
-          {
-            workspaceKey,
-            method: event.method,
-            requestId: event.requestId,
-            timeoutMs: event.timeoutMs,
-            pid: child.pid,
-          },
-        );
+      const keepReason = resolveRequestTimeoutKeepReason(event.method);
+      if (keepReason) {
+        warnLog(`Agent 请求超时，保留协议连接：${keepReason}`, {
+          workspaceKey,
+          method: event.method,
+          requestId: event.requestId,
+          timeoutMs: event.timeoutMs,
+          pid: child.pid,
+        });
         return;
       }
       warnLog("TCode agent request timed out; disposing stale protocol client", {

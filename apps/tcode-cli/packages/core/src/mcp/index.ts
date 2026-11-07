@@ -38,6 +38,7 @@ export {
   type McpAppProvidedToolDefinition,
   type McpAppProvidedToolExecutor,
 } from "./app-tools.js";
+export { resolveAppPanelPreapproval } from "./app-panel-preapproval.js";
 export { toMcpToolName } from "./name.js";
 
 export {

@@ -435,6 +435,10 @@ export function PreviewPaneContent({
         sourcePath={source.path}
         content={filePreview.content}
         workspacePath={workspacePath}
+        // 文本源分支已传入主题与代码预览设置；文件源缺失时代码块按 system 取色，
+        // 应用深色、系统浅色时会出现浅色主题的深灰文字（见 previewPaneMarkdownContent.spec.md）。
+        theme={theme}
+        codePreviewSettings={codePreviewSettings}
         onOpenBrowserUrl={onOpenBrowserUrl}
       />
     );

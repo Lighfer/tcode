@@ -134,6 +134,7 @@ export function buildServerList(
       status: configChanged ? "unknown" : (prev?.status ?? "unknown"),
       error: configChanged ? undefined : prev?.error,
       toolCount: configChanged ? undefined : prev?.toolCount,
+      toolDefinitionTokens: configChanged ? undefined : prev?.toolDefinitionTokens,
       lastConnected: configChanged ? undefined : prev?.lastConnected,
       source,
       scope,

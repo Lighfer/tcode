@@ -68,6 +68,7 @@ import {
 } from "./conversationShareIntegrity.js";
 import { materializeConversationShareInlineImages } from "./conversationShareInlineImages.js";
 import { buildConversationSharePublicProjection } from "./conversationSharePublicProjection.js";
+import { ensureShareRootGitIgnore } from "./conversationShareRootIgnore.js";
 import type { ConversationShareArtifactSource } from "./conversationShareArtifactSource.js";
 import { formatSharedContextV1 } from "./sharedContextFormatter.js";
 
@@ -1520,6 +1521,7 @@ export class ConversationShareService implements IConversationShareService {
     // 存随界面语言变化的值（用户之后切语言，存的就错了）。本地化只在展示时做。
     const shareUrl = `${this.shareWebUrl}/${encodeURIComponent(input.shareCode)}`;
     await mkdir(shareRoot, { recursive: true });
+    await ensureShareRootGitIgnore(shareRoot, this.logger);
     try {
       const existingMarker = JSON.parse(await readFile(markerPath, "utf8")) as Record<
         string,

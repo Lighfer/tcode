@@ -88,3 +88,11 @@ export function createMcpPhysicalResourceCloser() {
     return flight;
   };
 }
+
+/** 展开 AggregateError 的内部原因：物理资源关闭的聚合错误本身只有一句笼统的话。 */
+export function describeMcpCloseError(error: unknown): string {
+  if (error instanceof AggregateError && error.errors.length > 0) {
+    return `${error.message}: ${error.errors.map(describeMcpCloseError).join("; ")}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}

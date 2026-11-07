@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -80,6 +80,47 @@ test("无 target 导入后，以默认会话目录为 target 再次导入命中�
   assert.equal(second.sessionId, first.sessionId);
   assert.equal(second.workspacePath, join(root, "conversations"));
   assert.deepEqual(counters, { getContinuation: 1, createSession: 1 });
+});
+
+test("导入在 .tcode-share 内写入忽略文件，会话快照不进入工作区的 Git 状态", async (t) => {
+  const { root, createService } = await createHarness(t);
+  const workspace = join(root, "project");
+  await mkdir(workspace);
+
+  await createService().importShare(
+    { shareCode: "code1", clientRequestId: "r1", targetWorkspacePath: workspace },
+    "op-1",
+  );
+
+  assert.equal(await readFile(join(workspace, ".tcode-share", ".gitignore"), "utf8"), "*\n");
+});
+
+test("旧版本导入留下的 .tcode-share 目录，下一次导入补写忽略文件，已有内容不覆盖", async (t) => {
+  const { root, createService } = await createHarness(t);
+  const legacyWorkspace = join(root, "legacy");
+  const customWorkspace = join(root, "custom");
+  await mkdir(join(legacyWorkspace, ".tcode-share"), { recursive: true });
+  await mkdir(join(customWorkspace, ".tcode-share"), { recursive: true });
+  await writeFile(
+    join(customWorkspace, ".tcode-share", ".gitignore"),
+    "# 用户自己的规则\n",
+    "utf8",
+  );
+
+  await createService().importShare(
+    { shareCode: "code1", clientRequestId: "r1", targetWorkspacePath: legacyWorkspace },
+    "op-1",
+  );
+  await createService().importShare(
+    { shareCode: "code2", clientRequestId: "r2", targetWorkspacePath: customWorkspace },
+    "op-2",
+  );
+
+  assert.equal(await readFile(join(legacyWorkspace, ".tcode-share", ".gitignore"), "utf8"), "*\n");
+  assert.equal(
+    await readFile(join(customWorkspace, ".tcode-share", ".gitignore"), "utf8"),
+    "# 用户自己的规则\n",
+  );
 });
 
 test("远程目标导入落到默认会话目录后，以默认会话目录为 target 再次导入命中去重", async (t) => {
