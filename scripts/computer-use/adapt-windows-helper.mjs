@@ -23,13 +23,21 @@ function tcodeAssertNotOwnApplication(app) {
 }
 `;
 
-/** 用户和模型可见文案所在行的稳定片段；所在行里的 ZCode 逐行替换为 TCode。 */
+/**
+ * 用户和模型可见文案所在行的稳定片段；所在行里的 ZCode 逐行替换为 TCode。
+ *
+ * 授权主体显示名与访问报告的 note 一行是 Windows 访问报告里“xxx 在 Windows 上无需系统授权”和
+ * “Authorization status belongs to …”的来源。种类标识 "zcode_helper"、HELPER_APP_NAME 与 bundle_id
+ * 是与原生模块和运行时约定的协议标识，不在这两行的替换范围内（替换只匹配大小写一致的 ZCode）。
+ */
 export const HELPER_BRAND_ANCHORS = [
   'var HELPER_DISPLAY_NAME = "ZCode Computer Use";',
   "const winHead = anyMissing ? ",
   "const subject = subjectPath ? `Current ZCode authorization subject is",
   'const causes = brokerInfo.platform === "win32" ? " Check instead: the target process runs elevated',
   "capture_app: the target process (pid ${pid}) runs elevated, so Windows UIPI blocks",
+  'return "ZCode Computer Use.app";',
+  'note: authorizationSubjectKind(brokerInfo) === "zcode_helper" ? "Authorization status belongs to ZCode Computer Use.app.',
 ];
 
 /** 保留三个Windows操作修复，并接通当前父子IPC的原会话光标收尾。 */
@@ -167,7 +175,7 @@ export function adaptWindowsHelper(source) {
       "Windows 文本粘贴等待系统读取确认后恢复剪贴板，沿用原版键盘派发及 helper 消息格式",
       "Windows光标生命周期仅经当前父子IPC复用原协调器，以同次请求派发归属阻止跨代迟到hide，不启用PiP或改原生模块",
       "拒绝绑定 TCode 自己的窗口（按进程可执行文件识别），无设置开关",
-      "helper 显示名与 Windows 提示文案中的产品名改为 TCode",
+      "helper 显示名、Windows 提示文案及访问报告的授权主体名称与说明文字中的产品名改为 TCode，协议标识保持原样",
     ],
   };
 }

@@ -94,6 +94,42 @@ test("现行提示文案归类为文档约定的错误码", () => {
       "PERMISSION_DENIED",
     ],
     ["粘贴结果未能确认，操作可能已发送；请先观察，不要自动重试", "possibly_sent", "TIMEOUT"],
+    // 以下文案取自真实客户端实测与随包 helper、运行时源码中的原句。
+    [
+      "capture_app: Windows UI Automation returned no tree for pid 999999 (the app has no visible top-level window, or it did not respond to the UIA request). Bind by app name instead of this pid: a packaged Windows app hands its window to ApplicationFrameHost shortly after launch, so a pid captured moments earlier can be left holding nothing. Call list_apps only if binding by name does not resolve.",
+      undefined,
+      "APP_NOT_FOUND",
+    ],
+    [
+      "element_set_value: element (role MenuItem) is not settable; refuse set_value. action_sent=false. Use get_app_state to pick a settable element target (a text field, slider, or stepper).",
+      undefined,
+      "NOT_SETTABLE",
+    ],
+    [
+      "element_select_text: element (role Button) is not selectable; refuse select_text. action_sent=false. Use get_app_state to pick a text/entry element target that supports text selection.",
+      undefined,
+      "NOT_SELECTABLE",
+    ],
+    [
+      'perform_action refused: action "NoSuchAction" is not available on element [18]; allowed: ["AXSetValue"]. action_sent=false. Call get_app_state and pass one of the target element\'s `actions`.',
+      undefined,
+      "ACTION_UNAVAILABLE",
+    ],
+    [
+      "key text contains unsupported key token 'nosuchkeyname'. action_sent=false.",
+      undefined,
+      "INVALID_ARGUMENT",
+    ],
+    [
+      "click modifiers must be a '+'-separated chord of cmd/shift/opt/ctrl (got 'hyper'). action_sent=false.",
+      undefined,
+      "INVALID_ARGUMENT",
+    ],
+    [
+      "click: raw foreground event for app_ref pid 4242 was refused because the live frontmost application is C:\\Windows\\System32\\notepad.exe. action_sent=false. Target an element instead so the action goes through accessibility on a background app, or retry once the intended window is in front.",
+      undefined,
+      "FOREGROUND_REQUIRED",
+    ],
   ];
   for (const [text, dispatch, expected] of cases) {
     assert.equal(classify(failure(text), dispatch), expected, text);
@@ -106,6 +142,31 @@ test("无法识别的失败不被猜测归类", () => {
   assert.equal(classify({ isError: true, content: [] }, undefined), undefined);
 });
 
+/** 从适配后的 SDK 里取出真实的错误类与重试集合，测的是随包源码本身。 */
+function loadErrorClass(source) {
+  const start = source.indexOf("const REOBSERVE_CODES = new Set([");
+  const end = source.indexOf("function parseJsonRecord(");
+  assert.ok(start >= 0 && end > start, "适配后的 SDK 缺少错误类定义");
+  return new Function(`${source.slice(start, end)}\nreturn ComputerUseError;`)();
+}
+
+test("本地参数校验的抛出点全部改为 INVALID_ARGUMENT，且建议不重试", () => {
+  // 原版 10 处本地校验（元素索引、坐标、目标类型、鼠标键、按键、滚动方向、文本类型）一律抛 INTERNAL。
+  assert.equal(originalSdk.split('{ code: "INTERNAL" }').length - 1, 10);
+  assert.equal(adapted.source.split('{ code: "INTERNAL" }').length - 1, 0);
+  assert.equal(adapted.source.split('{ code: "INVALID_ARGUMENT" }').length - 1, 10);
+
+  const ComputerUseError = loadErrorClass(adapted.source);
+  const invalid = new ComputerUseError("scroll direction must be up, down, left or right", {
+    code: "INVALID_ARGUMENT",
+  });
+  assert.equal(invalid.code, "INVALID_ARGUMENT");
+  assert.equal(invalid.retry, "never");
+  assert.equal(invalid.actionSent, false);
+  // 真正的内部故障仍按原规则建议重试，不被一并改成不重试。
+  assert.equal(new ComputerUseError("boom", { code: "INTERNAL" }).retry, "retry");
+});
+
 test("适配后的 SDK 保持原结构并通过语法检查", async () => {
   assert.equal(ORIGINAL_SDK_SHA256.length, 64);
   assert.ok(adapted.source.includes('Symbol.for("tcode.node-repl.computer-use-bridge")'));
@@ -114,7 +175,7 @@ test("适配后的 SDK 保持原结构并通过语法检查", async () => {
   assert.ok(adapted.source.includes("target Windows app could not be resolved"));
   assert.match(adapted.source, /const NEVER_RETRY_CODES = new Set\(\[[^\]]*"FOREGROUND_REQUIRED"/u);
   assert.ok(adapted.source.includes('(tcodeClassifyFailureCode(result, dispatch) ?? "INTERNAL")'));
-  assert.equal(adapted.adaptations.length, 4);
+  assert.equal(adapted.adaptations.length, 5);
 
   const file = join(testRoot, "adapted-client.mjs");
   await writeFile(file, adapted.source);

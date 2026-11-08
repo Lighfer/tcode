@@ -100,6 +100,30 @@ test("用户和模型可见的提示文案改为 TCode，协议标识不动", ()
   assert.ok(adapted.source.includes('var HELPER_APP_NAME = "ZCode Computer Use.app";'));
 });
 
+test("访问报告的授权主体名称与说明文字使用 TCode，协议标识保持上游名称", () => {
+  // 授权主体名称：Windows 的权限说明用它拼出“xxx 在 Windows 上无需系统授权”。
+  assert.ok(
+    adapted.source.includes('case "zcode_helper":\n      return "TCode Computer Use.app";') ||
+      adapted.source.includes('case "zcode_helper":\r\n      return "TCode Computer Use.app";'),
+    "授权主体显示名没有改为 TCode",
+  );
+  assert.ok(
+    adapted.source.includes(
+      '"Authorization status belongs to TCode Computer Use.app. This report is read-only; request missing grants through the trusted TCode host UI."',
+    ),
+    "访问报告的说明文字没有改为 TCode",
+  );
+  assert.ok(
+    adapted.source.includes(
+      '"Authorization status belongs to TCode.app. This report is read-only; request missing grants through the trusted TCode host UI."',
+    ),
+    "访问报告的另一分支说明文字没有改为 TCode",
+  );
+  // 种类标识与协议标识是与原生模块、运行时的约定，必须保持原样。
+  assert.ok(adapted.source.includes('authorizationSubjectKind(brokerInfo) === "zcode_helper"'));
+  assert.ok(adapted.source.includes('var HELPER_BUNDLE_ID = "dev.zcode.cua-helper";'));
+});
+
 test("适配后的 helper 通过语法检查并登记全部适配项", async () => {
   const file = join(testRoot, "adapted-helper.mjs");
   await writeFile(file, adapted.source);

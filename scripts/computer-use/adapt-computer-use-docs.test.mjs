@@ -55,6 +55,30 @@ test("补充的 Windows 约束写入技能与文档，且不重复追加", () =>
   assert.ok(adaptedDoc.includes("连接身份校验在原版中处于临时关闭状态"));
 });
 
+test("补充说明如实写明后台输入的前台行为、新增的参数错误码与保留的协议标识", () => {
+  const adaptedSkill = adaptComputerUseDocument("skills/computer-use/SKILL.md", skill);
+  const adaptedDoc = adaptComputerUseDocument("docs/computer-use.md", doc);
+
+  for (const [name, text] of [
+    ["技能", adaptedSkill],
+    ["文档", adaptedDoc],
+  ]) {
+    assert.ok(text.includes("INVALID_ARGUMENT"), `${name}缺少 INVALID_ARGUMENT 说明`);
+    assert.ok(text.includes("临时置前"), `${name}缺少后台输入临时置前的说明`);
+    for (const word of ["typeText", "pressKey", "paste"]) {
+      assert.ok(text.includes(`\`${word}\``), `${name}缺少 ${word}`);
+    }
+    assert.ok(text.includes("后台 `paste`"), `${name}缺少后台 paste 返回 TIMEOUT 的说明`);
+    assert.ok(text.includes("元素索引动作"), `${name}缺少优先使用元素索引动作的建议`);
+  }
+
+  // 文档给出实测的置前时长与协议标识的说明；技能只放精炼的约束。
+  assert.ok(adaptedDoc.includes("0.4 至 0.6 秒"));
+  assert.ok(adaptedDoc.includes("dev.zcode.cua-helper"));
+  assert.ok(adaptedDoc.includes("ZCodeComputerUseIPC-1"));
+  assert.ok(adaptedDoc.includes('retry` 为 `"never"`'));
+});
+
 test("上游文档的换行风格保持一致，不混入另一种换行", () => {
   for (const [path, content] of [
     ["skills/computer-use/SKILL.md", skill],

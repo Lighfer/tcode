@@ -53,7 +53,7 @@ runtime-retired 必须来自全部所属资源真正释放成功后的原始事�
 
 ## 0.6.7 修复版
 
-0.6.7 从同一份固定输入重建，只替换 TCode 适配层：随包 SDK 的失败码归类、Windows helper 的 TCode 自己窗口守卫与品牌、桥接程序的后台选择文本置前保护、技能与文档的引导语句和使用约束。原生模块字节与 0.6.6 相同，来源、最低客户端 0.0.18 与 Electron 44.7.0 不变。适配实现位于 `scripts/computer-use/adapt-*.mjs`，各自以原版文件哈希为前提并要求锚点唯一；行为规则见 `packages/services/src/cua-permission-broker/computer-use.spec.md` 的「0.6.7 修复轮」，构建与发布流程见 `docs/computer-use-release.md`。0.6.7 是未发布候选，登记到 Hub 与写入 Git 夹具需另行授权。
+0.6.7 从同一份固定输入重建，只替换 TCode 适配层：随包 SDK 的失败码归类（含相对原版新增的 `INVALID_ARGUMENT`）、Windows helper 的 TCode 自己窗口守卫与品牌、桥接程序的后台选择文本置前保护、技能与文档的引导语句和使用约束。原生模块字节与 0.6.6 相同，来源、最低客户端 0.0.18 与 Electron 44.7.0 不变。适配实现位于 `scripts/computer-use/adapt-*.mjs`，各自以原版文件哈希为前提并要求锚点唯一；行为规则见 `packages/services/src/cua-permission-broker/computer-use.spec.md` 的「0.6.7 修复轮」，构建与发布流程见 `docs/computer-use-release.md`。0.6.7 是未发布候选，登记到 Hub 与写入 Git 夹具需另行授权。
 
 ## 验收
 
