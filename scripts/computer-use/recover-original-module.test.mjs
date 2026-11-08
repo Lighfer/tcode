@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import { recoverOriginalModule } from "./recover-original-module.mjs";
 
+let testRoot;
+
+before(async () => {
+  const parent = resolve(".agent-runtime/tests/computer-use");
+  await mkdir(parent, { recursive: true });
+  testRoot = await mkdtemp(join(parent, "recovery-"));
+});
+
+// 各用例的输入、恢复产物与打包结果都在 testRoot 下，测试结束时整体清理。
+after(async () => {
+  await rm(testRoot, { recursive: true, force: true });
+});
+
 test("恢复重命名的跨文件导出，并隔离应用入口副作用", async () => {
-  const root = resolve(".agent-runtime/tests/computer-use/recovery", `${Date.now()}`);
+  const root = join(testRoot, "chunk-exports");
   await mkdir(root, { recursive: true });
   await writeFile(
     `${root}/chunk.js`,
@@ -27,7 +40,7 @@ test("恢复重命名的跨文件导出，并隔离应用入口副作用", async
 });
 
 test("恢复惰性模块的初始化依赖", async () => {
-  const root = resolve(".agent-runtime/tests/computer-use/recovery", `${Date.now()}`);
+  const root = join(testRoot, "lazy-init");
   await mkdir(root, { recursive: true });
   await writeFile(
     `${root}/main.js`,
@@ -43,7 +56,7 @@ test("恢复惰性模块的初始化依赖", async () => {
 });
 
 test("原版惰性 CommonJS 模块恢复后支持 ESM 与桌面 Agent 的 CommonJS 打包入口", async () => {
-  const root = resolve(".agent-runtime/tests/computer-use/recovery", `${Date.now()}-cjs`);
+  const root = join(testRoot, "lazy-cjs");
   await mkdir(root, { recursive: true });
   await writeFile(
     `${root}/main.cjs`,

@@ -3,17 +3,24 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import {
   ComputerUseRuntimeError,
   isComputerUseRuntimeError,
   resolveInstalledComputerUseRuntime,
 } from "./plugin-runtime.js";
-import { prepareComputerUseFixture } from "../../apps/tcode-hub/test/zipFixtures.ts";
+import {
+  prepareComputerUseFixture,
+  removeComputerUseFixtures,
+} from "../../apps/tcode-hub/test/zipFixtures.ts";
 
 const fixture = await prepareComputerUseFixture();
 const source = fixture.root;
+
+// 各用例的沙箱目录都放在夹具目录里，测试结束时随夹具一并清理。
+after(removeComputerUseFixtures);
+
 const manifest = JSON.parse(await readFile(join(source, "computer-use-runtime.json"), "utf8"));
 const options = {
   platform: "win32",
@@ -21,18 +28,19 @@ const options = {
   electronVersion: manifest.electronVersion,
   clientVersion: manifest.minimumClientVersion,
 };
-const repoRoot = resolve(import.meta.dirname, "../..");
 let sandboxSequence = 0;
 
 async function sandbox(label) {
-  const dir = join(
-    repoRoot,
-    ".agent-runtime/tests/computer-use/codes",
-    `${label}-${process.pid}-${(sandboxSequence += 1)}`,
-  );
+  const dir = join(fixture.scratch, "codes", `${label}-${(sandboxSequence += 1)}`);
   await mkdir(dir, { recursive: true });
   return dir;
 }
+
+// 完整副本由后两个“改动后恢复”的用例共用，避免重复复制整个安装包。
+// 复制必须在注册第一个用例之前完成：用例之间再 await，会让根级清理钩子在用例队列暂时清空时提前触发，
+// 夹具被删除后复制和后续用例都会读到不存在的文件。
+const full = await sandbox("full");
+await cp(source, full, { recursive: true });
 
 async function failureOf(promise) {
   try {
@@ -152,10 +160,6 @@ test("必需入口缺少完整性哈希归为 integrity_failed", async () => {
   );
   assert.equal(failure.code, "integrity_failed");
 });
-
-// 以下两个用例共用一份完整副本，按顺序改动后恢复，避免重复复制整个安装包。
-const full = await sandbox("full");
-await cp(source, full, { recursive: true });
 
 test("已登记文件被篡改归为 integrity_failed，文件缺失归为 package_unavailable", async () => {
   const target = join(full, manifest.sdkEntry);

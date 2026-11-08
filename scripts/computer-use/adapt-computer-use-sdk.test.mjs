@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import {
   adaptComputerUseSdk,
   FAILURE_CLASSIFIER_SOURCE,
@@ -35,9 +35,9 @@ function loadClassifier() {
 }
 
 before(async () => {
-  const base = resolve(".agent-runtime/tests/computer-use/sdk-adaptation");
-  await mkdir(base, { recursive: true });
-  testRoot = await mkdtemp(join(base, "run-"));
+  const parent = resolve(".agent-runtime/tests/computer-use");
+  await mkdir(parent, { recursive: true });
+  testRoot = await mkdtemp(join(parent, "sdk-adaptation-"));
   const sourceRoot = await extractComputerUseSource(join(testRoot, "inputs"));
   originalSdk = await readFile(
     join(
@@ -47,6 +47,11 @@ before(async () => {
     "utf8",
   );
   adapted = adaptComputerUseSdk(originalSdk);
+});
+
+// 解包目录与适配后的模块都由本文件创建，测试结束时清理。
+after(async () => {
+  await rm(testRoot, { recursive: true, force: true });
 });
 
 test("现行提示文案归类为文档约定的错误码", () => {

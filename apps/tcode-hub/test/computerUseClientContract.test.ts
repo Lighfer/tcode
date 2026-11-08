@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import { createTestHub, listenOnAddress } from "./helpers.js";
 import { pluginArchiveFile, publishPlugin } from "../src/marketplace/pluginPublisher.js";
 import { importRepoModule } from "./repoModules.js";
-import { prepareComputerUseFixture } from "./zipFixtures.js";
+import { prepareComputerUseFixture, removeComputerUseFixtures } from "./zipFixtures.js";
+
+// 夹具与放在夹具目录里的客户端存储根都在 .agent-runtime/tests 下，测试结束时统一清理。
+after(removeComputerUseFixtures);
 
 test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端安装与重装", async () => {
-  const repoRoot = resolve(import.meta.dirname, "../../..");
   const fixture = await prepareComputerUseFixture();
   const archive = fixture.archive;
   const client = await importRepoModule<any>(
@@ -27,11 +29,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
   process.env.TCODE_BASE_URL = server.origin;
   delete process.env.TCODE_APP_VERSION;
   delete process.env.TCODE_HOST_ELECTRON_VERSION;
-  const storageRoot = resolve(
-    repoRoot,
-    ".agent-runtime/tests/computer-use/hub-contract",
-    String(Date.now()),
-  );
+  const storageRoot = join(fixture.scratch, "hub-contract");
   await mkdir(storageRoot, { recursive: true });
   const bootstrap = await importRepoModule<any>("apps/tcode-cli/packages/bootstrap/src/plugins.ts");
   const userConfigPath = join(storageRoot, "user-config.json");
@@ -91,7 +89,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       });
     assert.equal(discover({}).plugins[0]?.enabled, false);
     assert.equal(discover({ "computer-use@tcode-hub": true }).plugins[0]?.enabled, true);
-    const descriptor = await runtime.resolveInstalledComputerUseRuntime({
+    await runtime.resolveInstalledComputerUseRuntime({
       pluginRoot: installed.installed[0].installPath,
       platform: "win32",
       arch: "x64",
@@ -214,23 +212,6 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       repairedManifest.files["runtime/helper/build/Release/ax_native.node"],
       updatedManifest.files["runtime/helper/build/Release/ax_native.node"],
       "0.6.7 不修改原生模块，字节必须与 0.6.6 相同",
-    );
-    await writeFile(
-      `${storageRoot}/evidence.json`,
-      JSON.stringify(
-        {
-          source: "隔离 Hub 与真实客户端代码",
-          archiveSha256: record.sha256,
-          descriptor,
-          defaultEnabled: false,
-          reinstall: true,
-          updateFailureRetainedOldVersion: true,
-          independentUpdate: updatedDescriptor,
-          repairUpdate: repairedDescriptor,
-        },
-        null,
-        2,
-      ),
     );
   } finally {
     if (previous === undefined) delete process.env.TCODE_BASE_URL;

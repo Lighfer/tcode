@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import {
   adaptWindowsHelper,
   HELPER_BRAND_ANCHORS,
@@ -52,15 +52,20 @@ function loadGuard(execPath) {
 }
 
 before(async () => {
-  const base = resolve(".agent-runtime/tests/computer-use/helper-adaptation");
-  await mkdir(base, { recursive: true });
-  testRoot = await mkdtemp(join(base, "run-"));
+  const parent = resolve(".agent-runtime/tests/computer-use");
+  await mkdir(parent, { recursive: true });
+  testRoot = await mkdtemp(join(parent, "helper-adaptation-"));
   const sourceRoot = await extractComputerUseSource(join(testRoot, "inputs"));
   originalHelper = await readFile(
     join(sourceRoot, "computer-use-extracted/tools/cua-helper/dist/windows-helper.js"),
     "utf8",
   );
   adapted = adaptWindowsHelper(originalHelper);
+});
+
+// 解包目录与适配后的模块都由本文件创建，测试结束时清理。
+after(async () => {
+  await rm(testRoot, { recursive: true, force: true });
 });
 
 test("目标绑定入口拦截 TCode 自己的窗口", () => {

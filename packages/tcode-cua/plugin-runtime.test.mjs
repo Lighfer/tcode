@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { test } from "node:test";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import { resolveInstalledComputerUseRuntime } from "./plugin-runtime.js";
-import { prepareComputerUseFixture } from "../../apps/tcode-hub/test/zipFixtures.ts";
+import {
+  prepareComputerUseFixture,
+  removeComputerUseFixtures,
+} from "../../apps/tcode-hub/test/zipFixtures.ts";
 
 const fixture = await prepareComputerUseFixture();
 const source = fixture.root;
+
+// 篡改副本与清单样本都放在夹具目录里，测试结束时随夹具一并清理。
+after(removeComputerUseFixtures);
 const options = {
   platform: "win32",
   arch: "x64",
@@ -39,7 +45,7 @@ test("拒绝版本不兼容、错误平台和文件篡改", async () => {
     }),
     /Electron/,
   );
-  const root = resolve(".agent-runtime/tests/computer-use/tamper", String(Date.now()));
+  const root = join(fixture.scratch, "tamper");
   await mkdir(root, { recursive: true });
   await cp(source, root, { recursive: true });
   await writeFile(`${root}/scripts/computer-use-client.mjs`, "/* 已篡改 */");
@@ -50,7 +56,7 @@ test("拒绝版本不兼容、错误平台和文件篡改", async () => {
 });
 
 test("拒绝清单中的目录逃逸和缺失的必需入口", async () => {
-  const root = resolve(".agent-runtime/tests/computer-use/manifest", String(Date.now()));
+  const root = join(fixture.scratch, "manifest");
   await mkdir(root, { recursive: true });
   const manifest = JSON.parse(await readFile(`${source}/computer-use-runtime.json`, "utf8"));
   await writeFile(

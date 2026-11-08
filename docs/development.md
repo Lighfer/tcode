@@ -175,7 +175,7 @@ pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/test/turnM
 
 - 部分 CLI 测试依赖构建产物，先执行 `pnpm --filter "@tcode/adapters..." build`（包含 contracts、dynamic-workflow 等依赖）；
   仅构建 contracts 与 dynamic-workflow 不足以加载 `hub-marketplace.test.ts` 所需的 adapters 公共入口。
-- Computer Use 完整包契约测试默认读取 Git 固定的原字节 0.6.5 ZIP，以及 `manifest.json` 的真实 `distributionNext`（0.6.6）、`distributionRepair`（0.6.7）完整新包；也可用仅测试用途的 `TCODE_CUA_TEST_ARCHIVE` 显式指定完整旧包输入。测试在 `.agent-runtime/tests` 隔离解包，真实安装／升级按 0.6.5 → 0.6.6 → 0.6.7 逐级使用各自 SDK、原生文件与完整性清单一致的完整包，不再只改旧包版本元数据制造升级。下载篡改等失败用例只改隔离 Hub 副本以验证拒绝与保旧，不修改 Git 基线。历史元数据模拟记录不替代当前真实升级证据；无需准备旧机器运行目录。
+- Computer Use 完整包契约测试默认读取 Git 固定的原字节 0.6.5 ZIP，以及 `manifest.json` 的真实 `distributionNext`（0.6.6）、`distributionRepair`（0.6.7）完整新包；也可用仅测试用途的 `TCODE_CUA_TEST_ARCHIVE` 显式指定完整旧包输入。测试在 `.agent-runtime/tests` 隔离解包（每份夹具约 47 MB），并在结束时自行删除这些目录：夹具由 `apps/tcode-hub/test/zipFixtures.ts` 的 `removeComputerUseFixtures` 统一清理，其余测试在各自的 `after` 或 `finally` 里清理；真实安装／升级按 0.6.5 → 0.6.6 → 0.6.7 逐级使用各自 SDK、原生文件与完整性清单一致的完整包，不再只改旧包版本元数据制造升级。下载篡改等失败用例只改隔离 Hub 副本以验证拒绝与保旧，不修改 Git 基线。历史元数据模拟记录不替代当前真实升级证据；无需准备旧机器运行目录。
 - CLI 历史大文件的逐文件有限额度例外由项目所有者批准，规则与退出条件见 `docs/code-quality.spec.md`。新增文件继续使用默认 400 行上限。
 - 涉及随机值、时间、并发的测试要重复运行多次再判定稳定。Hub 曾有一个测试改动签名末位字符，
   因 base64url 末位只有 4 位有效，约 1/16 的概率解码结果不变而偶发失败；已改为修改首位字符。

@@ -3,7 +3,7 @@
 // 旧实现回落到 0.0.11 常量，helper 不会启动；既有契约测试都显式传了 clientVersion，没有覆盖这条默认链。
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { resolveEffectiveComputerUseRuntime } from "./computerUsePluginRuntime.js";
 
@@ -12,13 +12,19 @@ interface Fixture {
   version: string;
 }
 
-const { prepareComputerUseFixture } = (await import(
+const { prepareComputerUseFixture, removeComputerUseFixtures } = (await import(
   pathToFileURL(resolve(import.meta.dirname, "../../../../apps/tcode-hub/test/zipFixtures.ts")).href
-)) as { prepareComputerUseFixture(nextRevision?: boolean): Promise<Fixture> };
+)) as {
+  prepareComputerUseFixture(nextRevision?: boolean): Promise<Fixture>;
+  removeComputerUseFixtures(): Promise<void>;
+};
 
 // 0.6.5 = 固定旧分发基线；0.6.6 = 真实新分发包（最低客户端 0.0.18、Electron 44.7.0）。
 const legacy = await prepareComputerUseFixture(false);
 const current = await prepareComputerUseFixture(true);
+
+// 两份夹具都是固定分发包的完整解包副本，测试结束时清理。
+after(removeComputerUseFixtures);
 
 const context = { workspacePath: process.cwd(), workspaceIdentity: "local-workspace" };
 const common = {

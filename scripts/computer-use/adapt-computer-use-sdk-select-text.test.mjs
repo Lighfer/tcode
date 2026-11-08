@@ -10,9 +10,9 @@ let testRoot;
 let adaptedModulePath;
 
 before(async () => {
-  const base = resolve(".agent-runtime/tests/computer-use/sdk-select-text");
-  await mkdir(base, { recursive: true });
-  testRoot = await mkdtemp(join(base, "run-"));
+  const parent = resolve(".agent-runtime/tests/computer-use");
+  await mkdir(parent, { recursive: true });
+  testRoot = await mkdtemp(join(parent, "sdk-select-text-"));
   const sourceRoot = await extractComputerUseSource(join(testRoot, "inputs"));
   const originalSdk = await readFile(
     join(

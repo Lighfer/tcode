@@ -1,6 +1,6 @@
 import { crc32 } from "node:zlib";
 import { writeFile } from "node:fs/promises";
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, join, resolve, isAbsolute } from "node:path";
 import * as yauzl from "yauzl";
 import { importRepoModule } from "./repoModules.js";
@@ -80,9 +80,29 @@ export function pluginManifestEntry(
   return { name: `${directory}${manifestDir}/plugin.json`, data: JSON.stringify(manifest) };
 }
 
-/** 从固定旧包或真实新包生成隔离夹具，不以修订旧版本元数据冒充升级。 */
+/** 本进程由 prepareComputerUseFixture 创建、尚未清理的夹具目录。 */
+const computerUseFixtureDirs: string[] = [];
+
+/**
+ * 删除本进程创建的全部 Computer Use 夹具目录，包括调用方放进 scratch 的派生目录。
+ * 每份夹具都是固定分发包的完整解包副本（约 47 MB），调用方必须在测试结束时调用，
+ * 否则副本会一直留在 `.agent-runtime/tests/computer-use` 里占用磁盘。
+ */
+export async function removeComputerUseFixtures(): Promise<void> {
+  const dirs = computerUseFixtureDirs.splice(0);
+  for (const dir of dirs) {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * 从固定旧包或真实新包生成隔离夹具，不以修订旧版本元数据冒充升级。
+ * root 是解包出的插件目录；scratch 是夹具目录本身，测试需要的派生目录（篡改副本、存储根等）放在其中，
+ * 随 removeComputerUseFixtures 一并清理。
+ */
 export async function prepareComputerUseFixture(nextRevision = false): Promise<{
   root: string;
+  scratch: string;
   archive: string;
   version: string;
 }> {
@@ -126,6 +146,7 @@ export async function prepareComputerUseFixture(nextRevision = false): Promise<{
   const parent = join(repoRoot, ".agent-runtime/tests/computer-use");
   await mkdir(parent, { recursive: true });
   const target = await mkdtemp(join(parent, "fixture-"));
+  computerUseFixtureDirs.push(target);
   const root = join(target, "plugin");
   await mkdir(root);
   for (const entry of entries) {
@@ -142,5 +163,5 @@ export async function prepareComputerUseFixture(nextRevision = false): Promise<{
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, entry.data ?? "");
   }
-  return { root, archive: source, version: manifest.pluginVersion };
+  return { root, scratch: target, archive: source, version: manifest.pluginVersion };
 }

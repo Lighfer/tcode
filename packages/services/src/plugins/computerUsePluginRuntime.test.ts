@@ -1,15 +1,21 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { resolveEffectiveComputerUseRuntime } from "./computerUsePluginRuntime.js";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // 测试夹具属于 Hub 测试工程；动态加载避免将它编入 services 的生产 rootDir。
-const { prepareComputerUseFixture } = (await import(
+const { prepareComputerUseFixture, removeComputerUseFixtures } = (await import(
   pathToFileURL(resolve(import.meta.dirname, "../../../../apps/tcode-hub/test/zipFixtures.ts")).href
-)) as { prepareComputerUseFixture(): Promise<{ root: string; version: string }> };
+)) as {
+  prepareComputerUseFixture(): Promise<{ root: string; version: string }>;
+  removeComputerUseFixtures(): Promise<void>;
+};
 
 const fixture = await prepareComputerUseFixture();
+
+// 夹具是固定分发包的完整解包副本，测试结束时清理。
+after(removeComputerUseFixtures);
 
 const context = { workspacePath: process.cwd(), workspaceIdentity: "local-workspace" };
 const options = {

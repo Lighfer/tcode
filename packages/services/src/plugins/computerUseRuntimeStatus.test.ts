@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { buildRemoteWorkspaceIdentity } from "@tcode/shared";
 import {
@@ -19,12 +19,18 @@ interface Fixture {
 }
 
 // 测试夹具属于 Hub 测试工程；动态加载避免将它编入 services 的生产 rootDir。
-const { prepareComputerUseFixture } = (await import(
+const { prepareComputerUseFixture, removeComputerUseFixtures } = (await import(
   pathToFileURL(resolve(import.meta.dirname, "../../../../apps/tcode-hub/test/zipFixtures.ts")).href
-)) as { prepareComputerUseFixture(nextRevision?: boolean): Promise<Fixture> };
+)) as {
+  prepareComputerUseFixture(nextRevision?: boolean): Promise<Fixture>;
+  removeComputerUseFixtures(): Promise<void>;
+};
 
 // 0.6.6 = 真实新分发包（最低客户端 0.0.18、Electron 44.7.0）。
 const current = await prepareComputerUseFixture(true);
+
+// 夹具是固定分发包的完整解包副本，测试结束时清理。
+after(removeComputerUseFixtures);
 const manifest = JSON.parse(
   await readFile(join(current.root, "computer-use-runtime.json"), "utf8"),
 ) as { sdkEntry: string };

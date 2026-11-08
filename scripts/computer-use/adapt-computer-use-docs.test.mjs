@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import { adaptComputerUseDocument } from "./adapt-computer-use-docs.mjs";
 import { extractComputerUseSource } from "./source-archive.mjs";
 
 let skill;
 let doc;
+let testRoot;
 
 /** 与打包脚本一致：先做品牌与环境变量名替换，再交给适配模块。 */
 function brand(content) {
@@ -17,13 +18,18 @@ function brand(content) {
 }
 
 before(async () => {
-  const base = resolve(".agent-runtime/tests/computer-use/docs-adaptation");
-  await mkdir(base, { recursive: true });
-  const testRoot = await mkdtemp(join(base, "run-"));
+  const parent = resolve(".agent-runtime/tests/computer-use");
+  await mkdir(parent, { recursive: true });
+  testRoot = await mkdtemp(join(parent, "docs-adaptation-"));
   const sourceRoot = await extractComputerUseSource(join(testRoot, "inputs"));
   const plugin = join(sourceRoot, "computer-use-extracted/packages/zcode-cua-plugin");
   skill = brand(await readFile(join(plugin, "skills/computer-use/SKILL.md"), "utf8"));
   doc = brand(await readFile(join(plugin, "docs/computer-use.md"), "utf8"));
+});
+
+// 解包目录由本文件创建，测试结束时清理。
+after(async () => {
+  await rm(testRoot, { recursive: true, force: true });
 });
 
 test("技能与文档的引导语句只信任电脑控制自己的插件根", () => {
