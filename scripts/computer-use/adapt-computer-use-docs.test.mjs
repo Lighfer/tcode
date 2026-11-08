@@ -79,6 +79,33 @@ test("补充说明如实写明后台输入的前台行为、新增的参数错�
   assert.ok(adaptedDoc.includes('retry` 为 `"never"`'));
 });
 
+test("补充说明写明按文字选择只用最近一次观察的文字，以及过期时的做法", () => {
+  const adaptedSkill = adaptComputerUseDocument("skills/computer-use/SKILL.md", skill);
+  const adaptedDoc = adaptComputerUseDocument("docs/computer-use.md", doc);
+
+  for (const [name, text] of [
+    ["技能", adaptedSkill],
+    ["文档", adaptedDoc],
+  ]) {
+    assert.ok(text.includes("`selectText`"), `${name}缺少 selectText`);
+    assert.ok(text.includes("`STALE_STATE`"), `${name}缺少 STALE_STATE 说明`);
+    assert.ok(text.includes("`await app.elements()`"), `${name}缺少重新观察的做法`);
+    assert.ok(text.includes("`{ start, length }`"), `${name}缺少区间形式的说明`);
+    assert.ok(
+      text.includes("`actionSent` 为 `false`"),
+      `${name}缺少确认没有发出的失败不算过期的说明`,
+    );
+    for (const word of ["setValue", "typeText", "paste", "pressKey"]) {
+      assert.ok(text.includes(`\`${word}\``), `${name}缺少 ${word}`);
+    }
+  }
+
+  // 文档给出完整的重试语义与适用范围；技能只放精炼的约束。
+  assert.ok(adaptedDoc.includes('retry` 为 `"reobserve"`'));
+  assert.ok(adaptedDoc.includes("不发出选择请求"));
+  assert.ok(adaptedDoc.includes("点击等其他动作是否改变文字取决于控件"));
+});
+
 test("上游文档的换行风格保持一致，不混入另一种换行", () => {
   for (const [path, content] of [
     ["skills/computer-use/SKILL.md", skill],

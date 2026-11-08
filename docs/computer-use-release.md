@@ -1,6 +1,6 @@
 # Windows Computer Use 插件构建与发布
 
-当前基线是 TCode 0.0.18、Electron 44.7.0。Computer Use 0.6.6 是 Git 内固定的完整分发基线（`distributionNext`），ZIP 字节与 SHA-256 不再改变；0.6.7 是在它之上的修复版，从同一份固定输入重建，目前只是本地候选：只在本机隔离 Hub 登记并验证过，尚未登记到正式 Hub，也未写入 Git 夹具，登记到正式 Hub 与写入夹具都须另行授权。0.6.4/0.6.5 已发布包保持原样；本地构建不代表已上传或部署。
+当前基线是 TCode 0.0.18、Electron 44.7.0。Computer Use 0.6.6 与 0.6.7 是 Git 内固定的完整分发基线（分别为 `distributionNext`、`distributionRepair`），ZIP 字节与 SHA-256 不再改变；0.6.7 是 0.6.6 之上的修复版，从同一份固定输入重建，已在本机隔离 Hub 与真实客户端验证，不由本仓库登记到正式 Hub，登记须另行授权。0.6.4/0.6.5 已发布包保持原样；本地构建不代表已上传或部署。
 
 ## 来源与运行条件
 
@@ -16,14 +16,14 @@
 
 ```powershell
 pnpm verify:source-assets
-node scripts/computer-use/package-plugin.mjs --version 0.6.7 --out .agent-runtime/artifacts/computer-use/0.6.7-verify
+node scripts/computer-use/package-plugin.mjs --version <新版本号> --out .agent-runtime/artifacts/computer-use/<新版本号>-verify
 ```
 
 默认输入为 Git 内 `apps/tcode-cli/dependencies/computer-use` 的原版最小资源归档；脚本校验长度与 SHA-256 后解到输出目录的隔离 `.inputs-*` 子目录，不读取另一台机器的缓存。仍可用 `--source "<已核验的 zcode-reverse 目录>"` 显式提供原有 `computer-use-extracted` 布局。
 
-脚本继续校验原版 helper 的固定来源哈希，在受限位置应用修复，并使用本机 .NET Framework 编译器生成桥接程序。输出插件 zip、SHA-256、`computer-use-runtime.json`、`provenance.json` 和 `SOURCE-NOTICE.md`。来源记录区分原文件、适配文件、桥接源码和编译器哈希，不把分发版本写成原生模块的来源版本。该重建命令只生成本地验证产物，默认版本为 0.6.7；0.6.4、0.6.5、0.6.6 受保护，脚本拒绝按这些版本号重建，新功能或修复须使用新的版本号。
+脚本继续校验原版 helper 的固定来源哈希，在受限位置应用修复，并使用本机 .NET Framework 编译器生成桥接程序。输出插件 zip、SHA-256、`computer-use-runtime.json`、`provenance.json` 和 `SOURCE-NOTICE.md`。来源记录区分原文件、适配文件、桥接源码和编译器哈希，不把分发版本写成原生模块的来源版本。该重建命令只生成本地验证产物，必须显式传 `--version`；0.6.4、0.6.5、0.6.6、0.6.7 受保护，脚本拒绝按这些版本号重建，新功能或修复须使用新的版本号。
 
-输出目录必须是新的隔离目录，脚本拒绝覆盖既有插件目录/ZIP及已发布版本号。完整包合同默认读取 Git 中 `distribution` 原字节 0.6.5 与 `distributionNext` 真实构建的 0.6.6，禁止只改旧包版本元数据制造升级。原版最小 `upstream` 输入仍负责源码重建，不以完整分发夹具代替。`TCODE_CUA_TEST_ARCHIVE` / `TCODE_CUA_TEST_NEXT_ARCHIVE` 仅作显式测试输入；候选实现变化后重建并同步尚未发布的新夹具和清单，最终 Hub 文件必须与最后固定夹具字节相同。产物、解包、测试脚本/数据/日志仍在 `.agent-runtime`，常规检查依开发文档。
+输出目录必须是新的隔离目录，脚本拒绝覆盖既有插件目录/ZIP及受保护版本号。完整包合同默认读取 Git 中 `distribution` 原字节 0.6.5、`distributionNext` 真实构建的 0.6.6 与 `distributionRepair` 真实构建的 0.6.7，禁止只改旧包版本元数据制造升级。原版最小 `upstream` 输入仍负责源码重建，不以完整分发夹具代替。`TCODE_CUA_TEST_ARCHIVE` / `TCODE_CUA_TEST_NEXT_ARCHIVE` 仅作显式测试输入（分别替换 0.6.5、0.6.6）。已写入夹具的版本字节不再改变；新的修复使用新版本号，验证通过后在清单中新增条目，正式 Hub 的文件必须与固定夹具字节相同。产物、解包、测试脚本/数据/日志仍在 `.agent-runtime`，常规检查依开发文档。
 
 ## 0.6.7 修复版
 
@@ -31,6 +31,7 @@ node scripts/computer-use/package-plugin.mjs --version 0.6.7 --out .agent-runtim
 
 - **失败码**：宿主工具层的失败不再一律归为 `INTERNAL`；应用无法解析（含进程号没有可读取的窗口树）、无法置前、控制已停止、元素索引越界、元素不可设置或不可选择、动作未在元素上声明等按提示文案归类，认不出的仍是 `INTERNAL`。
 - **新增错误码 `INVALID_ARGUMENT`**：SDK 对元素索引、坐标、目标类型、鼠标键、按键、滚动方向和文本类型的本地校验，以及不合法的按键名与修饰键，原版都是 `INTERNAL`，0.6.7 起改为 `INVALID_ARGUMENT`，`retry` 为 `"never"`。这是相对原版文档新增的错误码，随包技能与文档已补充说明；依赖原版错误码列表做穷举分支的调用方需要知道它。
+- **按文字选择只用最近一次观察的文字**：`selectText(索引, 文字)` 在 SDK 内按元素 `value` 算区间，原版只在绑定和 `elements()` 时缓存元素表，`getAXState()` 等观察不更新。绑定时为空的输入框（刚启动的记事本）写入文字后按文字选择会报“没有 value”，绑定后文字被改写则按旧文字算出区间、选中无关位置且不报错。0.6.7 起每次观察都刷新缓存；`setValue`、`typeText`、`paste`、`pressKey` 之后（确认没有发出的失败除外，即 `actionSent` 为 `false`）、下一次观察之前按文字选择以 `STALE_STATE` 拒绝（不发出选择请求），改传 `{ start, length }` 不受影响。依赖原版“写入后直接按文字选择”写法的调用方需要在中间重新观察。
 - **后台选择文本**：目标窗口已在前台时才移动应用内焦点，不再把后台窗口拉到前台。
 - **TCode 自己的窗口**：helper 拒绝绑定，错误码为 `PERMISSION_DENIED`，没有设置开关；不带目标的屏幕坐标输入不在此限。
 - **引导语句与说明**：缺少 `TCODE_CUA_PLUGIN_ROOT` 时给出可读提示，不再回落到其他插件目录；随包文档补充系统文件对话框、写值后的修改标记、helper 身份校验关闭风险等使用约束。
@@ -38,18 +39,18 @@ node scripts/computer-use/package-plugin.mjs --version 0.6.7 --out .agent-runtim
 - **品牌**：helper 显示名、Windows 提示文案以及访问报告里的授权主体名称与说明文字为 TCode；鼠标指示覆盖层的窗口标题由原生模块绘制，访问报告里的 `bundle_id`（`dev.zcode.cua-helper`）与 `api_version`（`ZCodeComputerUseIPC-1`）是协议标识，三者沿用上游名称，随包文档已说明。
 - **未改变**：helper 连接身份校验仍然关闭。原生模块没有校验原语，TCode 一侧无法重新启用；设置页与随包文档已写明风险，不能写成已校验。
 
-桥接程序 `windows-uia-bridge.exe` 由本机 .NET Framework 编译器生成，同一份源码两次构建得到的字节不同，因此重建后的 0.6.7 ZIP 每次的 SHA-256 都不同。已登记到任何 Hub 的候选字节必须与最终固定到夹具、发布到正式 Hub 的字节是同一份：Hub 拒绝同版本不同字节，在隔离 Hub 中用新构建替换旧候选时，先 `plugin remove computer-use`，再按 0.6.5、0.6.6、候选的顺序重新登记；正式 Hub 只登记最终选定的那一份，不会遇到这个问题。
+桥接程序 `windows-uia-bridge.exe` 由本机 .NET Framework 编译器生成，同一份源码两次构建得到的字节不同，因此重建后的 ZIP 每次的 SHA-256 都不同。已登记到任何 Hub 的候选字节必须与最终固定到夹具、发布到正式 Hub 的字节是同一份：Hub 拒绝同版本不同字节，在隔离 Hub 中用新构建替换旧候选时，先 `plugin remove computer-use`，再按 0.6.5、0.6.6、候选的顺序重新登记；正式 Hub 只登记最终选定的那一份，不会遇到这个问题。0.6.7 固定的是通过真实客户端验证的那一份（长度 20109295，SHA-256 `6a77f4ffa8e92f8e656df11a7d0118ebf745e06c71f52ee4399ce27bbc45eb5b`）。
 
-构建与比对：
+构建与比对（`<新版本号>` 为尚未固定的版本）：
 
 ```powershell
-node scripts/computer-use/package-plugin.mjs --out .agent-runtime/artifacts/computer-use/0.6.7-verify
-node --test scripts/computer-use/adapt-computer-use-sdk.test.mjs scripts/computer-use/adapt-windows-helper.test.mjs scripts/computer-use/adapt-computer-use-docs.test.mjs scripts/computer-use/windows-bridge-source.test.cjs
+node scripts/computer-use/package-plugin.mjs --version <新版本号> --out .agent-runtime/artifacts/computer-use/<新版本号>-verify
+node --test scripts/computer-use/adapt-computer-use-sdk.test.mjs scripts/computer-use/adapt-computer-use-sdk-select-text.test.mjs scripts/computer-use/adapt-windows-helper.test.mjs scripts/computer-use/adapt-computer-use-docs.test.mjs scripts/computer-use/windows-bridge-source.test.cjs scripts/computer-use/package-plugin.test.mjs
 ```
 
 适配模块都以原版输入的哈希为前提，锚点缺失或重复直接失败，不产出半适配的包。客户端按插件版本比较决定 helper 参数：0.6.6 及之后追加 `--ghost-cursor-overlay`，0.6.5 保持原参数。
 
-发布前必须先在隔离 Hub 登记 0.6.5 与候选，用真实客户端完成安装、升级、停用/启用，并逐项验证上述行为；通过后才把 ZIP 与校验写入 Git 夹具清单，再发布到正式 Hub。夹具变更与正式发布分别需要项目所有者授权。
+发布前必须先在隔离 Hub 登记 0.6.5 与候选，用真实客户端完成安装、升级、停用/启用，并逐项验证上述行为；通过后才把 ZIP 与校验写入 Git 夹具清单，再发布到正式 Hub。夹具变更与正式发布分别需要项目所有者授权；0.6.7 已按此流程写入夹具，登记到正式 Hub 另行授权。
 
 ## Hub 与客户端发布
 

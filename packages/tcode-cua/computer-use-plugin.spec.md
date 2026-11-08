@@ -49,11 +49,11 @@ runtime-retired 必须来自全部所属资源真正释放成功后的原始事�
 
 跨通道收尾必须依据同一次已准入原生请求的归属。真实 Runtime 的只读 runtimeIncarnationId 经 MCP 命名空间、REPL 主线程账本和 Computer Use runtime 白名单进入原 pip_session_context；Worker 或顶层元数据自报值不采信。helper 在原请求 AsyncLocalStorage scope 保留 session/turn/inc，在 capture 已提交及原 GHOST_SESSION_SCOPED_METHODS 派发边界写原 sessions 记录的 nativeRequestOwner；该事实不是成功回执或准入权限，不切换生命周期 owner，不增加 Map。旧 turn-started 不能覆盖它，首次/新代 binding 也保留它。Windows 私有 turn-ended 只有同 inc 同 turn 才调用原 hide；runtime-retired 只有同 inc 才 hide，与最后业务回合是否使用 CUA 无关。无动作或缺失可确认 inc 时保守不执行跨代 hide；真正 closed 仍永久 remove。Mac 默认路径不改。复用旧 capture ref 直接 move 必须记录当前上下文；同步拒绝/异步失败也保留已派发事实，由本新回合真实终态完成清理，不依赖迟到旧 hide。
 
-验收覆盖真实产品默认fork IPC、同child关联回执、无helper零启动、旧包unsupported、关闭后pending拒绝、旧回执不重发、A/B和禁用后清理、原取消原因、冷终态/重复/乱序，以及Terra对新完整候选的真实SDK和产品事件路径。SDK/helper 改动一律发布为新版本（0.6.7 起），0.6.5 与 0.6.6 的 ZIP 不可重建覆盖。
+验收覆盖真实产品默认fork IPC、同child关联回执、无helper零启动、旧包unsupported、关闭后pending拒绝、旧回执不重发、A/B和禁用后清理、原取消原因、冷终态/重复/乱序，以及Terra对新完整候选的真实SDK和产品事件路径。SDK/helper 改动一律发布为新版本（0.6.7 起），0.6.5、0.6.6 与 0.6.7 的 ZIP 不可重建覆盖。
 
 ## 0.6.7 修复版
 
-0.6.7 从同一份固定输入重建，只替换 TCode 适配层：随包 SDK 的失败码归类（含相对原版新增的 `INVALID_ARGUMENT`）、Windows helper 的 TCode 自己窗口守卫与品牌、桥接程序的后台选择文本置前保护、技能与文档的引导语句和使用约束。原生模块字节与 0.6.6 相同，来源、最低客户端 0.0.18 与 Electron 44.7.0 不变。适配实现位于 `scripts/computer-use/adapt-*.mjs`，各自以原版文件哈希为前提并要求锚点唯一；行为规则见 `packages/services/src/cua-permission-broker/computer-use.spec.md` 的「0.6.7 修复轮」，构建与发布流程见 `docs/computer-use-release.md`。0.6.7 是未发布候选，登记到 Hub 与写入 Git 夹具需另行授权。
+0.6.7 从同一份固定输入重建，只替换 TCode 适配层：随包 SDK 的失败码归类（含相对原版新增的 `INVALID_ARGUMENT`）、按文字选择只用最近一次观察的元素文本（文本输入类动作之后须先重新观察，否则 `STALE_STATE`）、Windows helper 的 TCode 自己窗口守卫与品牌、桥接程序的后台选择文本置前保护、技能与文档的引导语句和使用约束。原生模块字节与 0.6.6 相同，来源、最低客户端 0.0.18 与 Electron 44.7.0 不变。适配实现位于 `scripts/computer-use/adapt-*.mjs`，各自以原版文件哈希为前提并要求锚点唯一；行为规则见 `packages/services/src/cua-permission-broker/computer-use.spec.md` 的「0.6.7 修复轮」，构建与发布流程见 `docs/computer-use-release.md`。0.6.7 的 ZIP 已作为 `distributionRepair` 固定在 Git 分发基线，字节不再改变；登记到正式 Hub 另行授权。
 
 ## 验收
 

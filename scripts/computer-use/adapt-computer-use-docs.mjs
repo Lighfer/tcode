@@ -1,7 +1,7 @@
 /**
  * 随包文档与技能的 TCode 适配（在品牌与环境变量名替换之后执行）。
  *
- * 只改动环境变量取值与 Windows 使用约束说明，不改 SDK 接口语义。
+ * 只改动环境变量取值、Windows 使用约束说明和与 SDK 适配对应的使用约束（错误码、按文字选择），不改 SDK 接口语义。
  * 技能文本按需注入模型上下文，补充约束保持精炼；完整说明放在 docs 里。
  */
 
@@ -36,6 +36,7 @@ const SKILL_SUPPLEMENT = `
 - 系统文件对话框的界面树读取较慢（数秒）；读取一次后集中选定目标元素，不要连续重复读取。
 - 上文“不抢占焦点”按 macOS 理解。Windows 上对后台应用调用 \`typeText\`、\`pressKey\`、\`paste\` 或使用 \`strategy: "event"\`，会把目标窗口临时置前约半秒再还原，期间用户的键盘输入可能落到目标应用；后台 \`paste\` 还可能返回 \`TIMEOUT\`，此时先观察再决定是否重试。不想打扰用户时优先使用元素索引动作（\`setValue\`、元素目标的 \`click\`、\`performSecondaryAction\`），它们不置前。
 - 参数不合法（元素索引或坐标格式错误、目标类型错误、鼠标键或滚动方向取值不合法、文本类型错误、按键名无法识别）的错误码是 \`INVALID_ARGUMENT\`，不在上面的错误码列表里；不要原样重试，先改正参数。
+- \`selectText\` 按文字定位时只使用最近一次观察里该元素的文字。\`setValue\`、\`typeText\`、\`paste\`、\`pressKey\` 之后（\`actionSent\` 为 \`false\` 的失败除外）先重新观察（\`getAXState()\` 或 \`await app.elements()\`）再按文字选择，否则抛出 \`STALE_STATE\` 且不发出选择请求；也可以直接传 \`{ start, length }\`。点击等其他动作如果会改变文字，同样先重新观察。
 `;
 
 const DOC_SUPPLEMENT = `
@@ -50,6 +51,7 @@ const DOC_SUPPLEMENT = `
 - **报告里的协议标识。** 访问报告中的 \`bundle_id\`（\`dev.zcode.cua-helper\`）和 \`api_version\`（\`ZCodeComputerUseIPC-1\`）是与原生模块、运行时约定的协议标识，保留上游名称，不是产品名称，也不能改动。
 - **后台应用的键盘输入会短暂置前。** 上文“不抢用户焦点”“\`event\` 对后台应用直接拒绝并返回 \`FOREGROUND_REQUIRED\`”的描述按 macOS 成立，在 Windows 上不完全成立：对后台应用调用 \`typeText\`、\`pressKey\`、\`paste\` 时，helper 会把目标窗口临时置前再恢复原前台窗口（在经典记事本上观察到约 0.4 至 0.6 秒；\`strategy: "event"\` 的动作在后台应用上没有被拒绝，置前时长没有单独测量），其间用户的键盘输入可能落到目标应用。后台 \`paste\` 在同一场景下返回过 \`TIMEOUT\`（\`actionSent\` 为 \`true\`，先观察再决定是否重试）。元素索引动作（\`setValue\`、元素目标的 \`click\`、\`performSecondaryAction\`）不置前，需要不打扰用户时优先使用。
 - **\`INVALID_ARGUMENT\`。** 0.6.7 起，SDK 在参数不合法时抛出该错误码（原版统一为 \`INTERNAL\`，上文列表没有它）：元素索引或坐标格式错误、目标类型错误、鼠标键或滚动方向取值不合法、文本类型错误、按键名无法识别。\`retry\` 为 \`"never"\`，原样重发不会成功，先改正参数。
+- **\`selectText\` 按文字定位。** SDK 在最近一次观察得到的元素文字上本地算出区间，不额外请求 helper；每次观察（\`getAXState\`、\`getAXStateAndScreenshot\`、\`getScreenshot\`、\`elements()\`，delta 观察同样）都会刷新这份文字。0.6.7 起，\`setValue\`、\`typeText\`、\`paste\`、\`pressKey\` 之后（请求成功、已发出但失败、结果无法确认都算；\`actionSent\` 为 \`false\` 的失败文字没有变化，不算）、下一次观察之前按文字选择会抛出 \`STALE_STATE\`（\`retry\` 为 \`"reobserve"\`，\`actionSent\` 为 \`false\`，不发出选择请求）：先 \`getAXState()\` 或 \`await app.elements()\`，再按文字选择；直接传 \`{ start, length }\` 不受此限制。原版在这种情况下按绑定时的旧文字算出区间，可能选中无关位置且不报错。点击等其他动作是否改变文字取决于控件，SDK 无法判断，需要时自行重新观察。区间按元素 \`value\` 字符串计算，控件自己改写的内容（例如换行）以重新观察得到的为准。
 `;
 
 /** 把文本统一成目标换行风格；上游文档使用 CRLF，替换与追加的内容必须与之一致。 */

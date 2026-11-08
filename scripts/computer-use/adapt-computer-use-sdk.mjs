@@ -103,6 +103,100 @@ export function adaptComputerUseSdk(source) {
     `${FAILURE_CLASSIFIER_SOURCE}function assertOk(methodName, result) {`,
   );
 
+  // 按文字选择（selectText）在 SDK 内用 binding.elements 里的 value 算区间。原版注释写明 value 来自
+  // “上一次观察”，实现却只在绑定与 elements() 时才缓存，getAXState() 等观察都不更新，真实记事本上有两种后果：
+  // 绑定时为空的输入框写入文字后按文字选择报“没有 value”；绑定后文字变了则按旧文字算出区间，
+  // 选中无关位置且不报错。以下几处让缓存与最近一次观察一致，并在文字被输入类动作改写后拒绝使用过期缓存。
+  replaceOnce(
+    "绑定对象的文本过期登记",
+    `    elements: undefined,
+    // delta 的基线是否是模型**看过**的那棵树。见 createTarget 的 observe()。`,
+    `    elements: undefined,
+    // TCode 适配：最近一次文本输入类动作（setValue / typeText / paste / pressKey）的 SDK 方法名。
+    // 有值说明 elements 里缓存的文字可能已经过期，按文字选择必须先重新观察；每次观察都会清空它。
+    textChangedBy: undefined,
+    // delta 的基线是否是模型**看过**的那棵树。见 createTarget 的 observe()。`,
+  );
+
+  replaceOnce(
+    "观察刷新元素表",
+    `    binding.stateId = state.state_id;
+    binding.treeSeen = yieldsTree === true;`,
+    `    binding.stateId = state.state_id;
+    // TCode 适配：helper 按“该应用最新一次观察”解析元素索引，delta 与未变化的观察同样带完整元素表，
+    // 所以每次观察都用这次的元素表替换缓存（原版只在绑定与 elements() 时刷新），并清除文本过期登记。
+    binding.elements = state.elements;
+    binding.textChangedBy = undefined;
+    binding.treeSeen = yieldsTree === true;`,
+  );
+
+  replaceOnce(
+    "elements() 清除文本过期登记",
+    `        binding.elements = fresh.elements;
+        binding.treeSeen = false;`,
+    `        binding.elements = fresh.elements;
+        binding.textChangedBy = undefined;
+        binding.treeSeen = false;`,
+  );
+
+  replaceOnce(
+    "文本输入类动作登记",
+    `  const act = async (methodName, args) => {
+    const result = await call(methodName, args);
+    assertOk(methodName, result);`,
+    `  const act = async (methodName, args) => {
+    // TCode 适配：文本输入类动作会改写元素文字，SDK 缓存的 value 从此不可信，直到下一次观察。
+    // 在请求发出之前登记：结果无法确认（TIMEOUT）时，文字同样可能已经改写。
+    const changedBy = TEXT_CHANGING_ACTIONS[methodName];
+    const previousChangedBy = binding.textChangedBy;
+    if (changedBy) binding.textChangedBy = changedBy;
+    try {
+      const result = await call(methodName, args);
+      assertOk(methodName, result);
+    } catch (error) {
+      // 确认请求没有发出（actionSent 为 false，例如元素不可设置、参数被 helper 拒绝）时文字不会变化，
+      // 恢复登记前的状态，避免对一次被拒绝的动作误报“文字已被改写”。请求已发出、结果无法确认，
+      // 以及桥接层抛出的无法判断是否发出的异常，都保持登记。
+      if (changedBy && error instanceof ComputerUseError && error.actionSent === false) {
+        binding.textChangedBy = previousChangedBy;
+      }
+      throw error;
+    }`,
+  );
+
+  replaceOnce(
+    "文本输入类动作表",
+    `/**
+ * 按内容定位 [start, length]。`,
+    `/**
+ * TCode 适配：会改写元素文字的动作（工具名 → SDK 方法名）。点击等其他动作是否改写文字取决于控件，
+ * SDK 无从判断，不在此列；需要时由调用方自行重新观察。
+ */
+const TEXT_CHANGING_ACTIONS = Object.freeze({
+  set_value: "setValue",
+  type: "typeText",
+  paste: "paste",
+  key: "pressKey",
+});
+
+/**
+ * 按内容定位 [start, length]。`,
+  );
+
+  replaceOnce(
+    "按文字选择的过期拒绝",
+    "  const element = binding.elements?.[elementIndex];",
+    `  // TCode 适配：上一次观察之后文字已被输入类动作改写，缓存的 value 不能再用来算区间。
+  // 不自动补观察：那会替模型决定“观察什么”，与 bindTarget 不自动补观察的约束一致；拒绝并说明做法。
+  if (binding.textChangedBy) {
+    throw new ComputerUseError(
+      \`selectText cannot locate text in element \${elementIndex}: \${binding.textChangedBy}() ran after the last observation, so the element text held by this SDK may be out of date. Call getAXState() (or await app.elements()) and then selectText again, or use a range { start, length }.\`,
+      { code: "STALE_STATE", details: { elementIndex, changedBy: binding.textChangedBy } },
+    );
+  }
+  const element = binding.elements?.[elementIndex];`,
+  );
+
   replaceOnce(
     "错误码取值",
     `  const code = isError
@@ -126,6 +220,7 @@ export function adaptComputerUseSdk(source) {
       "FOREGROUND_REQUIRED 列入禁止重试集合，与随包文档一致",
       "识别 Windows 工具层的“应用无法解析”文案，恢复按另一字段重查的回退",
       "SDK 本地参数校验与不合法的按键名改用新增的 INVALID_ARGUMENT（原版为 INTERNAL），列入禁止重试集合",
+      "按文字选择只用最近一次观察的元素文本：每次观察刷新元素表；setValue、typeText、paste、pressKey 之后（确认未发出的失败除外）须先重新观察，否则以 STALE_STATE 拒绝（原版只在绑定与 elements() 时缓存，旧文字会算出错误区间且不报错）",
     ],
   };
 }

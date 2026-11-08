@@ -31,6 +31,12 @@
       "version": "0.6.6",
       "bytes": 20100388,
       "sha256": "0affc97195ca45cc8ac0a9c07d89d82d13f76fc8d866cd722e0a38d3fb1242da"
+    },
+    "distributionRepair": {
+      "file": "computer-use-0.6.7-win32-x64.zip",
+      "version": "0.6.7",
+      "bytes": 20109295,
+      "sha256": "6a77f4ffa8e92f8e656df11a7d0118ebf745e06c71f52ee4399ce27bbc45eb5b"
     }
   }
 }

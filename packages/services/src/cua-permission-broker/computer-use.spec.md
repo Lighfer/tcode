@@ -208,12 +208,13 @@ MCP 交互页面同步的交叉规则：页面桥不能绕过当前 runtime gene
 
 ## 0.6.7 修复轮
 
-0.6.6 的分发字节保持不变；本轮的修复全部进入新版本 0.6.7，由 `scripts/computer-use/package-plugin.mjs` 从固定的原版输入重建。原版 `ax_native.node` 不修改。0.6.7 是尚未发布的候选，不登记到 Hub，也不替换 Git 里的固定分发基线；发布另行授权。
+0.6.6 的分发字节保持不变；本轮的修复全部进入新版本 0.6.7，由 `scripts/computer-use/package-plugin.mjs` 从固定的原版输入重建。原版 `ax_native.node` 不修改。0.6.7 的 ZIP 已作为 `distributionRepair` 写入 Git 的固定分发基线，字节与 SHA-256 不再改变，后续修复使用新版本号；它不由本仓库登记到正式 Hub，发布另行授权。
 
 行为规则：
 
 - **失败归类。** 宿主工具层的失败是纯文本、没有 broker 错误码，原版 SDK 因此把全部失败归为 `INTERNAL`。0.6.7 的 SDK 只在没有可用错误码时按现行提示文案归类：应用无法解析（含 Windows 文案）为 `APP_NOT_FOUND`，多个窗口同名为 `AMBIGUOUS_APP`，无法置前为 `FOREGROUND_REQUIRED`，控制已停止为 `CONTROL_STOPPED`，元素索引越界为 `STALE_STATE`，过期元素为 `ELEMENT_UNAVAILABLE`，结果无法确认的失败为 `TIMEOUT`；进程号没有可读取的窗口树（Windows 文案）与应用无法解析同归 `APP_NOT_FOUND`，元素不可设置为 `NOT_SETTABLE`，动作未在元素上声明为 `ACTION_UNAVAILABLE`，不合法的按键名为 `INVALID_ARGUMENT`；认不出的失败仍是 `INTERNAL`，不猜测。`FOREGROUND_REQUIRED` 与文档一致，不建议重试。
 - **参数错误码。** SDK 在请求发出之前对元素索引、坐标、目标类型、鼠标键、按键、滚动方向和文本类型做本地校验，原版一律抛 `INTERNAL`，模型无法区分“改参数”与真正的内部故障。0.6.7 把这些本地校验改为 `INVALID_ARGUMENT`，重试建议为 `never`（原样重发不会成功）。这是相对原版文档新增的错误码：原版错误码列表没有对应项，随包文档与技能必须补充该码的含义，不得让模型对一个文档里没有的码无从处理。
+- **按文字选择的取值。** `selectText(索引, 文字)` 由 SDK 在元素的 `value` 上本地算出区间。原版注释写明 `value` 来自上一次观察，实现却只在绑定和 `elements()` 时缓存元素表，`getAXState()` 等观察不更新，在真实记事本上复现两类后果：绑定时为空的输入框（刚启动的记事本）写入文字后按文字选择，报 `NOT_SELECTABLE`“没有 value”，消息里的“重新观察”也无效；绑定后文字变了，则按旧文字算出区间，选中无关位置且不报错（新文字里的 `needle` 位于 [26, 32)，按旧值算出 [11, 17)，选中了 `er fir`）。0.6.7 的规则：每次观察（`getAXState`、`getAXStateAndScreenshot`、`getScreenshot`、`elements()`）都用该次结果的元素表替换缓存，与 helper 按“该应用最新一次观察”解析元素索引的口径一致，delta 与未变化的观察同样携带完整元素表；两次观察之间调用 `setValue`、`typeText`、`paste`、`pressKey` 后，缓存视为过期：请求成功、已发出但失败、结果无法确认，以及桥接层抛出而无法判断是否发出的异常，都登记；失败且确认没有发出（`actionSent` 为 `false`，例如元素不可设置、参数被 helper 拒绝）时文字没有变化，不登记，也不清除此前已有的登记。过期后按文字选择以 `STALE_STATE`（`actionSent` 为 `false`，`retry` 为 `"reobserve"`）拒绝，消息写明先 `getAXState()` 或 `await app.elements()`，也可改传 `{ start, length }`，区间形式不受影响。SDK 不自动补观察，也不拿写入的字符串当新文字：控件可能改写内容（真实记事本复测出现过一次，首次写入的 CRLF 被存成 LF，之后的写入保持 CRLF，原因未查清），与既有“不替模型决定观察什么”的约束一致。点击等其他动作若会改变文字，调用方仍须自行重新观察，随包文档如实写明。
 - **后台选择文本不置前。** 对后台窗口的文本选择不再调用会激活并置前窗口的 UI Automation 焦点设置，只有目标窗口本来就在前台时才移动应用内焦点；选区仍由回读校验，无法确认按失败返回。
 - **禁止操作 TCode 自己的窗口。** helper 在目标绑定处按进程可执行文件拒绝 TCode 自己的窗口，错误码为 `PERMISSION_DENIED`，没有设置开关。该规则不拦截不带目标的屏幕坐标输入，这一点写入随包文档。
 - **品牌。** helper 显示名、Windows 提示文案以及权限与授权状态报告里的授权主体名称和说明文字，其中的产品名改为 TCode；报告里的 `bundle_id`（`dev.zcode.cua-helper`）和 `api_version`（`ZCodeComputerUseIPC-1`）是与原生模块、运行时约定的协议标识，保持原样；鼠标指示覆盖层窗口标题由原生模块绘制，保持上游名称。三处保持上游名称的内容都在随包文档说明。
@@ -225,5 +226,6 @@ MCP 交互页面同步的交叉规则：页面桥不能绕过当前 runtime gene
 验收：
 
 - 单元测试固定 SDK 归类（含 `INVALID_ARGUMENT` 与“不可设置”“动作未声明”“进程无窗口树”的真实文案）、参数本地校验的全部抛出点、helper 守卫、授权主体与报告说明的品牌行替换、文档引导语句与换行风格、后台输入与 `INVALID_ARGUMENT` 的补充说明、桥接源码的 `SetFocus` 保护；全部以原版输入的哈希为前提，锚点缺失或重复直接失败。
-- 真实记事本的前后台探针：后台选择文本前后前台窗口不变且选区正确，目标在前台时仍可选择。
+- 单元测试用假桥接运行适配后的 SDK：绑定时为空的输入框写入后观察再按文字选择得到正确区间；两次观察之间的 `setValue`、`typeText`、`paste`、`pressKey`（含结果无法确认的 `paste`、已发出但失败的写入、桥接层异常）之后按文字选择以 `STALE_STATE` 拒绝且不发出选择请求；确认没有发出的写入失败（`actionSent` 为 `false`）不登记过期，已有的登记也不被清除；`getAXState`、`getScreenshot`、`elements()` 刷新后恢复；区间形式与点击不受影响；delta 观察同样刷新。
+- 真实记事本的前后台探针：后台选择文本前后前台窗口不变且选区正确，目标在前台时仍可选择。刚启动的记事本（绑定时为空）写入文字、观察后按文字选择，选区正确；写入后不观察即选择，被 `STALE_STATE` 拒绝且选区不变；对不可设置的元素 `setValue` 被拒绝（`actionSent` 为 `false`）之后，按文字选择不会因此被 `STALE_STATE` 拒绝。
 - 候选包通过本机 Hub 安装到隔离客户端后，真实调用验证各类失败的错误码、TCode 自己窗口被拒绝、引导语句在插件停用时的提示。真实验证结果与未覆盖项登记在运行目录的修复进展报告。

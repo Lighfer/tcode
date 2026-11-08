@@ -175,7 +175,7 @@ test("适配后的 SDK 保持原结构并通过语法检查", async () => {
   assert.ok(adapted.source.includes("target Windows app could not be resolved"));
   assert.match(adapted.source, /const NEVER_RETRY_CODES = new Set\(\[[^\]]*"FOREGROUND_REQUIRED"/u);
   assert.ok(adapted.source.includes('(tcodeClassifyFailureCode(result, dispatch) ?? "INTERNAL")'));
-  assert.equal(adapted.adaptations.length, 5);
+  assert.equal(adapted.adaptations.length, 6);
 
   const file = join(testRoot, "adapted-client.mjs");
   await writeFile(file, adapted.source);

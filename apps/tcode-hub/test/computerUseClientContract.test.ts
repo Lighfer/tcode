@@ -174,6 +174,47 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       updatedManifest.files["runtime/helper/build/Release/ax_native.node"],
       "11f8bc9c053636fd7199a1e5802a82df652db6bf5ae232165bc530da7530b534",
     );
+    // 0.6.7 修复版：Git 固定的真实包经同一隔离 Hub 发布，已安装 0.6.6 的客户端逐级升级。
+    // 修复只在 TCode 适配层，原生模块字节与 0.6.6 相同；启用状态和首次安装时间必须保留。
+    const assets = await importRepoModule<{
+      resolveComputerUseArchive(
+        kind: "distributionRepair",
+      ): Promise<{ path: string; version: string }>;
+    }>("scripts/source-assets.mjs");
+    const repair = await assets.resolveComputerUseArchive("distributionRepair");
+    const repairRecord = await publishPlugin(hub.hub, repair.path);
+    assert.equal(repairRecord.version, repair.version);
+    await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
+    const repaired = await bootstrap.updateTCodeMarketplacePlugin({
+      pluginId: "computer-use@tcode-hub",
+      pluginStorageRoot: storageRoot,
+      userConfigPath,
+      workingDirectory,
+      officialPluginRoots: [],
+    });
+    assert.equal(repaired.previousVersion, nextFixture.version);
+    assert.equal(repaired.installedPlugins[0].version, repair.version);
+    assert.equal(repaired.installedPlugins[0].enabled, true);
+    assert.equal(
+      client.listInstalledPluginRecords(storageRoot)[0].installedAt,
+      reinstalled.installed[0].installedAt,
+    );
+    const repairedDescriptor = await runtime.resolveInstalledComputerUseRuntime({
+      pluginRoot: client.listInstalledPluginRecords(storageRoot)[0].installPath,
+      platform: "win32",
+      arch: "x64",
+      electronVersion: "44.7.0",
+      clientVersion: "0.0.18",
+    });
+    assert.equal(repairedDescriptor.pluginVersion, repair.version);
+    const repairedManifest = JSON.parse(
+      await readFile(join(repairedDescriptor.pluginRoot, "computer-use-runtime.json"), "utf8"),
+    );
+    assert.equal(
+      repairedManifest.files["runtime/helper/build/Release/ax_native.node"],
+      updatedManifest.files["runtime/helper/build/Release/ax_native.node"],
+      "0.6.7 不修改原生模块，字节必须与 0.6.6 相同",
+    );
     await writeFile(
       `${storageRoot}/evidence.json`,
       JSON.stringify(
@@ -185,6 +226,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
           reinstall: true,
           updateFailureRetainedOldVersion: true,
           independentUpdate: updatedDescriptor,
+          repairUpdate: repairedDescriptor,
         },
         null,
         2,

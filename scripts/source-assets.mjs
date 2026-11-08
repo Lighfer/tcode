@@ -7,6 +7,13 @@ import { stripSourceMappingUrlComments } from "../packages/desktop/scripts/packa
 
 const defaultRepoRoot = resolve(import.meta.dirname, "..");
 const computerUseDirectory = "apps/tcode-cli/dependencies/computer-use";
+/** 清单中的 Computer Use 归档：原版重建输入，以及 0.6.5、0.6.6、0.6.7 三份完整分发基线。 */
+const computerUseArchiveKinds = [
+  "upstream",
+  "distribution",
+  "distributionNext",
+  "distributionRepair",
+];
 const offlinePluginsDirectory = "apps/tcode-cli/dependencies/offline-plugins";
 const hubSkillsDirectory = "apps/tcode-cli/dependencies/hub-skills";
 const nodeRuntimeDirectory = "apps/tcode-cli/dependencies/node-runtime";
@@ -298,8 +305,7 @@ export async function verifySourceAssets({ repoRoot = defaultRepoRoot } = {}) {
     assertIntegrity(bytes, record.sha256, relativePath);
     assertPackStable(bytes, relativePath);
   }
-  for (const kind of ["upstream", "distribution", "distributionNext"])
-    await resolveComputerUseArchive(kind, { repoRoot });
+  for (const kind of computerUseArchiveKinds) await resolveComputerUseArchive(kind, { repoRoot });
   const offlinePlugins = await resolveOfflinePluginArchives({ repoRoot });
   const hubSkills = await resolveBundledHubSkills({ repoRoot });
   await resolveBundledNpmArchive({ repoRoot });
@@ -309,7 +315,7 @@ export async function verifySourceAssets({ repoRoot = defaultRepoRoot } = {}) {
     runtimeSourceFiles: runtimeSourceFiles.length,
     staticRuntimeFiles: Object.keys(runtimeManifest.files).length,
     vendorFiles: vendorFiles.size,
-    computerUseArchives: 3,
+    computerUseArchives: computerUseArchiveKinds.length,
     offlinePluginArchives: offlinePlugins.length,
     bundledHubSkillArchives: hubSkills.length,
     bundledNpmArchives: 1,
