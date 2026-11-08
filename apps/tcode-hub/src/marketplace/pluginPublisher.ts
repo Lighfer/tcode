@@ -8,6 +8,7 @@ import { inspectPluginArchive } from "./pluginArchive.js";
 import { extractPluginListing } from "./pluginListing.js";
 import {
   assertComputerUseArchiveIdentity,
+  ComputerUsePublishConflictError,
   isModernComputerUseVersion,
 } from "./computerUseCompatibility.js";
 
@@ -79,7 +80,9 @@ export async function publishPlugin(
       assertComputerUseArchiveIdentity(info.version, sha256);
       const existing = hub.plugins.getComputerUseVersion(info.version);
       if (existing && existing.sha256 !== sha256)
-        throw new Error("Computer Use 同版本不同字节不能替换已登记分发包");
+        throw new ComputerUsePublishConflictError(
+          "Computer Use 同版本不同字节不能替换已登记分发包",
+        );
       // 旧 Hub 只有当前记录；先核真实旧 ZIP，再把必要兼容版本登记，不能凭数据库版本猜测。
       const previous = hub.plugins.get("computer-use");
       if (!hub.plugins.getComputerUseVersion("0.6.5") && previous?.version === "0.6.5") {
@@ -98,7 +101,9 @@ export async function publishPlugin(
         hub.plugins.rememberComputerUse(previous, oldInfo.computerUse);
       }
       if (isModernComputerUseVersion(info.version) && !hub.plugins.getComputerUseVersion("0.6.5"))
-        throw new Error(`发布 Computer Use ${info.version} 前必须先登记完整原字节 0.6.5`);
+        throw new ComputerUsePublishConflictError(
+          `发布 Computer Use ${info.version} 前必须先登记完整原字节 0.6.5`,
+        );
       if (isModernComputerUseVersion(info.version)) {
         const legacy = hub.plugins.getComputerUseVersion("0.6.5")!;
         if (

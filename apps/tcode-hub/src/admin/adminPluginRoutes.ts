@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import type { HubContext } from "../context.js";
 import { okEnvelope } from "../http/envelope.js";
+import { ComputerUsePublishConflictError } from "../marketplace/computerUseCompatibility.js";
 import { PluginArchiveError } from "../marketplace/pluginArchive.js";
 import { publishPlugin, unpublishPlugin } from "../marketplace/pluginPublisher.js";
 import { stageRequestBody } from "./adminBody.js";
@@ -20,6 +21,9 @@ export function registerAdminPluginRoutes(app: Hono, hub: HubContext): void {
       return c.json(okEnvelope({ plugin }));
     } catch (error) {
       if (error instanceof PluginArchiveError) throw new AdminHttpError(400, error.message);
+      // 只翻译调用方可以消除的发布冲突；登记或包文件自身的故障交给统一 500 边界，避免误导管理员反复上传。
+      if (error instanceof ComputerUsePublishConflictError)
+        throw new AdminHttpError(409, error.message);
       throw error;
     } finally {
       await staged.discard();

@@ -86,10 +86,20 @@ export async function readComputerUseCompatibility(input: {
   };
 }
 
+/**
+ * Computer Use 发布请求与 Hub 已登记状态冲突：登记 0.6.5 之前发布现代版本、同版本不同字节、
+ * 0.6.5 不是固定原字节。调用方调整上传顺序或内容即可消除，属于预期失败，管理接口据此返回 409。
+ * Hub 自身的登记与包文件异常（旧 0.6.5 登记与真实 ZIP 不符、旧兼容包损坏）不使用本类型，
+ * 仍按未预期故障处理，避免把数据故障误报成请求冲突。
+ */
+export class ComputerUsePublishConflictError extends Error {}
+
 /** 原 0.6.5 只接受已发布原字节；新版本的不可变约束由版本记录所有者执行。 */
 export function assertComputerUseArchiveIdentity(version: string, sha256: string): void {
   if (version === "0.6.5" && sha256 !== LEGACY_COMPUTER_USE_SHA256)
-    throw new Error("Computer Use 0.6.5 必须使用原字节分发基线，不能重建覆盖");
+    throw new ComputerUsePublishConflictError(
+      "Computer Use 0.6.5 必须使用原字节分发基线，不能重建覆盖",
+    );
 }
 
 function modernRuntime(header: string | undefined): "modern" | "legacy" | "unsupported" {
