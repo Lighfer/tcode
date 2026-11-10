@@ -138,6 +138,14 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
 - 改行为前先改对应 spec，再写失败的测试，最后实现；交互改动需要 E2E 场景。
 - 开发与测试生成的脚本、日志、截图、临时文件、隔离数据均放在 `.agent-runtime/`；将 `TEMP`、`TMP` 指向其 `tmp/`。
   桌面打包可设置 `TCODE_DESKTOP_DIST_DIR`，Hub 镜像包可用 `--out` 指向该目录的 `artifacts/`，只保留最新版构建产物。
+- 本地崩溃转储：主进程或 Chromium 子进程原生崩溃后，Crashpad 把转储写到 `~/.tcode/v2/crash/live`（Windows 在其下的
+  `reports/`；设置了 `TCODE_DATA_BASE_DIR` 时位于其下的 `.tcode/v2/crash/`），下次启动归档到同级 `archive`，每份附
+  `<名称>.dmp.json`，最多保留 5 份且总量不超过 100 MB。`TCODE_ARMS_RUM_ENDPOINT` 为空（默认）时由仅落盘的本地
+  `crashReporter` 负责，`uploadToServer` 为 `false`，不外联；端点非空时由 ARMS 接管。启动日志含
+  `remoteCrashReporterEnabled=false` 表示本地转储已开启。读取转储需要同版本 Electron 的官方符号，方法沿用
+  `docs/upstream-sync-3.16.2.validation.md` 的转储分析记录；离线缺符号时只能依据异常代码（例如 `0xC0000005`）、
+  转储是否存在和主日志最后一行判断（主日志同步写盘，正常退出会写 `[app-quit]`）。规格见
+  `packages/desktop/src/main/desktop-crash-capture.spec.md`。
 
 图片数量的契约与验收场景见 `packages/provider/model-image-limits.spec.md`，旧版升级见 `apps/tcode-hub/legacy-upgrade.spec.md`。图片能力协商需要同时覆盖旧客户端结构、旧缓存迁移、界面发送前检查、Agent admission、编辑重试和三种模型协议。升级测试必须使用实际旧安装包下载并重启安装，源码测试不能替代升级与数据保留证据。
 

@@ -15,6 +15,14 @@ import { BrowserToolbar } from "@/EmbeddedBrowserPaneParts.js";
 import { EmbeddedBrowserPermissionPrompts } from "@/browser-use/EmbeddedBrowserPermissionPrompts.js";
 import { BrowserViewportSurface } from "@/browser-use/BrowserViewportSurface.js";
 import { BrowserViewportToolbar } from "@/browser-use/BrowserViewportToolbar.js";
+import {
+  createWebviewLifecycleContext,
+  logWebviewGuestEvent,
+  logWebviewRendererGoneRebuilding,
+  logWebviewRendererGoneUnrecoverable,
+  logWebviewTeardown as logWebviewTeardownLifecycle,
+  type WebviewTeardownTrigger,
+} from "@/browser-use/webviewLifecycleLog.js";
 import { useBrowserResizeOperationWarning } from "@/browser-use/useBrowserResizeOperationWarning.js";
 import { useBrowserScreenshotSurfaceReady } from "@/browser-use/useBrowserScreenshotSurfaceReady.js";
 import { useEmbeddedBrowserWheelChain } from "@/browser-use/useEmbeddedBrowserWheelChain.js";
@@ -250,6 +258,8 @@ export function UnifiedBrowserView({
   // residency 挂起换壳 / 父级整树卸载 / shouldMountWebview 条件翻转 / generation 换代。
   // ref(null) 是 React 卸载 <webview> 节点的第一现场；配合组件卸载打点与挂起壳 ack 日志，
   // 可把销毁者与时序钉死。仅在 webview 实际存在过后才打，量级与 tab 生命周期一致。
+  // 这些日志走 logger.lifecycle：生产构建里 logger.debug/info/warn/error 都是 no-op，
+  // 只有 lifecycle 日志会经桌面桥写入主日志。
   const webviewTeardownProbeRef = useRef({
     browserKey: "",
     generation: 0,
@@ -259,16 +269,17 @@ export function UnifiedBrowserView({
   webviewTeardownProbeRef.current.browserKey = browserKey;
   webviewTeardownProbeRef.current.generation = webviewGeneration;
   webviewTeardownProbeRef.current.hasNavigated = hasNavigated;
-  const logWebviewTeardown = useCallback((trigger: string) => {
-    const probe = webviewTeardownProbeRef.current;
-    logger.info("[browser-use] webview 节点离开 DOM（guest 将被销毁）", {
-      browserKey: probe.browserKey,
-      generation: probe.generation,
-      guestReported: lastReportedGuestRef.current,
-      hasNavigated: probe.hasNavigated,
-      trigger,
-    });
-  }, []);
+  const readWebviewLifecycleContext = useCallback(
+    () =>
+      createWebviewLifecycleContext(webviewTeardownProbeRef.current, lastReportedGuestRef.current),
+    [],
+  );
+  const logWebviewTeardown = useCallback(
+    (trigger: WebviewTeardownTrigger) => {
+      logWebviewTeardownLifecycle(readWebviewLifecycleContext(), trigger);
+    },
+    [readWebviewLifecycleContext],
+  );
   const onPageMetadataChangeRef = useRef(onPageMetadataChange);
   onPageMetadataChangeRef.current = onPageMetadataChange;
   const onUrlChangeRef = useRef(onUrlChange);
@@ -615,11 +626,7 @@ export function UnifiedBrowserView({
     const handleRenderProcessGone = (event: ElectronWebviewRenderProcessGoneEvent) => {
       const { exitCode, reason } = event.details;
       if (!isRecoverableBrowserGuestExitReason(reason)) {
-        logger.warn("[browser-use] guest renderer 异常退出且不可自动恢复", {
-          browserKey,
-          exitCode,
-          reason,
-        });
+        logWebviewRendererGoneUnrecoverable(readWebviewLifecycleContext(), { reason, exitCode });
         setBrowserState((prev) => ({
           ...prev,
           errorMessage: intl.formatMessage(
@@ -642,12 +649,11 @@ export function UnifiedBrowserView({
       const recoveryUrl = lastRestorableUrlRef.current;
       void cancelWebElementPicking();
 
-      logger.warn("[browser-use] guest renderer 异常退出，原位重建并恢复最近 URL", {
-        browserKey,
-        exitCode,
-        reason,
-        recoveryUrl,
-      });
+      logWebviewRendererGoneRebuilding(
+        readWebviewLifecycleContext(),
+        { reason, exitCode },
+        Boolean(recoveryUrl),
+      );
       void (async () => {
         const detached = await detachBrowserGuestBeforeReplacement();
         if (!detached) {
@@ -688,6 +694,12 @@ export function UnifiedBrowserView({
       })();
     };
 
+    // close（页面自行请求关闭）与 destroyed 只记录、不改状态：与节点离开 DOM 的日志配合，
+    // 能区分「Renderer 卸载节点」与「guest 在节点仍在时自行消失」。
+    const handleGuestClose = () => logWebviewGuestEvent(readWebviewLifecycleContext(), "close");
+    const handleGuestDestroyed = () =>
+      logWebviewGuestEvent(readWebviewLifecycleContext(), "destroyed");
+
     webview.addEventListener("did-attach", handleDidAttach);
     webview.addEventListener("dom-ready", handleDomReady);
     webview.addEventListener("did-start-loading", handleDidStartLoading);
@@ -697,6 +709,8 @@ export function UnifiedBrowserView({
     webview.addEventListener("page-title-updated", handleTitleUpdated);
     webview.addEventListener("did-fail-load", handleDidFailLoad);
     webview.addEventListener("render-process-gone", handleRenderProcessGone);
+    webview.addEventListener("close", handleGuestClose);
+    webview.addEventListener("destroyed", handleGuestDestroyed);
 
     return () => {
       stopDownloadSubscription?.();
@@ -709,6 +723,8 @@ export function UnifiedBrowserView({
       webview.removeEventListener("page-title-updated", handleTitleUpdated);
       webview.removeEventListener("did-fail-load", handleDidFailLoad);
       webview.removeEventListener("render-process-gone", handleRenderProcessGone);
+      webview.removeEventListener("close", handleGuestClose);
+      webview.removeEventListener("destroyed", handleGuestDestroyed);
     };
   }, [
     browserKey,
@@ -720,6 +736,7 @@ export function UnifiedBrowserView({
     isDownloadNavigationFailure,
     isSelected,
     platform,
+    readWebviewLifecycleContext,
     reportBrowserGuest,
     setGuestZoomFactor,
     settleRestorableUrl,

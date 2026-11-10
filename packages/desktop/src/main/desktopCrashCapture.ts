@@ -16,8 +16,8 @@ import {
   readCrashDumpAnnotationsFromFile,
   summarizeCrashDumpAnnotations,
 } from "./crashDumpAnnotations.js";
+import { resolveLocalCrashReporterOptions } from "./desktopCrashReporterPolicy.js";
 
-const LOCAL_ONLY_CRASH_SUBMIT_URL = "https://tcode.invalid/local-crash-only";
 const CRASH_DUMP_STABLE_AFTER_MS = 1_000;
 const CRASH_ARCHIVE_RETRY_DELAYS_MS = [1_500, 5_000] as const;
 const CRASH_ARCHIVE_MAX_FILES = 5;
@@ -369,15 +369,13 @@ export function initializeCrashCapture(
   }
   logArchivedCrashDumpSummaries(logger, startupArchiveResult, "startup");
 
-  if (!remoteCrashReporterEnabled && !hasStartedLocalCrashReporter) {
+  const localCrashReporterOptions = resolveLocalCrashReporterOptions(
+    remoteCrashReporterEnabled,
+    app.name || app.getName(),
+  );
+  if (localCrashReporterOptions && !hasStartedLocalCrashReporter) {
     hasStartedLocalCrashReporter = true;
-    crashReporter.start({
-      companyName: "",
-      productName: app.name || app.getName(),
-      submitURL: LOCAL_ONLY_CRASH_SUBMIT_URL,
-      uploadToServer: false,
-      compress: true,
-    });
+    crashReporter.start(localCrashReporterOptions);
     logger.info("[crash-capture] local crashReporter started without remote upload");
   }
 

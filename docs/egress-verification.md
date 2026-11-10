@@ -268,6 +268,13 @@ for (const [host, count] of [...hosts].sort()) console.log(String(count).padStar
 - 自动更新检查会请求 Hub 地址（默认 `192.168.9.164:51234`）。按本文的参数验证时，请求在解析阶段就被改写失败，
   连接采样里不会出现它，只能在 NetLog 里看到；不带 `--host-resolver-rules` 运行时，Hub 不可达则采样里应当出现该目标的连接尝试（推断，本次没有实测）。
   两种情况都属于允许清单，报告里按「Hub 地址」列出即可。
+- 本地崩溃转储：`TCODE_ARMS_RUM_ENDPOINT` 为空（默认）时，主进程启动只落盘的 `crashReporter`，进程树里会多一个
+  `--type=crashpad-handler` 子进程。它的命令行带占位地址 `--url=https://tcode.invalid/local-crash-only`（`.invalid` 是保留顶级域，
+  按规范不会解析到真实主机），Crashpad 数据库 `crash/live/settings.dat` 偏移 8 的选项字为 0，即关闭上传。
+  该进程不走 Chromium 网络栈，NetLog 与捕获代理都看不到它，只能靠连接采样确认它存活期间没有非回环连接；
+  采样时要记录命令行含 `--type=crashpad-handler` 的进程是否出现过，避免采样根本没覆盖到它。
+  验证崩溃路径：隔离环境里让主进程执行 `process.crash()`，确认 `crash/live/reports` 出现 `.dmp`，重启后归档到 `crash/archive`
+  并带 `.dmp.json`，全程没有非回环连接。
 
 <!-- upstream-sync-aac475 -->
 

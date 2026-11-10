@@ -28,6 +28,7 @@ import { executeBrowserCommandOnView, type ControlledView } from "./browserComma
 import { executeIabPlaywrightLocator } from "./browserPlaywrightLocatorExecutor.js";
 import { recordBrowserVideo, type BrowserWebmRecorderFactory } from "./browserVideoRecorder.js";
 import { normalizePlaywrightTimeout } from "./browserPlaywrightTimeout.js";
+import { GuestDestroyAttributionTracker } from "./browserGuestDestroyAttribution.js";
 import type {
   BrowserScreenshotSurfaceCoordinator,
   BrowserScreenshotSurfaceLease,
@@ -565,6 +566,11 @@ export class BrowserGuestManager {
   /** 同一 tab 的 attach/rebind 只允许一个 flight，避免并发命令各自重建 webview。 */
   private readonly guestAttachFlights = new Map<string, Promise<GuestWebContents | null>>();
   private readonly restoredTabClaims = new Map<string, number>();
+  /**
+   * guest 销毁归因的唯一记录者：登记 CDP 命令、Main 主动关闭与 render-process-gone，
+   * guest 销毁时拼出归因行。只记录事实，不参与任何 detach 决策。
+   */
+  private readonly destroyAttribution = new GuestDestroyAttributionTracker(() => this.now());
 
   constructor(
     private readonly log?: (msg: string) => void,
@@ -820,9 +826,25 @@ export class BrowserGuestManager {
       `[browser-use] attachGuest tabId=${tabId} windowId=${tab.owner.windowId} cdp=${cdpAttached}`,
     );
 
+    // 销毁后 guest.id 与 native 状态都不可读，id 必须在销毁前登记。
+    this.destroyAttribution.registerGuest(
+      guest,
+      safeStr(() => String(guest.id), "?"),
+    );
     guest.once("destroyed", () => {
       const current = this.tabs.get(tabId);
       if (current?.guest === guest) {
+        // 必须先于 detachGuest：它会把 cdpAttached 复位，之后就无法知道销毁时 CDP 是否仍连着。
+        // 带着 CDP 销毁是主进程原生崩溃的前置条件，守卫没有拦住时在此留下归因线索。
+        const attribution = this.destroyAttribution.describeCdpAttachedDestroy(guest, {
+          tabId,
+          cdpAttached: current.cdpAttached,
+          tabLifecycle: current.lifecycle,
+          origin: current.origin,
+          guestLifecycle: current.guestLifecycle,
+          pendingCdpCommands: current.pendingCdpCommands,
+        });
+        if (attribution) this.warn(attribution);
         this.detachGuest(current);
         this.requestGuestRebind(current, "guest-destroyed");
       }
@@ -3324,6 +3346,7 @@ export class BrowserGuestManager {
         "unknown",
       );
       const guestId = safeStr(() => String(guest.id), "?");
+      this.destroyAttribution.recordRenderProcessGone(guest, reason);
       // 不校验 tab.guest === guest：断开一个已换代 guest 的 CDP 同样正确且必要，
       // 而漏掉它就等于把 UAF 窗口留着。
       try {
@@ -3690,6 +3713,7 @@ export class BrowserGuestManager {
     params?: unknown,
     sessionId?: string,
   ): Promise<unknown> {
+    this.destroyAttribution.recordCdpCommand(guest, method);
     tab.pendingCdpCommands += 1;
     try {
       const result = await guest.debugger.sendCommand(method, params, sessionId);
@@ -4238,6 +4262,7 @@ export class BrowserGuestManager {
   private closeGuestWebContents(tab: ManagedTab, guest = tab.guest): void {
     if (!guest || safeBool(() => guest.isDestroyed(), true)) return;
     try {
+      this.destroyAttribution.recordMainClose(guest);
       guest.close({ waitForBeforeUnload: false });
     } catch (error) {
       this.warn(`browser guest close failed tabId=${tab.tabId}`, error);
