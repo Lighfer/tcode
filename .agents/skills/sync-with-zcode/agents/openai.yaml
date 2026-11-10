@@ -1,0 +1,4 @@
+interface:
+  display_name: "同步 ZCode 上游"
+  short_description: "逐项核对 ZCode 更新与来源，按批准范围移植并验证 TCode 定制"
+  default_prompt: "使用 $sync-with-zcode 分析目标 ZCode 更新，核对 TCode 定制差异，并按本次授权范围推进同步与验收。"
