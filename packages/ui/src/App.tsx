@@ -201,15 +201,23 @@ export function App({
     workspaceIdentity,
   );
   const activeTaskId = workspaceShellTCodeState.activeTaskId;
-  // 右侧栏按对话隔离的归属 id：草稿态 activeTaskId 为 null，用 draftSessionId 兜底
-  //（draftSessionId 稳定、每个新对话唯一、发首条消息后会变成 activeTaskId），
-  // 从而新建对话不会串到上一个对话/草稿留下的 tab，且草稿转正后 tab 归属无缝衔接。
+  // 右侧栏按对话隔离的归属 id：草稿态 activeTaskId 为 null，依次用 draftSessionId、项目草稿归属兜底，
+  // 从而新建对话不会串到上一个对话/草稿留下的 tab。
+  // v4 协议下草稿在首发前没有真实会话，draftSessionId 不会被写入；草稿首发转正时归属从草稿值
+  // 变成新会话 id，草稿期打开的标签由 useAppPanels 按 draftSidePaneHandoverSessionId 交给新会话。
   const draftSessionId = useTCodeSessionStore(
     (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftSessionId,
   );
   const draftProjectId = useTCodeSessionStore(
     (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftProjectId,
   );
+  const draftSidePaneHandoverSessionId = useTCodeSessionStore(
+    (state) =>
+      state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftSidePaneHandoverSessionId,
+  );
+  const handleDraftSidePaneHandoverConsumed = useCallback(() => {
+    useTCodeSessionStore.getState().clearDraftSidePaneHandover(workspaceAbsPath, workspaceIdentity);
+  }, [workspaceAbsPath, workspaceIdentity]);
   const sidePaneOwnerId =
     activeTaskId ??
     draftSessionId ??
@@ -272,6 +280,8 @@ export function App({
     workspaceRemoteSessionId,
     activeTaskId,
     sidePaneOwnerId,
+    draftSidePaneHandoverSessionId,
+    onDraftSidePaneHandoverConsumed: handleDraftSidePaneHandoverConsumed,
     isDesktop,
     isWorkspaceVisible,
     supportsEmbeddedBrowser,

@@ -404,6 +404,42 @@ export function createWorkspaceSlice(set: SetFn) {
       );
     },
 
+    markDraftSidePaneHandover: (
+      workspacePath: string,
+      sessionId: string,
+      workspaceIdentity?: string,
+    ) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            if (current.draftSidePaneHandoverSessionId === sessionId) {
+              return current;
+            }
+            return { ...current, draftSidePaneHandoverSessionId: sessionId };
+          },
+          workspaceIdentity,
+        ),
+      );
+    },
+
+    clearDraftSidePaneHandover: (workspacePath: string, workspaceIdentity?: string) => {
+      set((state) =>
+        updateWorkspaceState(
+          state,
+          workspacePath,
+          (current) => {
+            if (current.draftSidePaneHandoverSessionId === null) {
+              return current;
+            }
+            return { ...current, draftSidePaneHandoverSessionId: null };
+          },
+          workspaceIdentity,
+        ),
+      );
+    },
+
     invalidateDraftRuntime: (workspacePath: string, workspaceIdentity?: string) => {
       set((state) =>
         updateWorkspaceState(
@@ -636,6 +672,9 @@ export function createWorkspaceSlice(set: SetFn) {
               ...current,
               activeTaskId: null,
               pluginUiOpenRequest: null,
+              // 面板交接登记只对紧随其后的那一次归属变化有效。用户在归属变化前又进入新草稿时，
+              // 旧草稿的首发结果不能再把新草稿期打开的标签带走。
+              draftSidePaneHandoverSessionId: null,
               draftProjectId:
                 options?.projectId === undefined ? current.draftProjectId : options.projectId,
               groupedDraftTask: nextGroupedDraftTask,

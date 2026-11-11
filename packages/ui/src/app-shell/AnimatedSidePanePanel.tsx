@@ -101,7 +101,10 @@ import {
 } from "@/lib/workspaceSidePane.js";
 import { inferMediaPreview, type CodeViewerSource } from "@/lib/codeViewer.js";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
-import { getVisibleSidePaneTabs } from "@/lib/workspaceSidePane.js";
+import {
+  getVisibleSidePaneTabs,
+  resolveBrowserTabMainScopeSessionId,
+} from "@/lib/workspaceSidePane.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   BugIcon,
@@ -1443,7 +1446,7 @@ export function AnimatedSidePanePanel({
                             workspaceIdentity={workspaceIdentity}
                             remoteSessionId={tab.remoteSessionId ?? workspaceRemoteSessionId}
                             residencyGeneration={tab.residencyGeneration}
-                            sessionId={tab.ownerTaskId ?? "unscoped"}
+                            sessionId={resolveBrowserTabMainScopeSessionId(tab)}
                             onUrlChange={(url) => onBrowserUrlChange(tab.id, url)}
                             onPageMetadataChange={(metadata) =>
                               onBrowserPageMetadataChange(tab.id, metadata)

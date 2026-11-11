@@ -160,6 +160,12 @@ export interface WorkspaceTCodeUIState {
   /** 未发送草稿对应的 agent draft session；不进入 task 列表，首发时提升为真实 task。 */
   draftSessionId: string | null;
   /**
+   * 草稿首发被接受后登记的新会话 id，供右侧面板把草稿期打开的标签交给新会话。
+   * 只对紧随其后的那一次归属变化有效，消费后或进入新草稿时清除；
+   * 规则见 `app-shell/draftSidePaneHandover.spec.md`。
+   */
+  draftSidePaneHandoverSessionId: string | null;
+  /**
    * 草稿运行时能力失效版本；插件、Skill 等能力变化时递增。
    * legacy 草稿通过 draftSessionId 关闭，protocol-v4 草稿用该版本重建 pane 内预热会话。
    */
@@ -240,6 +246,14 @@ export interface TCodeSessionStoreState {
     sessionId: string | null,
     workspaceIdentity?: string,
   ) => void;
+  /** 登记「草稿已被提升为该会话」，由草稿首发被接受的边界调用，右侧面板据此交接草稿标签。 */
+  markDraftSidePaneHandover: (
+    workspacePath: string,
+    sessionId: string,
+    workspaceIdentity?: string,
+  ) => void;
+  /** 清除草稿面板交接登记；登记已为空时不改变状态。 */
+  clearDraftSidePaneHandover: (workspacePath: string, workspaceIdentity?: string) => void;
   invalidateDraftRuntime: (workspacePath: string, workspaceIdentity?: string) => void;
   requestPluginUiOpen: (request: DraftPluginUiOpenRequest) => void;
   clearPluginUiOpenRequest: (
@@ -502,6 +516,7 @@ export function createDefaultWorkspaceState(
     workspaceInit: { ...DEFAULT_WORKSPACE_INIT_STATE },
     draftRuntime: { status: "idle", error: null },
     draftSessionId: null,
+    draftSidePaneHandoverSessionId: null,
     draftRuntimeInvalidationVersion: 0,
     pluginUiOpenVersion: 0,
     pluginUiOpenRequest: null,

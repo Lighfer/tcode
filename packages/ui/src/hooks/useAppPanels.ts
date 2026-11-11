@@ -1,5 +1,5 @@
 /* eslint-disable max-lines */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createUuid } from "@tcode/shared";
 import type { EmbeddedBrowserOpenUrlRequest, IPlatformService } from "@tcode/shared";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
@@ -52,6 +52,7 @@ import {
   sidePaneOwnerKey,
   markBrowserUseSidePaneTabOperation,
   reorderSidePaneTab,
+  resolveBrowserTabMainScopeSessionId,
   resolveSidePaneScopeState,
   restoreSidePaneTab,
   setActiveSidePaneTab,
@@ -88,6 +89,10 @@ import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { clearSelectionSideChat } from "@/lib/selectionSideChatRuntime.js";
 import { clearConversationSelectionReferenceScope } from "@/lib/conversationSelectionReference.js";
 import { subscribeTaskLifecycle } from "@/lib/taskLifecycleEvents.js";
+import {
+  promoteDraftOwnedSidePaneTabs,
+  resolveDraftSidePaneHandover,
+} from "@/lib/draftSidePaneHandover.js";
 
 export interface BrowserNavigationRequest {
   id: string;
@@ -137,8 +142,15 @@ export function useAppPanels(options: {
   workspaceIdentity?: string;
   workspaceRemoteSessionId?: string | null;
   activeTaskId: string | null;
-  /** 草稿态与正式任务共用稳定 id，作为侧栏对话隔离边界。 */
+  /** 侧栏对话隔离边界：正式任务为会话 id，草稿为 null 或项目草稿归属。 */
   sidePaneOwnerId: string | null;
+  /**
+   * 草稿首发被接受时登记的新会话 id，null 表示没有登记。
+   * 归属从草稿变成该会话时，草稿期打开的标签交给新会话，规则见 `app-shell/draftSidePaneHandover.spec.md`。
+   */
+  draftSidePaneHandoverSessionId: string | null;
+  /** 登记被一次归属变化用掉后调用，由宿主清除工作区 Store 里的登记。 */
+  onDraftSidePaneHandoverConsumed: () => void;
   isDesktop?: boolean;
   /**
    * 展示语义：视图当前是否呈现给用户（设置页覆盖时为 false）。
@@ -170,6 +182,8 @@ export function useAppPanels(options: {
     workspaceRemoteSessionId,
     activeTaskId,
     sidePaneOwnerId,
+    draftSidePaneHandoverSessionId,
+    onDraftSidePaneHandoverConsumed,
     isDesktop,
     supportsEmbeddedBrowser: explicitSupportsEmbeddedBrowser,
     defaultWhiteboardNamePrefix,
@@ -223,6 +237,11 @@ export function useAppPanels(options: {
   const lastActiveSubagentTabByRootRef = useRef<Map<string, string>>(new Map());
   const sidePaneOwnerIdRef = useRef(sidePaneOwnerId);
   sidePaneOwnerIdRef.current = sidePaneOwnerId;
+  const previousSidePaneOwnerIdRef = useRef(sidePaneOwnerId);
+  const draftSidePaneHandoverSessionIdRef = useRef(draftSidePaneHandoverSessionId);
+  draftSidePaneHandoverSessionIdRef.current = draftSidePaneHandoverSessionId;
+  const onDraftSidePaneHandoverConsumedRef = useRef(onDraftSidePaneHandoverConsumed);
+  onDraftSidePaneHandoverConsumedRef.current = onDraftSidePaneHandoverConsumed;
   const activeWorkspaceKeyRef = useRef(activeWorkspaceKey);
   activeWorkspaceKeyRef.current = activeWorkspaceKey;
   const pluginUiScopeRef = useRef({
@@ -343,6 +362,63 @@ export function useAppPanels(options: {
     },
     [hasVisibleSidePaneTabs],
   );
+
+  // 草稿首发被接受后，归属从草稿变成新会话：草稿期打开的标签交给新会话，面板保持用户当时看到的
+  // 展开/收起状态（规则与事件顺序见 app-shell/draftSidePaneHandover.spec.md）。
+  // 必须用 layout effect：同一次提交里下面的「同步对话右侧面板 scope」effect 会按新归属筛选可见标签，
+  // 没有可见标签就把面板强制收起；这里先改写标签归属，commitSidePaneState 会同步更新 latest ref，
+  // 该 effect 读到的就是交接后的标签。
+  useLayoutEffect(() => {
+    const previousOwnerId = previousSidePaneOwnerIdRef.current;
+    if (previousOwnerId === sidePaneOwnerId) {
+      return;
+    }
+    previousSidePaneOwnerIdRef.current = sidePaneOwnerId;
+
+    const decision = resolveDraftSidePaneHandover({
+      previousOwnerId,
+      nextOwnerId: sidePaneOwnerId,
+      registeredSessionId: draftSidePaneHandoverSessionIdRef.current,
+    });
+    if (decision.consumeRegistration) {
+      onDraftSidePaneHandoverConsumedRef.current();
+    }
+
+    const handoverSessionId = decision.handoverSessionId;
+    if (handoverSessionId === null) {
+      return;
+    }
+
+    let handedOverTabIds: string[] = [];
+    commitSidePaneState((current) => {
+      const result = promoteDraftOwnedSidePaneTabs(current, {
+        workspaceKey: activeWorkspaceKeyRef.current,
+        draftOwnerId: previousOwnerId,
+        sessionId: handoverSessionId,
+      });
+      handedOverTabIds = result.handedOverTabIds;
+      return result.sidePaneState;
+    });
+    if (handedOverTabIds.length === 0) {
+      return;
+    }
+
+    // 展开/收起偏好按归属保存，新会话还没有记录。沿用草稿期的状态，
+    // 否则后面的 scope 同步会对没有偏好的会话套用默认规则，改变用户当时的面板状态。
+    const isSidePaneCollapsedBeforeHandover = latestSidePaneMemoryRef.current.isSidePaneCollapsed;
+    saveTaskSidePaneCollapsedPreference(
+      activeSidePaneMemoryKeyRef.current,
+      handoverSessionId,
+      isSidePaneCollapsedBeforeHandover,
+    );
+    logger.info("[App] 草稿首发后交接右侧面板标签", {
+      draftOwnerId: previousOwnerId,
+      handedOverTabIds,
+      isSidePaneCollapsed: isSidePaneCollapsedBeforeHandover,
+      sessionId: handoverSessionId,
+      workspaceKey: activeWorkspaceKeyRef.current,
+    });
+  }, [commitSidePaneState, sidePaneOwnerId]);
 
   useEffect(() => {
     commitSidePaneState((current) => {
@@ -784,7 +860,7 @@ export function useAppPanels(options: {
             (tab.remoteSessionId ?? "") === (payload.remoteSessionId ?? "") &&
             (tab.type === "browser-use"
               ? tab.sessionId === payload.sessionId
-              : (tab.ownerTaskId ?? "unscoped") === payload.sessionId),
+              : resolveBrowserTabMainScopeSessionId(tab) === payload.sessionId),
         );
         if (!target) return current;
         return applyBrowserTabResidencyEvent(current, payload);
@@ -1417,7 +1493,8 @@ export function useAppPanels(options: {
             tabId: logicalTabId,
             workspaceKey: tab.workspaceKey ?? activeWorkspaceKeyRef.current,
             ...(scopedRemoteSessionId ? { remoteSessionId: scopedRemoteSessionId } : {}),
-            sessionId: tab.type === "browser-use" ? tab.sessionId : (tab.ownerTaskId ?? "unscoped"),
+            sessionId:
+              tab.type === "browser-use" ? tab.sessionId : resolveBrowserTabMainScopeSessionId(tab),
           })
           .catch((error) => {
             logger.warn("[App] 激活 suspended Browser tab 失败", {
@@ -1491,7 +1568,9 @@ export function useAppPanels(options: {
               workspaceKey: tab.workspaceKey ?? activeWorkspaceKeyRef.current,
               ...(scopedRemoteSessionId ? { remoteSessionId: scopedRemoteSessionId } : {}),
               sessionId:
-                tab.type === "browser-use" ? tab.sessionId : (tab.ownerTaskId ?? "unscoped"),
+                tab.type === "browser-use"
+                  ? tab.sessionId
+                  : resolveBrowserTabMainScopeSessionId(tab),
             });
           }),
         );
@@ -1640,9 +1719,12 @@ export function useAppPanels(options: {
       commitSidePaneState((sidePaneCurrent) => {
         let restoredTab = item.tab;
         if (item.tab.type === "browser") {
+          // 重新打开会生成新的主进程逻辑标签，旧标签冻结的 scope 不再适用，
+          // 丢弃 mainScopeSessionId 后由当前 ownerTaskId 推导。
           const {
             residency: _residency,
             residencyGeneration: _residencyGeneration,
+            mainScopeSessionId: _mainScopeSessionId,
             ...browserTab
           } = item.tab;
           restoredTab = { ...browserTab, id: `browser:${createUuid()}` };

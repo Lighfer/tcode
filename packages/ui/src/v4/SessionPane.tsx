@@ -518,10 +518,31 @@ export function SessionPane(props: SessionPaneProps) {
   const onSessionCreated = useCallback(
     (id: string) => {
       // 原请求继续由既有 owner 完成；用户已切项目/会话时，只禁止迟到结果抢回当前导航。
-      if (binding.current?.ownerKey === ownerKey && binding.current.sessionId === props.sessionId)
-        props.onSessionCreated?.(id);
+      if (binding.current?.ownerKey !== ownerKey || binding.current.sessionId !== props.sessionId) {
+        return;
+      }
+      // 没有会话的 pane 创建出会话就是草稿提升（fork、跳转父会话都来自已有会话的 pane）。
+      // 主 pane 的草稿面板标签要随归属变化交给新会话，所以必须先登记、再通知宿主切换归属；
+      // 登记放在守卫之后，被守卫拦截的迟到结果不会留下登记。
+      if (props.sessionId === null && props.paneId === V4_PRIMARY_PANE_ID) {
+        useTCodeSessionStore
+          .getState()
+          .markDraftSidePaneHandover(props.workspacePath, id, props.workspaceIdentity);
+        logger.info("[v4-pane] 草稿首发被接受，登记草稿面板交接", {
+          sessionId: id,
+          workspacePath: props.workspacePath,
+        });
+      }
+      props.onSessionCreated?.(id);
     },
-    [ownerKey, props.onSessionCreated, props.sessionId],
+    [
+      ownerKey,
+      props.onSessionCreated,
+      props.paneId,
+      props.sessionId,
+      props.workspaceIdentity,
+      props.workspacePath,
+    ],
   );
   const { intl } = useTCodeIntl();
   // 本机旧草稿先由根层完成唯一项目匹配，编辑器和预热不能抢先消费旧 scope。

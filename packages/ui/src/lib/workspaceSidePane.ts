@@ -11,8 +11,14 @@ import { normalizeCodeViewerSource } from "@/lib/codeViewerSource.js";
 export interface BrowserSidePaneTab {
   id: string;
   type: "browser";
-  /** 打开 tab 时冻结的对话归属；null 表示草稿态。 */
+  /** 打开 tab 时冻结的对话归属；null 表示草稿态。草稿首发后会交给新会话，见 `draftSidePaneHandover.ts`。 */
   ownerTaskId?: string | null;
+  /**
+   * 主进程登记该 tab 时冻结的 session scope，仅在草稿标签交给新会话时写入。
+   * 主进程没有改归属的接口，交接后 `ownerTaskId` 变了而主进程里的 scope 没变，
+   * 所以所有跨 IPC 的请求与事件比对都必须经 `resolveBrowserTabMainScopeSessionId` 取值。
+   */
+  mainScopeSessionId?: string;
   /** 工作区隔离 key（workspaceIdentity || workspacePath）。 */
   workspaceKey?: string | null;
   remoteSessionId?: string | null;
@@ -29,6 +35,21 @@ export interface BrowserSidePaneTab {
 }
 
 export type BrowserSidePaneMetadata = Partial<Pick<BrowserSidePaneTab, "faviconUrl" | "title">>;
+
+/** 主进程对没有会话归属（草稿）的浏览器 tab 使用的 session scope。 */
+const UNSCOPED_BROWSER_SESSION_ID = "unscoped";
+
+/**
+ * 返回浏览器 tab 在主进程里的 session scope，用于 attach、关闭、恢复请求以及主进程事件的匹配。
+ *
+ * 优先取交接时记录的冻结值；没有冻结值时按归属推导，草稿（`ownerTaskId` 为 null 或未盖章）编码为 `unscoped`。
+ * 这是 renderer 侧唯一允许把 `ownerTaskId` 换算成主进程 scope 的位置。
+ */
+export function resolveBrowserTabMainScopeSessionId(
+  tab: Pick<BrowserSidePaneTab, "ownerTaskId" | "mainScopeSessionId">,
+): string {
+  return tab.mainScopeSessionId ?? tab.ownerTaskId ?? UNSCOPED_BROWSER_SESSION_ID;
+}
 
 export const BROWSER_USE_OPERATION_INDICATOR_DURATION_MS = 5_000;
 
@@ -1550,7 +1571,7 @@ export function applyBrowserTabResidencyEvent(
     event.sessionId !== undefined &&
     (target.type === "browser-use"
       ? target.sessionId !== event.sessionId
-      : (target.ownerTaskId ?? "unscoped") !== event.sessionId)
+      : resolveBrowserTabMainScopeSessionId(target) !== event.sessionId)
   ) {
     return current;
   }
@@ -1588,7 +1609,7 @@ export function restoreBrowserTabShells(
         (tab.remoteSessionId ?? "") === (scope.remoteSessionId ?? "") &&
         (tab.type === "browser-use"
           ? tab.sessionId === scope.sessionId
-          : (tab.ownerTaskId ?? "unscoped") === scope.sessionId),
+          : resolveBrowserTabMainScopeSessionId(tab) === scope.sessionId),
     ),
   );
   for (const shell of shells) {
@@ -1621,7 +1642,7 @@ export function restoreBrowserTabShells(
             type: "browser",
             // Bug 原因：草稿态内存 owner 是 null，但 IPC/持久层编码为 "unscoped"；
             // 冷恢复必须对称解码，否则 tab 虽已恢复到状态中，却会被草稿 scope 永久隐藏。
-            ownerTaskId: shell.sessionId === "unscoped" ? null : shell.sessionId,
+            ownerTaskId: shell.sessionId === UNSCOPED_BROWSER_SESSION_ID ? null : shell.sessionId,
             workspaceKey: shell.workspaceKey,
             ...(shell.remoteSessionId ? { remoteSessionId: shell.remoteSessionId } : {}),
             initialUrl: shell.restoreUrl,

@@ -1,9 +1,10 @@
 import type { BrowserViewScreenshotSurfacePreparePayload } from "@tcode/shared";
 import type { CSSProperties } from "react";
-import type {
-  BrowserSidePaneTab,
-  BrowserUseSidePaneTab,
-  WorkspaceSidePaneTab,
+import {
+  resolveBrowserTabMainScopeSessionId,
+  type BrowserSidePaneTab,
+  type BrowserUseSidePaneTab,
+  type WorkspaceSidePaneTab,
 } from "@/lib/workspaceSidePane.js";
 
 type ScreenshotSurfaceTab = BrowserSidePaneTab | BrowserUseSidePaneTab;
@@ -22,7 +23,7 @@ export function findScreenshotSurfaceTabForRender(
     return (
       tab.workspaceKey === payload.workspaceKey &&
       (tab.remoteSessionId ?? "") === (payload.remoteSessionId ?? "") &&
-      (tab.type === "browser" ? (tab.ownerTaskId ?? "unscoped") : tab.sessionId) ===
+      (tab.type === "browser" ? resolveBrowserTabMainScopeSessionId(tab) : tab.sessionId) ===
         payload.sessionId &&
       (tab.type === "browser" ? tab.id : tab.tabId) === payload.tabId
     );
