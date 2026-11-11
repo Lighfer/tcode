@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { BashOutputResidualGuard } from "./bash-output-residual-guard.js";
 import { resolveBashMaxOutputLength } from "./bash-output-policy.js";
 import { ShellInitSnapshotManager, cleanupStaleShellInitSnapshots } from "./shell-init-snapshot.js";
 import { OutputCollector, type AggregatePersistedOutputBudget } from "./output-collector.js";
@@ -40,12 +41,20 @@ export class NodeExecutionAdapterBase {
 
   protected readonly outputPathsByRequest = new WeakMap<ExecutionRequest, ExecutionOutputPaths>();
 
+  /** 命令结束后继续盯住输出文件的看守；随 adapter 关闭而释放，见 bash-output-limit.spec.md。 */
+  protected readonly residualOutputGuard: BashOutputResidualGuard;
+
   protected closePromise?: Promise<void>;
 
   protected readonly options: NodeExecutionAdapterOptions;
 
   constructor(options: NodeExecutionAdapterOptions = {}) {
     this.options = options;
+    this.residualOutputGuard = new BashOutputResidualGuard({
+      logger: options.logger,
+      intervalMs: options.outputWatchIntervalMs,
+      idleReleaseMs: options.residualOutputIdleReleaseMs,
+    });
     const rootDir = options.outputRootDir ?? resolveDefaultOutputRootDir(options.processEnv);
     this.shellInitRetentionCleanup = cleanupStaleShellInitSnapshots({ rootDir }).catch(
       () => undefined,
@@ -275,6 +284,8 @@ export class NodeExecutionAdapterBase {
     // active execution 已结算，所有主动终止均已登记；只在 shutdown 引用既有清理句柄。
     for (const handle of this.pendingBashProcessTreeKills.values()) handle.ref();
     await Promise.allSettled(Array.from(this.pendingBashProcessTreeKills.keys()));
+    // 全部执行已结算，移交给残留看守的采样句柄与 Job 句柄在这里归还；只关闭，不终止进程。
+    await this.residualOutputGuard.close();
     await this.shellInitRetentionCleanup;
     await this.shellInitSnapshots.cleanup();
   }

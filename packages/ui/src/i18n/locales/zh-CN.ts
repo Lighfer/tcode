@@ -1128,6 +1128,8 @@ const zhCN: Record<string, string> = {
   "codeViewer.loadingFile": "正在读取文件...",
   "codeViewer.loadingImage": "正在加载图片预览...",
   "codeViewer.fileMissing": "文件不存在，或当前环境无法访问该路径。",
+  "codeViewer.refreshFileMissing": "刷新失败：文件已不存在，仍显示刷新前的内容。",
+  "codeViewer.refreshFailed": "刷新失败，仍显示刷新前的内容：{reason}",
   "codeViewer.binary": "当前文件看起来像二进制内容，暂不支持代码预览。",
   "codeViewer.imageUnavailable": "暂时无法显示这张图片。",
   "codeViewer.loadingMedia": "正在加载媒体预览...",

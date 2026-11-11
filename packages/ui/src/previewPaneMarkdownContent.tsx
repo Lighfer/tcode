@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, type Ref } from "react";
 import { MarkdownSelectionTooltip } from "@/v4/MarkdownSelectionTooltip.js";
 import type { MarkdownSelectionTarget } from "@/lib/conversationSelectionReference.js";
 import { MessageResponse } from "@/components/ai-elements/message.js";
@@ -18,6 +18,8 @@ interface MarkdownPreviewContentProps {
   /** 代码预览设置（store 耦合剥离）：透传给 markdown 渲染，需保持引用稳定。 */
   codePreviewSettings?: CodePreviewSettings;
   onOpenBrowserUrl?: (url: string) => void;
+  /** 根节点就是滚动容器；刷新预览时 PreviewPane 靠它记录并恢复滚动位置（见 previewPaneRefresh.spec.md）。 */
+  scrollContainerRef?: Ref<HTMLDivElement>;
 }
 
 export function MarkdownPreviewContent({
@@ -30,8 +32,20 @@ export function MarkdownPreviewContent({
   theme,
   codePreviewSettings,
   onOpenBrowserUrl,
+  scrollContainerRef,
 }: MarkdownPreviewContentProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const assignRootRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      rootRef.current = node;
+      if (typeof scrollContainerRef === "function") {
+        scrollContainerRef(node);
+      } else if (scrollContainerRef) {
+        (scrollContainerRef as { current: HTMLDivElement | null }).current = node;
+      }
+    },
+    [scrollContainerRef],
+  );
   const selectionScope = useMemo(
     () => ({}),
     [content, sourceKey, sourcePath, selectionTarget?.workspaceKey, selectionTarget?.sessionId],
@@ -43,7 +57,7 @@ export function MarkdownPreviewContent({
   );
   return (
     <div
-      ref={rootRef}
+      ref={assignRootRef}
       data-markdown-preview="true"
       className="w-full h-full bg-background overflow-auto"
     >

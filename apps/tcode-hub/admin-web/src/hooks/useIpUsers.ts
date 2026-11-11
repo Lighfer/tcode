@@ -66,5 +66,10 @@ function subscribe(listener: () => void): () => void {
 
 /** IP 到使用人名的映射，所有调用方共用同一份轮询。 */
 export function useIpUsers(): IpUsersSnapshot {
-  return useSyncExternalStore(subscribe, () => snapshot);
+  // 服务端渲染没有订阅，直接读当前快照；管理页本身只在浏览器里渲染，这个参数用于在 Node 里测试组件的渲染结果。
+  return useSyncExternalStore(
+    subscribe,
+    () => snapshot,
+    () => snapshot,
+  );
 }

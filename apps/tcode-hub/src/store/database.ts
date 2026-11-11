@@ -197,6 +197,9 @@ const MIGRATIONS: readonly string[] = [
    CREATE INDEX usage_daily_terminal ON usage_daily(terminal_id);
    CREATE INDEX usage_daily_provider_model ON usage_daily(provider_id, model_id);
    CREATE INDEX usage_daily_version ON usage_daily(app_version);`,
+  // 分享追加创建时的发布者连接 IP，管理页据此显示人名标签（规则见 hub.spec.md「会话分享」的「发布者来源」）。
+  // 只存 IP、不存人名；升级前的分享保持空值，不回填。
+  `ALTER TABLE shares ADD COLUMN publisher_ip TEXT;`,
 ];
 
 function migrate(db: HubDatabase): void {

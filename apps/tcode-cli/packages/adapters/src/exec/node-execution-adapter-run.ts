@@ -9,6 +9,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   FORCE_EXIT_AFTER_KILL_MS,
   abortSignalReason,
+  formatOutputLimit,
   isBashMergedOutputRequest,
   isExpectedChildStdinClosureError,
 } from "./execution-utils.js";
@@ -84,6 +85,8 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
           legacyOutputEncoding,
         )
       : undefined;
+    // 运行期看守、残留看守与超限文案共用同一个上限，避免三处各算各的。
+    const bashOutputLimitBytes = this.persistedOutputLimit(request);
     const stdout = file
       ? undefined
       : this.createOutputCollector(
@@ -258,7 +261,9 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       await file?.close();
       const watchBashLimit = () => {
         if (!file || exited || stopRequested) return;
-        file.watchLimit(this.persistedOutputLimit(request), () => requestStop("output_limit"));
+        this.startBashLimitWatch(file, spawnedChild.pid, bashOutputLimitBytes, () =>
+          requestStop("output_limit"),
+        );
       };
       if (file) {
         watchBashLimit();
@@ -357,7 +362,10 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       const failure = exitState.error
         ? this.toFailure("spawn_error", exitState.error)
         : file && outputLimitExceeded
-          ? { type: "output_limit" as const, message: "Command killed: output file exceeded 5GB" }
+          ? {
+              type: "output_limit" as const,
+              message: `Command killed: output file exceeded ${formatOutputLimit(bashOutputLimitBytes)}`,
+            }
           : (this.statusFailure(timedOut, cancelled, outputLimitExceeded, timeoutMs) ??
             unexpectedStdinFailure);
       const status = unexpectedStdinFailure ? "failed" : baseStatus;
@@ -411,11 +419,18 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       if (progressTimer) clearInterval(progressTimer);
       if (forceExitTimer) clearTimeout(forceExitTimer);
       options.signal?.removeEventListener("abort", abortHandler);
-      // 命令正常结束（或终止前出错）时，只关闭 job 句柄：不带 KILL_ON_JOB_CLOSE，
-      // 后台进程保持原有的存活语义；取消路径的 job 已由 terminateProcessTree 接管。
-      if (windowsJobAttach && !windowsJobTransferred) {
-        const unusedJob = await windowsJobAttach;
-        if (unusedJob) this.releaseWindowsJobObject(unusedJob, child?.pid, false);
+      // 终止不等于写入进程已经停止，根进程退出后也可能还有后代在写输出文件，
+      // 所以命令结束时把采样句柄和尚未终止的 job 移交给残留看守。
+      // job 不带 KILL_ON_JOB_CLOSE：看守只在文件超限且仍在增长时才终止，其余情况只关闭句柄，
+      // 没有超限的后台进程保持原有的存活语义；终止流程已经接管 job 时不再移交。
+      if (file) {
+        await this.settleBashOutput({
+          file,
+          rootPid: child?.pid,
+          limitBytes: bashOutputLimitBytes,
+          pendingWindowsJob: windowsJobTransferred ? undefined : windowsJobAttach,
+          terminationsIssued: terminationRequested ? 1 : 0,
+        });
       }
       this.completeActiveExecution(executionId);
     }

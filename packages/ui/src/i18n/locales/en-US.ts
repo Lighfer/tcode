@@ -1235,6 +1235,10 @@ const enUS: Record<string, string> = {
   "codeViewer.loadingFile": "Loading file...",
   "codeViewer.loadingImage": "Loading image preview...",
   "codeViewer.fileMissing": "The file does not exist, or this environment cannot access that path.",
+  "codeViewer.refreshFileMissing":
+    "Refresh failed: the file no longer exists. Still showing the content from before the refresh.",
+  "codeViewer.refreshFailed":
+    "Refresh failed. Still showing the content from before the refresh: {reason}",
   "codeViewer.binary": "This file looks like binary data and cannot be previewed as code yet.",
   "codeViewer.imageUnavailable": "This image preview is currently unavailable.",
   "codeViewer.loadingMedia": "Loading media preview...",

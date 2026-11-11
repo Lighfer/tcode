@@ -23,6 +23,10 @@ function createWarnRecorder() {
       warn(message: string, context?: Record<string, unknown>) {
         records.push({ message, ...(context ? { context } : {}) });
       },
+      // 适配器的日志端口新增了 error（残留写入看守使用）；这些用例只断言 warn，error 也记入同一张表便于发现意外。
+      error(message: string, _error?: Error, context?: Record<string, unknown>) {
+        records.push({ message, ...(context ? { context } : {}) });
+      },
     },
   };
 }

@@ -45,6 +45,7 @@
 
 - 类型检查与 Lint 用 `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail typecheck` 与 `lint`；`pnpm --dir apps/tcode-cli typecheck` 经 turbo 执行，在本机会失败。
 - 格式检查在 `apps/tcode-cli` 目录下对改动文件运行 `pnpm exec oxfmt --check <文件>`；整目录检查带有既有的格式问题，不作为门禁。
+- 本机 nvm 若提示 `apps/tcode-cli/.node-version` 指定的 Node 未安装，`pnpm exec oxfmt` 会直接失败。改用已安装 Node 的真实路径：在仓库根运行 `node -p "process.execPath"` 取得路径，再在 `apps/tcode-cli` 下执行 `<该路径> node_modules/oxfmt/bin/oxfmt --check <文件>`。
 - 修改 `packages/contracts` 或 `packages/core` 源码后，先执行 `pnpm --dir apps/tcode-cli/packages/contracts build` 或 `pnpm --dir apps/tcode-cli/packages/core build`，再对下游包做类型检查或运行测试；下游包解析到编译后的 `dist`，不先构建会拿到旧类型。
 
 ## 源码还原与固定资源

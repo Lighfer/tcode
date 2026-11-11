@@ -30,6 +30,7 @@ function createShare(testHub: TestHub, fixture: ShareFixture): string {
     artifactCount: 3,
     createdAt: 1_000 + fixture.index,
     expiresAt: FUTURE,
+    publisherIp: `10.0.0.${fixture.index}`,
   });
   for (let upload = 0; upload < fixture.uploadedArtifacts; upload += 1) {
     shares.upsertArtifact(id, {
@@ -108,6 +109,7 @@ describe("分享：计数与列表只读取摘要列", () => {
       createdAt: 1_003,
       confirmedAt: 7_000,
       expiresAt: FUTURE,
+      publisherIp: "10.0.0.3",
       uploadedArtifacts: 3,
     });
     for (const summary of summaries) {

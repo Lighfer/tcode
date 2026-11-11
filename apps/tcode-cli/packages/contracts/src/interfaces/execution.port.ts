@@ -121,7 +121,10 @@ export interface ExecutionOutputLimit {
    * 此选项只控制结算后的文件保留。
    */
   persistOutput?: "none" | "on_truncate" | "always";
-  /** 通用执行为每路写盘硬上限；Bash 为合并文件的软阈值，每 5 秒检查，严格超出后终止。 */
+  /**
+   * 通用执行为每路写盘硬上限；Bash 为合并文件的软阈值，每秒检查，严格超出后终止。
+   * Bash 省略时由执行适配器使用自己的默认上限，调用方不需要自带数值。
+   */
   maxPersistedBytes?: number;
   /** 通用 pipe 执行的 artifact 上限；Bash 直写保留完整文件，不使用此上限。 */
   maxArtifactBytes?: number;

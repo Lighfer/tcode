@@ -262,7 +262,11 @@ export class NodeExecutionAdapterLifecycle extends NodeExecutionAdapterRun {
       if (state === "backgrounded") {
         this.finalizeBackgroundTaskRecord(
           record,
-          this.normalizeBashBackgroundOutputLimitResult(unprocessedResult, persistedLimitReached),
+          this.normalizeBashBackgroundOutputLimitResult(
+            unprocessedResult,
+            persistedLimitReached,
+            this.persistedOutputLimit(runRequest),
+          ),
         );
         return;
       }

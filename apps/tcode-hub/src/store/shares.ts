@@ -22,6 +22,8 @@ export interface ShareRecord {
   confirmedAt: number | null;
   /** 准备阶段是确认期限，确认后是分享有效期。 */
   expiresAt: number;
+  /** 创建分享时发布请求的连接 IP；升级前的分享、取不到或非法的来源为 null。 */
+  publisherIp: string | null;
 }
 
 export interface ShareArtifactRecord {
@@ -52,6 +54,7 @@ interface ShareRow {
   created_at: number;
   confirmed_at: number | null;
   expires_at: number;
+  publisher_ip: string | null;
 }
 
 /** 不含分享正文（rows_json）与内容块（content_blocks_json）的列；两者单条最大 32 MB。 */
@@ -76,6 +79,7 @@ function toSummaryFields(
     createdAt: row.created_at,
     confirmedAt: row.confirmed_at,
     expiresAt: row.expires_at,
+    publisherIp: row.publisher_ip,
   };
 }
 
@@ -99,7 +103,10 @@ type NewPreparation = Pick<
   | "artifactCount"
   | "createdAt"
   | "expiresAt"
->;
+> & {
+  /** 已规范化的连接 IP；调用方不提供时按未知来源记为 null。 */
+  publisherIp?: string | null;
+};
 
 interface ShareConfirmation {
   rowsJson: string;
@@ -140,8 +147,8 @@ export class ShareStore {
     this.db
       .prepare(
         `INSERT INTO shares (id, code, owner_id, client_request_id, title, access_mode,
-           payload_sha256, artifact_count, status, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'preparing', ?, ?)`,
+           payload_sha256, artifact_count, status, created_at, expires_at, publisher_ip)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'preparing', ?, ?, ?)`,
       )
       .run(
         preparation.id,
@@ -154,6 +161,7 @@ export class ShareStore {
         preparation.artifactCount,
         preparation.createdAt,
         preparation.expiresAt,
+        preparation.publisherIp ?? null,
       );
   }
 
@@ -238,7 +246,7 @@ export class ShareStore {
       .prepare(
         `SELECT id, code, owner_id, client_request_id, title, access_mode, payload_sha256, artifact_count,
            status, content_blocks_sha256, projection_sha256, artifact_set_sha256,
-           created_at, confirmed_at, expires_at,
+           created_at, confirmed_at, expires_at, publisher_ip,
            (SELECT COUNT(*) FROM share_artifacts WHERE share_id = shares.id) AS uploaded
          FROM shares WHERE status = 'confirmed' ORDER BY confirmed_at DESC`,
       )

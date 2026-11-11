@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+import type { HttpBindings } from "@hono/node-server";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { HubContext } from "../context.js";
@@ -30,6 +32,16 @@ async function readJsonBody(c: Context): Promise<unknown> {
   } catch {
     throw shareErrors.invalidRequest("请求体不是合法 JSON");
   }
+}
+
+/**
+ * 发布者的连接 IP：只取 Node HTTP 连接的对端地址，IPv4 映射的 IPv6 归一为 IPv4。
+ * 不读取 X-Forwarded-For 等转发头，客户端不能指定这个值；取不到或不是合法 IP 时返回 null。
+ */
+function publisherIpOf(c: Context): string | null {
+  const address = (c.env as Partial<HttpBindings> | undefined)?.incoming?.socket.remoteAddress;
+  const ip = address?.replace(/^::ffff:/u, "");
+  return ip && isIP(ip) ? ip : null;
 }
 
 function contentDisposition(displayName: string): string {
@@ -69,7 +81,12 @@ export function registerShareRoutes(app: Hono, hub: HubContext): void {
   app.post(`${SHARES_PREFIX}/preparations`, limitBody(SMALL_BODY_BYTES), async (c) =>
     c.json(
       okEnvelope(
-        await publisher.createPreparation(requireOwner(c), await readJsonBody(c), originOf(c)),
+        await publisher.createPreparation(
+          requireOwner(c),
+          await readJsonBody(c),
+          originOf(c),
+          publisherIpOf(c),
+        ),
       ),
     ),
   );

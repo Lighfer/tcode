@@ -110,6 +110,8 @@ export interface ShareEntry {
   createdAt: number;
   expiresAt: number;
   ownerPrefix: string;
+  /** 创建分享时记录的发布者连接 IP；升级前的分享为 null。 */
+  publisherIp: string | null;
 }
 
 export interface StaticFileEntry {

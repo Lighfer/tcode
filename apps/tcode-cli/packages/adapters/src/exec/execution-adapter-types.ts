@@ -74,11 +74,19 @@ export interface ActiveExecutionRecord {
 }
 
 export interface NodeExecutionAdapterOptions {
-  /** 系统编码探测失败使用原日志端口；不透传系统stderr或环境内容。 */
-  logger?: Pick<Logger, "warn">;
+  /**
+   * 系统编码探测、进程树托管与 Bash 输出上限看守共用的日志端口。
+   * 只记录 pid、字节数、路径与错误原因；不透传系统 stderr、环境内容、命令与输出内容。
+   */
+  logger?: Pick<Logger, "warn" | "error">;
   onToolExecResource?: (sample: TCodeToolExecResource) => void;
   outputRootDir?: string;
+  /** 每路写盘上限；Bash 合并输出文件未显式指定时使用 BASH_RUNTIME_OUTPUT_LIMIT_BYTES。 */
   maxPersistedOutputBytes?: number;
+  /** Bash 输出文件大小的采样周期（毫秒），默认 1000；仅供测试缩短。 */
+  outputWatchIntervalMs?: number;
+  /** 残留看守在输出文件连续无增长多久后释放（毫秒），默认 10000；仅供测试缩短。 */
+  residualOutputIdleReleaseMs?: number;
   network?: NetworkEgressEnvPolicy;
   platform?: NodeJS.Platform;
   processEnv?: NodeJS.ProcessEnv;

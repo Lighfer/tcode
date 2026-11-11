@@ -77,6 +77,8 @@ interface PreviewPaneContentProps {
   onDeleteCodeComment?: (commentId: string) => void;
   onScroll?: UIEventHandler<HTMLDivElement>;
   scrollContainerRef?: Ref<HTMLDivElement>;
+  /** Markdown 预览的滚动容器，只用于刷新时记录与恢复位置，不接入折叠展开的位置保存。 */
+  markdownScrollContainerRef?: Ref<HTMLDivElement>;
 }
 
 function isSvgPath(path?: string): boolean {
@@ -135,6 +137,7 @@ export function PreviewPaneContent({
   onDeleteCodeComment,
   onScroll,
   scrollContainerRef,
+  markdownScrollContainerRef,
 }: PreviewPaneContentProps) {
   const { intl } = useTCodeIntl();
   const fileMissingMessage = intl.formatMessage({ id: "codeViewer.fileMissing" });
@@ -215,6 +218,7 @@ export function PreviewPaneContent({
           theme={theme}
           codePreviewSettings={codePreviewSettings}
           onOpenBrowserUrl={onOpenBrowserUrl}
+          scrollContainerRef={markdownScrollContainerRef}
         />
       );
     }
@@ -439,6 +443,7 @@ export function PreviewPaneContent({
         theme={theme}
         codePreviewSettings={codePreviewSettings}
         onOpenBrowserUrl={onOpenBrowserUrl}
+        scrollContainerRef={markdownScrollContainerRef}
       />
     );
   }

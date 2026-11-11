@@ -7,7 +7,6 @@ import type { ShareAccessMode, ShareEntry } from "../../api/types.js";
 import { useConfirm } from "../../components/ConfirmProvider.js";
 import { DataState, EmptyState } from "../../components/DataState.js";
 import { IdText } from "../../components/IdText.js";
-import { ColumnTitle } from "../../components/InfoTip.js";
 import { PageHeader } from "../../components/PageHeader.js";
 import { Panel } from "../../components/Panel.js";
 import { RefreshButton } from "../../components/RefreshButton.js";
@@ -15,6 +14,7 @@ import { StatusTag } from "../../components/StatusTag.js";
 import { RowActions, Toolbar } from "../../components/Toolbar.js";
 import { useAsync } from "../../hooks/useAsync.js";
 import { formatDateTime } from "../../lib/format.js";
+import { PublisherCell, PublisherHeader } from "./PublisherCell.js";
 
 const MODE_LABELS: Readonly<Record<ShareAccessMode, string>> = {
   private: "仅自己访问",
@@ -112,10 +112,12 @@ export function SharesPage() {
       render: (code: string) => <IdText value={code} label="分享码" />,
     },
     {
-      title: <ColumnTitle title="发布者" tip="仅展示发布者标识的前 8 位，用于区分来源。" />,
-      dataIndex: "ownerPrefix",
+      title: <PublisherHeader />,
+      key: "publisher",
       width: 100,
-      render: (prefix: string) => <span className="mono">{prefix}</span>,
+      render: (_, share) => (
+        <PublisherCell ownerPrefix={share.ownerPrefix} publisherIp={share.publisherIp} />
+      ),
     },
     {
       title: "操作",

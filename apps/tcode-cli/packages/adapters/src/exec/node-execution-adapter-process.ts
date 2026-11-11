@@ -5,6 +5,7 @@ import {
   preloadWindowsJobObjectApi,
   type WindowsJobObjectController,
 } from "../mcp/windows-job-object.js";
+import type { BashFileOutput } from "./bash-file-output.js";
 import { applyBashSourcesToExecutionRequest } from "./bash-startup-script.js";
 import { createBashResourceTelemetry } from "./bash-resource-telemetry.js";
 import { createCwdCapturePlan } from "./cwd-capture.js";
@@ -234,6 +235,100 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
         pid,
       });
     }
+  }
+
+  /**
+   * 启动 Bash 输出文件的运行期看守：文件超过上限时记 warn 并回调 onExceeded，
+   * 采样读取失败时每段连续失败记一条 warn。规则见 bash-output-limit.spec.md。
+   */
+  protected startBashLimitWatch(
+    file: BashFileOutput,
+    pid: number | undefined,
+    limitBytes: number,
+    onExceeded: () => void,
+  ): void {
+    file.watchLimit(
+      limitBytes,
+      (observedBytes) => {
+        this.options.logger?.warn("Bash 输出文件超过上限，终止命令", {
+          event: "execution.bash.output_limit.exceeded",
+          pid,
+          bytes: observedBytes,
+          limitBytes,
+          path: file.path,
+        });
+        onExceeded();
+      },
+      {
+        intervalMs: this.options.outputWatchIntervalMs,
+        onReadFailure: (error) =>
+          this.options.logger?.warn("读取 Bash 输出文件大小失败，输出上限看守暂时失效", {
+            event: "execution.bash.output_watch.read_failed",
+            pid,
+            path: file.path,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      },
+    );
+  }
+
+  /**
+   * Bash 命令结束（含启动失败）时收尾输出文件：把采样句柄和尚未被终止流程接管的 Job 句柄
+   * 移交给残留看守，由它继续核实写入是否已经停止，规则见 bash-output-limit.spec.md。
+   *
+   * 没有可看守的内容（没有采样句柄，或根进程没有 pid）时，只归还 Job 句柄、不终止进程，
+   * 并关闭仍由 file 持有的采样句柄。
+   *
+   * @param args.pendingWindowsJob 尚未交给 terminateProcessTree 的 Job 挂入结果；终止流程已接管时传 undefined。
+   * @param args.terminationsIssued 本次执行已经对进程树发起过的终止次数，计入看守的终止次数上限。
+   */
+  protected async settleBashOutput(args: {
+    file: BashFileOutput;
+    rootPid: number | undefined;
+    limitBytes: number;
+    pendingWindowsJob: Promise<WindowsJobObjectController | undefined> | undefined;
+    terminationsIssued: number;
+  }): Promise<void> {
+    const { file, rootPid, limitBytes, terminationsIssued } = args;
+    const windowsJob = args.pendingWindowsJob ? await args.pendingWindowsJob : undefined;
+    const probe = rootPid === undefined ? undefined : file.takeObserver();
+    if (!probe || rootPid === undefined) {
+      if (windowsJob) this.releaseWindowsJobObject(windowsJob, rootPid, false);
+      await file.releaseObserver();
+      return;
+    }
+
+    this.residualOutputGuard.watch({
+      probe,
+      path: file.path,
+      pid: rootPid,
+      limitBytes,
+      terminationsIssued,
+      terminate: () => this.terminateResidualProcessTree(rootPid, windowsJob),
+      // 只关闭、不终止：Bash 的 Job 不带 KILL_ON_JOB_CLOSE，没有超限的后台进程保持原有存活语义。
+      release: () => {
+        if (windowsJob) this.releaseWindowsJobObject(windowsJob, rootPid, false);
+      },
+    });
+  }
+
+  /**
+   * 根进程已经退出后，终止仍在写输出文件的残留进程。
+   *
+   * 此时不能再按 pid 执行 taskkill 或向 pid 发信号：pid 可能已被其他进程复用。
+   * Windows 只能按 Job 归属终止，没有 Job 时无事可做，由残留看守的 error 日志让问题可见；
+   * POSIX 向根进程组发送 SIGKILL：进程组仍有成员时，系统不会把这个编号分配给其他进程。
+   * 进程组已经没有成员时 process.kill 抛出 ESRCH，由看守记录。
+   */
+  protected terminateResidualProcessTree(
+    rootPid: number,
+    windowsJob: WindowsJobObjectController | undefined,
+  ): void {
+    if (this.platform === "win32") {
+      if (windowsJob) this.releaseWindowsJobObject(windowsJob, rootPid, true);
+      return;
+    }
+    process.kill(-rootPid, "SIGKILL");
   }
 
   /**

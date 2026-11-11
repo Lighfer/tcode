@@ -31,7 +31,16 @@ export class SharePublisher {
     return buildCapabilities(this.deps.limits);
   }
 
-  async createPreparation(ownerId: string, body: unknown, origin: string) {
+  /**
+   * 创建发布准备。`publisherIp` 是路由层从连接地址得到的已规范化 IP（取不到时为 null），
+   * 只在新建记录时写入；幂等重放沿用首次记录的值。
+   */
+  async createPreparation(
+    ownerId: string,
+    body: unknown,
+    origin: string,
+    publisherIp: string | null,
+  ) {
     const { limits, store } = this.deps;
     const request = parseRequest(preparationRequestSchema, body, "发布准备请求");
     if (request.schema_version > SHARE_SCHEMA_VERSION) {
@@ -66,6 +75,7 @@ export class SharePublisher {
       artifactCount: request.artifact_count,
       createdAt: now,
       expiresAt: now + PREPARATION_TTL_MS,
+      publisherIp,
     });
     return this.preparationData(store.findById(id)!, origin);
   }

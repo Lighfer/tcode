@@ -83,7 +83,6 @@ import {
 } from "../bash-timeout-policy.js";
 
 const MAX_INLINE_OUTPUT_BYTES = 30_000;
-const MAX_RUNTIME_PERSISTED_OUTPUT_BYTES = 5 * 1024 * 1024 * 1024;
 const BASH_PROVIDER_DESCRIPTION = createBashProviderDescription({
   defaultTimeoutMs: DEFAULT_BASH_TIMEOUT_POLICY.defaultTimeoutMs,
   maxTimeoutMs: DEFAULT_BASH_TIMEOUT_POLICY.maxTimeoutMs,
@@ -451,10 +450,11 @@ function createExecutionRequest(
     env: { set: createBashSessionEnv(context) },
     captureCwdAfterSuccess: input.run_in_background ? undefined : true,
     timeoutMs: resolveBashTimeoutMs(input.timeout, timeoutPolicy),
+    // 输出文件的字节上限由执行适配器统一决定（见 adapters 的 bash-output-limit.spec.md），
+    // 这里不再自带数值，避免与适配器各写一份。
     outputLimit: {
       maxInlineBytes: MAX_INLINE_OUTPUT_BYTES,
       maxBufferBytes: MAX_INLINE_OUTPUT_BYTES,
-      maxPersistedBytes: MAX_RUNTIME_PERSISTED_OUTPUT_BYTES,
       persistOutput: input.run_in_background ? "always" : "on_truncate",
     },
     sandbox: {
