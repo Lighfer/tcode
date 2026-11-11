@@ -107,6 +107,9 @@ describe("包内文本", () => {
       "HUB_PUBLIC_URL",
       "tcode-hub:0.0.6",
       "固定容器名",
+      "含按日汇总表的版本首次启动要读取并汇总全部用量明细",
+      "升级前预留约 300 MB 空间",
+      "部署目录中的旧 compose.yaml",
     ]) {
       assert.ok(readme.includes(expected), `说明文本缺少: ${expected}`);
     }

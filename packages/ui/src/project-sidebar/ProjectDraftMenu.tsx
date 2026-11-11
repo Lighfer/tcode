@@ -67,7 +67,7 @@ export function ProjectDraftMenu({
       <DropdownMenuContent
         align="start"
         side="top"
-        className="max-h-[min(28rem,70dvh)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
+        className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
       >
         {directory.snapshots.map((snapshot) => (
           <div key={snapshot.source.key}>

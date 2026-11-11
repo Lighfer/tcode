@@ -8,7 +8,7 @@ import { Panel } from "../../components/Panel.js";
 import { StatStrip } from "../../components/StatStrip.js";
 import { useAsync } from "../../hooks/useAsync.js";
 import { refreshIpUsers } from "../../hooks/useIpUsers.js";
-import { useInterval } from "../../hooks/useInterval.js";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh.js";
 import { usePersistedList } from "../../hooks/usePersistedList.js";
 import { formatNumber, formatPercent, formatSeconds } from "../../lib/format.js";
 import {
@@ -71,7 +71,7 @@ export function UsagePage() {
   const load = useCallback(() => api.usage(toUsageParams(filters)), [filters]);
   const state = useAsync(load);
   const { data } = state;
-  useInterval(state.reload, REFRESH_INTERVAL_MS);
+  useAutoRefresh(state.reload, REFRESH_INTERVAL_MS, state.loading);
   const [optionalColumns, setOptionalColumns] = usePersistedList(
     USAGE_COLUMNS_STORAGE_KEY,
     sanitizeUsageColumns,

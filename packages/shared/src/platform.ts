@@ -500,6 +500,15 @@ export interface WindowHostExitedEvent {
   exitCode: number | null;
 }
 
+/**
+ * 开启或关闭 Windows 资源管理器右键菜单的结果。
+ * success 为 true 表示注册表与设置都已完成；失败时设置保持原值，error 是底层中文原因。
+ */
+export interface WindowsExplorerContextMenuResult {
+  success: boolean;
+  error?: string;
+}
+
 export interface EmbeddedBrowserOpenUrlRequest {
   url: string;
   disposition: "default" | "foreground-tab" | "background-tab" | "new-window" | "other";
@@ -1014,6 +1023,14 @@ export interface IPlatformService {
 
   /** 写入“以后自动下载并安装更新”偏好；非桌面端可 no-op */
   setAutoDownloadAndInstallUpdates?(enabled: boolean): Promise<void>;
+
+  /**
+   * 开启或关闭 Windows 资源管理器右键菜单「在TCode中打开」。
+   * Main 先改注册表，成功后再写入设置并通知各窗口；仅 Windows 桌面端实现，其他平台不实现。
+   */
+  setWindowsExplorerContextMenuEnabled?(
+    enabled: boolean,
+  ): Promise<WindowsExplorerContextMenuResult>;
 
   /** 用户跳过当前已发现版本；main 进程负责按当前通道持久化 */
   skipUpdateVersion(version: string): Promise<void>;

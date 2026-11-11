@@ -74,6 +74,11 @@ export interface V4SessionRecordView {
   /** 恢复失败告警：存在时拒绝新 turn（历史损坏不能静默续写）。 */
   restoreWarning?: { message: string; type: string };
   taskType?: SessionTaskType;
+  /**
+   * 会话当前所属项目名，由命令信封的 `context.projectName` 写入（Host 是唯一来源，见
+   * command-context.ts）；模型请求归属头在每次请求前读取它。会话没有所属项目时不存在。
+   */
+  projectName?: string;
 }
 
 export interface V4CommandCoreHost {

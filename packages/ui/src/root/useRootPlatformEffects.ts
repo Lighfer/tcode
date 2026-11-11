@@ -14,6 +14,7 @@ import { isRendererReloadNavigation } from "@/lib/rendererNavigation.js";
 import { describeServiceFailure } from "@/lib/serviceFailureMessage.js";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { shouldPublishCompleteWorkspaceSnapshot } from "@/root/rootPlatformWorkspaceSync.js";
+import { shouldAdmitInitialWorkspace } from "@/root/workspaceProjectAdmission.js";
 import {
   createShareImportIntent,
   resolveShareImportInput,
@@ -67,7 +68,7 @@ export function useRootPlatformEffects({
   startDraftInWorkspace: (workspacePath: string, workspaceIdentity?: string) => void;
   startNewTaskFromActiveWorkspace: (source: string) => void;
   openWorkspace: () => void;
-  openWorkspacePath: (workspacePath: string) => void;
+  openWorkspacePath: (workspacePath: string, activateOtherWindow?: boolean) => void | Promise<void>;
   setWorkspaceActionError: (message: string | null) => void;
   allowOpenWorkspace?: boolean;
   isDesktop?: boolean;
@@ -119,6 +120,24 @@ export function useRootPlatformEffects({
     }
 
     didBootstrapInitialWorkspaceRef.current = true;
+    if (
+      initialWorkspaceAbsPath &&
+      shouldAdmitInitialWorkspace({
+        isDesktop: Boolean(isDesktop),
+        initialWorkspaceAbsPath,
+        initialWorkspacePurpose,
+        initialWorkspaceIdentity,
+        initialTaskId,
+        isRendererReload: isRendererReloadNavigation(),
+      })
+    ) {
+      // 冷启动的 project 标记只描述 tab，不能代替草稿的 projectId；
+      // 与运行中的目录入口共用项目接纳，完成前保留启动屏障，避免无项目的草稿先被预热。
+      void Promise.resolve(openWorkspacePath(initialWorkspaceAbsPath)).finally(() => {
+        setIsBootstrappingInitialWorkspace(false);
+      });
+      return;
+    }
     if (initialWorkspaceAbsPath) {
       addTab(
         initialWorkspaceAbsPath,
@@ -152,6 +171,8 @@ export function useRootPlatformEffects({
     initialWorkspaceAbsPath,
     initialWorkspaceIdentity,
     initialWorkspacePurpose,
+    isDesktop,
+    openWorkspacePath,
     setIsBootstrappingInitialWorkspace,
     startDraftInWorkspace,
   ]);
@@ -159,11 +180,10 @@ export function useRootPlatformEffects({
   useEffect(() => {
     const disposeFocusTab = platform.onFocusTab((path: string) => {
       logger.info("[Root] onFocusTab:", path);
-      if (activateTabByPath(path)) {
-        // 系统 workspace focus 是 workspace-only 导航；任务通知另有
-        // 显式 taskId 路径，不能在这里隐式恢复这个 workspace 上次选中的 session。
-        startDraftInWorkspace(path);
-      }
+      // 其他窗口发起的目录打开：由本窗口完成项目接纳并建立草稿，避免只激活 tab 后留下未归类草稿。
+      // 系统 workspace focus 是 workspace-only 导航，不隐式恢复该 workspace 上次选中的 session。
+      // 传 false 表示不再向其他窗口转发，防止两个窗口互相激活。
+      void openWorkspacePath(path, false);
     });
     const disposeNewTab = platform.onNewTab(() => {
       logger.info("[Root] onNewTab");

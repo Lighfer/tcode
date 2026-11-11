@@ -28,6 +28,7 @@ import {
   tcodeSessionPersistenceSchema,
 } from "../tcode-protocol/index.js";
 import { sharedContextRefSchema } from "./shared-context-ref.js";
+import { commandContextSchema } from "./command-context.js";
 export type { SharedContextRef } from "./shared-context-ref.js";
 
 const createSessionRequestedConfigSchema = z.object({
@@ -350,6 +351,8 @@ export const ROW_TARGETING_COMMANDS: ReadonlySet<CommandType> = new Set([
 // ── 信封 ──
 export const commandEnvelopeSchema = z.object({
   ttft: localTtftContextSchema.optional(),
+  // Host 写入的会话归属上下文（当前只有所属项目名）；调用方自带的值在 Host 处被丢弃。
+  context: commandContextSchema.optional(),
   // uuid v7，客户端生成，重试不变。
   commandId: z.string(),
   clientId: z.string(),

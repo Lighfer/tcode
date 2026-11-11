@@ -4,6 +4,7 @@
 // 命中时走本执行器，未命中回落旧桥（binder 侧回落，随每条命令原生化逐条消失）。
 // 完成定义：原生 handler + L2 闭环 + L3 e2e，且写路径不经旧协议代码。
 import type { CommandEnvelope, CommandResult } from "@tcode/shared/tcode-protocol-v4";
+import { applyCommandContextToRecord } from "./command-context.js";
 import { NATIVE_HANDLERS } from "./handlers/index.js";
 import type { V4CommandCoreHost } from "./types.js";
 
@@ -51,6 +52,12 @@ export class V4CommandExecutor {
     const handler = NATIVE_HANDLERS[envelope.type as keyof typeof NATIVE_HANDLERS];
     if (!handler) {
       throw new Error(`v4 native executor does not support: ${envelope.type}`);
+    }
+    // 队列自动提升由 CLI 内部发起，信封是入队时的旧快照；若用它写回，会把用户之后
+    // 更新过的项目名退回旧值。createSession 的新记录在 handler 里写入（此处还没有记录）。
+    if (envelope.sessionId && executionContext?.autoDrainPromotion !== true) {
+      const record = this.host.getRecord(envelope.sessionId);
+      if (record) applyCommandContextToRecord(record, envelope.context);
     }
     return handler(this.host, {
       ...envelope,

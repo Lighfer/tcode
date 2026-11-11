@@ -2146,6 +2146,15 @@ const enUS: Record<string, string> = {
   "settings.closeToTrayOnWindows": "Hide to tray when closing window",
   "settings.closeToTrayOnWindowsDescription":
     "Windows only. The close button and close-window shortcut hide the window, while Quit from the tray still exits the app.",
+  "settings.windowsExplorerContextMenu": "Explorer context menu",
+  "settings.windowsExplorerContextMenuDescription":
+    'Add "Open in TCode" to the right-click menu of folders and drives. It opens the matching project, or creates one named after the folder when none exists. Windows only; turning it off removes the menu.',
+  "settings.windowsExplorerContextMenuEnableFailed":
+    "Couldn't turn on the Explorer context menu: {reason}",
+  "settings.windowsExplorerContextMenuDisableFailed":
+    "Couldn't turn off the Explorer context menu: {reason}",
+  "settings.windowsExplorerContextMenuUnsupported":
+    "The Explorer context menu is not supported in this environment",
   "settings.keepAwakeWhileRunning": "Keep computer running",
   "settings.keepAwakeWhileRunningDescription":
     "Prevent the system from sleeping due to idle. You can still sleep manually or by closing the lid. Desktop only.",

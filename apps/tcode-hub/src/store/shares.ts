@@ -54,7 +54,12 @@ interface ShareRow {
   expires_at: number;
 }
 
-function toRecord(row: ShareRow): ShareRecord {
+/** 不含分享正文（rows_json）与内容块（content_blocks_json）的列；两者单条最大 32 MB。 */
+type ShareSummaryRow = Omit<ShareRow, "rows_json" | "content_blocks_json">;
+
+function toSummaryFields(
+  row: ShareSummaryRow,
+): Omit<ShareRecord, "rowsJson" | "contentBlocksJson"> {
   return {
     id: row.id,
     code: row.code,
@@ -65,14 +70,20 @@ function toRecord(row: ShareRow): ShareRecord {
     payloadSha256: row.payload_sha256,
     artifactCount: row.artifact_count,
     status: row.status,
-    rowsJson: row.rows_json,
-    contentBlocksJson: row.content_blocks_json,
     contentBlocksSha256: row.content_blocks_sha256,
     projectionSha256: row.projection_sha256,
     artifactSetSha256: row.artifact_set_sha256,
     createdAt: row.created_at,
     confirmedAt: row.confirmed_at,
     expiresAt: row.expires_at,
+  };
+}
+
+function toRecord(row: ShareRow): ShareRecord {
+  return {
+    ...toSummaryFields(row),
+    rowsJson: row.rows_json,
+    contentBlocksJson: row.content_blocks_json,
   };
 }
 
@@ -218,21 +229,29 @@ export class ShareStore {
     return row.total;
   }
 
+  /**
+   * 已确认分享的摘要，按确认时间倒序。只选择摘要列：原先 `SELECT shares.*` 会把每条分享的正文
+   * 与内容块（单条最大 32 MB）读进内存再丢弃，100 条分享就要读约 74 MB、阻塞事件循环 1 秒以上。
+   */
   listConfirmed(): ShareSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT shares.*, (SELECT COUNT(*) FROM share_artifacts WHERE share_id = shares.id) AS uploaded
+        `SELECT id, code, owner_id, client_request_id, title, access_mode, payload_sha256, artifact_count,
+           status, content_blocks_sha256, projection_sha256, artifact_set_sha256,
+           created_at, confirmed_at, expires_at,
+           (SELECT COUNT(*) FROM share_artifacts WHERE share_id = shares.id) AS uploaded
          FROM shares WHERE status = 'confirmed' ORDER BY confirmed_at DESC`,
       )
-      .all() as unknown as Array<ShareRow & { uploaded: number }>;
-    return rows.map((row) => {
-      const {
-        rowsJson: _rowsJson,
-        contentBlocksJson: _contentBlocksJson,
-        ...record
-      } = toRecord(row);
-      return { ...record, uploadedArtifacts: row.uploaded };
-    });
+      .all() as unknown as Array<ShareSummaryRow & { uploaded: number }>;
+    return rows.map((row) => ({ ...toSummaryFields(row), uploadedArtifacts: row.uploaded }));
+  }
+
+  /** 已确认分享的数量。概览只需要计数，不得为此读取分享内容。 */
+  countConfirmed(): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS count FROM shares WHERE status = 'confirmed'")
+      .get() as { count: number };
+    return row.count;
   }
 
   listExpiredIds(now: number): string[] {

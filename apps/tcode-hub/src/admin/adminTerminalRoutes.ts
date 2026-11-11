@@ -38,7 +38,7 @@ export function registerAdminTerminalRoutes(app: Hono, hub: HubContext): void {
     const body = await readJsonBody(c, 64 * 1024);
     try {
       const { ids, dryRun } = parseTerminalDeleteInput(body);
-      return c.json(okEnvelope({ dryRun, ...hub.terminals.removeByIds(ids, dryRun) }));
+      return c.json(okEnvelope({ dryRun, ...(await hub.terminals.removeByIds(ids, dryRun)) }));
     } catch (error) {
       throw removalFailure(error);
     }
@@ -47,7 +47,9 @@ export function registerAdminTerminalRoutes(app: Hono, hub: HubContext): void {
     const body = await readJsonBody(c, 4 * 1024);
     try {
       const { offlineDays, dryRun } = parseTerminalCleanupInput(body);
-      return c.json(okEnvelope({ dryRun, ...hub.terminals.removeStale(offlineDays, dryRun) }));
+      return c.json(
+        okEnvelope({ dryRun, ...(await hub.terminals.removeStale(offlineDays, dryRun)) }),
+      );
     } catch (error) {
       throw removalFailure(error);
     }

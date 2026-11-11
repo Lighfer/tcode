@@ -8,7 +8,7 @@ import {
   type UsageGroup,
 } from "../lib/usageFilters.js";
 import { useAsync, type AsyncState } from "./useAsync.js";
-import { useInterval } from "./useInterval.js";
+import { useAutoRefresh } from "./useAutoRefresh.js";
 
 /** 概览自动刷新的间隔。 */
 const REFRESH_INTERVAL_MS = 30_000;
@@ -73,7 +73,17 @@ export function useOverviewData(): OverviewData {
       terminalUsage.reload();
     }
   };
-  useInterval(reload, REFRESH_INTERVAL_MS);
+  // 自动刷新只重新读取已经返回的数据块：Hub 变慢时，仍在读取的块不会再叠加一次请求；
+  // 手动刷新（reload）与单块重试（reloadBlock）不受此限制。
+  const blocks = [overview, terminals, modelUsage, terminalUsage, skills];
+  const allBlocksLoading = blocks.every((block) => block.loading);
+  const refreshIdleBlocks = () => {
+    setNow(Date.now());
+    for (const block of blocks) {
+      if (!block.loading) block.reload();
+    }
+  };
+  useAutoRefresh(refreshIdleBlocks, REFRESH_INTERVAL_MS, allBlocksLoading);
 
   const failedBlocks: OverviewBlockId[] = [];
   if (overview.error !== undefined) failedBlocks.push("overview");

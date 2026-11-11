@@ -1,6 +1,7 @@
 import { Output, jsonSchema } from "ai";
 import type { ModelToolChoice } from "@tcode/contracts";
 import type { EnvRecord } from "./model-execution.js";
+import { withModelSessionIdentityHeaders } from "./model-session-identity-headers.js";
 import { toAiSdkMessages } from "./transform.js";
 import { toAiSdkTools } from "./tool-transform.js";
 import type {
@@ -64,7 +65,7 @@ export function createGenerateTextOptions(input: {
       : undefined,
     providerOptions: requestProviderOptions,
     abortSignal: input.request.abortSignal,
-    headers: input.resolved.headers,
+    headers: resolveRequestHeaders(input),
     // TCode owns system-message construction in core/context. Keep AI SDK from
     // printing its generic system-message warning to process stderr.
     allowSystemInMessages: true,
@@ -112,7 +113,7 @@ export function createStreamTextOptions(input: {
     seed: input.request.seed,
     providerOptions,
     abortSignal: input.request.abortSignal,
-    headers: input.resolved.headers,
+    headers: resolveRequestHeaders(input),
     // TCode owns system-message construction in core/context. Keep AI SDK from
     // printing its generic system-message warning to process stderr.
     allowSystemInMessages: true,
@@ -123,6 +124,18 @@ export function createStreamTextOptions(input: {
     // zcode-plan 的业务码可能只在流式响应尾部 body 里，需保留 responseBody 供错误分类读取。
     experimental_include: createStreamExperimentalInclude(input),
   }) as AiSdkStreamTextOptions;
+}
+
+/** 服务商静态头；Hub 受管服务商另外写入会话与项目归属头。 */
+function resolveRequestHeaders(input: {
+  request: AiSdkModelTextRequest;
+  resolved: ResolvedAiSdkModel;
+}): Record<string, string> | undefined {
+  return withModelSessionIdentityHeaders({
+    providerId: String(input.resolved.providerId),
+    headers: input.resolved.headers,
+    sessionIdentity: input.request.sessionIdentity,
+  });
 }
 
 function createStreamExperimentalInclude(input: {

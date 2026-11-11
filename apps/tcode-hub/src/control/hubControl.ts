@@ -86,6 +86,11 @@ export class HubControlService {
     });
   }
 
+  /** 当前仍在等待变更的控制同步请求数，供运行状态日志使用。 */
+  waitingCount(): number {
+    return this.waiting.size;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

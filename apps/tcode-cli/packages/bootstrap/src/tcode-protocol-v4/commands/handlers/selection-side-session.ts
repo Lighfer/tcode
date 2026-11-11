@@ -3,6 +3,7 @@ import type {
   CommandPayloadMap,
   CommandResult,
 } from "@tcode/shared/tcode-protocol-v4";
+import { applyCommandContextToRecord } from "../command-context.js";
 import { commandAdmissionOf } from "../executor.js";
 import { inputIntentMetadata } from "../input-intent.js";
 import { startPromptTurn } from "../prompt-turn.js";
@@ -34,6 +35,9 @@ async function createSelectionSideSession(
   // child 已在 host 中注册后再启动首条输入；输入只落到 child，父会话的
   // CommandInbox/queue 不参与这次 admission，因此不会改变父 turn 的运行态。
   const childRecord = requireRecord(host, childSessionId);
+  // 侧聊属于来源会话所在的项目：信封里的项目名就是来源会话的，首条输入的模型请求要带上。
+  // 此后发给 child 的命令由 Host 按 child 自己的会话查询项目名。
+  applyCommandContextToRecord(childRecord, envelope.context);
   const admission = commandAdmissionOf(envelope);
   // gateway 不会把 createSelectionSideSession 当成父会话的输入命令；handler 直接把
   // 同一条 envelope 指向 child，复用 session_input 账本而不污染父 queue。

@@ -55,6 +55,8 @@ export function GeneralSectionContent({
   notificationEnabled,
   notificationSoundEnabled,
   closeToTrayOnWindows,
+  windowsExplorerContextMenuEnabled = false,
+  windowsExplorerContextMenuPending = false,
   keepAwakeWhileRunning = false,
   desktopChromiumHardwareAccelerationEnabled = true,
   receivePreviewUpdates,
@@ -99,6 +101,7 @@ export function GeneralSectionContent({
   onTaskAutoArchiveEnabledChange,
   onTaskAutoArchiveOlderThanDaysChange,
   onCloseToTrayOnWindowsChange,
+  onWindowsExplorerContextMenuChange = async () => {},
   onKeepAwakeWhileRunningChange = async () => {},
   onDesktopChromiumHardwareAccelerationChange = async () => {},
   onReceivePreviewUpdatesChange,
@@ -118,6 +121,10 @@ export function GeneralSectionContent({
   notificationEnabled: boolean;
   notificationSoundEnabled: boolean;
   closeToTrayOnWindows: boolean;
+  /** Windows 资源管理器右键菜单是否已开启；仅 Windows 桌面端展示。 */
+  windowsExplorerContextMenuEnabled?: boolean;
+  /** 开关正在修改注册表，期间禁用以避免连续切换。 */
+  windowsExplorerContextMenuPending?: boolean;
   keepAwakeWhileRunning?: boolean;
   desktopChromiumHardwareAccelerationEnabled?: boolean;
   receivePreviewUpdates: boolean;
@@ -172,6 +179,7 @@ export function GeneralSectionContent({
   onTaskAutoArchiveEnabledChange: (enabled: boolean) => Promise<void>;
   onTaskAutoArchiveOlderThanDaysChange: (days: number) => Promise<void>;
   onCloseToTrayOnWindowsChange: (enabled: boolean) => Promise<void>;
+  onWindowsExplorerContextMenuChange?: (enabled: boolean) => Promise<void>;
   onKeepAwakeWhileRunningChange?: (enabled: boolean) => Promise<void>;
   onDesktopChromiumHardwareAccelerationChange?: (enabled: boolean) => Promise<void>;
   onReceivePreviewUpdatesChange: (enabled: boolean) => Promise<void>;
@@ -667,6 +675,25 @@ export function GeneralSectionContent({
                 disabled={Boolean(linuxCloseToTray?.disabled)}
                 onCheckedChange={(checked) => {
                   void onCloseToTrayOnWindowsChange(checked);
+                }}
+              />
+            }
+          />
+        ) : null}
+        {isWindowsDesktop ? (
+          <SettingsRow
+            label={intl.formatMessage({ id: "settings.windowsExplorerContextMenu" })}
+            description={intl.formatMessage({
+              id: "settings.windowsExplorerContextMenuDescription",
+            })}
+            control={
+              <Switch
+                aria-label={intl.formatMessage({ id: "settings.windowsExplorerContextMenu" })}
+                checked={windowsExplorerContextMenuEnabled}
+                // 切换要改注册表，进行中禁用开关，避免连续点击使两次操作交错。
+                disabled={windowsExplorerContextMenuPending}
+                onCheckedChange={(checked) => {
+                  void onWindowsExplorerContextMenuChange(checked);
                 }}
               />
             }

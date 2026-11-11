@@ -170,6 +170,7 @@ export type {
   ProviderRuntimeHeadersPort,
   ResumeSessionOptions,
   ResumeSessionResult,
+  SessionRequestIdentityPort,
   StartSavedWorkflowRunResult,
   AmendWorkflowRunSettingsInput,
   AmendWorkflowRunSettingsResult,

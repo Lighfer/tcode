@@ -17,6 +17,7 @@ import { parseWslUncWorkspacePath } from "@/lib/wslUncWorkspace.js";
 import { logger } from "@/logger.js";
 import { resolveInheritedLocalProjectId } from "@/root/inheritedProject.js";
 import { openFolderFromWorkspaceEntry } from "@/root/openWorkspaceFolderEntry.js";
+import { admitWorkspaceProject } from "@/root/workspaceProjectAdmission.js";
 import { useConversationWorkspaceActions } from "@/root/useConversationWorkspaceActions.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { isWorkspaceReadOnly, type TabStore, type TabStoreState } from "@/store/tabStore.js";
@@ -422,8 +423,16 @@ export function useRootWorkspaceActions({
     userId,
   ]);
 
+  /**
+   * 按目录打开工作区：接纳项目（按目录查找或新建）、打开 tab 并建立该项目的草稿。
+   *
+   * @param path 本地目录的绝对路径。
+   * @param activateOtherWindow 目录已在其他窗口打开时是否转而激活那个窗口。
+   * 其他窗口转发来的聚焦通知必须传 false：目标窗口在本窗口完成接纳，
+   * 不能再向外转发，否则两个窗口会互相激活。
+   */
   const handleSelectProject = useCallback(
-    async (path: string) => {
+    async (path: string, activateOtherWindow = true) => {
       logger.info("[Root] handleSelectProject called with path:", path);
       try {
         const wslUncWorkspace = parseWslUncWorkspacePath(path);
@@ -453,25 +462,18 @@ export function useRootWorkspaceActions({
         }
 
         // 桌面端：检查是否已有其他窗口打开了该目录，如果是则激活该窗口对应 tab
-        const result = await platform.activateOrSetWorkspace(path);
+        const result = activateOtherWindow
+          ? await platform.activateOrSetWorkspace(path)
+          : { activated: false };
         if (result.activated) {
           logger.info("[Root] 目录已在其他窗口打开，已激活该窗口对应 tab，跳过重复打开");
           return;
         }
 
         // 查找与新建交给Host的单一写事务，多窗口同时打开同目录不能先读后写重复创建。
-        let projectId: string | null | undefined;
+        // 共享root歧义时仍打开目录，但保持任务未归类，不擅选已有项目。
+        const projectId = await admitWorkspaceProject(services.projectService, path);
         if (services.projectService) {
-          try {
-            projectId = (
-              await services.projectService.saveProject({ roots: [path], reuseExistingRoot: true })
-            ).id;
-          } catch (error) {
-            if (!(error instanceof Error) || error.message !== "project.ambiguous-existing-root")
-              throw error;
-            // 原子查建发现共享root歧义时仍打开目录，但保持任务未归类，不擅选已有项目。
-            projectId = null;
-          }
           await projectDirectory?.refresh("local");
         }
         // 新增 tab（如果已在本窗口打开则激活它）

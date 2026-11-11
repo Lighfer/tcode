@@ -20,6 +20,7 @@ import {
   type CreateTempTextAttachmentRequest,
   type UpdateStatePayload,
   type WindowControlsOverlayReadyPayload,
+  type WindowsExplorerContextMenuResult,
 } from "@tcode/shared";
 import { getInstalledEditors } from "./editors.js";
 import { getApplicationIcon } from "./applicationIcons.js";
@@ -87,6 +88,10 @@ export function registerPlatformIpcHandlers(options: {
     autoDownloadAndInstallUpdates: boolean;
   }>;
   setAutoDownloadAndInstallUpdates: (enabled: boolean) => Promise<void>;
+  /** 开启或关闭 Windows 资源管理器右键菜单；失败以结果返回，不抛出。 */
+  setWindowsExplorerContextMenuEnabled: (
+    enabled: boolean,
+  ) => Promise<WindowsExplorerContextMenuResult>;
   syncAppSettings: (
     patch: Pick<
       Partial<import("@tcode/shared").AppSettings>,
@@ -369,6 +374,18 @@ export function registerPlatformIpcHandlers(options: {
         return;
       }
       await options.setAutoDownloadAndInstallUpdates(enabled);
+    },
+  );
+  ipcMain.handle(
+    PlatformChannels.SetWindowsExplorerContextMenuEnabled,
+    async (_event, enabled: unknown): Promise<WindowsExplorerContextMenuResult> => {
+      // 参数来自 Renderer，属于信任边界；类型错误必须明确失败，不能当作“关闭”处理而误删注册表。
+      if (typeof enabled !== "boolean") {
+        options.logger.warn("[open-folder] 右键菜单切换参数无效", { receivedType: typeof enabled });
+        return { success: false, error: `参数必须是布尔值，实际类型：${typeof enabled}` };
+      }
+
+      return options.setWindowsExplorerContextMenuEnabled(enabled);
     },
   );
   ipcMain.handle(PlatformChannels.GetDesktopSessionActivity, () =>

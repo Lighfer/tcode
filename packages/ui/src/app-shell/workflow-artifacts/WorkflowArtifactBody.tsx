@@ -74,7 +74,6 @@ interface WorkflowArtifactBodyProps {
   /** 预置看板的条目流；内容产物恒空。 */
   items: readonly ArtifactItem[];
   theme: Theme;
-  resolvedTheme: "light" | "dark";
   /** html 的「在浏览器中打开」；缺席即只显示提示。 */
   onOpenBrowserUrl?: (url: string) => void;
   /** 本地文件系统上的绝对路径（desktop-local ∧ `sourcePath` 在场时才有）。 */
@@ -151,7 +150,6 @@ function WorkflowArtifactContent({
   blob,
   objectUrl,
   theme,
-  resolvedTheme,
   onOpenBrowserUrl,
   onReveal,
   localSourcePath,
@@ -266,7 +264,6 @@ function WorkflowArtifactContent({
             kind={contentType === XLSX_CONTENT_TYPE ? "excel" : "docx"}
             loading={false}
             preview={officePreview}
-            resolvedTheme={resolvedTheme}
             sourcePath={artifact.sourcePath ?? artifact.id}
             {...(onOpenBrowserUrl === undefined ? {} : { onOpenBrowserUrl })}
           />

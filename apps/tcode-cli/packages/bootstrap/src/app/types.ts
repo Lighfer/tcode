@@ -24,6 +24,7 @@ import type {
   ExpertWorkflowCommandResult,
   ProviderRuntimeHeadersPort,
   ResumeSessionResult,
+  SessionRequestIdentityPort,
   StartSavedWorkflowRunResult,
   AmendWorkflowRunSettingsInput,
   AmendWorkflowRunSettingsResult,
@@ -163,6 +164,11 @@ export interface TCodeAppOptions {
    * runtime 取派生实例。
    */
   providerRuntimeHeadersPort?: ProviderRuntimeHeadersPort;
+  /**
+   * 会话级模型请求的归属端口（根会话 ID 与所属项目名）。仅由持有会话记录的宿主注入；
+   * 独立 CLI / TUI 不注入，请求就不带归属头。child runtime 沿用父端口，不另行派生。
+   */
+  sessionRequestIdentityPort?: SessionRequestIdentityPort;
   loggerFactory?: LoggerFactory;
   officialPluginRoots?: string[];
   pluginStorageRoot?: string;

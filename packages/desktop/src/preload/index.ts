@@ -777,6 +777,9 @@ const desktopPreloadApi = {
   /** 写入“自动下载并安装更新”偏好 */
   setAutoDownloadAndInstallUpdates: (enabled: boolean) =>
     ipcRenderer.invoke(PlatformChannels.SetAutoDownloadAndInstallUpdates, enabled),
+  /** 开启或关闭 Windows 资源管理器右键菜单「在TCode中打开」 */
+  setWindowsExplorerContextMenuEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke(PlatformChannels.SetWindowsExplorerContextMenuEnabled, enabled),
   getDesktopSessionActivity: () => ipcRenderer.invoke(PlatformChannels.GetDesktopSessionActivity),
   /** 注册自动更新持续状态变化，返回 disposer */
   onUpdateStateChanged: (callback: (payload: UpdateStatePayload) => void): (() => void) => {

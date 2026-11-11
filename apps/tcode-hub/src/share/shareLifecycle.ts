@@ -35,9 +35,15 @@ export async function purgeExpiredShares(
 /** 启动时立即清理一次，此后按固定间隔清理；返回停止函数。定时器不阻止进程退出。 */
 export function startShareGc(store: ShareStore, files: ShareFiles): () => void {
   const run = (): void => {
-    void purgeExpiredShares(store, files).then((purged) => {
-      if (purged > 0) logInfo(`已清理 ${purged} 个过期分享`);
-    });
+    // 列出过期分享的数据库读取失败时 purgeExpiredShares 会整体拒绝；没有 catch 的拒绝会被 Node
+    // 当作未处理的拒绝而终止整个 Hub 进程，因此这里只记录日志，等下一轮重试。
+    void purgeExpiredShares(store, files)
+      .then((purged) => {
+        if (purged > 0) logInfo(`已清理 ${purged} 个过期分享`);
+      })
+      .catch((error: unknown) => {
+        logError("定期清理过期分享失败，将在下一轮重试", error);
+      });
   };
   run();
   const timer = setInterval(run, SHARE_GC_INTERVAL_MS);

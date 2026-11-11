@@ -193,7 +193,10 @@ import {
 } from "./desktopOAuthDeepLink.js";
 import { handleSecondInstanceWorkspaceRequest } from "./desktopSecondInstanceDeepLink.js";
 import { installFinderOpenFolderWorkflow } from "./desktopFinderOpenFolderWorkflow.js";
-import { installWindowsOpenFolderContextMenu } from "./desktopWindowsOpenFolderContextMenu.js";
+import {
+  createWindowsOpenFolderMenuController,
+  reconcileWindowsOpenFolderContextMenu,
+} from "./desktopWindowsOpenFolderContextMenu.js";
 import {
   createDeepLinkSingleInstanceData,
   extractWorkspaceOpenPath,
@@ -1047,6 +1050,28 @@ async function setAutoDownloadAndInstallUpdates(enabled: boolean) {
     }
   }
 }
+
+// Windows Explorer 右键菜单开关的唯一所有者：设置页切换、启动对账与语言变更都经由它读取期望状态。
+const windowsOpenFolderMenu = createWindowsOpenFolderMenuController({
+  platform: process.platform,
+  getMenuOptions: () => ({
+    executablePath: process.execPath,
+    argv: process.argv,
+    isDefaultApp: Boolean(process.defaultApp),
+    locale: currentApplicationLocale,
+  }),
+  persistEnabled: async (enabled) => {
+    await mainSettingService.update({ windowsExplorerContextMenuEnabled: enabled });
+  },
+  notifySettingsChanged: () => {
+    for (const win of getApplicationWindowsExcludingCuaIndicator()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(PlatformChannels.SettingsChanged);
+      }
+    }
+  },
+  logger,
+});
 
 async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"): Promise<void> {
   const selection = selectAppShutdownPolicy(activeAppShutdownKind, kind, process.platform);
@@ -1946,6 +1971,7 @@ app.whenReady().then(async () => {
     }
     closeToTrayOnWindows = bootstrapSettings.closeToTrayOnWindows ?? true;
     keepAwakeWhileRunning = bootstrapSettings.keepAwakeWhileRunning ?? false;
+    windowsOpenFolderMenu.syncEnabled(bootstrapSettings.windowsExplorerContextMenuEnabled ?? false);
     currentDesktopZoomLevel = clampDesktopZoomLevel(bootstrapSettings.desktopZoomLevel ?? 0);
     currentDesktopWindowSize = bootstrapSettings.desktopWindowSize;
     // 全局 keep-awake：启动时若设置已开，立刻持有 powerSaveBlocker，不必等设置变更事件。
@@ -1988,14 +2014,19 @@ app.whenReady().then(async () => {
     homeDir: app.getPath("home"),
     logger,
   });
-  await installWindowsOpenFolderContextMenu({
-    platform: process.platform,
-    executablePath: process.execPath,
-    argv: process.argv,
-    isDefaultApp: Boolean(process.defaultApp),
-    locale: currentApplicationLocale,
-    logger,
-  });
+  // 右键菜单只按设置对账：开启则刷新路径与文案；关闭则清理旧版本自动注册、且指向本安装的残留。
+  // 设置读取失败时无法判断用户意图，保持注册表原样；对账失败只记日志，不阻塞启动。
+  if (bootstrapSettings) {
+    void reconcileWindowsOpenFolderContextMenu({
+      platform: process.platform,
+      enabled: windowsOpenFolderMenu.isEnabled(),
+      executablePath: process.execPath,
+      argv: process.argv,
+      isDefaultApp: Boolean(process.defaultApp),
+      locale: currentApplicationLocale,
+      logger,
+    });
+  }
   try {
     await applyDesktopChromiumNetworkPolicies(session, bootstrapSettings ?? {}, logger);
   } catch (error) {
@@ -2134,15 +2165,18 @@ app.whenReady().then(async () => {
         logger,
       });
       // Windows Explorer 右键菜单是注册表持久项，renderer 切换语言不会自动刷新。
-      // 这里跟 macOS Finder Service 一样在 locale 变化时重写菜单文案，避免继续显示旧语言。
-      await installWindowsOpenFolderContextMenu({
-        platform: process.platform,
-        executablePath: process.execPath,
-        argv: process.argv,
-        isDefaultApp: Boolean(process.defaultApp),
-        locale: currentApplicationLocale,
-        logger,
-      });
+      // 仅在用户已开启菜单时重写文案；关闭状态下不借语言切换读写注册表。
+      if (windowsOpenFolderMenu.isEnabled()) {
+        await reconcileWindowsOpenFolderContextMenu({
+          platform: process.platform,
+          enabled: true,
+          executablePath: process.execPath,
+          argv: process.argv,
+          isDefaultApp: Boolean(process.defaultApp),
+          locale: currentApplicationLocale,
+          logger,
+        });
+      }
       configureDockMenu(
         () =>
           getDesktopMenuLabelByLocale(
@@ -2173,6 +2207,7 @@ app.whenReady().then(async () => {
     openUpdateStatusWindow,
     getAutoUpdatePreferences,
     setAutoDownloadAndInstallUpdates,
+    setWindowsExplorerContextMenuEnabled: (enabled) => windowsOpenFolderMenu.setEnabled(enabled),
     getDesktopSessionActivity: () => ({
       runningAgentSessionCount: getRunningAgentSessionCount(),
     }),

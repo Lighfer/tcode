@@ -40,6 +40,8 @@ export function createRuntimeModel(
     scope === "workspace"
       ? "other"
       : resolveModelRequestSessionTypeFromTaskType(runtime.config.taskType),
+    // 工作区级请求不属于任何会话，即使借用会话 runtime 也不带会话归属。
+    scope === "session",
     retryBudget,
   );
 }
@@ -53,11 +55,15 @@ export function createRuntimeModel(
  * 调用点全部绕过了闸门——实测场景下治理器看不见三分之二的 429。现在这两个字段在句柄
  * 工厂绑定一次；`withModelInvocationContext` 的合并顺序让本层压过调用层，没有逐调用退出口：
  * 想不受闸门约束的 runtime 本来就不带准入端口。
+ *
+ * 会话归属（根会话 ID 与所属项目名）同样回答「谁在调」，但它每次请求前才从端口读取：
+ * 项目名随用户的下一条命令变化，而模型句柄会跨多次请求复用，不能在句柄创建时固定。
  */
 function withRuntimeInvocationLayer(
   runtime: AgentRuntimeInternal,
   model: Model,
   sessionType: ModelRequestSessionType,
+  withSessionIdentity: boolean,
   retryBudget?: ModelRetryBudget,
 ): Model {
   const layer: ModelInvocationContext = {
@@ -70,7 +76,12 @@ function withRuntimeInvocationLayer(
       ? {}
       : { modelRequestAdmission: runtime.modelRequestAdmission }),
   };
-  return withModelInvocationContext(model, () => layer);
+  return withModelInvocationContext(model, () => {
+    const sessionIdentity = withSessionIdentity
+      ? runtime.sessionRequestIdentityPort?.resolve()
+      : undefined;
+    return sessionIdentity ? { ...layer, sessionIdentity } : layer;
+  });
 }
 
 export function withModelInvocationContext(

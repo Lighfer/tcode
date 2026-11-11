@@ -1973,6 +1973,11 @@ export function createLocalServices(options: {
         ...target,
         taskId: target.sessionId,
       }).additionalDirectories,
+    resolveSessionProjectName: async (target) =>
+      (await projectStorage.repository()).resolveSessionDirectories({
+        ...target,
+        taskId: target.sessionId,
+      }).projectName ?? null,
     resolveAutomationProject: async (target) => {
       const repository = await projectStorage.repository();
       if (target.targetTaskId) {

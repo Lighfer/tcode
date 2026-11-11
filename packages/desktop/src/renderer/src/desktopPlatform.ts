@@ -144,6 +144,10 @@ export function createDesktopPlatform(options: {
       Promise.resolve({ autoDownloadAndInstallUpdates: false }),
     setAutoDownloadAndInstallUpdates: (enabled) =>
       window.tcode.setAutoDownloadAndInstallUpdates?.(enabled) ?? Promise.resolve(),
+    // 没有 preload 桥时视为当前环境不支持，必须返回可识别的失败（不带原因，由界面给出本地化提示），不能假装成功。
+    setWindowsExplorerContextMenuEnabled: (enabled) =>
+      window.tcode.setWindowsExplorerContextMenuEnabled?.(enabled) ??
+      Promise.resolve({ success: false }),
     getDesktopSessionActivity: () =>
       window.tcode.getDesktopSessionActivity?.() ??
       Promise.resolve({ runningAgentSessionCount: 0 }),

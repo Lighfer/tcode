@@ -1,10 +1,26 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { SQLInputValue } from "node:sqlite";
+import { yieldToEventLoop } from "../eventLoop.js";
 import type { HubDatabase } from "./database.js";
 
 export const TERMINAL_ONLINE_WINDOW_MS = 45_000;
 const DAY_MS = 86_400_000;
+/**
+ * 删除终端时，用量明细与按日汇总行各自单批删除的行数。一批的删除本身约 30 到 80 毫秒（含索引维护），
+ * 提交时触发的 WAL 检查点会再增加数十到数百毫秒，库越大越明显；批间让出事件循环，
+ * 避免一次同步删除几万行阻塞所有请求。
+ */
+export const USAGE_DELETE_BATCH_ROWS = 500;
+/**
+ * 汇总表以完整主键存放、没有 rowid，用主键的行值匹配「该终端的一批行」：
+ * 子查询走 usage_daily_terminal 索引取一批主键，外层按主键逐行删除。
+ */
+const DELETE_ROLLUP_BATCH_SQL = `DELETE FROM usage_daily
+  WHERE (day, terminal_id, platform, app_version, provider_id, model_id) IN (
+    SELECT day, terminal_id, platform, app_version, provider_id, model_id
+    FROM usage_daily WHERE terminal_id = ? LIMIT ?
+  )`;
 /** 安装标识与 Hub 实例标识共用的随机 UUID 小写格式。 */
 export const TERMINAL_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -53,7 +69,23 @@ export interface TerminalRemovalSummary {
   readonly deliveries: number;
 }
 
+interface TerminalStoreOptions {
+  /** 终端登记总数上限；0 或缺省表示不限制。达到上限后只拒绝新的安装标识，已登记终端不受影响。 */
+  readonly maxTerminals?: number;
+}
+
 export class TerminalInputError extends Error {}
+/** 终端数量已达上限，拒绝登记新的安装标识；异常信息带上限与当前数量，便于管理员判断是否需要清理或调高。 */
+export class TerminalCapacityError extends Error {
+  constructor(
+    readonly current: number,
+    readonly limit: number,
+  ) {
+    super(
+      `终端登记数量已达上限 ${limit}（当前 ${current}），不能登记新终端；请联系 Hub 管理员清理离线终端或调高 HUB_MAX_TERMINALS`,
+    );
+  }
+}
 export class TerminalCredentialError extends Error {
   constructor() {
     super("终端凭据不匹配");
@@ -127,9 +159,21 @@ function toInfo(row: TerminalRow, now: number): HubTerminalInfo {
   };
 }
 
-/** 最小终端登记：只保存明确的运维字段，凭据仅存摘要，IP 来自 HTTP 连接而非客户端载荷。 */
+/**
+ * 最小终端登记：只保存明确的运维字段，凭据仅存摘要，IP 来自 HTTP 连接而非客户端载荷。
+ * 删除与清理是唯一的异步写入路径：任务串行执行，批间让出事件循环，其余方法保持同步。
+ */
 export class TerminalStore {
-  constructor(private readonly db: HubDatabase) {}
+  /** 删除与清理的串行队列；单个任务失败只影响它自己，后续任务照常执行。 */
+  private removalQueue: Promise<unknown> = Promise.resolve();
+  private readonly maxTerminals: number;
+
+  constructor(
+    private readonly db: HubDatabase,
+    options: TerminalStoreOptions = {},
+  ) {
+    this.maxTerminals = options.maxTerminals ?? 0;
+  }
 
   sync(input: TerminalSyncInput, peerAddress: string | null, now = Date.now()): HubTerminalInfo {
     validateTerminalSyncInput(input);
@@ -141,6 +185,7 @@ export class TerminalStore {
     ) {
       throw new TerminalCredentialError();
     }
+    if (!current) this.assertCapacity();
     const address = peerAddress?.replace(/^::ffff:/u, "") ?? null;
     const ipAddress = address && isIP(address) ? address : null;
     const firstSeenAt = current?.first_seen_at ?? now;
@@ -190,35 +235,57 @@ export class TerminalStore {
   }
 
   /**
-   * 删除指定安装标识的离线终端及其用量明细；`dryRun` 只统计。不存在的标识跳过，含在线终端时整体拒绝。
-   * 在线检查与删除在同一次同步调用内完成，期间不会有心跳写入插进来。
+   * 删除指定安装标识的离线终端及其用量明细；`dryRun` 只统计。不存在的标识跳过，含在线终端时整体拒绝（拒绝为 Promise 失败）。
+   * 在线检查与选中终端在任务开始时同步完成，之后的分批删除不再重复检查。
    */
-  removeByIds(ids: readonly string[], dryRun: boolean, now = Date.now()): TerminalRemovalSummary {
-    const unique = [...new Set(ids)];
-    const placeholders = unique.map(() => "?").join(", ");
-    const onlineIds = this.db
-      .prepare(
-        `SELECT id FROM terminals WHERE id IN (${placeholders}) AND last_seen_at >= ? ORDER BY id`,
-      )
-      .all(...unique, now - TERMINAL_ONLINE_WINDOW_MS) as { id: string }[];
-    if (onlineIds.length > 0) throw new TerminalOnlineError(onlineIds.map((row) => row.id));
-    return this.removeWhere(`id IN (${placeholders})`, unique, dryRun);
+  removeByIds(
+    ids: readonly string[],
+    dryRun: boolean,
+    now = Date.now(),
+  ): Promise<TerminalRemovalSummary> {
+    return this.serializeRemoval(() => {
+      const unique = [...new Set(ids)];
+      const placeholders = unique.map(() => "?").join(", ");
+      const onlineIds = this.db
+        .prepare(
+          `SELECT id FROM terminals WHERE id IN (${placeholders}) AND last_seen_at >= ? ORDER BY id`,
+        )
+        .all(...unique, now - TERMINAL_ONLINE_WINDOW_MS) as { id: string }[];
+      if (onlineIds.length > 0) throw new TerminalOnlineError(onlineIds.map((row) => row.id));
+      return this.removeWhere(`id IN (${placeholders})`, unique, dryRun);
+    });
   }
 
   /** 清理超过指定天数没有连接的终端；在线窗口只有 45 秒，选中范围天然不含在线终端。 */
-  removeStale(offlineDays: number, dryRun: boolean, now = Date.now()): TerminalRemovalSummary {
-    return this.removeWhere("last_seen_at < ?", [now - offlineDays * DAY_MS], dryRun);
+  removeStale(
+    offlineDays: number,
+    dryRun: boolean,
+    now = Date.now(),
+  ): Promise<TerminalRemovalSummary> {
+    return this.serializeRemoval(() =>
+      this.removeWhere("last_seen_at < ?", [now - offlineDays * DAY_MS], dryRun),
+    );
+  }
+
+  /** 把删除任务接到串行队列尾部：两次清理不交错，前一个任务失败也不阻塞后一个。 */
+  private serializeRemoval<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.removalQueue.then(task);
+    this.removalQueue = result.catch(() => undefined);
+    return result;
   }
 
   /**
-   * 用量明细引用终端且没有级联，必须先于终端删除；消息送达记录由外键级联清理，消息本身保留。
-   * 数量统计与删除条件相同，因此预览与实际删除一致。
+   * 选中的终端在开始时一次确定，之后逐个删除：先分批删除其用量明细，再分批删除其按日汇总行，每批一个事务，批间让出事件循环；
+   * 终端行最后删除，因此中途失败或进程退出只留下「明细或汇总变少的终端」，不会留下没有终端的明细与汇总，重新执行即可继续。
+   * 汇总行的数量与「日期 × 模型」的组合数相关，重度终端可达数千行，且每行要维护四棵 B 树；
+   * 若全部放进删除终端行的最后一个事务，它的提交（含 WAL 检查点）会占用事件循环约一秒（本机实测），所以同样分批。
+   * 消息送达记录由外键级联清理，消息本身保留。数量统计与选中条件相同，因此预览与实际删除一致。
    */
-  private removeWhere(
+  private async removeWhere(
     where: string,
     params: SQLInputValue[],
     dryRun: boolean,
-  ): TerminalRemovalSummary {
+  ): Promise<TerminalRemovalSummary> {
     const selected = `SELECT id FROM terminals WHERE ${where}`;
     const count = (sql: string) => (this.db.prepare(sql).get(...params) as { n: number }).n;
     const summary: TerminalRemovalSummary = {
@@ -231,16 +298,54 @@ export class TerminalStore {
       ),
     };
     if (dryRun || summary.terminals === 0) return summary;
+
+    const ids = (this.db.prepare(`${selected} ORDER BY id`).all(...params) as { id: string }[]).map(
+      (row) => row.id,
+    );
+    const deleteBatch = this.db.prepare(
+      "DELETE FROM client_usage WHERE rowid IN (SELECT rowid FROM client_usage WHERE terminal_id = ? LIMIT ?)",
+    );
+    const deleteRollupBatch = this.db.prepare(DELETE_ROLLUP_BATCH_SQL);
+    for (const id of ids) {
+      for (const batch of [deleteBatch, deleteRollupBatch]) {
+        for (;;) {
+          const { changes } = batch.run(id, USAGE_DELETE_BATCH_ROWS);
+          await yieldToEventLoop();
+          // 不足一批说明该终端的这类行已删完；刚好整批时再试一次，空批结束循环。
+          if (Number(changes) < USAGE_DELETE_BATCH_ROWS) break;
+        }
+      }
+      this.deleteTerminalRow(id);
+    }
+    return summary;
+  }
+
+  /**
+   * 在一个事务里删除批间新到的残留明细与汇总行，再删除终端行：明细与汇总都引用终端且没有级联，终端行必须最后删除。
+   * 先删明细、后删汇总：进程在中途退出时，终端仍在，汇总至多多出已删明细对应的历史，不会留下「明细还在、汇总已被删」的状态
+   * （那种状态下，同一事件的更高 revision 会因找不到汇总行而写入失败）。
+   * 该终端在重新删除前再次上报已被删明细的事件会被当作新事件累加，重新执行同一删除即可清除。
+   */
+  private deleteTerminalRow(id: string): void {
     this.db.exec("BEGIN");
     try {
-      this.db.prepare(`DELETE FROM client_usage WHERE terminal_id IN (${selected})`).run(...params);
-      this.db.prepare(`DELETE FROM terminals WHERE ${where}`).run(...params);
+      this.db.prepare("DELETE FROM client_usage WHERE terminal_id = ?").run(id);
+      this.db.prepare("DELETE FROM usage_daily WHERE terminal_id = ?").run(id);
+      this.db.prepare("DELETE FROM terminals WHERE id = ?").run(id);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
-    return summary;
+  }
+
+  /** 只在登记新终端时检查；已登记终端的心跳不查数量，保持高频路径只有一次主键读取。 */
+  private assertCapacity(): void {
+    if (this.maxTerminals <= 0) return;
+    const { total } = this.db.prepare("SELECT COUNT(*) AS total FROM terminals").get() as {
+      total: number;
+    };
+    if (total >= this.maxTerminals) throw new TerminalCapacityError(total, this.maxTerminals);
   }
 
   private find(id: string): TerminalRow | undefined {

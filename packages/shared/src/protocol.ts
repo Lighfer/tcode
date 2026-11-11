@@ -287,6 +287,12 @@ export interface AppSettings {
   closeToTrayOnWindows?: boolean;
   /** 存在执行中的闲时任务时阻止系统闲置休眠（手动开关，防不了合盖）。 */
   keepAwakeWhileRunning?: boolean;
+  /**
+   * Windows 资源管理器右键菜单「在TCode中打开」是否注册到当前用户注册表。
+   * 默认关闭；仅 Windows 桌面端使用，由 Main 在设置页切换时写入，规则见
+   * packages/desktop/src/main/desktop-explorer-context-menu.spec.md。
+   */
+  windowsExplorerContextMenuEnabled?: boolean;
   /** Windows 关闭到托盘默认值是否已执行过一次性迁移；只用于设置迁移，不参与业务判断。 */
   closeToTrayOnWindowsMigrationInitialized?: boolean;
   /**

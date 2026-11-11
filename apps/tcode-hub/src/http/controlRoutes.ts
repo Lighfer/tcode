@@ -4,7 +4,12 @@ import { ControlInputError } from "../control/controlInput.js";
 import type { ControlSyncInput } from "../control/controlInput.js";
 import type { HubContext } from "../context.js";
 import { HubMessageInputError } from "../store/hubMessages.js";
-import { TerminalCredentialError, TerminalInputError } from "../store/terminals.js";
+import {
+  TerminalCapacityError,
+  TerminalCredentialError,
+  TerminalInputError,
+} from "../store/terminals.js";
+import { logTerminalCapacityRejection } from "./clientRateLimit.js";
 import { errorEnvelope, okEnvelope } from "./envelope.js";
 import { projectClientModelSnapshot } from "./modelConfigProjection.js";
 
@@ -71,6 +76,10 @@ export function registerControlRoutes(app: Hono, hub: HubContext): void {
         return c.json(errorEnvelope(error.status, error.message), error.status);
       if (error instanceof TerminalCredentialError)
         return c.json(errorEnvelope(403, error.message), 403);
+      if (error instanceof TerminalCapacityError) {
+        logTerminalCapacityRejection(error);
+        return c.json(errorEnvelope(503, error.message), 503);
+      }
       if (
         error instanceof ControlInputError ||
         error instanceof TerminalInputError ||

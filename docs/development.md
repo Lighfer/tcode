@@ -130,7 +130,10 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
 | Web 开发                 | `pnpm dev:web`                                                                                     |
 | Hub 本地运行             | `pnpm --dir apps/tcode-hub bundle`，再 `HUB_DATA_DIR=<仓库外目录> pnpm --dir apps/tcode-hub start` |
 
-- `pnpm dev:desktop` 使用真实数据目录（`~/.tcode`）。调试会改动数据的功能时先设置 `TCODE_DATA_BASE_DIR`。
+- `pnpm dev:desktop` 使用真实数据目录（`~/.tcode`）。调试会改动数据的功能时先设置 `TCODE_DATA_BASE_DIR`，
+  数据落在其下的 `.tcode/`。应用设置文件 `setting.json` 不跟随该变量，固定写在 `TCODE_DESKTOP_HOME_DIR`、`HOME`、
+  `USERPROFILE` 依次取到的用户目录下的 `.tcode/v2/`（见 `packages/services/src/setting/settingService.ts`）。
+  调试设置项（例如 Windows 资源管理器右键菜单开关）时同时设置 `TCODE_DESKTOP_HOME_DIR`，否则会改写真实设置。
 - 让客户端连本地 Hub：启动前设置 `TCODE_BASE_URL=http://127.0.0.1:51234`。运行时环境变量优先于内置默认值
   （打包后的应用已实测；开发态同一解析函数，未单独实测）。
 - Hub 的数据目录建议放在仓库外。`.gitignore` 只忽略默认位置 `apps/tcode-hub/data/`，

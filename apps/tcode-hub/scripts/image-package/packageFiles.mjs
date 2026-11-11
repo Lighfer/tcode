@@ -99,6 +99,9 @@ export function renderReadme({ version, platform }) {
 
 三、常用操作（均在部署目录执行）
   - 查看日志：docker compose logs -f tcode-hub
+    健康检查、控制同步与用量上报成功时只每分钟汇总一行「运行状态」，失败时仍逐条记录；
+    compose.yaml 已把容器日志限制为单文件 20 MB、最多 5 个文件，部署目录中的旧 compose.yaml
+    不会自动获得这项限制，升级时按「四、升级」里的比对步骤更新。
   - 发布自动更新：把安装包与 .blockmap 放进 data/static/，最后放 latest.yml。
   - 管理命令：docker compose exec tcode-hub node hub.mjs <命令>
     常用命令：plugin add、skill build、skill import、scenes import、config set、share list、doctor。
@@ -113,6 +116,9 @@ export function renderReadme({ version, platform }) {
   不要在别的目录执行 docker compose up -d：compose.yaml 使用固定容器名 tcode-hub，
   在别处启动会因容器名冲突而失败，这是有意的保护，避免误把数据目录切换到另一个位置。
   数据库迁移只增不减，因此不能降级到更低版本的镜像。
+  含按日汇总表的版本首次启动要读取并汇总全部用量明细，耗时随明细行数增长（本机 40 万行约 8 秒，数据库文件增大约 150 MB，
+  迁移期间 WAL 另占约 150 MB，升级前预留约 300 MB 空间）；
+  这段时间 Hub 尚未监听端口，请不要因为暂时连不上而重复重启容器。
 
 五、备份
   执行 docker compose stop tcode-hub 后复制整个 data 目录。数据库使用 WAL，

@@ -258,6 +258,9 @@ export function createChildClientPorts(
       ...(this.providerRuntimeHeadersPort === undefined
         ? {}
         : { providerRuntimeHeadersPort: this.providerRuntimeHeadersPort }),
+      ...(this.sessionRequestIdentityPort === undefined
+        ? {}
+        : { sessionRequestIdentityPort: this.sessionRequestIdentityPort }),
     },
     { ...context, parentSessionId: this.sessionId },
   );

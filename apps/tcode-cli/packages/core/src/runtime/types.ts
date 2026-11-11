@@ -17,6 +17,7 @@ import type {
   ModelRequestAuth,
   ModelRequestDependencies,
   ModelSelection,
+  ModelSessionIdentity,
   PluginReferenceCatalog,
   ResolvedUserInstructions,
   StableForkGoalBoundaryMetadata,
@@ -344,6 +345,8 @@ export interface AgentRuntimeDeps {
   resolveEffectiveModelSelection?: (selection: ModelSelection) => EffectiveModelSelectionResult;
   modelIoDir?: string;
   providerRuntimeHeadersPort?: ProviderRuntimeHeadersPort;
+  /** 会话级模型请求的归属来源；缺省（独立 CLI、没有宿主）时请求不带会话与项目归属。 */
+  sessionRequestIdentityPort?: SessionRequestIdentityPort;
   permissionService?: PermissionService;
   permissionBroker?: PermissionBrokerPort;
   toolScheduler?: ToolScheduler;
@@ -437,6 +440,17 @@ export interface ProviderRuntimeHeadersPort {
     headersApplied: boolean;
     requestAuth?: ModelRequestAuth;
   }>;
+}
+
+/**
+ * 会话级模型请求的归属来源（根会话 ID 与所属项目名）。
+ *
+ * `resolve` 在每次模型请求发出前调用，因为项目名可能随用户的下一条命令变化，不能在创建 runtime 时固定。
+ * 子 runtime 直接沿用父端口，归属始终是根会话的值（与 providerRuntimeHeadersPort 的路由身份一致），
+ * 不使用子会话自己的账本 ID。返回 undefined 表示当前没有可用的归属。
+ */
+export interface SessionRequestIdentityPort {
+  resolve(): ModelSessionIdentity | undefined;
 }
 
 export interface TurnResult {

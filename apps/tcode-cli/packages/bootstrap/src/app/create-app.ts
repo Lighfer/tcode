@@ -862,6 +862,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       modelFactory,
       modelIoDir,
       providerRuntimeHeadersPort: options.providerRuntimeHeadersPort,
+      sessionRequestIdentityPort: options.sessionRequestIdentityPort,
       resolveEffectiveModelSelection: options.resolveEffectiveModelSelection,
       isRemoteWorkspace: () =>
         isRemoteWorkspaceIdentity(runtimeConfig.memory?.workspaceIdentity ?? ""),

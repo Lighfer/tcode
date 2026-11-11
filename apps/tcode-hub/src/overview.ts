@@ -51,7 +51,7 @@ export async function collectHubOverview(hub: HubContext): Promise<HubOverview> 
       scenes: hub.scenes.list().length,
       providerPresets: hub.providerPresets.count(),
       plugins: hub.plugins.list().length,
-      shares: hub.shares.listConfirmed().length,
+      shares: hub.shares.countConfirmed(),
       configOverrides: Object.keys(hub.clientConfigs.overrides()).length,
     },
     updateMetadataFiles: await listUpdateMetadataFiles(hub.paths.staticDir),

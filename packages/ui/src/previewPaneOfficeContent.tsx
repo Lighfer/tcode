@@ -75,7 +75,6 @@ export function PreviewPaneOfficeContent({
   loading,
   onOpenBrowserUrl,
   preview,
-  resolvedTheme,
   sourcePath,
 }: {
   error: string | null;
@@ -83,7 +82,6 @@ export function PreviewPaneOfficeContent({
   loading: boolean;
   onOpenBrowserUrl?: (url: string) => void;
   preview: FileBinaryPreview | null;
-  resolvedTheme: "light" | "dark";
   sourcePath: string;
 }) {
   const { intl } = useTCodeIntl();
@@ -114,7 +112,6 @@ export function PreviewPaneOfficeContent({
           <LazyXlsxContent
             buffer={buffer}
             errorMessage={errorMessage}
-            isDark={resolvedTheme === "dark"}
             onOpenBrowserUrl={onOpenBrowserUrl}
             sourcePath={sourcePath}
           />

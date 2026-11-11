@@ -21,6 +21,7 @@ export type {
   ProviderRuntimeHeadersPort,
   ResumeSessionOptions,
   ResumeSessionResult,
+  SessionRequestIdentityPort,
   StopActiveForegroundExecutionOptions,
   StopActiveForegroundExecutionResult,
   TurnResult,

@@ -18,6 +18,7 @@ import { parseWorkbenchSessionDragPayload } from "@/v4/workbenchDragDrop.js";
 import { ProjectTaskList } from "./ProjectTaskList.js";
 import { useProjectDirectory } from "./ProjectDirectoryProvider.js";
 import type { LogicalProjectsProps, ProjectSourceSnapshot } from "./contract.js";
+import { PROJECT_NODE_INITIAL_TASK_COUNT } from "./projectTaskVisibility.js";
 
 const PROJECT_DRAG = "application/x-tcode-project";
 
@@ -307,7 +308,14 @@ export function ProjectNode({
           {msg("project.primaryMissing")}
         </p>
       ) : null}
-      {open ? <ProjectTaskList {...props} snapshot={snapshot} tasks={tasks} /> : null}
+      {open ? (
+        <ProjectTaskList
+          {...props}
+          snapshot={snapshot}
+          tasks={tasks}
+          initialVisibleCount={PROJECT_NODE_INITIAL_TASK_COUNT}
+        />
+      ) : null}
     </li>
   );
 }

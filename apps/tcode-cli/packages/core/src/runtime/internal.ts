@@ -45,6 +45,7 @@ import type {
   BackgroundTaskNotificationSealReason,
   PendingModelChangeTimeline,
   ProviderRuntimeHeadersPort,
+  SessionRequestIdentityPort,
   MainTurnCacheHitAggregate,
   RuntimeTurnFileChangeMap,
 } from "./types.js";
@@ -85,6 +86,7 @@ export interface AgentRuntimeInternal
   modelFactory: AgentRuntimeDeps["modelFactory"];
   modelIoDir?: string;
   providerRuntimeHeadersPort?: ProviderRuntimeHeadersPort;
+  sessionRequestIdentityPort?: SessionRequestIdentityPort;
   browserControlPort?: AgentRuntimeDeps["browserControlPort"];
   modelRequestAdmission?: AgentRuntimeDeps["modelRequestAdmission"];
   sessionModelSelection: ModelSelection | undefined;

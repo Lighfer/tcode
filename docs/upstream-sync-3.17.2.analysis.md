@@ -504,7 +504,7 @@ TCode HEAD `cd0847826dea0d1202053ded2ee5d0054a7d5646`，版本0.0.17；本轮fre
 
 本地：`packages/ui/src/root/useRootWorkspaceActions.ts:448`；`packages/services/src/project-storage/repository.ts:197`；`packages/ui/src/root/useRootWorkspaceActions.ts:452`。
 
-采用与适配：本地已有0命中创建/1命中复用/多命中未归类，保留这些契约；采用官方reuseExistingRoot在仓库单事务查建，适配多root/同root多项目歧义，不取官方首匹配擅选。
+采用与适配：本地已有0命中创建/1命中复用/多命中未归类，保留这些契约；采用官方reuseExistingRoot在仓库单事务查建，适配多root/同root多项目歧义，不取官方首匹配擅选。冷启动传入`--open-workspace`（或deep link）的目录与跨窗口激活原先只开tab不查建项目，现与其他目录入口共用`handleSelectProject`接纳，规则见`packages/services/src/project/project.spec.md`。
 
 定制关系/纠正：旧稿把原子性降为可选。两窗口同时0命中后分别创建是已识别竞争窗口，应本轮纳入官方原子查建，不能只用单窗口路径称完全覆盖。
 

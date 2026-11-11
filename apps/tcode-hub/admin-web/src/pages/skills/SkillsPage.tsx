@@ -6,7 +6,7 @@ import { DataState } from "../../components/DataState.js";
 import { PageHeader } from "../../components/PageHeader.js";
 import { RefreshButton } from "../../components/RefreshButton.js";
 import { useAsync } from "../../hooks/useAsync.js";
-import { useInterval } from "../../hooks/useInterval.js";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh.js";
 import { DraftsPanel } from "./DraftsPanel.js";
 import { PublishedPanel } from "./PublishedPanel.js";
 import { SourcesPanel } from "./SourcesPanel.js";
@@ -21,7 +21,7 @@ export function SkillsPage() {
   const [uploading, setUploading] = useState(false);
 
   const preparing = state.data?.jobs.some((job) => job.status === "preparing") ?? false;
-  useInterval(state.reload, preparing ? PREPARING_POLL_MS : undefined);
+  useAutoRefresh(state.reload, preparing ? PREPARING_POLL_MS : undefined, state.loading);
 
   return (
     <>

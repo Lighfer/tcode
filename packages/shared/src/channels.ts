@@ -70,6 +70,7 @@ import type {
   DesktopWindowChromeState,
   WindowControlsOverlayMetrics,
   WindowControlsOverlayReadyPayload,
+  WindowsExplorerContextMenuResult,
 } from "./platform.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
 import type {
@@ -406,6 +407,8 @@ export const PlatformChannels = {
   GetAutoUpdatePreferences: "tcode:get-auto-update-preferences",
   /** Renderer → Main：写入“自动下载并安装更新”偏好 */
   SetAutoDownloadAndInstallUpdates: "tcode:set-auto-download-and-install-updates",
+  /** Renderer → Main：开启或关闭 Windows 资源管理器右键菜单「在TCode中打开」，成功后由 Main 写入设置 */
+  SetWindowsExplorerContextMenuEnabled: "tcode:set-windows-explorer-context-menu-enabled",
   /** Renderer → Main：查询桌面端正在运行的会话数量 */
   GetDesktopSessionActivity: "tcode:get-desktop-session-activity",
   /** Renderer → Main：读取当前窗口页面缩放档位 */
@@ -1122,6 +1125,10 @@ export interface PlatformChannelMap {
   [PlatformChannels.SetAutoDownloadAndInstallUpdates]: {
     request: boolean;
     response: void;
+  };
+  [PlatformChannels.SetWindowsExplorerContextMenuEnabled]: {
+    request: boolean;
+    response: WindowsExplorerContextMenuResult;
   };
   [PlatformChannels.SettingsChanged]: {
     request: void;

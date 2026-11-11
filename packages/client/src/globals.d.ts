@@ -319,6 +319,10 @@ declare global {
       }>;
       /** 写入“自动下载并安装更新”偏好 */
       setAutoDownloadAndInstallUpdates?(enabled: boolean): Promise<void>;
+      /** 开启或关闭 Windows 资源管理器右键菜单「在TCode中打开」 */
+      setWindowsExplorerContextMenuEnabled?(
+        enabled: boolean,
+      ): Promise<import("@tcode/shared").WindowsExplorerContextMenuResult>;
       /** 跳过当前已发现的更新版本 */
       skipUpdateVersion?(version: string): Promise<void>;
       /** 注册应用语言变化，返回 disposer */

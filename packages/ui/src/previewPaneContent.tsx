@@ -332,7 +332,6 @@ export function PreviewPaneContent({
         loading={loadingOfficePreview}
         onOpenBrowserUrl={onOpenBrowserUrl}
         preview={officePreview}
-        resolvedTheme={resolvedTheme}
         sourcePath={source.path}
       />
     );

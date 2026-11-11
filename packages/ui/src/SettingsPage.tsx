@@ -31,6 +31,8 @@ import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import type { UserInfo } from "@/lib/userInfo.js";
 import { getPathLeaf } from "@/lib/path.js";
+import { getErrorMessage } from "@/lib/errorMessage.js";
+import { logger } from "@/logger.js";
 import {
   addPendingSettingsSectionListener,
   clearPendingSettingsPluginOrigin,
@@ -309,7 +311,11 @@ export function SettingsPage({
   const services = useServices();
   const onboardingRecordService = services.onboardingRecordService;
   const localHostServices = useBaseWorkspaceServices();
-  const { settings: sharedSettings, update: updateSharedSettings } = useSettings();
+  const {
+    settings: sharedSettings,
+    update: updateSharedSettings,
+    refresh: refreshSharedSettings,
+  } = useSettings();
   const memoryWorkspaceDisplayNames = useMemo(() => {
     const names = new Set<string>();
     // Memory Scope 的项目顺序以 settings.json recentProjects 为准；打开中的
@@ -346,6 +352,7 @@ export function SettingsPage({
   const [taskAutoArchiveEnabled, setTaskAutoArchiveEnabled] = useState(false);
   const [taskAutoArchiveOlderThanDays, setTaskAutoArchiveOlderThanDays] = useState(7);
   const [closeToTrayOnWindows, setCloseToTrayOnWindows] = useState(true);
+  const [windowsExplorerContextMenuPending, setWindowsExplorerContextMenuPending] = useState(false);
   const [
     desktopChromiumHardwareAccelerationEnabled,
     setDesktopChromiumHardwareAccelerationEnabled,
@@ -717,6 +724,52 @@ export function SettingsPage({
       setCloseToTrayOnWindows(enabled);
     },
     [services.settingService, platform],
+  );
+  // 右键菜单开关的取值来自共享设置快照，唯一写入者是 Main：
+  // 它先改注册表，成功后才写设置并广播，所以失败时开关自然保持原状，这里只负责提示原因。
+  const handleWindowsExplorerContextMenuChange = useCallback(
+    async (enabled: boolean) => {
+      setWindowsExplorerContextMenuPending(true);
+      try {
+        await runSettingsActionAsync({
+          featureId: "settings.desktop",
+          action: "toggle_windows_explorer_context_menu",
+          trigger: "switch",
+          operation: async () => {
+            const result = await platform.setWindowsExplorerContextMenuEnabled?.(enabled);
+            if (!result?.success) {
+              throw new Error(
+                result?.error ??
+                  intl.formatMessage({ id: "settings.windowsExplorerContextMenuUnsupported" }),
+              );
+            }
+            await refreshSharedSettings();
+          },
+          completed: {
+            resultSource: "platform_result",
+            stateAfter: enabled ? "enabled" : "disabled",
+          },
+          failureStage: "registry_commit",
+        });
+      } catch (error) {
+        const reason = getErrorMessage(error);
+        logger.warn("[settings] 切换资源管理器右键菜单失败", { enabled, error: reason });
+        toast(
+          intl.formatMessage(
+            {
+              id: enabled
+                ? "settings.windowsExplorerContextMenuEnableFailed"
+                : "settings.windowsExplorerContextMenuDisableFailed",
+            },
+            { reason },
+          ),
+          { variant: "warning" },
+        );
+      } finally {
+        setWindowsExplorerContextMenuPending(false);
+      }
+    },
+    [intl, platform, refreshSharedSettings],
   );
   // keep-awake：走 useSettings 统一写盘 + syncAppSettings，和 Automations/创建页入口共享同一状态源。
   const handleKeepAwakeWhileRunningChange = useCallback(
@@ -1287,6 +1340,10 @@ export function SettingsPage({
                               notificationEnabled={notificationEnabled}
                               notificationSoundEnabled={notificationSoundEnabled}
                               closeToTrayOnWindows={closeToTrayOnWindows}
+                              windowsExplorerContextMenuEnabled={
+                                sharedSettings?.windowsExplorerContextMenuEnabled ?? false
+                              }
+                              windowsExplorerContextMenuPending={windowsExplorerContextMenuPending}
                               keepAwakeWhileRunning={sharedSettings?.keepAwakeWhileRunning ?? false}
                               desktopChromiumHardwareAccelerationEnabled={
                                 desktopChromiumHardwareAccelerationEnabled
@@ -1368,6 +1425,9 @@ export function SettingsPage({
                                 handleTaskAutoArchiveOlderThanDaysChange
                               }
                               onCloseToTrayOnWindowsChange={handleCloseToTrayOnWindowsChange}
+                              onWindowsExplorerContextMenuChange={
+                                handleWindowsExplorerContextMenuChange
+                              }
                               onKeepAwakeWhileRunningChange={handleKeepAwakeWhileRunningChange}
                               onDesktopChromiumHardwareAccelerationChange={
                                 handleDesktopChromiumHardwareAccelerationChange

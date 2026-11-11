@@ -123,16 +123,21 @@ function XlsxPreviewError({
   );
 }
 
+/**
+ * 只读渲染 Excel 文件。表格区域固定使用浅色，不接收应用主题。
+ *
+ * react-xlsx 的深色模式会把没有填充色的单元格画成近黑色，而有显式填充的单元格保持文件原色，
+ * 深色主题下的预览因此与文件在 Excel 中的样子不符；不传 `isDark` 即使用库的浅色默认值。
+ * 工作表页签栏不属于表格内容，仍使用应用主题色。
+ */
 export function PreviewPaneOfficeXlsxContent({
   buffer,
   errorMessage,
-  isDark,
   onOpenBrowserUrl,
   sourcePath,
 }: {
   buffer: ArrayBuffer;
   errorMessage: string;
-  isDark: boolean;
   onOpenBrowserUrl?: (url: string) => void;
   sourcePath: string;
 }) {
@@ -162,7 +167,6 @@ export function PreviewPaneOfficeXlsxContent({
         file={buffer}
         fileName={sourcePath}
         height="100%"
-        isDark={isDark}
         readOnly
         rounded={false}
         showDefaultToolbar={false}

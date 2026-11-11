@@ -2008,6 +2008,12 @@ const zhCN: Record<string, string> = {
   "settings.closeToTrayOnWindows": "关闭窗口时隐藏到托盘",
   "settings.closeToTrayOnWindowsDescription":
     "仅 Windows 生效。点击关闭按钮或关闭窗口快捷键时隐藏窗口，托盘中的退出仍会完全退出应用。",
+  "settings.windowsExplorerContextMenu": "资源管理器右键菜单",
+  "settings.windowsExplorerContextMenuDescription":
+    "在文件夹和磁盘的右键菜单中加入「在TCode中打开」，选择后打开对应项目；没有对应项目时，自动以文件夹名创建。仅 Windows 生效，关闭后移除该菜单。",
+  "settings.windowsExplorerContextMenuEnableFailed": "无法开启资源管理器右键菜单：{reason}",
+  "settings.windowsExplorerContextMenuDisableFailed": "无法关闭资源管理器右键菜单：{reason}",
+  "settings.windowsExplorerContextMenuUnsupported": "当前环境不支持资源管理器右键菜单",
   "settings.keepAwakeWhileRunning": "保持电脑运行",
   "settings.keepAwakeWhileRunningDescription":
     "打开后阻止系统因空闲进入休眠（仍可手动睡眠/合盖休眠）。桌面端全局生效。",

@@ -11,7 +11,7 @@ import { StatStrip } from "../../components/StatStrip.js";
 import { Toolbar } from "../../components/Toolbar.js";
 import { refreshIpUsers, useIpUsers } from "../../hooks/useIpUsers.js";
 import { useAsync } from "../../hooks/useAsync.js";
-import { useInterval } from "../../hooks/useInterval.js";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh.js";
 import {
   filterTerminals,
   hasActiveFilters,
@@ -60,7 +60,7 @@ export function TerminalsPage({
   const [filters, setFilters] = useState<TerminalFilters>(DEFAULT_FILTERS);
   const [selected, setSelected] = useState<string[]>([]);
   const [removal, setRemoval] = useState<RemovalTarget | null>(null);
-  useInterval(state.reload, REFRESH_INTERVAL_MS);
+  useAutoRefresh(state.reload, REFRESH_INTERVAL_MS, state.loading);
 
   const update = (partial: Partial<TerminalFilters>) =>
     setFilters((current) => ({ ...current, ...partial }));

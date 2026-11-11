@@ -6,7 +6,7 @@
 
 afterPack 补齐 hoisted 运行时依赖时同样复制文件本体，解引用依赖根及内部的目录链接，不在包中保留构建机路径；不要求 Windows 构建账户具有创建符号链接的权限。原依赖闭包和打包后入口校验保持不变。
 
-独立配置并不能隔离操作系统入口。显式设置 `TCODE_SKIP_SYSTEM_INTEGRATION=1` 时，主进程跳过 tcode 协议、Windows Explorer 菜单、macOS Finder 服务及其 Linux 协议关联的注册；启动和语言切换均遵守同一策略。不读取测试目录名称猜测运行模式，不删除已有注册，不改变入口接收、权限、网络或更新规则。未设置及其他值保留正常注册行为；开关只影响当前进程，不写入用户设置。策略由主进程的纯函数集中解析，各注册入口在任何写入前检查。真实候选包测试必须使用此开关，并核对前后系统入口未变。
+独立配置并不能隔离操作系统入口。显式设置 `TCODE_SKIP_SYSTEM_INTEGRATION=1` 时，主进程跳过 tcode 协议、macOS Finder 服务及其 Linux 协议关联的注册，也不读写 Windows Explorer 菜单的注册表项；启动和语言切换均遵守同一策略。Windows Explorer 菜单默认不注册，只在设置页开启后写入，开启与关闭是用户的主动操作，不受该开关约束，规则见 `src/main/desktop-explorer-context-menu.spec.md`。不读取测试目录名称猜测运行模式，不删除已有注册，不改变入口接收、权限、网络或更新规则。未设置及其他值保留正常注册行为（Explorer 菜单按设置对账）；开关只影响当前进程，不写入用户设置。策略由主进程的纯函数集中解析，各自动注册入口在任何写入前检查。真实候选包测试必须使用此开关，并核对前后系统入口未变；验证设置页开关的测试会主动写入当前用户注册表，必须记录前后状态并在结束时恢复。
 
 固定构建输入必须由 Git 提供，规则见 `scripts/source-assets.spec.md`。bootstrap 和桌面运行时准备先校验内置插件、Gen UI 离线库与许可证、Computer Use 固定归档；不得依赖 `.agent-runtime` 的历史产物或仓库外的提取目录。Computer Use 保持 Hub 独立分发，桌面打包不自动发布或安装它。
 
@@ -81,7 +81,7 @@ Windows 清理须保留枚举得到的字面文件名，包括测试夹具中的
 - Linux 按 electron-builder 约定分文件：x64 是 `latest-linux.yml`，arm64 是 `latest-linux-arm64.yml`，不得把 ARM 清单改名或并进 x64 文件。同名 manifest（如 mac 的 arm64 与 x64）由 `collect-release-assets.mjs` 合并
 - 发布通道由 manifest 的版本号决定：含 `-`（如 `0.0.2-preview.1`）是预览版，只写 `preview*.yml`；不含 `-` 的正式版同时写 `latest*.yml` 与 `preview*.yml`（内容相同），preview 用户因此不会落后于正式版。通道文件名规则见 `desktop-auto-update.spec.md`
 - `collect-release-assets.mjs` 只收集 manifest 引用的安装包及其 `.blockmap`，`win-unpacked`、`.app` 等中间目录里的文件不会混入；manifest 引用的文件缺失、或同一批产物混入多个版本时直接失败，不产生半成品发布目录
-- Windows 卸载（非覆盖更新）由 `build/installer.nsh` 的 `customUnInstall` 清理应用运行时写入当前用户注册表的项：Explorer 右键菜单 `HKCU\Software\Classes\Directory\shell\TCode.OpenInTCode` 与 `HKCU\Software\Classes\Drive\shell\TCode.OpenInTCode`，以及 `HKCU\Software\Classes\tcode` 协议项。协议项只在其打开命令恰好指向被卸载的 `TCode.exe` 时删除，避免误删另一个同 scheme 安装的注册；覆盖更新不清理，新版本启动时会重新注册。卸载器只能清理当前用户的 HKCU，其他 Windows 用户的同类残留需在各自账户下卸载或手动清理
+- Windows 卸载（非覆盖更新）由 `build/installer.nsh` 的 `customUnInstall` 清理应用运行时写入当前用户注册表的项：Explorer 右键菜单 `HKCU\Software\Classes\Directory\shell\TCode.OpenInTCode` 与 `HKCU\Software\Classes\Drive\shell\TCode.OpenInTCode`，以及 `HKCU\Software\Classes\tcode` 协议项。协议项只在其打开命令恰好指向被卸载的 `TCode.exe` 时删除，避免误删另一个同 scheme 安装的注册；覆盖更新不清理，协议项在新版本启动时重新注册，Explorer 右键菜单只在设置页已开启时刷新，设置关闭时仅清理指向本安装、由旧版本留下的菜单项。卸载器只能清理当前用户的 HKCU，其他 Windows 用户的同类残留需在各自账户下卸载或手动清理
 - 更新说明写入各通道 manifest 的 `releaseNotes`，应用内更新提示与更新完成后展示；缺省时不展示
 - 上传顺序：先传安装包与 `.blockmap`，最后才传各通道 manifest，客户端读到 manifest 时，它引用的文件一定已就绪
 - 更新服务器只增不删：历史安装包与 `.blockmap` 保留，供差分更新使用；差分下载按客户端当前版本请求旧版本的 `.blockmap`，缺失或服务器不支持 Range 请求时 electron-updater 退回整包下载。旧版本的清理由运维手动完成

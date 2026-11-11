@@ -101,6 +101,18 @@ export interface ModelRequestTarget {
 export type ModelRequestSessionType =
   (typeof ModelRequestSessionType)[keyof typeof ModelRequestSessionType];
 
+/**
+ * 模型请求的会话归属（runtime-only）：用户在界面看到的根会话 ID，以及会话所属项目的名称。
+ * 子代理与工作流子会话沿用根会话的值。`projectName` 缺省表示会话没有所属项目。
+ *
+ * 只有发往 Hub 受管模型服务的请求会据此写入请求头，其他服务商忽略；
+ * 规则见 packages/provider/model-request-identity.spec.md。不进 JSON schema。
+ */
+export interface ModelSessionIdentity {
+  sessionId: string;
+  projectName?: string;
+}
+
 export const ModelErrorCode = {
   InvalidModelSelection: "invalid_model_selection",
   ModelConfigMissing: "model_config_missing",
@@ -674,10 +686,15 @@ export interface ModelTextRequest extends ModelRequestSettings {
   /** Runtime-only、强类型的模型 API 调用分类；不会进入 Provider 请求。 */
   modelCall?: ModelApiCallObservation;
   /**
-   * Runtime-only 的宿主 session 粗分类。Adapter 将它写入受控归因 header；
-   * 不允许调用方通过 provider 静态 headers 覆盖。
+   * Runtime-only 的宿主 session 粗分类。只进入本地状态与遥测事件，不写入请求头
+   * （见 adapters 的 runner-attribution.ts）。
    */
   modelRequestSessionType?: ModelRequestSessionType;
+  /**
+   * Runtime-only 的会话归属，只给 Hub 受管模型服务的请求头使用（见 {@link ModelSessionIdentity}）。
+   * 缺省表示请求不属于任何会话（例如工作区级请求）。
+   */
+  sessionIdentity?: ModelSessionIdentity;
   /**
    * Runtime-only 重试预算档位（见 {@link ModelRetryBudget}）。与 modelRequestSessionType 同族：
    * 不进 JSON schema、不进 provider 请求。缺省即 `default`。

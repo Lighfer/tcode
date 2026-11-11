@@ -1,5 +1,6 @@
 import { reserveProjectTask } from "./taskAdmission.js";
 import { reconcileProjectTask } from "./taskReconciliation.js";
+import { readProjectName } from "./projectName.js";
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { basename, isAbsolute, normalize } from "node:path";
@@ -365,6 +366,7 @@ export class ProjectRepository implements ProjectRepositoryContract {
       workspacePath,
       ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
       projectId,
+      projectName: projectId ? readProjectName(this.db, projectId) : null,
       ...(reservation
         ? { creationProjectId: reservation.project_id ? String(reservation.project_id) : null }
         : {}),

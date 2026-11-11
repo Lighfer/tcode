@@ -6,6 +6,7 @@ import type {
   ModelRequestAdmission,
   ModelRequestSessionType,
   ModelRetryBudget,
+  ModelSessionIdentity,
   ModelStatusSink,
   ModelStreamRecoveryStatus,
 } from "./index.js";
@@ -20,6 +21,8 @@ export interface ModelInvocationContext {
   metadata?: Record<string, unknown>;
   modelCall?: ModelApiCallObservation;
   modelRequestSessionType?: ModelRequestSessionType;
+  /** 会话归属；runtime 在会话级模型句柄上逐次请求写入，adapter 只对 Hub 受管服务商写成请求头。 */
+  sessionIdentity?: ModelSessionIdentity;
   /** 重试预算档位；runtime 按 taskType 决定，adapter 据此放宽瞬态失败的放弃条件。 */
   modelRetryBudget?: ModelRetryBudget;
   /** 准入端口；runtime 从 deps 带入，adapter 每次尝试先 acquire。 */

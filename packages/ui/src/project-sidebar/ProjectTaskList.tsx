@@ -9,8 +9,14 @@ import { syncTaskMetaToTaskCaches } from "@/lib/taskListMetaSync.js";
 import { compareTCodeTaskListItems } from "@/lib/taskListOrdering.js";
 import { useProjectDirectory } from "./ProjectDirectoryProvider.js";
 import type { ProjectSourceSnapshot } from "./contract.js";
+import { PROJECT_TASK_PAGE_SIZE, selectVisibleProjectTasks } from "./projectTaskVisibility.js";
 
-/** 任务操作复用原服务和查询缓存；分目录只影响呈现，真实归属始终来自 projectId。 */
+/**
+ * 任务操作复用原服务和查询缓存；分目录只影响呈现，真实归属始终来自 projectId。
+ *
+ * `initialVisibleCount` 是首次显示的会话条数，默认与“显示更多”的步长一致；
+ * 项目节点传入更小的值，未分类与未读分区不传。
+ */
 export function ProjectTaskList({
   snapshot,
   tasks,
@@ -19,6 +25,7 @@ export function ProjectTaskList({
   activeTaskId,
   onSelectTask,
   sortBy = "updated",
+  initialVisibleCount = PROJECT_TASK_PAGE_SIZE,
 }: {
   snapshot: ProjectSourceSnapshot;
   tasks: ProjectTask[];
@@ -26,25 +33,30 @@ export function ProjectTaskList({
   activeWorkspaceIdentity?: string;
   activeTaskId: string | null;
   sortBy?: "created" | "updated";
+  initialVisibleCount?: number;
   onSelectTask(path: string, taskId: string, identity?: string, expectedUnreadAt?: number): void;
 }) {
   const { intl } = useTCodeIntl();
   const directory = useProjectDirectory();
-  const [visible, setVisible] = useState(20);
+  const [limit, setLimit] = useState(initialVisibleCount);
   const ordered = useMemo(
     () => [...tasks].sort((a, b) => compareTCodeTaskListItems(a, b, sortBy)),
     [tasks, sortBy],
   );
+  const { tasks: visibleTasks, hasMore } = useMemo(
+    () => selectVisibleProjectTasks(ordered, limit, activeTaskId),
+    [ordered, limit, activeTaskId],
+  );
   const groups = useMemo(() => {
     const grouped = new Map<string, ProjectTask[]>();
-    for (const task of ordered.slice(0, visible)) {
+    for (const task of visibleTasks) {
       const key = task.workspaceIdentity?.trim() || task.workspacePath;
       const bucket = grouped.get(key) ?? [];
       bucket.push(task);
       grouped.set(key, bucket);
     }
     return [...grouped.values()];
-  }, [ordered, visible]);
+  }, [visibleTasks]);
   const mutate = async (
     task: ProjectTask | undefined,
     operation: (
@@ -146,12 +158,12 @@ export function ProjectTaskList({
           </div>
         );
       })}
-      {ordered.length > visible ? (
+      {hasMore ? (
         <Button
           variant="ghost"
           size="sm"
           className="ml-6"
-          onClick={() => setVisible((n) => n + 20)}
+          onClick={() => setLimit((count) => count + PROJECT_TASK_PAGE_SIZE)}
         >
           {intl.formatMessage({ id: "taskList.showMore" })}
         </Button>

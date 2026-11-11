@@ -50,7 +50,7 @@ export function createHubContext(config: HubConfig = loadHubConfig()): HubContex
   const settings = new SettingsStore(db);
   const providerPresets = new ProviderPresetStore(db);
   const clientConfigs = new ClientConfigStore(settings);
-  const terminals = new TerminalStore(db);
+  const terminals = new TerminalStore(db, { maxTerminals: config.clients.maxTerminals });
   const messages = new HubMessageStore(db, terminals);
   return {
     config,
@@ -61,7 +61,7 @@ export function createHubContext(config: HubConfig = loadHubConfig()): HubContex
     scenes: new ScenesStore(db),
     providerPresets,
     terminals,
-    usage: new ClientUsageStore(db, terminals),
+    usage: new ClientUsageStore(db, terminals, { retentionDays: config.usage.retentionDays }),
     ipUsers: readCurrentIpUsers,
     messages,
     control: new HubControlService(terminals, providerPresets, messages),

@@ -248,6 +248,7 @@ export type {
   UpdateCheckResultPayload,
   UpdateStatePayload,
   WindowHostExitedEvent,
+  WindowsExplorerContextMenuResult,
   WSLDistro,
   TCodeStdioTapDevState,
 } from "./platform.js";

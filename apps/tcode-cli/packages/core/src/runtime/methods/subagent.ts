@@ -236,6 +236,9 @@ export function createDefaultSubagentPort(
           ...(this.providerRuntimeHeadersPort === undefined
             ? {}
             : { providerRuntimeHeadersPort: this.providerRuntimeHeadersPort }),
+          ...(this.sessionRequestIdentityPort === undefined
+            ? {}
+            : { sessionRequestIdentityPort: this.sessionRequestIdentityPort }),
         },
         {
           agentId: request.agentId,

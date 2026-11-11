@@ -8,7 +8,7 @@ import { Panel } from "../../components/Panel.js";
 import { RefreshButton } from "../../components/RefreshButton.js";
 import { Toolbar } from "../../components/Toolbar.js";
 import { useAsync } from "../../hooks/useAsync.js";
-import { useInterval } from "../../hooks/useInterval.js";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh.js";
 import { MessageComposerDrawer } from "./MessageComposerDrawer.js";
 import { MessageDetailDrawer } from "./MessageDetailDrawer.js";
 import { isActive, messageColumns } from "./messageColumns.js";
@@ -52,7 +52,7 @@ export function MessagesPage({ composeSeed, onSeedConsumed }: MessagesPageProps)
   useEffect(() => {
     if (composeSeed !== null) onSeedConsumed();
   }, []);
-  useInterval(state.reload, REFRESH_INTERVAL_MS);
+  useAutoRefresh(state.reload, REFRESH_INTERVAL_MS, state.loading);
 
   return (
     <>

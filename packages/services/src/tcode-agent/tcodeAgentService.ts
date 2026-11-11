@@ -177,6 +177,7 @@ import {
   type TCodeTaskMode,
 } from "@tcode/shared";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
+import { attachSessionProjectContext } from "./sessionProjectContext.js";
 import { createOfficialMcpIssuanceAudit } from "#src/official-mcp/officialMcpIssuanceAudit.js";
 import type {
   AccountRequestAuthMaterial,
@@ -948,6 +949,11 @@ interface CreateTCodeAgentServiceOptions extends Omit<
   ) => Promise<string[]>;
   /** 恢复和运行时创建读取同一任务目录，不能由 Renderer 自行推断。 */
   resolveSessionDirectories?: (input: TCodeAgentSessionTarget) => Promise<string[]>;
+  /**
+   * 会话当前所属项目的名称，随每条会话命令写入信封的 context，供 Hub 受管模型请求头使用。
+   * 没有所属项目返回 null；缺省（纯 CLI 装配、没有项目存储）时命令不带项目名。
+   */
+  resolveSessionProjectName?: (input: TCodeAgentSessionTarget) => Promise<string | null>;
   /** GUI 显式归属由项目服务校验；会话工具的归属只能从绑定父任务读取。 */
   resolveAutomationProject?: (input: AutomationProjectScope) => Promise<string | null>;
   /** 仅供 MCP 状态探测进程使用，不能把空闲回收传给 chat。 */
@@ -5190,6 +5196,13 @@ export function createTCodeAgentService(
     async sendConversationCommandV4(params: TCodeAgentConversationCommandParams) {
       // 快照先进入所有者串行入口，进程预热或远端握手不能让后续编辑越过本次提交。
       let envelope = await buildConversationCommandEnvelope(params);
+      // 所属项目名由 Host 项目存储写入；调用方自带的 context 在这里被丢弃，不能伪造请求头里的项目。
+      envelope = await attachSessionProjectContext({
+        envelope,
+        target: params,
+        resolveSessionProjectName: options?.resolveSessionProjectName,
+        logger,
+      });
       const client = await getClient(params);
       const planPayload = envelope.payload as {
         planEnabled?: boolean;

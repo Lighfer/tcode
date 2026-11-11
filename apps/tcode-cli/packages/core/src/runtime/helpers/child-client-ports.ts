@@ -14,7 +14,7 @@
 // 调用方给不了错的值。
 
 import type { PermissionBrokerPort, SessionId } from "../deps.js";
-import type { ProviderRuntimeHeadersPort } from "../types.js";
+import type { ProviderRuntimeHeadersPort, SessionRequestIdentityPort } from "../types.js";
 import type { SubagentInteractionOriginContext } from "../../subagent/interaction-origin.js";
 import { createSubagentInteractionBroker } from "./subagent-interaction-broker.js";
 
@@ -22,6 +22,7 @@ import { createSubagentInteractionBroker } from "./subagent-interaction-broker.j
 export interface ClientFacingPorts {
   permissionBroker?: PermissionBrokerPort;
   providerRuntimeHeadersPort?: ProviderRuntimeHeadersPort;
+  sessionRequestIdentityPort?: SessionRequestIdentityPort;
 }
 
 /**
@@ -38,6 +39,8 @@ export type ChildClientPortsContext = Omit<SubagentInteractionOriginContext, "pa
  *   执行），最终值必然是根会话。
  * - `permissionBroker`：包一层改写 `request.sessionId`，同样外层后写；`origin` 则保留最内层已有值，
  *   子代理归属不被外层抹掉。
+ * - `sessionRequestIdentityPort`：原样沿用。端口本身绑定的就是根会话（ID 与项目名），子请求的归属
+ *   应当是用户看到的根会话，不是子会话的内部账本 ID，因此不需要也不应改写。
  */
 export function deriveChildClientPorts(
   parent: ClientFacingPorts,
@@ -55,6 +58,9 @@ export function deriveChildClientPorts(
             context.parentSessionId,
           ),
         }),
+    ...(parent.sessionRequestIdentityPort === undefined
+      ? {}
+      : { sessionRequestIdentityPort: parent.sessionRequestIdentityPort }),
   };
 }
 

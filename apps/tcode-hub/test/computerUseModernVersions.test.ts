@@ -140,7 +140,9 @@ describe("Computer Use 版本表迁移", () => {
     dirs.push(dir);
     const databasePath = join(dir, "hub.sqlite");
 
-    // 先按最新结构建库，再把版本表退回带 CHECK 的旧结构，模拟已部署的旧数据库。
+    // 先按最新结构建库，再退回到「版本表重建迁移」之前的状态，模拟已部署的旧数据库：
+    // 版本表是带 CHECK 的旧结构；重建迁移之后追加的「用量按日汇总」迁移也尚未执行，
+    // 因此要删掉汇总表（连同它的索引），否则重新执行该迁移会因表已存在而失败。
     const fresh = openDatabase(databasePath);
     const latest = (fresh.prepare("PRAGMA user_version").get() as { user_version: number })
       .user_version;
@@ -160,7 +162,10 @@ describe("Computer Use 版本表迁移", () => {
       () => insert.run("0.6.7", "3".repeat(64), '{"version":"0.6.7"}', "{}"),
       /CHECK constraint failed/u,
     );
-    fresh.exec(`PRAGMA user_version = ${latest - 1}`);
+    fresh.exec(`
+      DROP TABLE usage_daily;
+      PRAGMA user_version = ${latest - 2};
+    `);
     fresh.close();
 
     const upgraded: DatabaseSync = openDatabase(databasePath);

@@ -23,6 +23,22 @@ export interface AdminConfig {
   maxUploadBytes: number;
 }
 
+/** 客户端写接口（控制同步、用量上报）的保护参数，规则见 hub.spec.md「客户端写接口的限速与终端总数上限」。 */
+export interface ClientLimits {
+  /** 每个来源地址的持续请求速率上限（次/秒）；0 表示不限速。 */
+  ratePerSecond: number;
+  /** 令牌桶容量，即允许的瞬时突发请求数。 */
+  burst: number;
+  /** 终端登记总数上限；0 表示不限制。 */
+  maxTerminals: number;
+}
+
+/** 用量统计的明细保留策略，规则见 hub.spec.md「用量汇总与明细保留」。 */
+export interface UsageSettings {
+  /** 明细保留天数；0 表示不清理。清理只删明细，按日汇总的统计不受影响。 */
+  retentionDays: number;
+}
+
 export interface HubConfig {
   host: string;
   port: number;
@@ -34,10 +50,14 @@ export interface HubConfig {
   publicUrl: string | null;
   share: ShareLimits;
   admin: AdminConfig;
+  clients: ClientLimits;
+  usage: UsageSettings;
 }
 
 const HUB_DEFAULT_PORT = 51234;
 const ADMIN_TOKEN_MIN_LENGTH = 16;
+/** 客户端本地保留 30 天用量并会重传，明细保留期不得短于这个范围，否则重传的事件无法去重。 */
+const USAGE_RETENTION_MIN_DAYS = 31;
 
 function readPositiveNumber(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name]?.trim();
@@ -45,6 +65,35 @@ function readPositiveNumber(env: NodeJS.ProcessEnv, name: string, fallback: numb
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`环境变量 ${name} 必须是正数，当前值: ${raw}`);
+  }
+  return value;
+}
+
+/** 读取不小于下限的整数；非法取值直接报错，异常信息带上下限与当前值。 */
+function readInteger(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  fallback: number,
+  minimum: number,
+): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < minimum) {
+    throw new Error(`环境变量 ${name} 必须是不小于 ${minimum} 的整数，当前值: ${raw}`);
+  }
+  return value;
+}
+
+/** 读取用量明细保留天数：未设置或为 0 表示不清理，否则必须是不小于下限的整数。 */
+function readUsageRetentionDays(env: NodeJS.ProcessEnv): number {
+  const raw = env.HUB_USAGE_RETENTION_DAYS?.trim();
+  if (!raw) return 0;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || (value !== 0 && value < USAGE_RETENTION_MIN_DAYS)) {
+    throw new Error(
+      `环境变量 HUB_USAGE_RETENTION_DAYS 必须是 0（不清理）或不小于 ${USAGE_RETENTION_MIN_DAYS} 的整数，当前值: ${raw}`,
+    );
   }
   return value;
 }
@@ -104,6 +153,12 @@ export function loadHubConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
         readPositiveNumber(env, "HUB_ADMIN_MAX_UPLOAD_MB", 2048) * MEGABYTE,
       ),
     },
+    clients: {
+      ratePerSecond: readInteger(env, "HUB_CLIENT_RATE_PER_SECOND", 100, 0),
+      burst: readInteger(env, "HUB_CLIENT_RATE_BURST", 300, 1),
+      maxTerminals: readInteger(env, "HUB_MAX_TERMINALS", 10_000, 0),
+    },
+    usage: { retentionDays: readUsageRetentionDays(env) },
   };
 }
 

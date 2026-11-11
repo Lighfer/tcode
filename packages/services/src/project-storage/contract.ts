@@ -61,6 +61,11 @@ export interface ProjectDirectories {
   workspaceIdentity?: string;
   additionalDirectories: string[];
   projectId: string | null;
+  /**
+   * projectId 对应的项目名称，供 Host 写入模型请求的归属信息；未归类或项目行不存在时为 null。
+   * 项目被删除（仅隐藏）后会话仍属于它，继续返回原名称。不返回该字段的旧 Host 视同 null。
+   */
+  projectName?: string | null;
   /** 仅在存在首发预留时返回；移动任务后重试仍按原请求的归属确认幂等性。 */
   creationProjectId?: string | null;
 }

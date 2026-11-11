@@ -16,3 +16,10 @@ services:
     volumes:
       # 更新源文件放在 ./data/static，见 README；请先手工创建该目录，保证目录属于当前管理员。
       - ./data:/data
+    # Docker 默认的 json-file 驱动不限制日志大小。按文件轮转，单文件 20 MB、保留 5 个，
+    # 日志最多约 100 MB；最近的运行状态与失败请求仍可用 `docker logs tcode-hub` 查看。
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

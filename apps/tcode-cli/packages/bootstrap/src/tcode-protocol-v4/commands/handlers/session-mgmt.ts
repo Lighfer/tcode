@@ -7,6 +7,7 @@ import type {
   CommandResult,
 } from "@tcode/shared/tcode-protocol-v4";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
+import { applyCommandContextToRecord } from "../command-context.js";
 import { inputIntentMetadata } from "../input-intent.js";
 import { commandAdmissionOf } from "../executor.js";
 import { startPromptTurn } from "../prompt-turn.js";
@@ -63,6 +64,9 @@ async function createSession(
     offPeakToolEnabled: payload.offPeakToolEnabled,
     dynamicWorkflowEnabled: payload.dynamicWorkflowEnabled,
   });
+  // 所属项目名随创建命令到达，必须在首条输入（会立刻发起模型请求）之前写入记录；
+  // 执行器此时还没有这条记录，无法替 createSession 写入。
+  applyCommandContextToRecord(requireRecord(host, sessionId), envelope.context);
   // createSession.config 消费——草稿态 UI 的先行选择（模型/思考深度/
   // 模式）在首发之前应用并补发事件，首条 turn 即用所选配置。必须在 firstInput 之前。
   // 应用失败不连坐会话创建（record 已建成，failed ACK 只会泄漏会话）：降级 warn，

@@ -126,6 +126,11 @@ export interface TCodeProtocolSessionRecord {
   restoreWarning?: { message: string; type: string };
   /** 冷恢复候选只供初始投影；新的选模事件立即清除，不能替代 Runtime 执行绑定。 */
   restoredModelSelection?: ModelSelection;
+  /**
+   * 会话当前所属项目名，由命令信封的 `context.projectName` 写入，模型请求归属头在每次请求前读取。
+   * 没有所属项目，或 CLI 重启后尚未收到新命令时不存在；项目重命名在下一条命令后生效。
+   */
+  projectName?: string;
 }
 
 export interface TCodeProtocolClientRequestOptions {
