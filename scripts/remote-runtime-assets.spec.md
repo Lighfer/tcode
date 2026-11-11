@@ -15,7 +15,7 @@ Windows客户端的WSL、Docker和SSH继续使用原远端server/Agent部署机�
 
 原prepare-prebuilds入口仍负责目标Node、当前server CJS、同源CLI/插件、node-pty与原native-search、声明，以及内容寻址组件tar。server/glm必须来自本轮稳定源码，不能因语义前缀没变就复用旧字节；组件版本由原semanticPrefix+tar摘要生成，descriptor前缀不作为跳过内容更新的依据。旧组件归档不可覆盖。
 
-发布根仍为Hub static/zcode/electron/releases：manifest放0.0.18/manifest-<platform>.json；组件保原artifactPath，components目录位于releases/components。不能误放zcode/electron/components，不能只升级Hub镜像而漏/data静态资源。先写全部归档，最后写引用它们的manifest；HTTP取回并核SHA后才能作为交付。无生产上传授权，本轮只输出本地分发目录与操作说明。
+发布根仍为Hub static/zcode/electron/releases：manifest放<版本>/manifest-<platform>.json（目录名与桌面版本号一致）；组件保原artifactPath，components目录位于releases/components。不能误放zcode/electron/components，不能只升级Hub镜像而漏/data静态资源。先写全部归档，最后写引用它们的manifest；HTTP取回并核SHA后才能作为交付。无生产上传授权，本轮只输出本地分发目录与操作说明。
 
 ## 验收
 

@@ -52,11 +52,11 @@ pnpm bundle:desktop -- --os win --arch x64
 
 ### 2.3 Windows 客户端使用的远端组件
 
-WSL、Docker 与 SSH 的 server/Agent 不由 Hub 镜像自动生成，也不能只交付桌面安装包。使用同一份正式源码和锁文件设置 `TCODE_ENV=production`，执行 `pnpm prepare:remote-assets`，由原构建脚本生成 `packages/desktop/mock-cdn/releases/0.0.18/manifest-<platform>.json` 及 `packages/desktop/mock-cdn/components/` 中被引用的内容寻址归档。现有目标为 `linux-x64`、`linux-arm64`、`darwin-x64`、`darwin-arm64`；这些是远端组件，不是其他系统的桌面安装包。
+WSL、Docker 与 SSH 的 server/Agent 不由 Hub 镜像自动生成，也不能只交付桌面安装包。使用同一份正式源码和锁文件设置 `TCODE_ENV=production`，执行 `pnpm prepare:remote-assets`，由原构建脚本生成 `packages/desktop/mock-cdn/releases/<版本>/manifest-<platform>.json`（`<版本>` 与桌面安装包版本一致）及 `packages/desktop/mock-cdn/components/` 中被引用的内容寻址归档。现有目标为 `linux-x64`、`linux-arm64`、`darwin-x64`、`darwin-arm64`；这些是远端组件，不是其他系统的桌面安装包。
 
 Node 固定为 24.14.0，官方归档来源、长度和摘要在 `third-party/runtime/remote-node-distributions.json`，通过 `scripts/source-assets.mjs` 统一验证；构建下载使用普通缓存或明确设置的 `TCODE_NODE_DIST_MIRROR`，镜像不能改变校验字节。当前采用官方 tar.gz，不需要额外安装 xz。glm 包包含当前 CJS Agent、适用插件、完整 npm 11.9.0、内置模型规则与声明；资产存在不改变远端 Browser/Computer Use 准入条件。
 
-交付时将 `components/` 放到 Hub 数据目录的 `static/zcode/electron/releases/components/`，再将四份 manifest 放到 `static/zcode/electron/releases/0.0.18/`。必须先放完整组件、最后放清单，不要误放到 `static/zcode/electron/components/`。取回公开 manifest 并按其中 `artifactPath` 下载核对 SHA-256，再用原客户端部署入口验证。保留旧内容寻址归档和旧版本清单供回退；未验证的平台不能以 Linux x64 结果代替。
+交付时将 `components/` 放到 Hub 数据目录的 `static/zcode/electron/releases/components/`，再将四份 manifest 放到 `static/zcode/electron/releases/<版本>/`。必须先放完整组件、最后放清单，不要误放到 `static/zcode/electron/components/`。取回公开 manifest 并按其中 `artifactPath` 下载核对 SHA-256，再用原客户端部署入口验证。保留旧内容寻址归档和旧版本清单供回退；未验证的平台不能以 Linux x64 结果代替。
 
 ## 3. 服务器：部署 Hub
 
@@ -214,6 +214,7 @@ curl -I http://127.0.0.1:51234/latest.yml
 
 ```bash
 cd /opt/tcode-hub
+sha256sum -c tcode-hub-<新版本>-linux-arm64.tar.gz.sha256   # 压缩包与 .sha256 放在部署目录，先核对再停机
 docker compose stop
 sudo cp -a data data.bak-$(date +%Y%m%d)   # 停机后备份，root 属主的文件需要 sudo 才能完整复制
 mkdir -p /tmp/hub-new && tar xzf tcode-hub-<新版本>-linux-arm64.tar.gz --strip-components=1 -C /tmp/hub-new

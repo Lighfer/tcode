@@ -40,6 +40,8 @@ Windows x64 在原 sourcemap 清理同一次 app.asar 解包阶段执行上游�
 
 0.0.18 的客户端更新说明按 0.0.17 到 0.0.18 的实际差异编写，只列用户可见的新功能，以及 0.0.17 中已存在、本版修复的问题；仅在候选版本内部出现、发布前已修复的缺陷不写入。Hub 服务端变更、插件包的登记顺序与分发版本、管理员操作、用量统计、构建与测试记录不进入客户端说明，由发布手册和管理员更新说明承载。
 
+0.0.19 在 0.0.18 之上交付 Windows 资源管理器右键菜单开关（默认关闭）、项目侧栏每个项目默认只显示 3 条会话、Excel 预览固定浅色底与项目选择菜单的高度约束，并包含 0.0.18 打包之后加入的本机崩溃转储。客户端更新说明只列这些用户可见的变化；Hub 的性能、限速、数据库迁移与管理页变更不进入客户端说明，由发布手册承载。「使用条件」披露两件会离开界面的事实：使用 Hub 受管模型时请求头带会话 ID 与项目名（个人配置的模型不带），崩溃转储只保存在本机。两处 `package.json`、`clientReleaseNotes.json`、构建元信息、Windows x64 安装包与更新清单统一为 0.0.19；远端运行组件的 manifest 目录名与桌面版本号一致，按同一版本另行准备和交付。本地打包不安装、不上传、不提交。
+
 0.0.16 交付“帮我批准”的模型代审、原版插件路径变量兼容，以及 Hub 插件复用当前 Host 随包 Node 的修复。
 开发技能通过同一 Host 提供的显式解释器入口初始化和构建，不要求终端安装系统 Node。更新说明只包含
 客户端已实现行为。两处版本号、随包说明、构建元信息、Windows x64 安装包与更新清单保持一致；
@@ -75,7 +77,7 @@ Windows 清理须保留枚举得到的字面文件名，包括测试夹具中的
 
 - 打包必须设置 `TCODE_ENV=production`。未设置或取值不是 `production` 时按 test 处理：安装包是 `TCode Preview` 身份，文件名带 `_TEST`，且 Preview 身份禁用自动更新
 - 不启用 Apple / Windows 签名和公证；本机打开 macOS 包仍按 README 去掉隔离属性
-- `TCODE_SKIP_REMOTE_ASSETS=1` 让 `prepare:runtime-assets` 跳过 `prepare:remote-assets`。后者沿原 `mock-cdn` 组件格式准备远端资源，Node与mise固定24.14.0一致，使用官方 `.tar.gz` 及固定SHA/长度/二进制声明，镜像覆盖仍须同摘要，系统tar/gzip即可解包。`electron-builder.config.js` 不打包 `mock-cdn`；远端manifest与归档必须另行放入Hub `static/zcode/electron/releases`，仅升级桌面或Hub镜像不足以交付远端0.0.18。见 `scripts/remote-runtime-assets.spec.md`。
+- `TCODE_SKIP_REMOTE_ASSETS=1` 让 `prepare:runtime-assets` 跳过 `prepare:remote-assets`。后者沿原 `mock-cdn` 组件格式准备远端资源，Node与mise固定24.14.0一致，使用官方 `.tar.gz` 及固定SHA/长度/二进制声明，镜像覆盖仍须同摘要，系统tar/gzip即可解包。`electron-builder.config.js` 不打包 `mock-cdn`；远端manifest与归档必须另行放入Hub `static/zcode/electron/releases`，仅升级桌面或Hub镜像不足以交付远端运行组件，manifest 目录名与桌面版本号一致。见 `scripts/remote-runtime-assets.spec.md`。
 - 不另写打包实现，只调度 `packages/desktop/scripts/bundle.mjs`；它以 `--publish never` 调用 electron-builder，打包不上传
 - 每台打包机只打本机系统的包。Linux 仍会多打 `.pkg.tar.zst`（electron-builder 现有 pacman target），打包机必须安装 `libarchive-tools`（`bsdtar`），否则 fpm 打 pacman 会以 127 退出，deb/rpm/AppImage 也一起失败
 - Linux 按 electron-builder 约定分文件：x64 是 `latest-linux.yml`，arm64 是 `latest-linux-arm64.yml`，不得把 ARM 清单改名或并进 x64 文件。同名 manifest（如 mac 的 arm64 与 x64）由 `collect-release-assets.mjs` 合并

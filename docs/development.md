@@ -103,6 +103,16 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
   再 `wsl.exe -e sh <WSL 路径>`；路径用 `wsl.exe -e wslpath -a <Windows 路径>` 转换。
 - **`oxfmt` 检查 `apps/tcode-hub` 目录会扫进 `dist/`**：整目录检查得到上千条无关差异。检查具体文件或
   `admin-web src test scripts` 子目录，以及 `package.json hub.spec.md` 等具体文件。含中文的 Markdown 表格格式化后再跑一遍，直至检查收敛。
+- **构建机解析不到 `npmmirror.com`**：0.0.19 的构建机（Windows 10）能访问 `registry.npmjs.org`、`nodejs.org` 与 `github.com`，
+  访问不了 `npmmirror.com`（现象）。构建桌面安装包前把 `ELECTRON_MIRROR` 设为 `https://github.com/electron/electron/releases/download/`；
+  本机 Electron 缓存里已有按这个地址存放的压缩包，因此只需下载校验用的 `SHASUMS256.txt`，缓存没有时会从 GitHub 下载压缩包。
+  执行 `pnpm prepare:remote-assets` 前把 `TCODE_NODE_DIST_MIRROR` 设为 `https://nodejs.org/dist`，归档的长度与摘要仍由
+  `third-party/runtime/remote-node-distributions.json` 校验，换镜像不会放宽校验。
+- **随包 npm 的目录重命名偶发 `EPERM`**：`pnpm bundle:desktop` 在 `stageBundledNpm`
+  （`packages/desktop/scripts/bundled-npm-assets.mjs`）把 `.npm-stage-*\complete` 改名为 `node-runtime\npm` 时，
+  0.0.18 与 0.0.19 两次构建的第一次尝试都报 `EPERM: operation not permitted, rename`，原样重跑后通过
+  （0.0.19：第一次尝试 150 秒失败，第二次 706 秒完成）。成因没有查明，怀疑是实时扫描占用了刚复制的文件，这只是推测。
+  处理：确认报错确实是这一条后重跑，其他失败不要自动重试。
 
 ## 2. 仓库结构
 
@@ -502,6 +512,71 @@ rg -n -i "\bk[c]ode\b|k[c]ode-|-k[c]ode|_k[c]ode|k[c]ode_" . -g '!node_modules' 
 - 模型配置抽屉保存中，原生按钮、折叠头与分段控件不受表单整体禁用约束，仍可操作；没有做整体锁定，因为统一加 `inert` 会带来焦点恢复风险。
 - 终端「清理长期离线终端」「删除」只在 Hub 数据库内操作，已删除终端的客户端下一次心跳会重新登记；这是预期行为，不是失败。
 - 概览「较昨日」涨幅在昨日请求极少时会出现很大的百分比（例如 123456600%），按实际数据显示，没有封顶。
+
+### 9.7 桌面 0.0.19 与 Hub 0.3.0 发版验证记录（2026-11-11）
+
+范围：桌面 0.0.19 的 Windows x64 安装包与四个远端平台的运行组件，以及 Hub 0.3.0 的 linux/amd64、linux/arm64 镜像包。
+基线提交 `39797ed3`，版本号、规格与文档的改动尚未提交。环境：Windows 10、PowerShell 7、Node 24.21.0（仓库固定 24.14.0）、pnpm 10.33.2；
+Hub 镜像在 WSL2（Docker 29.8.0、Compose 5.5.1）里构建与运行。验证脚本与少量证据摘要保留在被忽略的 `.agent-runtime/release-0.0.19`，没有入库；
+夹具、运行目录、原始日志和 WSL 里的演练数据在验证结束后已逐个文件清理，WSL 的镜像、容器、数据卷、网络与构建缓存记录数与发版前的快照一致。
+
+产物（桌面产物输出到独立目录，没有覆盖 `packages/desktop/dist` 里 0.0.18 的安装包，它是回退与差分更新的基线）：
+
+- `.agent-runtime/artifacts/desktop-0.0.19/TCode-0.0.19-win-x64.exe`：197,282,612 字节，SHA-512（base64）
+  `LUXjMieUMD+q0urrPToc/Wtlp1GPQmyAXDHD11wkNeGHr2GbHuVVtOppGnqtrz9ke4OvnPSmeCPazb1X1q8ycw==`，
+  SHA-256 `8a37df7515bc0df164d5a85e17dd2e6744b20945dc13b4729752c09dca6d34f7`；同目录 `.blockmap` 206,601 字节，`latest.yml` 1,601 字节。
+  以 `TCODE_ENV=production`、`TCODE_SKIP_REMOTE_ASSETS=1` 构建。
+- `apps/tcode-hub/dist/release/tcode-hub-0.3.0-linux-amd64.tar.gz`：137,475,857 字节，SHA-256 `e779e0eff0ff8a5ec0f4a0d3326d2bb475ebaf5362da9759f519f22e798f8542`。
+- `apps/tcode-hub/dist/release/tcode-hub-0.3.0-linux-arm64.tar.gz`：137,233,908 字节，SHA-256 `b2a0dcd6661f5e4bb19c3ce32d0023b070f820d064732f86ce9b06ab7efe9b5e`。
+- `packages/desktop/mock-cdn/releases/0.0.19/manifest-<platform>.json`（四个平台）与 `mock-cdn/components/`：相对 0.0.18 新增 8 个组件文件
+  （四个平台各一个 glm 与 server-bundle 归档），共 81.1 MB，其余组件沿用 0.0.18 的内容寻址归档。
+
+| 检查                                           | 真实结果                                                                                                                                                                                                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| pnpm typecheck                                 | 退出码 0（增量构建，用时 2.6 秒，没有加 `--force`）                                                                                                                                                                                                               |
+| pnpm lint                                      | 0 警告、0 错误（5,317 个文件）                                                                                                                                                                                                                                    |
+| pnpm architecture:check --changed              | 0 违规                                                                                                                                                                                                                                                            |
+| Hub 版本独立性测试                             | `test/hubIndependentVersion.test.ts` 1 项通过                                                                                                                                                                                                                     |
+| 安装包与更新清单                               | 大小与 SHA-512 同 `latest.yml`；`resources/app-update.yml` 为 generic 源 `http://192.168.9.164:51234/`；安装包与 `TCode.exe` 的产品名是 TCode、版本 0.0.19（不是 `TCode Preview`）；Authenticode 状态为未签名                                                     |
+| 安装包内容（只读检查 `app.asar` 与随包 Agent） | 版本 0.0.19；主进程含「在TCode中打开」「Open in TCode」与 `TCODE_SKIP_SYSTEM_INTEGRATION`，渲染进程含「在TCode中打开」与「显示更多」；随包 Agent `tcode.cjs`（17,209,788 字节）与 `bundled-agents` 源文件逐字节一致，含 `X-TCode-Session-Id` 与 `X-TCode-Project` |
+| 远端运行组件                                   | 四个平台的 manifest 版本与平台正确，24 个组件按 manifest 逐个核对 SHA-256，0 个问题                                                                                                                                                                               |
+| Hub 镜像包                                     | 两个包由 `package:image` 生成，`.sha256` 与实际一致；amd64 包经 `smoke:image` 的 15 项检查（重启前 11 项、重启后 4 项）加容器 `healthy` 全部通过                                                                                                                  |
+
+Hub 升级与回滚演练（WSL2 amd64，部署目录与数据放在 ext4 的 `/var/tmp` 下，`/mnt/c` 上的 SQLite 慢约 17 倍，不能用来演练；随机管理令牌）：
+
+1. 用旧镜像 `tcode-hub:0.2.2` 启动，9.1 秒内 `healthy`；通过旧版的用量上报接口写入 400,000 行用量明细（60 个终端、4,000 个批次，0 个失败，用时 152 秒，数据是合成的），数据库 `user_version` 为 12。
+2. 升级：停止服务 1.6 秒，`load-image.sh` 载入新镜像，换用新 `compose.yaml`（相比旧版只新增日志轮转配置），`docker compose up -d`。从 `up` 到 `healthy` 共 9.9 秒，整个升级窗口 20.2 秒。
+3. 升级后：Hub 版本 0.3.0，`user_version` 由 12 变为 13；用量明细 400,000 行与 60 个终端全部保留，新增的按日汇总表 35,921 行，请求数合计 400,000，与明细一致；配置项保留；用量接口的输出与升级前逐字节一致；`doctor` 退出码 0；日志没有 warn 与 error；日志轮转为单文件 20 MB、保留 5 个；数据目录 328,164 KiB。
+4. 回滚：停止服务，把 `data/` 还原为升级前的备份，设置 `TCODE_HUB_IMAGE=tcode-hub:0.2.2` 启动，0.8 秒内 `healthy`；版本回到 0.2.2，`user_version` 回到 12，明细仍是 400,000 行，用量接口的输出与最初逐字节一致。
+
+耗时预算与统计查询的实测见 `apps/tcode-hub/hub.spec.md` 的「性能与资源预算」，演练里的耗时只说明升级操作本身。
+
+零外联验证按 [egress-verification.md](./egress-verification.md) 对 `win-unpacked` 目录（与安装包同一次构建的输出）运行。每次运行都使用独立的应用名、`userData`、用户目录与 `TCODE_HOME`，
+设置 `TCODE_SKIP_SYSTEM_INTEGRATION=1`，`TCODE_BASE_URL` 指向本机 Hub 桩（或没有监听的回环端口），并在确认隔离目录里出现本次运行的数据后才开始操作；
+同时使用 `--host-resolver-rules`、`--log-net-log`、指向只记录不转发的捕获代理的环境代理，以及 250 毫秒一轮的进程树连接采样。
+
+| 运行                                    | 场景                                                                                                                                                    | 结果                                                                                                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 完整清单（Hub 桩可达，188 秒）          | 启动并确认 0.0.19 更新说明、空闲 90 秒、常规页四个联网相关开关的默认状态、逐页打开 20 个设置页、插件页入口、帮助 → 检查更新、尝试打开内置终端、正常退出 | 30 步全部完成                                                                                                                                                     |
+| Hub 不可达（101 秒）                    | `TCODE_BASE_URL` 指向本机没有监听的端口；启动、空闲 45 秒、插件与使用统计页、插件市场                                                                   | 11 步中 10 步完成；「检查更新」失败：驱动在插件市场视图里找不到标题栏的帮助按钮，是驱动的问题。该步骤在下一行的运行里补测通过，Hub 不可达时的手动检查更新没有补测 |
+| 插件市场与检查更新（Hub 桩可达，41 秒） | 启动、浏览插件、帮助 → 检查更新                                                                                                                         | 9 步全部完成                                                                                                                                                      |
+| 正向对照                                | 在被测主进程里用 Node 的 `net` 连接文档保留地址 `192.0.2.1:80` 并保持 4 秒                                                                              | 采样记录到 `TCode.exe → 192.0.2.1:80`（Established）；此前连接建立后立即关闭的一次对照没有被采样看到                                                              |
+
+三次业务运行的判定依据相互补位：
+
+- 连接采样：被测进程树（`TCode.exe` 主进程、GPU、渲染、网络服务子进程、`crashpad-handler`，以及后代进程 `git.exe`、`conhost.exe`、`powershell.exe`）没有任何非回环的 TCP 连接记录。
+- 捕获代理：只有启动记录，没有收到任何请求。
+- NetLog：URL 请求只指向 `127.0.0.1` 的 Hub 桩（或没有监听的端口），以及自动更新检查对 Hub 默认地址的 `GET http://192.168.9.164:51234/latest.yml`（被解析规则改写为 `~NOTFOUND:51234`，每次运行 1 至 2 次）；另有 6 至 7 条 `~NOTFOUND:80` 解析记录，属于 Chromium 的代理自动发现，见 [egress-verification.md](./egress-verification.md) 第 7 节，不算业务地址。
+- Hub 桩：完整清单运行共收到 28 个请求（19 次控制同步、7 次客户端配置、1 次场景、1 次插件市场清单），都是设计内的路径，没有审计或外部遥测类路径。
+
+未覆盖与限制：
+
+- 没有执行 NSIS 安装、覆盖 0.0.18 的升级与卸载；运行验证用的是 `win-unpacked` 目录，不是安装后的目录。安装包未签名，放行方式见 [user-guide.md](./user-guide.md) 第 2 节。
+- arm64 镜像包没有在 arm64 环境运行过。amd64 演练在 WSL2 上用合成的 40 万行用量数据完成，没有用生产数据，也没有在目标服务器上实测；演练的 20.2 秒升级窗口不能当作生产值，数据量、磁盘与 CPU 不同会改变迁移耗时。
+- 零外联验证没有网卡级抓包。连接采样一轮 250 毫秒，毫秒级的短连接可能漏掉：正向对照里建立后立即关闭的连接就没有被看到。本机到 `192.0.2.1:80`（文档保留地址）的握手在 1 毫秒内完成，说明本机网络路径会本地应答握手，原因没有查明，所以「Established」只代表本机视角。
+- 验证环境没有配置模型，因此模型对话、受管模型的会话与项目请求头、用量上报、会话分享、联网工具开启后的联网和 MCP 联网都没有覆盖。随包 Agent 含 `X-TCode-Session-Id` 与 `X-TCode-Project`，但没有经真实 Hub 受管模型发起对话核对请求头；网关侧需要对 `X-TCode-Project` 做 `decodeURIComponent`。
+- 资源管理器右键菜单开关没有作为验收项在隔离环境里验证，点击它会写入真实用户的 `HKCU\Software\Classes`。上表三次业务运行在启动前、空闲期间和退出前后用只读 `reg query` 核对，两个菜单项始终不存在。早期一次运行的驱动误点了该开关，菜单项在约 4 秒内被写入又删除，事后两个键都不存在，说明打包产物里开关的写入与移除可用，但这不是有计划的验收，也没有验证资源管理器里的实际显示与启动行为。
+- 没有触碰生产 Hub；Hub 默认地址 `192.168.9.164:51234` 只在 NetLog 里作为被拦截的更新检查目标出现。
 
 <!-- upstream-sync-aac475 -->
 
