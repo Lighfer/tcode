@@ -6,9 +6,6 @@
  */
 
 export const REDACTED_PLACEHOLDER = "***REDACTED***";
-// 敏感键名“族”：只要键名里包含这些子串就视为敏感（兜底通配），
-// 从而覆盖自定义命名（如 db_password、my_secret、x-conn-string 等）而不必逐个精确列举。
-// 注意：`token` / `auth` 等是宽松子串，配合下方白名单排除误伤项（如 input_tokens、author）。
 const SENSITIVE_KEY_SUBSTRING_PATTERN = [
   "password",
   "passwd",
@@ -27,14 +24,9 @@ const SENSITIVE_KEY_SUBSTRING_PATTERN = [
   "db(?:_|-)?url",
 ].join("|");
 const SENSITIVE_KEY_NAME_REGEX = new RegExp(`(?:${SENSITIVE_KEY_SUBSTRING_PATTERN})`, "i");
-// 白名单：命中敏感子串但实际并非密钥的常见键名，避免脱掉排障需要的上下文。
-// 不能把任意 "*_tokens" 都白名单化，否则 access_tokens/session_tokens 会被原样导出；
-// max_tokens/budget_tokens 是模型输出与思考预算，不是凭据，需保留用于判断 provider 请求是否撞限；
-// 因此这里只放行明确的 LLM token 计数/预算字段，以及 author/authority 这类含 "auth" 的普通词。
-//
-// 计数键由“限定词 + tokens”构成：OpenAI 兼容接口有 max_completion_tokens、prompt_tokens_details，
-// Anthropic 有 cache_creation_input_tokens，这些复合写法都由下面的限定词按任意顺序拼出。
-// 键里只要出现清单之外的词（access、session、id、api、bearer 等）就不放行，仍按凭据脱敏。
+
+// 覆盖常见 provider 用量键（含 camelCase、ephemeral_*_input、prompt_cache_hit/miss、max_output/completion 等）
+// 与内部结构键 build_snapshot（避免命中 "dsn" 子串），同时严格排除 access/session/refresh/auth 等凭据键。
 const TOKEN_COUNT_QUALIFIER_PATTERN = [
   "prompt",
   "completion",
@@ -49,17 +41,31 @@ const TOKEN_COUNT_QUALIFIER_PATTERN = [
   "max",
   "budget",
   "thinking",
-  "accepted(?:_|-)?prediction",
-  "rejected(?:_|-)?prediction",
-  "tool(?:_|-)?use",
-  "text",
   "audio",
+  "text",
   "image",
+  "candidates",
+  "thoughts",
+  "accepted_prediction",
+  "rejected_prediction",
+  "tool_use",
+  "tool_use_prompt",
+  "max_output",
+  "max_completion",
+  "prompt_cache_(?:hit|miss)",
+  "(?:un)?cached(?:_(?:read|write|content))?(?:_input)?",
+  "cache_(?:read|write|creation)(?:_input)?",
+  "ephemeral_\\d+[mh]_input",
 ].join("|");
-// 末尾可带 _details：prompt_tokens_details 等是计数明细对象，里面全是计数。
-const LLM_TOKEN_COUNT_KEY_PATTERN = `(?:(?:${TOKEN_COUNT_QUALIFIER_PATTERN})(?:_|-)?)+tokens(?:(?:_|-)details)?`;
+
 const NON_SENSITIVE_KEY_NAME_ALLOWLIST_REGEX = new RegExp(
-  `^(?:public(?:_|-)?key|keywords?|tokenizer|token(?:_|-)?count|${LLM_TOKEN_COUNT_KEY_PATTERN}|author(?:s|ity|ed)?)$`,
+  [
+    "^(?:public_key|keywords?|tokenizer|token_count|build_snapshot|author(?:s|ity|ed)?",
+    `|(?:total_)?(?:(?:${TOKEN_COUNT_QUALIFIER_PATTERN})_)+tokens(?:_details)?`,
+    `|(?:total_)?(?:${TOKEN_COUNT_QUALIFIER_PATTERN})_(?:tokens(?:_details)?|token_count))$`,
+  ]
+    .join("")
+    .replaceAll("_", "(?:_|-)?"),
   "i",
 );
 
@@ -70,10 +76,8 @@ export function isSensitiveKeyName(keyName: string): boolean {
   return SENSITIVE_KEY_NAME_REGEX.test(keyName);
 }
 
-// 以下正则先宽松捕获“键名 + 值”，再由 isSensitiveKeyName 决定是否脱敏，
-// 这样键名黑名单不再是硬编码列表，而是“敏感族 + 通配 + 白名单例外”。
 const JSON_STYLE_SENSITIVE_VALUE_REGEX =
-  /(["'])([A-Za-z0-9_.-]+)\1(\s*:\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,\r\n}\]]+)/g;
+  /(["'])([A-Za-z0-9_.-]+)\1(\s*:\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[[{]|[^,\r\n}\]]+)/g;
 const ASSIGNMENT_STYLE_SENSITIVE_VALUE_REGEX =
   /((?:^|\n)[ \t]*)([A-Za-z0-9_.-]+)([ \t]*=[ \t]*)([^\r\n#]+)/g;
 const HEADER_STYLE_SENSITIVE_VALUE_REGEX =
@@ -81,23 +85,35 @@ const HEADER_STYLE_SENSITIVE_VALUE_REGEX =
 const BEARER_TOKEN_REGEX = /(Bearer\s+)([^\s"']+)/g;
 const QUERY_TOKEN_REGEX =
   /([?&](?:key|api(?:_|-)?key|access(?:_|-)?token|refresh(?:_|-)?token|token|password|passwd|pwd|secret|client(?:_|-)?secret|auth(?:_|-)?token|session(?:_|-)?token)=)([^&#\s]+)/gi;
-// 按“值形态”脱敏：连接串 scheme://user:pass@host 里的凭据部分，
-// 不依赖键名即可覆盖 postgres/mysql/mongodb/redis/amqp 等数据库连接信息。保留 scheme 与 host 便于排障。
-// 用户名段允许为空以覆盖 redis://:password@host；口令段贪婪匹配到最后一个 @（host 段不含 @），
-// 这样口令里含裸 @（如 P@ssw0rd）也能整段脱敏，不残留片段。
 const CONNECTION_STRING_CREDENTIALS_REGEX =
   /\b([a-z][a-z0-9+.-]*:\/\/)([^:/\s]*):([^/\s]+)@(?=[^@/\s])/gi;
 
-// JSON 的非字符串字面量：数字、布尔、null。
 const JSON_BARE_LITERAL_REGEX = /^(?:-?\d[\d.eE+-]*|true|false|null)$/;
+const MAX_JSON_REDACTION_DEPTH = 256;
+const JSON_DEPTH_EXCEEDED = Symbol("json-redaction-depth-exceeded");
+const JSON_DEPTH_EXCEEDED_LINE = JSON.stringify({
+  exportRedaction: `line replaced: JSON nested deeper than ${MAX_JSON_REDACTION_DEPTH} levels`,
+});
 
-/**
- * 替换键值里的值部分，保留值两侧的空白与原有引号。
- *
- * @param jsonKeyQuote 键名在源文本里的引号；仅 JSON 风格的键值传入。
- * 值本身没有引号、又是数字/布尔/null 时，占位符沿用键名的引号：
- * 裸占位符会让 `"max_tokens": 32000` 这样的 JSON 行脱敏后无法解析。
- */
+const RAW_JSON = JSON as unknown as {
+  rawJSON?: (text: string) => unknown;
+  isRawJSON?: (value: unknown) => boolean;
+};
+
+function isRawJsonNumber(value: unknown): boolean {
+  return RAW_JSON.isRawJSON?.(value) === true;
+}
+
+function parseJsonPreservingNumbers(text: string): unknown {
+  const rawJSON = RAW_JSON.rawJSON;
+  if (!rawJSON) return JSON.parse(text) as unknown;
+  return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) =>
+    typeof value === "number" && context?.source !== undefined && String(value) !== context.source
+      ? rawJSON(context.source)
+      : value,
+  ) as unknown;
+}
+
 function redactValue(rawValue: string, jsonKeyQuote = ""): string {
   const leadingSpaces = rawValue.match(/^\s*/)?.[0] ?? "";
   const trailingSpaces = rawValue.match(/\s*$/)?.[0] ?? "";
@@ -123,7 +139,6 @@ function redactHeaderValue(rawValue: string): string {
 }
 
 function redactConnectionStringCredentials(rawContent: string): string {
-  // postgres://admin:secret@host → postgres://***REDACTED***:***REDACTED***@host
   return rawContent.replace(
     CONNECTION_STRING_CREDENTIALS_REGEX,
     (_match, scheme: string) => `${scheme}${REDACTED_PLACEHOLDER}:${REDACTED_PLACEHOLDER}@`,
@@ -137,73 +152,182 @@ function redactValueShapes(text: string): string {
     .replace(QUERY_TOKEN_REGEX, `$1${REDACTED_PLACEHOLDER}`);
 }
 
-function redactJsonValue(value: unknown, state: { changed: boolean }): unknown {
-  if (typeof value === "string") {
-    const redacted = redactValueShapes(value);
-    if (redacted !== value) {
-      state.changed = true;
+function findBracketedValueEnd(content: string, start: number): number {
+  let depth = 0;
+  let stringQuote = "";
+  for (let index = start; index < content.length; index += 1) {
+    const char = content[index];
+    if (char === "\n" || char === "\r") return -1;
+    if (stringQuote) {
+      if (char === "\\") index += 1;
+      else if (char === stringQuote) stringQuote = "";
+      continue;
     }
-    return redacted;
+    if (char === '"' || char === "'") stringQuote = char;
+    else if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
   }
+  return -1;
+}
 
+function redactJsonStyleValues(content: string): string {
+  const pattern = JSON_STYLE_SENSITIVE_VALUE_REGEX;
+  pattern.lastIndex = 0;
+  let output = "";
+  let cursor = 0;
+  for (let match = pattern.exec(content); match; match = pattern.exec(content)) {
+    const [whole, quote = '"', keyName = "", , rawValue = ""] = match;
+    if (!isSensitiveKeyName(keyName)) continue;
+    const valueStart = match.index + whole.length - rawValue.length;
+    let valueEnd = valueStart + rawValue.length;
+    let replacement: string;
+    if (rawValue === "{" || rawValue === "[") {
+      const bracketEnd = findBracketedValueEnd(content, valueStart);
+      if (bracketEnd === -1) {
+        const lineBreak = content.slice(valueStart).search(/[\r\n]/);
+        const lineEnd = lineBreak === -1 ? content.length : valueStart + lineBreak;
+        if (content.slice(valueStart + 1, lineEnd).trim() === "") continue;
+        valueEnd = lineEnd;
+      } else {
+        valueEnd = bracketEnd;
+      }
+      replacement = `${quote}${REDACTED_PLACEHOLDER}${quote}`;
+    } else {
+      replacement = redactValue(rawValue, quote);
+    }
+    output += content.slice(cursor, valueStart) + replacement;
+    cursor = valueEnd;
+    pattern.lastIndex = valueEnd;
+  }
+  pattern.lastIndex = 0;
+  return output + content.slice(cursor);
+}
+
+function redactJsonObjectKey(
+  key: string,
+  source: object,
+  result: Record<string, unknown>,
+  nextSuffix: Map<string, number>,
+  state: { changed: boolean },
+): string {
+  if (!/[^\w.$-]/.test(key)) return key;
+  const sanitized = redactValueShapes(key);
+  if (sanitized === key) return key;
+  state.changed = true;
+  let index = nextSuffix.get(sanitized) ?? 1;
+  let candidate = index === 1 ? sanitized : `${sanitized} (${index})`;
+  while (Object.hasOwn(result, candidate) || Object.hasOwn(source, candidate)) {
+    index += 1;
+    candidate = `${sanitized} (${index})`;
+  }
+  nextSuffix.set(sanitized, index + 1);
+  return candidate;
+}
+
+function redactJsonStringValue(value: string, state: { changed: boolean }, depth: number): string {
+  const trimmed = value.trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    const nested = redactJsonText(trimmed, depth + 1);
+    if (nested.kind === "unchanged") return value;
+    if (nested.kind === "changed") {
+      state.changed = true;
+      return nested.text;
+    }
+  }
+  const redacted = redactValueShapes(value);
+  if (redacted !== value) state.changed = true;
+  return redacted;
+}
+
+function redactJsonValue(value: unknown, state: { changed: boolean }, depth = 0): unknown {
+  if (depth > MAX_JSON_REDACTION_DEPTH) throw JSON_DEPTH_EXCEEDED;
+  if (typeof value === "string") {
+    return redactJsonStringValue(value, state, depth);
+  }
+  if (typeof value === "number" || isRawJsonNumber(value)) {
+    return value;
+  }
   if (Array.isArray(value)) {
-    return value.map((item) => redactJsonValue(item, state));
+    return value.map((item) => redactJsonValue(item, state, depth + 1));
   }
-
   if (value !== null && typeof value === "object") {
-    // 用 fromEntries 重建对象：JSON.parse 可能产生名为 __proto__ 的自有属性，
-    // 逐个赋值会改写原型而丢掉这个键。
-    return Object.fromEntries(
-      Object.entries(value).map(([key, child]) => {
-        if (isSensitiveKeyName(key)) {
-          // 无论原值是字符串、数字、布尔、null、对象还是数组，都整体换成字符串占位符，
-          // 保证结果仍是合法 JSON，也不会残留对象里的明文。
-          state.changed = true;
-          return [key, REDACTED_PLACEHOLDER];
-        }
-        return [key, redactJsonValue(child, state)];
-      }),
-    );
+    // 使用无原型对象重建，避免 `__proto__` 触发原型 setter 而丢失字段。
+    const result = Object.create(null) as Record<string, unknown>;
+    const nextSuffix = new Map<string, number>();
+    for (const [key, child] of Object.entries(value)) {
+      const outputKey = redactJsonObjectKey(key, value, result, nextSuffix, state);
+      if (isSensitiveKeyName(key)) {
+        // 敏感键下的标量（含 null/boolean/数字）及对象整体换成占位符，避免泄露额外配置状态。
+        state.changed = true;
+        result[outputKey] = REDACTED_PLACEHOLDER;
+      } else {
+        result[outputKey] = redactJsonValue(child, state, depth + 1);
+      }
+    }
+    return result;
   }
-
   return value;
 }
 
+function redactJsonText(
+  text: string,
+  depth: number,
+): { kind: "invalid" } | { kind: "unchanged" } | { kind: "changed"; text: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return { kind: "invalid" };
+  }
+  const probe = { changed: false };
+  redactJsonValue(parsed, probe, depth);
+  if (!probe.changed) return { kind: "unchanged" };
+  const state = { changed: false };
+  const redacted = redactJsonValue(parseJsonPreservingNumbers(text), state, depth);
+  return { kind: "changed", text: JSON.stringify(redacted) };
+}
+
 /**
- * 整行是 JSON 对象或数组时按结构脱敏，保证脱敏后仍是合法 JSON。
- *
- * @returns 脱敏后的整行（保留首尾空白与行尾符）；没有命中时原样返回；
- * 不是 JSON（被截断、普通文本）时返回 `undefined`，由调用方走文本模式。
+ * 整行是 JSON 对象、数组或字符串时按结构脱敏，保证脱敏后仍是合法 JSON。
+ * 非 JSON 或被截断的行返回 `undefined`，交由文本模式兜底；嵌套超深的行整行替换。
  */
 function sanitizeJsonLine(line: string): string | undefined {
   const body = line.trim();
   const opening = body[0];
   const closing = body.at(-1);
-  if (!((opening === "{" && closing === "}") || (opening === "[" && closing === "]"))) {
+  if (
+    !(
+      (opening === "{" && closing === "}") ||
+      (opening === "[" && closing === "]") ||
+      (opening === '"' && closing === '"' && body.length >= 2)
+    )
+  ) {
     return undefined;
   }
 
-  let redacted: unknown;
-  const state = { changed: false };
+  let result: ReturnType<typeof redactJsonText>;
   try {
-    redacted = redactJsonValue(JSON.parse(body), state);
-  } catch {
-    // 解析失败是预期分支（日志被截断或不是 JSON），嵌套过深导致递归失败时同样退回文本模式；
-    // 文本模式的脱敏更保守，不会漏掉密钥，且这里是逐行高频路径，不逐行记日志。
-    return undefined;
+    result = redactJsonText(body, 0);
+  } catch (error) {
+    if (error === JSON_DEPTH_EXCEEDED) {
+      const leading = line.slice(0, line.length - line.trimStart().length);
+      const trailing = line.slice(line.trimEnd().length);
+      return `${leading}${JSON_DEPTH_EXCEEDED_LINE}${trailing}`;
+    }
+    throw error;
   }
 
-  if (!state.changed) {
-    return line;
-  }
+  if (result.kind === "invalid") return undefined;
+  if (result.kind === "unchanged") return line;
   const leadingWhitespace = line.slice(0, line.length - line.trimStart().length);
   const trailingWhitespace = line.slice(line.trimEnd().length);
-  return `${leadingWhitespace}${JSON.stringify(redacted)}${trailingWhitespace}`;
+  return `${leadingWhitespace}${result.text}${trailingWhitespace}`;
 }
 
 export function sanitizeSensitiveLogContent(rawContent: string): string {
-  // 能整行解析为 JSON 的记录（运行日志、模型请求记录）按结构脱敏，保证每行仍是合法 JSON；
-  // 其余行归并成连续的文本段，交给正则脱敏，保留 `key:\n value` 这类跨行写法的匹配。
   const output: string[] = [];
   let plainTextSegment = "";
   for (const line of rawContent.split(/(?<=\n)/)) {
@@ -227,19 +351,7 @@ export function sanitizeSensitiveLogContent(rawContent: string): string {
 }
 
 function sanitizePlainTextLogContent(rawContent: string): string {
-  // 导出日志不能按文件原样拷贝：会把用户配置和协议日志里的 token/apiKey 一并带出。
-  // 线上排障需要“保留文件结构和上下文”，但不应该泄露密钥本体；
-  // 这里在导出阶段统一对常见敏感值做脱敏，字段和日志行仍完整保留，支持继续定位问题。
-  // 键名不再是硬编码黑名单，而是“敏感键名族 + 子串通配 + 白名单例外”（isSensitiveKeyName），
-  // 并叠加按值形态的连接串脱敏，以覆盖数据库连接串等自定义命名的敏感信息。
-  return redactConnectionStringCredentials(rawContent)
-    .replace(
-      JSON_STYLE_SENSITIVE_VALUE_REGEX,
-      (match, quote: string, keyName: string, separator: string, rawValue: string) =>
-        isSensitiveKeyName(keyName)
-          ? `${quote}${keyName}${quote}${separator}${redactValue(rawValue, quote)}`
-          : match,
-    )
+  return redactJsonStyleValues(redactConnectionStringCredentials(rawContent))
     .replace(
       ASSIGNMENT_STYLE_SENSITIVE_VALUE_REGEX,
       (match, prefix: string, keyName: string, separator: string, rawValue: string) =>

@@ -262,3 +262,17 @@ export function reportTurnObservations(
   sink.askProgress(instance, state.modelActivity.noteTurnResolved());
   sink.askStats(instance, statsFromTurn(result, state.modelActivity.toolCounts()));
 }
+
+export function reportWorkflowTurnRejected(input: {
+  state: SessionState;
+  instance: InstanceRef;
+  error: unknown;
+  withdrawEscalations: (state: SessionState) => void;
+  tryHandleModelFailure: () => boolean;
+  sink: WorkflowReportSink;
+}): void {
+  input.withdrawEscalations(input.state);
+  if (input.state.cancelled || isTurnCancelled(input.error)) return;
+  if (input.tryHandleModelFailure()) return;
+  input.sink.askFailed(input.instance, toWorkflowError(input.error));
+}

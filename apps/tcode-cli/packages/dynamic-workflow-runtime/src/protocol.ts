@@ -198,6 +198,14 @@ export interface ChildPayload {
    */
   args?: Record<string, unknown>;
   /**
+   * 本次 run 身份（facade 的 `run` 全局，lowering 把脚本读 `run` 改写成 `__host.run`）。
+   * 只有重启修订时才带 `resumedFrom`，新建 run 省略该键。
+   */
+  run: {
+    id: string;
+    resumedFrom?: string;
+  };
+  /**
    * 堆上限（MB）。**只在 argsPrefix（SEA 自 re-exec）路径生效**：那条路上传不了
    * `--max-old-space-size`，入口文件在 `execArgv` 里看不到旗标时自己 `v8.setFlagsFromString`
    * best-effort。缺省路径由真正的 Node 旗标生效，入口文件看到旗标就跳过本字段。

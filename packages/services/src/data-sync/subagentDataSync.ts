@@ -7,6 +7,8 @@ import {
   type DataSyncItemDependencies,
   type DataSyncImportResultItem,
   type DataSyncListItem,
+  type DataSyncModelOverrideSummary,
+  type ModelSelection,
   type SubagentDataSyncPayload,
 } from "@tcode/shared";
 import { migrateSubagentStateFile, migrateUserSubagentMarkdown } from "@tcode/shared/node";
@@ -19,8 +21,17 @@ import {
   resolveUserHomeDir,
   resolveUserSubagentRoot,
 } from "#src/subagents/subagentStorage.js";
-import { collectAgentMarkdownPaths } from "#src/subagents/subagentsService.js";
+import {
+  collectAgentMarkdownPaths,
+  normalizeBuiltInSelectionOverrides,
+} from "#src/subagents/subagentsService.js";
 import type { IDataSyncCategoryService } from "./contract.js";
+import {
+  BUILT_IN_OVERRIDE_KEYS,
+  importBuiltInModelOverrides,
+  resolveBuiltInOverrides,
+  type ResolvedBuiltInOverride,
+} from "./subagentBuiltInOverrides.js";
 import { errorMessage } from "./syncUtils.js";
 
 const logger = createServiceLogger("subagent-data-sync");
@@ -69,6 +80,11 @@ function toUserAgentStateId(key: string): string {
   return createAgentStateId({ name: key, scope: "user", source: "user" });
 }
 
+function toModelOverrideSummary(selection: ModelSelection): DataSyncModelOverrideSummary {
+  const reasoningLevel = selection.options?.reasoningLevel;
+  return { modelId: selection.modelId, ...(reasoningLevel ? { reasoningLevel } : {}) };
+}
+
 /**
  * 本端用户子智能体，按 name 转小写对齐。根目录按本端 config.json 的 storage.dir 解析，两端可以不同。
  * 先完成本端 markdown 迁移再读字节：迁移只改写旧 Provider 身份，未迁移的一端与已迁移的一端
@@ -108,19 +124,30 @@ async function resolveUserSubagents(): Promise<{
   return { root, agents };
 }
 
-/** 只读展示：状态文件缺失或损坏时视为全部启用。写入走 updateJsonObjectFile。 */
-async function readDisabledAgentIds(): Promise<Set<string>> {
+/** 只读展示：状态文件缺失或损坏时视为全部启用、没有内置覆盖。写入走 updateJsonObjectFile。 */
+async function readSubagentState(): Promise<{
+  disabled: Set<string>;
+  builtInOverrides: Map<string, ResolvedBuiltInOverride>;
+}> {
   const stateFile = await resolveSubagentStateFile();
   try {
     await migrateSubagentStateFile(stateFile);
-    const parsed = JSON.parse(await readFile(stateFile, "utf-8")) as { disabledAgentIds?: unknown };
-    return new Set(
-      Array.isArray(parsed.disabledAgentIds)
-        ? parsed.disabledAgentIds.filter((id): id is string => typeof id === "string")
-        : [],
-    );
+    const parsed = JSON.parse(await readFile(stateFile, "utf-8")) as {
+      disabledAgentIds?: unknown;
+      builtInModelSelectionOverrides?: unknown;
+    };
+    return {
+      disabled: new Set(
+        Array.isArray(parsed.disabledAgentIds)
+          ? parsed.disabledAgentIds.filter((id): id is string => typeof id === "string")
+          : [],
+      ),
+      builtInOverrides: resolveBuiltInOverrides(
+        normalizeBuiltInSelectionOverrides(parsed.builtInModelSelectionOverrides),
+      ),
+    };
   } catch {
-    return new Set();
+    return { disabled: new Set(), builtInOverrides: new Map() };
   }
 }
 
@@ -172,11 +199,11 @@ export function createSubagentDataSyncMethods(): IDataSyncCategoryService<Subage
 
   return {
     async listSyncItems() {
-      const [{ agents }, disabled] = await Promise.all([
+      const [{ agents }, { disabled, builtInOverrides }] = await Promise.all([
         resolveUserSubagents(),
-        readDisabledAgentIds(),
+        readSubagentState(),
       ]);
-      const items: DataSyncListItem[] = [...agents.values()].map((agent) => ({
+      const userItems: DataSyncListItem[] = [...agents.values()].map((agent) => ({
         key: agent.key,
         name: agent.name,
         description: agent.description,
@@ -186,15 +213,27 @@ export function createSubagentDataSyncMethods(): IDataSyncCategoryService<Subage
         enabled: !disabled.has(toUserAgentStateId(agent.key)),
         ...(agent.dependencies ? { dependencies: agent.dependencies } : {}),
       }));
-      return { items, homeDir: resolveUserHomeDir() };
+      // 内置智能体的模型覆盖与用户子智能体放在同一个列表（不分组），哈希直接返回。
+      const overrideItems: DataSyncListItem[] = [...builtInOverrides.values()].map((override) => ({
+        key: override.key,
+        name: override.name,
+        contentHash: override.hash,
+        enabled: true,
+        builtInModelOverride: toModelOverrideSummary(override.modelSelection),
+      }));
+      return { items: [...userItems, ...overrideItems], homeDir: resolveUserHomeDir() };
     },
 
     async getSyncContentHashes(params) {
-      const { agents } = await resolveUserSubagents();
+      const [{ agents }, { builtInOverrides }] = await Promise.all([
+        resolveUserSubagents(),
+        readSubagentState(),
+      ]);
       const hashes: Record<string, string> = {};
       for (const key of params.keys) {
         const agent = agents.get(key);
-        if (agent) hashes[key] = hashContent(agent.content);
+        const hash = agent ? hashContent(agent.content) : builtInOverrides.get(key)?.hash;
+        if (hash) hashes[key] = hash;
       }
       return { hashes };
     },
@@ -207,23 +246,32 @@ export function createSubagentDataSyncMethods(): IDataSyncCategoryService<Subage
     },
 
     async exportSyncItems(params) {
-      const [{ agents }, disabled] = await Promise.all([
+      const [{ agents }, { disabled, builtInOverrides }] = await Promise.all([
         resolveUserSubagents(),
-        readDisabledAgentIds(),
+        readSubagentState(),
       ]);
       return {
         sourceHomeDir: resolveUserHomeDir(),
-        items: params.keys.map((key) => {
-          const agent = agents.get(key);
-          if (!agent) throw new Error(`subagent sync item not found: ${key}`);
-          return {
-            key,
-            name: agent.name,
-            fileName: basename(agent.filePath),
-            content: new Uint8Array(agent.content),
-            enabled: !disabled.has(toUserAgentStateId(key)),
-          };
-        }),
+        builtInModelOverrides: params.keys
+          .filter((key) => BUILT_IN_OVERRIDE_KEYS.has(key))
+          .map((key) => {
+            const override = builtInOverrides.get(key);
+            if (!override) throw new Error(`subagent sync item not found: ${key}`);
+            return { key, name: override.name, modelSelection: override.modelSelection };
+          }),
+        items: params.keys
+          .filter((key) => !BUILT_IN_OVERRIDE_KEYS.has(key))
+          .map((key) => {
+            const agent = agents.get(key);
+            if (!agent) throw new Error(`subagent sync item not found: ${key}`);
+            return {
+              key,
+              name: agent.name,
+              fileName: basename(agent.filePath),
+              content: new Uint8Array(agent.content),
+              enabled: !disabled.has(toUserAgentStateId(key)),
+            };
+          }),
       };
     },
 
@@ -233,17 +281,28 @@ export function createSubagentDataSyncMethods(): IDataSyncCategoryService<Subage
       const payloadByKey = new Map(params.payload.items.map((item) => [item.key, item]));
       const results: Array<DataSyncImportResultItem & { createdPath?: string }> = [];
       for (const item of params.items) {
+        if (BUILT_IN_OVERRIDE_KEYS.has(item.key)) continue;
         results.push(await importOne(item, payloadByKey.get(item.key), root, agents));
       }
       await applyCreatedEnabledState(results, payloadByKey);
-      return { results: results.map(({ createdPath: _createdPath, ...result }) => result) };
+      const overrideResults = await importBuiltInModelOverrides(
+        params.items.filter((item) => BUILT_IN_OVERRIDE_KEYS.has(item.key)),
+        params.payload.builtInModelOverrides,
+      );
+      return {
+        results: [
+          ...results.map(({ createdPath: _createdPath, ...result }) => result),
+          ...overrideResults,
+        ],
+      };
     },
   };
 }
 
 /**
  * 启用状态：新建项带上来源的禁用状态（`agents-state.json` 的 disabledAgentIds，键按 name，不用换算路径）；
- * 更新项不动，保留目标端状态。内置 / 插件智能体的模型覆盖属于本机状态，不读也不写。
+ * 更新项不动，保留目标端状态。插件智能体的模型覆盖属于本机状态，不读也不写；内置智能体的覆盖见
+ * importBuiltInModelOverrides。
  * 状态文件写入失败（例如文件损坏）时删除本次需要改状态的新建项并标为失败，避免远端出现状态不对的子智能体。
  *
  * 修复：原来只处理来源禁用的新建项，目标端残留的同名禁用 ID（例如以前删除的子智能体留下的）不清除，
@@ -255,7 +314,7 @@ async function applyCreatedEnabledState(
   results: Array<DataSyncImportResultItem & { createdPath?: string }>,
   payloadByKey: Map<string, SubagentDataSyncPayload["items"][number]>,
 ): Promise<void> {
-  const currentDisabled = await readDisabledAgentIds();
+  const currentDisabled = (await readSubagentState()).disabled;
   const entries = results.flatMap((result) => {
     if (result.status !== "created" || !result.createdPath) return [];
     const id = toUserAgentStateId(result.key);

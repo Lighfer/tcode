@@ -1,5 +1,9 @@
 import { createMcpConnectionLifecycle, type PoolEntry } from "./connection-lifecycle.js";
-import { resolveWorkspaceKey, connectionKey } from "./connection-config.js";
+import {
+  connectionKey,
+  createConnectionContext,
+  type McpConnectionContext,
+} from "./connection-config.js";
 import { createLeaseCancellation } from "./lease-cancellation.js";
 import { withActiveMcpCall } from "./connection-activity.js";
 import { describeMcpCloseError } from "./physical-resource-close.js";
@@ -18,8 +22,9 @@ import type {
   McpToolCallResult,
   McpToolDescriptor,
 } from "@tcode/contracts";
-import { randomUUID } from "node:crypto";
 import type { McpTelemetryTracker } from "./telemetry.js";
+
+export type { McpConnectionContext };
 
 const DEFAULT_IDLE_GRACE_MS = 30_000;
 
@@ -28,12 +33,6 @@ export interface CreateMcpAdapterForPoolInput {
   config: McpServerConfig;
   serverName: string;
   workingDirectory?: string;
-}
-
-export interface McpConnectionContext {
-  mcpConnectionId: string;
-  mcpIsolation: "session" | "workspace";
-  sessionId?: string;
   workspaceKey?: string;
 }
 
@@ -227,6 +226,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
           config,
           serverName,
           workingDirectory: connectOptions.workingDirectory,
+          ...(connectOptions.workspaceKey ? { workspaceKey: connectOptions.workspaceKey } : {}),
         });
         // 共享连接不能继承首个会话的 signal，否则该会话取消会中断其它租约。
         const controller = new AbortController();
@@ -626,20 +626,5 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         ).length,
       };
     },
-  };
-}
-
-function createConnectionContext(input: {
-  config: McpServerConfig;
-  connectOptions: McpConnectOptions;
-  sessionId?: string;
-}): McpConnectionContext {
-  const mcpIsolation = input.config.isolation === "workspace" ? "workspace" : "session";
-  const workspaceKey = resolveWorkspaceKey(input.connectOptions);
-  return {
-    mcpConnectionId: randomUUID(),
-    mcpIsolation,
-    ...(workspaceKey ? { workspaceKey } : {}),
-    ...(mcpIsolation === "session" && input.sessionId ? { sessionId: input.sessionId } : {}),
   };
 }

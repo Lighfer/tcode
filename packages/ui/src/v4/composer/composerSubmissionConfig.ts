@@ -8,6 +8,8 @@ import {
 } from "@tcode/shared/tcode-protocol-v4";
 import type { ModelSelectionView } from "@tcode/services";
 import { validateModelSelectionOptions } from "@tcode/provider";
+import type { ModelSelectionState } from "@/hooks/useModelSelectionView.js";
+import type { TCodeUiError } from "@/lib/tcodeUiError.js";
 
 export interface ComposerSubmissionConfig {
   workMode?: import("@tcode/shared").WorkMode;
@@ -89,4 +91,45 @@ export function createComposerSubmissionConfig(
       options: Object.freeze({ reasoningLevel: selection.options!.reasoningLevel! }),
     }),
   });
+}
+
+/** 与 CLI 旧协议拒绝、restoreWarning 共用的稳定 code；ChatErrorBanner 按它本地化。 */
+export const SESSION_MODEL_UNAVAILABLE_ERROR_CODE = "TCODE_RUNTIME_MODEL_UNAVAILABLE";
+
+/** 会话原选择在当前 Registry 视图里解析不出可执行模型的三种原因；档位问题不属于「模型不可用」。 */
+const SESSION_MODEL_UNAVAILABLE_ISSUES = new Set<ModelSelectionView["selectionIssue"]>([
+  "provider-not-found",
+  "model-not-found",
+  "account-connection-unavailable",
+]);
+
+export interface SessionModelUnavailable {
+  /**
+   * 关闭指纹 = 失效原因 + 会话原选择身份。用户关闭横幅后，同一选择、同一原因不再重复弹出；
+   * 换了选择或原因变化后重新评估。
+   */
+  key: string;
+  error: TCodeUiError;
+}
+
+/**
+ * 会话常驻模型是否已不在当前 Registry 视图。
+ * 直接复用 View 已算好的 selectionIssue（与 draftConfig 清空同源）。
+ */
+export function resolveSessionModelUnavailable(params: {
+  sessionId: string | null;
+  modelSelection: ModelSelection | undefined;
+  modelSelectionState: ModelSelectionState;
+}): SessionModelUnavailable | null {
+  const { sessionId, modelSelection, modelSelectionState } = params;
+  if (!sessionId || !modelSelection || modelSelectionState.status !== "ready") return null;
+  const issue = modelSelectionState.view.selectionIssue;
+  if (!issue || !SESSION_MODEL_UNAVAILABLE_ISSUES.has(issue)) return null;
+  return {
+    key: `${issue}:${modelSelection.providerId}/${modelSelection.modelId}`,
+    error: {
+      code: SESSION_MODEL_UNAVAILABLE_ERROR_CODE,
+      message: `The session model selection is unavailable in the current model registry (${issue}).`,
+    },
+  };
 }

@@ -2,10 +2,12 @@ import { modelSelectionSchema, type ModelSelection } from "@tcode/shared/model-s
 import { submissionModeSchema, type SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
 import type { ModelSelectionView } from "@tcode/services";
 import { logger } from "@/logger.js";
+import { composerScopeKey, type ComposerScope } from "@/v4/composer/composerDraftStore.js";
 import { resolveComposerHostKey } from "./composerScope.js";
 
 // 沿用旧 key，读取时兼容只保存 ModelSelection 的历史记录。
 const COMPOSER_RECENT_KEY_PREFIX = "tcode-model-selection-recent-v1";
+const COMPOSER_RECENT_V2_PREFIX = "tcode-composer-recent:v2:";
 
 interface StorageLike {
   getItem(key: string): string | null;
@@ -17,18 +19,90 @@ interface ComposerRecent {
   readonly mode?: SubmissionMode;
 }
 
+interface RecentScopeReceipt {
+  scope: ComposerScope;
+  order: number;
+}
+
+export interface FullAccessRecentReceipt extends RecentScopeReceipt {
+  mode: "yolo" | "guarded";
+}
+
+export interface ComposerRecentReceipt extends RecentScopeReceipt {
+  selection: { modelSelection: ModelSelection; mode: SubmissionMode };
+}
+
+let lastReceiptOrder = 0;
+export function captureRecentOrder(): number {
+  lastReceiptOrder = Math.max(Date.now() * 1000, lastReceiptOrder + 1);
+  return lastReceiptOrder;
+}
+
+export function prepareComposerRecentReceipt(
+  scope: ComposerScope,
+  selection: ComposerRecentReceipt["selection"],
+): ComposerRecentReceipt {
+  return {
+    scope: { ...scope },
+    selection: JSON.parse(JSON.stringify(selection)),
+    order: captureRecentOrder(),
+  };
+}
+
+export function acceptComposerRecentReceipt(
+  receipt: ComposerRecentReceipt | FullAccessRecentReceipt,
+  storage: StorageLike | null = browserStorage(),
+): boolean {
+  if (!storage) return false;
+  const submission = "selection" in receipt ? receipt.selection : undefined;
+  const selection = modelSelectionSchema.safeParse(submission?.modelSelection);
+  const mode = submissionModeSchema.safeParse("mode" in receipt ? receipt.mode : submission?.mode);
+  if (!mode.success || (submission && !selection.success)) return true;
+  const key = resolveComposerRecentKey("", undefined, receipt.scope);
+  try {
+    let previous: { order?: number; modeOrder?: number } | null = null;
+    try {
+      previous = JSON.parse(storage.getItem(key) ?? "null");
+    } catch {
+      /* 损坏偏好可被真实接纳替换。 */
+    }
+    // 回执/查询/快照可能重复到达；持久化顺序让刷新后的旧回执也不能回滚默认配置。
+    if (typeof previous?.order === "number" && previous.order >= receipt.order) return true;
+    // 授权只推进权限顺序。较早提交的回执仍可补齐模型，但不能撤销较新的授权。
+    const updateMode = receipt.order > (previous?.modeOrder ?? previous?.order ?? -1);
+    if (!submission && !updateMode) return true;
+    storage.setItem(
+      key,
+      JSON.stringify({
+        ...previous,
+        ...(submission && selection.success
+          ? { modelSelection: selection.data, order: receipt.order }
+          : {}),
+        ...(updateMode ? { mode: mode.data, modeOrder: receipt.order } : {}),
+      }),
+    );
+    return true;
+  } catch (error) {
+    logger.warn("[ComposerRecent] 接纳配置交接失败，保留命令恢复线索", error);
+    return false;
+  }
+}
+
 let submissionSequence = 0;
 const acceptedSequences = new WeakMap<StorageLike, Map<string, number>>();
 
 function resolveComposerRecentKey(
   workspacePath: string,
   workspaceIdentity?: string,
-  projectId?: string | null,
+  scopeOrProjectId?: string | null | ComposerScope,
 ): string {
+  if (typeof scopeOrProjectId === "object" && scopeOrProjectId !== null) {
+    return `${COMPOSER_RECENT_V2_PREFIX}${composerScopeKey(scopeOrProjectId)}`;
+  }
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   // 历史无项目入口保留原 key；同目录多个项目分别记录已接纳的选择。
-  return projectId
-    ? `${COMPOSER_RECENT_KEY_PREFIX}:project:${JSON.stringify([resolveComposerHostKey(workspaceIdentity), projectId])}`
+  return scopeOrProjectId
+    ? `${COMPOSER_RECENT_KEY_PREFIX}:project:${JSON.stringify([resolveComposerHostKey(workspaceIdentity), scopeOrProjectId])}`
     : `${COMPOSER_RECENT_KEY_PREFIX}:${workspaceKey}`;
 }
 
@@ -36,32 +110,69 @@ export function readComposerRecent(
   workspacePath: string,
   workspaceIdentity?: string,
   storage: StorageLike | null = browserStorage(),
-  projectId?: string | null,
+  scopeOrProjectId?: string | null | ComposerScope,
 ): ComposerRecent | null {
   if (!storage) return null;
-  try {
-    const raw = storage.getItem(
-      resolveComposerRecentKey(workspacePath, workspaceIdentity, projectId),
-    );
-    if (!raw) return null;
-    const record: unknown = JSON.parse(raw);
-    if (!record || typeof record !== "object" || Array.isArray(record)) return null;
-    // 两个叶子独立校验：模型过期或坏数据不能连带丢掉合法权限，反之亦然。
-    const selection = modelSelectionSchema.safeParse(
-      "modelSelection" in record ? record.modelSelection : record,
-    );
-    const mode = submissionModeSchema.safeParse("mode" in record ? record.mode : undefined);
-    if (!selection.success && !mode.success) return null;
-    return {
-      ...(selection.success ? { modelSelection: selection.data } : {}),
-      // Recent是历史偏好，不是当前任务的新权限选择；宽松值不能跨新任务自动重新授权。
-      ...(mode.success
-        ? { mode: mode.data === "yolo" || mode.data === "edit" ? ("build" as const) : mode.data }
-        : {}),
+  const candidateKeys: { key: string; allowRelaxedMode: boolean }[] = [];
+  if (typeof scopeOrProjectId === "object" && scopeOrProjectId !== null) {
+    candidateKeys.push({
+      key: `${COMPOSER_RECENT_V2_PREFIX}${composerScopeKey(scopeOrProjectId)}`,
+      allowRelaxedMode: true,
+    });
+    if (scopeOrProjectId.projectId) {
+      candidateKeys.push({
+        key: resolveComposerRecentKey(workspacePath, workspaceIdentity, scopeOrProjectId.projectId),
+        allowRelaxedMode: false,
+      });
+    }
+    if (workspacePath || workspaceIdentity) {
+      candidateKeys.push({
+        key: resolveComposerRecentKey(workspacePath, workspaceIdentity, null),
+        allowRelaxedMode: false,
+      });
+    }
+  } else {
+    const v2Scope: ComposerScope = {
+      clientNamespace: "desktop",
+      hostId: resolveComposerHostKey(workspaceIdentity),
+      projectId: scopeOrProjectId ?? null,
     };
-  } catch {
-    return null;
+    const v1Key = resolveComposerRecentKey(workspacePath, workspaceIdentity, scopeOrProjectId);
+    const v2Key = `${COMPOSER_RECENT_V2_PREFIX}${composerScopeKey(v2Scope)}`;
+    candidateKeys.push(
+      { key: v2Key, allowRelaxedMode: true },
+      { key: v1Key, allowRelaxedMode: false },
+    );
   }
+  for (const candidate of candidateKeys) {
+    try {
+      const raw = storage.getItem(candidate.key);
+      if (!raw) continue;
+      const record: unknown = JSON.parse(raw);
+      if (!record || typeof record !== "object" || Array.isArray(record)) continue;
+      // 两个叶子独立校验：模型过期或坏数据不能连带丢掉合法权限，反之亦然。
+      const selection = modelSelectionSchema.safeParse(
+        "modelSelection" in record ? record.modelSelection : record,
+      );
+      const mode = submissionModeSchema.safeParse("mode" in record ? record.mode : undefined);
+      if (!selection.success && !mode.success) continue;
+      // 新版 v2 记录（含权限弹窗授权记忆）直接保留模式；旧 v1 记录不自动重新放宽权限。
+      const resolvedMode = mode.success
+        ? candidate.allowRelaxedMode || "modeOrder" in record
+          ? mode.data
+          : mode.data === "yolo" || mode.data === "edit"
+            ? ("build" as const)
+            : mode.data
+        : undefined;
+      return {
+        ...(selection.success ? { modelSelection: selection.data } : {}),
+        ...(resolvedMode ? { mode: resolvedMode } : {}),
+      };
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 /** 发起真实 Submission 时捕获；返回函数只在 accepted ACK 后调用。 */
@@ -70,10 +181,10 @@ export function captureComposerRecentSubmission(
   submission: { readonly modelSelection: ModelSelection; readonly mode: SubmissionMode },
   workspaceIdentity?: string,
   storage: StorageLike | null = browserStorage(),
-  projectId?: string | null,
+  scopeOrProjectId?: string | null | ComposerScope,
 ): () => void {
   if (!storage) return () => {};
-  const key = resolveComposerRecentKey(workspacePath, workspaceIdentity, projectId);
+  const key = resolveComposerRecentKey(workspacePath, workspaceIdentity, scopeOrProjectId);
   const mode = submissionModeSchema.safeParse(submission.mode);
   const modelSelection = normalizeSparseModelSelection(submission.modelSelection);
   if (!mode.success || !modelSelection) {
@@ -85,9 +196,11 @@ export function captureComposerRecentSubmission(
     return () => {};
   }
   const sequence = ++submissionSequence;
+  const order = captureRecentOrder();
   const recent = {
     modelSelection,
     mode: mode.data,
+    order,
   };
   let accepted = acceptedSequences.get(storage);
   if (!accepted) {
@@ -101,7 +214,25 @@ export function captureComposerRecentSubmission(
     if (sequence <= (accepted.get(key) ?? 0)) return;
     accepted.set(key, sequence);
     try {
-      storage.setItem(key, JSON.stringify(recent));
+      let previous: { mode?: unknown; modeOrder?: number } | null = null;
+      try {
+        previous = JSON.parse(storage.getItem(key) ?? "null");
+      } catch {
+        previous = null;
+      }
+      // 权限弹窗授权记录会推进 modeOrder；若已存在更新的权限记忆，普通提交不覆盖权限。
+      const keepAuthorizedMode =
+        typeof previous?.modeOrder === "number" && previous.modeOrder > order;
+      storage.setItem(
+        key,
+        JSON.stringify({
+          ...previous,
+          ...recent,
+          ...(keepAuthorizedMode && typeof previous?.mode === "string"
+            ? { mode: previous.mode, modeOrder: previous.modeOrder }
+            : {}),
+        }),
+      );
     } catch (error) {
       // 权威发送已经接纳，本地偏好写入失败不能把它报告成发送失败。
       logger.warn("[ComposerRecent] 保存最近提交配置失败", {

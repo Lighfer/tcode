@@ -113,6 +113,7 @@ export function beginShutdown(this: AgentRuntimeInternal): void {
   // teardown terminal event 再唤醒模型，并与随后关闭的 session store 竞态。
   this.shuttingDown = true;
   this.shutdownController.abort(new Error("Session runtime closed"));
+  this.subagentStallReminder?.dispose();
   for (const command of this.runtimeCommandQueue.snapshot()) {
     this.runtimeCommandQueue.removeById(command.id);
     if ("reject" in command) command.reject(this.shutdownSignal.reason);

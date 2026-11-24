@@ -6,6 +6,7 @@ import { listWSLDistros } from "@tcode/server/remote/wsl-detect.js";
 import { getEditorDefsForCurrentPlatform, resolveEditorDefAppPath } from "./editors.js";
 import { logger } from "./logger.js";
 import { isDelegatedWindowsExplorerExit } from "./windowsExplorerDelegation.js";
+import { decodeLocalOpenPath } from "./desktopMainIpcHelpers.js";
 
 type PathKind = "file" | "directory" | "unknown";
 
@@ -348,43 +349,45 @@ export async function openInEditor(
     return openWslPathInExplorer(appPath, path, options.remoteTarget, options.pathKind);
   }
 
-  const pathKind = detectPathKind(path);
+  const decodedLocal = decodeLocalOpenPath(path);
+  const localPath = decodedLocal.path ?? path;
+  const pathKind = detectPathKind(localPath);
 
   if (editorId === "finder") {
     if (pathKind === "file") {
-      shell.showItemInFolder(path);
+      shell.showItemInFolder(localPath);
       return { success: true };
     }
-    return openPathViaShell(path);
+    return openPathViaShell(localPath);
   }
 
   if (editorId === "explorer") {
     if (pathKind !== "file") {
-      return openPathViaShell(path);
+      return openPathViaShell(localPath);
     }
 
     // Explorer 已委托打开请求后仍可能非零退出，按退出码回退会重复打开窗口。
     // 本地文件直接使用系统定位 API，只发出一次打开所在目录并选中文件的请求。
-    shell.showItemInFolder(path);
+    shell.showItemInFolder(localPath);
     return { success: true };
   }
 
   if (def.command) {
     try {
-      await execFileAsync(def.command, [path]);
+      await execFileAsync(def.command, [localPath]);
       return { success: true };
     } catch (error) {
       if (process.platform === "win32") {
-        return openWindowsEditor(editorId, appPath, [path], error);
+        return openWindowsEditor(editorId, appPath, [localPath], error);
       }
 
       try {
-        await execFileAsync("open", ["-a", appPath, path]);
+        await execFileAsync("open", ["-a", appPath, localPath]);
         return { success: true };
       } catch (fallbackError) {
         logger.warn("[editors] 打开编辑器失败", {
           editorId,
-          path,
+          path: localPath,
           error: stringifyError(error),
           fallbackError: stringifyError(fallbackError),
         });
@@ -395,15 +398,15 @@ export async function openInEditor(
 
   try {
     if (process.platform === "win32") {
-      await execFileAsync(appPath, [path]);
+      await execFileAsync(appPath, [localPath]);
     } else {
-      await execFileAsync("open", ["-a", appPath, path]);
+      await execFileAsync("open", ["-a", appPath, localPath]);
     }
     return { success: true };
   } catch (error) {
     logger.warn("[editors] 打开编辑器失败", {
       editorId,
-      path,
+      path: localPath,
       error: stringifyError(error),
     });
     return { success: false, error: stringifyError(error) };

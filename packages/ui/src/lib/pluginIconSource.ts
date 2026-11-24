@@ -1,12 +1,15 @@
+import designIconUrl from "@/assets/plugin-icons/design.png";
 import documentsIconUrl from "@/assets/plugin-icons/documents.png";
 import imageSearchIconUrl from "@/assets/plugin-icons/image-search.png";
 import pdfIconUrl from "@/assets/plugin-icons/pdf.png";
 import pluginCreatorIconUrl from "@/assets/plugin-icons/plugin-creator.png";
 import presentationsIconUrl from "@/assets/plugin-icons/presentations.png";
 import spreadsheetsIconUrl from "@/assets/plugin-icons/spreadsheets.png";
+import visualizeIconUrl from "@/assets/plugin-icons/visualize.png";
 import { isTrustedImageUrl } from "@/lib/trustedImageUrl.js";
 
 const OFFICIAL_PLUGIN_ICON_BY_ID: Readonly<Record<string, string>> = {
+  "design@tcode-plugins-official": designIconUrl,
   "document-skills@tcode-plugins-official": documentsIconUrl,
   "documents@tcode-plugins-official": documentsIconUrl,
   "image-search@tcode-plugins-official": imageSearchIconUrl,
@@ -14,6 +17,7 @@ const OFFICIAL_PLUGIN_ICON_BY_ID: Readonly<Record<string, string>> = {
   "plugin-creator@tcode-plugins-official": pluginCreatorIconUrl,
   "presentations@tcode-plugins-official": presentationsIconUrl,
   "spreadsheets@tcode-plugins-official": spreadsheetsIconUrl,
+  "visualize@tcode-plugins-official": visualizeIconUrl,
 };
 
 const TRUSTED_BUNDLED_PLUGIN_ICONS = new Set(Object.values(OFFICIAL_PLUGIN_ICON_BY_ID));

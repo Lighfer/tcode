@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { AlertTriangleIcon, LoaderIcon } from "lucide-react";
+import { AlertTriangleIcon, LoaderCircle } from "lucide-react";
 import { TID_SSH_ERROR, type RemoteTarget } from "@tcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
@@ -65,7 +65,7 @@ export function RemoteConnectionConnectingStep({
             </p>
             {loading ? (
               <div className="flex items-center gap-2 text-ui-base text-foreground-subtle">
-                <LoaderIcon className="size-3.5 animate-spin" />
+                <LoaderCircle className="size-3.5 animate-spin" />
                 {intl.formatMessage({ id: "remote.connecting" })}
               </div>
             ) : null}

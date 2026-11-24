@@ -260,6 +260,10 @@ export async function runWorkflowScript(options: RunWorkflowOptions): Promise<Ru
     lowered,
     // 实参只在启动时过界一次（run 生命周期内是常量）。
     ...(options.args === undefined ? {} : { args: options.args }),
+    run: {
+      id: runId,
+      ...(options.resumedFrom === undefined ? {} : { resumedFrom: options.resumedFrom }),
+    },
     // 堆上限随 payload 进入口文件，只为 argsPrefix 路径服务：那条路上没有 Node 旗标可传，
     // 入口文件只能自己 best-effort 设。缺省路径由真旗标生效，入口文件看到旗标就跳过。
     maxOldSpaceSizeMb,

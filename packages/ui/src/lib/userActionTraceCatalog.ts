@@ -82,11 +82,6 @@ export const SETTINGS_USER_ACTION_FEATURES = {
     "toggle_show_reasoning",
     "toggle_show_todos",
   ],
-  "settings.tool_grouping": [
-    "toggle_explore_grouping",
-    "toggle_terminal_grouping",
-    "toggle_changes_grouping",
-  ],
   "settings.task": ["toggle_auto_archive", "change_auto_archive_days"],
   "settings.storage": ["change_data_directory"],
   "settings.memory": [

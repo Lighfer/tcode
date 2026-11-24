@@ -37,6 +37,7 @@ export function ProjectUnreadTasksSection({
           {...props}
           snapshot={snapshot}
           tasks={[task]}
+          renameOnDoubleClick={false}
         />
       ))}
       {!rows.length && showEmptyState ? (

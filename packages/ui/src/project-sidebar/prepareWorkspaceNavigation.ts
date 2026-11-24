@@ -13,6 +13,26 @@ import {
 } from "@/store/remoteWorkspaceSessionStore.js";
 import type { ProjectSource } from "./contract.js";
 
+/** 等待同一远端工作区的在途重连结束后再判断会话归属，避免并发重复建连。 */
+function waitForPendingRemoteConnection(workspaceKey: string): Promise<void> {
+  if (!useRemoteWorkspaceSessionStore.getState().reconnectingWorkspaceKeys.includes(workspaceKey)) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const settle = () => {
+      if (
+        useRemoteWorkspaceSessionStore.getState().reconnectingWorkspaceKeys.includes(workspaceKey)
+      ) {
+        return;
+      }
+      dispose();
+      resolve();
+    };
+    const dispose = useRemoteWorkspaceSessionStore.subscribe(settle);
+    settle();
+  });
+}
+
 /** 等待原连接注册事件，不轮询服务代理，也不在 Renderer 创建新的 Agent。 */
 function waitForRegisteredSession(sessionId: string): Promise<void> {
   if (getRemoteWorkspaceSession(sessionId)) return Promise.resolve();
@@ -69,6 +89,7 @@ export async function prepareProjectWorkspaceNavigation(options: {
   workspaceIdentity?: string;
   platform: IPlatformService;
   isCurrent(): boolean;
+  waitForPendingConnection?(workspaceKey: string): Promise<void>;
 }): Promise<{
   workspacePath: string;
   workspaceIdentity?: string;
@@ -85,6 +106,8 @@ export async function prepareProjectWorkspaceNavigation(options: {
     (source.target ? buildRemoteWorkspaceIdentity(workspacePath, source.target) : undefined);
   if (!identity || getRemoteWorkspaceHostIdentity(identity) !== source.key)
     throw new Error("项目任务身份与所属远端不一致");
+  await (options.waitForPendingConnection ?? waitForPendingRemoteConnection)(identity);
+  if (!isCurrent()) return null;
   const current = useRemoteWorkspaceSessionStore.getState();
   const existingId = current.sessionIdByWorkspaceIdentity[identity];
   if (existingId && current.sessionsById[existingId])
@@ -102,6 +125,11 @@ export async function prepareProjectWorkspaceNavigation(options: {
   if (!result.success || !result.sessionId) throw new Error("无法为项目目录准备远端连接");
   const sessionId = result.sessionId;
   try {
+    if (!isCurrent()) {
+      await platform.disposeRemoteSession(sessionId);
+      unregisterRemoteWorkspaceSession(sessionId);
+      return null;
+    }
     await waitForRegisteredSession(sessionId);
     if (!isCurrent()) {
       await platform.disposeRemoteSession(sessionId);

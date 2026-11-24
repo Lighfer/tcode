@@ -113,7 +113,7 @@ export function ProjectRemovalDialog({
                   ? count("confirm.data.description", localCount, {
                       sessions: count("sessionsCount", totals.sessions),
                     })
-                  : msg("confirm.description", { sessions: summary.sessions })}
+                  : count("confirm.description", shown.length, { sessions: summary.sessions })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="divide-y divide-border rounded-xl border border-border bg-surface px-3">

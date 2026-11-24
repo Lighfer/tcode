@@ -1,5 +1,22 @@
 import { useLayoutEffect, useRef } from "react";
 
+// 扩展状态插槽在空间不足时最先收起为纯图标，随后按 0..3 及更高数字档位依次折叠。
+const COMPOSER_COLLAPSE_PRIORITY_ORDER = ["extension", "0", "1", "2", "3"] as const;
+
+function getComposerCollapsePriorityRank(priority: string | undefined): number {
+  const explicitRank = COMPOSER_COLLAPSE_PRIORITY_ORDER.indexOf(
+    priority as (typeof COMPOSER_COLLAPSE_PRIORITY_ORDER)[number],
+  );
+  if (explicitRank !== -1) {
+    return explicitRank;
+  }
+
+  const numeric = Number(priority);
+  return Number.isFinite(numeric)
+    ? COMPOSER_COLLAPSE_PRIORITY_ORDER.length + numeric
+    : Number.MAX_SAFE_INTEGER;
+}
+
 /** 仅拥有 DOM 布局投影；权限、Plan 和 CUA 业务状态仍由原有 hooks 管理。 */
 export function fitComposerToolbar(root: HTMLElement) {
   const available = root.querySelector<HTMLElement>("[data-composer-leading-actions]");
@@ -9,7 +26,8 @@ export function fitComposerToolbar(root: HTMLElement) {
     root.querySelectorAll<HTMLElement>("[data-composer-collapse-priority]"),
   ).sort(
     (a, b) =>
-      Number(a.dataset.composerCollapsePriority) - Number(b.dataset.composerCollapsePriority),
+      getComposerCollapsePriorityRank(a.dataset.composerCollapsePriority) -
+      getComposerCollapsePriorityRank(b.dataset.composerCollapsePriority),
   );
   // 每次从完整布局测量，避免各按钮独立 observer 互相抢空间，也覆盖语言与异步入口变化。
   delete root.dataset.composerModelIcon;

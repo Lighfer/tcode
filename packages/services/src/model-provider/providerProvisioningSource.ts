@@ -1,3 +1,4 @@
+import { createSystemCredentialCipher } from "@tcode/shared/credential-security";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,10 +12,7 @@ import type {
   ProviderConfigLayerSnapshot,
 } from "@tcode/provider";
 import { decodeProviderConfigFile, encodeProviderConfigFile } from "@tcode/provider-node";
-import {
-  createCredentialCipherProvider,
-  type CredentialCipherProvider,
-} from "../credential/providers/credentialCipherProvider.js";
+import { type CredentialCipherProvider } from "../credential/providers/credentialCipherProvider.js";
 import type { ISettingService } from "../setting/setting.js";
 
 const CREDENTIAL_FILE_NAME = "credentials.json";
@@ -37,12 +35,16 @@ export interface ProviderProvisioningSourceOptions {
 export function createProviderProvisioningSource(
   options: ProviderProvisioningSourceOptions,
 ): ProviderProvisioningSource {
+  // 同步源会反复读取快照；复用 cipher，避免每次同步都重新申请系统凭据访问。
+  const cipher =
+    options.cipherProvider ??
+    createSystemCredentialCipher({ filePath: options.credentialFilePath });
   return {
     async read(syncId: string): Promise<ProviderProvisioningEnvelope> {
       const [personal, settings, credentials] = await Promise.all([
         readProvisionablePersonalConfig(options.personalRepository, options.personalConfigFilePath),
         options.settingService.get(),
-        readProvisioningCredentials(options.credentialFilePath, options.cipherProvider),
+        readProvisioningCredentials(options.credentialFilePath, cipher),
       ]);
       // 默认与规则来自同一份持锁读取，不能把两次读取的值拼成不存在的配置版本。
       const personalConfig = encodeProviderConfigFile(personal).config;
@@ -101,7 +103,7 @@ export async function readProvisionablePersonalConfig(
 
 async function readProvisioningCredentials(
   credentialFilePath: string,
-  cipherProvider?: CredentialCipherProvider,
+  cipher: CredentialCipherProvider,
 ): Promise<ProviderProvisioningCredentialEntry[]> {
   let raw: string;
   try {
@@ -114,7 +116,6 @@ async function readProvisioningCredentials(
   if (!isRecord(parsed)) {
     throw new Error("Credential Store 必须是 JSON 对象");
   }
-  const cipher = cipherProvider ?? createCredentialCipherProvider();
   const allowedKeys = new Set<string>(PROVIDER_PROVISIONING_OAUTH_CREDENTIAL_KEYS);
   const entries: ProviderProvisioningCredentialEntry[] = [];
   // 官方 oauth / account-provider 残留不得进入同步信封。
@@ -124,7 +125,7 @@ async function readProvisioningCredentials(
     if (typeof encrypted !== "string") {
       throw new Error(`Credential allowlist value must be a string: ${key}`);
     }
-    const value = cipher.decrypt(encrypted);
+    const value = await cipher.decrypt(encrypted);
     if (!value.trim()) continue;
     entries.push({ scope: "oauth-session", key, value });
   }

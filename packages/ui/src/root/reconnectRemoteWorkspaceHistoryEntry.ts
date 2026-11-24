@@ -36,10 +36,6 @@ type ManualReconnectRemoteWorkspaceParams = {
     requestId?: string,
     context?: Parameters<IPlatformService["connectRemote"]>[2],
   ) => Promise<string>;
-  resolveRemoteWorkspaceCanonicalPath: (
-    sessionId: string,
-    workspacePath: string,
-  ) => Promise<string>;
   disposeRemoteWorkspaceSession: (sessionId: string) => Promise<void>;
   bindRemoteWorkspaceSessionContext: BindRemoteWorkspaceSessionContextFn;
   bindRemoteWorkspacePath: typeof bindRemoteWorkspacePath;
@@ -62,6 +58,10 @@ type ManualReconnectRemoteWorkspaceParams = {
   shouldKeepReconnectedWorkspace?: (
     context: Pick<RemoteWorkspaceSessionEntry, "workspacePath" | "workspaceIdentity">,
   ) => boolean;
+  /** 目录当前 tab 上仍在线的 owner session；没有或已失效时返回 undefined。 */
+  readLiveWorkspaceOwner?: (
+    context: Pick<RemoteWorkspaceSessionEntry, "workspacePath" | "workspaceIdentity">,
+  ) => string | undefined;
   /**
    * 旧历史条目按用户填写的原始目标保存，连接成功后确认的规范身份与之不同时调用。
    * 调用方负责把原断连标签换成规范身份，后续的保留校验按新身份判断。
@@ -97,7 +97,6 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   setReconnectingRemoteWorkspaceKeys,
   loadCredential,
   connectRemoteWorkspaceTarget,
-  resolveRemoteWorkspaceCanonicalPath,
   disposeRemoteWorkspaceSession,
   bindRemoteWorkspaceSessionContext,
   bindRemoteWorkspacePath,
@@ -108,6 +107,7 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   logger,
   toast,
   shouldKeepReconnectedWorkspace,
+  readLiveWorkspaceOwner,
   onWorkspaceIdentityMigrated,
   onWorkspaceActivated,
   options,
@@ -162,10 +162,8 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
       // sibling 从此刻即可复用 initiator credential 创建 attachment，无需等待或重复读取凭据。
       options?.onSshHostReady?.(sshCredentials);
     }
-    resolvedWorkspacePath = await resolveRemoteWorkspaceCanonicalPath(
-      sessionId,
-      sessionEntry.workspacePath,
-    );
+    // 已绑定的 workspace 以首次 bind 的路径为身份，重连沿用持久化路径，不做 realpath，
+    // 避免 symlink 项目在重连后算出不同 identity 而被下方保留校验误收。
     // WSL 历史条目可能保存了向导里留空的发行版或用户，Main 连接前已把它们解析为具体值。
     // Host 的订阅校验按解析后的目标构造身份并严格比较，标签与历史必须使用同一份目标，
     // 否则每个订阅都会被 Host 拒绝。
@@ -218,6 +216,20 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
     ) {
       logger.warn("[Root] 远程 workspace 在重连过程中已被移除，跳过恢复并回收 session", {
         workspacePath: resolvedWorkspacePath,
+      });
+      await disposeRemoteWorkspaceSession(sessionId);
+      return;
+    }
+    // 写入前复核当前目录是否已有在线 owner：连接等待期间侧栏可能已为同一目录建出新 session。
+    const liveOwner = readLiveWorkspaceOwner?.({
+      workspacePath: resolvedWorkspacePath,
+      workspaceIdentity: resolvedWorkspaceIdentity,
+    });
+    if (liveOwner && liveOwner !== sessionId) {
+      logger.warn("[Root] 远程 workspace 在重连过程中已有在线 owner，让出并回收 session", {
+        workspacePath: resolvedWorkspacePath,
+        sessionId,
+        liveOwner,
       });
       await disposeRemoteWorkspaceSession(sessionId);
       return;

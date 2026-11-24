@@ -1,4 +1,4 @@
-import type { CuaPermissionKind, Locale } from "@tcode/shared";
+import { toZhOrEnLocale, type CuaPermissionKind, type Locale } from "@tcode/shared";
 
 interface CuaPermissionPanelMessages {
   documentTitle: string;
@@ -10,7 +10,7 @@ interface CuaPermissionPanelMessages {
 }
 
 const MESSAGES: Record<
-  Locale,
+  "zh-CN" | "en-US",
   Omit<CuaPermissionPanelMessages, "permissionLabel"> & Record<CuaPermissionKind, string>
 > = {
   "zh-CN": {
@@ -37,7 +37,8 @@ export function resolveCuaPermissionPanelMessages(
   locale: Locale,
   permission: CuaPermissionKind,
 ): CuaPermissionPanelMessages {
-  const messages = MESSAGES[locale];
+  // 权限引导面板只有中英两套文案；其它界面语言降级到英文文案。
+  const messages = MESSAGES[toZhOrEnLocale(locale)];
   return {
     documentTitle: messages.documentTitle,
     dragTitle: messages.dragTitle,

@@ -22,17 +22,28 @@ export function parseTCodeBackgroundTaskNotificationText(
   if (!toolUseId) {
     return null;
   }
+  const status = readTaskNotificationTag(trimmed, "status");
   return {
     toolUseId,
     notification: {
       error: readTaskNotificationTag(trimmed, "error"),
       outputFile: readTaskNotificationTag(trimmed, "output-file"),
-      result: readTaskNotificationTag(trimmed, "result"),
-      status: readTaskNotificationTag(trimmed, "status"),
+      result: isModelOnlyPartialResult(trimmed, status)
+        ? undefined
+        : readTaskNotificationTag(trimmed, "result"),
+      status,
       summary: readTaskNotificationTag(trimmed, "summary"),
       taskId: readTaskNotificationTag(trimmed, "task-id"),
     },
   };
+}
+
+/**
+ * 后台 Agent 失败时，通知的 `<result>` 是子代理未写完的部分报告（带 `<note>`），只供模型续接。
+ * 工作流失败通知不带 `<note>`，其 `<result>` 属于正常执行结果。
+ */
+function isModelOnlyPartialResult(block: string, status: string | undefined): boolean {
+  return status === "failed" && readTaskNotificationTag(block, "note") !== undefined;
 }
 
 export function collectTCodeBackgroundTaskNotificationsByToolUseId(

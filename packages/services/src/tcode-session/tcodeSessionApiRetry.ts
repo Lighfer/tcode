@@ -8,6 +8,7 @@ import {
   tcodeApiRetryFromStreamRecoveryPayload,
 } from "@tcode/shared";
 import type { TCodeSessionServiceEvent, TCodeTaskTarget } from "#src/tcode-session/tcodeSession.js";
+import { resolveSessionOwnershipWorkspace } from "#src/tcode-agent/sessionOwnershipWorkspace.js";
 
 export function createTCodeSessionApiRetryRuntimeTracker(): {
   trackApiRetryFromSessionEvent: (
@@ -57,13 +58,14 @@ export function createTCodeSessionApiRetryRuntimeTracker(): {
 
   function withApiRetryRuntime(snapshot: TCodeSessionStateSnapshot): TCodeSessionStateSnapshot {
     const sessionId = snapshot.session?.sessionId;
-    const workspacePath = snapshot.session?.workspace?.workspacePath;
-    if (!sessionId || !workspacePath) {
+    const workspace = snapshot.session?.workspace;
+    if (!sessionId || !workspace?.workspacePath) {
       return snapshot;
     }
+    const ownership = resolveSessionOwnershipWorkspace(workspace);
     const key = sessionKey({
-      workspacePath,
-      workspaceIdentity: snapshot.session.workspace.workspaceIdentity,
+      workspacePath: ownership.workspacePath,
+      workspaceIdentity: ownership.workspaceIdentity,
       sessionId,
     });
     if (snapshot.runtime?.apiRetry !== undefined) {

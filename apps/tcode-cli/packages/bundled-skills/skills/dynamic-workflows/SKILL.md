@@ -118,6 +118,12 @@ edit any file", a judge of a string is handed the string and told to judge it as
 subagent asked to run a check runs it; one told not to edit does not. None of this can
 change after `agent()` — there is no per-task override.
 
+**Search budget.** By default each ask may make 128 `WebSearch` calls; past that, `WebSearch`
+refuses and the subagent finishes from what it has. When you anticipate an ask needing more
+searches, which should be rare, set a larger number: `agent("scout", { budget: { webSearch: 512 } })`
+(an integer literal, at most 1024). A result that says its search was cut short means the
+budget was hit: tell the user, and amend with a larger budget if they want more.
+
 **Loops.** Bound every loop with a round cap, and carry the feedback forward:
 
 ```ts
@@ -988,6 +994,8 @@ declare interface Node<T> extends PromiseLike<T> {}
 declare interface AgentPersona {
   /** System prompt describing the actor's role. */
   system?: string;
+  /** WebSearch calls per ask (integer literal, at most 1024); omitted = 128. */
+  budget?: { webSearch?: number };
 }
 
 /**
@@ -1446,7 +1454,7 @@ names and call again with `path` — nothing was stopped and nothing was started
 **Confirmation.** A run this session started (through `CreateWorkflow`, a previous
 `AmendWorkflow` or the workflows hub) is amended without a confirmation window, even while
 it is running. A run the user stopped, or a run another session started, asks the user
-first. The result names the run that was superseded (if one was stopped) and the new run's
+first. Another session's run that is still running cannot be amended or filled from here: the call is refused, and only that session can act on it. The result names the run that was superseded (if one was stopped) and the new run's
 id. The superseded run sends no notification of its own; the new run notifies when it
 settles. Do not wait for it or poll it with `TaskOutput`.
 

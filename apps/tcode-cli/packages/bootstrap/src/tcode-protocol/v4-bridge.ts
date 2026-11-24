@@ -5,7 +5,7 @@ import { readBackgroundBashOutputFromOwner } from "./background-work-owner.js";
 // - 帧出口 = context.notify（stdio NDJSON notification，与旧 session/event 同一条管道并存）；
 // - 命令执行 = V4CommandExecutor（tcode-protocol-v4/commands/，原生直驱 core）；
 //   20 命令全部原生，supports() 未命中（未知命令）→ notImplemented。
-// - 过渡钩子（ensureModelReady / afterLegacyStateMutation / closeSession /
+// - 过渡钩子（afterLegacyStateMutation / closeSession /
 //   createSessionRecord / child record registration / resumePersistedSession）在此注入旧协议实现，随旧协议一同删除。
 //
 // 不做桥接：依赖方向只允许 旧目录 → v4 目录。
@@ -24,10 +24,12 @@ import {
   type ConversationInputIntent,
   type V4ConversationFileChangesResult,
   type V4ConversationFileRewindPreviewResult,
-  type SessionSummary,
 } from "@tcode/shared/tcode-protocol-v4";
 import { V4CommandExecutor } from "../tcode-protocol-v4/commands/executor.js";
-import { V4QueuePromotionLeaseUnavailableError } from "../tcode-protocol-v4/commands/handlers/queue.js";
+import {
+  V4QueueItemEditLockedError,
+  V4QueuePromotionLeaseUnavailableError,
+} from "../tcode-protocol-v4/commands/handlers/queue.js";
 import { V4CapabilityUnsupportedError } from "../tcode-protocol-v4/commands/handlers/interaction-background.js";
 import {
   buildColdFileChangeSummaries,
@@ -48,10 +50,7 @@ import { queueItemIdForCommand } from "../tcode-protocol-v4/command-inbox.js";
 import { resolveStableForkTargetFromTranscript } from "../tcode-protocol-v4/stable-fork-target.js";
 import { shouldAutoDrainV4QueueHead } from "../tcode-protocol-v4/queue-auto-drain.js";
 import { persistAssistantFeedback } from "../tcode-protocol-v4/assistant-feedback-persistence.js";
-import {
-  TASK_LIST_SESSION_TYPES,
-  isTaskListSessionType,
-} from "../tcode-protocol-v4/task-list-session-membership.js";
+import { isTaskListSessionType } from "../tcode-protocol-v4/task-list-session-membership.js";
 import {
   loadPersistentCommandFacts,
   savePersistentCommandFact,
@@ -78,10 +77,16 @@ import type {
   StableForkGoalBoundaryMetadata,
   TraceId,
   TurnId,
-  WorkspaceId,
 } from "@tcode/contracts";
 import { HYDRATION_TRACE_ID } from "../tcode-protocol-v4/projection-state.js";
 import { resolveWorkspaceRefFromId } from "./mapper.js";
+import { workspaceRefWithCwd } from "./workspace.js";
+import { projectIdFromDirectory } from "../app/paths.js";
+import { resolveWorkspaceHookTrustIdentityForWorkspace } from "@tcode/adapters/config";
+import {
+  loadStoredSessionSummariesV4,
+  loadWorktreeSessionSummariesV4,
+} from "./v4-bridge-summaries.js";
 import { buildLiveWorkspaceConfigStateV4 } from "./v4-workspace-config.js";
 import {
   hasSessionModelProvider,
@@ -91,7 +96,6 @@ import {
   afterStateMutation,
   createSessionRecordForV4,
   closeSession,
-  ensureSessionModelAvailableForNextTurn,
   listSessionSubagents,
   registerForkedSession,
   readSessionContextUsage,
@@ -101,14 +105,6 @@ import type {
   TCodeProtocolSessionRecord,
 } from "./server-types.js";
 import { createProtocolLogger } from "./server-types.js";
-
-function normalizeStoredTitleSource(
-  source: string | undefined,
-): NonNullable<SessionSummary["titleSource"]> {
-  if (source === "custom") return "custom";
-  if (source === "default") return "default";
-  return "generated";
-}
 
 function sessionUsageSeedFromRuntimeContextUsage(
   contextUsage: TCodeSessionContextUsage | undefined,
@@ -526,7 +522,7 @@ async function recordForkStartFailureBestEffort(
  * Fork bundle commit 是命令 PONR；后续 catalog/model/resume/snapshot 仅恢复 runtime 可达性。
  * 该阶段失败必须留下可重试事实与 warning，但不能把 durable accepted child 反转成 failed。
  */
-async function registerCommittedForkBestEffort(
+export async function registerCommittedForkBestEffort(
   context: TCodeProtocolAgentServerContext,
   record: TCodeProtocolSessionRecord,
   fork: Parameters<typeof registerForkedSession>[2],
@@ -592,6 +588,8 @@ export function createConversationV4Gateway(
       record.app.completeExternalQueueDrain();
       return;
     }
+    // 队首冻结（composer 编辑态）：停住且不重试；解锁或编辑提交会再次触发本函数。
+    if (head.editLocked) return;
     const coreForegroundBusy = record.app.runtime.getActiveForegroundExecutionId() !== undefined;
     if (
       head.autoDrain &&
@@ -622,6 +620,7 @@ export function createConversationV4Gateway(
       !shouldAutoDrainV4QueueHead({
         autoDrain: head.autoDrain,
         dispatchState: head.dispatchState,
+        editLocked: head.editLocked,
         sessionBusy: Boolean(record.activeAbortController) || coreForegroundBusy,
         targetStatus,
       })
@@ -648,6 +647,10 @@ export function createConversationV4Gateway(
       if (error instanceof V4QueuePromotionLeaseUnavailableError) {
         // precheck 与 handler 之间可能新入队 notification；idle-only 是最终原子判据。
         scheduleAutoDrainRetry(record);
+        return;
+      }
+      if (error instanceof V4QueueItemEditLockedError) {
+        // precheck 后队首被冻结：这是用户正在编辑，不是提升失败，不能把队列改成暂停。
         return;
       }
       // 自动提升失败不能继续越过该 FIFO barrier；重新暂停并保留原项，交用户重试。
@@ -690,6 +693,8 @@ export function createConversationV4Gateway(
     // 返回值回填），这里惰性取用避免构造期自引用。
     getQueueItem: (sessionId, queueItemId) =>
       context.v4Gateway?.getQueueItem(sessionId, queueItemId) ?? null,
+    isQueueHeadEditLocked: (sessionId) =>
+      context.v4Gateway?.getQueueHead(sessionId)?.editLocked === true,
     hasQueueItemKind: (sessionId, kind) =>
       context.v4Gateway?.hasQueueItemKind(sessionId, kind) ?? false,
     hasQueuedDelivery: (sessionId, delivery) =>
@@ -852,15 +857,25 @@ export function createConversationV4Gateway(
           });
         }
       }
+      // durable 接纳与 TurnStarted 之间原来没有当前事实，wait 会把已接纳输入误判 unknown。
+      // 必须在调用 Core 前发布；ACK 后补写会与快速完成竞态，产生永久 pending。
+      context.v4Gateway?.admitPendingInput(sessionId, envelope, admission.admittedAt);
       return conversationInputIntent;
     },
     cancelInputCommand: async (sessionId, queueItemId, reason) => {
+      const input = await context.deps.sessionStore?.getSessionInputById?.(queueItemId);
       await context.deps.sessionStore?.settleSessionInput?.({
         id: queueItemId,
         sessionID: sessionId as SessionId,
         status: "cancelled",
         reason,
       });
+      const intent =
+        input?.sessionID === sessionId
+          ? conversationInputIntentSchema.safeParse(input.payload.conversationInputIntent)
+          : undefined;
+      if (intent?.success)
+        context.v4Gateway?.cancelPendingInput(sessionId, intent.data.sourceCommandId);
       const store = context.deps.sessionStore;
       const entries = await store?.sessionEntries?.({
         sessionID: sessionId as SessionId,
@@ -1054,8 +1069,6 @@ export function createConversationV4Gateway(
       });
     },
     // ── 过渡钩子──────────────────────────────
-    ensureModelReady: (record) =>
-      ensureSessionModelAvailableForNextTurn(context, record as TCodeProtocolSessionRecord),
     // 切模型前确认目标 Provider 已存在于当前 Environment Registry。普通模型命令只提交
     // Selection；Provider 事实始终由 Worker 自己的 Registry 解释。
     ensureProviderAvailable: async (sessionId, providerId) => {
@@ -1089,6 +1102,7 @@ export function createConversationV4Gateway(
       toolDenylist,
       titleGenerationEnabled,
       workspaceId,
+      cwd,
       mcpServers,
       offPeakToolEnabled,
       dynamicWorkflowEnabled,
@@ -1102,12 +1116,14 @@ export function createConversationV4Gateway(
       //   （workspaceKey = identity，sessions-index topic / 隔离语义不变）。
       // shared parser 统一兼容 WSL legacy 与显式 user identity；非远程格式继续按
       // 本地 workspacePath 处理。
+      const baseWorkspace = resolveWorkspaceRefFromId(workspaceId);
       const created = await createSessionRecordForV4(
         context,
         {
           sessionId,
           additionalDirectories,
-          workspace: resolveWorkspaceRefFromId(workspaceId),
+          // cwd：受管 worktree 任务属于项目 workspace（key 不变），执行路径是 worktree。
+          workspace: cwd ? workspaceRefWithCwd(baseWorkspace, cwd) : baseWorkspace,
           // UI 缺省 deferred；Host 兼容门面保留原策略，首发提升仍由原生运行时统一处理。
           persistence: persistence ?? "deferred",
           parentSessionId,
@@ -1125,6 +1141,7 @@ export function createConversationV4Gateway(
           ...(dynamicWorkflowEnabled === true ? { dynamicWorkflowEnabled: true } : {}),
         },
         creationCommand,
+        cwd ? { routingWorkspace: baseWorkspace } : undefined,
       );
       return { sessionId: created.sessionId };
     },
@@ -1160,6 +1177,20 @@ export function createConversationV4Gateway(
       const { goalBoundary, revisionAtDecision, sourceCommandId, target } = options;
       const record = context.sessions.get(sessionId);
       if (!record) throw new Error("proto.sessionNotFound");
+      // 先校验再读历史：远程 workspace 在任何持久化之前结构化拒绝。
+      const targetCwd = options.targetCwd
+        ? {
+            directory: workspaceRefWithCwd(record.workspace, options.targetCwd.cwd).workspacePath,
+            // 权限与记忆的项目身份按映射回源仓库的路径派生。
+            projectID: projectIdFromDirectory(
+              await resolveWorkspaceHookTrustIdentityForWorkspace({
+                workspacePath: options.targetCwd.cwd,
+                ...(context.deps.env ? { env: context.deps.env } : {}),
+              }),
+            ),
+            worktreeCreation: options.targetCwd.worktreeCreation,
+          }
+        : undefined;
       const store = context.deps.sessionStore;
       if (!store) throw new Error("fault.command.stableForkStoreUnavailable");
       const messages = await store.messages({ sessionID: sessionId as SessionId });
@@ -1188,6 +1219,11 @@ export function createConversationV4Gateway(
         sourceCommandId,
         revisionAtDecision,
         traceContext: record.traceContext,
+        // Host 预分配的 childSessionId 作为 child ID。幂等仍以 (parent, sourceCommandId) 的
+        // command fact 为准：同 commandId 重试由 commitForkBundle 返回已提交的同一 child。
+        ...(targetCwd && options.targetCwd
+          ? { forkedSessionId: options.targetCwd.childSessionId as SessionId, targetCwd }
+          : {}),
       });
       await registerCommittedForkBestEffort(context, record, fork, {
         commandId: sourceCommandId,
@@ -1344,83 +1380,10 @@ export function createConversationV4Gateway(
     },
   };
   nativeExecutor = new V4CommandExecutor(coreHost);
-  const loadStoredSessionSummaries = async (
-    workspaceId: string,
-    legacyTaskIds?: readonly string[],
-  ) => {
-    // 未加载会话的轻量摘要：store 元信息 → SessionSummary（phase 取空闲完成态默认、
-    // sessionEnded=true 对齐 「成功轮收口即 true」口径；加载后的准确
-    // phase/preview/backgroundWork 由 gateway 用 live 投影覆盖）。
-    // workspaceKey 的本地 fallback = workspacePath，故用它作 listSessions 的 directory 过滤。
-    if (!context.deps.sessionStore) return [];
-    try {
-      // 远端 sessions-index 的 workspaceId 是隔离 identity，而 session store 的
-      // directory 是实际文件路径。查询必须同时带路径和 identity；否则同一路径下其他
-      // authority 的会话会被误标成当前 workspace。legacy 空 identity 不能只凭路径
-      // claim，只允许使用 host task-index 给出的精确 taskId 归属证明。
-      const parsedRemote = parseRemoteWorkspaceIdentity(workspaceId);
-      const persistedWorkspacePath = parsedRemote?.workspacePath ?? workspaceId;
-      if (
-        parsedRemote &&
-        legacyTaskIds &&
-        legacyTaskIds.length > 0 &&
-        context.deps.sessionStore.claimLegacySessionWorkspace
-      ) {
-        try {
-          const claimedCount = await context.deps.sessionStore.claimLegacySessionWorkspace({
-            sessionIDs: legacyTaskIds as SessionId[],
-            directory: persistedWorkspacePath,
-            workspaceID: workspaceId as WorkspaceId,
-          });
-          if (claimedCount > 0) {
-            context.logger?.info("legacy remote sessions claimed by task-index allowlist", {
-              claimedCount,
-              event: "tcode_protocol.v4.sessions_index_legacy_remote_claimed",
-              module: "bootstrap.tcode_protocol",
-              workspaceId,
-            });
-          }
-        } catch (error) {
-          // claim 只是旧数据兼容步骤；失败后仍要读取已有完整 identity 的会话。
-          // 后续携带 allowlist 的订阅会再次进入这里，不能用失败结果封死迁移。
-          context.logger?.warn("legacy remote sessions claim failed; continuing strict load", {
-            error: error instanceof Error ? error.message : String(error),
-            event: "tcode_protocol.v4.sessions_index_legacy_remote_claim_failed",
-            module: "bootstrap.tcode_protocol",
-            workspaceId,
-          });
-        }
-      }
-      const stored = await context.deps.sessionStore.listSessions({
-        directory: persistedWorkspacePath,
-        includeArchived: false,
-        limit: 200,
-        // parentID 只表达会话层级，不能作为左侧任务 membership。
-        // 显式 fork 必然带 parentID，但重启后仍应由 taskType 投影进 sessions-index。
-        taskTypes: [...TASK_LIST_SESSION_TYPES],
-        workspaceID: parsedRemote ? (workspaceId as WorkspaceId) : null,
-      });
-      return stored.map((session) => ({
-        sessionId: String(session.id),
-        workspaceId,
-        ...(session.parentID ? { parentSessionId: String(session.parentID) } : {}),
-        title: session.title ?? "",
-        titleSource: normalizeStoredTitleSource(session.titleSource),
-        phase: "completedSuccess" as const,
-        sessionEnded: true,
-        hasBackgroundWork: false,
-        lastActivityAt: session.time?.updated ?? 0,
-        createdAt: session.time?.created ?? 0,
-      }));
-    } catch (error) {
-      context.logger?.warn("sessions-index stored summaries failed", {
-        error: error instanceof Error ? error.message : String(error),
-        event: "tcode_protocol.v4.sessions_index_stored_failed",
-        module: "bootstrap.tcode_protocol",
-      });
-      return [];
-    }
-  };
+  const loadWorktreeSessionSummaries = (workspaceId: string, sessionIds: readonly string[]) =>
+    loadWorktreeSessionSummariesV4(context, workspaceId, sessionIds);
+  const loadStoredSessionSummaries = (workspaceId: string, legacyTaskIds?: readonly string[]) =>
+    loadStoredSessionSummariesV4(context, workspaceId, legacyTaskIds);
   return new ConversationV4Gateway({
     cliVersion: context.deps.version,
     sessionExists: (sessionId) => {
@@ -1461,6 +1424,8 @@ export function createConversationV4Gateway(
         method: V4_NOTIFICATIONS.conversationTelemetryFact,
         params: fact,
       }),
+    emitModelRequestMetrics: (fact) =>
+      context.notify({ method: V4_NOTIFICATIONS.modelRequestMetrics, params: fact }),
     emitCuaPermissionObservation: (observation) =>
       context.notify({
         method: V4_NOTIFICATIONS.cuaPermissionObservation,
@@ -1539,6 +1504,7 @@ export function createConversationV4Gateway(
     // ── workspace-config hook（配置目录订阅种子；live session 快路径，避免临时 app）──
     getWorkspaceConfig: (workspaceId) => buildLiveWorkspaceConfigStateV4(context, workspaceId),
     getStoredSessionSummaries: loadStoredSessionSummaries,
+    getWorktreeSessionSummaries: loadWorktreeSessionSummaries,
     refreshLegacySessionSummaries: (workspaceId, legacyTaskIds) =>
       parseRemoteWorkspaceIdentity(workspaceId)
         ? loadStoredSessionSummaries(workspaceId, legacyTaskIds)

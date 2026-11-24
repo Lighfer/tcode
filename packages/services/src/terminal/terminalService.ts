@@ -2,7 +2,7 @@ import { createBufferedTerminalOutputEmitter } from "./terminalOutputBuffer.js";
 import { accessSync, chmodSync, constants, existsSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, release } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Emitter, type Event } from "@tcode/rpc";
 import type { IPty } from "node-pty";
 import type { ISettingService } from "../setting/setting.js";
@@ -22,6 +22,8 @@ interface TerminalInstance {
   pty: IPty;
   dataEmitter: Emitter<string>;
   exitEmitter: Emitter<number>;
+  /** 启动时的工作目录；shell 内 cd 之后的目录无法追踪。 */
+  cwd: string;
 }
 
 let hasEnsuredNodePtyHelper = false;
@@ -328,6 +330,8 @@ function resolveTerminalCwd(cwd?: string): string {
 
 export function createTerminalService(dependencies: {
   settingService: ISettingService;
+  /** cwd 位于删除中的受管 worktree 时返回 true。 */
+  isCwdBlocked?: (cwd: string) => boolean;
 }): ITerminalService {
   const terminals = new Map<string, TerminalInstance>();
   let nextId = 0;
@@ -383,6 +387,8 @@ export function createTerminalService(dependencies: {
       const dataEmitter = terminalOutput.emitter;
       const exitEmitter = new Emitter<number>();
 
+      // 检查、启动与登记保持在同一同步段内，确保删除方列出终端时能覆盖刚创建的终端。
+      if (dependencies.isCwdBlocked?.(cwd)) throw new Error("worktree.removing");
       let p: IPty;
       try {
         p = spawnTerminalProcess({
@@ -407,7 +413,7 @@ export function createTerminalService(dependencies: {
         terminals.delete(id);
       });
 
-      terminals.set(id, { pty: p, dataEmitter, exitEmitter });
+      terminals.set(id, { pty: p, dataEmitter, exitEmitter, cwd });
       return {
         id,
         shell,
@@ -429,6 +435,16 @@ export function createTerminalService(dependencies: {
 
     async dispose(params: { id: string }): Promise<void> {
       cleanupTerminal(params.id);
+    },
+
+    async listTerminalIdsUnderPath(params: { path: string }): Promise<string[]> {
+      const root = resolve(params.path);
+      return [...terminals.entries()]
+        .filter(([, terminal]) => {
+          const rel = relative(root, resolve(terminal.cwd));
+          return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel));
+        })
+        .map(([id]) => id);
     },
 
     onDynamicData(id: string): Event<string> {

@@ -28,6 +28,10 @@ import type {
 import { runPluginUiHostTeardown, schedulePluginUiHostTimer } from "./pluginUiHostTeardown.js";
 import { wirePluginUiInteractions } from "./pluginUiInteractionPorts.js";
 import { createPluginUiResourceSubscriptions } from "./pluginUiResourceSubscriptions.js";
+import {
+  executeControllerPanelToolCall,
+  registerControllerResourceNotifications,
+} from "./pluginUiHostResourceRegister.js";
 
 export type {
   PluginUiHostController,
@@ -291,33 +295,19 @@ export function createPluginUiHostController(
             attachPort(event.port);
           });
           unregisterNotifications?.();
-          unregisterNotifications =
-            deps.resourceNotifications?.register(
-              prepared.instance.generation,
-              {
-                notifyInstanceClosed: () => {
-                  if (recycling) closedDuringRecycle = true;
-                  else if (!disposed) deps.onInstanceClosed?.();
-                },
-                notifyResourceUpdated: (uri) => {
-                  if (!bridge || !attached || !resources.has(uri)) return;
-                  void bridge
-                    .notification({ method: "notifications/resources/updated", params: { uri } })
-                    .catch(() => undefined);
-                },
-                notifyResourceListChanged: () => {
-                  if (!bridge || !attached) return;
-                  void bridge
-                    .notification({ method: "notifications/resources/list_changed", params: {} })
-                    .catch(() => undefined);
-                },
-                notifyAppToolCall: (call) => {
-                  if (!bridge || !attached) return;
-                  appTools?.execute(bridge, call);
-                },
-              },
-              prepared.instance,
-            ) ?? null;
+          unregisterNotifications = registerControllerResourceNotifications({
+            deps,
+            prepared,
+            resources,
+            appTools,
+            getBridge: () => bridge,
+            isAttached: () => attached,
+            isDisposed: () => disposed,
+            isRecycling: () => recycling,
+            markClosedDuringRecycle: () => {
+              closedDuringRecycle = true;
+            },
+          });
           setPhase("mounted", { handle: prepared });
         } catch (error) {
           fail(error);
@@ -345,6 +335,17 @@ export function createPluginUiHostController(
     notifyToolCancelled() {
       if (disposed || !bridge || !attached) return;
       void bridge.sendToolCancelled({}).catch(() => undefined);
+    },
+    callPanelTool(toolName, args) {
+      return executeControllerPanelToolCall({
+        disposed,
+        pluginScope,
+        createCallId,
+        activeCalls,
+        deps,
+        toolName,
+        args,
+      });
     },
     dispose() {
       if (disposal) return disposal;

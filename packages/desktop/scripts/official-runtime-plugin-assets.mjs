@@ -29,7 +29,7 @@ export const OFFICIAL_RUNTIME_PLUGIN_ASSETS = [
     packageName: "@tcode/node-repl-host",
     relativePath: "apps/tcode-cli/packages/node-repl-host",
     requiresRuntime: true,
-    requiredRuntimePaths: ["dist/mcp/server.js"],
+    requiredRuntimePaths: ["dist/mcp/server.js", "dist/build-identity.json"],
     runtimeBuildScript: "scripts/build.mjs",
     stagedPath: "packages/node-repl-host",
   },

@@ -1,6 +1,6 @@
 /* eslint-disable max-lines */
 import type { Dirent } from "node:fs";
-import { mkdir, open, readFile, readdir, realpath, stat } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, relative, sep } from "node:path";
 import type {
@@ -191,6 +191,55 @@ async function resolveReaddirEntryType(
     return targetStat.isDirectory() ? "directory" : "file";
   } catch {
     return "file";
+  }
+}
+
+const DESIGN_SOURCE_EXTENSIONS = new Set([".html", ".htm"]);
+const DESIGN_SOURCE_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * 设计工具写回按文件串行（同一 Host 进程内所有 tab 共用），先按路径、再按文件身份各取一把锁（顺序固定，不会互等）：
+ * - 文件身份（设备号 + inode）：硬链接等不同路径指向同一文件时也串行；
+ * - 路径（realpath，不分大小写、统一分隔符）：外部「写临时文件再改名」保存后 inode 变了，同一路径的写回仍串行。
+ * 拿不到 inode（个别文件系统报 0）时只用路径锁；文件不存在等按原路径，之后的读取会照常报错。
+ */
+const designSourceLocks = new Map<string, Promise<unknown>>();
+
+function withDesignSourceKeyLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = designSourceLocks.get(key) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  const settled = next.catch(() => undefined);
+  designSourceLocks.set(key, settled);
+  void settled.then(() => {
+    if (designSourceLocks.get(key) === settled) designSourceLocks.delete(key);
+  });
+  return next;
+}
+
+async function withDesignSourceLock<T>(path: string, task: () => Promise<T>): Promise<T> {
+  const resolved = await realpath(path).catch(() => path);
+  const pathKey = `path:${resolved.replace(/\\/g, "/").toLowerCase()}`;
+  return withDesignSourceKeyLock(pathKey, async () => {
+    const identity = await stat(path, { bigint: true }).catch(() => null);
+    if (!identity || identity.ino <= 0n) return task();
+    return withDesignSourceKeyLock(`inode:${identity.dev}:${identity.ino}`, task);
+  });
+}
+
+async function readDesignSource(path: string): Promise<string> {
+  if (!DESIGN_SOURCE_EXTENSIONS.has(extname(path).toLowerCase())) {
+    throw new Error(`Design source must be an HTML file: ${path}`);
+  }
+  const fileStat = await stat(path);
+  if (!fileStat.isFile() || fileStat.size > DESIGN_SOURCE_MAX_BYTES) {
+    throw new Error(`Design source is not a readable HTML file: ${path}`);
+  }
+  // 严格 UTF-8 解码：若以宽松模式读取非 UTF-8（如 GBK）文件会产生 U+FFFD，写回后永久损坏原文件。
+  const bytes = await readFile(path);
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error(`Design source is not valid UTF-8: ${path}`);
   }
 }
 
@@ -631,6 +680,23 @@ export function createFileService(options: CreateFileServiceOptions = {}): IFile
       transform: "sync-gitignore" | "reset-defaults";
     }): Promise<{ content: string }> {
       return transformWorkspaceFileSearchIgnore(params.rootPath, params.transform);
+    },
+    async readDesignSourceFile(params: { path: string }): Promise<{ content: string }> {
+      return { content: await readDesignSource(params.path) };
+    },
+    async writeDesignSourceFile(params: {
+      path: string;
+      expectedContent: string;
+      content: string;
+    }): Promise<{ written: boolean }> {
+      // 将“读取-比对-写入”串行在同一文件锁内，避免并发写回通过相同期望比对后相互覆盖。
+      return withDesignSourceLock(params.path, async () => {
+        if ((await readDesignSource(params.path)) !== params.expectedContent) {
+          return { written: false };
+        }
+        await writeFile(params.path, params.content, "utf-8");
+        return { written: true };
+      });
     },
     async writeWorkspaceFileSearchIgnore(params: {
       rootPath: string;

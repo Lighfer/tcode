@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isRecord, normalizeAskUserQuestionAnnotations } from "./interaction-broker-ask-helpers.js";
 import { raceClientRequestWithV4Interaction } from "./interaction-response-race.js";
 import {
   ASK_USER_QUESTION_TOOL_NAME,
@@ -148,19 +149,21 @@ async function requestPermission(
     },
     {
       ...createInteractionRegistrationOptions(request, "other"),
-      ...(request.approvalMode !== "user-once" &&
-      !request.origin &&
+      ...(!request.origin &&
       !request.optionsPolicy &&
       options?.claimResponse &&
       context.deps?.sessionStore?.commitPermissionFullAccess
         ? {
-            fullAccess: async () => {
+            fullAccess: async (mode) => {
+              if (request.approvalMode === "user-once" && mode !== "yolo")
+                throw new Error("Already in autonomous mode");
               if (!options.claimResponse!()) throw new Error("Permission response already settled");
               options.signal?.throwIfAborted();
               const record = context.sessions.get(String(request.sessionId));
               if (!record) throw new Error("Permission session unavailable");
-              const eventId = await record.app.runtime.grantPermissionFullAccess(
+              const eventId = await record.app.runtime.grantPermissionMode(
                 request.requestId,
+                mode,
                 options.signal,
               );
               await context.v4Gateway?.waitForPermissionGrantCommit(
@@ -778,36 +781,4 @@ function normalizeAnswerValue(value: unknown): string | undefined {
       .join(", ");
   }
   return undefined;
-}
-
-function normalizeAskUserQuestionAnnotations(
-  value: unknown,
-): Record<string, { preview?: string; notes?: string }> | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const entries = Object.entries(value)
-    .map(([question, annotation]) => {
-      if (!isRecord(annotation)) {
-        return undefined;
-      }
-      const normalizedAnnotation = {
-        ...(typeof annotation.preview === "string" ? { preview: annotation.preview } : {}),
-        ...(typeof annotation.notes === "string" ? { notes: annotation.notes } : {}),
-      };
-      return Object.keys(normalizedAnnotation).length > 0
-        ? ([question, normalizedAnnotation] as const)
-        : undefined;
-    })
-    .filter(
-      (entry): entry is readonly [string, { preview?: string; notes?: string }] =>
-        entry !== undefined,
-    );
-
-  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

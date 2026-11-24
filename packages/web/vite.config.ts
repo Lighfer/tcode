@@ -36,17 +36,27 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [pdfJsCMapsPlugin(), react(), tailwindcss(), thirdPartyNoticesVitePlugin()],
     resolve: {
-      alias: {
+      alias: [
         // 修复 UI 组件库中的 @ 别名解析失败。
         // 问题原因：packages/ui 的源码直接被 web 应用交给 Vite 打包，但 web 自己没声明 @ -> packages/ui/src，
         // 所以像 "@/components/lib/utils" 这类导入会在运行时构建阶段报找不到模块。
         // 这里把别名补到消费方 Vite 配置里，保持现有组件源码不动，影响面最小。
-        "@": resolve(__dirname, "../ui/src"),
+        { find: "@", replacement: resolve(__dirname, "../ui/src") },
         // Recharts 依赖 d3-shape@3.x，后者需要 d3-path 的 Path 导出。
         // hoisted node_modules 可能把 d3-shape 旁边的旧 d3-path@1.x 暴露给 Vite 预构建，
         // 导致桌面/Web dev 都在依赖优化阶段失败；显式指向根部 3.x 入口以固定解析边界。
-        "d3-path": resolve(__dirname, "../../node_modules/d3-path/src/index.js"),
-      },
+        {
+          find: "d3-path",
+          replacement: resolve(__dirname, "../../node_modules/d3-path/src/index.js"),
+        },
+        // pdf.js 默认构建在主线程和 Worker 里直接调用 URL.parse（Chrome 126）与
+        // Promise.withResolvers（Chrome 119），旧版 Chrome/Edge 需使用 legacy 构建避免崩溃。
+        { find: /^pdfjs-dist$/, replacement: "pdfjs-dist/legacy/build/pdf.mjs" },
+        {
+          find: /^pdfjs-dist\/build\/pdf\.worker\.min\.mjs(?=$|\?)/,
+          replacement: "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
+        },
+      ],
     },
     server: {
       port: 5173,
@@ -60,6 +70,7 @@ export default defineConfig(({ mode }) => {
       // 修复：在依赖预构建阶段显式加入 react 相关入口，避免 rolldown 解析 `react/jsx-runtime`
       // / `react/jsx-dev-runtime` 时返回无后缀路径导致的加载失败（UNLOADABLE_DEPENDENCY）。
       include: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
+      exclude: ["pdfjs-dist"],
     },
     worker: {
       rollupOptions: {

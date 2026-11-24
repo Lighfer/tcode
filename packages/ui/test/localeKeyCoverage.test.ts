@@ -4,6 +4,9 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import enUS from "../src/i18n/locales/en-US.js";
+import jaJP from "../src/i18n/locales/ja-JP.js";
+import koKR from "../src/i18n/locales/ko-KR.js";
+import ruRU from "../src/i18n/locales/ru-RU.js";
 import zhCN from "../src/i18n/locales/zh-CN.js";
 
 const SOURCE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../src");
@@ -71,4 +74,55 @@ test("个人来源空状态指向真实存在的入口「添加」与「添加�
   assert.match(enEmpty, new RegExp(enUS["pluginCreator.add"]!));
   assert.match(enEmpty, new RegExp(enUS["pluginCreator.addMarketplace"]!));
   assert.doesNotMatch(enEmpty, /Use Create/);
+});
+
+function extractIcuVariables(message: string): string[] {
+  const names = new Set<string>();
+  for (const match of message.matchAll(/\{([A-Za-z0-9_]+)(?:,|\})/g)) {
+    names.add(match[1]!);
+  }
+  return [...names].sort();
+}
+
+test("5 种界面语言包补齐宿主内置 MCP 文案且共享键 ICU 占位符完全一致", () => {
+  const dicts = {
+    "zh-CN": zhCN,
+    "ja-JP": jaJP,
+    "ko-KR": koKR,
+    "ru-RU": ruRU,
+  } as const;
+
+  for (const [locale, dict] of [
+    ["en-US", enUS],
+    ["zh-CN", zhCN],
+    ["ja-JP", jaJP],
+    ["ko-KR", koKR],
+    ["ru-RU", ruRU],
+  ] as const) {
+    assert.ok(
+      typeof dict["settings.mcp.host.active"] === "string" &&
+        dict["settings.mcp.host.active"]!.trim().length > 0,
+      `${locale} 缺少 settings.mcp.host.active`,
+    );
+    assert.ok(
+      typeof dict["settings.mcp.host.activeDescription"] === "string" &&
+        dict["settings.mcp.host.activeDescription"]!.includes("{pluginName}"),
+      `${locale} 的 settings.mcp.host.activeDescription 必须包含 {pluginName}`,
+    );
+  }
+
+  const mismatches: string[] = [];
+  for (const [key, expectedTemplate] of Object.entries(enUS)) {
+    const expectedVars = extractIcuVariables(expectedTemplate);
+    for (const [locale, dict] of Object.entries(dicts)) {
+      if (!(key in dict)) continue;
+      const actualVars = extractIcuVariables(dict[key]!);
+      if (expectedVars.join(",") !== actualVars.join(",")) {
+        mismatches.push(
+          `${locale}:${key} 期望 [${expectedVars.join(",")}] 实际 [${actualVars.join(",")}]`,
+        );
+      }
+    }
+  }
+  assert.deepEqual(mismatches, []);
 });

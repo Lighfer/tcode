@@ -17,6 +17,12 @@ import type {
   OfficialMcpAuthHeadersPort,
   OfficialMcpTrustedOriginRegistry,
 } from "@tcode/contracts";
+import {
+  byteLength,
+  describeJsonRpc,
+  numericHeader,
+  safePath,
+} from "./official-auth-diagnostics.js";
 
 /** 由 adapter 抛出的、带稳定分类的官方鉴权错误。禁止调用方按 message 文本分流。 */
 export class OfficialMcpAuthError extends Error {
@@ -66,6 +72,7 @@ interface CreateOfficialMcpAuthFetchInput {
   url: string;
   workspaceIdentity?: string;
   workspacePath?: string;
+  workspaceKey?: string;
 }
 
 /** 一次官方 MCP 响应中可用于关联的非敏感事实。不含 body、不含任何 header 值。 */
@@ -162,6 +169,7 @@ export function createOfficialMcpAuthFetch(
           targetOrigin: origin,
           ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
           ...(input.workspacePath ? { workspacePath: input.workspacePath } : {}),
+          ...(input.workspaceKey ? { workspaceKey: input.workspaceKey } : {}),
           ...(init?.signal ? { signal: init.signal } : {}),
         });
         resolveDurationMs = Date.now() - resolveStartedAt;
@@ -471,74 +479,6 @@ function readServerRequestId(response: Response): string | undefined {
 function withServerRequestId(message: string, response: Response): string {
   const requestId = readServerRequestId(response);
   return requestId ? `${message} - ${requestId}` : message;
-}
-
-/** 请求路径（不含 query）。query 可能带用户内容，因此丢弃。 */
-function safePath(value: string): string {
-  try {
-    return new URL(value).pathname;
-  } catch {
-    return "(unparsable)";
-  }
-}
-
-function byteLength(body: unknown): number | undefined {
-  if (typeof body === "string") return Buffer.byteLength(body, "utf8");
-  if (body instanceof Uint8Array) return body.byteLength;
-  return undefined;
-}
-
-function numericHeader(value: string | null): number | undefined {
-  if (!value) return undefined;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-/**
- * 从 JSON-RPC 请求体里取出**结构性**字段用于关联日志：method / id / tools\_call 的工具名 /
- * `_meta` 里的 trace\_id。
- * 刻意不取 `params.arguments`——那里是用户输入（如搜索词），不属于"没那么敏感"的范畴。
- *
- * trace\_id 仅在 `tools/call` 上存在：`initialize` / `tools/list` 由 SDK 在建连阶段发出，
- * 没有 `_meta`，因此那两个请求只有 request id、没有 trace id。这是预期的，不是缺陷。
- */
-function describeJsonRpc(body: unknown): {
-  id?: number | string;
-  method?: string;
-  spanId?: string;
-  toolName?: string;
-  traceId?: string;
-} {
-  if (typeof body !== "string" || body.length === 0) return {};
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const record = parsed as Record<string, unknown>;
-    const method = typeof record.method === "string" ? record.method : undefined;
-    const id =
-      typeof record.id === "number" || typeof record.id === "string" ? record.id : undefined;
-    const params = isPlainRecord(record.params) ? record.params : undefined;
-    const toolName = params && typeof params.name === "string" ? params.name : undefined;
-    // mcpRequestMeta 把 trace 写在 params._meta 上（同时有扁平键与 com.tcode/ 命名空间键）。
-    const meta = params && isPlainRecord(params._meta) ? params._meta : undefined;
-    const traceId = meta && typeof meta.trace_id === "string" ? meta.trace_id : undefined;
-    // span 才是"一次 tool call"的粒度：traceId 覆盖整个顶层 session，同一 session 里的
-    // 多次调用共用它，用它做关联会串号。
-    const spanId = meta && typeof meta.span_id === "string" ? meta.span_id : undefined;
-    return {
-      ...(id !== undefined ? { id } : {}),
-      ...(method ? { method } : {}),
-      ...(spanId ? { spanId } : {}),
-      ...(toolName ? { toolName } : {}),
-      ...(traceId ? { traceId } : {}),
-    };
-  } catch {
-    return {};
-  }
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

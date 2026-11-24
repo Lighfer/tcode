@@ -27,6 +27,7 @@ export function TaskListItemContextMenu({
   onViewModelTrajectory,
   disableTaskActions = false,
   disabledReason,
+  archiveDisabledReason,
 }: {
   intl: {
     formatMessage: (desc: { id: string }, values?: Record<string, string>) => string;
@@ -57,6 +58,7 @@ export function TaskListItemContextMenu({
   onViewModelTrajectory?: () => void;
   disableTaskActions?: boolean;
   disabledReason?: string;
+  archiveDisabledReason?: string;
 }) {
   return (
     <ContextMenuContent className="w-52">
@@ -84,6 +86,7 @@ export function TaskListItemContextMenu({
         onViewModelTrajectory={onViewModelTrajectory}
         disableTaskActions={disableTaskActions}
         disabledReason={disabledReason}
+        archiveDisabledReason={archiveDisabledReason}
       />
     </ContextMenuContent>
   );

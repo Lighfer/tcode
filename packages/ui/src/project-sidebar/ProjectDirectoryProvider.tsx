@@ -19,20 +19,34 @@ import { usePlatform } from "@/hooks/usePlatform.js";
 import { prepareProjectWorkspaceNavigation } from "./prepareWorkspaceNavigation.js";
 import { useProjectSources } from "./useProjectSources.js";
 import { ProjectEditorDialog } from "./ProjectEditorDialog.js";
-import { countProjectUnread, projectUnreadProjection } from "./view.js";
+import {
+  cleanAutoArchivedTasks,
+  countUnreadTasksSinceBaseline,
+  mergeBaselineForHosts,
+  projectUnreadProjection,
+  readNavigationStamp,
+  readTreeWithNavigationGuard,
+  type UnreadAtBaseline,
+} from "./view.js";
 import { useTabStoreApi } from "@/store/TabStoreProvider.js";
-import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { useProjectTaskActivity } from "./useProjectTaskActivity.js";
 
 const emptyTree = (): ProjectTree => ({ projects: [], tasks: [] });
 const Context = createContext<ProjectDirectoryView | null>(null);
 const PROJECT_TREE_CHANGED = "projects:tree-changed";
+const defaultUnreadBaseline: UnreadAtBaseline = new Map();
 
 /**
  * 根层仅持有服务投影。单个 Host 一次取数，事件期间发生的新变化在当前查询结束后重读。
  * effect 代际阻止断连、代理替换及卸载后的旧结果写回；界面关闭不会取消 Host 内的任务。
  */
-export function ProjectDirectoryProvider({ children }: { children: ReactNode }) {
+export function ProjectDirectoryProvider({
+  children,
+  unreadBaseline = defaultUnreadBaseline,
+}: {
+  children: ReactNode;
+  unreadBaseline?: UnreadAtBaseline;
+}) {
   const sources = useProjectSources();
   const platform = usePlatform();
   const base = useBaseWorkspaceServices();
@@ -42,21 +56,7 @@ export function ProjectDirectoryProvider({ children }: { children: ReactNode }) 
   const currentSnapshots = useRef(snapshots);
   currentSnapshots.current = snapshots;
   const navigationSequence = useRef(0);
-  const navigationStamp = useCallback(() => {
-    const state = tabs.getState();
-    const workspace = useTCodeSessionStore
-      .getState()
-      .getWorkspaceState(
-        state.activeWorkspacePath ?? "",
-        state.activeWorkspaceIdentity ?? undefined,
-      );
-    return JSON.stringify([
-      state.activeTabId,
-      state.activeWorkspaceIdentity || state.activeWorkspacePath,
-      workspace.activeTaskId,
-      workspace.draftProjectId,
-    ]);
-  }, [tabs]);
+  const navigationStamp = useCallback(() => readNavigationStamp(tabs), [tabs]);
 
   useEffect(
     () => () => {
@@ -68,6 +68,7 @@ export function ProjectDirectoryProvider({ children }: { children: ReactNode }) 
   useEffect(() => {
     let disposed = false;
     const disposables: Array<{ dispose(): void }> = [];
+    const acceptedTrees = new Map<string, ProjectTree>();
     refreshers.current = new Map();
     setSnapshots((previous) => {
       const next = previous
@@ -116,7 +117,9 @@ export function ProjectDirectoryProvider({ children }: { children: ReactNode }) 
                   });
                 await migration;
               }
-              const tree = await service.readTree({ includeDeleted: true });
+              const { tree, navigatedDuringRead } = await readTreeWithNavigationGuard(() =>
+                service.readTree({ includeDeleted: true }),
+              );
               // 根远端没有桌面 session 注册记录，必须先确认来源再公开任务，不能临时归入本机。
               if (
                 !disposed &&
@@ -129,7 +132,9 @@ export function ProjectDirectoryProvider({ children }: { children: ReactNode }) 
                   .bindBaseHostIdentity(base, tree.hostIdentity);
                 continue;
               }
-              if (!disposed)
+              if (!disposed) {
+                cleanAutoArchivedTasks(acceptedTrees.get(source.key), tree, navigatedDuringRead);
+                acceptedTrees.set(source.key, tree);
                 setSnapshots((current) =>
                   current.map((snapshot) =>
                     snapshot.source.key === source.key
@@ -142,6 +147,7 @@ export function ProjectDirectoryProvider({ children }: { children: ReactNode }) 
                       : snapshot,
                   ),
                 );
+              }
             } catch (error) {
               if (!disposed) {
                 logger.warn("[项目目录] 读取所属 Host 项目树失败", {
@@ -266,6 +272,9 @@ export function ProjectDirectoryProvider({ children }: { children: ReactNode }) 
     },
     [navigationStamp, platform, tabs],
   );
+  useEffect(() => {
+    mergeBaselineForHosts(snapshots, unreadBaseline);
+  }, [snapshots, unreadBaseline]);
   const projectedSnapshots = useProjectTaskActivity(snapshots);
   const value = useMemo<ProjectDirectoryView>(
     () => ({
@@ -334,8 +343,8 @@ export function ProjectDirectoryProvider({ children }: { children: ReactNode }) 
         }
         return undefined;
       },
-      unreadCount: countProjectUnread(snapshots),
-      unreadProjection: projectUnreadProjection(snapshots),
+      unreadCount: countUnreadTasksSinceBaseline(snapshots, unreadBaseline),
+      unreadProjection: projectUnreadProjection(snapshots, unreadBaseline),
     }),
     [
       navigateWorkspace,
@@ -345,7 +354,7 @@ export function ProjectDirectoryProvider({ children }: { children: ReactNode }) 
       projectedSnapshots,
       refresh,
       snapshots,
-      tabs,
+      unreadBaseline,
     ],
   );
   const editorSnapshot = editor

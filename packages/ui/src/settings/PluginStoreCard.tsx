@@ -1,7 +1,7 @@
 import {
   Crown,
   Download,
-  Loader2,
+  LoaderCircle,
   MoreHorizontal,
   Power,
   TriangleAlert,
@@ -148,7 +148,7 @@ export function PluginStoreItemMenu({
           onClick={(event) => event.stopPropagation()}
         >
           {busy ? (
-            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
           ) : (
             <MoreHorizontal className="size-4" aria-hidden="true" />
           )}
@@ -296,7 +296,7 @@ export function PluginStoreUpdateButton({
       }}
     >
       {updating ? (
-        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
       ) : (
         <Download className="size-3.5" aria-hidden="true" />
       )}

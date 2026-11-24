@@ -40,6 +40,11 @@ export const TCODE_PRODUCT_FLAVOR = normalizeTCodeProductFlavor(
 export const TCODE_APP_VERSION_ENV = "TCODE_APP_VERSION" as const;
 export const TCODE_BUILD_COMMIT_ID_ENV = "TCODE_BUILD_COMMIT_ID" as const;
 
+/**
+ * 界面语言环境变量（供独立 CLI 或扩展继承，默认不设置时由各自配置决定）。
+ */
+export const TCODE_CLIENT_LANGUAGE_ENV = "TCODE_CLIENT_LANGUAGE" as const;
+
 // ── 运行时环境变量（不经过编译打包，启动时从 process.env 读取） ──
 // 启用调试模式，值为 inspect-brk 的端口号，如 TCODE_DEBUG=9230
 export const RUNTIME_TCODE_DEBUG =

@@ -5,6 +5,9 @@ import {
   mcpAppsAppToolCallResultSchema,
   mcpAppsAppToolDescriptorSchema,
 } from "../mcp-apps/index.js";
+export * from "../app-control/contract.js";
+import { appControlProtocol, appControlCancelMethod } from "../app-control/contract.js";
+export * from "./plugin-host-queries/contract.js";
 import { mcpAppsSamplingParamsSchema, mcpAppsSamplingResultSchema } from "../mcp-apps/index.js";
 import { mcpAppInstanceSchema } from "../mcp-apps/index.js";
 import { DYNAMIC_WORKFLOW_MODES } from "../dynamic-workflow-feature.js";
@@ -34,6 +37,7 @@ import { z } from "zod";
 export { workModeSchema, type WorkMode } from "../work-mode.js";
 export * from "../process-diagnostic.js";
 import { errorAttributionSchema } from "../tcode-protocol-v4/snapshot.js";
+import { workflowLaunchMetaSchema } from "../tcode-protocol-v4/workflow-row-meta.js";
 import { modelSelectionSchema } from "../model-selection.js";
 import { completeModelPropertiesDataSchema } from "../model-config.js";
 import { accountProviderUnavailableReasonSchema } from "../account-provider-state.js";
@@ -85,10 +89,33 @@ export const TCODE_PROTOCOL_VERSION = 1 as const;
 // V4 wire 与 legacy 主协议并存；禁止为了 V4 physical framing 改写 legacy 版本。
 export const TCODE_PROTOCOL_V4_WIRE_VERSION = 3 as const;
 export const tcodeRuntimeCapabilitiesSchema = z.object({
+  pluginDiscoveryUi: z.boolean().optional(),
   sessionLifecycleWorkspace: z.boolean().optional(),
   sessionDirectorySource: z.boolean().optional(),
   sessionWorkspaceRouting: z.boolean().optional(),
   independentPlanState: z.boolean().optional(),
+  /**
+   * CLI 支持"会话 cwd 与 workspace 不同"：createSession.cwd / worktreeCreation、
+   * forkAssistant.targetCwd、按 Host 请求的 workspace key 冷恢复（docs/git/worktree.md §9.3）。
+   * 旧 CLI 会静默丢弃这些字段，Host 据此决定是否开放 worktree 入口。
+   */
+  worktreeCwd: z.boolean().optional(),
+  /**
+   * CLI 认识 `{kind:"extension"}` 输入来源（sendText.source、createSession.firstInput.source）。
+   * 旧 CLI 对 sendText 整条拒绝、对 firstInput 静默剥掉来源，Host 据此决定能否代扩展发消息。
+   */
+  extensionInputSource: z.boolean().optional(),
+  /**
+   * CLI 认识对话引用上的 comment / agent 字段（选区批注）。旧 CLI 的 quote schema 非 strict，
+   * 会静默剥掉这两个字段：用户看到批注而模型收不到，所以 App 据此决定是否提供“批注”入口。
+   */
+  conversationQuoteComment: z.boolean().optional(),
+  /**
+   * CLI 认识 plugins/overview 的 includeExtensionSummary 参数，并按它在商店信息里带 extensionSummary
+   * （docs/plugins/plugin-publishing.md §4.3）。参数与结果的 schema 都是 strict：旧 CLI 拒绝新参数，
+   * 旧 services 拒绝新字段，所以 services 只在看到这一位时才要这个字段。
+   */
+  pluginExtensionSummary: z.boolean().optional(),
 });
 export const tcodeRuntimeCapabilitiesParamsSchema = z
   .object({
@@ -357,6 +384,7 @@ export const tcodeProtocolMessageSchema = z.union([
 export type TCodeProtocolMessage = z.infer<typeof tcodeProtocolMessageSchema>;
 
 export const tcodeProtocolNotifications = {
+  pluginStartupDegraded: "startup/pluginsDegraded",
   storageStartup: "startup/storageState",
   providerRuntimeHeadersCancelled: "interaction/providerRuntimeHeadersCancelled",
   mcpTelemetry: "process/mcpTelemetry",
@@ -367,6 +395,8 @@ export const tcodeProtocolNotifications = {
 
   processNetworkRequests: "process/networkRequests",
 } as const;
+
+export const tcodePluginStartupDegradedSchema = z.object({ reason: z.literal("timeout") }).strict();
 
 /** 启动控制面独立于 task stream；数据库身份不可携带路径/凭据。 */
 export const tcodeStorageStartupStateSchema = z
@@ -1525,11 +1555,18 @@ export const tcodeSessionTitleUpdatedEventPayloadSchema = z
   .strict();
 export const tcodeTurnStartedEventPayloadSchema = z
   .object({
+    // CLI 的高精度执行时间可含小数；漏声明会使 strict 校验丢弃整条开始事件。
+    executionStartedAt: z.number().nonnegative().optional(),
+    // CLI TurnStartedPayloadBase 新增的统计来源、工作流启动元数据与尾注下标。
+    workflowLaunch: workflowLaunchMetaSchema.optional(),
+    epilogueStart: z.number().int().nonnegative().optional(),
     turnNumber: z.number().int().nonnegative(),
     input: z.string(),
     inputId: nonEmptyString.optional(),
     queryId: nonEmptyString.optional(),
     inputSource: tcodeTurnInputSourceSchema.optional(),
+    // CLI 已在开始事件中携带输入来源；漏声明会使严格校验拒绝会话事件，导致运行中摘要读取失败。
+    inputOrigin: z.enum(["desktop", "mobile"]).optional(),
     inputVisibility: tcodeMessageVisibilitySchema.optional(),
     executionKind: z.enum(["agent", "controlOnly"]).optional(),
     targetId: nonEmptyString.optional(),
@@ -1556,6 +1593,11 @@ export const tcodeTurnSteerQueuedEventPayloadSchema = z
     inputSize: z.number().int().nonnegative(),
     commandKind: tcodeTurnSteerCommandKindSchema.optional(),
     source: tcodeTurnSteerSourceSchema.optional(),
+    // Bugfix：CLI TurnSteerQueuedPayload 的字段漏声明会让 strict 校验丢弃整条排队事件。
+    // inputPresentation 的取值由 CLI contracts 定义且 v3 消费方不读取；这里不复制枚举，
+    // 避免 CLI 新增取值时再次整条丢弃。
+    inputPresentation: nonEmptyString.optional(),
+    automationId: nonEmptyString.optional(),
     toolDisallowlist: z.array(nonEmptyString).optional(),
     delivery: tcodeTurnSteerDeliverySchema.optional(),
     targetTurnId: nonEmptyString,
@@ -2034,6 +2076,8 @@ export const tcodeSessionMessagesParamsSchema = z
     sessionId: nonEmptyString,
     afterMessageId: nonEmptyString.optional(),
     limit: z.number().int().positive().optional(),
+    // 缺省保留最近历史窗口；forward 从 cursor 后最早消息开始分页。
+    direction: z.enum(["forward", "backward"]).optional(),
   })
   .strict();
 export type TCodeSessionMessagesParams = z.infer<typeof tcodeSessionMessagesParamsSchema>;
@@ -2099,6 +2143,8 @@ export const tcodeSessionRuntimePreferencesResultSchema = z
     ),
 
     subagentRuntimeConfigEnabled: z.boolean().optional(),
+    // 旧 Host 缺席即不注册 App 控制工具；只由 Host 装配能力声明。
+    appControlEnabled: z.boolean().optional(),
   })
   .strict();
 export type TCodeSessionRuntimePreferencesResult = z.infer<
@@ -2121,6 +2167,7 @@ export const tcodeSessionSendParamsSchema = z
   .object({
     sessionId: nonEmptyString,
     modelSelection: modelSelectionSchema.optional(),
+    modelSelectionBasis: modelSelectionSchema.optional(),
     modelExecution: modelExecutionSchema.optional(),
     inputId: nonEmptyString.optional(),
     queryId: nonEmptyString.optional(),
@@ -2383,6 +2430,22 @@ export const tcodeSessionCloseResultSchema = z
   })
   .strict();
 export type TCodeSessionCloseResult = z.infer<typeof tcodeSessionCloseResultSchema>;
+/**
+ * 卸载 cwd 位于 directory 内的全部驻留会话；任一会话忙时全部不卸载（docs/git/worktree.md §8.3）。
+ * 随 worktreeCwd 能力提供。
+ */
+export const tcodeSessionReleaseUnderDirectoryParamsSchema = z
+  .object({ directory: nonEmptyString })
+  .strict();
+export type TCodeSessionReleaseUnderDirectoryParams = z.infer<
+  typeof tcodeSessionReleaseUnderDirectoryParamsSchema
+>;
+export const tcodeSessionReleaseUnderDirectoryResultSchema = z
+  .object({ released: z.array(nonEmptyString), busy: z.array(nonEmptyString) })
+  .strict();
+export type TCodeSessionReleaseUnderDirectoryResult = z.infer<
+  typeof tcodeSessionReleaseUnderDirectoryResultSchema
+>;
 export const tcodeWorkspaceReadPresentationParamsSchema = z
   .object({ workspace: tcodeWorkspaceRefSchema })
   .strict();
@@ -2949,6 +3012,9 @@ export const tcodePluginInfoSchema = z
     mcpServerNames: z.array(z.string()),
     hookDetails: z.array(tcodePluginHookDetailSchema).optional(),
     rootPath: z.string(),
+    // 插件的持久数据目录（CLI 的 PluginMetadata.dataPath，与 ${TCODE_PLUGIN_DATA} 同值）。
+    // 扩展的 ctx.extension.dataPath 只取它，App 不自己拼路径；旧 CLI 不报告时缺省。
+    dataPath: z.string().optional(),
     userConfig: z.record(z.string(), tcodePluginUserConfigOptionSchema).optional(),
     configuredOptions: z.record(z.string(), tcodePluginOptionValueSchema).optional(),
     // 缺省表示 package 可用；missing 用于保留已声明但目标 Host 尚未物化的配置行。
@@ -3528,6 +3594,19 @@ export const tcodePluginsSetEnabledResultSchema = z
   .strict();
 export type TCodePluginsSetEnabledResult = z.infer<typeof tcodePluginsSetEnabledResultSchema>;
 
+/**
+ * 目录条目的扩展摘要（docs/plugins/plugin-publishing.md §4.2–4.3）：插件要求的插件 API 版本范围与
+ * 扩展申请的权限档位。CLI 只透传、只留这两个键；App 用 isExtensionEngineCompatible 判断。
+ * grants 是开放的字符串数组：以后新增的档位不能让旧 App 整页解析失败。
+ */
+export const tcodePluginExtensionSummarySchema = z
+  .object({
+    engines: z.object({ zcode: z.string().min(1) }).strict(),
+    grants: z.array(z.string()),
+  })
+  .strict();
+export type TCodePluginExtensionSummary = z.infer<typeof tcodePluginExtensionSummarySchema>;
+
 // 商店信息（Store Listing）：目录条目携带的展示性元数据（显示名/icon/分类/作者/链接/hero/
 // 示例提示词），全部可选，UI 缺失时按降级矩阵处理（字母头像/隐藏区块/省略信息行）。
 // i18n 采用 `<字段>I18n` map，locale 解析复用 shared 的 plugin-display-name helper。
@@ -3552,6 +3631,11 @@ export const tcodePluginStoreListingSchema = z
      * 不参与安装门禁与计费，命名也不绑定具体套餐商品名。
      */
     requiresPaidPlan: z.boolean().optional(),
+    /**
+     * 带扩展的插件：只在 plugins/overview 带 includeExtensionSummary 时出现（§4.3 能力位）。
+     * 已装插件的 listing 来自目录最新版条目，所以这里是最新版的摘要。
+     */
+    extensionSummary: tcodePluginExtensionSummarySchema.optional(),
   })
   .strict();
 export type TCodePluginStoreListing = z.infer<typeof tcodePluginStoreListingSchema>;
@@ -3645,6 +3729,8 @@ export const tcodePluginsOverviewParamsSchema = z
   .object({
     workspace: tcodeWorkspaceRefSchema,
     configScope: tcodePluginScopeSchema.optional(),
+    /** 要商店信息里的 extensionSummary。只发给声明了 pluginExtensionSummary 的 CLI（§4.3）。 */
+    includeExtensionSummary: z.boolean().optional(),
   })
   .strict();
 export const tcodePluginsOverviewResultSchema = z
@@ -4096,6 +4182,19 @@ export const tcodeOffPeakListResultSchema = z
 export type TCodeOffPeakListProtocolResult = z.infer<typeof tcodeOffPeakListResultSchema>;
 
 export const tcodeProtocolMethods = {
+  appControlListProjects: appControlProtocol.listProjects.method,
+  appControlListSessions: appControlProtocol.listSessions.method,
+  appControlReadSession: appControlProtocol.readSession.method,
+  appControlCreateSession: appControlProtocol.createSession.method,
+  appControlForkSession: appControlProtocol.forkSession.method,
+  appControlSendToSession: appControlProtocol.sendToSession.method,
+  appControlWaitSessions: appControlProtocol.waitSessions.method,
+  appControlInterruptSession: appControlProtocol.interruptSession.method,
+  appControlRenameSession: appControlProtocol.renameSession.method,
+  appControlOpenSession: appControlProtocol.openSession.method,
+  appControlSetSessionArchived: appControlProtocol.setSessionArchived.method,
+  appControlSetSessionPinned: appControlProtocol.setSessionPinned.method,
+  appControlCancel: appControlCancelMethod,
   runtimeCapabilities: "runtime/capabilities",
   computerUseOperationEvent: "computer-use/operation-event",
   sessionCreate: "session/create",
@@ -4124,6 +4223,7 @@ export const tcodeProtocolMethods = {
   sessionCompact: "session/compact",
   sessionGoal: "session/goal",
   sessionClose: "session/close",
+  sessionReleaseUnderDirectory: "session/releaseUnderDirectory",
   // setModel 仍被 tcodeSessionService 的 desktop 旧链路消费；replayable
   // switchModelConfig 已直接由目标 Environment Registry 解析 Selection。
   sessionSetModel: "session/setModel",
@@ -4178,6 +4278,10 @@ export const tcodeProtocolMethods = {
   pluginsResetConfig: "plugins/resetConfig",
   pluginsValidate: "plugins/validate",
   pluginsDescribe: "plugins/describe",
+  // 扩展 settings 能力读本插件 user 层有效值（含敏感值）；旧 CLI method-not-found → App 当作不支持。
+  pluginsReadUserOptions: "plugins/readUserOptions",
+  // 输入框 `@` 面板的 MCP 工具候选项：只在内存里的会话上调插件工具；旧 CLI method-not-found → 不显示这一组。
+  pluginsMentionItems: "plugins/mentionItems",
   automationCreate: "automation/create",
   automationUpdate: "automation/update",
   automationCheckTaskBinding: "automation/checkTaskBinding",
@@ -4199,6 +4303,7 @@ export const tcodeProtocolMethods = {
   interactionRequestUserInput: "interaction/requestUserInput",
   interactionRequestProviderRuntimeHeaders: "interaction/requestProviderRuntimeHeaders",
   interactionRequestOfficialMcpAuthHeaders: "interaction/requestOfficialMcpAuthHeaders",
+  interactionRequestCredentialCipher: "interaction/requestCredentialCipher",
   // browser-use 反向请求由 agent 发起，host 转给 main 中的 CDP executor。
   interactionBrowserList: "interaction/browserList",
   interactionBrowserExecute: "interaction/browserExecute",

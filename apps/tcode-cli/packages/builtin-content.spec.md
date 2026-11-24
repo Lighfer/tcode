@@ -12,4 +12,6 @@ iOS 保留完整官方源码，macOS/Xcode 是必要条件；Windows 工具调�
 
 验收包括完整源码/技能/命令/许可证播种、缓存缺项恢复、默认关闭项不启动进程、真实 MCP 握手与缺依赖错误；Android Gradle 已缓存/缺失版本边界、iOS Windows 平台失败；旧会话隔离样本 dry-run/apply/重复执行与原数据保留。所有新测试留任务 QA，正式构建不依赖 QA 资源。
 
-Visualize 0.1.1 使用同一固定 a9 CSS 与对应技能契约，恢复宿主字号、圆角层级、按钮与表单档位。CSS 不新增外部资源请求；第三方库和许可证保持已有固定原字节与离线映射，不能恢复上游新增的互联网 CSP 域。技能只允许随包且由宿主精确映射的库 URL，不引导使用未捆绑字体或联网回退；inline 与独立导出共用固定 CSS，runtime-manifest 同步真实来源和哈希。实际显示由最终桌面验收确认。
+Visualize 0.1.2 使用同一固定离线 CSS 与对应技能契约，恢复宿主字号、圆角层级、按钮与表单档位。CSS 不新增外部资源请求；第三方库和许可证保持已有固定原字节与离线映射，不能恢复上游新增的互联网 CSP 域。技能只允许随包且由宿主精确映射的库 URL，不引导使用未捆绑字体或联网回退；inline 与独立导出共用固定 CSS，runtime-manifest 同步真实来源和哈希。实际显示由最终桌面验收确认。
+
+Design 0.7.2 为纯内容型内置插件（`defaultEnabled: false`，按需在插件设置启用），沿用 `OFFICIAL_DESIGN_REQUIRED_SEED_PATHS` 15 项必选 seed 文件与 `hooks/design-rules`（POSIX sh，兼容 `CLAUDE_PLUGIN_ROOT`/`TCODE_PLUGIN_ROOT`）。交付给用户的 HTML 设计稿、可交互原型或演示稿使用系统回退字体与 `<html data-tcode-design>` 标记（`@tcode/design-runtime` 兼容 `data-tcode-design` / `data-zcode-design`），不发送联网请求；随包 `design-resources/` 中的第三方设计系统与开源骨架示例按 `third-party/copied-components.json` 保留原始来源与许可文本。

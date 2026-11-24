@@ -24,7 +24,8 @@ export * from "./image-media.js";
 export * from "./model.js";
 export * from "./invocation-context.js";
 
-export type JsonSchema = Record<string, unknown>;
+import type { JsonSchema } from "./message-json-schema.js";
+export * from "./message-json-schema.js";
 
 export type ModelProviderId = string & { readonly __brand: "ModelProviderId" };
 export type ModelId = string & { readonly __brand: "ModelId" };
@@ -357,6 +358,8 @@ export interface ModelToolCall {
   name: string;
   input: unknown;
   providerExecuted?: boolean;
+  /** 本次模型响应内的块到达序号，与 text / reasoning 块共用序号空间；旧数据可缺失。 */
+  blockIndex?: number;
 }
 
 export type AttachmentKind = "local_file" | "resource" | "inline";
@@ -375,12 +378,16 @@ export interface AttachmentRef {
 export interface ModelTextContentBlock {
   type: "text";
   text: string;
+  /** assistant 块到达序号，只用于请求投影排序，不进入 provider 请求。 */
+  blockIndex?: number;
 }
 
 export interface ModelReasoningContentBlock {
   type: "reasoning";
   text: string;
   providerOptions?: Record<string, unknown>;
+  /** assistant 块到达序号，只用于请求投影排序，不进入 provider 请求。 */
+  blockIndex?: number;
 }
 
 export interface ModelImageContentBlock {
@@ -442,6 +449,11 @@ export interface ModelInputMessage {
   isError?: boolean;
   providerId?: ModelProviderId;
   modelId?: ModelId;
+  /**
+   * 这条 assistant 由一次签名修复后成功的请求产出：它之前的已签名/redacted reasoning
+   * 已被服务端判为失效，之后的请求投影一律不再发送（见 anthropic-reasoning-history-replay.md）。
+   */
+  signedReasoningReset?: boolean;
 }
 
 export function modelMessageContentToText(content: ModelMessageContent): string {
@@ -449,6 +461,8 @@ export function modelMessageContentToText(content: ModelMessageContent): string 
 
   return content.map(modelMessageContentBlockToText).filter(Boolean).join("\n\n");
 }
+
+export * from "./block-order.js";
 
 export function modelMessageContentBlockToText(block: ModelMessageContentBlock): string {
   switch (block.type) {
@@ -741,6 +755,8 @@ export interface ModelToolResult {
 
 export interface ModelTextResult {
   text: string;
+  /** 按到达顺序的文字块，每块带 blockIndex；`text` 仍是所有文字块直接拼接。 */
+  textBlocks?: ModelTextContentBlock[];
   finishReason: string;
   usage: ModelUsage;
   reasoning?: ModelReasoningContentBlock[];
@@ -748,6 +764,8 @@ export interface ModelTextResult {
   toolResults?: ModelToolResult[];
   sources?: ModelSource[];
   providerMetadata?: Record<string, unknown>;
+  /** 本次结果来自签名修复后的重试：调用方要在产出的 assistant 上记 signedReasoningReset。 */
+  signedReasoningReset?: boolean;
 }
 
 export type ModelStreamEvent =
@@ -841,172 +859,13 @@ export type ModelStreamEvent =
       finishReason: string;
       providerMetadata?: Record<string, unknown>;
       usage: ModelUsage;
+      /** 同 ModelTextResult.signedReasoningReset。 */
+      signedReasoningReset?: boolean;
     }
   | {
       type: "error";
       error: unknown;
     };
-
-const attachmentRefJsonSchema = {
-  type: "object",
-  required: ["id", "kind"],
-  additionalProperties: false,
-  properties: {
-    id: { type: "string", minLength: 1 },
-    kind: { enum: ["local_file", "resource", "inline"] },
-    uri: { type: "string" },
-    path: { type: "string" },
-    mimeType: { type: "string" },
-    sizeBytes: { type: "number" },
-    sha256: { type: "string" },
-    placeholder: { type: "string" },
-  },
-} satisfies JsonSchema;
-
-const modelMessageContentBlockJsonSchema = {
-  oneOf: [
-    {
-      type: "object",
-      required: ["type", "text"],
-      additionalProperties: false,
-      properties: {
-        type: { enum: ["text"] },
-        text: { type: "string" },
-      },
-    },
-    {
-      type: "object",
-      required: ["type", "text"],
-      additionalProperties: false,
-      properties: {
-        type: { enum: ["reasoning"] },
-        text: { type: "string" },
-        providerOptions: { type: "object" },
-      },
-    },
-    {
-      type: "object",
-      required: ["type", "mediaType", "dataUrl"],
-      additionalProperties: false,
-      properties: {
-        type: { enum: ["image"] },
-        mediaType: { type: "string", minLength: 1 },
-        dataUrl: { type: "string", minLength: 1 },
-        detail: { enum: ["auto", "low", "high", "original"] },
-        source: attachmentRefJsonSchema,
-      },
-    },
-    {
-      type: "object",
-      required: ["type", "mediaType", "dataUrl"],
-      additionalProperties: false,
-      properties: {
-        type: { enum: ["video"] },
-        mediaType: { type: "string", minLength: 1 },
-        dataUrl: { type: "string", minLength: 1 },
-        source: attachmentRefJsonSchema,
-      },
-    },
-    {
-      type: "object",
-      required: ["type", "mediaType"],
-      additionalProperties: false,
-      properties: {
-        type: { enum: ["file"] },
-        mediaType: { type: "string", minLength: 1 },
-        name: { type: "string" },
-        uri: { type: "string" },
-        dataUrl: { type: "string" },
-        text: { type: "string" },
-        source: attachmentRefJsonSchema,
-      },
-    },
-    {
-      type: "object",
-      required: ["type", "uri"],
-      additionalProperties: false,
-      properties: {
-        type: { enum: ["resource_link"] },
-        uri: { type: "string", minLength: 1 },
-        name: { type: "string" },
-        title: { type: "string" },
-      },
-    },
-  ],
-} satisfies JsonSchema;
-
-const modelMessageContentJsonSchema = {
-  oneOf: [
-    { type: "string" },
-    {
-      type: "array",
-      items: modelMessageContentBlockJsonSchema,
-    },
-  ],
-} satisfies JsonSchema;
-
-export const modelInputMessageJsonSchema = {
-  type: "object",
-  required: ["role", "content"],
-  additionalProperties: false,
-  properties: {
-    role: { enum: ["system", "user", "assistant", "tool"] },
-    content: modelMessageContentJsonSchema,
-    cacheControl: {
-      type: "object",
-      required: ["type"],
-      additionalProperties: false,
-      properties: {
-        type: { enum: ["ephemeral"] },
-        ttl: { enum: ["5m", "1h"] },
-        scope: { enum: ["global", "org"] },
-      },
-    },
-    toolCalls: { type: "array" },
-    toolCallId: { type: "string" },
-    toolName: { type: "string" },
-    isError: { type: "boolean" },
-    providerId: { type: "string", minLength: 1 },
-    modelId: { type: "string", minLength: 1 },
-  },
-} satisfies JsonSchema;
-
-const modelToolChoiceJsonSchema = {
-  oneOf: [
-    { enum: ["auto", "none", "required"] },
-    {
-      type: "object",
-      required: ["type", "toolName"],
-      additionalProperties: false,
-      properties: {
-        type: { enum: ["tool"] },
-        toolName: { type: "string", minLength: 1 },
-      },
-    },
-  ],
-} satisfies JsonSchema;
-
-export const modelTextRequestJsonSchema = {
-  type: "object",
-  required: ["messages"],
-  additionalProperties: false,
-  properties: {
-    messages: { type: "array", items: modelInputMessageJsonSchema },
-    tools: { type: "array" },
-    toolChoice: modelToolChoiceJsonSchema,
-    temperature: { type: "number" },
-    maxOutputTokens: { type: "number" },
-    topP: { type: "number" },
-    topK: { type: "number" },
-    presencePenalty: { type: "number" },
-    frequencyPenalty: { type: "number" },
-    stopSequences: { type: "array", items: { type: "string" } },
-    seed: { type: "number" },
-    responseJsonSchema: { type: "object" },
-    providerOptions: { type: "object" },
-    metadata: { type: "object" },
-  },
-} satisfies JsonSchema;
 
 export const modelNetworkStatusEventJsonSchema = {
   type: "object",

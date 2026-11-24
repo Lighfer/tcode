@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRightIcon, Loader2Icon, Undo2Icon } from "lucide-react";
+import { ChevronRightIcon, LoaderCircle, Undo2Icon } from "lucide-react";
 import type {
   CommandAck,
   ConversationRowTarget,
@@ -7,6 +7,7 @@ import type {
   V4ConversationFileChangesResult,
   V4ConversationFileRewindPreviewResult,
 } from "@tcode/shared/tcode-protocol-v4";
+import { TID_V4_FILE_SUMMARY_UNDO_LOCKED } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import {
@@ -15,58 +16,22 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
-import { FileDisplayInline } from "@/lib/fileDisplay.js";
-import { toWorkspaceRelativePath } from "@/lib/taskChangeSummary.js";
-import { buildChangeSummaryFilePreviewSource } from "@/messageChangeSummaryPreview.js";
-import { OpenSplitButton } from "@/OpenSplitButton.js";
 import { logger } from "@/logger.js";
 import { collectGenUiSourcePaths, matchesGenUiSourcePath } from "@/gen-ui/contract.js";
-import { ConversationFileRewindDialog } from "@/v4/ConversationFileRewindDialog.js";
+import {
+  ConversationFileRewindDialog,
+  FileRewindLockedHint,
+} from "@/v4/ConversationFileRewindDialog.js";
+import { ConversationFileSummaryRow } from "@/v4/ConversationFileSummaryRow.js";
 import type {
   ConversationFileChangesRequestOptions,
   ConversationRowRenderContext,
 } from "@/v4/conversationRowContext.js";
 
-type FileChangeItem = V4ConversationFileChangesResult["items"][number];
-
 interface ConversationFileSummaryPanelProps {
   header: TurnHeaderRow;
   context: ConversationRowRenderContext;
   assistantText?: string;
-}
-
-function formatPatch(path: string, patches: FileChangeItem["patches"]): string {
-  if (patches.length === 0) return "";
-  const lines = [`--- a/${path}`, `+++ b/${path}`];
-  for (const patch of patches) {
-    lines.push(
-      `@@ -${patch.oldStart},${patch.oldLines} +${patch.newStart},${patch.newLines} @@`,
-      ...patch.lines,
-    );
-  }
-  return lines.join("\n");
-}
-
-function openDiff(
-  item: FileChangeItem,
-  context: Pick<
-    ConversationRowRenderContext,
-    "workspacePath" | "workspaceIdentity" | "workspaceRemoteSessionId" | "onOpenCodeViewer"
-  >,
-) {
-  const patch = formatPatch(item.path, item.patches);
-  const { workspacePath, workspaceIdentity, workspaceRemoteSessionId, onOpenCodeViewer } = context;
-  if (!patch || !onOpenCodeViewer) return;
-  const relativePath = toWorkspaceRelativePath(workspacePath, item.path);
-  onOpenCodeViewer({
-    type: "patch",
-    title: relativePath,
-    path: item.path,
-    patch,
-    workspacePath,
-    ...(workspaceIdentity ? { workspaceIdentity } : {}),
-    ...(workspaceRemoteSessionId ? { workspaceRemoteSessionId } : {}),
-  });
 }
 
 export function ConversationFileSummaryPanel({
@@ -128,6 +93,9 @@ export function ConversationFileSummaryPanel({
     { count: String(summary?.files ?? 0) },
   );
   const isReverted = summary?.state === "reverted";
+  // 只有“本轮本来能撤销、只是被 session 锁住”才提示锁定原因；已撤销、运行时未就绪等不提示。
+  const rewindLocked =
+    context.fileRewindLocked === true && header.actions?.canRewindFiles === true && !isReverted;
   const canUndo =
     Boolean(context.applyFileRewind && context.previewFileRewind) &&
     header.actions?.canRewindFiles === true &&
@@ -270,23 +238,32 @@ export function ConversationFileSummaryPanel({
               ) : null}
             </button>
           </CollapsibleTrigger>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!canUndo || previewLoading || applying}
-            onClick={handlePreviewRewind}
-            title={intl.formatMessage({ id: "chat.changeSummary.rewind" })}
+          <FileRewindLockedHint
+            locked={rewindLocked}
+            triggerTestId={TID_V4_FILE_SUMMARY_UNDO_LOCKED}
           >
-            {previewLoading || applying ? <Loader2Icon className="animate-spin" /> : <Undo2Icon />}
-            <span>{intl.formatMessage({ id: "chat.changeSummary.rewind" })}</span>
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!canUndo || previewLoading || applying}
+              onClick={handlePreviewRewind}
+              title={intl.formatMessage({ id: "chat.changeSummary.rewind" })}
+            >
+              {previewLoading || applying ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <Undo2Icon />
+              )}
+              <span>{intl.formatMessage({ id: "chat.changeSummary.rewind" })}</span>
+            </Button>
+          </FileRewindLockedHint>
         </div>
         <CollapsibleContent>
           <div className="grid w-full border-t border-border">
             {loadingDetails ? (
               <div className="flex h-8 items-center gap-2 px-2 text-ui-base text-foreground-subtle">
-                <Loader2Icon className="size-3.5 animate-spin" />
+                <LoaderCircle className="size-3.5 animate-spin" />
                 {intl.formatMessage({
                   id: "chat.changeSummary.rewindDialog.loading",
                 })}
@@ -298,101 +275,9 @@ export function ConversationFileSummaryPanel({
                 })}
               </div>
             ) : (
-              items.map((item) => {
-                const relativePath = toWorkspaceRelativePath(context.workspacePath, item.path);
-                const canReview = item.patches.length > 0 && Boolean(context.onOpenCodeViewer);
-                const filePreviewSource = buildChangeSummaryFilePreviewSource({
-                  path: item.path,
-                  relativePath,
-                  workspacePath: context.workspacePath,
-                  workspaceIdentity: context.workspaceIdentity,
-                  workspaceRemoteSessionId: context.workspaceRemoteSessionId,
-                });
-                return (
-                  <div key={item.path} className="w-full bg-background/50 overflow-hidden">
-                    <div
-                      aria-disabled={!canReview}
-                      className={cn(
-                        "flex w-full items-center gap-1 px-2 py-2 text-left transition-colors",
-                        canReview ? "cursor-pointer hover:bg-hover/30" : "cursor-default",
-                      )}
-                      onClick={() => openDiff(item, context)}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter" && event.key !== " ") return;
-                        event.preventDefault();
-                        openDiff(item, context);
-                      }}
-                      role="button"
-                      tabIndex={canReview ? 0 : -1}
-                      title={item.path}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <div className="min-w-0 flex items-center">
-                          <FileDisplayInline
-                            path={item.path}
-                            options={{
-                              basePath: context.workspacePath,
-                              showFilePath: true,
-                              className: "inline-flex min-w-0 max-w-full items-center gap-1.5",
-                              fileNameClassName:
-                                "truncate text-ui-base font-medium text-foreground",
-                              filePathClassName: "truncate text-ui-base text-foreground-subtlest",
-                            }}
-                          />
-                        </div>
-                        {/* 修复原因：writeCount 是撤销预检使用的操作轨迹，摘要行已经用 +/- 表达最终结果；
-                            在这里展示会把内部操作次数误当成变更指标，因此只在撤销弹窗保留。 */}
-                        <span className="flex shrink-0 items-center gap-2 tabular-nums text-ui-base">
-                          {item.additions > 0 ? (
-                            <span className="text-diff-added">+{item.additions}</span>
-                          ) : null}
-                          {item.deletions > 0 ? (
-                            <span className="text-diff-removed">-{item.deletions}</span>
-                          ) : null}
-                        </span>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="default"
-                          aria-label={intl.formatMessage({
-                            id: "chat.changeSummary.review",
-                          })}
-                          title={intl.formatMessage({
-                            id: "chat.changeSummary.review",
-                          })}
-                          disabled={!canReview}
-                          className="h-7 gap-1.5 rounded-lg bg-input px-2 text-ui-base"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openDiff(item, context);
-                          }}
-                          onPointerDown={(event) => event.stopPropagation()}
-                        >
-                          <span>
-                            {intl.formatMessage({
-                              id: "chat.changeSummary.review",
-                            })}
-                          </span>
-                        </Button>
-                        <OpenSplitButton
-                          target={{
-                            type: "file",
-                            path: item.path,
-                            title: relativePath,
-                            label: relativePath,
-                            previewSource: filePreviewSource,
-                          }}
-                          onOpenCodeViewer={context.onOpenCodeViewer}
-                          hideOpenWithMenu={context.compactForRemoteControl === true}
-                          stopPropagation
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
+              items.map((item) => (
+                <ConversationFileSummaryRow key={item.path} item={item} context={context} />
+              ))
             )}
           </div>
         </CollapsibleContent>
@@ -406,6 +291,7 @@ export function ConversationFileSummaryPanel({
         applying={applying}
         error={error}
         onApply={handleApply}
+        applyLocked={context.fileRewindLocked === true}
       />
     </>
   );

@@ -23,6 +23,7 @@ import {
   Sparkles,
   Archive,
   ArrowLeftRight,
+  Share2,
 } from "lucide-react";
 import { isSettingsSectionEnabled, type SettingsSectionId } from "@/lib/settingsNavigation.js";
 import type { Theme } from "@/useTheme.js";
@@ -192,6 +193,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     titleId: "settings.configBackup.title",
     groupId: "dataAndStats",
   },
+  // 分享管理仅桌面端显示（TCode 由内网 Hub 提供管理 API）。
+  {
+    id: "shares",
+    icon: Share2,
+    titleId: "conversationShare.manage.nav",
+    groupId: "dataAndStats",
+  },
   {
     id: "usage",
     icon: BarChart3,
@@ -206,6 +214,7 @@ export const SETTINGS_SECTIONS = BASE_SETTINGS_SECTIONS.filter(
   (section) =>
     section.id !== "computerUse" &&
     section.id !== "dataSync" &&
+    section.id !== "shares" &&
     isSettingsSectionEnabled(section.id),
 );
 
@@ -220,6 +229,7 @@ export function createSettingsPageConfig(options: SettingsPageConfigOptions = {}
   const showComputerUse = options.isWindowsDesktop === true;
   const settingsSections = BASE_SETTINGS_SECTIONS.filter((section) => {
     if (section.id === "dataSync" && !options.isDesktop) return false;
+    if (section.id === "shares" && !options.isDesktop) return false;
     if (section.id === "computerUse" && !showComputerUse) return false;
     return isSettingsSectionEnabled(section.id);
   });
@@ -244,3 +254,13 @@ export function resolveSettingsSectionForPlatform(
 }
 
 export type { SettingsSectionId };
+
+/** 依赖本机设置或 Hub 管理入口的设置页，Web 视图不显示。 */
+const DESKTOP_ONLY_SETTINGS_SECTIONS = new Set<SettingsSectionId>(["dataSync", "shares"]);
+
+export function isSettingsSectionAvailable(
+  section: SettingsSectionId,
+  isDesktop: boolean,
+): boolean {
+  return isDesktop || !DESKTOP_ONLY_SETTINGS_SECTIONS.has(section);
+}

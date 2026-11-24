@@ -38,8 +38,12 @@ export async function listPluginUiSurfaces(
   rawParams: unknown,
 ): Promise<TCodePluginsListUiSurfacesResult> {
   const params = parseParams(tcodePluginsListUiSurfacesParamsSchema, rawParams);
-  const outcome = resolveTCodePlugins({
+  const outcome = await resolveTCodePlugins({
     logger: context.logger,
+    pluginPreparation: context.deps?.pluginPreparation,
+    pluginDiscovery: context.deps?.pluginDiscovery,
+    workspaceIdentity: params.workspace.workspaceIdentity,
+    remoteSessionId: params.workspace.remoteSessionId,
     workingDirectory: params.workspace.workspacePath,
   });
   return { surfaces: listPluginUiSurfacesFromPlugins(outcome.plugins, params.includeDisabled) };

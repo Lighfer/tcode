@@ -22,8 +22,9 @@ export const shareCommand: CliCommand = {
         return;
       }
       for (const share of shares) {
+        const revokedTag = share.revokedAt !== null ? "已撤销  " : "";
         console.log(
-          `${share.code}  ${share.accessMode}  附件 ${share.uploadedArtifacts}  过期 ${formatTime(share.expiresAt)}  所有者 ${share.ownerId.slice(0, 8)}  ${share.title}`,
+          `${share.code}  ${share.accessMode}  附件 ${share.uploadedArtifacts}  过期 ${formatTime(share.expiresAt)}  所有者 ${share.ownerId.slice(0, 8)}  ${revokedTag}${share.title}`,
         );
       }
       return;

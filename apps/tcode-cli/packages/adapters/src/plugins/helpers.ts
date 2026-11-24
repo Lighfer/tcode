@@ -1,7 +1,51 @@
+import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
-const PLUGIN_SOURCE_CLEANUP_RETRY_DELAYS_MS = [0, 25, 100] as const;
+export {
+  PLUGIN_MATERIAL_READ_CONCURRENCY,
+  type PluginMaterialReader,
+  PluginMaterialCache,
+  pluginSourcesChanged,
+  isPluginMaterialChange,
+  rethrowPluginMaterialInterrupt,
+  waitForPluginQuery,
+} from "./material-cache.js";
+
+const PLUGIN_FS_RETRY_DELAYS_MS = [0, 25, 100] as const;
+
+export async function writePluginTextIfChanged(path: string, contents: string): Promise<void> {
+  try {
+    if ((await readFile(path, "utf8")) === contents) return;
+  } catch {
+    // 与原写入语义一致：读失败继续写，让实际写入错误向上传递。
+  }
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.tmp-${randomUUID()}`;
+  try {
+    await writeFile(temporary, contents, "utf8");
+    // 异步读写允许查询交错；原子替换避免读者看到半份目录或命令。
+    for (const [index, delayMs] of PLUGIN_FS_RETRY_DELAYS_MS.entries()) {
+      if (delayMs > 0) await delay(delayMs);
+      try {
+        await rename(temporary, path);
+        return;
+      } catch (error) {
+        // Windows 索引器可能短暂占用目标；有界重试仍保留旧文件与原子替换。
+        const code = (error as NodeJS.ErrnoException).code;
+        if (
+          !["EACCES", "EBUSY", "EEXIST", "ENOTEMPTY", "EPERM"].includes(code ?? "") ||
+          index === PLUGIN_FS_RETRY_DELAYS_MS.length - 1
+        )
+          throw error;
+      }
+    }
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
+}
 
 export function resolveInside(rootPath: string, rawPath: string): string | null {
   if (isAbsolute(rawPath)) return null;
@@ -37,17 +81,11 @@ export function directoryExists(path: string): boolean {
   }
 }
 
-/**
- * 「路径缺失」只认 ENOENT/ENOTDIR（stat 的精确错误码）。EACCES 等权限错误
- * 不是缺失——调用方不得据此发「不存在」诊断，避免把权限问题误报成 manifest 配错。
- */
-export function isMissingPath(path: string): boolean {
+export async function directoryExistsAsync(path: string): Promise<boolean> {
   try {
-    statSync(path);
+    return (await stat(path)).isDirectory();
+  } catch {
     return false;
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    return code === "ENOENT" || code === "ENOTDIR";
   }
 }
 
@@ -56,6 +94,28 @@ export function fileExists(path: string): boolean {
     return statSync(path).isFile();
   } catch {
     return false;
+  }
+}
+
+export async function fileExistsAsync(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 「路径缺失」只认 ENOENT/ENOTDIR（stat 的精确错误码）。EACCES 等权限错误
+ * 不是缺失——调用方不得据此发「不存在」诊断，避免把权限问题误报成 manifest 配错。
+ */
+export async function isMissingPathAsync(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return false;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR";
   }
 }
 
@@ -70,7 +130,7 @@ export function isNotFoundError(error: unknown): boolean {
 
 export async function cleanupPluginSourceBestEffort(
   cleanup: (() => Promise<void>) | undefined,
-  retryDelaysMs: readonly number[] = PLUGIN_SOURCE_CLEANUP_RETRY_DELAYS_MS,
+  retryDelaysMs: readonly number[] = PLUGIN_FS_RETRY_DELAYS_MS,
 ): Promise<unknown> {
   if (!cleanup) return undefined;
   let cleanupError: unknown;

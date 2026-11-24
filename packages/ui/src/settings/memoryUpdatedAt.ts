@@ -98,7 +98,8 @@ export function formatMemoryUpdatedAt({
 
   const today = new Date(todayStart);
   const weekStart = new Date(todayStart);
-  weekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const weekStartsOnSunday = locale === "en-US" || locale === "ja-JP" || locale === "ko-KR";
+  weekStart.setDate(today.getDate() - ((today.getDay() + (weekStartsOnSunday ? 0 : 6)) % 7));
   if (updatedDayStart >= weekStart.getTime()) {
     return formatMessage(
       { id: "settings.memory.viewer.updated.weekday" },

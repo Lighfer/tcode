@@ -1,6 +1,7 @@
 import type { ShareWorkflowPayload } from "@tcode/shared";
 import type {
   ConversationRow,
+  WireConversationRow,
   ToolCallCreateWorkflowCausalityGraph,
 } from "@tcode/shared/tcode-protocol-v4";
 
@@ -13,7 +14,7 @@ export interface ShareContentDraft {
   payload: ShareWorkflowPayload;
 }
 export interface ShareWorkflowSource {
-  row: ConversationRow;
+  row: WireConversationRow;
   runId?: string;
   name: string;
   graph?: ToolCallCreateWorkflowCausalityGraph;

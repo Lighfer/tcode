@@ -1,4 +1,10 @@
-import type { SessionEntryInfo, SessionId, ForkCommitBundle } from "@tcode/contracts";
+import type {
+  ForkCommitBundle,
+  MessageCommitBundle,
+  SessionEntryInfo,
+  SessionId,
+  SharedContextImportCommitBundle,
+} from "@tcode/contracts";
 
 export function forkChildSessionId(entry: SessionEntryInfo): SessionId | null {
   if (!entry.data || typeof entry.data !== "object" || Array.isArray(entry.data)) return null;
@@ -119,5 +125,41 @@ export function assertForkBundleChildLocal(bundle: ForkCommitBundle): void {
     if (typeof payload.targetId === "string" && !targetIds.has(payload.targetId)) {
       throw new Error("Fork bundle verifier target is not child-local");
     }
+  }
+}
+
+export function assertMessageBundleValid(bundle: MessageCommitBundle): void {
+  const sessionID = String(bundle.sessionID);
+  for (const message of bundle.messages) {
+    if (
+      String(message.info.sessionID) !== sessionID ||
+      message.parts.some(
+        (part) =>
+          String(part.sessionID) !== sessionID ||
+          String(part.messageID) !== String(message.info.id),
+      )
+    ) {
+      throw new Error("Message bundle record does not belong to the bundle session");
+    }
+  }
+}
+
+export function assertSharedContextImportBundleValid(
+  bundle: SharedContextImportCommitBundle,
+): void {
+  const { session, contextMessage, provenance } = bundle;
+  if (
+    String(contextMessage.info.sessionID) !== String(session.id) ||
+    String(provenance.sessionID) !== String(session.id) ||
+    // session_entry.id 是全库主键，saveSessionEntry 的 on conflict(id)
+    // 会把 session_id 改绑到后写入者。provenance id 若不含 session 命名空间，同一个
+    // share 导入到第二个会话时会夺走第一个会话的条目（旧会话 transcript 静默丢失）。
+    // 这里在唯一写入口做守卫，覆盖所有调用方，而不是只修某一个构造点。
+    !provenance.id.includes(String(session.id)) ||
+    contextMessage.info.role !== "user" ||
+    contextMessage.info.visibility !== "model-only" ||
+    contextMessage.info.source !== "shared_context"
+  ) {
+    throw new Error("Shared context import bundle identity is invalid");
   }
 }

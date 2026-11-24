@@ -130,3 +130,20 @@ export function journalAskMessageBoundary(
     });
   }
 }
+
+/**
+ * 一次交换的收尾：数消息 → 报终局 → 交换真的结束了就把边界写进 ask 的 journal 行。
+ *
+ * 先数后报：报出去之后引擎可能立刻在同一个会话上派发下一个 ask，会把计数撑大。
+ */
+export async function settleWorkflowExchange(
+  deps: AgentRuntimeWorkflowDriverDeps,
+  state: SessionState,
+  instance: InstanceRef,
+  reportTurnOutcome: () => boolean,
+): Promise<void> {
+  const boundary = await countSessionTranscript(deps, state, instance);
+  const ended = reportTurnOutcome();
+  if (!ended || boundary === undefined) return;
+  journalAskMessageBoundary(deps, state, instance, boundary);
+}

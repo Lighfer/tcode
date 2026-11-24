@@ -51,7 +51,32 @@ export type {
   PersistedWorkspaceSessionEntry,
 } from "./protocol.js";
 export type { WorkspacePurpose } from "./workspacePurpose.js";
-export { DEFAULT_LOCALE } from "./protocol.js";
+export { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./protocol.js";
+export {
+  DISABLED_LOCALES,
+  ENABLED_LOCALES,
+  hasDisabledPersistedLocale,
+  hasLegacyIncompatiblePersistedLocale,
+  isEnabledLocale,
+  isEnabledLocalePreference,
+  isLocale,
+  isLocaleDisabled,
+  isLocalePreference,
+  LOCALE_NATIVE_NAMES,
+  resolveLocaleFromLanguageTag,
+  resolvePersistedUiLocale,
+  resolvePersistedUiLocalePreference,
+  sanitizeLocale,
+  sanitizeLocalePreference,
+  toLegacyPersistedLocalePreference,
+  toPersistedSettingsLocaleFields,
+  toZhOrEnLocale,
+} from "./locale.js";
+export type {
+  LegacyPersistedLocale,
+  LegacyPersistedLocalePreference,
+  PersistedSettingsLocaleFields,
+} from "./locale.js";
 export { TCODE_VERSION, TCODE_COMMIT, TCODE_BUILD_TIME } from "./version.js";
 export type { HelloMessage, HelloAckMessage } from "./handshake.js";
 export type { ArmsRumEnv, TCodeEnv, TCodeProductFlavor } from "./env.js";
@@ -93,6 +118,7 @@ export {
   TCODE_PRODUCT_FLAVOR,
   TCODE_APP_VERSION_ENV,
   TCODE_BUILD_COMMIT_ID_ENV,
+  TCODE_CLIENT_LANGUAGE_ENV,
   RUNTIME_TCODE_DEBUG,
   TCODE_TELEMETRY_REPORT_ENDPOINT,
   TCODE_ARMS_RUM_ENDPOINT,
@@ -159,6 +185,7 @@ export * from "./remoteResourcePackages.js";
 export * from "./plan-identity.js";
 export {
   BROWSER_SCREENSHOT_SURFACE_PREPARE_TIMEOUT_MS,
+  BROWSER_VIEW_DRAFT_SESSION_ID,
   BROWSER_VIEW_RESTORE_BOOTSTRAP_URL,
   LOCAL_MEDIA_PREVIEW_SCHEME,
   DesktopCommandIds,
@@ -204,6 +231,7 @@ export type {
   BrowserTabResidencyState,
   BrowserViewCloseTabNotification,
   BrowserViewCloseTabRequest,
+  BrowserViewPromoteDraftTabsRequest,
   BrowserViewOperationPayload,
   BrowserViewResidencyReportPayload,
   BrowserViewResidencyTransitionPayload,
@@ -222,6 +250,10 @@ export type {
   SaveFileRequest,
   SaveFileResult,
   PrintPageToPdfResult,
+  CaptureBrowserGuestPageClip,
+  CaptureBrowserGuestPageRequest,
+  CaptureBrowserGuestPageResult,
+  DesktopCloseToTrayCapability,
   DesktopCommandId,
   CuaOsSupport,
   DesktopWindowChromeState,
@@ -236,6 +268,9 @@ export type {
   EmbeddedBrowserDataClearResult,
   EmbeddedBrowserOpenUrlRequest,
   IPlatformService,
+  AppNavigationTarget,
+  AppNavigationResult,
+  AppNavigationHandler,
   WindowUnreadProjection,
   OpenInEditorRemoteTarget,
   OpenInEditorOptions,
@@ -344,6 +379,7 @@ export * from "./output-style.js";
 export * from "./work-mode.js";
 
 export * from "./attachment-source.js";
+export * from "./plugin-store-visibility.js";
 
 export * from "./conversationSelection.js";
 

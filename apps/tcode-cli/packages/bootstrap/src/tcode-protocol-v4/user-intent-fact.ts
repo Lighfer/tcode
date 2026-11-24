@@ -5,6 +5,8 @@ import type {
 } from "@tcode/contracts";
 import type { CanonicalConversationFactBase, CanonicalTurnAttachment } from "./event-normalizer.js";
 export interface CanonicalUserIntentFact extends CanonicalConversationFactBase {
+  inputOrigin?: TurnInputIntentMetadata["inputOrigin"];
+  conversationQuotes?: TurnInputIntentMetadata["conversationQuotes"];
   workMode?: TurnInputIntentMetadata["workMode"];
   source?: TurnInputIntentMetadata["source"];
   outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
@@ -64,6 +66,8 @@ export interface ConversationEditTarget {
   transcriptMessageId: string;
   coveredByStableCompact: boolean;
   intent: {
+    inputOrigin?: TurnInputIntentMetadata["inputOrigin"];
+    conversationQuotes?: TurnInputIntentMetadata["conversationQuotes"];
     workMode?: TurnInputIntentMetadata["workMode"];
     source?: TurnInputIntentMetadata["source"];
     outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];

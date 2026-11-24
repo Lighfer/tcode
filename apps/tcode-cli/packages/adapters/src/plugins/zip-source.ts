@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
-import { readProductEndpointEnv, resolveRuntimeTCodeEndpointOrigin } from "@tcode/shared";
+import { setTimeout as delay } from "node:timers/promises";
+import { isHttpClientPortError } from "@tcode/contracts";
 import * as yauzl from "yauzl";
 import { createNodeWebFetchHttpClientAdapter } from "../http/index.js";
 import {
@@ -11,6 +12,8 @@ import {
   directoryExists,
   fileExists,
 } from "./helpers.js";
+import { isRedirectStatus, validateZipDownloadUrl, validateZipHeaders } from "./zip-url.js";
+export { validateZipDownloadUrl };
 
 const ZIP_DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024;
 const ZIP_EXTRACT_MAX_BYTES = 500 * 1024 * 1024;
@@ -19,12 +22,6 @@ const ZIP_MAX_SINGLE_FILE_BYTES = 50 * 1024 * 1024;
 const ZIP_MAX_REDIRECTS = 5;
 const ZIP_DOWNLOAD_TIMEOUT_MS = 180_000;
 const ZIP_TEMP_PREFIX = "tcode-plugin-zip-";
-const ZIP_DENIED_HEADERS = new Set([
-  "authorization",
-  "cookie",
-  "proxy-authorization",
-  "set-cookie",
-]);
 const ZIP_REQUIRED_SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 
 export interface ResolvedZipPluginSourceRoot {
@@ -181,16 +178,38 @@ async function downloadZipArchive(input: {
   for (let redirectCount = 0; redirectCount <= ZIP_MAX_REDIRECTS; redirectCount += 1) {
     throwIfAborted(input.signal);
     validateZipDownloadUrl(currentUrl);
-    const response = await client.request(
-      {
-        headers: currentHeaders,
-        maxResponseBytes: ZIP_DOWNLOAD_MAX_BYTES,
-        method: "GET",
-        redirect: "manual",
-        url: currentUrl,
-      },
-      { signal: input.signal },
-    );
+    const request = () =>
+      client.request(
+        {
+          headers: currentHeaders,
+          maxResponseBytes: ZIP_DOWNLOAD_MAX_BYTES,
+          method: "GET",
+          redirect: "manual",
+          url: currentUrl,
+        },
+        { signal: input.signal },
+      );
+    const response = await request().catch(async (error: unknown) => {
+      if (
+        !isHttpClientPortError(error) ||
+        (error.code !== "network_error" && error.code !== "proxy_error")
+      )
+        throw error;
+      // 代理 TLS 握手或正文传输可能偶发断开；GET 尚未激活缓存，可安全重试一次。
+      // 原生 fetch 比代理请求多包一层 cause；仅识别连接重置，不重试证书错误或取消。
+      const cause =
+        error.cause instanceof Error && error.cause.cause instanceof Error
+          ? error.cause.cause
+          : error.cause;
+      if (
+        !(cause instanceof Error) ||
+        !("code" in cause) ||
+        (cause.code !== "ECONNRESET" && cause.code !== "UND_ERR_SOCKET")
+      )
+        throw error;
+      await delay(250, undefined, { signal: input.signal });
+      return request();
+    });
 
     if (isRedirectStatus(response.status)) {
       const location = response.headers.location;
@@ -447,73 +466,6 @@ function resolveZipPathWithin(rootPath: string, relativePath: string): string {
     throw new Error(`Unsafe plugin zip path: ${relativePath}`);
   }
   return target;
-}
-
-function validateZipHeaders(headers: Record<string, string> | undefined): void {
-  if (!headers) return;
-  for (const [key, value] of Object.entries(headers)) {
-    if (ZIP_DENIED_HEADERS.has(key.toLowerCase())) {
-      throw new Error(`Plugin zip source header is not allowed: ${key}`);
-    }
-    if (typeof value !== "string") {
-      throw new Error(`Plugin zip source header must be a string: ${key}`);
-    }
-  }
-}
-
-/**
- * 下载地址必须是 HTTPS；http 仅放行回环地址与 TCode 服务端点同源的地址。
- * 后者是内网 Hub 托管的插件包（Hub 自身以 http 提供服务）；不放行任意内网 http 地址，
- * 避免第三方市场借插件下载去探测内网。sha256 校验对所有来源一律强制。
- */
-export function validateZipDownloadUrl(
-  value: string,
-  env: Record<string, string | undefined> = readProductEndpointEnv(),
-): void {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`Plugin zip source URL is invalid: ${value}`);
-  }
-  if (url.protocol === "https:") return;
-  if (
-    url.protocol === "http:" &&
-    (isLoopbackHost(url.hostname) || isTCodeEndpointOrigin(url, env))
-  ) {
-    return;
-  }
-  throw new Error(`Plugin zip source URL must be HTTPS: ${value}`);
-}
-
-function isTCodeEndpointOrigin(url: URL, env: Record<string, string | undefined>): boolean {
-  try {
-    return url.origin === resolveRuntimeTCodeEndpointOrigin(env);
-  } catch {
-    return false;
-  }
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
-  return (
-    normalized === "localhost" ||
-    normalized === "::1" ||
-    normalized === "[::1]" ||
-    isIpv4LoopbackHost(normalized)
-  );
-}
-
-function isIpv4LoopbackHost(hostname: string): boolean {
-  const match = /^127(?:\.(\d{1,3})){3}$/u.exec(hostname);
-  if (!match) return false;
-  return hostname
-    .split(".")
-    .every((part) => Number.parseInt(part, 10) >= 0 && Number.parseInt(part, 10) <= 255);
-}
-
-function isRedirectStatus(status: number): boolean {
-  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {

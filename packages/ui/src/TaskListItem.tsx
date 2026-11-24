@@ -4,25 +4,33 @@ import {
   Archive,
   Clock,
   CloudUpload,
+  GitBranch,
   ListTree,
-  LoaderIcon,
+  LoaderCircle,
   Moon,
   Pin,
   Smartphone,
 } from "lucide-react";
 import { isCronTask, isOffPeakTask, type TCodeTaskMeta } from "@tcode/shared";
-import { TID_TASK_ARCHIVE, TID_TASK_ITEM, testId } from "@tcode/shared";
+import { TID_TASK_ARCHIVE, TID_TASK_ITEM, TID_TASK_ROW_WORKTREE_ICON, testId } from "@tcode/shared";
+import { formatWorktreeLabel } from "@/managed-worktrees/index.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { formatTaskTitleWithChanges, getTaskChangeSummary } from "@/lib/taskChangeSummary.js";
+import { TaskRowIdentityHoverCard } from "@/task-row-hover/index.js";
 import {
   deriveTaskLeadingIndicator,
   formatTaskRelativeTime,
+  isTaskRowRenameBlockedTarget,
 } from "@/lib/taskListItemPresentation.js";
-import { getTaskListAttention, getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
+import {
+  getTaskListAttention,
+  getTaskListRowActivity,
+  isTaskListRowRunning,
+} from "@/v4/taskListRowActivity.js";
 import { TaskListItemContextMenu } from "@/TaskListItemContextMenu.js";
 import { TaskInteractionBadge } from "@/TaskInteractionBadge.js";
 import { useTaskListItemContextActions } from "@/useTaskListItemContextActions.js";
@@ -57,8 +65,10 @@ interface TaskListItemProps {
   allowProjectDrag?: boolean;
   task: TCodeTaskMeta;
   isPinned: boolean;
+  isArchived?: boolean;
   isActive: boolean;
   isMobileActive?: boolean;
+  hoverEnabled?: boolean;
   onSelectTask: (taskId: string) => void;
   onArchiveTaskInline: (e: React.MouseEvent, taskId: string) => void;
   onCancelArchiveConfirm: () => void;
@@ -74,6 +84,7 @@ interface TaskListItemProps {
   intl: TaskListItemIntl;
   actionsDisabled?: boolean;
   actionsDisabledReason?: string;
+  renameOnDoubleClick?: boolean;
 }
 
 function areJsonFieldsEqual(left: unknown, right: unknown) {
@@ -121,6 +132,9 @@ function areTaskListItemPropsEqual(left: TaskListItemProps, right: TaskListItemP
     left.intl === right.intl &&
     left.actionsDisabled === right.actionsDisabled &&
     left.actionsDisabledReason === right.actionsDisabledReason &&
+    left.renameOnDoubleClick === right.renameOnDoubleClick &&
+    left.hoverEnabled === right.hoverEnabled &&
+    left.isArchived === right.isArchived &&
     left.onSelectTask === right.onSelectTask &&
     left.onArchiveTaskInline === right.onArchiveTaskInline &&
     left.onCancelArchiveConfirm === right.onCancelArchiveConfirm &&
@@ -139,13 +153,16 @@ export const MemoTaskItem = memo(function TaskListItem({
   allowProjectDrag = false,
   task,
   isPinned,
+  isArchived = false,
   isActive,
   isMobileActive = false,
+  hoverEnabled = true,
   onSelectTask,
   onArchiveTaskInline,
   onCancelArchiveConfirm,
   isArchiveConfirming,
   onTogglePinTask,
+  onStartRenameTask,
   onOpenTaskContextMenu,
   onOpenFileTree,
   variant = "default",
@@ -153,6 +170,7 @@ export const MemoTaskItem = memo(function TaskListItem({
   intl,
   actionsDisabled = false,
   actionsDisabledReason,
+  renameOnDoubleClick = true,
 }: TaskListItemProps) {
   const [hoverActionsVisible, setHoverActionsVisible] = useState(false);
   const [focusActionsVisible, setFocusActionsVisible] = useState(false);
@@ -258,6 +276,32 @@ export const MemoTaskItem = memo(function TaskListItem({
       failureStage: "task_open",
     });
   }, [onSelectTask, task.taskId]);
+  const handleRowClick = useCallback(
+    (event: React.MouseEvent<HTMLLIElement>) => {
+      // 双击的第二击交给 onDoubleClick 的重命名，避免重复打开任务或重复建立远端连接。
+      if (event.detail > 1) return;
+      handleSelect();
+    },
+    [handleSelect],
+  );
+  const handleRowDoubleClick = useCallback(
+    (event: React.MouseEvent<HTMLLIElement>) => {
+      if (!renameOnDoubleClick || workspaceActionsDisabled || isArchived) return;
+      if (isArchiveConfirming || isHoverNone || event.defaultPrevented) return;
+      if (isTaskRowRenameBlockedTarget(event.target)) return;
+      onStartRenameTask(task.taskId, task.title);
+    },
+    [
+      isArchiveConfirming,
+      isArchived,
+      isHoverNone,
+      onStartRenameTask,
+      renameOnDoubleClick,
+      task.taskId,
+      task.title,
+      workspaceActionsDisabled,
+    ],
+  );
   const handleDragStart = useCallback(
     (event: React.DragEvent<HTMLLIElement>) => {
       if (!canDragToWorkbench) {
@@ -309,6 +353,12 @@ export const MemoTaskItem = memo(function TaskListItem({
   const handleContextMenu = useCallback(() => {
     onOpenTaskContextMenu?.(task.taskId);
   }, [onOpenTaskContextMenu, task.taskId]);
+  // 归档只写 task index，不会停止 agent turn：运行中归档后，后续 browser 命令仍以同一 sessionId
+  // 建新 tab，而任务已离开列表，没有 scope 能显示或关闭它。运行中禁止归档，让用户先停止任务。
+  const archiveDisabledReason =
+    !isArchived && isTaskListRowRunning(task)
+      ? intl.formatMessage({ id: "taskList.archiveBlockedWhileRunning" })
+      : undefined;
   const handleOpenFileTree = useCallback(
     (event: React.MouseEvent) => {
       event.preventDefault();
@@ -328,7 +378,7 @@ export const MemoTaskItem = memo(function TaskListItem({
 
   const handleArchive = useCallback(
     (event: React.MouseEvent) => {
-      if (workspaceActionsDisabled) {
+      if (workspaceActionsDisabled || archiveDisabledReason) {
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -340,7 +390,7 @@ export const MemoTaskItem = memo(function TaskListItem({
         failureStage: "task_archive",
       });
     },
-    [onArchiveTaskInline, task.taskId, workspaceActionsDisabled],
+    [archiveDisabledReason, onArchiveTaskInline, task.taskId, workspaceActionsDisabled],
   );
   const handleTogglePin = useCallback(
     (event: React.MouseEvent) => {
@@ -370,6 +420,15 @@ export const MemoTaskItem = memo(function TaskListItem({
   // 月亮身份改为持久 meta 标记判断；off-peak store 反查在任务被删除后会丢失
   // 会话溯源，且让每一行多背一个全局 store 订阅。
   const isTaskOffPeak = isOffPeakTask(task);
+  // worktree 标识只读任务的 worktree 根目录（tasks-index worktree_root，docs/git/worktree.md §3.7）。
+  const worktreeLabel = formatWorktreeLabel(intl, task.worktreeRoot);
+  const worktreeIcon = worktreeLabel ? (
+    <GitBranch
+      data-testid={TID_TASK_ROW_WORKTREE_ICON}
+      aria-label={intl.formatMessage({ id: "taskList.managedWorktreeLabel" })}
+      className="size-3.5 shrink-0"
+    />
+  ) : null;
   const showTimelineIdleIndicator =
     variant === "timeline" && leadingIndicator === "none" && !isPinned;
   // 手机远控标记和置顶状态共用左侧 leading 槽。
@@ -449,6 +508,7 @@ export const MemoTaskItem = memo(function TaskListItem({
           label={archiveLabel}
           onClick={handleArchive}
           showTooltip
+          {...(archiveDisabledReason ? { disabledReason: archiveDisabledReason } : {})}
           testId={testId(TID_TASK_ARCHIVE, task.taskId)}
         >
           {isRemoteTask ? (
@@ -513,14 +573,15 @@ export const MemoTaskItem = memo(function TaskListItem({
   // 触屏端的错误、未读和 loading 状态会被 Pin 永久替换。
   const shouldRenderPinAction =
     showPinAction && (showPinnedState || shouldSuppressWorkspaceTaskMetadata);
-  return (
+  const taskRow = (
     <li
       ref={itemRef}
       data-testid={testId(TID_TASK_ITEM, task.taskId)}
       data-task-item-key={taskItemKey}
       data-mobile-active-task={isMobileActive ? "true" : undefined}
       data-archive-confirming-task-id={isArchiveConfirming ? task.taskId : undefined}
-      onClick={handleSelect}
+      onClick={handleRowClick}
+      onDoubleClick={handleRowDoubleClick}
       onContextMenu={handleContextMenu}
       draggable={canDragToWorkbench}
       onDragStart={handleDragStart}
@@ -581,7 +642,7 @@ export const MemoTaskItem = memo(function TaskListItem({
               className="h-1.5 w-1.5 rounded-full bg-sky-500 dark:bg-sky-400"
             />
           ) : leadingIndicator === "loading" ? (
-            <LoaderIcon className="size-4 animate-spin text-foreground-subtle" />
+            <LoaderCircle className="size-4 animate-spin text-foreground-subtle" />
           ) : showTimelineIdleIndicator ? (
             <span data-idle-indicator="true" className="h-1.5 w-1.5 rounded-full bg-border" />
           ) : null}
@@ -645,7 +706,9 @@ export const MemoTaskItem = memo(function TaskListItem({
           </div>
           <div className="flex min-w-0 items-center justify-between gap-2 text-ui-base text-foreground-subtle h-6">
             <div className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate">{workspaceLabel}</span>
+              <span className="truncate" data-task-workspace-label="true">
+                {worktreeLabel ?? workspaceLabel}
+              </span>
             </div>
             <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5">
               {!hasPendingInteraction ? (
@@ -681,6 +744,7 @@ export const MemoTaskItem = memo(function TaskListItem({
                       className="size-3.5 shrink-0"
                     />
                   ) : null}
+                  {worktreeIcon}
                   <span className="mr-1">{taskTimeLabel}</span>
                 </span>
               ) : null}
@@ -772,6 +836,7 @@ export const MemoTaskItem = memo(function TaskListItem({
                     className="size-3.5 shrink-0"
                   />
                 ) : null}
+                {worktreeIcon}
                 {taskTimeLabel}
               </span>
             ) : null}
@@ -782,6 +847,18 @@ export const MemoTaskItem = memo(function TaskListItem({
         </div>
       )}
     </li>
+  );
+  // hover 卡片只在桌面 hover 语义下挂载；手机远控/Web remote 保持单击直接打开会话。
+  return hoverEnabled ? (
+    <TaskRowIdentityHoverCard
+      task={task}
+      workspaceLabel={workspaceLabel}
+      remoteSessionId={remoteSessionId}
+    >
+      {taskRow}
+    </TaskRowIdentityHoverCard>
+  ) : (
+    taskRow
   );
 }, areTaskListItemPropsEqual);
 
@@ -816,6 +893,9 @@ export function TaskListItemContextMenuContent({
     (state) =>
       disableTaskActions || isWorkspaceReadOnly(state, task.workspacePath, task.workspaceIdentity),
   );
+  const archiveDisabledReason = isTaskListRowRunning(task)
+    ? intl.formatMessage({ id: "taskList.archiveBlockedWhileRunning" })
+    : undefined;
   const workspaceActionsDisabledReason = workspaceActionsDisabled
     ? (disabledReason ?? intl.formatMessage({ id: "workspaceSidebar.unavailableLocalDirectory" }))
     : undefined;
@@ -867,6 +947,7 @@ export function TaskListItemContextMenuContent({
       taskNativeSessionLogFile={taskNativeSessionLogFile}
       disableTaskActions={workspaceActionsDisabled}
       disabledReason={workspaceActionsDisabledReason}
+      archiveDisabledReason={archiveDisabledReason}
       onTogglePinTask={() => {
         onTogglePinTask(task.taskId, !isPinned);
       }}

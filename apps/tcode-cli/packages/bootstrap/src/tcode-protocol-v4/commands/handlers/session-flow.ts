@@ -141,8 +141,8 @@ async function sendText(
 ): Promise<CommandResult | undefined> {
   const payload = envelope.payload as CommandPayloadMap["sendText"];
   const record = requireRecord(host, envelope.sessionId);
-  // 旧校验只看正文，UI 已允许的 attachment-only query 会在 CLI 被误判为空。
-  if (!hasPromptInput(payload.text, payload.attachments)) {
+  // 旧校验只看正文，UI 已允许的 attachment-only / quote-only query 会在 CLI 被误判为空。
+  if (!hasPromptInput(payload.text, payload.attachments) && !payload.conversationQuotes?.length) {
     throw new V4InputAdmissionRejectedError("proto.invalidPayload", "input must not be empty");
   }
   const attachments = await mapAttachmentRefsToTurnAttachments(record.app, payload.attachments);
@@ -151,9 +151,13 @@ async function sendText(
     inputIntentMetadata(envelope, { ...options, ...submittedExecutionState });
   const routingMode = host.getInputRoutingMode?.(envelope.sessionId ?? "") ?? null;
   const forceStartNow = payload.requestedDelivery === "startNow";
+  // 队首被 composer 编辑态冻结时 Core 可能完全空闲；不强制入队会 startNow 越过冻结项。
+  const queueHeadEditLocked =
+    !forceStartNow &&
+    routingMode === "enqueue" &&
+    host.isQueueHeadEditLocked?.(record.app.sessionId) === true;
   const foregroundPromotionLeaseId = forceStartNow ? `send-now:${envelope.commandId}` : undefined;
   let foregroundPromotionLeaseAcquired = false;
-  let preempted = false;
   const releaseForegroundPromotionLease = () => {
     if (!foregroundPromotionLeaseAcquired || !foregroundPromotionLeaseId) return;
     record.app.runtime.releaseForegroundPromotionLease(foregroundPromotionLeaseId);
@@ -184,7 +188,7 @@ async function sendText(
         payload.heldQueueDisposition,
         payload.expectedHeldQueueItemIds,
       );
-      preempted = await preemptActiveTurnAndWait(host, record, {
+      await preemptActiveTurnAndWait(host, record, {
         abortMessage: "v4 sendText startNow preempts active turn",
         goalPausedMutationReason: "send_now_goal_paused",
         preserveQueueAutoDrainOnCancel: true,
@@ -207,11 +211,17 @@ async function sendText(
   try {
     const intent = submissionIntent({
       text: payload.text,
+      inputOrigin: payload.inputOrigin,
+      conversationQuotes: payload.conversationQuotes,
       requestedDelivery:
         payload.requestedDelivery ??
         (routingMode === "guide" ? "guide" : routingMode === "enqueue" ? "queue" : "startNow"),
+      ...(payload.requestedDelivery !== "guide" && routingMode === "guide" && attachments?.length
+        ? { fallbackReasonCode: "guide.attachmentsUnsupported" }
+        : {}),
       attachmentRefs: payload.attachments,
       sharedContextRefs: payload.context_refs,
+      ...(payload.source ? { source: payload.source } : {}),
     });
     started = await startPromptTurn(host, record, {
       content: payload.text,
@@ -219,9 +229,6 @@ async function sendText(
         ? { browserAmbientContext: payload.browserAmbientContext }
         : {}),
       inputId: envelope.commandId,
-      // 立即发送切换了 runtime turn，导致运行中用户输入遗漏 human 提示。
-      // 只按 Core 的实际抢占回执标记纯文本；空闲及附件输入保留原路径。
-      ...(preempted && !attachments?.length ? { inputPresentation: "user_steer" as const } : {}),
       intent,
       ...(payload.context_refs ? { sharedContextRefs: payload.context_refs } : {}),
       ...turnBackgroundAttributionOf(payload),
@@ -233,6 +240,7 @@ async function sendText(
       // promotion lease 本身属于 Core busy authority；若不声明 requireIdle，
       // 抢占完成后的 startNow 会先落 deferred queue，待 lease 释放后再被自动 drain。
       ...(forceStartNow ? { requireIdle: true } : {}),
+      ...(queueHeadEditLocked ? { requireQueue: true } : {}),
     });
   } finally {
     releaseForegroundPromotionLease();

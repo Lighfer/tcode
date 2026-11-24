@@ -12,6 +12,7 @@ import {
   ConfigScope,
   DefaultRuntimeConfig as DefaultConfig,
 } from "@tcode/contracts";
+import { getDefaultValue, hasDefaultValue } from "./config-defaults.js";
 
 type Handler<K extends ConfigKey> = (value: ConfigValue<K>, prev: ConfigValue<K>) => void;
 type AllHandler = (key: ConfigKey, value: unknown, prev: unknown) => void;
@@ -366,92 +367,6 @@ export class ConfigPortImpl implements ConfigPort {
 // Helpers
 // ============================================================
 
-function getDefaultValue(key: ConfigKey): unknown {
-  const defaults = DefaultConfig;
-  switch (key) {
-    case ConfigKey.ModelStreamIdleTimeout:
-      return defaults.modelStream.idleTimeoutMs;
-    case ConfigKey.PermissionMode:
-      return defaults.permission.mode;
-    case ConfigKey.PermissionAllowedTools:
-      return defaults.permission.allowedTools;
-    case ConfigKey.PermissionDisallowedTools:
-      return defaults.permission.disallowedTools;
-    case ConfigKey.PermissionAutoApproveHighRisk:
-      return defaults.permission.autoApproveHighRisk;
-    case ConfigKey.PermissionAllowMediumRiskInAuto:
-      return defaults.permission.allowMediumRiskInAuto;
-    case ConfigKey.StorageDir:
-      return defaults.storage.dir;
-    case ConfigKey.StorageSessionDbPath:
-      return defaults.storage.sessionDbPath;
-    case ConfigKey.HttpProxy:
-      return defaults.network.httpProxy;
-    case ConfigKey.NoProxy:
-      return defaults.network.noProxy;
-    case ConfigKey.CaCertFile:
-      return defaults.network.caCertFile;
-    case ConfigKey.HttpTimeout:
-      return defaults.network.timeout;
-    case ConfigKey.FeatureCompact:
-      return defaults.features.compact;
-    case ConfigKey.FeatureRewind:
-      return defaults.features.rewind;
-    case ConfigKey.FeatureSubagent:
-      return defaults.features.subagent;
-    case ConfigKey.FeatureMemory:
-      return defaults.features.memory;
-    case ConfigKey.FeatureSkill:
-      return defaults.features.skill;
-    case ConfigKey.FeatureMcp:
-      return defaults.features.mcp;
-    case ConfigKey.MemoryUse:
-      return defaults.memory.use;
-    case ConfigKey.McpServers:
-      return defaults.mcp.servers;
-    case ConfigKey.PluginsEnabled:
-      return defaults.plugins.enabled;
-    case ConfigKey.PluginsDirs:
-      return defaults.plugins.dirs;
-    case ConfigKey.PluginsEnabledPlugins:
-      return defaults.plugins.enabledPlugins;
-    case ConfigKey.PluginsExtraKnownMarketplaces:
-      return defaults.plugins.extraKnownMarketplaces;
-    case ConfigKey.PluginsOptions:
-      return defaults.plugins.options;
-    case ConfigKey.PluginsSuppressedBuiltins:
-      return defaults.plugins.suppressedBuiltins;
-    case ConfigKey.SkillsEnabled:
-      return defaults.skills.enabled;
-    case ConfigKey.SkillsIncludeInstructions:
-      return defaults.skills.includeInstructions;
-    case ConfigKey.SkillsMetadataBudget:
-      return defaults.skills.metadataBudget;
-    case ConfigKey.SkillsRoots:
-      return defaults.skills.roots;
-    case ConfigKey.LogLevel:
-      return defaults.logging.level;
-    case ConfigKey.LogFormat:
-      return defaults.logging.format;
-    case ConfigKey.ToolConcurrencyMax:
-      return defaults.toolConcurrency.maxConcurrency;
-    case ConfigKey.ModelAnomalyGuard:
-      return defaults.modelAnomalyGuard;
-    case ConfigKey.Hooks:
-      return defaults.hooks;
-    case ConfigKey.UiLocale:
-      return defaults.ui.locale;
-    case ConfigKey.UiTheme:
-      return defaults.ui.theme;
-    default:
-      return undefined;
-  }
-}
-
-function hasDefaultValue(key: ConfigKey): boolean {
-  return getDefaultValue(key) !== undefined;
-}
-
 // ============================================================
 // Factory
 // ============================================================
@@ -470,6 +385,7 @@ export {
   enablePluginsByDefaultInFileConfig,
   removePluginEnabledFromFileConfig,
   updatePluginOptionsInFileConfig,
+  readPluginOptionsFromFileConfig,
   removePluginFromFileConfig,
   addSuppressedBuiltinInFileConfig,
   removeSuppressedBuiltinInFileConfig,
@@ -484,8 +400,30 @@ export { parseEnvConfig, getToolConcurrencyConfig } from "./env-config.adapter.j
 export { TCodeConfigFileSchema, type TCodeConfigFile } from "./schema.js";
 export { mergeConfigs, createPrioritizedConfig, getScopePriority } from "./config-merger.js";
 export {
+  classifyLocalSessionDirectory,
   createConfig,
+  createConfigWithPluginMigrations,
+  resolveWorkspaceHookTrustIdentityForWorkspace,
   resolveWorkspaceStorageDir,
+  resolveTCodeDataBaseDir,
   type ConfigFactoryOptions,
   type ConfigResult,
+  type PluginConfigScope,
+  type PluginOptionLayer,
+  type LocalSessionDirectoryRelation,
 } from "./config-factory.js";
+export {
+  PLUGIN_SECRETS_FILE_NAME,
+  createEmptyPluginSecretsFile,
+  getPluginSecretsForScope,
+  normalizePluginConfigPathForComparison,
+  readPluginSecretsFile,
+  removePluginSecrets,
+  setPluginSecrets,
+  updatePluginSecretsFile,
+  type PluginSecretValue,
+  type PluginSecretValues,
+  type PluginSecretsFile,
+  type PluginSecretsReadResult,
+  type PluginSecretsScope,
+} from "./plugin-secrets.adapter.js";

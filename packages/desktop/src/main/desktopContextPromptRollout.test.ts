@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createDesktopContextPromptRollout } from "./desktopContextPromptRollout.js";
 
@@ -38,4 +39,17 @@ test("配置服务下发开启与配置版本", async () => {
     data: { configs: { desktopContextPrompt: { enabled: true, config_version: "hub" } } },
   }));
   assert.deepEqual(await rollout.refresh(), { enabled: true, configVersion: "hub" });
+});
+
+test("主进程入口在应用 Chromium 网络策略之后、首次主窗口创建之前发起灰度配置预热", async () => {
+  const source = await readFile(new URL("./index.ts", import.meta.url), "utf8");
+  const networkPolicyAt = source.indexOf("await applyDesktopChromiumNetworkPolicies(");
+  const refreshAt = source.indexOf("desktopContextPromptRollout?.refresh()");
+  const firstWindowAt = source.indexOf('primaryWindowCoordinator.ensurePrimaryWindow("app-ready")');
+
+  assert.ok(networkPolicyAt >= 0, "主进程入口缺少 applyDesktopChromiumNetworkPolicies");
+  assert.ok(refreshAt >= 0, "主进程入口缺少 desktopContextPromptRollout?.refresh()");
+  assert.ok(firstWindowAt >= 0, "主进程入口缺少 ensurePrimaryWindow");
+  assert.ok(refreshAt > networkPolicyAt, "灰度预热必须晚于 Chromium 代理与 CA 策略应用");
+  assert.ok(refreshAt < firstWindowAt, "灰度预热必须早于首次主窗口与 Host 创建");
 });

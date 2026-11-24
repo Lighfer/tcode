@@ -14,7 +14,7 @@ import { BUNDLED_NPM_VERSION, stageBundledNpm } from "./bundled-npm-assets.mjs";
 //
 // 远端（SSH/WSL/Docker）没有 Electron，仍走 prepare:remote-assets 的原生二进制，互不影响。
 
-import { cpSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { access, cp, mkdir } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import process from "node:process";
@@ -32,7 +32,6 @@ const pnpmRunEnv = {
   // 子 workspace 不能解析根 workspace 的 @tcode/shared，Docker/web app 打包会因此卡在插件 runtime 构建。
   PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false",
 };
-const BROWSER_USE_PLUGIN_PACKAGE_NAME = "@tcode/browser-use-plugin";
 
 // 平台目录命名：darwin/win32/linux + x64/arm64，
 // 支持 TCODE_TARGET_OS / TCODE_TARGET_ARCH 覆盖（交叉打包时由 CI 注入）。
@@ -96,6 +95,7 @@ const bundledSkillPack = {
   topLevelPaths: ["skills"],
 };
 const includedOfficialPluginTopLevelPaths = new Set([
+  ".claude-plugin",
   ".mcp.json",
   ".tcode-plugin",
   "README.md",
@@ -163,28 +163,10 @@ function buildOfficialPluginRuntimes() {
 
 function buildOfficialPluginRuntimeForBootstrap(plugin) {
   const pluginRoot = resolve(repoRoot, plugin.relativePath);
-  const hasCompleteRuntime = plugin.requiredRuntimePaths.every(
-    (relativePath) =>
-      existsSync(resolve(pluginRoot, ...relativePath.split("/"))) &&
-      statSync(resolve(pluginRoot, ...relativePath.split("/"))).isFile(),
-  );
-  if (
-    plugin.packageName !== BROWSER_USE_PLUGIN_PACKAGE_NAME &&
-    !plugin.packageName?.match(/\/(?:documents|pdf|presentations|spreadsheets)-plugin$/) &&
-    hasCompleteRuntime
-  ) {
-    console.log(
-      `[prepare:agent-bundle] reuse existing official plugin runtime: ${plugin.packageName}`,
-    );
-    return;
-  }
-
-  // bootstrap:with-remote 会连续构建 remote assets 和桌面 agent bundle。
-  // 通过 pnpm/filter 进入插件 build 时，tsc shim 在本地低内存环境中容易被 SIGKILL；
-  // 这里仅在 bootstrap 开关下用当前 Node 直接执行等价 tsc + build-mcp，不改变插件自身 build 脚本。
-  // browser-use 的 server 与 browser-client 是同一发布对；即使旧 server.js 存在也必须重建，
-  // 否则会把旧 server 与当前 client（或缺失 client）一起 stage 到桌面安装包。
-  if (plugin.runtimeTypecheck !== false) {
+  // 删除旧 dist，确保代码型官方插件在本轮重建而非复用上一代运行时产物。
+  rmSync(resolve(pluginRoot, "dist"), { recursive: true, force: true });
+  // 文档插件没有独立 tsconfig（源码在 office-runtime），仅在存在 tsconfig.json 时执行 tsc。
+  if (existsSync(resolve(pluginRoot, "tsconfig.json"))) {
     runCommand(process.execPath, ["../../node_modules/typescript/bin/tsc"], {
       cwd: pluginRoot,
       env: process.env,

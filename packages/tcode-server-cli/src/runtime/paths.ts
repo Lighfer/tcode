@@ -18,6 +18,8 @@ export interface ServerLayout {
   readonly serviceDir: string;
   readonly uninstalledFile: string;
   readonly updateTransactionFile: string;
+  /** Supervisor 写出第一份状态前失败时的诊断摘要；不参与任何状态判断。 */
+  readonly supervisorStartupFailureFile: string;
 }
 
 function getDefaultServerDataRoot(): string {
@@ -47,6 +49,7 @@ export function resolveServerLayout(serverRoot = getDefaultServerDataRoot()): Se
     serviceDir: join(root, "service"),
     uninstalledFile: join(root, "uninstalled.json"),
     updateTransactionFile: join(root, "update-transaction.json"),
+    supervisorStartupFailureFile: join(runDir, "supervisor-startup-failure.json"),
   };
 }
 

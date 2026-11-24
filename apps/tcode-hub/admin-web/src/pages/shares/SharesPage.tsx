@@ -14,6 +14,7 @@ import { StatusTag } from "../../components/StatusTag.js";
 import { RowActions, Toolbar } from "../../components/Toolbar.js";
 import { useAsync } from "../../hooks/useAsync.js";
 import { formatDateTime } from "../../lib/format.js";
+import { resolveShareLifecycleStatus } from "../../lib/shareStatus.js";
 import { PublisherCell, PublisherHeader } from "./PublisherCell.js";
 
 const MODE_LABELS: Readonly<Record<ShareAccessMode, string>> = {
@@ -24,6 +25,7 @@ const MODE_LABELS: Readonly<Record<ShareAccessMode, string>> = {
 const MODE_OPTIONS = Object.entries(MODE_LABELS).map(([value, label]) => ({ value, label }));
 const STATUS_OPTIONS = [
   { value: "active", label: "有效期内" },
+  { value: "revoked", label: "已撤销" },
   { value: "expired", label: "已过期" },
 ];
 
@@ -49,18 +51,22 @@ export function SharesPage() {
       },
     });
 
-  const revoke = (share: ShareEntry) =>
+  const revoke = (share: ShareEntry) => {
+    const alreadyRevoked = share.revokedAt !== null;
     confirm({
-      title: "撤销会话分享",
-      content: `“${share.title}”的分享链接将失效，已导入到客户端的会话副本仍保留。`,
-      okText: "撤销分享",
+      title: alreadyRevoked ? "删除已撤销分享" : "撤销会话分享",
+      content: alreadyRevoked
+        ? `将永久删除“${share.title}”的分享记录与附件，之后设备端无法再恢复。`
+        : `“${share.title}”的分享链接将失效，已导入到客户端的会话副本仍保留。`,
+      okText: alreadyRevoked ? "删除分享" : "撤销分享",
       danger: true,
       onConfirm: async () => {
         await api.revokeShare(share.code);
-        message.success("分享已撤销");
+        message.success(alreadyRevoked ? "分享已删除" : "分享已撤销");
         state.reload();
       },
     });
+  };
 
   const columns = (now: number): TableColumnsType<ShareEntry> => [
     {
@@ -86,12 +92,12 @@ export function SharesPage() {
       title: "有效期",
       key: "status",
       width: 100,
-      render: (_, share) =>
-        share.expiresAt > now ? (
-          <StatusTag tone="success">有效期内</StatusTag>
-        ) : (
-          <StatusTag tone="neutral">已过期</StatusTag>
-        ),
+      render: (_, share) => {
+        const lifecycle = resolveShareLifecycleStatus(share, now);
+        if (lifecycle === "active") return <StatusTag tone="success">有效期内</StatusTag>;
+        if (lifecycle === "revoked") return <StatusTag tone="warning">已撤销</StatusTag>;
+        return <StatusTag tone="neutral">已过期</StatusTag>;
+      },
     },
     {
       title: "创建时间",
@@ -139,10 +145,10 @@ export function SharesPage() {
             type="link"
             size="small"
             danger
-            aria-label={`撤销 ${share.title}`}
+            aria-label={`${share.revokedAt !== null ? "删除" : "撤销"} ${share.title}`}
             onClick={() => revoke(share)}
           >
-            撤销
+            {share.revokedAt !== null ? "删除" : "撤销"}
           </Button>
         </RowActions>
       ),
@@ -165,7 +171,7 @@ export function SharesPage() {
           const visible = shares.filter(
             (share) =>
               (mode === undefined || share.accessMode === mode) &&
-              (status === undefined || share.expiresAt > now === (status === "active")) &&
+              (status === undefined || resolveShareLifecycleStatus(share, now) === status) &&
               (needle === "" ||
                 [share.title, share.code].some((value) => value.toLowerCase().includes(needle))),
           );

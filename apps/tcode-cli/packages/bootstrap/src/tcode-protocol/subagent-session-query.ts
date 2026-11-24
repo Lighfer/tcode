@@ -1,8 +1,5 @@
-import { Buffer } from "node:buffer";
 import {
   createSessionId,
-  SessionEventType,
-  selectActiveConversationBranch,
   type BackgroundTaskInfo,
   type MessageWithParts,
   type SessionEvent,
@@ -11,15 +8,35 @@ import {
   type ToolPart,
   STREAM_RECOVERY_DISCARDED_ERROR_NAME,
 } from "@tcode/contracts";
+import { readSubagentRunMetadata, type SubagentRunMetadata } from "@tcode/core";
 import type { TCodeSessionEndedSubagent, TCodeSessionRunningSubagent } from "@tcode/shared";
+import {
+  activeBranchMessages,
+  agentIdFromLaunchAcknowledgement,
+  asRecord,
+  contentBlocksToText,
+  nonEmptyString,
+  paginateEndedSubagents,
+  parseJsonObject,
+  stringField,
+  subagentEventRelations,
+  type SubagentEventRelation,
+} from "./subagent-query-helpers.js";
+
+export { paginateEndedSubagents };
 
 const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task", "subagent"]);
 const CANCELLATION_PATTERN = /abort|cancel|interrupt|stop/i;
+const BACKGROUND_LAUNCH_ACK_PREFIX = "Async agent launched successfully.";
 
 interface SubagentCandidate {
   agentId?: string;
   childSessionId: string;
   runInBackground: boolean;
+  /** 父 tool part 是后台 launch ACK（纯文本）：它的 completed 只表示「已启动」，不是 child 的终态。 */
+  launchAcknowledged: boolean;
+  /** launch ACK 里的 output_file（metadata.json 在同一目录）。 */
+  outputFile?: string;
   output: Record<string, unknown> | null;
   part: ToolPart;
   subagentType: string;
@@ -28,17 +45,6 @@ interface SubagentCandidate {
   stoppedAt?: number;
   stoppedStatus?: "success" | "failed" | "cancelled";
   title: string;
-}
-
-interface SubagentEventRelation {
-  agentId?: string;
-  childSessionId?: string;
-  description?: string;
-  startedAt?: number;
-  stoppedAt?: number;
-  stoppedStatus?: "success" | "failed" | "cancelled";
-  subagentType?: string;
-  summary?: string;
 }
 
 interface SessionSubagentProjection {
@@ -56,104 +62,17 @@ interface ProjectSessionSubagentsInput {
   childProjectionsById: ReadonlyMap<string, SessionProjection>;
   parentProjection?: SessionProjection;
   parentEvents?: readonly SessionEvent[];
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function stringField(source: Record<string, unknown>, ...keys: string[]): string | undefined {
-  for (const key of keys) {
-    const value = nonEmptyString(source[key]);
-    if (value) return value;
-  }
-  return undefined;
-}
-
-function parseJsonObject(value: string | undefined): Record<string, unknown> | null {
-  if (!value) return null;
-  try {
-    return asRecord(JSON.parse(value) as unknown);
-  } catch {
-    return null;
-  }
-}
-
-function agentIdFromLaunchAcknowledgement(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  return nonEmptyString(value.match(/(?:^|\n)agentId:\s*([^\s(]+)/)?.[1]);
-}
-
-function contentBlocksToText(value: unknown): string | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const text = value
-    .map((block) => nonEmptyString(asRecord(block).text))
-    .filter((item): item is string => Boolean(item))
-    .join("\n\n");
-  return text || undefined;
-}
-
-function subagentEventRelations(
-  events: readonly SessionEvent[] | undefined,
-): ReadonlyMap<string, SubagentEventRelation> {
-  const relations = new Map<string, SubagentEventRelation>();
-  for (const event of events ?? []) {
-    if (
-      event.type !== SessionEventType.SubagentSpawned &&
-      event.type !== SessionEventType.SubagentStopped
-    ) {
-      continue;
-    }
-    const payload = asRecord(event.payload);
-    const parentToolCallId = stringField(payload, "parentToolCallId");
-    if (!parentToolCallId) continue;
-    const current = relations.get(parentToolCallId) ?? {};
-    if (event.type === SessionEventType.SubagentSpawned) {
-      relations.set(parentToolCallId, {
-        ...current,
-        agentId: stringField(payload, "agentId") ?? current.agentId,
-        childSessionId: stringField(payload, "childSessionId") ?? current.childSessionId,
-        description: stringField(payload, "description", "prompt") ?? current.description,
-        startedAt: event.timestamp.getTime(),
-        subagentType: stringField(payload, "agentType") ?? current.subagentType,
-      });
-      continue;
-    }
-    const status = stringField(payload, "status");
-    relations.set(parentToolCallId, {
-      ...current,
-      agentId: stringField(payload, "agentId") ?? current.agentId,
-      childSessionId: stringField(payload, "childSessionId") ?? current.childSessionId,
-      stoppedAt: event.timestamp.getTime(),
-      stoppedStatus:
-        status === "cancelled" || status === "stopped"
-          ? "cancelled"
-          : status === "failed" || status === "error"
-            ? "failed"
-            : "success",
-      summary:
-        stringField(payload, "summaryText", "result", "error", "description") ?? current.summary,
-    });
-  }
-  return relations;
-}
-
-function activeBranchMessages(
-  session: Pick<SessionInfo, "revert"> | undefined,
-  messages: readonly MessageWithParts[],
-): MessageWithParts[] {
-  return selectActiveConversationBranch(messages, {
-    branchCutAfterMessageId: session?.revert?.branchCutAfterMessageID,
-    rewindCreatedMessageId: session?.revert?.createdMessageID,
-    rewindKeptMessageIds: session?.revert?.keptMessageIDs,
-    rewindTargetMessageId: session?.revert?.targetMessageID,
-  });
+  /**
+   * 当前 runtime 进程的启动时间（`performance.timeOrigin`）。给出时，启动早于本进程、且本进程
+   * 没有任何活事实的 Agent 判为上一代 runtime 的遗留，不再算 running。缺省时不做该判断。
+   */
+  runtimeStartedAt?: number;
+  /**
+   * 上一代 runtime 遗留候选的 metadata.json（按 childSessionId），由异步层用
+   * `loadPreviousRuntimeRunMetadata` 预读。它是唯一跨进程保留的终态：新进程读不到旧进程内存里的
+   * SubagentStopped，正常关闭时被统一停止的 Agent 只能从这里认出 stopped。
+   */
+  previousRuntimeRunMetadata?: ReadonlyMap<string, SubagentRunMetadata>;
 }
 
 function candidateFromToolPart(
@@ -188,9 +107,16 @@ function candidateFromToolPart(
     relation?.description ??
     stringField(input, "prompt") ??
     "Subagent";
+  const launchAcknowledged = completedOutput?.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX) === true;
+  // 取到行尾：Windows 的用户目录可能带空格。
+  const outputFile = launchAcknowledged
+    ? nonEmptyString(completedOutput?.match(/(?:^|\n)output_file:[ \t]*([^\r\n]+)/)?.[1]?.trim())
+    : undefined;
   return {
     childSessionId,
     runInBackground: input.run_in_background === true,
+    launchAcknowledged,
+    ...(outputFile ? { outputFile } : {}),
     part,
     output,
     agentId: agentId ?? part.callID,
@@ -289,11 +215,40 @@ function findBackgroundTask(
   );
 }
 
+/**
+ * 上一代 runtime 进程启动、且之后再没有活动的 Agent。child 只在启动它的进程里运行，进程退出
+ * （崩溃、被杀）后不可能仍在跑；新进程的 registry 是空的，持久化的 launch ACK / running part
+ * 又不会被改写，旧逻辑因此把它们永久显示成 running（停止按钮也找不到目标）。
+ * 在本进程里被 SendMessage 恢复过的 Agent 带本进程的 spawn 事件，startedAt 晚于进程启动；
+ * child session 在本进程启动后仍有更新时（另一个进程正在跑它）同样不判为遗留。
+ */
+function candidateLaunchedAt(candidate: SubagentCandidate): number | undefined {
+  return (
+    candidate.startedAt ??
+    ("time" in candidate.part.state ? candidate.part.state.time.start : undefined)
+  );
+}
+
+function isFromPreviousRuntime(input: {
+  candidate: SubagentCandidate;
+  childSession: SessionInfo;
+  runtimeStartedAt?: number;
+}): boolean {
+  if (input.runtimeStartedAt === undefined) return false;
+  const launchedAt = candidateLaunchedAt(input.candidate);
+  return (
+    launchedAt !== undefined &&
+    launchedAt < input.runtimeStartedAt &&
+    input.childSession.time.updated < input.runtimeStartedAt
+  );
+}
+
 function runningStatus(input: {
   background?: BackgroundTaskInfo;
   candidate: SubagentCandidate;
   childOutcome: ReturnType<typeof lastChildOutcome>;
   childProjection?: SessionProjection;
+  fromPreviousRuntime: boolean;
   parentProjection?: SessionProjection;
 }): TCodeSessionRunningSubagent["status"] | undefined {
   if (input.background?.status === "running") {
@@ -311,7 +266,8 @@ function runningStatus(input: {
     input.background === undefined &&
     input.childProjection === undefined &&
     input.candidate.stoppedStatus === undefined &&
-    input.childOutcome.status === undefined
+    input.childOutcome.status === undefined &&
+    !input.fromPreviousRuntime
   ) {
     return "running";
   }
@@ -325,6 +281,7 @@ function runningStatus(input: {
     return "running";
   }
   return input.parentProjection &&
+    !input.fromPreviousRuntime &&
     (input.candidate.part.state.status === "pending" ||
       input.candidate.part.state.status === "running")
     ? "running"
@@ -350,11 +307,29 @@ function terminalBackgroundStatus(
   }
 }
 
+/** metadata.json 的终态映射到子代理目录的状态；running 不是终态（旧进程退出时停在这里）。 */
+function runMetadataEndedStatus(
+  metadata: SubagentRunMetadata | undefined,
+): TCodeSessionEndedSubagent["status"] | undefined {
+  switch (metadata?.status) {
+    case "completed":
+      return "success";
+    case "failed":
+      return "failed";
+    case "stopped":
+      return "cancelled";
+    default:
+      return undefined;
+  }
+}
+
 function endedStatus(input: {
   background?: BackgroundTaskInfo;
   candidate: SubagentCandidate;
   childOutcome: ReturnType<typeof lastChildOutcome>;
   childProjection?: SessionProjection;
+  fromPreviousRuntime: boolean;
+  runMetadata?: SubagentRunMetadata;
 }): TCodeSessionEndedSubagent["status"] {
   const backgroundStatus = terminalBackgroundStatus(input.background);
   if (backgroundStatus) return backgroundStatus;
@@ -364,10 +339,20 @@ function endedStatus(input: {
     return CANCELLATION_PATTERN.test(input.candidate.part.state.error) ? "cancelled" : "failed";
   }
   if (input.candidate.stoppedStatus) return input.candidate.stoppedStatus;
+  // 上一代进程写下的终态（正常关闭时的统一停止、失败、完成）只在 metadata.json 里跨进程保留。
+  const metadataStatus = input.fromPreviousRuntime
+    ? runMetadataEndedStatus(input.runMetadata)
+    : undefined;
+  if (metadataStatus) return metadataStatus;
+  // 上一代进程退出时没有写下终态：后台 Agent 的 launch ACK 也是 completed，不能据此判 success。
+  if (input.fromPreviousRuntime && input.childOutcome.status === undefined) return "lost";
   const outputStatus = stringField(input.candidate.output ?? {}, "status");
   if (outputStatus === "cancelled" || outputStatus === "stopped") return "cancelled";
   if (outputStatus === "failed" || outputStatus === "error") return "failed";
-  if (outputStatus === "async_launched") return input.childOutcome.status ?? "lost";
+  // 纯文本 launch ACK 与结构化的 async_launched 同义：completed 只表示已启动，终态看 child。
+  if (outputStatus === "async_launched" || input.candidate.launchAcknowledged) {
+    return input.childOutcome.status ?? "lost";
+  }
   if (input.candidate.part.state.status === "completed") return "success";
   return input.childOutcome.status ?? "lost";
 }
@@ -379,6 +364,52 @@ function startedAt(
   if (background?.startedAt) return background.startedAt.getTime();
   if (candidate.startedAt !== undefined) return candidate.startedAt;
   return "time" in candidate.part.state ? candidate.part.state.time.start : undefined;
+}
+
+/**
+ * 为可能是上一代 runtime 遗留的后台 Agent（launch ACK 早于本进程启动）预读 metadata.json，
+ * 交给 `projectSessionSubagents` 的 `previousRuntimeRunMetadata`。
+ */
+export async function loadPreviousRuntimeRunMetadata(input: {
+  parentSession: SessionInfo;
+  messages: readonly MessageWithParts[];
+  parentEvents?: readonly SessionEvent[];
+  runtimeStartedAt: number;
+  resolveOutputRootDir?: () => string | undefined;
+}): Promise<Map<string, SubagentRunMetadata>> {
+  const result = new Map<string, SubagentRunMetadata>();
+  const launches = collectCandidates(
+    input.parentSession,
+    input.messages,
+    input.parentEvents,
+  ).filter((candidate) => {
+    const launchedAt = candidateLaunchedAt(candidate);
+    return (
+      candidate.launchAcknowledged &&
+      candidate.agentId !== undefined &&
+      launchedAt !== undefined &&
+      launchedAt < input.runtimeStartedAt
+    );
+  });
+  let outputRootDir: string | undefined;
+  let outputRootResolved = false;
+  await Promise.all(
+    launches.map(async (candidate) => {
+      if (!candidate.outputFile && !outputRootResolved) {
+        outputRootResolved = true;
+        outputRootDir = input.resolveOutputRootDir?.();
+      }
+      if (!candidate.outputFile && !outputRootDir) return;
+      const metadata = await readSubagentRunMetadata({
+        agentId: candidate.agentId!,
+        ...(candidate.outputFile ? { outputFile: candidate.outputFile } : {}),
+        ...(outputRootDir ? { outputRootDir } : {}),
+        parentSessionId: input.parentSession.id,
+      });
+      if (metadata) result.set(candidate.childSessionId, metadata);
+    }),
+  );
+  return result;
 }
 
 export function projectSessionSubagents(
@@ -396,11 +427,17 @@ export function projectSessionSubagents(
     const childProjection = input.childProjectionsById.get(candidate.childSessionId);
     const background = findBackgroundTask(input.parentProjection, candidate);
     const childOutcome = lastChildOutcome(input.childMessagesById.get(candidate.childSessionId));
+    const fromPreviousRuntime = isFromPreviousRuntime({
+      candidate,
+      childSession,
+      runtimeStartedAt: input.runtimeStartedAt,
+    });
     const liveStatus = runningStatus({
       background,
       candidate,
       childOutcome,
       childProjection,
+      fromPreviousRuntime,
       parentProjection: input.parentProjection,
     });
     const common = {
@@ -421,13 +458,30 @@ export function projectSessionSubagents(
       "time" in candidate.part.state && "end" in candidate.part.state.time
         ? candidate.part.state.time.end
         : undefined;
+    const runMetadata = input.previousRuntimeRunMetadata?.get(candidate.childSessionId);
+    const status = endedStatus({
+      background,
+      candidate,
+      childOutcome,
+      childProjection,
+      fromPreviousRuntime,
+      runMetadata,
+    });
+    const metadataEndedAt =
+      fromPreviousRuntime && runMetadataEndedStatus(runMetadata) === status
+        ? runMetadata?.completedAt
+        : undefined;
     ended.push({
       ...common,
-      status: endedStatus({ background, candidate, childOutcome, childProjection }),
+      status,
       ...(candidate.summary || childOutcome.summary
         ? { summary: candidate.summary ?? childOutcome.summary }
         : {}),
       endedAt:
+        (fromPreviousRuntime && status === "lost"
+          ? (childOutcome.endedAt ?? childSession.time.updated)
+          : undefined) ??
+        metadataEndedAt ??
         background?.completedAt?.getTime() ??
         candidate.stoppedAt ??
         stateEndedAt ??
@@ -446,49 +500,4 @@ export function projectSessionSubagents(
       right.childSessionId.localeCompare(left.childSessionId),
   );
   return { revision: input.revision, running, ended };
-}
-
-function encodeCursor(item: TCodeSessionEndedSubagent): string {
-  return Buffer.from(
-    JSON.stringify({ childSessionId: item.childSessionId, endedAt: item.endedAt ?? 0 }),
-  ).toString("base64url");
-}
-
-function decodeCursor(cursor: string | undefined): {
-  childSessionId: string;
-  endedAt: number;
-} | null {
-  if (!cursor) return null;
-  try {
-    const value = asRecord(
-      JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as unknown,
-    );
-    const childSessionId = nonEmptyString(value.childSessionId);
-    const endedAt = value.endedAt;
-    return childSessionId && typeof endedAt === "number" ? { childSessionId, endedAt } : null;
-  } catch {
-    return null;
-  }
-}
-
-export function paginateEndedSubagents(
-  ended: readonly TCodeSessionEndedSubagent[],
-  options: { cursor?: string; limit: number },
-): { items: TCodeSessionEndedSubagent[]; nextCursor?: string } {
-  const cursor = decodeCursor(options.cursor);
-  const start = cursor
-    ? ended.findIndex(
-        (item) =>
-          (item.endedAt ?? 0) < cursor.endedAt ||
-          ((item.endedAt ?? 0) === cursor.endedAt &&
-            item.childSessionId.localeCompare(cursor.childSessionId) < 0),
-      )
-    : 0;
-  if (start < 0) return { items: [] };
-  const items = ended.slice(start, start + options.limit);
-  const last = items.at(-1);
-  return {
-    items,
-    ...(last && start + items.length < ended.length ? { nextCursor: encodeCursor(last) } : {}),
-  };
 }

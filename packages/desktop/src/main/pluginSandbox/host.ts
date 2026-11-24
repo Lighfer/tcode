@@ -1,5 +1,10 @@
 import type { Locale, AppSettings } from "@tcode/shared";
-import { InternalChannels, PlatformChannels } from "@tcode/shared";
+import {
+  InternalChannels,
+  PlatformChannels,
+  resolveLocaleFromLanguageTag,
+  toZhOrEnLocale,
+} from "@tcode/shared";
 import type { PluginSandboxHandle, PluginSandboxRegisterInput } from "@tcode/shared/mcp-apps";
 import {
   resolvePluginPageNetworkPolicy,
@@ -20,7 +25,11 @@ import {
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { PluginSandboxRecord, PluginSandboxRegistryPort } from "./contract.js";
-import { attachPluginSandboxGuest, configurePluginSandboxGuest } from "./guestPolicy.js";
+import {
+  attachPluginSandboxGuest,
+  configurePluginSandboxGuest,
+  stopPluginSandboxGuest,
+} from "./guestPolicy.js";
 import { createPluginSandboxPermissionGate } from "./permissionGate.js";
 import { formatPluginSandboxPermissionDialogText } from "./permissions.js";
 import type { PluginSandboxAssetSource } from "./protocol.js";
@@ -66,6 +75,8 @@ export function installPluginSandboxHost(input: {
   /** 注册表容量（缺省 64）；e2e L05 用 1 验证配额拒绝。 */
   registryMaxEntries?: number;
   readSettings?: () => Promise<AppSettings>;
+  /** 当前界面语言；权限确认框跟随界面语言而不是系统语言（未注入时才回退系统语言）。 */
+  getApplicationLocale?: () => Locale;
 }): PluginSandboxHost {
   if (installedHost) return installedHost;
   const detachByKey = new Map<string, () => void>();
@@ -97,32 +108,7 @@ export function installPluginSandboxHost(input: {
       if (owner && !owner.isDestroyed()) owner.send(channel);
     }
   };
-  const stopGuest = (guest: WebContents): Promise<void> => {
-    if (guest.isDestroyed()) return Promise.resolve();
-    const existing = stopping.get(guest);
-    if (existing) return existing;
-    // Electron 41 的 attached guest.close 只销毁包装对象，iframe 仍可写存储。
-    // 先完成原生空白页导航，真正移除旧文档；不用 destroyed 或延时猜测页面已经停止。
-    const stopped = Promise.resolve().then(async () => {
-      if (guest.isDestroyed()) return;
-      const allowUnload = (event: Electron.Event) => event.preventDefault();
-      guest.on("will-prevent-unload", allowUnload);
-      try {
-        await guest.loadURL("about:blank");
-      } catch (error) {
-        // Renderer 移除 webview / owner 关闭时会中止导航，此时实际文档已释放。
-        if (!guest.isDestroyed()) throw error;
-      } finally {
-        guest.removeListener("will-prevent-unload", allowUnload);
-      }
-      if (guest.isDestroyed()) return;
-      const destroyed = new Promise<void>((resolve) => guest.once("destroyed", resolve));
-      guest.close({ waitForBeforeUnload: false });
-      await destroyed;
-    });
-    stopping.set(guest, stopped);
-    return stopped;
-  };
+  const stopGuest = (guest: WebContents): Promise<void> => stopPluginSandboxGuest(guest, stopping);
   // partition 持久且按可信 App 身份隔离：dispose 关闭 guest 和端口，
   // 不撤 protocol handler、不清存储；存储清理走已有清除所有数据入口。
   const onDispose = (record: PluginSandboxRecord) => {
@@ -157,8 +143,9 @@ export function installPluginSandboxHost(input: {
   });
 
   // 页面浏览器权限闸门：确认框由 main 原生弹出，父窗口是登记该沙箱的宿主窗口，页面无法伪造。
+  // 确认框文案只有中英两套：中文界面用中文，其它界面语言用英文。
   const resolveLocale = (): Locale =>
-    app.getLocale().toLowerCase().startsWith("zh") ? "zh-CN" : "en-US";
+    toZhOrEnLocale(input.getApplicationLocale?.() ?? resolveLocaleFromLanguageTag(app.getLocale()));
   const permissions = createPluginSandboxPermissionGate({
     registry,
     async prompt({ record, permissions: pending }) {

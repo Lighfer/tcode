@@ -27,6 +27,7 @@ import { createTCodeSessionApiRetryRuntimeTracker } from "#src/tcode-session/tco
 import { appendWorkspaceToFilesystemMcpServers } from "#src/session/mcpWorkspaceScope.js";
 import { repairEmptyImportedClaudeSessionSnapshot } from "#src/tcode-session/importedClaudeSessionRepair.js";
 import { createTCodeDeferredDraftRegistry } from "#src/tcode-session/tcodeSessionDraftRegistry.js";
+import { resolveSessionOwnershipWorkspace } from "#src/tcode-agent/sessionOwnershipWorkspace.js";
 import type { CuaProductMcpServerResolver } from "#src/cua-permission-broker/index.js";
 
 const logger = createServiceLogger("tcode-session-service");
@@ -251,9 +252,10 @@ export function createTCodeSessionService({
       // desktop-continuous 路径不会经过 TCode task adapter，sqlite 的 task index 全靠
       // syncer 的 shadow 订阅刷新。createSession 成功后立刻 ensure，保证后续 runtime
       // 事件首条到达前订阅已就位。
+      const ownership = resolveSessionOwnershipWorkspace(snapshot.session.workspace);
       notifySyncer({
-        workspacePath: snapshot.session.workspace.workspacePath,
-        workspaceIdentity: snapshot.session.workspace.workspaceIdentity,
+        workspacePath: ownership.workspacePath,
+        workspaceIdentity: ownership.workspaceIdentity,
         sessionId: snapshot.session.sessionId,
       });
       // 立刻把初始 snapshot 也同步到 sqlite + 广播，让 UI 列表第一时间看到新会话行。

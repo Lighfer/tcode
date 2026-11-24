@@ -107,6 +107,7 @@ export function registerAdminContentRoutes(app: Hono, hub: HubContext): void {
           uploadedArtifacts: share.uploadedArtifacts,
           createdAt: share.createdAt,
           expiresAt: share.expiresAt,
+          revokedAt: share.revokedAt,
           ownerPrefix: share.ownerId.slice(0, OWNER_PREFIX_LENGTH),
           publisherIp: share.publisherIp,
         })),

@@ -43,27 +43,27 @@ export function createProjectDataRepository(
     readProjectTaskRefs(id) {
       return db
         .prepare(
-          "SELECT workspace_path,workspace_identity,task_id FROM tasks WHERE project_id=? ORDER BY task_id",
+          "SELECT workspace_path,workspace_identity,task_id,root_path FROM tasks WHERE project_id=? ORDER BY task_id",
         )
         .all(id)
         .filter(localRow)
         .map((row) => ({
           taskId: String(row.task_id),
           workspacePath: String(row.workspace_path),
-          cwd: String(row.workspace_path),
+          cwd: String(row.root_path ?? row.workspace_path),
           ...(row.workspace_identity ? { workspaceIdentity: String(row.workspace_identity) } : {}),
         }));
     },
     readTaskDirectories() {
       return db
         .prepare(
-          "SELECT DISTINCT project_id,workspace_path,workspace_identity FROM tasks WHERE deleted=0",
+          "SELECT DISTINCT project_id,coalesce(root_path,workspace_path) AS cwd,workspace_identity FROM tasks WHERE deleted=0",
         )
         .all()
         .filter(localRow)
         .map((row) => ({
           projectId: row.project_id == null ? null : String(row.project_id),
-          cwd: String(row.workspace_path),
+          cwd: String(row.cwd),
         }));
     },
     purgeTasks(tasks) {

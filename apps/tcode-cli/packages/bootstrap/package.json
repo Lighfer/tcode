@@ -31,6 +31,7 @@
     "@tcode/i18n": "workspace:*",
     "@tcode/provider": "workspace:*",
     "@tcode/provider-node": "workspace:*",
+    "@tcode/session-control": "workspace:*",
     "@tcode/shared": "workspace:*",
     "@tcode/telemetry": "workspace:*",
     "diff": "^9.0.0",

@@ -21,7 +21,7 @@ TCode bundles this package as the official
 `android-emulator@tcode-plugins-official` plugin. Enable the plugin to project
 its skill, slash command, and MCP server into the session.
 At startup TCode copies the packaged plugin files into
-`~/.tcode/cli/plugins/cache/tcode-plugins-official/android-emulator/0.1.0/`
+`~/.tcode/cli/plugins/cache/tcode-plugins-official/android-emulator/0.1.1/`
 and runs the MCP server from that cache directory. SEA builds rewrite the
 official plugin's TCode manifest to launch the cached MCP server through TCode's
 internal plugin host, so the server uses the embedded Node.js runtime.

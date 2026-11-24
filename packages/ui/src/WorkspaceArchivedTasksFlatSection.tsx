@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArchiveX, Cloud, CloudDownload, Folder, Smartphone, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
+import { toast } from "@/components/ui/toast.js";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
@@ -20,6 +21,7 @@ import { TaskListRemoteSyncHint } from "@/TaskListRemoteSyncHint.js";
 import { TaskListLoadingHint } from "@/TaskListLoadingHint.js";
 import { buildWorkspaceServiceLookup } from "@/lib/workspaceServiceResolver.js";
 import { DeleteAllArchivedTasksButton } from "@/DeleteAllArchivedTasksButton.js";
+import { deleteSingleArchivedTask } from "@/lib/archivedTaskDeletion.js";
 
 export function WorkspaceArchivedTasksFlatSection({
   workspaceTabs,
@@ -285,49 +287,37 @@ export function WorkspaceArchivedTasksFlatSection({
                       onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        void (async () => {
-                          const confirmed = await confirmDialog({
-                            title: intl.formatMessage({
-                              id: "confirmDialog.archivedTaskDeleteTitle",
-                            }),
-                            description: intl.formatMessage({
-                              id: "confirmDialog.archivedTaskDeleteDescription",
-                            }),
-                            confirmLabel: deleteLabel,
-                          });
-                          if (!confirmed) {
-                            return;
-                          }
-
-                          setDeletingTaskKeys((current) => new Set(current).add(taskKey));
-                          try {
-                            await services.tcodeTaskService.deleteTask({
-                              taskId: task.taskId,
-                              workspacePath: task.workspacePath,
-                              ...(task.workspaceIdentity
-                                ? { workspaceIdentity: task.workspaceIdentity }
-                                : {}),
-                            });
-                            // Bugfix: 删除只发生在归档列表，不能把它当成“取消归档”写回普通列表。
-                            // 这里直接从 task caches 移除目标项，避免失效整表 query cache 导致列表闪空。
-                            removeTaskFromTaskCaches({
-                              workspacePath: task.workspacePath,
-                              workspaceIdentity: task.workspaceIdentity,
-                              taskId: task.taskId,
-                            });
-                          } catch (error) {
-                            logger.error(
-                              "[WorkspaceArchivedTasksFlatSection] 删除归档 task 失败:",
-                              error,
-                            );
-                          } finally {
+                        void deleteSingleArchivedTask({
+                          task: {
+                            taskId: task.taskId,
+                            workspacePath: task.workspacePath,
+                            ...(task.workspaceIdentity
+                              ? { workspaceIdentity: task.workspaceIdentity }
+                              : {}),
+                          },
+                          taskTitle,
+                          taskService: services.tcodeTaskService,
+                          intl,
+                          confirmDialog,
+                          onDeleted: removeTaskFromTaskCaches,
+                          onDeletingChange: (deleting) => {
                             setDeletingTaskKeys((current) => {
                               const next = new Set(current);
-                              next.delete(taskKey);
+                              if (deleting) next.add(taskKey);
+                              else next.delete(taskKey);
                               return next;
                             });
-                          }
-                        })();
+                          },
+                          onNotice: (message) => toast(message, { variant: "warning" }),
+                        }).catch((error) => {
+                          logger.error(
+                            "[WorkspaceArchivedTasksFlatSection] 删除归档 task 失败:",
+                            error,
+                          );
+                          toast(intl.formatMessage({ id: "archives.reason.unavailable" }), {
+                            variant: "warning",
+                          });
+                        });
                       }}
                     >
                       <Trash2 className="size-3.5" />

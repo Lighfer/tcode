@@ -91,6 +91,7 @@ export interface V4ComposerToolbarProps {
   draftConfig?: ComposerDraftConfig;
   usage: SessionUsageState | null;
   disabled: boolean;
+  modelSelectionPending?: boolean;
   /** 单个 composer 内的配置 picker 排他 owner；只属于 renderer-local presentation。 */
   activeConfigPicker: V4ComposerConfigPicker | null;
   onConfigPickerOpenChange: (picker: V4ComposerConfigPicker, open: boolean) => void;
@@ -126,6 +127,7 @@ function V4ComposerModelControlsImpl({
   draftConfig,
   usage,
   disabled,
+  modelSelectionPending = false,
   activeConfigPicker,
   onConfigPickerOpenChange,
   onSelectModel,
@@ -150,6 +152,11 @@ function V4ComposerModelControlsImpl({
   const modelTriggerRef = useRef<HTMLSpanElement | null>(null);
   const [modelMenuOpenRequestKey, setModelMenuOpenRequestKey] = useState(0);
   const [recoveryPending, setRecoveryPending] = useState(false);
+  useEffect(() => {
+    if (modelSelectionPending) {
+      onConfigPickerOpenChange("thought", false);
+    }
+  }, [modelSelectionPending, onConfigPickerOpenChange]);
   const handleOpenModelMenuShortcut = useCallback(() => {
     setModelMenuOpenRequestKey((current) => current + 1);
   }, []);
@@ -407,8 +414,8 @@ function V4ComposerModelControlsImpl({
   const providerSubmenuClassName = undefined;
   useToolbarShortcutBindings({
     hasAnyOption: Boolean(modelOption) || Boolean(thoughtOption),
-    toolbarDisabled: disabled || recoveryPending,
-    modelMenuDisabled: disabled || recoveryPending || !modelMenuVisible,
+    toolbarDisabled: disabled || recoveryPending || modelSelectionPending,
+    modelMenuDisabled: disabled || recoveryPending || modelSelectionPending || !modelMenuVisible,
     modelOption,
     thoughtOption: thoughtOption ?? undefined,
     onOpenModelMenu: handleOpenModelMenuShortcut,
@@ -451,7 +458,7 @@ function V4ComposerModelControlsImpl({
         intl={intl}
         locale={locale}
         onSendCompressionCommand={onSendCompressionCommand}
-        compressionDisabled={disabled || recoveryPending}
+        compressionDisabled={disabled || recoveryPending || modelSelectionPending}
       />
       {modelSelectionState.status === "error" && modelSelectionReload ? (
         <Button
@@ -503,11 +510,15 @@ function V4ComposerModelControlsImpl({
           })}
           isItemLocked={isModelOptionLocked}
           onValueChange={handleModelValueChange}
-          disabled={disabled || recoveryPending || !modelCatalog}
+          pending={modelSelectionPending}
+          disabled={disabled || recoveryPending || modelSelectionPending || !modelCatalog}
           tooltipTitle={modelTriggerDisplay.fullLabel}
           shortcutLabel={modelShortcutLabel}
           triggerRef={modelTriggerRef}
-          open={activeConfigPicker === "model" || activeConfigPicker === "thought"}
+          open={
+            !modelSelectionPending &&
+            (activeConfigPicker === "model" || activeConfigPicker === "thought")
+          }
           onOpenChange={handleModelPickerOpenChange}
           openRequestKey={modelMenuOpenRequestKey}
           labelVisibilityClassName="hidden @sm/composer:inline-flex"

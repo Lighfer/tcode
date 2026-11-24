@@ -3,8 +3,8 @@ import { BrowserWindow, dialog, ipcMain, nativeTheme } from "electron";
 import { readTCodeStdioTapDevState } from "@tcode/services/node";
 import {
   DesktopCommandIds,
-  appSettingsPatchSchema,
   formatZodError,
+  isEnabledLocale,
   localeSchema,
   nonEmptyStringSchema,
   PlatformChannels,
@@ -55,7 +55,12 @@ import {
 import { createTempTextAttachment } from "./tempTextAttachment.js";
 import { registerDesktopSaveFileIpcHandler } from "./desktopSaveFile.js";
 import { registerDesktopPrintToPdfIpcHandler } from "./desktopPrintToPdf.js";
+import { registerDesktopCaptureBrowserGuestPageIpcHandler } from "./desktopCaptureBrowserGuestPage.js";
 import { registerCuaPipActiveSessionIpc } from "./desktopCuaPipIpc.js";
+import {
+  parseImmediateAppSettingsSyncPayload,
+  type ImmediateSyncAppSettingsPatch,
+} from "./desktopImmediateSettingsSync.js";
 
 export function registerPlatformIpcHandlers(options: {
   fetchHelpConfig?: () => Promise<unknown>;
@@ -92,15 +97,7 @@ export function registerPlatformIpcHandlers(options: {
   setWindowsExplorerContextMenuEnabled: (
     enabled: boolean,
   ) => Promise<WindowsExplorerContextMenuResult>;
-  syncAppSettings: (
-    patch: Pick<
-      Partial<import("@tcode/shared").AppSettings>,
-      | "closeToTrayOnWindows"
-      | "keepAwakeWhileRunning"
-      | "receivePreviewUpdates"
-      | "shortcutBindings"
-    >,
-  ) => void;
+  syncAppSettings: (patch: ImmediateSyncAppSettingsPatch) => void;
   /** 快捷键设置页录制态开关：true 时 main 重建菜单摘除可配置 accelerator */
   setShortcutRecordingActive?: (active: boolean, ownerWebContentsId?: number | null) => void;
   /** 桌面端设备标识符（基于 userData 路径的 SHA-256） */
@@ -146,6 +143,7 @@ export function registerPlatformIpcHandlers(options: {
 
   registerDesktopSaveFileIpcHandler(options.logger);
   registerDesktopPrintToPdfIpcHandler(options.logger);
+  registerDesktopCaptureBrowserGuestPageIpcHandler(options.logger);
 
   ipcMain.handle(
     PlatformChannels.CreateTempTextAttachment,
@@ -246,6 +244,10 @@ export function registerPlatformIpcHandlers(options: {
       options.logger.warn("[application-locale] invalid locale:", formatZodError(result.error));
       return;
     }
+    if (!isEnabledLocale(result.data)) {
+      options.logger.warn("[application-locale] disabled locale ignored:", result.data);
+      return;
+    }
 
     return options.applyApplicationLocale(result.data);
   });
@@ -293,12 +295,9 @@ export function registerPlatformIpcHandlers(options: {
   );
 
   ipcMain.on(PlatformChannels.SyncAppSettings, (_event, payload: unknown) => {
-    const result = appSettingsPatchSchema.safeParse(payload);
-    if (!result.success) {
-      options.logger.warn(
-        "[settings] invalid app settings sync payload:",
-        formatZodError(result.error),
-      );
+    const result = parseImmediateAppSettingsSyncPayload(payload);
+    if (!result.ok) {
+      options.logger.warn("[settings] invalid app settings sync payload:", result.reason);
       return;
     }
 

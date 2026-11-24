@@ -6,7 +6,11 @@ import type {
   WindowHostControllerTaskRow,
   WindowHostTaskAddress,
 } from "@tcode/shared/tcode-protocol-v4";
-import { matchesTaskListMembershipKind } from "@tcode/shared/tcode-protocol-v4";
+import {
+  CONTROLLER_TASKS_INDEX_TOPIC,
+  matchesTaskListMembershipKind,
+  windowHostTaskAddressSchema,
+} from "@tcode/shared/tcode-protocol-v4";
 import type {
   IWindowControllerService,
   ITCodeAgentService,
@@ -14,6 +18,7 @@ import type {
   WindowHostControllerFrame,
   WindowHostControllerTaskListItem,
   WindowHostControllerTaskListResult,
+  WindowHostTasksRemovedSignal,
   TCodeTaskListQuery,
   TCodeTaskListWorkspaceScope,
 } from "@tcode/services";
@@ -142,8 +147,10 @@ export function createWindowHostControllerRuntime(options: {
     operation: "refresh" | "search",
     error: unknown,
   ) => void;
+  onTasksArchivedOrDeleted?: (scope: WindowHostControllerSourceScope, taskIds: string[]) => void;
 }) {
   const projection = createWindowHostControllerProjection({ createId: options.createId });
+  const tasksRemovedSignals = new Emitter<WindowHostTasksRemovedSignal>();
   const registeredScopes = new Map<string, WindowHostControllerSourceScope>();
   const sourceAvailability = new Map<string, "online" | "offline">();
   const sourceTaskServices = new Map<string, ITCodeTaskService>();
@@ -224,6 +231,23 @@ export function createWindowHostControllerRuntime(options: {
     return options.resolveSource({
       workspacePath: scope.workspacePath,
       ...(scope.workspaceIdentity ? { workspaceIdentity: scope.workspaceIdentity } : {}),
+    });
+  }
+
+  function notifyTasksRemoved(
+    scope: WindowHostControllerSourceScope,
+    taskIds: string[],
+    permanentlyDeleted = false,
+  ): void {
+    options.onTasksArchivedOrDeleted?.(scope, taskIds);
+    tasksRemovedSignals.fire({
+      permanentlyDeleted,
+      workspacePath: scope.workspacePath,
+      ...(scope.workspaceIdentity ? { workspaceIdentity: scope.workspaceIdentity } : {}),
+      ...(scope.kind === "remote" && scope.remoteSessionId
+        ? { remoteSessionId: scope.remoteSessionId }
+        : {}),
+      taskIds,
     });
   }
 
@@ -324,7 +348,15 @@ export function createWindowHostControllerRuntime(options: {
           ...(resolved.scope.workspaceIdentity
             ? { workspaceIdentity: resolved.scope.workspaceIdentity }
             : {}),
-        })(() => {
+        })((event) => {
+          // 跟随 source 的任务事实流清理已归档或删除任务的属主 Browser tab，避免自动归档/CLI 删除遗留后台页。
+          if (
+            event.type === "workspace_task_list_changed" &&
+            (event.reason === "task_archived" || event.reason === "task_deleted") &&
+            event.taskId
+          ) {
+            notifyTasksRemoved(resolved.scope, [event.taskId]);
+          }
           // workspace event 可能在列表首轮 refresh 读取途中到达；直接复用
           // single-flight 会把事件吞掉。先等在途读取结束，再把多个事件合并成下一轮 refresh。
           const inFlight = sourceRefreshFlights.get(key)?.promise;
@@ -390,6 +422,47 @@ export function createWindowHostControllerRuntime(options: {
     return Array.from(membershipByTaskKey.values());
   }
 
+  async function replayPermanentRemovals(
+    resolved: ResolvedWindowHostControllerSource,
+    emit: (signal: WindowHostTasksRemovedSignal) => void,
+  ): Promise<void> {
+    const list = resolved.taskService?.listPermanentlyDeletedTaskIds;
+    if (!list || resolved.sourceAvailability !== "online") {
+      return;
+    }
+    try {
+      const taskIds = await list({
+        workspacePath: resolved.scope.workspacePath,
+        ...(resolved.scope.workspaceIdentity
+          ? { workspaceIdentity: resolved.scope.workspaceIdentity }
+          : {}),
+      });
+      const current = resolveCurrentSource(resolved.scope);
+      if (
+        !current ||
+        current.taskService !== resolved.taskService ||
+        current.sourceAvailability !== "online"
+      ) {
+        return;
+      }
+      if (taskIds.length > 0) {
+        emit({
+          workspacePath: resolved.scope.workspacePath,
+          ...(resolved.scope.workspaceIdentity
+            ? { workspaceIdentity: resolved.scope.workspaceIdentity }
+            : {}),
+          ...(resolved.scope.kind === "remote"
+            ? { remoteSessionId: resolved.scope.remoteSessionId }
+            : {}),
+          taskIds,
+          permanentlyDeleted: true,
+        });
+      }
+    } catch (error) {
+      options.onSourceError?.(resolved.scope, "refresh", error);
+    }
+  }
+
   async function refreshSource(
     resolved: ResolvedWindowHostControllerSource,
     force = false,
@@ -407,6 +480,8 @@ export function createWindowHostControllerRuntime(options: {
     sourceRefreshGenerations.set(key, generation);
     const promise = (async () => {
       const taskIndex = await readSourceTaskIndex(resolved);
+      // 其他客户端可能错过实时删除事件；快照恢复前按原 source 补清最小删除凭据。
+      await replayPermanentRemovals(resolved, (signal) => tasksRemovedSignals.fire(signal));
       if (sourceRefreshGenerations.get(key) !== generation) {
         throw new Error("Controller source refresh generation 已失效");
       }
@@ -587,9 +662,65 @@ export function createWindowHostControllerRuntime(options: {
 
   function createAttachmentService(): IWindowControllerService & { dispose(): void } {
     const frameEmitter = new Emitter<WindowHostControllerFrame>();
+    const tasksRemovedEmitter = new Emitter<WindowHostTasksRemovedSignal>();
+    const tasksRemovedSubscription = tasksRemovedSignals.event((signal) =>
+      tasksRemovedEmitter.fire(signal),
+    );
     const subscriptions = new Map<string, { dispose(): void }>();
+    let attachmentDisposed = false;
+    function deletionSource(input: WindowHostTaskAddress) {
+      const address = windowHostTaskAddressSchema.parse(input);
+      const resolved = options.resolveSource({
+        workspacePath: address.workspacePath,
+        ...(address.workspaceIdentity ? { workspaceIdentity: address.workspaceIdentity } : {}),
+      });
+      if (
+        attachmentDisposed ||
+        !resolved ||
+        resolved.sourceAvailability !== "online" ||
+        !resolved.taskService
+      ) {
+        throw new Error("session-data.unavailable");
+      }
+      const scope = resolved.scope;
+      if (
+        scope.workspacePath !== address.workspacePath ||
+        scope.workspaceIdentity !== address.workspaceIdentity ||
+        (scope.kind === "remote"
+          ? address.remoteSessionId != null && address.remoteSessionId !== scope.remoteSessionId
+          : address.remoteSessionId != null)
+      ) {
+        throw new Error("session-data.identity-mismatch");
+      }
+      return resolved;
+    }
     return {
       listTaskList,
+      async previewArchivedTaskDeletion({ address }) {
+        const source = deletionSource(address);
+        const result = await source.taskService!.previewArchivedTaskDeletion(
+          mutationParams(address),
+        );
+        if (deletionSource(address).taskService !== source.taskService) {
+          throw new Error("session-data.changed");
+        }
+        return result;
+      },
+      async permanentlyDeleteArchivedTask({ address, revision, operationId }) {
+        const source = deletionSource(address);
+        const result = await source.taskService!.permanentlyDeleteArchivedTask({
+          ...mutationParams(address),
+          revision,
+          operationId,
+        });
+        if (result.status === "deleted") {
+          notifyTasksRemoved(source.scope, result.sessionIds, true);
+          await refreshSource(source, true).catch((error) =>
+            options.onSourceError?.(source.scope, "refresh", error),
+          );
+        }
+        return result;
+      },
       async deleteArchivedTasks({ address, taskIds }) {
         if (taskIds.length === 0) {
           return { deletedTaskIds: [], skippedTaskIds: [], failedTaskIds: [] };
@@ -657,6 +788,15 @@ export function createWindowHostControllerRuntime(options: {
         return { ack: subscription.ack };
       },
       async resyncControllerV4(params) {
+        for (const scope of registeredScopes.values()) {
+          const source = resolveCurrentSource(scope);
+          if (source) {
+            await replayPermanentRemovals(source, (signal) => tasksRemovedEmitter.fire(signal));
+          }
+        }
+        if (attachmentDisposed) {
+          throw new Error("Controller attachment 已释放");
+        }
         return { ack: projection.resync(params.subscriptionId) };
       },
       async unsubscribeControllerV4(params) {
@@ -666,7 +806,33 @@ export function createWindowHostControllerRuntime(options: {
       onDynamicControllerFrame() {
         return frameEmitter.event;
       },
+      onDynamicTasksRemovedSignal() {
+        return (listener) => {
+          const subscription = tasksRemovedEmitter.event(listener);
+          let disposed = false;
+          // 清理监听晚于列表订阅时，须在接好后按当前注册来源补发删除凭据。
+          for (const scope of registeredScopes.values()) {
+            const source = resolveCurrentSource(scope);
+            if (source) {
+              void replayPermanentRemovals(source, (signal) => {
+                if (!disposed && !attachmentDisposed) {
+                  listener(signal);
+                }
+              });
+            }
+          }
+          return {
+            dispose() {
+              disposed = true;
+              subscription.dispose();
+            },
+          };
+        };
+      },
       dispose() {
+        attachmentDisposed = true;
+        tasksRemovedSubscription.dispose();
+        tasksRemovedEmitter.dispose();
         for (const subscription of subscriptions.values()) {
           subscription.dispose();
         }
@@ -680,6 +846,11 @@ export function createWindowHostControllerRuntime(options: {
   return {
     service,
     createAttachmentService,
+    /** 只读当前投影行，不触发 source 刷新。 */
+    readTaskRows: (): WindowHostControllerTaskRow[] => projection.getTasks(),
+    /** 投影行任一变化即回调；订阅时会立即收到一次快照回调。 */
+    subscribeTaskRows: (onChange: () => void): { dispose(): void } =>
+      projection.subscribe({ topic: CONTROLLER_TASKS_INDEX_TOPIC, onFrame: () => onChange() }),
     replaceDisconnectedSource,
     async resolveTaskAddress(params: {
       taskId: string;
@@ -784,6 +955,7 @@ export function createWindowHostControllerRuntime(options: {
     },
     dispose(): void {
       service.dispose();
+      tasksRemovedSignals.dispose();
       for (const scope of registeredScopes.values()) {
         projection.removeSource(scope);
       }

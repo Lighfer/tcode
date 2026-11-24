@@ -23,6 +23,7 @@ import {
   type TCodeContextUsageBreakdownItem,
   type InputId,
   type SessionCreateSource,
+  type ManagedWorktreeCreation,
 } from "@tcode/shared";
 import type { TCodeUiError } from "@/lib/tcodeUiError.js";
 import type {
@@ -145,6 +146,18 @@ export interface TimelineBottomRequest {
 export interface WorkspaceTCodeUIState {
   /** 当前新建草稿的项目作用域；不参与工作区文件身份或路径解析。 */
   draftProjectId?: string | null;
+  /**
+   * 草稿开启了"在新 worktree 中运行"（ref 为 null 表示当前 HEAD）。
+   * 每次 startDraft 重置为关闭，不记住上次的选择。
+   */
+  draftWorktree?: { ref: string | null } | null;
+  /** 当前 workspace 主区展示的 worktree 创建记录；记录本身只在 Host。 */
+  draftWorktreeCreationId?: string | null;
+  /**
+   * worktree 创建成功后、会话首个快照到达前的交接：Host 已删除创建记录，这里保留最后一份
+   * 用于在会话上方继续显示创建视图。会话时间线出现内容或订阅出错时由 SessionPane 清除。
+   */
+  worktreeHandoff?: { sessionId: string; creation: ManagedWorktreeCreation } | null;
   /** 当前 workspace 激活中的 task */
   activeTaskId: string | null;
   /**
@@ -254,6 +267,29 @@ export interface TCodeSessionStoreState {
   ) => void;
   /** 清除草稿面板交接登记；登记已为空时不改变状态。 */
   clearDraftSidePaneHandover: (workspacePath: string, workspaceIdentity?: string) => void;
+  setDraftWorktree: (
+    workspacePath: string,
+    worktree: { ref: string | null } | null,
+    workspaceIdentity?: string,
+  ) => void;
+  /** 记录 worktree 创建成功后的交接。 */
+  beginWorktreeHandoff: (
+    workspacePath: string,
+    handoff: { sessionId: string; creation: ManagedWorktreeCreation },
+    workspaceIdentity?: string,
+  ) => void;
+  /** 会话时间线已出现内容（或订阅出错）时结束交接；只清除属于该会话的交接。 */
+  finishWorktreeHandoff: (
+    workspacePath: string,
+    sessionId: string,
+    workspaceIdentity?: string,
+  ) => void;
+  /** 主区切到某条 worktree 创建记录（进入草稿态后再设置，草稿开关同时关闭）。 */
+  viewWorktreeCreation: (
+    workspacePath: string,
+    creationId: string | null,
+    workspaceIdentity?: string,
+  ) => void;
   invalidateDraftRuntime: (workspacePath: string, workspaceIdentity?: string) => void;
   requestPluginUiOpen: (request: DraftPluginUiOpenRequest) => void;
   clearPluginUiOpenRequest: (

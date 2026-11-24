@@ -91,6 +91,7 @@ export function ChatPromptEditor({
   onDrop,
   excludedSlashCommandNames,
   appSlashCommands,
+  extraPlugins,
   enableMentionPanel,
 }: {
   workspacePath: string;
@@ -160,6 +161,8 @@ export function ChatPromptEditor({
   appSlashCommands?: readonly AppSlashCommand[];
   /** mention 面板开关（透传 LexicalChatInput）。 */
   enableMentionPanel?: boolean;
+  /** 额外挂进编辑器的 Lexical 插件（透传 LexicalChatInput）。 */
+  extraPlugins?: ReactNode;
 }) {
   const { intl } = useTCodeIntl();
   const toolbarRef = useComposerToolbarFit();
@@ -373,6 +376,7 @@ export function ChatPromptEditor({
 
         {topContent}
         <LexicalChatInput
+          extraPlugins={extraPlugins}
           placeholder={placeholder}
           disabled={disabled}
           submitDisabled={submitDisabled}

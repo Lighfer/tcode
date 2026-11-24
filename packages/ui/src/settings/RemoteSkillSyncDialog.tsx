@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 远端 Skill 同步弹窗集中维护加载、选择、预检和结果状态，拆分会增加跨状态传递复杂度。 */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, UploadCloud } from "lucide-react";
+import { LoaderCircle, UploadCloud } from "lucide-react";
 import {
   normalizeUnknownError,
   SKILL_SYNC_SIZE_LIMIT_ERROR_CODE,
@@ -433,13 +433,13 @@ export function RemoteSkillSyncDialog(props: RemoteSkillSyncDialogProps) {
           ) : null}
           {step === "loading" ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-3 text-ui-base text-foreground-subtle">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.skills.remoteSync.loading" })}
             </div>
           ) : null}
           {step === "preflighting" ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-3 text-ui-base text-foreground-subtle">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.remoteSync.preflighting" })}
             </div>
           ) : null}
@@ -455,7 +455,7 @@ export function RemoteSkillSyncDialog(props: RemoteSkillSyncDialogProps) {
           ) : null}
           {step === "syncing" ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-3 text-ui-base text-foreground-subtle">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.skills.remoteSync.syncing" })}
             </div>
           ) : null}

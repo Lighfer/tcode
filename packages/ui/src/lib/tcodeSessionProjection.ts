@@ -39,6 +39,7 @@ import {
   tcodeApiRetryFromModelNetworkStatusPayload,
   tcodeApiRetryFromStreamRecoveryPayload,
   tcodeTaskNetworkDebugStatusFromPayload,
+  isRemoteWorkspaceIdentity,
   type TCodeApiRetryStatus,
   type TCodeBackgroundTaskNotificationInfo,
   type TCodeBackgroundTaskControlItem,
@@ -784,13 +785,48 @@ function sessionTodoGroupsToRuntime(
   }));
 }
 
+function resolveProjectedOwnershipWorkspace(
+  workspace: TCodeSessionStateSnapshot["session"]["workspace"],
+): {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  cwd?: string;
+} {
+  const explicitIdentity = workspace.workspaceIdentity?.trim();
+  const rawKey = workspace.workspaceKey.trim();
+  const identity =
+    explicitIdentity || (rawKey && isRemoteWorkspaceIdentity(rawKey) ? rawKey : undefined);
+
+  if (identity) {
+    return {
+      workspacePath: workspace.workspacePath,
+      workspaceIdentity: identity,
+    };
+  }
+
+  // 本地受管 worktree 的旧快照/未收敛协议分支可能把执行目录放在 workspacePath、项目归属放在 workspaceKey；
+  // 收敛回项目归属并保留 cwd，防止 UI 兜底元数据把 worktree 目录当独立工作区。
+  if (rawKey && rawKey !== workspace.workspacePath) {
+    return {
+      workspacePath: rawKey,
+      cwd: workspace.workspacePath,
+    };
+  }
+
+  return {
+    workspacePath: rawKey || workspace.workspacePath,
+  };
+}
+
 export function tcodeSessionSnapshotToTaskMeta(snapshot: TCodeSessionStateSnapshot): TCodeTaskMeta {
+  const ownership = resolveProjectedOwnershipWorkspace(snapshot.session.workspace);
   return {
     taskId: snapshot.session.sessionId,
     traceId: generateTraceId(snapshot.session.sessionId),
     title: deriveTitleFromSnapshot(snapshot),
-    workspacePath: snapshot.session.workspace.workspacePath,
-    workspaceIdentity: snapshot.session.workspace.workspaceIdentity,
+    workspacePath: ownership.workspacePath,
+    workspaceIdentity: ownership.workspaceIdentity,
+    ...(ownership.cwd ? { cwd: ownership.cwd } : {}),
     createdAt: snapshot.session.createdAt,
     updatedAt: snapshot.session.updatedAt,
     mode: fromTCodeMode(snapshot.session.mode),

@@ -40,6 +40,8 @@
  * 这里显式补一条 @source，让 Tailwind 始终扫描 UI 包源码，避免下拉框、菜单这类组件渲染成半残状态。
  */
 @source "./**/*.{ts,tsx}";
+@source "../../web/src/share/**/*.{ts,tsx}";
+@source "../../web/src/share-manage/**/*.{ts,tsx}";
 /* 云端模板常用样式的构建保障，不是运行时 class 白名单。 */
 @source inline("text-center text-ui-base/relaxed text-foreground-subtle font-semibold font-normal text-foreground whitespace-nowrap underline decoration-foreground-subtle decoration-dashed underline-offset-4");
 
@@ -54,6 +56,18 @@ body,
   background: transparent !important;
 }
 
+/* 手机等窄屏 Web（含手机远控）专用布局。桌面端最小窗口 480px，只用 max-sm 会误伤桌面窄窗口；
+ * 这里要求根节点没有任何 desktop 平台标记，保证桌面端与宽屏 Web 的布局完全不变。 */
+@custom-variant compact-web {
+  @media (width < 40rem) {
+    &:where(
+      :root:not(.platform-mac-desktop, .platform-windows-desktop, .platform-linux-desktop) *
+    ) {
+      @slot;
+    }
+  }
+}
+
 :root {
   --ui-font-size: 14px;
 }
@@ -61,6 +75,30 @@ body,
 body {
   margin: 0;
   overflow: hidden;
+}
+
+/* 本机 macOS 专属偏好：关闭时不覆盖系统默认，Web/远控不继承桌面渲染策略。 */
+:root.platform-mac-desktop.font-smoothing-enabled {
+  -webkit-font-smoothing: antialiased;
+}
+
+/*
+ * 中日韩汉字共用码位，字形由字体决定：--font-mono 为中文在 monospace 前写死了 SC 字体，
+ * 日文/韩文界面会因此显示中文字形（如「直」「骨」）。<html lang> 由 IntlProvider 跟随界面语言写入，
+ * 这里按 lang 把对应语言的字体排到 SC 前面；无衬线正文走 system-ui，浏览器会按 lang 自动选日/韩字形。
+ */
+:root:lang(ja) {
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP",
+    "Noto Sans JP", "Microsoft YaHei UI", "PingFang SC", monospace;
+}
+
+:root:lang(ko) {
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR",
+    "Microsoft YaHei UI", "PingFang SC", monospace;
 }
 
 /* 中文模板描述按单字断行会拆开“简报”等词组，并把标点挤到下一行。
@@ -253,7 +291,7 @@ body {
   --color-interaction-confirmation-surface: var(--color-green-50);
   --color-interaction-confirmation-foreground: var(--color-green-700);
   --color-foreground: var(--color-neutral-700);
-  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-700) 60%, transparent);
+  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-700) 70%, transparent);
   --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-700) 40%, transparent);
   --color-foreground-inverse: var(--color-white);
   --color-success: var(--color-green-600);
@@ -552,9 +590,10 @@ body {
   --color-interaction-ask-fill: rgba(70, 191, 114, 0.2);
   --color-interaction-confirmation-surface: #eaf7ee;
   --color-interaction-confirmation-foreground: #166b32;
-  --color-foreground: var(--color-neutral-800);
-  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-800) 60%, transparent);
-  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-800) 40%, transparent);
+  --color-foreground: var(--color-neutral-900);
+  --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-900) 70%, transparent);
+  --color-remote-foreground-muted: #595959;
+  --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-900) 40%, transparent);
   --color-foreground-inverse: #ffffff;
   --color-success: #1e8a3e;
   --color-success-foreground: #ffffff;
@@ -697,7 +736,7 @@ body {
   --color-interaction-ask-fill: rgba(70, 191, 114, 0.24);
   --color-interaction-confirmation-surface: rgba(70, 191, 114, 0.16);
   --color-interaction-confirmation-foreground: #87d9a4;
-  --color-foreground: var(--color-neutral-300);
+  --color-foreground: var(--color-neutral-100);
   --color-foreground-subtle: color-mix(in oklab, var(--color-neutral-300) 60%, transparent);
   --color-foreground-subtlest: color-mix(in oklab, var(--color-neutral-300) 30%, transparent);
   --color-foreground-inverse: #000000;
@@ -853,45 +892,12 @@ body {
     backface-visibility: hidden;
   }
 
+  .animated-gradient-text-foreground {
+    --animated-gradient-text-strong: var(--color-foreground);
+  }
+
   .animated-gradient-text-subtle {
     --animated-gradient-text-strong: var(--color-foreground-subtle);
-  }
-
-  .cua-group-gradient-text {
-    display: inline-block;
-    background: linear-gradient(
-      90deg,
-      var(--animated-gradient-text-strong) 0%,
-      var(--animated-gradient-text-soft) 40%,
-      var(--animated-gradient-text-soft) 60%,
-      var(--animated-gradient-text-strong) 100%
-    );
-    background-size: 200% 100%;
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-    animation: cua-group-gradient-flow 1s linear infinite;
-    animation-delay: 0.5s;
-    will-change: background-position;
-    transform: translateZ(0);
-    backface-visibility: hidden;
-  }
-
-  @keyframes cua-group-gradient-flow {
-    0% {
-      background-position: 100% 0;
-    }
-
-    100% {
-      background-position: -100% 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .cua-group-gradient-text {
-      animation: none;
-    }
   }
 
   @keyframes gradient-flow {
@@ -906,6 +912,24 @@ body {
     100% {
       background-position: 0% 0;
     }
+  }
+}
+
+@keyframes tcode-turn-navigator-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tcode-turn-navigator-enter {
+    animation: tcode-turn-navigator-enter 180ms ease-out;
   }
 }
 
@@ -972,30 +996,46 @@ body {
   }
 }
 
-@keyframes tcode-stream-marker-in {
-  0% {
-    color: transparent;
-  }
+/* 流式动效统一口径：逐词浮现使用 300ms + ease-out，整块入场保留急起曲线。 */
+:root {
+  --tcode-reveal-duration: 300ms;
+  --tcode-reveal-ease: ease-out;
+  --tcode-enter-duration: 260ms;
+  --tcode-enter-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
 
-  100% {
-    color: var(--color-foreground-subtlest);
+/* 逐字 / 逐词浮现：只动 opacity，文本从第一帧起就占满最终位置，不触发 ResizeObserver。 */
+[data-tcode-reveal] {
+  transition: opacity var(--tcode-reveal-duration) var(--tcode-reveal-ease)
+    var(--tcode-reveal-delay, 0ms);
+}
+
+@starting-style {
+  [data-tcode-reveal="new"] {
+    opacity: 0;
+  }
+}
+
+/* 列表圆点 / 序号是 li::marker 伪元素，通过 transition color 实现与正文一致的淡入。 */
+[data-tcode-reveal-marker]::marker {
+  transition: color var(--tcode-reveal-duration) var(--tcode-reveal-ease)
+    var(--tcode-reveal-marker-delay, 0ms);
+}
+
+@starting-style {
+  [data-tcode-reveal-marker="new"]::marker {
+    color: transparent;
   }
 }
 
 [data-tcode-stream-animate="true"] {
-  animation: tcode-stream-text-in 900ms cubic-bezier(0.16, 1, 0.3, 1)
+  animation: tcode-stream-text-in var(--tcode-enter-duration) var(--tcode-enter-ease)
     var(--tcode-stream-animation-delay, 0ms) both;
   will-change: opacity;
 }
 
-[data-tcode-stream-marker-animate="true"]::marker {
-  animation: tcode-stream-marker-in 900ms cubic-bezier(0.16, 1, 0.3, 1)
-    var(--tcode-stream-animation-delay, 0ms) both;
-}
-
-[data-tcode-tool-stream-animate="true"],
 [data-tcode-chat-loading-animate="true"] {
-  animation: tcode-stream-text-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tcode-stream-text-in var(--tcode-enter-duration) var(--tcode-enter-ease) both;
   will-change: opacity;
 }
 
@@ -1031,9 +1071,12 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  [data-tcode-reveal],
+  [data-tcode-reveal-marker]::marker {
+    transition: none;
+  }
+
   [data-tcode-stream-animate="true"],
-  [data-tcode-stream-marker-animate="true"]::marker,
-  [data-tcode-tool-stream-animate="true"],
   [data-tcode-chat-loading-animate="true"],
   [data-tcode-collapsible-animate-close="true"][data-state="closed"],
   [data-tcode-collapsible-animate-close="true"][data-state="closed"] > * {
@@ -2062,4 +2105,25 @@ body {
 
 .prompt-mention[data-mention-category="plugins"]::before {
   border-radius: var(--radius-sm);
+}
+
+/* 文字填充与图标分别控制，避免箭头和身份头像随摘要文字变色；扫光保留自身透明填充。 */
+@media (hover: hover) {
+  .summary-hover-text:hover {
+    -webkit-text-fill-color: var(--color-foreground);
+  }
+  .summary-hover-text:hover [data-summary-preserve-color] {
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
+/* 外层分组、工具和思考统一补足到 16px；只有明确标记的组内列表保持 4px。 */
+[data-conversation-work-items] > * + * {
+  padding-top: 12px;
+}
+
+[data-conversation-work-items="group"]
+  > :is(.summary-hover-text, :has(.summary-hover-text)):not([data-consecutive-summary-group])
+  + :is(.summary-hover-text, :has(.summary-hover-text)):not([data-consecutive-summary-group]) {
+  padding-top: 0;
 }

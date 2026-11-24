@@ -3,13 +3,73 @@
 // Core admission 只负责接受输入并建立 session-scoped reservation；本文件不再拥有
 // activeAbortController，也不等待 projection commit。这样 TurnStarted 之后的任意 Core
 // starting/active 状态都会继续挡住同一 session 的第二次 start。
-import { type TurnBackgroundAttribution, type TurnInputIntentMetadata } from "@tcode/contracts";
+import {
+  type ModelSelection,
+  type TurnBackgroundAttribution,
+  type TurnInputIntentMetadata,
+} from "@tcode/contracts";
 import type { TurnAttachment } from "@tcode/core";
 import type { SendInputOptions, SendInputResult } from "../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../tcode-protocol/session-residency.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "./types.js";
 
-interface StartPromptTurnParamsBase {
+/** 所有创建 Turn 入口共用的模型准入结果码：Selection 不在当前 Worker Provider Registry。 */
+export const MODEL_UNAVAILABLE_REASON_CODE = "modelUnavailable";
+
+/** 旧协议与 restoreWarning 共用的稳定错误 code；Renderer 据此本地化，不展示 Registry 内部文案。 */
+export const RUNTIME_MODEL_UNAVAILABLE_ERROR_CODE = "TCODE_RUNTIME_MODEL_UNAVAILABLE";
+
+type ModelCatalogRecord = Pick<V4SessionRecordView, "app">;
+
+/** 读取 Worker 当前 Registry 发布的模型目录；宿主不提供目录时返回 undefined，表示放行给 Core。 */
+export function listAvailableModelSelections(
+  record: ModelCatalogRecord,
+): readonly Pick<ModelSelection, "providerId" | "modelId">[] | undefined {
+  if (typeof record.app.listModels !== "function") return undefined;
+  return record.app.listModels().map((model) => model.ref);
+}
+
+export function isModelSelectionAvailable(
+  selection: Pick<ModelSelection, "providerId" | "modelId"> | undefined,
+  availableModels: readonly Pick<ModelSelection, "providerId" | "modelId">[],
+): boolean {
+  return (
+    selection !== undefined &&
+    availableModels.some(
+      (model) => model.providerId === selection.providerId && model.modelId === selection.modelId,
+    )
+  );
+}
+
+/** 唯一的模型准入判定：Selection 必须存在于当前 Worker Provider Registry；可用或无法判定返回 undefined。 */
+export function resolveModelUnavailableMessage(
+  record: ModelCatalogRecord,
+  selection: Pick<ModelSelection, "providerId" | "modelId"> | undefined,
+): string | undefined {
+  if (!selection) return undefined;
+  const availableModels = listAvailableModelSelections(record);
+  if (!availableModels || isModelSelectionAvailable(selection, availableModels)) return undefined;
+  return `Provider Registry 中不存在 Model: ${selection.providerId}/${selection.modelId}`;
+}
+
+export interface TurnModelAdmissionInput {
+  selection: Pick<ModelSelection, "providerId" | "modelId"> | undefined;
+  modelExecution?: Pick<NonNullable<SendInputOptions["modelExecution"]>, "selectionScope">;
+  /** 排队输入的 execution 只在提升边界应用，准入阶段一律按普通 Selection 预检。 */
+  requireQueue?: boolean;
+}
+
+/** 一次 Turn 的完整模型准入裁决（V4 preflight 与旧协议共用）。 */
+export function resolveTurnModelAdmissionMessage(
+  record: ModelCatalogRecord,
+  input: TurnModelAdmissionInput,
+): string | undefined {
+  void input.modelExecution;
+  void input.requireQueue;
+  return resolveModelUnavailableMessage(record, input.selection);
+}
+
+export interface StartPromptTurnParamsBase {
   content: string;
   /** v4 锚点：inputId=queryId=commandId（权威数据 sourceCommandId 对账）。 */
   inputId: string;
@@ -22,13 +82,15 @@ interface StartPromptTurnParamsBase {
   modelExecution?: SendInputOptions["modelExecution"];
   sharedContextRefs?: SendInputOptions["sharedContextRefs"];
   toolDisallowlist?: readonly string[];
+  /** 当前输入必须保留为未来独立 turn，不能因 admission 瞬间转为空闲而直接启动。 */
+  requireQueue?: boolean;
   /** sendQueuedNow 已持有 Core promotion lease，要求这次 admission 只能占用空闲位。 */
   requireIdle?: boolean;
 }
 
-type StartPromptTurnParams = StartPromptTurnParamsBase & TurnBackgroundAttribution;
+export type StartPromptTurnParams = StartPromptTurnParamsBase & TurnBackgroundAttribution;
 
-interface PromptTurnStartResult {
+export interface PromptTurnStartResult {
   /** Core admission 已完成；不等待 TurnStarted 或 projection commit。 */
   turnStarted: Promise<void>;
   /** Core 真实完成 promise，仅供生命周期清理使用，不属于 ACK 边界。 */
@@ -42,7 +104,7 @@ export class V4PromptRejectedError extends Error {
   readonly turnStartUncertain = false;
 
   constructor(
-    readonly reasonCode: "restoreWarning" | "activePrompt",
+    readonly reasonCode: "restoreWarning" | "activePrompt" | typeof MODEL_UNAVAILABLE_REASON_CODE,
     message: string,
   ) {
     super(message);
@@ -50,23 +112,20 @@ export class V4PromptRejectedError extends Error {
   }
 }
 
-/**
- * 入口只做模型/持久化前置校验，然后调用 app -> Core admission。Core 返回 started 时，
- * 后台生命周期等待 completion 清理 turn 归因和广播状态；RPC 本身立即返回 admission receipt。
- */
-export async function startPromptTurn(
+/** 旧 queue promotion 兼容谓词：新的 Core admission 不再产生 projection authority 不确定态。 */
+export function isPromptTurnStartUncertainFailure(_error: unknown): boolean {
+  return false;
+}
+
+/** 只执行 prompt 的模型准入检查，不接纳输入或修改 turn 生命周期；edit/retry 在截断前复用此入口。 */
+export async function preflightPromptTurn(
   host: V4CommandCoreHost,
   record: V4SessionRecordView,
   params: StartPromptTurnParams,
-): Promise<PromptTurnStartResult> {
-  const usesExecutionSelection = params.modelExecution?.selectionScope === "execution";
+): Promise<void> {
+  const usesExecutionSelection =
+    params.modelExecution?.selectionScope === "execution" && !params.requireQueue;
   if (!usesExecutionSelection && record.restoreWarning) {
-    // app 重启后冷恢复可能跑在 provider registry 推送
-    // 之前，record 创建时判「模型不可解析」挂上告警；registry 随后到达时 runtime
-    // 早已可服务，但这个一次性标志没人回来清——发送被永久拒（用户只能手动切模型
-    // 解锁）。闸前经宿主能力重评：已有可用目标则清除过期告警，随后仍由
-    // ensureModelReady 校验当前选择；不能在这里兜底换模型或清空持久选择。
-    // 仍无可用模型/宿主不支持 → 维持拒绝。
     if (host.hasUsableRuntimeModelTarget?.(record) === true) {
       host.logger?.info?.("v4 restoreWarning cleared by model catalog recovery", {
         sessionId: record.app.sessionId,
@@ -78,9 +137,41 @@ export async function startPromptTurn(
   if (!usesExecutionSelection && record.restoreWarning) {
     throw new V4PromptRejectedError("restoreWarning", record.restoreWarning.message);
   }
-  if (!usesExecutionSelection) {
-    await host.ensureModelReady?.(record);
-  }
+  const unavailable = resolveTurnModelAdmissionMessage(record, {
+    selection: params.intent?.modelSelection,
+    modelExecution: params.modelExecution,
+    requireQueue: params.requireQueue,
+  });
+  if (unavailable) throw new V4PromptRejectedError(MODEL_UNAVAILABLE_REASON_CODE, unavailable);
+}
+
+/**
+ * 入口只做模型/持久化前置校验，然后调用 app -> Core admission。Core 返回 started 时，
+ * 后台生命周期等待 completion 清理 turn 归因和广播状态；RPC 本身立即返回 admission receipt。
+ */
+export async function startPromptTurn(
+  host: V4CommandCoreHost,
+  record: V4SessionRecordView,
+  params: StartPromptTurnParams,
+): Promise<PromptTurnStartResult> {
+  await preflightPromptTurn(host, record, params);
+  return startPromptTurnAfterPreflight(host, record, params);
+}
+
+/** destructive edit/retry 已在截断前完成准入检查；提交后消费该结果，不重读可变 Registry。 */
+export async function startPreflightedPromptTurn(
+  host: V4CommandCoreHost,
+  record: V4SessionRecordView,
+  params: StartPromptTurnParams,
+): Promise<PromptTurnStartResult> {
+  return startPromptTurnAfterPreflight(host, record, params);
+}
+
+async function startPromptTurnAfterPreflight(
+  host: V4CommandCoreHost,
+  record: V4SessionRecordView,
+  params: StartPromptTurnParams,
+): Promise<PromptTurnStartResult> {
   if (record.persistence === "deferred") record.persistence = "immediate";
 
   const previousAutomationId = record.activeAutomationId;
@@ -128,6 +219,7 @@ export async function startPromptTurn(
         ...(params.sharedContextRefs ? { sharedContextRefs: params.sharedContextRefs } : {}),
         ...(turnToolDisallowlist ? { toolDisallowlist: turnToolDisallowlist } : {}),
         ...(params.requireIdle ? { requireIdle: true } : {}),
+        ...(params.requireQueue ? { requireQueue: true } : {}),
         queryId: params.inputId as SendInputOptions["queryId"],
       },
     );

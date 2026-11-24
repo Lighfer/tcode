@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   CircleStop,
   CircleX,
-  Loader2,
+  LoaderCircle,
   Cable,
   UploadCloud,
 } from "lucide-react";
@@ -1347,7 +1347,7 @@ function RemotePluginSyncLogHoverCard({ logs }: { logs: readonly string[] }) {
           className="inline-flex size-6 cursor-help items-center justify-center rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
           role="img"
         >
-          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
         </span>
       </HoverCardTrigger>
       <HoverCardContent
@@ -1840,13 +1840,13 @@ export function RemotePluginSyncDialog(props: RemotePluginSyncDialogProps) {
           ) : null}
           {step === "loading" ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-3 text-ui-base text-foreground-subtle">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.plugins.remoteSync.loading" })}
             </div>
           ) : null}
           {step === "preflighting" ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-3 text-ui-base text-foreground-subtle">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.remoteSync.preflighting" })}
             </div>
           ) : null}

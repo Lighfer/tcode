@@ -10,13 +10,42 @@
 // 与「v4 composer 不做附件草稿持久化」的裁决一致）。
 import { logger } from "@/logger.js";
 import { isProjectDraftScope, buildComposerScopeKey } from "@/lib/composerScope.js";
-import { modelSelectionSchema, type ModelSelection } from "@tcode/shared";
+import { isComposerEditScopeId } from "@/composer-edit-mode/contract.js";
+import {
+  getRemoteWorkspaceHostIdentity,
+  modelSelectionSchema,
+  type ModelSelection,
+} from "@tcode/shared";
 import {
   submissionModeSchema,
   type PermissionModeSelection,
   type SubmissionMode,
 } from "@tcode/shared/tcode-protocol-v4";
 import type { ComposerMentionPrefill } from "@/store/tcodeSessionStoreTypes.js";
+
+export interface ComposerScope {
+  clientNamespace: string;
+  hostId: string;
+  projectId: string | null;
+}
+
+export function composerScopeKey(scope: ComposerScope): string {
+  return JSON.stringify([scope.clientNamespace, scope.hostId, scope.projectId]);
+}
+
+export function resolveComposerScope(
+  projectId: string | null | undefined,
+  workspaceIdentity?: string,
+  clientNamespace = "desktop",
+): ComposerScope {
+  return {
+    clientNamespace,
+    hostId: workspaceIdentity
+      ? (getRemoteWorkspaceHostIdentity(workspaceIdentity) ?? workspaceIdentity)
+      : "local",
+    projectId: projectId ?? null,
+  };
+}
 
 export interface V4ComposerDraft {
   text: string;
@@ -185,12 +214,23 @@ function writeDraftFile(key: string, file: V4DraftFile) {
   }
 }
 
+// composer 编辑态的 edit scope 只留在 renderer 内存（docs/ui/composer-edit-mode.md）：
+// 编辑内容不写 localStorage，刷新后原 scope 的草稿原样恢复，edit scope 自然消失。
+const editScopeDrafts = new Map<string, V4ComposerDraft>();
+
+function editScopeDraftKey(storageKey: string, scopeId: string): string {
+  return `${storageKey}\0${scopeId}`;
+}
+
 export function readV4ComposerDraft(
   workspacePath: string,
   workspaceIdentity: string | undefined,
   scopeId: string,
 ): V4ComposerDraft | null {
   const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity, scopeId);
+  if (isComposerEditScopeId(scopeId)) {
+    return editScopeDrafts.get(editScopeDraftKey(key, scopeId)) ?? null;
+  }
   const draft = readDraftFile(key).scopes[scopeId];
   if (!draft || typeof draft.text !== "string") {
     return null;
@@ -205,6 +245,10 @@ export function persistV4ComposerDraft(
   draft: Omit<V4ComposerDraft, "updatedAt">,
 ) {
   const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity, scopeId);
+  if (isComposerEditScopeId(scopeId)) {
+    editScopeDrafts.set(editScopeDraftKey(key, scopeId), { ...draft, updatedAt: Date.now() });
+    return true;
+  }
   const file = readDraftFile(key);
   if (
     !draft.text.trim() &&
@@ -230,6 +274,10 @@ export function clearV4ComposerDraft(
   scopeId: string,
 ) {
   const key = getV4ComposerDraftStorageKey(workspacePath, workspaceIdentity, scopeId);
+  if (isComposerEditScopeId(scopeId)) {
+    editScopeDrafts.delete(editScopeDraftKey(key, scopeId));
+    return true;
+  }
   const file = readDraftFile(key);
   if (!(scopeId in file.scopes)) {
     return true;

@@ -1,14 +1,18 @@
 import { resolve } from "node:path";
-import { createConfig, resolvePath } from "@tcode/adapters/config";
+import { createConfigWithPluginMigrations, resolvePath } from "@tcode/adapters/config";
 import { createNodeSkillAdapter } from "@tcode/adapters/skills";
 import type { Logger, SkillContent, SkillDiagnostic, SkillLoadOutcome } from "@tcode/contracts";
 import { resolveBundledSkillRoots } from "./app/bundled-skills.js";
 import { getCliStorageRoot } from "./app/paths.js";
 import { filterVisualizeSkillRoots } from "./app/visualize-skill-gate.js";
-import { resolveTCodePlugins } from "./plugins.js";
+import { resolveTCodePlugins, type ResolveTCodePluginsOptions } from "./plugins.js";
 import { collectDisabledPaths, collectEnabledPaths } from "./skill-command-overrides.js";
 
 export interface ListTCodeSkillsOptions {
+  workspaceIdentity?: string;
+  remoteSessionId?: string;
+  pluginPreparation?: ResolveTCodePluginsOptions["pluginPreparation"];
+  pluginDiscovery?: ResolveTCodePluginsOptions["pluginDiscovery"];
   env?: NodeJS.ProcessEnv;
   /** 协议宿主草稿目录使用；CLI 命令缺省关闭。 */
   includeVisualize?: boolean;
@@ -31,7 +35,7 @@ export interface TCodeSkillInspection {
 export async function listTCodeSkills(
   options: ListTCodeSkillsOptions = {},
 ): Promise<SkillLoadOutcome> {
-  const discovery = createSkillDiscovery(options);
+  const discovery = await createSkillDiscovery(options);
   if (!discovery.enabled) {
     return {
       diagnostics: [],
@@ -48,7 +52,7 @@ export async function listTCodeSkills(
 export async function inspectTCodeSkill(
   options: InspectTCodeSkillOptions,
 ): Promise<TCodeSkillInspection> {
-  const discovery = createSkillDiscovery(options);
+  const discovery = await createSkillDiscovery(options);
   if (!discovery.enabled) {
     throw new Error("Skills are disabled.");
   }
@@ -75,7 +79,7 @@ export async function inspectTCodeSkill(
   };
 }
 
-function createSkillDiscovery(options: ListTCodeSkillsOptions):
+async function createSkillDiscovery(options: ListTCodeSkillsOptions): Promise<
   | {
       enabled: false;
       workingDirectory: string;
@@ -84,9 +88,10 @@ function createSkillDiscovery(options: ListTCodeSkillsOptions):
       enabled: true;
       skillPort: ReturnType<typeof createNodeSkillAdapter>;
       workingDirectory: string;
-    } {
+    }
+> {
   const workingDirectory = resolve(options.workingDirectory ?? process.cwd());
-  const configResult = createConfig({
+  const configResult = await createConfigWithPluginMigrations({
     env: options.env,
     projectConfigPath: options.projectConfigPath,
     workingDirectory,
@@ -100,7 +105,11 @@ function createSkillDiscovery(options: ListTCodeSkillsOptions):
       workingDirectory,
     };
   }
-  const pluginOutcome = resolveTCodePlugins({
+  const pluginOutcome = await resolveTCodePlugins({
+    pluginPreparation: options.pluginPreparation,
+    pluginDiscovery: options.pluginDiscovery,
+    workspaceIdentity: options.workspaceIdentity,
+    remoteSessionId: options.remoteSessionId,
     configResult,
     env: options.env,
     logger: options.logger,

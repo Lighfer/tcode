@@ -17,18 +17,21 @@ import {
 } from "@tcode/contracts";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { countImageAttachments } from "@tcode/shared/model-image-limit";
-import { inputIntentMetadataFromCanonical } from "../input-intent.js";
-import { startPromptTurn } from "../prompt-turn.js";
+import { V4PromptRejectedError } from "../prompt-turn.js";
 import { commandAdmissionOf } from "../executor.js";
 import { requireRecord } from "../record-access.js";
-import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";
 import {
   hasPromptInput,
   preemptActiveTurnAndWait,
   V4InputAdmissionRejectedError,
 } from "./session-flow.js";
-import { applyGoalCommand } from "./goal-compact.js";
-import type { ConversationEditTarget } from "../../product-projection.js";
+import {
+  preflightCanonicalIntent,
+  stableAttachmentRefs,
+  startCanonicalIntent,
+} from "./canonical-intent-replay.js";
+import { createModelExecutionContext } from "../../../tcode-protocol/model-execution.js";
+import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";
 
 const CONVERSATION_COMMAND_LOG_MODULE = "bootstrap.tcode_protocol_v4.commands";
 const EDIT_USER_QUERY_COMPLETED_EVENT = "conversation.command.edit_user_query.completed";
@@ -135,19 +138,37 @@ async function editUserQuery(
   const editTarget = resolution.editTarget;
   const attachmentRefs = payload.attachments ?? stableAttachmentRefs(editTarget);
   // attachments 缺省与 [] 语义不同；必须基于 effective refs 校验，
-  // 才能同时允许 attachment-only edit，并在正文和附件都被清空时于 rewind 前拒绝。
-  if (!hasPromptInput(payload.newText, attachmentRefs)) {
+  // 才能同时允许 attachment-only edit，并在正文、附件和引用都被清空时于 rewind 前拒绝。
+  if (
+    !hasPromptInput(payload.newText, attachmentRefs) &&
+    !(payload.conversationQuotes ?? editTarget.intent.conversationQuotes)?.length
+  ) {
     throw new V4InputAdmissionRejectedError("proto.invalidPayload", "input must not be empty");
   }
   // 附件映射在 rewind 前完成：引用失效要在截断历史之前暴露，避免半程失败。
   const attachments = await mapAttachmentRefsToTurnAttachments(record.app, attachmentRefs);
-  // 图片超限必须先拒绝，避免编辑失败前已中止正在运行的轮次或截断历史。
+  // 图片超限与模型准入必须在 branch cut 前完成，避免失败后留下已截断的历史。
   if (countImageAttachments(attachments))
     record.app.runtime.validatePromptImageAttachments(
       attachments,
-      editTarget.intent.modelSelection,
+      payload.modelSelection ?? editTarget.intent.modelSelection,
+      payload.modelExecution
+        ? createModelExecutionContext(payload.modelExecution).requestDependencies
+        : undefined,
     );
-  if (record.activeAbortController) {
+  await preflightCanonicalIntent(
+    host,
+    record,
+    envelope,
+    editTarget,
+    payload.newText,
+    attachmentRefs,
+    attachments,
+  );
+  const runtimeHasActiveTurn =
+    record.app.runtime?.getActiveTurnInfo?.() !== undefined ||
+    record.app.runtime?.getActiveForegroundExecutionId?.() !== undefined;
+  if (record.activeAbortController || runtimeHasActiveTurn) {
     await preemptActiveTurnAndWait(host, record, {
       abortMessage: "v4 editUserQuery preempts active turn",
       goalPausedMutationReason: "edit_user_query_goal_paused",
@@ -213,15 +234,41 @@ async function editUserQuery(
   if (!conversationRewindCommitted) {
     await submitConversationRewind(host, record, editTarget.transcriptMessageId);
   }
-  await startCanonicalIntent(
-    host,
-    record,
-    envelope,
-    editTarget,
-    payload.newText,
-    attachmentRefs,
-    attachments,
-  );
+  try {
+    await startCanonicalIntent(
+      host,
+      record,
+      envelope,
+      editTarget,
+      payload.newText,
+      attachmentRefs,
+      attachments,
+    );
+  } catch (error) {
+    if (
+      editTarget.intent.kind === "sendText" &&
+      error instanceof V4PromptRejectedError &&
+      error.reasonCode === "activePrompt"
+    ) {
+      host.logger?.warn?.("v4 editUserQuery admission recovered by queue", {
+        reason: error.message,
+        sessionId: record.app.sessionId,
+        targetRowId: payload.target.rowId,
+      });
+      await startCanonicalIntent(
+        host,
+        record,
+        envelope,
+        editTarget,
+        payload.newText,
+        attachmentRefs,
+        attachments,
+        { requireQueue: true },
+      );
+    } else {
+      throw error;
+    }
+  }
   // 生产 renderer 不落日志，过去只能从通用 rewind + send 猜测发生过编辑，
   // 无法与 retry 稳定区分。命令副作用完成后由 Agent server 写低频 info 审计索引。
   host.logger?.info?.("v4 editUserQuery completed", {
@@ -272,6 +319,15 @@ async function retryTurn(
       attachments,
       resolution.editTarget.intent.modelSelection,
     );
+  await preflightCanonicalIntent(
+    host,
+    record,
+    envelope,
+    resolution.editTarget,
+    resolution.editTarget.intent.text,
+    attachmentRefs,
+    attachments,
+  );
   await submitConversationRewind(host, record, resolution.messageId);
   await startCanonicalIntent(
     host,
@@ -319,6 +375,8 @@ async function forkAssistant(
     goalBoundary: resolution.goalBoundary,
     sourceCommandId: envelope.commandId,
     revisionAtDecision: envelope.baseRevision ?? 0,
+    // 目标 cwd 只改变 child 的执行目录；仍是 conversation-only fork，不触发 checkpoint 回退。
+    ...(payload.targetCwd ? { targetCwd: payload.targetCwd } : {}),
   });
   // fork 完成事实过去只在 session event/debug 中，生产默认 JSONL 无法直接检索。
   // child 已创建并完成宿主注册后再写 info，避免把被拒绝或失败的请求误记为成功。
@@ -336,49 +394,10 @@ async function forkAssistant(
     targetBoundaryMessageId: resolution.target.boundaryMessageId,
     targetEntityId: payload.target.entityId,
     targetRowId: payload.target.rowId,
+    ...(payload.targetCwd ? { targetCwd: payload.targetCwd.cwd } : {}),
   });
   const result = { type: "forkAssistant" as const, sessionId: forkedSessionId };
   return result;
-}
-
-function stableAttachmentRefs(editTarget: ConversationEditTarget) {
-  return editTarget.intent.attachments?.flatMap((attachment) =>
-    attachment.ref ? [{ ...attachment, ref: attachment.ref }] : [],
-  );
-}
-
-async function startCanonicalIntent(
-  host: V4CommandCoreHost,
-  record: V4SessionRecordView,
-  envelope: CommandEnvelope,
-  editTarget: ConversationEditTarget,
-  text: string,
-  attachmentRefs: ReturnType<typeof stableAttachmentRefs>,
-  attachments: Awaited<ReturnType<typeof mapAttachmentRefsToTurnAttachments>>,
-): Promise<void> {
-  const intent = inputIntentMetadataFromCanonical(
-    envelope,
-    {
-      // 手工挑字段曾丢掉工作模式、来源和风格；重发必须复用原 canonical 事实。
-      ...editTarget.intent,
-      attachmentRefs,
-    },
-    text,
-  );
-  if (editTarget.intent.kind === "sendGoalCommand") {
-    await applyGoalCommand(host, record, {
-      inputId: envelope.commandId,
-      objective: text,
-      intent,
-    });
-    return;
-  }
-  await startPromptTurn(host, record, {
-    content: text,
-    inputId: envelope.commandId,
-    intent,
-    ...(attachments ? { attachments } : {}),
-  });
 }
 
 export const forkEditRetryHandlers = {

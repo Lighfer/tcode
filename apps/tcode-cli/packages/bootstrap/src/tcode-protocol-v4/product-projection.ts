@@ -1,6 +1,5 @@
 import { toProtocolToolCallDisplay } from "./product-projection-tool-display.js";
 import { projectWorkspaceMcpAdmission } from "./mcp-admission-projection.js";
-import { PERMISSION_FULL_ACCESS_OPTION_ID } from "@tcode/shared/tcode-protocol-v4";
 // ProductProjection —— CLI 权威投影第二 reducer。
 // 输入：CLI 事件日志（SessionEvent，权威事实源）；输出：ConversationDelta[]。
 // 快照推进复用协议规范 apply（applyConversationDeltas）——投影演进与 delta 流
@@ -35,6 +34,7 @@ import type {
   PermissionResolvedPayload,
   SessionEvent,
   SessionForkedPayload,
+  WorktreeCreatedPayload,
   SessionInputPromotedPayload,
   StreamRecoveryRetryStartedPayload,
   StreamRecoveryStartedPayload,
@@ -51,6 +51,7 @@ import type {
   TurnSteerDiscardedPayload,
   TurnSteerDeliveryChangedPayload,
   TurnSteerDrainedPayload,
+  TurnSteerEditLockChangedPayload,
   TurnSteerQueuedPayload,
   UserInputAutoResolutionUpdatedPayload,
   WorkspaceHookReviewRequestedPayload,
@@ -58,13 +59,7 @@ import type {
   WorkspaceHookReviewSupersededPayload,
   WorkspaceHookAdmissionUpdatedPayload,
 } from "@tcode/contracts";
-import {
-  CoreErrorType,
-  AMEND_WORKFLOW_TOOL_NAME,
-  CREATE_WORKFLOW_TOOL_NAME,
-  SessionEventType,
-  getModelUsageContextTokens,
-} from "@tcode/contracts";
+import { CoreErrorType, SessionEventType, getModelUsageContextTokens } from "@tcode/contracts";
 // review 单调性裁决单一来源；projection 只实现“应用策略”（advance/no_current 接受，
 // 其余忽略；跨 flow 等 onSessionResumed 清空）。
 // （改直连 monotonicity subpath；discovery barrel 的该 re-export
@@ -78,7 +73,6 @@ import {
   isTCodeFileStreamingToolInputPreviewTool,
   parseTCodeBackgroundTaskNotificationText,
   resolveTCodeBackgroundTaskControlKind,
-  WORKFLOW_REFINE_PERMISSION_OPTION_ID,
   TCODE_FILE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS,
   tcodeBackgroundTaskNotificationToolUpdateStatus,
 } from "@tcode/shared";
@@ -110,11 +104,23 @@ import type {
   TurnMetrics,
   TurnWorkSegment,
   UserInputRow,
-  UserInputQuestionPayload,
   QueueItem,
   MutableConversationSnapshotAccumulator,
+  RowActions,
   WorkflowRunProgressEnvelope,
 } from "@tcode/shared/tcode-protocol-v4";
+import {
+  areTurnMetricsEqual,
+  cloneSparseModelSelection,
+  createPendingInteractionFromPermissionEvent,
+  hookExecutionDisplayName,
+  modelRetryReasonCode,
+  nonNegativeInteger,
+  positiveInteger,
+  sameSparseModelSelection,
+  streamRecoveryReasonCode,
+  stringifyToolInput,
+} from "./product-projection-helpers.js";
 import {
   parseListAppsSnapshot,
   readOfficialCuaAction,
@@ -126,6 +132,7 @@ import {
   applyConversationDeltasMutable,
   createMutableConversationSnapshotAccumulator,
   diffWorkflowRunsState,
+  pluginInstallRequestPayloadSchema,
   reduceWorkflowRunsState,
   workspaceHookReviewRequestPayloadSchema,
 } from "@tcode/shared/tcode-protocol-v4";
@@ -136,14 +143,24 @@ import {
   mapCompactMarkerStatus,
   mapGoalStatus,
   mapTurnResultToHeaderState,
+  userInputSubmittedConfig,
 } from "./projection-rows.js";
 import {
   HYDRATION_TRACE_ID,
+  availabilityContextOf,
   computeAvailability,
   computeInputRouting,
   createInitialConversationSnapshot,
   deltaBumpsRevision,
 } from "./projection-state.js";
+import {
+  ASSISTANT_TEXT_ACTION_GROUPS,
+  ROW_ACTIONS_UNCHANGED,
+  TURN_HEADER_ACTION_GROUPS,
+  USER_INPUT_ACTION_GROUPS,
+  nextRowActions,
+} from "./product-projection-row-actions.js";
+import { settleTransactions, shareForTransaction, TransactionalMap } from "./transactional-map.js";
 import {
   normalizeConversationEvent,
   type CanonicalAssistantSegmentFact,
@@ -153,10 +170,6 @@ import {
   type CanonicalUserIntentFact,
   type ConversationNormalizationDiagnostic,
 } from "./event-normalizer.js";
-import {
-  buildProtocolPermissionOptions,
-  SESSION_ALLOW_PERMISSION_OPTION_KIND,
-} from "../permission-options.js";
 import { shouldHideInvalidToolCallFromProduct } from "../tool-call-product-visibility.js";
 
 type HookInvocationRowContent = Omit<
@@ -176,61 +189,7 @@ interface PendingSessionHookInvocation {
   content: HookInvocationRowContent;
 }
 
-const HOOK_SCRIPT_RUNNERS = new Set([
-  "bash",
-  "bun",
-  "deno",
-  "node",
-  "node.exe",
-  "powershell",
-  "pwsh",
-  "python",
-  "python3",
-  "ruby",
-  "sh",
-  "zsh",
-]);
 const USER_PROMPT_HOOK_BLOCK_ERROR_TYPE = "hooks_prompt_block";
-
-function unquoteHookDisplayToken(token: string): string {
-  if (token.startsWith('"') && token.endsWith('"')) {
-    try {
-      return JSON.parse(token) as string;
-    } catch {
-      return token.slice(1, -1);
-    }
-  }
-  if (token.startsWith("'") && token.endsWith("'")) return token.slice(1, -1);
-  return token;
-}
-
-function hookCommandLabel(commandDisplay: string): string | undefined {
-  const tokens = commandDisplay.match(/"(?:\\.|[^"])*"|'[^']*'|\S+/gu) ?? [];
-  const executableToken = tokens[0];
-  if (!executableToken) return undefined;
-  const executable = unquoteHookDisplayToken(executableToken).split(/[\\/]/u).at(-1);
-  if (!executable) return undefined;
-  const scriptToken = tokens[1];
-  if (!HOOK_SCRIPT_RUNNERS.has(executable.toLowerCase()) || !scriptToken) return executable;
-  const script = unquoteHookDisplayToken(scriptToken);
-  if (!script || script.startsWith("-")) return executable;
-  const scriptName = script.split(/[\\/]/u).at(-1);
-  return scriptName ? `${executable} · ${scriptName}` : executable;
-}
-
-function hookExecutionDisplayName(
-  descriptor: NonNullable<HookRunLifecyclePayload["descriptor"]>,
-  hookIndex: number,
-): string {
-  const executable = hookCommandLabel(descriptor.commandDisplay);
-  return (
-    descriptor.statusMessage?.trim() ||
-    (descriptor.pluginName && executable
-      ? `${descriptor.pluginName} · ${executable}`
-      : descriptor.pluginName || executable) ||
-    `Hook #${hookIndex + 1}`
-  );
-}
 
 /**
  * config 种子：投影初始化/冷恢复后从 runtime 真值注入的初值。
@@ -264,28 +223,6 @@ export interface StableForkCandidate {
   transcriptTurnId: string;
   startMessageId: string | null;
   boundaryMessageId: string;
-}
-
-function cloneSparseModelSelection(
-  selection: ModelSelectedPayload["modelSelection"],
-): ModelSelectedPayload["modelSelection"] {
-  return {
-    providerId: selection.providerId,
-    modelId: selection.modelId,
-    ...(selection.options ? { options: { ...selection.options } } : {}),
-  };
-}
-
-function sameSparseModelSelection(
-  left: ModelSelectedPayload["modelSelection"] | undefined,
-  right: ModelSelectedPayload["modelSelection"] | undefined,
-): boolean {
-  if (!left || !right) return left === right;
-  return (
-    left.providerId === right.providerId &&
-    left.modelId === right.modelId &&
-    left.options?.reasoningLevel === right.options?.reasoningLevel
-  );
 }
 
 export type StableForkCandidateResolution =
@@ -328,56 +265,6 @@ export type ConversationRowTargetResolution =
 // 旧事件没有 retryable 字段；保持历史 UI 的可重试语义，但新事件必须尊重显式 false。
 const LEGACY_TURN_ERROR_RECOVERABLE_FALLBACK = true;
 
-function modelRetryReasonCode(
-  reason: Extract<ModelNetworkStatusPayload, { type: "model_retry_scheduled" }>["reason"],
-): string {
-  switch (reason) {
-    case "rate_limited":
-      return "fault.provider.rateLimited";
-    // off-peak 排队（429/3105）语义上就是"上游让我们等"，UI 归入限流可恢复形态。
-    case "offpeak_queued":
-      return "fault.provider.rateLimited";
-    case "provider_overloaded":
-    case "server_error":
-      return "fault.provider.serverError";
-    case "timeout":
-      return "fault.network.timeout";
-    case "stream_idle_timeout":
-      return "fault.network.sseStalled";
-    case "stale_connection":
-      return "fault.network.sseDisconnected";
-    case "network_error":
-      return "fault.network.unreachable";
-    case "auth_refresh":
-    case "reasoning_signature_repair":
-      return "fault.provider.requestFailed";
-  }
-}
-
-function streamRecoveryReasonCode(
-  failureKind: StreamRecoveryStartedPayload["failureKind"],
-): string {
-  switch (failureKind) {
-    case "provider_timeout":
-      return "fault.network.timeout";
-    case "provider_network_error":
-      return "fault.network.unreachable";
-    case "provider_stream_error":
-      return "fault.network.sseDisconnected";
-    case "provider_turn_failed":
-    case "unknown":
-      return "fault.provider.requestFailed";
-  }
-}
-
-function positiveInteger(value: number, fallback: number): number {
-  return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
-}
-
-function nonNegativeInteger(value: number, fallback: number): number {
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
-}
-
 interface FileToolInputPreviewState {
   lastPublishedAt: number | null;
   pendingAppend: string;
@@ -400,15 +287,6 @@ const EMPTY_TURN_METRICS_ACCUMULATOR: TurnMetricsAccumulator = {
   decodeMs: 0,
 };
 
-/** 指标是否与上次下发的一致（「值未变不下发」）。 */
-function areTurnMetricsEqual(left: TurnMetrics, right: TurnMetrics): boolean {
-  return (
-    left.firstTokenMs === right.firstTokenMs &&
-    left.outputTokens === right.outputTokens &&
-    left.tokensPerSecond === right.tokensPerSecond
-  );
-}
-
 type ModelRequestCompletedPayload = Extract<
   ModelNetworkStatusPayload,
   { type: "model_request_completed" }
@@ -423,7 +301,7 @@ export class ProductProjection {
   private snapshot: ConversationSnapshot;
   // reducer 内部的 rowId 查找必须与 rows.window 同步；冷恢复过去每次 find 都扫描全表，
   // tool/turn 终态越多退化越明显。普通归约增量维护，rewind 才重建。
-  private rowIndexById = new Map<number, number>();
+  private rowIndexById: Map<number, number> = new TransactionalMap<number, number>();
   private hydrationAccumulator: MutableConversationSnapshotAccumulator | null = null;
   private nextRowId = 1;
   private streamingTextRowId: number | null = null;
@@ -431,11 +309,15 @@ export class ProductProjection {
   // output-token Continue 是同一 product turn 内的请求级恢复，不应泄漏成新的正文行。
   // 这里只保留上一条满足 length/zero-tool/视觉紧邻条件的 text row，任何真实边界都会清空。
   private outputContinuationTextRowId: number | null = null;
-  private toolRowIdByCallId = new Map<string, number>();
+  private toolRowIdByCallId: Map<string, number> = new TransactionalMap<string, number>();
   private latestListAppsSnapshot = new Map<number, CuaAppIdentity>();
   // snapshot 是权威状态；该 Set 只是 TurnComplete 缺终态兜底的派生索引，避免每轮扫描全表。
   private openForegroundToolCallIds = new Set<string>();
   private fileToolInputPreviewByCallId = new Map<string, FileToolInputPreviewState>();
+  private liveSubagentStopControlByChildId = new Map<
+    string,
+    { taskId: string; executionId: string }
+  >();
   private subagentRowIdByAgentId = new Map<string, number>();
   private hookRowIdByInvocationId = new Map<string, number>();
   // resume SessionStart 没有 turnId；先保留在 CLI projection，下一条真实 user-intent
@@ -450,17 +332,20 @@ export class ProductProjection {
   // rowId → 权威 messageId 侧表。forkAssistant/editUserQuery 的命令载荷用 rowId
   // 定位，但旧 fork/rewind operations 用 messageId（history target）——桥接层经本表翻译。
   // 不进 row schema（客户端只发 rowId，messageId 是服务端内部锚点，避免污染冻结的行结构）。
-  private messageIdByRowId = new Map<number, string>();
+  private messageIdByRowId: Map<number, string> = new TransactionalMap<number, string>();
   // Continue 复用 rowId 后，动作锚点推进到最后一条 assistant message；旧 partial messageId
   // 仍需能命中同一 row，供 compact coverage、rewind 和整轮文件事实恢复使用。
   private outputContinuationRowIdByMessageId = new Map<string, number>();
-  private entityIdByRowId = new Map<number, string>();
+  private entityIdByRowId: Map<number, string> = new TransactionalMap<number, string>();
   // canonical command target 只按稳定实体身份寻址；rowId 仅是本次 materialization 的
   // transient lookup，刷新/replay 后变化也不会改变 target identity。
-  private editTargetByEntityId = new Map<string, ConversationEditTarget>();
+  private editTargetByEntityId: Map<string, ConversationEditTarget> = new TransactionalMap<
+    string,
+    ConversationEditTarget
+  >();
   private currentEditableEntityId: string | null = null;
   private stableCompactCoverageBoundaryRowId: number | null = null;
-  private turnHeaderRowIdByTurnId = new Map<string, number>();
+  private turnHeaderRowIdByTurnId: Map<string, number> = new TransactionalMap<string, number>();
   private compactMarkerRowIdByOperationId = new Map<string, number>();
   // goal verify boundary 身份 = targetId_goalIteration
   // （verificationId 仅 attempt alias——同 iteration 重试携带新 verificationId，
@@ -469,8 +354,14 @@ export class ProductProjection {
   // queue drain 在同一 runtimeTurn 内切出新的
   // product turn。runtimeTurnId → 当前 productTurnId 映射；后续事件行经 turnIdOf
   // 归入最新 productTurn。steer（guide）不切轮，内联当前轮。
-  private productTurnIdByRuntimeTurnId = new Map<string, string>();
-  private runtimeTurnIdByProductTurnId = new Map<string, string>();
+  private productTurnIdByRuntimeTurnId: Map<string, string> = new TransactionalMap<
+    string,
+    string
+  >();
+  private runtimeTurnIdByProductTurnId: Map<string, string> = new TransactionalMap<
+    string,
+    string
+  >();
   private productTurnSplitOrdinalByRuntimeTurnId = new Map<string, number>();
   private currentProductTurnStartedAtMs: number | null = null;
   // 每轮生成指标累加器：turn 起点归零，每次主回合模型请求完成累加一次。
@@ -497,6 +388,9 @@ export class ProductProjection {
   // silentInitial 保持普通 Main 首轮静默；sourceLess 表示显式 ∅→X；known 保存上一轮
   // 实际使用的 provider/model。thought 只随基线记录，不触发模型身份变化。
   private lastTurnModel: TurnModelBaseline = { kind: "silentInitial" };
+  // 新建 worktree 会话：WorktreeCreated 先于首轮到达，暂存到首个 TurnStarted 时在轮顶落行。
+  private pendingWorktreeCreated: { event: SessionEvent; payload: WorktreeCreatedPayload } | null =
+    null;
   // 种子守卫：事件（权威日志）触碰过的 config 区块不再接受种子覆盖。
   private configModelTouchedByEvent = false;
   // 旧 ModelSelected 不含能力集合；独立守卫允许 runtime seed 补齐旧日志，
@@ -754,7 +648,12 @@ export class ProductProjection {
           : [],
       ),
     );
-    const running = seed.running.filter((item) => allowed.has(item.childSessionId));
+    const running = seed.running
+      .filter((item) => allowed.has(item.childSessionId))
+      .map((item) => {
+        const { stopControl: _stopControl, ...display } = item;
+        return display;
+      });
     this.snapshot = {
       ...this.snapshot,
       subagents: {
@@ -766,6 +665,19 @@ export class ProductProjection {
         endedTotal: Math.max(0, childSessionIds.length - running.length),
       },
     };
+  }
+
+  /** 原 admission owner 的当前事实；不改变 CAS revision，也不作为冷启动恢复队列。 */
+  setPendingCommands(
+    pendingCommands: ConversationSnapshot["pendingCommands"],
+    minimumSeq = 0,
+  ): ConversationDelta[] {
+    this.snapshot = {
+      ...this.snapshot,
+      pendingCommands,
+      seq: Math.max(this.snapshot.seq + 1, minimumSeq),
+    };
+    return [{ op: "state.updated", patch: { pendingCommands } }];
   }
 
   /**
@@ -838,7 +750,7 @@ export class ProductProjection {
     }
     if (action === "forkAssistant") {
       const messageId = this.messageIdByRowId.get(row.rowId);
-      if (row.actions?.canFork !== true || !messageId) {
+      if (row.actions?.canFork !== true || !this.snapshot.availability.fork.allowed || !messageId) {
         return {
           ok: false,
           status: "rejected",
@@ -867,7 +779,9 @@ export class ProductProjection {
     }
     if (
       (action === "applyFileRewind" || action === "fileRewindPreview") &&
-      (!row.fileChanges || row.actions?.canRewindFiles !== true)
+      (!row.fileChanges ||
+        row.actions?.canRewindFiles !== true ||
+        this.snapshot.availability.rewindFiles?.allowed !== true)
     ) {
       return {
         ok: false,
@@ -1007,6 +921,7 @@ export class ProductProjection {
    */
   beginHydrationReplay(): void {
     if (this.hydrationAccumulator) throw new Error("hydration replay already active");
+    this.liveSubagentStopControlByChildId.clear();
     this.hydrationAccumulator = createMutableConversationSnapshotAccumulator(this.snapshot);
     this.snapshot = this.hydrationAccumulator.snapshot;
     this.rowIndexById = this.hydrationAccumulator.rowIndexById;
@@ -1026,6 +941,7 @@ export class ProductProjection {
     const deltas = this.materializeCommandRowActions([]);
     applyConversationDeltasMutable(this.hydrationAccumulator, deltas);
     this.hydrationAccumulator = null;
+    this.rowIndexById = new TransactionalMap(this.rowIndexById);
     return deltas;
   }
 
@@ -1063,7 +979,32 @@ export class ProductProjection {
     const subagentDeltas = this.shouldMaterializeSubagentProjection(reduced)
       ? this.materializeSubagentProjection(reduced)
       : [];
-    const reducedWithSubagents = [...reduced, ...subagentDeltas];
+    const pendingPayload = event.payload as {
+      inputId?: string;
+      sourceCommandId?: string;
+      intent?: { sourceCommandId?: string };
+    };
+    const pendingCommandId =
+      pendingPayload.inputId ??
+      pendingPayload.sourceCommandId ??
+      pendingPayload.intent?.sourceCommandId;
+    const resolvesPending =
+      event.type === SessionEventType.TurnStarted ||
+      event.type === SessionEventType.TurnSteerQueued ||
+      event.type === SessionEventType.TurnError ||
+      event.type === SessionEventType.TurnComplete ||
+      event.type === SessionEventType.CompactStarted ||
+      event.type === SessionEventType.CompactCompleted ||
+      event.type === SessionEventType.CompactFailed;
+    const pendingCommands =
+      resolvesPending && pendingCommandId
+        ? this.snapshot.pendingCommands.filter((command) => command.commandId !== pendingCommandId)
+        : this.snapshot.pendingCommands;
+    const pendingDeltas: ConversationDelta[] =
+      pendingCommands.length !== this.snapshot.pendingCommands.length
+        ? [{ op: "state.updated", patch: { pendingCommands } }]
+        : [];
+    const reducedWithSubagents = [...reduced, ...subagentDeltas, ...pendingDeltas];
     // row、命令 target 与 actions 必须属于同一个 materialization transaction。
     // 旧实现只维护 side-map/最新行判断，UI action 由别处推断，cold/tool-only/failed
     // 轮会出现“入口可见但 target 不可解析”，新目标出现后旧入口也不会撤销。
@@ -1103,23 +1044,35 @@ export class ProductProjection {
     event: SessionEvent,
     accept: (snapshot: ConversationSnapshot, deltas: readonly ConversationDelta[]) => boolean,
   ): ConversationDelta[] | null {
-    const candidate = this.cloneProjection();
-    const deltas = candidate.applyEvent(event);
-    if (!accept(candidate.snapshot, deltas)) return null;
-    this.adoptProjection(candidate);
-    return deltas;
+    const transactions: TransactionalMap<unknown, unknown>[] = [];
+    let accepted = false;
+    let failure: { error: unknown } | null = null;
+    try {
+      const candidate = this.cloneProjection(transactions);
+      const deltas = candidate.applyEvent(event);
+      if (!accept(candidate.snapshot, deltas)) return null;
+      this.adoptProjection(candidate);
+      accepted = true;
+      return deltas;
+    } catch (error) {
+      failure = { error };
+      throw error;
+    } finally {
+      settleTransactions(transactions, accepted, failure);
+    }
   }
 
-  private cloneProjection(): ProductProjection {
+  private cloneProjection(transactions: TransactionalMap<unknown, unknown>[]): ProductProjection {
+    const share = <K, V>(map: Map<K, V>): Map<K, V> => shareForTransaction(map, transactions);
     const clone = Object.create(ProductProjection.prototype) as ProductProjection;
     clone.snapshot = this.snapshot;
-    clone.rowIndexById = new Map(this.rowIndexById);
+    clone.rowIndexById = share(this.rowIndexById);
     clone.hydrationAccumulator = null;
     clone.nextRowId = this.nextRowId;
     clone.streamingTextRowId = this.streamingTextRowId;
     clone.streamingReasoningRowId = this.streamingReasoningRowId;
     clone.outputContinuationTextRowId = this.outputContinuationTextRowId;
-    clone.toolRowIdByCallId = new Map(this.toolRowIdByCallId);
+    clone.toolRowIdByCallId = share(this.toolRowIdByCallId);
     // 实时发布逐事件走原子 clone；遗漏该侧表会让成功的 list_apps 快照在提交时丢失。
     clone.latestListAppsSnapshot = new Map(this.latestListAppsSnapshot);
     clone.openForegroundToolCallIds = new Set(this.openForegroundToolCallIds);
@@ -1129,6 +1082,7 @@ export class ProductProjection {
         { ...state },
       ]),
     );
+    clone.liveSubagentStopControlByChildId = new Map(this.liveSubagentStopControlByChildId);
     clone.subagentRowIdByAgentId = new Map(this.subagentRowIdByAgentId);
     clone.hookRowIdByInvocationId = new Map(this.hookRowIdByInvocationId);
     clone.pendingSessionHookInvocations = new Map(
@@ -1145,17 +1099,17 @@ export class ProductProjection {
     );
     clone.rewoundHookInvocationIds = new Set(this.rewoundHookInvocationIds);
     clone.invalidSubagentChildSessionIds = new Set(this.invalidSubagentChildSessionIds);
-    clone.messageIdByRowId = new Map(this.messageIdByRowId);
+    clone.messageIdByRowId = share(this.messageIdByRowId);
     clone.outputContinuationRowIdByMessageId = new Map(this.outputContinuationRowIdByMessageId);
-    clone.entityIdByRowId = new Map(this.entityIdByRowId);
-    clone.editTargetByEntityId = new Map(this.editTargetByEntityId);
+    clone.entityIdByRowId = share(this.entityIdByRowId);
+    clone.editTargetByEntityId = share(this.editTargetByEntityId);
     clone.currentEditableEntityId = this.currentEditableEntityId;
     clone.stableCompactCoverageBoundaryRowId = this.stableCompactCoverageBoundaryRowId;
-    clone.turnHeaderRowIdByTurnId = new Map(this.turnHeaderRowIdByTurnId);
+    clone.turnHeaderRowIdByTurnId = share(this.turnHeaderRowIdByTurnId);
     clone.compactMarkerRowIdByOperationId = new Map(this.compactMarkerRowIdByOperationId);
     clone.goalVerifyMarkerRowIdByLifecycleKey = new Map(this.goalVerifyMarkerRowIdByLifecycleKey);
-    clone.productTurnIdByRuntimeTurnId = new Map(this.productTurnIdByRuntimeTurnId);
-    clone.runtimeTurnIdByProductTurnId = new Map(this.runtimeTurnIdByProductTurnId);
+    clone.productTurnIdByRuntimeTurnId = share(this.productTurnIdByRuntimeTurnId);
+    clone.runtimeTurnIdByProductTurnId = share(this.runtimeTurnIdByProductTurnId);
     clone.productTurnSplitOrdinalByRuntimeTurnId = new Map(
       this.productTurnSplitOrdinalByRuntimeTurnId,
     );
@@ -1172,6 +1126,7 @@ export class ProductProjection {
     clone.currentTurnStartedModelOnly = this.currentTurnStartedModelOnly;
     clone.contextWindowState = { ...this.contextWindowState };
     clone.lastTurnModel = { ...this.lastTurnModel };
+    clone.pendingWorktreeCreated = this.pendingWorktreeCreated;
     clone.configModelTouchedByEvent = this.configModelTouchedByEvent;
     clone.configThoughtLevelsTouchedByEvent = this.configThoughtLevelsTouchedByEvent;
     clone.configModeTouchedByEvent = this.configModeTouchedByEvent;
@@ -1192,6 +1147,7 @@ export class ProductProjection {
     this.latestListAppsSnapshot = candidate.latestListAppsSnapshot;
     this.openForegroundToolCallIds = candidate.openForegroundToolCallIds;
     this.fileToolInputPreviewByCallId = candidate.fileToolInputPreviewByCallId;
+    this.liveSubagentStopControlByChildId = candidate.liveSubagentStopControlByChildId;
     this.subagentRowIdByAgentId = candidate.subagentRowIdByAgentId;
     this.hookRowIdByInvocationId = candidate.hookRowIdByInvocationId;
     this.pendingSessionHookInvocations = candidate.pendingSessionHookInvocations;
@@ -1217,6 +1173,7 @@ export class ProductProjection {
     this.currentTurnStartedModelOnly = candidate.currentTurnStartedModelOnly;
     this.contextWindowState = candidate.contextWindowState;
     this.lastTurnModel = candidate.lastTurnModel;
+    this.pendingWorktreeCreated = candidate.pendingWorktreeCreated;
     this.configModelTouchedByEvent = candidate.configModelTouchedByEvent;
     this.configThoughtLevelsTouchedByEvent = candidate.configThoughtLevelsTouchedByEvent;
     this.configModeTouchedByEvent = candidate.configModeTouchedByEvent;
@@ -1232,17 +1189,9 @@ export class ProductProjection {
   private materializeCommandRowActions(reduced: ConversationDelta[]): ConversationDelta[] {
     const prospective = applyConversationDeltas(this.snapshot, reduced);
     const rows = prospective.rows.window;
-    const rowById = new Map(rows.map((row) => [row.rowId, row]));
-    const latestAssistantRowIdByTurn = new Map<string, number>();
-    for (const row of rows) {
-      if (row.kind !== "assistantText") continue;
-      const current = latestAssistantRowIdByTurn.get(row.turnId);
-      if (current === undefined || row.rowId > current) {
-        latestAssistantRowIdByTurn.set(row.turnId, row.rowId);
-      }
-    }
-    const compactActive = prospective.control.activeWorks.some((work) => work.kind === "compact");
-    const completionBlockingActive = prospective.control.activeWorks.length > 0;
+    const availabilityContext = availabilityContextOf(prospective);
+    const compactActive = availabilityContext.compacting;
+    const completionBlockingActive = availabilityContext.activeWorkCount > 0;
     let latestEditable: ConversationRow | undefined;
     let latestAssistant: AssistantTextRow | undefined;
     for (let index = rows.length - 1; index >= 0; index -= 1) {
@@ -1260,35 +1209,52 @@ export class ProductProjection {
       }
       if (latestEditable && latestAssistant) break;
     }
-    // 旧逻辑只按“最新完整 assistant”挑 retry，background result 的
-    // synthetic turn 因此会错误获得入口；若只在 find 条件里过滤 synthetic，又会跳过
-    // 最新 background assistant，让更早真实用户轮的 retry 复活。这里必须先锁定全时间线
-    // 最新 assistant，再校验同轮 realUser canonical cause，保证普通 retry 不跨轮回退。
-    const latestRetryable = (() => {
-      if (
-        completionBlockingActive ||
-        !latestAssistant ||
-        latestAssistant.state !== "complete" ||
-        !this.messageIdByRowId.has(latestAssistant.rowId)
-      ) {
-        return undefined;
+    const retryCandidate =
+      !completionBlockingActive &&
+      latestAssistant?.state === "complete" &&
+      this.messageIdByRowId.has(latestAssistant.rowId)
+        ? latestAssistant
+        : undefined;
+    const retryTurnId = retryCandidate?.turnId;
+    const headerByRowId = new Map<number, TurnHeaderRow>();
+    const latestAssistantRowIdByTurn = new Map<string, number>();
+    let canonicalUserRow: ConversationRow | undefined;
+    for (const row of rows) {
+      if (row.kind === "turnHeader") {
+        headerByRowId.set(row.rowId, row);
+        continue;
       }
-      const headerId = this.turnHeaderRowIdByTurnId.get(latestAssistant.turnId);
-      const header = headerId === undefined ? undefined : rowById.get(headerId);
-      if (header?.kind !== "turnHeader" || header.state === "running") return undefined;
-      const canonicalUserRow = rows.find(
-        (row) =>
-          row.turnId === latestAssistant.turnId &&
-          row.kind === "userInput" &&
-          row.origin === "realUser",
-      );
+      if (row.kind === "userInput") {
+        if (
+          canonicalUserRow === undefined &&
+          row.turnId === retryTurnId &&
+          row.origin === "realUser"
+        ) {
+          canonicalUserRow = row;
+        }
+        continue;
+      }
+      if (row.kind !== "assistantText") continue;
+      const current = latestAssistantRowIdByTurn.get(row.turnId);
+      if (current === undefined || row.rowId > current) {
+        latestAssistantRowIdByTurn.set(row.turnId, row.rowId);
+      }
+    }
+    const headerOfTurn = (turnId: string): TurnHeaderRow | undefined => {
+      const headerId = this.turnHeaderRowIdByTurnId.get(turnId);
+      return headerId === undefined ? undefined : headerByRowId.get(headerId);
+    };
+    const latestRetryable = (() => {
+      if (!retryCandidate) return undefined;
+      const header = headerOfTurn(retryCandidate.turnId);
+      if (header === undefined || header.state === "running") return undefined;
       const canonicalUserEntityId = canonicalUserRow
         ? this.entityIdByRowId.get(canonicalUserRow.rowId)
         : undefined;
       if (!canonicalUserEntityId || !this.editTargetByEntityId.has(canonicalUserEntityId)) {
         return undefined;
       }
-      return latestAssistant;
+      return retryCandidate;
     })();
     const latestEditableEntityId =
       latestEditable === undefined
@@ -1311,45 +1277,43 @@ export class ProductProjection {
     const deltas: ConversationDelta[] = [];
 
     for (const row of rows) {
-      if (row.kind !== "turnHeader" && row.kind !== "userInput" && row.kind !== "assistantText")
-        continue;
-      const nextActions = { ...row.actions };
+      let nextActions: RowActions | undefined | typeof ROW_ACTIONS_UNCHANGED;
       if (row.kind === "turnHeader") {
-        const canRewindFiles =
-          !completionBlockingActive &&
-          prospective.pendingInteractions.length === 0 &&
-          row.state !== "running" &&
-          row.fileChanges?.state === "active";
-        if (canRewindFiles) nextActions.canRewindFiles = true;
-        else delete nextActions.canRewindFiles;
+        nextActions = nextRowActions(
+          row.actions,
+          TURN_HEADER_ACTION_GROUPS,
+          row.state !== "running" && row.fileChanges?.state === "active",
+        );
       } else if (row.kind === "userInput") {
-        if (row.rowId === latestEditableRowId) {
-          nextActions.canEdit = true;
-          nextActions.editDisposition = "rewind";
-        } else {
-          delete nextActions.canEdit;
-          delete nextActions.editDisposition;
-        }
-      } else {
-        if (row.rowId === latestRetryableRowId) nextActions.canRetry = true;
-        else delete nextActions.canRetry;
-        const headerId = this.turnHeaderRowIdByTurnId.get(row.turnId);
-        const header = headerId === undefined ? undefined : rowById.get(headerId);
+        nextActions = nextRowActions(
+          row.actions,
+          USER_INPUT_ACTION_GROUPS,
+          row.rowId === latestEditableRowId,
+        );
+      } else if (row.kind === "assistantText") {
+        const header = headerOfTurn(row.turnId);
         const canFork =
-          !compactActive &&
           row.state === "complete" &&
-          header?.kind === "turnHeader" &&
-          header.state === "completedSuccess" &&
+          header?.state === "completedSuccess" &&
           latestAssistantRowIdByTurn.get(row.turnId) === row.rowId &&
           this.messageIdByRowId.has(row.rowId);
-        if (canFork) nextActions.canFork = true;
-        else delete nextActions.canFork;
+        nextActions = nextRowActions(
+          row.actions,
+          ASSISTANT_TEXT_ACTION_GROUPS,
+          row.rowId === latestRetryableRowId,
+          canFork,
+        );
+      } else {
+        continue;
       }
-      const actions = Object.keys(nextActions).length > 0 ? nextActions : undefined;
-      if (JSON.stringify(actions) === JSON.stringify(row.actions)) continue;
-      const nextRow: ConversationRow = { ...row, actions };
-      if (!actions) delete nextRow.actions;
+      if (nextActions === ROW_ACTIONS_UNCHANGED) continue;
+      const nextRow: ConversationRow = { ...row, actions: nextActions };
+      if (!nextActions) delete nextRow.actions;
       deltas.push({ op: "row.upserted", row: nextRow });
+    }
+    const availability = computeAvailability(availabilityContext);
+    if (JSON.stringify(availability) !== JSON.stringify(prospective.availability)) {
+      deltas.push({ op: "state.updated", patch: { availability } });
     }
     return deltas;
   }
@@ -1420,6 +1384,15 @@ export class ProductProjection {
         return this.onToolCallError(event);
       case SessionEventType.PermissionRequested:
         return this.onPermissionRequested(event);
+      case SessionEventType.PluginInstallRequested:
+        return this.onPluginInstallRequested(event);
+      case SessionEventType.PluginInstallResolved:
+        return this.acceptsActiveModelEvent(event)
+          ? this.settlePermission(
+              String((event.payload as { toolCallId: string }).toolCallId),
+              "running",
+            )
+          : [];
       case SessionEventType.PermissionResolved:
         return this.onPermissionResolved(event);
       case SessionEventType.PermissionDenied:
@@ -1495,6 +1468,8 @@ export class ProductProjection {
         return this.onTurnSteerDeliveryChanged(event);
       case SessionEventType.TurnSteerDispatchChanged:
         return this.onTurnSteerDispatchChanged(event);
+      case SessionEventType.TurnSteerEditLockChanged:
+        return this.onTurnSteerEditLockChanged(event);
       case SessionEventType.TurnSteerDrained:
         return this.onTurnSteerDrained(event);
       case SessionEventType.TurnSteerDiscarded:
@@ -1525,6 +1500,8 @@ export class ProductProjection {
         return this.onTargetVerification(event);
       case SessionEventType.SessionForked:
         return this.onSessionForked(event);
+      case SessionEventType.WorktreeCreated:
+        return this.onWorktreeCreated(event);
       case SessionEventType.RewindTriggered:
         return this.onRewindTriggered(event);
       case SessionEventType.BackgroundTaskStarted:
@@ -1577,7 +1554,9 @@ export class ProductProjection {
       });
     }
     const pendingInteractions = this.snapshot.pendingInteractions.filter(
-      (interaction) => interaction.payload.kind !== "workspaceHookReview",
+      (interaction) =>
+        interaction.payload.kind !== "workspaceHookReview" &&
+        interaction.payload.kind !== "pluginInstall",
     );
     if (pendingInteractions.length !== this.snapshot.pendingInteractions.length) {
       // reviewFlowId/generation 只在单个 Runtime controller 内单调。
@@ -2060,6 +2039,14 @@ export class ProductProjection {
     // 生成“正在使用”marker。思考深度变化只更新 config.thought，不是模型身份变化。
     // Bug 背景：旧实现在 onModelSelected（切换动作时）即落 marker，草稿态预热会话
     // 切一次模型就会在首条消息上方挂出 [modelChange]。
+    if (this.pendingWorktreeCreated) {
+      const pending = this.pendingWorktreeCreated;
+      this.pendingWorktreeCreated = null;
+      deltas.push({
+        op: "row.appended",
+        row: this.worktreeCreatedRow(pending.event, turnId, pending.payload, "lightBoundary"),
+      });
+    }
     const config = this.snapshot.config;
     const hasModel = config.provider !== "" && config.model !== "";
     if (hasModel && this.lastTurnModel.kind === "sourceLess") {
@@ -2144,6 +2131,9 @@ export class ProductProjection {
         kind: "userInput",
         text: fact.input,
         origin: fact.origin,
+        ...(fact.inputOrigin ? { inputOrigin: fact.inputOrigin } : {}),
+        ...(fact.conversationQuotes ? { conversationQuotes: fact.conversationQuotes } : {}),
+        ...userInputSubmittedConfig(fact),
         ...(fact.source ? { source: structuredClone(fact.source) } : {}),
         ...(fact.sourceCommandId ? { sourceCommandId: fact.sourceCommandId } : {}),
         ...(rootSourceCommandId ? { rootSourceCommandId } : {}),
@@ -2167,6 +2157,8 @@ export class ProductProjection {
               intent: {
                 kind: fact.intentKind,
                 text: fact.intentText,
+                ...(fact.inputOrigin ? { inputOrigin: fact.inputOrigin } : {}),
+                ...(fact.conversationQuotes ? { conversationQuotes: fact.conversationQuotes } : {}),
                 ...cloneInputPresentationMetadata(fact),
                 ...(fact.sourceCommandId ? { sourceCommandId: fact.sourceCommandId } : {}),
                 ...(fact.clientId ? { clientId: fact.clientId } : {}),
@@ -2805,7 +2797,8 @@ export class ProductProjection {
 
   private onAssistantFeedbackUpdated(event: SessionEvent): ConversationDelta[] {
     const payload = event.payload as AssistantFeedbackUpdatedPayload;
-    const row = this.snapshot.rows.window.find(
+    // 一条消息有多个文字块时，live 与冷恢复都是一块一行；UI 从最后一个文字行读反馈。
+    const row = this.snapshot.rows.window.findLast(
       (candidate): candidate is AssistantTextRow =>
         candidate.kind === "assistantText" && candidate.entityId === payload.entityId,
     );
@@ -2900,7 +2893,9 @@ export class ProductProjection {
     const pendingInteractions = this.snapshot.pendingInteractions.filter(
       (interaction) =>
         !(
-          (interaction.payload.kind === "permission" || interaction.payload.kind === "userInput") &&
+          (interaction.payload.kind === "permission" ||
+            interaction.payload.kind === "userInput" ||
+            interaction.payload.kind === "pluginInstall") &&
           typeof interaction.payload.toolCallId === "string" &&
           closedToolCallIds.has(interaction.payload.toolCallId)
         ),
@@ -3247,15 +3242,56 @@ export class ProductProjection {
 
   // ── 权限交互（阻塞交互 → 状态）──
 
+  private onPluginInstallRequested(event: SessionEvent): ConversationDelta[] {
+    // 旧 turn 的异步目录解析/确认收尾不能覆盖新 turn 的交互投影。
+    if (!this.acceptsActiveModelEvent(event)) return [];
+    const payload = event.payload as { interactionId: string; request: unknown };
+    const request = pluginInstallRequestPayloadSchema.parse(payload.request);
+    const row = this.findToolRow(request.toolCallId);
+    const interaction: PendingInteraction = {
+      interactionId: payload.interactionId,
+      kind: "pluginInstall",
+      anchorRowId: row?.rowId ?? null,
+      createdAt: this.ms(event),
+      payload: request,
+    };
+    return [
+      ...(row
+        ? [
+            {
+              op: "row.upserted" as const,
+              row: {
+                ...row,
+                status: "pendingApproval" as const,
+                approvalInteractionId: interaction.interactionId,
+              },
+            },
+          ]
+        : []),
+      {
+        op: "state.updated",
+        patch: {
+          pendingInteractions: [
+            ...this.snapshot.pendingInteractions.filter(
+              (item) => item.interactionId !== interaction.interactionId,
+            ),
+            interaction,
+          ],
+        },
+      },
+    ];
+  }
+
   private onPermissionRequested(event: SessionEvent): ConversationDelta[] {
     const payload = event.payload as PermissionRequestedPayload;
     const toolCallId = String(payload.toolCallId);
     const interactionId = payload.requestId ?? `perm-${toolCallId}`;
-    const interaction = this.createPendingInteractionFromPermissionEvent(
+    const interaction = createPendingInteractionFromPermissionEvent(
       event,
       payload,
       toolCallId,
       interactionId,
+      this.toolRowIdByCallId.get(toolCallId) ?? null,
     );
     const deltas: ConversationDelta[] = [];
     const row = this.findToolRow(toolCallId);
@@ -3276,126 +3312,6 @@ export class ProductProjection {
       },
     });
     return deltas;
-  }
-
-  private createPendingInteractionFromPermissionEvent(
-    event: SessionEvent,
-    payload: PermissionRequestedPayload,
-    toolCallId: string,
-    interactionId: string,
-  ): PendingInteraction {
-    if (isAskUserQuestionToolName(payload.toolName)) {
-      // AskUserQuestion 的 permission_requested 只是 runtime 等待态；
-      // v4 UI 需要结构化 questions 才能回填 answers，而不是 Allow/Deny 权限弹窗。
-      return {
-        interactionId,
-        kind: "userInput",
-        anchorRowId: this.toolRowIdByCallId.get(toolCallId) ?? null,
-        createdAt: this.ms(event),
-        payload: {
-          kind: "userInput",
-          prompt: payload.reason,
-          freeText: true,
-          toolCallId,
-          toolName: payload.toolName,
-          traceId: event.traceId,
-          input: payload.input,
-          schema: { toolName: payload.toolName },
-          questions: readAskUserQuestionPayloadQuestions(payload.input),
-          ...(payload.origin ? { origin: payload.origin } : {}),
-        },
-      };
-    }
-    if (isExitPlanModeToolName(payload.toolName)) {
-      // ExitPlanMode 复用 userInput/elicitation 通道承载计划审批反馈；
-      // 普通 permission payload 无法表达 approve/custom feedback 的业务语义。
-      return {
-        interactionId,
-        kind: "userInput",
-        anchorRowId: this.toolRowIdByCallId.get(toolCallId) ?? null,
-        createdAt: this.ms(event),
-        payload: {
-          kind: "userInput",
-          prompt: payload.reason,
-          freeText: true,
-          toolCallId,
-          toolName: payload.toolName,
-          traceId: event.traceId,
-          input: payload.input,
-          schema: { interaction: "plan_approval", toolName: payload.toolName },
-          questions: [createExitPlanModeApprovalQuestion(payload.reason)],
-          ...(payload.origin ? { origin: payload.origin } : {}),
-        },
-      };
-    }
-    const askDisplay = toProtocolToolCallDisplay(payload.display);
-    return {
-      interactionId,
-      kind: "permission",
-      anchorRowId: this.toolRowIdByCallId.get(toolCallId) ?? null,
-      createdAt: this.ms(event),
-      payload: {
-        kind: "permission",
-        toolCallId,
-        toolName: payload.toolName,
-        summary: payload.reason,
-        detail: payload.input,
-        freeText: true,
-        ...(payload.fullAccessSupported === true && !payload.origin && !payload.optionsPolicy
-          ? {
-              fullAccessOption: {
-                optionId: PERMISSION_FULL_ACCESS_OPTION_ID,
-                label: "Full access",
-                kind: "custom" as const,
-                response: { decision: "deny" as const, reason: "Full access requires V4 approval" },
-              },
-            }
-          : {}),
-        ...(payload.origin ? { origin: payload.origin } : {}),
-        ...(askDisplay ? { display: askDisplay } : {}),
-        options: [
-          ...buildProtocolPermissionOptions({
-            input: payload.input,
-            suggestedPermissionUpdates: payload.suggestedPermissionUpdates,
-            ...(payload.optionsPolicy ? { optionsPolicy: payload.optionsPolicy } : {}),
-            toolName: payload.toolName,
-          }).map((option) => ({
-            optionId:
-              option.kind === "allow_once"
-                ? "allowOnce"
-                : option.kind === "allow_always"
-                  ? "allowAlways"
-                  : option.optionId,
-            label: option.name,
-            // 会话免确认的 kind 映到闭集里的 allowAlways（排序槽位 / 样式与 always allow 同），
-            // optionId 原样 allowSession——broker 靠它精确命中，GUI 靠 name 本地化。
-            kind:
-              option.kind === "allow_once"
-                ? ("allowOnce" as const)
-                : option.kind === "allow_always" ||
-                    option.kind === SESSION_ALLOW_PERMISSION_OPTION_KIND
-                  ? ("allowAlways" as const)
-                  : ("deny" as const),
-            response: option.response,
-          })),
-          // workflow Refine 只在 v4 投放（legacy 选项列表刻意不含，见 session-mapper 注释）。
-          // 静态 response 是普通 deny：任何不认识该
-          // optionId 的消费面（无 freeText 的应答）都退化为拒绝，反馈升级只发生在
-          // interaction-broker 对 freeText 的特判里。
-          ...(payload.toolName === CREATE_WORKFLOW_TOOL_NAME ||
-          payload.toolName === AMEND_WORKFLOW_TOOL_NAME
-            ? [
-                {
-                  optionId: WORKFLOW_REFINE_PERMISSION_OPTION_ID,
-                  label: "Refine",
-                  kind: "custom" as const,
-                  response: { decision: "deny" as const, reason: "Denied" },
-                },
-              ]
-            : []),
-        ],
-      },
-    };
   }
 
   private onPermissionResolved(event: SessionEvent): ConversationDelta[] {
@@ -3510,7 +3426,9 @@ export class ProductProjection {
     const remaining = this.snapshot.pendingInteractions.filter(
       (item) =>
         !(
-          (item.payload.kind === "permission" || item.payload.kind === "userInput") &&
+          (item.payload.kind === "permission" ||
+            item.payload.kind === "userInput" ||
+            item.payload.kind === "pluginInstall") &&
           item.payload.toolCallId === toolCallId
         ),
     );
@@ -3602,6 +3520,17 @@ export class ProductProjection {
               ? { state: "steering" }
               : { state: "notRequested" },
       dispatch: { state: "queued" },
+      ...(existing?.editLock ? { editLock: existing.editLock } : {}),
+      ...(payload.intent?.inputOrigin
+        ? { inputOrigin: payload.intent.inputOrigin }
+        : existing?.inputOrigin
+          ? { inputOrigin: existing.inputOrigin }
+          : {}),
+      ...(payload.intent?.conversationQuotes
+        ? { conversationQuotes: payload.intent.conversationQuotes }
+        : existing?.conversationQuotes
+          ? { conversationQuotes: existing.conversationQuotes }
+          : {}),
       ...(payload.toolDisallowlist ? { toolDisallowlist: [...payload.toolDisallowlist] } : {}),
       ...((payload.automationId ?? existing?.automationId)
         ? { automationId: payload.automationId ?? existing?.automationId }
@@ -3622,6 +3551,26 @@ export class ProductProjection {
       {
         op: "state.updated",
         patch: this.queuePatch({ ...this.snapshot.queue, items }),
+      },
+    ];
+  }
+
+  private onTurnSteerEditLockChanged(event: SessionEvent): ConversationDelta[] {
+    const payload = event.payload as TurnSteerEditLockChangedPayload;
+    if (!this.snapshot.queue.items.some((item) => item.queueItemId === payload.pendingInputId)) {
+      return [];
+    }
+    return [
+      {
+        op: "state.updated",
+        patch: this.queuePatch({
+          ...this.snapshot.queue,
+          items: this.snapshot.queue.items.map((item) => {
+            if (item.queueItemId !== payload.pendingInputId) return item;
+            const { editLock: _released, ...unlocked } = item;
+            return payload.editLock ? { ...unlocked, editLock: { ...payload.editLock } } : unlocked;
+          }),
+        }),
       },
     ];
   }
@@ -3759,9 +3708,14 @@ export class ProductProjection {
       const row = {
         ...this.rowBase(event, productTurnId, entityId),
         kind: "userInput" as const,
-        text: item.text,
+        text: item.intent?.conversationQuotes ? (item.intent.text ?? item.text) : item.text,
         origin: "realUser" as const,
         ...(delivery === "guide" ? { guided: true as const } : {}),
+        ...(item.intent?.inputOrigin ? { inputOrigin: item.intent.inputOrigin } : {}),
+        ...(item.intent?.conversationQuotes
+          ? { conversationQuotes: item.intent.conversationQuotes }
+          : {}),
+        ...userInputSubmittedConfig(item.intent),
         ...(item.intent?.sourceCommandId ? { sourceCommandId: item.intent.sourceCommandId } : {}),
         ...(rootSourceCommandId ? { rootSourceCommandId } : {}),
         ...(item.intent?.clientId ? { clientId: item.intent.clientId } : {}),
@@ -3781,6 +3735,10 @@ export class ProductProjection {
               intent: {
                 kind: item.intent?.kind === "sendGoalCommand" ? "sendGoalCommand" : "sendText",
                 text: item.intent?.text ?? item.text,
+                ...(item.intent?.inputOrigin ? { inputOrigin: item.intent.inputOrigin } : {}),
+                ...(item.intent?.conversationQuotes
+                  ? { conversationQuotes: item.intent.conversationQuotes }
+                  : {}),
                 ...cloneInputPresentationMetadata(item.intent),
                 ...(item.intent?.sourceCommandId
                   ? { sourceCommandId: item.intent.sourceCommandId }
@@ -3975,13 +3933,12 @@ export class ProductProjection {
       ...this.snapshot.config,
       followupMode: mode,
     };
-    const context = this.deriveContext({});
+    const context = availabilityContextOf(this.snapshot);
     return [
       {
         op: "state.updated",
         patch: {
           config: nextConfig,
-          availability: computeAvailability(context),
           inputRouting: computeInputRouting(context, mode),
         },
       },
@@ -4028,12 +3985,12 @@ export class ProductProjection {
       {
         op: "state.updated",
         patch: {
-          ...(payload.permissionGrant
+          ...(payload.permissionGrant && (mode === "guarded" || mode === "yolo")
             ? this.queuePatch({
                 ...this.snapshot.queue,
                 items: this.snapshot.queue.items.map((item) =>
                   payload.permissionGrant!.queueItemIds.includes(item.queueItemId)
-                    ? { ...item, mode: "yolo" as const }
+                    ? { ...item, mode }
                     : item,
                 ),
               })
@@ -4175,6 +4132,14 @@ export class ProductProjection {
     );
 
     const childSessionIds = [...latestRowByChildId.keys()];
+    for (const childId of this.liveSubagentStopControlByChildId.keys()) {
+      if (
+        !latestRowByChildId.has(childId) ||
+        latestRowByChildId.get(childId)?.status !== "running"
+      ) {
+        this.liveSubagentStopControlByChildId.delete(childId);
+      }
+    }
     const running: RunningSubagentSummary[] = [];
     for (const [childSessionId, row] of latestRowByChildId) {
       if (row.status !== "running") continue;
@@ -4182,6 +4147,9 @@ export class ProductProjection {
       const title = previousItem?.title || row.summaryText.trim() || row.subagentType;
       running.push({
         childSessionId,
+        ...(this.liveSubagentStopControlByChildId.get(childSessionId)
+          ? { stopControl: this.liveSubagentStopControlByChildId.get(childSessionId) }
+          : {}),
         agentId: row.entityId,
         ...(row.parentToolCallId ? { toolCallId: row.parentToolCallId } : {}),
         subagentType: row.subagentType,
@@ -4281,6 +4249,15 @@ export class ProductProjection {
     const existing = this.findSubagentLifecycleRow(agentId, payload, event);
     if (existing) this.subagentRowIdByAgentId.set(agentId, existing.rowId);
     const childSessionId = this.stringPayload(payload, "childSessionId");
+    const taskId = this.stringPayload(payload, "taskId");
+    const executionId = this.stringPayload(payload, "executionId");
+    if (childSessionId) {
+      if (!this.hydrationAccumulator && taskId && executionId) {
+        this.liveSubagentStopControlByChildId.set(childSessionId, { taskId, executionId });
+      } else {
+        this.liveSubagentStopControlByChildId.delete(childSessionId);
+      }
+    }
     const parentToolCallId = this.stringPayload(payload, "parentToolCallId");
     const resumedBackgroundWork = this.resumedSubagentBackgroundWorkDelta(
       event,
@@ -4402,6 +4379,15 @@ export class ProductProjection {
     const payload = event.payload as Record<string, unknown>;
     const agentId = this.subagentAgentId(payload, event);
     const existing = this.findSubagentLifecycleRow(agentId, payload, event);
+    const stoppedChildSessionId =
+      this.stringPayload(payload, "childSessionId") ?? existing?.childSessionId;
+    const executionId = this.stringPayload(payload, "executionId");
+    const liveControl = stoppedChildSessionId
+      ? this.liveSubagentStopControlByChildId.get(stoppedChildSessionId)
+      : undefined;
+    // 同一 child 恢复后会复用 row；旧执行的迟到终态不能清除新执行的控制能力。
+    if (executionId && liveControl && executionId !== liveControl.executionId) return [];
+    if (stoppedChildSessionId) this.liveSubagentStopControlByChildId.delete(stoppedChildSessionId);
     const parentToolCallId = this.stringPayload(payload, "parentToolCallId");
     const status = this.mapSubagentStatus(this.stringPayload(payload, "status"));
     const summaryText =
@@ -4941,11 +4927,11 @@ export class ProductProjection {
           verifications: [],
           iterations: [],
         };
-        return [{ op: "state.updated", patch: this.goalPatch(goal) }];
+        return [{ op: "state.updated", patch: { goal } }];
       }
       case "cleared": {
         if (!this.snapshot.goal) return [];
-        return [{ op: "state.updated", patch: this.goalPatch(null) }];
+        return [{ op: "state.updated", patch: { goal: null } }];
       }
       default: {
         // status_updated / run_started / run_finished / usage_accounted / summary_updated：
@@ -4972,7 +4958,7 @@ export class ProductProjection {
         ) {
           return [];
         }
-        return [{ op: "state.updated", patch: this.goalPatch(nextGoal) }];
+        return [{ op: "state.updated", patch: { goal: nextGoal } }];
       }
     }
   }
@@ -5195,7 +5181,7 @@ export class ProductProjection {
             nextGoal,
             heldQueue,
           )
-        : this.goalPatch(nextGoal),
+        : { goal: nextGoal },
     });
     return deltas;
   }
@@ -5262,68 +5248,74 @@ export class ProductProjection {
     return [{ op: "row.appended", row }];
   }
 
+  // ── worktree marker（受管 worktree 创建结果，docs/git/worktree.md §6.6.4）──
+
+  private onWorktreeCreated(event: SessionEvent): ConversationDelta[] {
+    const payload = event.payload as WorktreeCreatedPayload;
+    if (this.turnHeaderRowIdByTurnId.size === 0) {
+      this.pendingWorktreeCreated = { event, payload };
+      return [];
+    }
+    return [
+      {
+        op: "row.appended",
+        row: this.worktreeCreatedRow(event, this.turnIdOf(event), payload, "turnTailBoundary"),
+      },
+    ];
+  }
+
+  private worktreeCreatedRow(
+    event: SessionEvent,
+    turnId: string,
+    payload: WorktreeCreatedPayload,
+    lane: "lightBoundary" | "turnTailBoundary",
+  ): TimelineMarkerRow {
+    return {
+      ...this.rowBase(event, turnId, `worktree-created:${payload.path}`),
+      kind: "timelineMarker",
+      lane,
+      marker: {
+        type: "worktreeCreated",
+        path: payload.path,
+        sha: payload.sha,
+        ref: payload.ref,
+        output: payload.output,
+      },
+    };
+  }
+
   // ── 内部工具 ──
 
-  // goal 传 undefined = 不动 goal；传 null/对象 = 随本 patch 一并替换（availability 同源派生）。
+  // goal 传 undefined = 不动 goal；传 null/对象 = 随本 patch 一并替换。
   // queue 传 undefined = 不动 queue；held 派生（heldQueueInputRequiresChoice）依赖
-  // queue.items.length + autoDrain，所以任何 control/goal/queue 变化都从同一处重算 A 区。
+  // queue.items.length + autoDrain，所以 control/queue 变化时同步重算 inputRouting。
+  // availability 不在这里算：它在物化时从本事件归约后的完整状态派生（materializeCommandRowActions）。
   private controlPatch(
     control: Partial<SessionControl>,
     goal?: GoalState | null,
     queue?: ConversationSnapshot["queue"],
   ): StatePatch {
     const next: SessionControl = { ...this.snapshot.control, ...control };
-    const nextGoal = goal === undefined ? this.snapshot.goal : goal;
-    const nextQueue = queue ?? this.snapshot.queue;
-    const context = {
-      phase: next.phase,
-      goalStatus: nextGoal?.status ?? null,
-      // compacting 不是独立 phase（封闭枚举），从 activeWorks 派生。
-      compacting: next.activeWorks.some((work) => work.kind === "compact"),
-      goalVerifying: next.activeWorks.some((work) => work.kind === "goalVerifier"),
-      queueLength: nextQueue.items.length,
-      autoDrain: nextQueue.autoDrain,
-    };
+    const context = availabilityContextOf({
+      control: next,
+      goal: goal === undefined ? this.snapshot.goal : goal,
+      queue: queue ?? this.snapshot.queue,
+      pendingInteractions: this.snapshot.pendingInteractions,
+    });
     return {
       control: next,
       ...(goal === undefined ? {} : { goal }),
       ...(queue === undefined ? {} : { queue }),
-      availability: computeAvailability(context),
       inputRouting: computeInputRouting(context, this.snapshot.config.followupMode),
     };
   }
 
-  // goal 单独变化时的 patch（availability 与 goal 同源，phase/activeWorks 不变）。
-  private goalPatch(goal: GoalState | null): StatePatch {
-    return {
-      goal,
-      availability: computeAvailability(this.deriveContext({ goal })),
-    };
-  }
-
-  // queue 单独变化时的 patch：queue 长度/autoDrain 影响 held 派生 → 同步重算 A 区。
+  // queue 单独变化时的 patch：queue 长度/autoDrain 影响 held 派生 → 同步重算 inputRouting。
   private queuePatch(queue: ConversationSnapshot["queue"]): StatePatch {
-    const context = this.deriveContext({ queue });
+    const context = availabilityContextOf({ ...this.snapshot, queue });
     return {
       queue,
-      availability: computeAvailability(context),
       inputRouting: computeInputRouting(context, this.snapshot.config.followupMode),
-    };
-  }
-
-  private deriveContext(overrides: {
-    goal?: GoalState | null;
-    queue?: ConversationSnapshot["queue"];
-  }) {
-    const goal = overrides.goal === undefined ? this.snapshot.goal : overrides.goal;
-    const queue = overrides.queue ?? this.snapshot.queue;
-    return {
-      phase: this.snapshot.control.phase,
-      goalStatus: goal?.status ?? null,
-      compacting: this.snapshot.control.activeWorks.some((work) => work.kind === "compact"),
-      goalVerifying: this.snapshot.control.activeWorks.some((work) => work.kind === "goalVerifier"),
-      queueLength: queue.items.length,
-      autoDrain: queue.autoDrain,
     };
   }
 
@@ -5588,7 +5580,8 @@ export class ProductProjection {
     deltas: readonly ConversationDelta[],
   ): void {
     if (deltas.some((delta) => delta.op === "row.removed")) {
-      this.rowIndexById = new Map(
+      // 重建的索引直接用 TransactionalMap：之后的原子事件共享它，而不是先退回普通 Map 再复制一次。
+      this.rowIndexById = new TransactionalMap<number, number>(
         this.snapshot.rows.window.map((row, index) => [row.rowId, index]),
       );
       return;
@@ -5664,99 +5657,4 @@ export class ProductProjection {
         return "failed";
     }
   }
-}
-
-function isAskUserQuestionToolName(value: string | undefined): boolean {
-  return value === "AskUserQuestion";
-}
-
-function stringifyToolInput(input: unknown): string {
-  try {
-    return JSON.stringify(input ?? {}) ?? "{}";
-  } catch {
-    return "{}";
-  }
-}
-
-function isExitPlanModeToolName(value: string | undefined): boolean {
-  return value === "ExitPlanMode";
-}
-
-function createExitPlanModeApprovalQuestion(reason: string): UserInputQuestionPayload {
-  return {
-    question: reason,
-    header: "Plan",
-    options: [
-      {
-        value: "approve",
-        label: "Approve",
-        description: "Exit plan mode and start implementation.",
-      },
-    ],
-  };
-}
-
-function readAskUserQuestionPayloadQuestions(input: unknown): UserInputQuestionPayload[] {
-  const rawQuestions = readRawAskUserQuestions(input);
-  return rawQuestions
-    .map(normalizeAskUserQuestionPayloadQuestion)
-    .filter((question): question is UserInputQuestionPayload => question !== null);
-}
-
-function readRawAskUserQuestions(input: unknown): unknown[] {
-  if (!isPlainRecord(input)) {
-    return [];
-  }
-  if (Array.isArray(input.questions)) {
-    return input.questions;
-  }
-  return typeof input.question === "string" && Array.isArray(input.options) ? [input] : [];
-}
-
-function normalizeAskUserQuestionPayloadQuestion(value: unknown): UserInputQuestionPayload | null {
-  if (!isPlainRecord(value)) {
-    return null;
-  }
-  const question = nonEmptyString(value.question);
-  const header = nonEmptyString(value.header) ?? question;
-  const rawOptions = Array.isArray(value.options) ? value.options : [];
-  const options = rawOptions
-    .map(normalizeAskUserQuestionPayloadOption)
-    .filter((option): option is UserInputQuestionPayload["options"][number] => option !== null);
-  if (!question || !header || options.length === 0) {
-    return null;
-  }
-  return {
-    question,
-    header,
-    options,
-    ...(value.multiSelect === true ? { multiSelect: true } : {}),
-  };
-}
-
-function normalizeAskUserQuestionPayloadOption(
-  value: unknown,
-): UserInputQuestionPayload["options"][number] | null {
-  if (!isPlainRecord(value)) {
-    return null;
-  }
-  const label = nonEmptyString(value.label) ?? nonEmptyString(value.value);
-  const optionValue = nonEmptyString(value.value) ?? label;
-  if (!label || !optionValue) {
-    return null;
-  }
-  return {
-    value: optionValue,
-    label,
-    ...(typeof value.description === "string" ? { description: value.description } : {}),
-    ...(typeof value.preview === "string" ? { preview: value.preview } : {}),
-  };
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
 }

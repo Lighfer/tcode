@@ -1,128 +1,48 @@
+import type { SQLInputValue } from "node:sqlite";
 import type { AccessMode } from "../share/shareWire.js";
 import type { HubDatabase } from "./database.js";
+import {
+  SUMMARY_COLUMNS,
+  toManagedSummary,
+  toRecord,
+  toSummaryFields,
+  type NewPreparation,
+  type ShareArtifactRecord,
+  type ShareConfirmation,
+  type ShareManagedCursor,
+  type ShareManagedRow,
+  type ShareManagedSummary,
+  type ShareRecord,
+  type ShareRow,
+  type ShareStatus,
+  type ShareSummary,
+  type ShareSummaryFields,
+  type ShareSummaryRow,
+} from "./shareRecords.js";
 
-export type ShareStatus = "preparing" | "confirmed";
-
-export interface ShareRecord {
-  id: string;
-  code: string;
-  ownerId: string;
-  clientRequestId: string;
-  title: string;
-  accessMode: AccessMode;
-  payloadSha256: string;
-  artifactCount: number;
-  status: ShareStatus;
-  rowsJson: string | null;
-  contentBlocksJson: string | null;
-  contentBlocksSha256: string | null;
-  projectionSha256: string | null;
-  artifactSetSha256: string | null;
-  createdAt: number;
-  confirmedAt: number | null;
-  /** 准备阶段是确认期限，确认后是分享有效期。 */
-  expiresAt: number;
-  /** 创建分享时发布请求的连接 IP；升级前的分享、取不到或非法的来源为 null。 */
-  publisherIp: string | null;
-}
-
-export interface ShareArtifactRecord {
-  artifactId: string;
-  sizeBytes: number;
-  descriptorJson: string;
-}
-
-interface ShareSummary extends Omit<ShareRecord, "rowsJson" | "contentBlocksJson"> {
-  uploadedArtifacts: number;
-}
-
-interface ShareRow {
-  id: string;
-  code: string;
-  owner_id: string;
-  client_request_id: string;
-  title: string;
-  access_mode: AccessMode;
-  payload_sha256: string;
-  artifact_count: number;
-  status: ShareStatus;
-  rows_json: string | null;
-  content_blocks_json: string | null;
-  content_blocks_sha256: string | null;
-  projection_sha256: string | null;
-  artifact_set_sha256: string | null;
-  created_at: number;
-  confirmed_at: number | null;
-  expires_at: number;
-  publisher_ip: string | null;
-}
-
-/** 不含分享正文（rows_json）与内容块（content_blocks_json）的列；两者单条最大 32 MB。 */
-type ShareSummaryRow = Omit<ShareRow, "rows_json" | "content_blocks_json">;
-
-function toSummaryFields(
-  row: ShareSummaryRow,
-): Omit<ShareRecord, "rowsJson" | "contentBlocksJson"> {
-  return {
-    id: row.id,
-    code: row.code,
-    ownerId: row.owner_id,
-    clientRequestId: row.client_request_id,
-    title: row.title,
-    accessMode: row.access_mode,
-    payloadSha256: row.payload_sha256,
-    artifactCount: row.artifact_count,
-    status: row.status,
-    contentBlocksSha256: row.content_blocks_sha256,
-    projectionSha256: row.projection_sha256,
-    artifactSetSha256: row.artifact_set_sha256,
-    createdAt: row.created_at,
-    confirmedAt: row.confirmed_at,
-    expiresAt: row.expires_at,
-    publisherIp: row.publisher_ip,
-  };
-}
-
-function toRecord(row: ShareRow): ShareRecord {
-  return {
-    ...toSummaryFields(row),
-    rowsJson: row.rows_json,
-    contentBlocksJson: row.content_blocks_json,
-  };
-}
-
-type NewPreparation = Pick<
+export type {
+  ShareArtifactRecord,
+  ShareManagedCursor,
+  ShareManagedSummary,
   ShareRecord,
-  | "id"
-  | "code"
-  | "ownerId"
-  | "clientRequestId"
-  | "title"
-  | "accessMode"
-  | "payloadSha256"
-  | "artifactCount"
-  | "createdAt"
-  | "expiresAt"
-> & {
-  /** 已规范化的连接 IP；调用方不提供时按未知来源记为 null。 */
-  publisherIp?: string | null;
+  ShareStatus,
+  ShareSummaryFields,
 };
 
-interface ShareConfirmation {
-  rowsJson: string;
-  contentBlocksJson?: string | null;
-  contentBlocksSha256?: string | null;
-  projectionSha256: string;
-  artifactSetSha256: string;
-  confirmedAt: number;
-  expiresAt: number;
-}
-
+/** 分享元信息、正文载荷与附件索引的 SQLite 存储。 */
 export class ShareStore {
   constructor(private readonly db: HubDatabase) {}
 
   findById(id: string): ShareRecord | undefined {
     return this.findOne("id", id);
+  }
+
+  /** 只读取摘要列，不读取可能高达 32 MB 的正文与内容块，供设备自助管理接口使用。 */
+  findSummaryById(id: string): ShareSummaryFields | undefined {
+    const row = this.db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM shares WHERE id = ?`).get(id) as
+      | ShareSummaryRow
+      | undefined;
+    return row ? toSummaryFields(row) : undefined;
   }
 
   findByCode(code: string): ShareRecord | undefined {
@@ -147,8 +67,8 @@ export class ShareStore {
     this.db
       .prepare(
         `INSERT INTO shares (id, code, owner_id, client_request_id, title, access_mode,
-           payload_sha256, artifact_count, status, created_at, expires_at, publisher_ip)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'preparing', ?, ?, ?)`,
+           payload_sha256, artifact_count, status, created_at, expires_at, publisher_ip, ttl_ms, source_session_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'preparing', ?, ?, ?, ?, ?)`,
       )
       .run(
         preparation.id,
@@ -162,6 +82,8 @@ export class ShareStore {
         preparation.createdAt,
         preparation.expiresAt,
         preparation.publisherIp ?? null,
+        preparation.ttlMs ?? null,
+        preparation.sourceSessionId ?? null,
       );
   }
 
@@ -244,14 +166,101 @@ export class ShareStore {
   listConfirmed(): ShareSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT id, code, owner_id, client_request_id, title, access_mode, payload_sha256, artifact_count,
-           status, content_blocks_sha256, projection_sha256, artifact_set_sha256,
-           created_at, confirmed_at, expires_at, publisher_ip,
+        `SELECT ${SUMMARY_COLUMNS},
            (SELECT COUNT(*) FROM share_artifacts WHERE share_id = shares.id) AS uploaded
          FROM shares WHERE status = 'confirmed' ORDER BY confirmed_at DESC`,
       )
       .all() as unknown as Array<ShareSummaryRow & { uploaded: number }>;
     return rows.map((row) => ({ ...toSummaryFields(row), uploadedArtifacts: row.uploaded }));
+  }
+
+  /**
+   * 按所有者分页查询未过期的已确认分享（含生效中与已撤销），严格对齐覆盖索引 shares_owner_mine。
+   * 仅读取索引内列并多取 1 行用于判断是否有下一页，避免回表触碰 rows_json 溢出页。
+   */
+  listByOwner(options: {
+    ownerId: string;
+    now: number;
+    limit: number;
+    cursor?: ShareManagedCursor;
+  }): ShareManagedSummary[] {
+    const fetchLimit = options.limit + 1;
+    const rows = options.cursor
+      ? (this.db
+          .prepare(
+            `SELECT id, code, title, access_mode, confirmed_at, expires_at, revoked_at, source_session_id
+             FROM shares
+             WHERE owner_id = ? AND status = 'confirmed' AND expires_at > ?
+               AND confirmed_at <= ? AND (confirmed_at < ? OR id < ?)
+             ORDER BY confirmed_at DESC, id DESC
+             LIMIT ?`,
+          )
+          .all(
+            options.ownerId,
+            options.now,
+            options.cursor.confirmedAt,
+            options.cursor.confirmedAt,
+            options.cursor.id,
+            fetchLimit,
+          ) as unknown as ShareManagedRow[])
+      : (this.db
+          .prepare(
+            `SELECT id, code, title, access_mode, confirmed_at, expires_at, revoked_at, source_session_id
+             FROM shares
+             WHERE owner_id = ? AND status = 'confirmed' AND expires_at > ?
+             ORDER BY confirmed_at DESC, id DESC
+             LIMIT ?`,
+          )
+          .all(options.ownerId, options.now, fetchLimit) as unknown as ShareManagedRow[]);
+    return rows.map(toManagedSummary);
+  }
+
+  /** 更新设备所有分享的访问模式与/或过期时间；不改写创建时的 ttl_ms，保持重放幂等。 */
+  updateManaged(
+    id: string,
+    ownerId: string,
+    patch: { accessMode?: AccessMode; expiresAt?: number },
+  ): boolean {
+    const sets: string[] = [];
+    const params: SQLInputValue[] = [];
+    if (patch.accessMode !== undefined) {
+      sets.push("access_mode = ?");
+      params.push(patch.accessMode);
+    }
+    if (patch.expiresAt !== undefined) {
+      sets.push("expires_at = ?");
+      params.push(patch.expiresAt);
+    }
+    if (sets.length === 0) return false;
+    params.push(id, ownerId);
+    const result = this.db
+      .prepare(
+        `UPDATE shares SET ${sets.join(", ")} WHERE id = ? AND owner_id = ? AND status = 'confirmed'`,
+      )
+      .run(...params);
+    return Number(result.changes) > 0;
+  }
+
+  /** 幂等软撤销：保留记录与附件文件以便恢复，首次撤销记录 revoked_at。 */
+  revoke(id: string, ownerId: string, now: number): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE shares SET revoked_at = COALESCE(revoked_at, ?)
+         WHERE id = ? AND owner_id = ? AND status = 'confirmed'`,
+      )
+      .run(now, id, ownerId);
+    return Number(result.changes) > 0;
+  }
+
+  /** 幂等恢复已撤销分享，不改变既有 expires_at。 */
+  restore(id: string, ownerId: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE shares SET revoked_at = NULL
+         WHERE id = ? AND owner_id = ? AND status = 'confirmed'`,
+      )
+      .run(id, ownerId);
+    return Number(result.changes) > 0;
   }
 
   /** 已确认分享的数量。概览只需要计数，不得为此读取分享内容。 */

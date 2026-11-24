@@ -24,6 +24,8 @@ interface RemoteWorkspaceSessionState {
   // 之前只按 workspacePath 建索引，同路径不同远端会互相覆盖。
   // 这里补充 workspaceIdentity -> session 的映射，保证远程会话按“主机+路径”唯一绑定。
   sessionIdByWorkspaceIdentity: Record<string, string>;
+  reconnectingWorkspaceKeys: string[];
+  setReconnectingWorkspaceKeys: (keys: string[]) => void;
   registerBaseServices: (services: IServiceAccessor, workspaceIdentity?: string) => void;
   registerSession: (session: RemoteWorkspaceSession) => void;
   unregisterSession: (sessionId: string) => void;
@@ -41,6 +43,17 @@ export const useRemoteWorkspaceSessionStore = create<RemoteWorkspaceSessionState
   sessionsById: {},
   sessionIdByWorkspacePath: {},
   sessionIdByWorkspaceIdentity: {},
+  reconnectingWorkspaceKeys: [],
+  setReconnectingWorkspaceKeys: (keys) =>
+    set((state) => {
+      if (
+        state.reconnectingWorkspaceKeys.length === keys.length &&
+        state.reconnectingWorkspaceKeys.every((key, index) => key === keys[index])
+      ) {
+        return state;
+      }
+      return { reconnectingWorkspaceKeys: [...keys] };
+    }),
   registerBaseServices: (services, workspaceIdentity) =>
     set((state) => ({
       baseServices: services,
@@ -159,6 +172,10 @@ export function unregisterRemoteWorkspaceSession(sessionId: string): void {
   // 同步可能发生在 workspace bind 之前，无法仅靠索引清理 in-flight。
   // 注入的 disposer 直接终结 attachment，使 ChannelClient 将挂起 RPC fail-closed。
   session?.dispose?.(createRemoteWorkspaceDisconnectedError());
+}
+
+export function setReconnectingRemoteWorkspaceKeys(keys: string[]): void {
+  useRemoteWorkspaceSessionStore.getState().setReconnectingWorkspaceKeys(keys);
 }
 
 export function bindRemoteWorkspacePath(workspacePath: string, sessionId: string): void {

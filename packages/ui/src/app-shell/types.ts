@@ -69,6 +69,11 @@ export interface CreateTaskOptions {
   createSource?: SessionCreateSource;
   /** 新草稿输入框预填文本；只写草稿，不自动发送。 */
   initialPrompt?: string;
+  /**
+   * 在新的受管 worktree 中准备草稿（docs/git/worktree.md §3.2）：Host 立即创建 worktree，
+   * 草稿迁入后由用户照常发送。仅本地项目；远程由 Host 拒绝。
+   */
+  worktree?: { startRef?: string };
   /** 与 initialPrompt canonical 前缀对应的结构化 mention；仅用于编辑器展示。 */
   initialPromptMention?: ComposerMentionPrefill;
   /** 新任务落在哪个 workspace；缺省取活动 workspace。 */

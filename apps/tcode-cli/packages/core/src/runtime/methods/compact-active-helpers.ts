@@ -1,11 +1,15 @@
 import {
   COMPACT_PROMPT_TOO_LONG_USER_MESSAGE,
+  CompactTrigger,
   CoreErrorType,
+  MAX_OUTPUT_TOKENS_FOR_SUMMARY,
   createCoreError,
   formatCompactSummary,
+  isCoreError,
 } from "../deps.js";
 import type {
   CompactTimelinePayload,
+  Model,
   SessionEvent,
   SessionEventType,
   TraceContext,
@@ -15,7 +19,10 @@ import {
   createModelContextExceededFinishError,
   isContextExceededFinishReason,
   readRawFinishReason,
+  selectCompactEntries,
+  selectCompactEntriesForInitialPromptTooLong,
 } from "../helpers/index.js";
+import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
 import type { RuntimeModelTextResult, RunModelTextRequestOptions } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
@@ -80,13 +87,19 @@ export async function persistCompactTimelineEvent(
 export function buildCompactSummaryRequestMessages(
   entriesForSummary: readonly RuntimeMessageEntry[],
   compactPrompt: string,
-  options: { useMidConversationSystem?: boolean } = {},
+  options: {
+    useMidConversationSystem?: boolean;
+    foldRemindersIntoToolResults?: boolean;
+    dropReasoningOnlyOrBlankAssistants?: boolean;
+  } = {},
 ): RunModelTextRequestOptions["messages"] {
   return buildProviderRequestMessages({
     entries: [...entriesForSummary, { message: { role: "user" as const, content: compactPrompt } }],
     applyCacheControl: true,
     skipCacheWrite: true,
     useMidConversationSystem: options.useMidConversationSystem,
+    foldRemindersIntoToolResults: options.foldRemindersIntoToolResults,
+    dropReasoningOnlyOrBlankAssistants: options.dropReasoningOnlyOrBlankAssistants,
   }).messages;
 }
 
@@ -118,4 +131,46 @@ export function formatCompactSummaryOrThrow(
     });
   }
   return summary;
+}
+
+export function isAutoCompactRetryableError(error: unknown): boolean {
+  return isCoreError(error) ? error.retryable : true;
+}
+
+export function canUseCompactSummaryTruncationFallback(trigger: CompactTrigger): boolean {
+  return trigger !== CompactTrigger.Auto && trigger !== CompactTrigger.Reactive;
+}
+
+export function selectInitialCompactEntriesForActiveConversation(input: {
+  activeEntries: readonly RuntimeMessageEntry[];
+  initialPromptTooLongCause?: unknown;
+  trigger: CompactTrigger;
+  useMidConversationSystem?: boolean;
+}) {
+  const baseSelection = selectCompactEntries({
+    entries: input.activeEntries,
+    trigger: input.trigger,
+  });
+  if (input.initialPromptTooLongCause === undefined) {
+    return baseSelection;
+  }
+
+  return (
+    selectCompactEntriesForInitialPromptTooLong({
+      entries: input.activeEntries,
+      promptTooLongCause: input.initialPromptTooLongCause,
+      trigger: input.trigger,
+      useMidConversationSystem: input.useMidConversationSystem,
+    }) ?? baseSelection
+  );
+}
+
+export function capCompactSummaryMaxOutputTokens(model: Model): number {
+  const desired = Math.min(
+    resolveNormalRequestMaxOutputTokens({
+      modelMaxOutputTokens: model.optionSpecs.maxOutputTokens.max,
+    }),
+    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
+  );
+  return Math.min(desired, model.optionSpecs.maxOutputTokens.max);
 }

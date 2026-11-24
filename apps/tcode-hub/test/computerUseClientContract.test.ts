@@ -45,7 +45,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
         .update(await readFile(archive))
         .digest("hex"),
     );
-    client.ensureDefaultPluginMarketplaces(storageRoot);
+    await client.ensureDefaultPluginMarketplaces(storageRoot);
     const refreshed = await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
     assert.equal(refreshed.length, 1, "隔离 Hub 清单必须由真实客户端刷新成功");
     const catalog = client.loadMarketplaceManifestSync(storageRoot, "tcode-hub");
@@ -75,7 +75,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
     const installed = { installed: client.listInstalledPluginRecords(storageRoot) };
     assert.equal(installed.installed[0].id, "computer-use@tcode-hub");
     const discover = (enabledPlugins: Record<string, boolean>) =>
-      adapter.discoverNodePluginsSync({
+      adapter.discoverNodePlugins({
         storageRoot,
         workingDirectory: process.cwd(),
         config: {
@@ -87,8 +87,8 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
           suppressedBuiltins: [],
         },
       });
-    assert.equal(discover({}).plugins[0]?.enabled, false);
-    assert.equal(discover({ "computer-use@tcode-hub": true }).plugins[0]?.enabled, true);
+    assert.equal((await discover({})).plugins[0]?.enabled, false);
+    assert.equal((await discover({ "computer-use@tcode-hub": true })).plugins[0]?.enabled, true);
     await runtime.resolveInstalledComputerUseRuntime({
       pluginRoot: installed.installed[0].installPath,
       platform: "win32",
@@ -100,7 +100,7 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       pluginId: "computer-use@tcode-hub",
       storageRoot,
     });
-    assert.equal(discover({}).plugins.length, 0);
+    assert.equal((await discover({})).plugins.length, 0);
     const reinstalled = await client.installMarketplacePlugin({
       marketplace: "tcode-hub",
       name: "computer-use",

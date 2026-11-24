@@ -35,6 +35,7 @@ export interface TCodeAgentV4ConnectionContext {
    * 是**连接**的事实，不是某一次订阅可以自选的口味。缺席 = 按旧消费者处理。
    */
   workflowRunDeltas?: boolean;
+  pluginDiscoveryUi?: boolean;
 }
 
 const TRUSTED_CONNECTION_FIELD = "__tcodeTrustedV4Connection";
@@ -85,6 +86,7 @@ export function readTrustedTCodeAgentV4Connection(
     clientMode: context.clientMode,
     // 只认 true：缺席与 false 都是「旧消费者」，键在场与否是下游读端的判据。
     ...(context.workflowRunDeltas === true ? { workflowRunDeltas: true } : {}),
+    ...(context.pluginDiscoveryUi === true ? { pluginDiscoveryUi: true } : {}),
   };
 }
 
@@ -104,6 +106,7 @@ function withTrustedConnection<T extends object>(
   delete forwarded["subscriberScope"];
   // 与 clientMode 同族的可信位：UI 面的 subscribe 不能自己挑增量编码。
   delete forwarded["workflowRunDeltas"];
+  delete forwarded["pluginDiscoveryUi"];
   forwarded[TRUSTED_CONNECTION_FIELD] = context;
   return forwarded as T;
 }
@@ -118,6 +121,20 @@ function withTrustedUnsubscribeRoute<T extends object>(
   delete forwarded[TRUSTED_UNSUBSCRIBE_ROUTE_FIELD];
   forwarded[TRUSTED_UNSUBSCRIBE_ROUTE_FIELD] = route;
   return forwarded as T;
+}
+
+/** sendText.source 或 createSession.firstInput.source 是 extension。 */
+function carriesExtensionInputSource(envelope: { type: string; payload: unknown }): boolean {
+  const payload =
+    envelope.payload && typeof envelope.payload === "object"
+      ? (envelope.payload as {
+          source?: { kind?: unknown };
+          firstInput?: { source?: { kind?: unknown } } | null;
+        })
+      : undefined;
+  if (envelope.type === "sendText") return payload?.source?.kind === "extension";
+  if (envelope.type === "createSession") return payload?.firstInput?.source?.kind === "extension";
+  return false;
 }
 
 function workspaceKey(target: TCodeAgentWorkspaceTarget): string {
@@ -221,6 +238,7 @@ function createHello(context: TCodeAgentV4ConnectionContext): HelloMessage {
       // 本 Host 会转发 `workflowRun.*` 键级增量；客户端见到它才能在 clientHello 里回声明
       // （那个 capabilities 是 .strict() 的，反过来会让老 Host 握不上手）。
       workflowRunDeltas: true,
+      pluginDiscovery: true,
     },
     auth: {},
   };
@@ -253,6 +271,7 @@ export function createTCodeAgentConnectionScope(
   let boundClientId: string | null = null;
   /** clientHello 里的增量声明；trusted relay 没有自己的 clientHello，只搬运下游的。 */
   let clientWorkflowRunDeltas = false;
+  let pluginDiscoveryUiSupported = false;
   let commandQueryWorkspaceKey: string | null = null;
   let currentTransportFlowState: V4ConnectionFlowState = "drained";
   let flowClosed = false;
@@ -270,12 +289,16 @@ export function createTCodeAgentConnectionScope(
         clientMode: downstream.clientMode,
         // 增量位属于**下游那一端**：relay 自己不消费帧，只把下游 clientHello 的声明带上去。
         ...(downstream.workflowRunDeltas === true ? { workflowRunDeltas: true } : {}),
+        ...(downstream.pluginDiscoveryUi === true ? { pluginDiscoveryUi: true } : {}),
       };
     }
     return {
       connectionId: context.connectionId,
       clientMode: context.clientMode,
       ...(clientWorkflowRunDeltas ? { workflowRunDeltas: true } : {}),
+      ...(role === "terminal-client" && pluginDiscoveryUiSupported
+        ? { pluginDiscoveryUi: true }
+        : {}),
     };
   };
 
@@ -679,6 +702,7 @@ export function createTCodeAgentConnectionScope(
       }
       boundClientId = parsed.clientId;
       clientWorkflowRunDeltas = clientSupportsWorkflowRunDeltas(parsed);
+      pluginDiscoveryUiSupported = parsed.capabilities?.pluginDiscoveryUi === true;
       handshakeComplete = true;
     },
     async setConnectionFlowStateV4(params) {
@@ -701,6 +725,10 @@ export function createTCodeAgentConnectionScope(
     },
     async sendConversationCommandV4(params) {
       assertOpen();
+      // extension 来源只由扩展网关经 app-control 注入；渲染进程、手机与 relay 的命令都从这里进入，带这个来源就是伪造。
+      if (carriesExtensionInputSource(params.envelope)) {
+        throw new Error("fault.command.extensionSourceUntrusted");
+      }
       if (role === "terminal-client") {
         assertReady();
         if (params.envelope.clientId !== boundClientId) {
@@ -1067,3 +1095,5 @@ export function createTCodeAgentConnectionScope(
     },
   };
 }
+
+export { withTrustedConnection as withTrustedTCodeAgentV4Connection };

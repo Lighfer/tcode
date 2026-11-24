@@ -15,6 +15,7 @@ export function createOfficialMcpAuthHeadersPort(_input: {
   resolveWorkspace: (input: {
     workspaceIdentity?: string;
     workspacePath?: string;
+    workspaceKey?: string;
   }) => TCodeWorkspaceRef | undefined;
 }): OfficialMcpAuthHeadersPort {
   return {

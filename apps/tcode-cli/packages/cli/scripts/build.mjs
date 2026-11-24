@@ -14,7 +14,12 @@ const executableFileMode = 0o755;
 const packageJsonFile = "package.json";
 const rootPackageVersionError = "Root package.json must define a non-empty string version.";
 const desktopAgentBuildFlag = "--desktop-agent";
-export const resolveBuildExternal = () => ["@tcode/tui", "playwright-core", "koffi"];
+export const resolveBuildExternal = () => [
+  "@tcode/tui",
+  "playwright-core",
+  "koffi",
+  "@napi-rs/keyring",
+];
 
 export const readZodBuildVersion = async () => {
   const sharedPackage = JSON.parse(
@@ -210,6 +215,48 @@ export const resolveBuildAliases = ({
     rootDirectory,
     "../../packages/shared/src/workspace-hook-trust-store-file.ts",
   ),
+  "@tcode/shared/credential-security": resolve(
+    rootDirectory,
+    "../../packages/shared/src/credential-security/module.ts",
+  ),
+  "@tcode/shared/managed-worktree": resolve(
+    rootDirectory,
+    "../../packages/shared/src/managed-worktree/index.ts",
+  ),
+  "@tcode/shared/sqlite-migrations": resolve(
+    rootDirectory,
+    "../../packages/shared/src/sqlite-migrations/index.ts",
+  ),
+  "@tcode/shared/extension-host": resolve(
+    rootDirectory,
+    "../../packages/shared/src/extension-host/index.ts",
+  ),
+  "@tcode/shared/agent-crash-diagnostic": resolve(
+    rootDirectory,
+    "../../packages/shared/src/agent-crash-diagnostic/index.ts",
+  ),
+  "@tcode/shared/gen-ui": resolve(rootDirectory, "../../packages/shared/src/gen-ui/index.ts"),
+  "@tcode/shared/node-repl-browser-broker": resolve(
+    rootDirectory,
+    "../../packages/shared/src/browser-use/nodeReplBroker.ts",
+  ),
+  "@tcode/shared/account-provider-state": resolve(
+    rootDirectory,
+    "../../packages/shared/src/account-provider-state.ts",
+  ),
+  "@tcode/shared/conversation-share-content": resolve(
+    rootDirectory,
+    "../../packages/shared/src/conversation-share-content.ts",
+  ),
+  "@tcode/shared/workspaceFileSearch": resolve(
+    rootDirectory,
+    "../../packages/shared/src/workspaceFileSearch.ts",
+  ),
+  "@tcode/shared/workspaceFileEntriesCodec": resolve(
+    rootDirectory,
+    "../../packages/shared/src/workspaceFileEntriesCodec.ts",
+  ),
+  "@tcode/shared/test-ids": resolve(rootDirectory, "../../packages/shared/src/test-ids.ts"),
   "@tcode/shared/tcodeEndpoint": resolve(
     rootDirectory,
     "../../packages/shared/src/tcodeEndpoint.ts",

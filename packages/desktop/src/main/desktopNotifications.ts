@@ -1,6 +1,11 @@
 import { app, BrowserWindow, Notification } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import type { TaskNotificationPayload } from "@tcode/shared";
+import {
+  extensionNotificationPayloadSchema,
+  type ExtensionNotificationClick,
+  type NotificationsShowResult,
+} from "@tcode/shared/extension-host";
 import { formatZodError, PlatformChannels, taskNotificationPayloadSchema } from "@tcode/shared";
 
 const TASK_NOTIFICATION_DEDUPE_WINDOW_MS = 3000;
@@ -164,4 +169,58 @@ export function dispatchTaskNotification(options: {
   notification.show();
   options.event.sender.send(PlatformChannels.TaskNotificationSound);
   return true;
+}
+
+/**
+ * 扩展的系统通知：Window Host 已查过档位、详情页开关与限额，Renderer 已查过开关并拼接插件名前缀。
+ * 这里只在平台支持且无应用窗口聚焦时弹窗，使用静默默认通知并在点击时聚焦窗口回传视图目标。
+ */
+export function dispatchExtensionNotification(options: {
+  event: IpcMainInvokeEvent;
+  payload: unknown;
+  logger: { info: (...args: unknown[]) => void; warn: (...args: unknown[]) => void };
+}): NotificationsShowResult {
+  const parsed = extensionNotificationPayloadSchema.safeParse(options.payload);
+  if (!parsed.success) {
+    options.logger.warn(
+      "[show-extension-notification] invalid payload:",
+      formatZodError(parsed.error),
+    );
+    return { shown: false, reason: "unsupported" };
+  }
+  const { pluginId, title, body, viewId } = parsed.data;
+  if (!Notification.isSupported()) {
+    options.logger.info("[show-extension-notification] skipped", {
+      pluginId,
+      reason: "unsupported",
+    });
+    return { shown: false, reason: "unsupported" };
+  }
+  if (isAnyAppWindowFocused()) {
+    options.logger.info("[show-extension-notification] skipped", { pluginId, reason: "focused" });
+    return { shown: false, reason: "focused" };
+  }
+  const senderWindow = BrowserWindow.fromWebContents(options.event.sender);
+  const notification = new Notification({ title, body, silent: true });
+  retainTaskNotification(notification);
+  notification.once("click", () => {
+    releaseTaskNotification(notification);
+    if (!senderWindow || senderWindow.isDestroyed()) {
+      options.logger.warn("[show-extension-notification] click ignored: window is gone", {
+        pluginId,
+      });
+      return;
+    }
+    focusTaskNotificationWindow(senderWindow);
+    const click: ExtensionNotificationClick = { pluginId, ...(viewId ? { viewId } : {}) };
+    senderWindow.webContents.send(PlatformChannels.ExtensionNotificationClick, click);
+    options.logger.info("[show-extension-notification] click handled", {
+      pluginId,
+      view: Boolean(viewId),
+    });
+  });
+  notification.once("close", () => releaseTaskNotification(notification));
+  notification.show();
+  options.logger.info("[show-extension-notification] shown", { pluginId, view: Boolean(viewId) });
+  return { shown: true };
 }

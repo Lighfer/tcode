@@ -14,6 +14,7 @@ import {
   type PermissionUpdate,
   type ModelToolSideEffectScope,
   type RiskLevel,
+  type ToolPermissionSpec,
 } from "@tcode/contracts";
 import { OFFICIAL_CUA_PERMISSION_RULE_TOOL_NAME } from "@tcode/shared";
 import {
@@ -25,6 +26,7 @@ import { webFetchRuleSubjects, wildcardToRegExp } from "./rule-matching.js";
 import { isPreapprovedWorkflowDraftWrite } from "./workflow-draft-path.js";
 import { applyPermissionUpdates } from "../tool/executor/permission-rules.js";
 import { isWebFetchPreapprovedUrl } from "../tool/webfetch-preapproved.js";
+import { defaultPermissionConfig, type PermissionConfig } from "./config.js";
 import type { ToolPermissionRulePolicy } from "../tool/types.js";
 
 // -----------------------------------------------
@@ -248,6 +250,14 @@ export class PermissionService {
       );
     }
 
+    if (capability.permission?.confirmationHandledByTool) {
+      return this.allow(
+        context,
+        capability,
+        "tool.explicitConfirmation",
+        "Tool collects explicit confirmation before mutations",
+      );
+    }
     if (context.mode === "edit") {
       return this.checkEditMode(context, capability);
     }
@@ -640,6 +650,7 @@ export class PermissionService {
         !this.isReadOnlyTool(context.toolName),
       permissionCapabilityGroup: toolCapability?.permissionCapabilityGroup,
       permissionName: toolCapability?.permission?.permission,
+      permission: toolCapability?.permission,
     };
   }
 
@@ -695,6 +706,7 @@ export class PermissionService {
 }
 
 interface ResolvedPermissionCapability {
+  permission?: ToolPermissionSpec;
   allowedInPlanMode: boolean;
   alwaysAsk: boolean;
   readOnly: boolean;
@@ -711,16 +723,4 @@ interface ResolvedPermissionCapability {
 // Configuration
 // -----------------------------------------------
 
-export interface PermissionConfig {
-  allowedTools: Set<string>;
-  disallowedTools: Set<string>;
-  autoApproveHighRisk: boolean;
-  allowMediumRiskInAutoMode: boolean;
-}
-
-export const defaultPermissionConfig: PermissionConfig = {
-  allowedTools: new Set(),
-  disallowedTools: new Set(),
-  autoApproveHighRisk: false,
-  allowMediumRiskInAutoMode: false,
-};
+export { defaultPermissionConfig, type PermissionConfig } from "./config.js";

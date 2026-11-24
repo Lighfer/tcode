@@ -42,20 +42,10 @@ function shouldAnimateQueuedSummaryContent({
 
 interface SummaryContentSnapshot {
   key: string;
-  refreshVersion?: string;
+  refreshVersion?: unknown;
   primaryText: ReactNode;
   secondaryText?: ReactNode;
   trailingText?: ReactNode;
-}
-
-function shouldRefreshQueuedSummaryContent(
-  current: Pick<SummaryContentSnapshot, "key" | "refreshVersion" | "trailingText">,
-  next: Pick<SummaryContentSnapshot, "key" | "refreshVersion" | "trailingText">,
-) {
-  return (
-    current.key === next.key &&
-    (current.trailingText !== next.trailingText || current.refreshVersion !== next.refreshVersion)
-  );
 }
 
 function usePrefersReducedMotion() {
@@ -98,7 +88,7 @@ export function QueuedSummaryContent({
   disableAnimation = false,
 }: {
   contentKey: string;
-  contentRefreshVersion?: string;
+  contentRefreshVersion?: unknown;
   primaryText: ReactNode;
   secondaryText?: ReactNode;
   trailingText?: ReactNode;
@@ -111,22 +101,36 @@ export function QueuedSummaryContent({
     disableAnimation,
     reducedMotion,
   });
-  const createSnapshot = (): SummaryContentSnapshot => ({
-    key: contentKey,
-    refreshVersion: contentRefreshVersion,
-    primaryText,
-    secondaryText,
-    trailingText,
-  });
-  const [displayedContent, setDisplayedContent] = useState(createSnapshot);
-  const displayedContentRef = useRef(displayedContent);
+  if (!shouldAnimate) {
+    // 禁用动画时直接展示当前内容，不在 effect 中逐 token 复制 state。
+    return (
+      <>
+        {primaryText}
+        {secondaryText}
+        {trailingText}
+      </>
+    );
+  }
+
+  return (
+    <AnimatedSummaryContent
+      content={{
+        key: contentKey,
+        refreshVersion: contentRefreshVersion,
+        primaryText,
+        secondaryText,
+        trailingText,
+      }}
+    />
+  );
+}
+
+function AnimatedSummaryContent({ content }: { content: SummaryContentSnapshot }) {
+  const [displayedContent, setDisplayedContent] = useState(content);
+  const displayedContentRef = useRef(content);
   const queuedContentRef = useRef<SummaryContentSnapshot[]>([]);
   const animationTimerRef = useRef<number | null>(null);
   const isAnimatingRef = useRef(false);
-
-  useEffect(() => {
-    displayedContentRef.current = displayedContent;
-  }, [displayedContent]);
 
   useEffect(() => {
     const clearAnimationTimer = () => {
@@ -139,8 +143,6 @@ export function QueuedSummaryContent({
       const queue = queuedContentRef.current;
       const existingIndex = queue.findIndex((item) => item.key === snapshot.key);
       if (existingIndex >= 0) {
-        // 文件摘要正在等待播放时，持续到达的 diff 只更新同一快照，不能因为 key 去重
-        // 留下最早的 +N/-N，也不能为每次数值变化新增整条滚动项。
         const nextQueue = [...queue];
         nextQueue[existingIndex] = snapshot;
         queuedContentRef.current = nextQueue;
@@ -152,8 +154,6 @@ export function QueuedSummaryContent({
         return;
       }
 
-      // 摘要滚动总共只能有三格：当前显示、下一条、可插队条。
-      // queuedContentRef 只保存后两格；第二条不能被覆盖，新摘要只能替换第三格。
       queuedContentRef.current = [queue[0]!, snapshot].slice(0, SUMMARY_ROLL_MAX_PENDING);
     };
     const promote = (snapshot: SummaryContentSnapshot) => {
@@ -167,8 +167,6 @@ export function QueuedSummaryContent({
         animationTimerRef.current = null;
         const queuedContent = queuedContentRef.current;
         const timerDrift = getCurrentTimestamp() - expectedTimerAt;
-        // 主线程繁忙时 timeout 会晚到；如果继续逐条补播旧摘要，
-        // 用户会在卡顿恢复后看到过期状态排队播放，体感上会更卡。
         const nextQueue = resolveQueuedSummaryPlaybackQueue(queuedContent, timerDrift);
         const [nextQueued, ...restQueued] = nextQueue;
         if (!nextQueued) {
@@ -179,39 +177,20 @@ export function QueuedSummaryContent({
         promote(nextQueued);
       }, SUMMARY_ROLL_TOTAL_MS);
     };
-    const nextContent = createSnapshot();
-
-    if (!shouldAnimate) {
-      clearAnimationTimer();
-      isAnimatingRef.current = false;
-      queuedContentRef.current = [];
-      displayedContentRef.current = nextContent;
-      setDisplayedContent(nextContent);
-      return;
-    }
-
+    const nextContent = content;
     if (displayedContentRef.current.key === nextContent.key) {
-      // 同一 Changes child 的 diff 和同一 streaming Assistant message 都不能重播整条摘要；
-      // 前者更新尾部计数，后者用显式 version 原位刷新正文。
-      if (shouldRefreshQueuedSummaryContent(displayedContentRef.current, nextContent)) {
-        displayedContentRef.current = nextContent;
-        setDisplayedContent(nextContent);
-      }
+      // 同一摘要的正文与计数直接由输入派生，不再 setState。
+      displayedContentRef.current = nextContent;
       return;
     }
 
-    if (isAnimatingRef.current) {
-      enqueue(nextContent);
-      return;
-    }
-
-    if (queuedContentRef.current.length > 0) {
+    if (isAnimatingRef.current || queuedContentRef.current.length > 0) {
       enqueue(nextContent);
       return;
     }
 
     promote(nextContent);
-  }, [contentKey, contentRefreshVersion, shouldAnimate, trailingText]);
+  }, [content]);
 
   useEffect(() => {
     return () => {
@@ -221,34 +200,25 @@ export function QueuedSummaryContent({
     };
   }, []);
 
-  if (!shouldAnimate) {
-    return (
-      <>
-        {primaryText}
-        {secondaryText}
-        {trailingText}
-      </>
-    );
-  }
+  const renderedContent =
+    content.key === displayedContent.key ? content : displayedContentRef.current;
 
   return (
     <span className="relative inline-flex min-w-0 items-center gap-2 overflow-hidden align-middle">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.span
-          key={displayedContent.key}
+          key={renderedContent.key}
           className="inline-flex min-w-0 items-center gap-2"
           initial={{ y: "0.8em", opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: "-0.8em", opacity: 0 }}
           transition={SUMMARY_ROLL_TRANSITION}
         >
-          {displayedContent.primaryText}
-          {displayedContent.secondaryText}
+          {renderedContent.primaryText}
+          {renderedContent.secondaryText}
         </motion.span>
       </AnimatePresence>
-      {/* Changes 的 diff count 必须与文件摘要属于同一排队快照，
-          但数字自身继续用 FlipMetricValue 独立翻动，不能跟整条摘要一起纵向滚走。 */}
-      {displayedContent.trailingText}
+      {renderedContent.trailingText}
     </span>
   );
 }

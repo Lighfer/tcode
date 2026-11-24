@@ -67,7 +67,8 @@ export function ProjectDraftMenu({
       <DropdownMenuContent
         align="start"
         side="top"
-        className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
+        // 菜单向上展开会覆盖标题栏；原生拖拽区会吞掉点击，需将整个菜单排除拖拽命中。
+        className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto [app-region:no-drag]"
       >
         {directory.snapshots.map((snapshot) => (
           <div key={snapshot.source.key}>

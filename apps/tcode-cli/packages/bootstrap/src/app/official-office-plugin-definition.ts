@@ -37,6 +37,7 @@ export function officePluginDefinition(
   displayName: string,
 ): OfficialPluginDefinition {
   return {
+    componentTypes: ["ui"],
     defaultEnabled: true,
     name,
     mcpServerRelativePath: ["dist", "server.mjs"],

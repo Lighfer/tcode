@@ -32,6 +32,10 @@ import type {
   ModeCapableApp,
   RunDependencies,
 } from "./cli-types.js";
+import {
+  resolveHeadlessWorkspaceHookTrustDiagnostic,
+  writeHeadlessWorkspaceHookTrustDiagnostic,
+} from "./hooks-trust-command.js";
 
 /**
  * Does this run print a JSON summary at the end?
@@ -209,6 +213,7 @@ export const runPrompt = async (
     );
     browserRuntime = createCliHeadlessBrowserRuntime(options, deps);
     app = await createApp({
+      standaloneSessionControl: true,
       browserControlPort: browserRuntime?.browserControlPort,
       env: appEnv,
       // headless 没有交互审批面，core 因此退到 deny broker，于是 CreateWorkflow 的
@@ -337,9 +342,10 @@ export const runPrompt = async (
     // 变量会让 TS 把键推成可选（`turnResponses?: string[]`），而 formatJson 只收 JsonValue。
     const multiTurn = turnResponses.length > 1;
     const hookTrustDiagnostic = await resolveHeadlessWorkspaceHookTrustDiagnostic({
-      bootstrapModule,
-      deps,
       events: result.events,
+      inspectWorkspaceHookTrust:
+        deps.inspectWorkspaceHookTrust ?? bootstrapModule?.inspectWorkspaceHookTrust,
+      userConfigPath: deps.userConfigPath,
       workingDirectory,
     });
 
@@ -574,67 +580,4 @@ async function loadCustomCommandForPrompt(deps: RunDependencies, name: string) {
     name,
     workingDirectory,
   });
-}
-
-const HEADLESS_WORKSPACE_HOOK_BLOCK_REASONS = [
-  "workspace_hooks_pending_trust",
-  "workspace_hooks_require_trust_capable_host",
-  "workspace_hooks_feature_disabled",
-] as const;
-type HeadlessWorkspaceHookBlockReason = (typeof HEADLESS_WORKSPACE_HOOK_BLOCK_REASONS)[number];
-
-async function resolveHeadlessWorkspaceHookTrustDiagnostic(input: {
-  bootstrapModule: Awaited<ReturnType<typeof loadBootstrapModule>> | undefined;
-  deps: RunDependencies;
-  events: readonly unknown[];
-  workingDirectory: string;
-}) {
-  let reasonCode: HeadlessWorkspaceHookBlockReason | undefined;
-  for (const event of input.events) {
-    if (!event || typeof event !== "object") continue;
-    const value = event as {
-      type?: string;
-      payload?: { errorCode?: string; descriptor?: { sourceKind?: string } };
-    };
-    if (value.type !== "hook_run_blocked" || value.payload?.descriptor?.sourceKind !== "project") {
-      continue;
-    }
-    const errorCode = value.payload.errorCode;
-    if (isHeadlessWorkspaceHookBlockReason(errorCode)) {
-      reasonCode = errorCode;
-      break;
-    }
-  }
-  if (!reasonCode) return undefined;
-  const inspect =
-    input.deps.inspectWorkspaceHookTrust ?? input.bootstrapModule?.inspectWorkspaceHookTrust;
-  if (!inspect) return undefined;
-  const status = await inspect({
-    workspacePath: input.workingDirectory,
-    ...(input.deps.userConfigPath ? { userConfigPath: input.deps.userConfigPath } : {}),
-  });
-  return { ...status, reasonCode };
-}
-
-function isHeadlessWorkspaceHookBlockReason(
-  value: string | undefined,
-): value is HeadlessWorkspaceHookBlockReason {
-  return HEADLESS_WORKSPACE_HOOK_BLOCK_REASONS.some((candidate) => candidate === value);
-}
-
-function writeHeadlessWorkspaceHookTrustDiagnostic(
-  ctx: RunContext,
-  status: Awaited<ReturnType<NonNullable<RunDependencies["inspectWorkspaceHookTrust"]>>>,
-): void {
-  ctx.stderr.write(
-    [
-      `Workspace Hooks skipped: ${status.reasonCode}`,
-      `workspace: ${status.workspaceIdentity}`,
-      `bundle: ${status.bundleDigest ?? "none"}`,
-      ...status.items
-        .filter((item) => item.configuredEnabled && item.trustState !== "trusted_persistent")
-        .map((item) => `pending digest: ${item.hookDeclarationDigest}`),
-      `Review with: tcode hooks trust review --workspace ${JSON.stringify(status.workspaceIdentity)}`,
-    ].join("\n") + "\n",
-  );
 }

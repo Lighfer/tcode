@@ -304,6 +304,15 @@ export function createRemoteWorkspaceSessionManager(options: {
         sessionId: payload.sessionId,
         attachmentId: payload.attachmentId,
       });
+      // Main 已移除 route（如 ready 超时）而 Renderer 迟到登记 port 时，补发释放事件清理孤立 session。
+      if (!route) {
+        const win = BrowserWindow.getAllWindows().find(
+          (candidate) => candidate.webContents.id === webContentsId,
+        );
+        if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send(InternalChannels.ScopedServicePortReleased, payload);
+        }
+      }
       return;
     }
 

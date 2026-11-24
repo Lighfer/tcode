@@ -200,6 +200,26 @@ const MIGRATIONS: readonly string[] = [
   // 分享追加创建时的发布者连接 IP，管理页据此显示人名标签（规则见 hub.spec.md「会话分享」的「发布者来源」）。
   // 只存 IP、不存人名；升级前的分享保持空值，不回填。
   `ALTER TABLE shares ADD COLUMN publisher_ip TEXT;`,
+  // 分享有效期选择、来源会话跳转与设备自助管理（/shares/mine*）：
+  // - ttl_ms 记录准备时选定的自定义时长（未指定为空，确认时回退默认有效期）；
+  // - source_session_id 记录来源会话 ID（仅在 /shares/mine 返回）；
+  // - revoked_at 记录软撤销时间戳（空表示生效中，允许恢复；删除时连同附件目录一起清除）；
+  // - shares_owner_mine 覆盖 /shares/mine 分页查询所需全部列，避免触碰 rows_json 溢出页或临时排序。
+  `ALTER TABLE shares ADD COLUMN ttl_ms INTEGER;
+   ALTER TABLE shares ADD COLUMN source_session_id TEXT;
+   ALTER TABLE shares ADD COLUMN revoked_at INTEGER;
+   CREATE INDEX shares_owner_mine ON shares (
+     owner_id,
+     status,
+     confirmed_at DESC,
+     id DESC,
+     expires_at,
+     code,
+     title,
+     access_mode,
+     revoked_at,
+     source_session_id
+   );`,
 ];
 
 function migrate(db: HubDatabase): void {

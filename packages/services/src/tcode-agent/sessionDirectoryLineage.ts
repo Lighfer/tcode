@@ -1,4 +1,5 @@
 import { isAuxiliarySessionKind, resolveWorkspaceKey, type TCodeSessionInfo } from "@tcode/shared";
+import { resolveSessionOwnershipWorkspace } from "./sessionOwnershipWorkspace.js";
 
 type SessionDirectoryTarget = {
   workspacePath: string;
@@ -29,10 +30,11 @@ export async function resolveSessionDirectoryTarget<T extends SessionDirectoryTa
       if (sessionId !== target.sessionId) throw new Error("project.session-lineage-invalid");
       return target;
     }
+    const sessionOwnership = resolveSessionOwnershipWorkspace(session.workspace);
     if (
       session.sessionId !== sessionId ||
-      session.workspace.workspacePath !== target.workspacePath ||
-      resolveWorkspaceKey(session.workspace) !== resolveWorkspaceKey(target)
+      sessionOwnership.workspacePath !== target.workspacePath ||
+      resolveWorkspaceKey(sessionOwnership) !== resolveWorkspaceKey(target)
     ) {
       throw new Error("project.session-lineage-invalid");
     }

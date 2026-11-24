@@ -5,6 +5,7 @@ import { access, chmod, cp, mkdir, readFile, realpath, rm, writeFile } from "nod
 import { builtinModules } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { createRuntimeManifest, type ServerTarget } from "../runtime/manifest.js";
+import { SERVER_CREDENTIAL_FORMAT } from "../contracts.js";
 import { isTarCommand, resolveHostTarCommand } from "./tarCommand.js";
 
 const NODE_BUILTIN_MODULES = new Set(builtinModules);
@@ -142,7 +143,15 @@ function isNodePtyRuntimePath(relativePath: string, target: ServerTarget): boole
   return false;
 }
 
-function isTargetSpecificPackage(packageName: string, target: ServerTarget): boolean {
+export function isTargetSpecificPackage(packageName: string, target: ServerTarget): boolean {
+  if (packageName.startsWith("@napi-rs/keyring-")) {
+    const suffix = target.startsWith("linux-")
+      ? "-gnu"
+      : target.startsWith("win32-")
+        ? "-msvc"
+        : "";
+    return packageName === `@napi-rs/keyring-${target}${suffix}`;
+  }
   if (!packageName.startsWith("@mbears/opentui-core-")) return true;
   return packageName === `@mbears/opentui-core-${target}`;
 }
@@ -412,7 +421,7 @@ export async function stageRelease(options: StageOptions): Promise<StagedRelease
   }
   await writeFile(
     join(runtimeDir, "package.json"),
-    `${JSON.stringify({ name: releaseName, private: true, type: "module" }, null, 2)}\n`,
+    `${JSON.stringify({ name: releaseName, private: true, type: "module", tcodeCredentialFormat: SERVER_CREDENTIAL_FORMAT }, null, 2)}\n`,
     "utf8",
   );
   await cp(options.agentBundlePath, join(runtimeDir, "tcode.cjs"), { dereference: true });
@@ -470,6 +479,16 @@ export async function stageRelease(options: StageOptions): Promise<StagedRelease
     join(runtimeDir, "tools"),
     options.target,
   );
+  if (options.target.startsWith("win32-")) {
+    if (!options.nativeToolsDir)
+      throw new Error("Windows release requires runtime Job host assets");
+    const targetDir = join(runtimeDir, "tools/runtime-host");
+    await mkdir(targetDir, { recursive: true });
+    await cp(
+      join(options.nativeToolsDir, "runtime-host/tcode-runtime-host.exe"),
+      join(targetDir, "tcode-runtime-host.exe"),
+    );
+  }
   const plugins = await copyDirectoryIfPresent(
     options.officialPluginsDir,
     join(runtimeDir, "packages"),
@@ -504,6 +523,7 @@ export async function stageRelease(options: StageOptions): Promise<StagedRelease
         "runtime/package.json",
         "runtime/node_modules",
         "runtime/THIRD-PARTY-NOTICES.md",
+        ...(options.target.startsWith("win32-") ? ["runtime/tools/runtime-host"] : []),
       ],
     },
     { id: "agent-runtime", paths: ["runtime/tcode.cjs", "runtime/licenses/agent"] },
@@ -515,7 +535,9 @@ export async function stageRelease(options: StageOptions): Promise<StagedRelease
           },
         ]
       : []),
-    ...(tools.length > 0 ? [{ id: "native-search-tools", paths: ["runtime/tools"] }] : []),
+    ...(tools.length > 0
+      ? [{ id: "native-search-tools", paths: tools.map((id) => `runtime/tools/${id}`) }]
+      : []),
   ];
   const componentMeta: Array<{
     id: string;

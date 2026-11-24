@@ -3,63 +3,18 @@ import {
   conversationShareContentBlockSchema,
   SHARE_CONTENT_LIMITS,
 } from "./conversation-share-content.js";
+import {
+  conversationShareAccessModeSchema,
+  type ConversationShareAccessMode,
+} from "./conversation-share-manage.js";
+export * from "./conversation-share-manage.js";
+export * from "./conversation-share-url.js";
 
-import type { Locale } from "./protocol.js";
 import {
   conversationArtifactTypeSchema,
   conversationRowSchema,
-  type ConversationRow,
+  type WireConversationRow,
 } from "./tcode-protocol-v4/rows.js";
-
-/**
- * 分享站按语言分路径：中文站带 /cn 前缀，英文站是裸 /share。
- * web 路由、发布回链改写、导入回链共用这一份定义，避免三处各写一遍前缀。
- */
-const CONVERSATION_SHARE_LOCALE_PATH_PREFIX: Readonly<Record<Locale, string>> = {
-  "zh-CN": "/cn",
-  "en-US": "",
-};
-
-const CONVERSATION_SHARE_PATHNAME_RE = /^\/(cn\/)?share\/([^/]+)\/?$/u;
-
-/**
- * 解析分享页 pathname，返回未解码的 code 段与该路径对应的语言。
- * 只认 `/share/<code>` 与 `/cn/share/<code>` 两种形状；调用方负责 code 的解码与安全校验。
- */
-export function parseConversationSharePathname(
-  pathname: string,
-): { rawCode: string; locale: Locale } | null {
-  const match = CONVERSATION_SHARE_PATHNAME_RE.exec(pathname);
-  if (!match) return null;
-  return { rawCode: match[2]!, locale: match[1] ? "zh-CN" : "en-US" };
-}
-
-/**
- * 把分享链接改写到目标语言站点。
- *
- * 只在 pathname 精确匹配已知分享形状时改写，且只替换语言前缀、不碰 code 段
- * （避免 decode/encode 往返改变 code）。其它任何形状原样返回 —— 服务端将来若改用
- * 别的 URL 形状或独立域名，这里会安静地不作为，而不是改错。
- */
-export function localizeConversationShareUrl(shareUrl: string, locale: Locale): string {
-  let url: URL;
-  try {
-    url = new URL(shareUrl);
-  } catch {
-    return shareUrl;
-  }
-  const parsed = parseConversationSharePathname(url.pathname);
-  if (!parsed) return shareUrl;
-  url.pathname = `${CONVERSATION_SHARE_LOCALE_PATH_PREFIX[locale]}/share/${parsed.rawCode}`;
-  return url.toString();
-}
-
-export const conversationShareAccessModeSchema = z.enum([
-  "private",
-  "public_readonly",
-  "public_importable",
-]);
-export type ConversationShareAccessMode = z.infer<typeof conversationShareAccessModeSchema>;
 
 /**
  * 本端产出与理解的分享载荷版本。
@@ -94,11 +49,11 @@ export function isConversationShareSchemaVersionSupported(version: number): bool
  * 计数交给调用方转成「部分内容需要更新 TCode 查看」的软提示，不能静默。
  */
 export function decodeConversationShareRows(rows: readonly unknown[]): {
-  rows: ConversationRow[];
+  rows: WireConversationRow[];
   unsupportedCount: number;
   unsupportedKinds: string[];
 } {
-  const decoded: ConversationRow[] = [];
+  const decoded: WireConversationRow[] = [];
   const unsupportedKinds: string[] = [];
   let unsupportedCount = 0;
   for (const row of rows) {
@@ -163,6 +118,9 @@ const conversationShareAllowedArtifactShapeSchema = z.object({
 const conversationShareCapabilitiesBaseFields = {
   content_block_versions: z.record(z.string(), z.number().int().positive()).optional(),
   ttl_ms: z.number().int().positive(),
+  // 创建者可选的有效期范围。旧服务端不返回这两个字段，客户端此时不提供有效期选择、也不发送 ttl_ms。
+  min_ttl_ms: z.number().int().positive().optional(),
+  max_ttl_ms: z.number().int().positive().optional(),
   max_rows: z.number().int().positive(),
   max_payload_bytes: z.number().int().positive(),
   max_artifact_count: z.number().int().nonnegative(),
@@ -258,6 +216,10 @@ export const conversationSharePreparationRequestSchema = z
     access_mode: conversationShareAccessModeSchema,
     payload_sha256: conversationShareSha256Schema,
     artifact_count: z.number().int().nonnegative(),
+    /** 分享有效时长；省略时服务端使用默认值。只在 capabilities 声明了范围时发送。 */
+    ttl_ms: z.number().int().positive().optional(),
+    /** 来源会话 ID（不透明值，不含路径），只回到 owner 的管理列表用于「跳转对话」。 */
+    source_session_id: z.string().trim().min(1).max(128).optional(),
   })
   .strict();
 export type ConversationSharePreparationRequest = z.infer<
@@ -371,7 +333,7 @@ export const conversationSharePreviewDataSchema = z.object({
 });
 export type ConversationSharePreviewWire = z.infer<typeof conversationSharePreviewDataSchema>;
 export type ConversationSharePreview = Omit<ConversationSharePreviewWire, "rows"> & {
-  rows: ConversationRow[];
+  rows: WireConversationRow[];
   /** 本端认不出、已跳过的行数；>0 时 UI 必须给「部分内容需要更新 TCode 查看」软提示。 */
   unsupportedRowCount: number;
 };
@@ -408,7 +370,7 @@ export type ConversationShareContinuationWire = z.infer<
   typeof conversationShareContinuationDataSchema
 >;
 export type ConversationShareContinuation = Omit<ConversationShareContinuationWire, "rows"> & {
-  rows: ConversationRow[];
+  rows: WireConversationRow[];
   /** 未解析的原始 rows：落盘只读副本时按原样保存，避免未知字段被本端永久抹掉。 */
   rawRows: readonly unknown[];
   /** 本端认不出、已跳过的行数；>0 时 UI 必须给「部分内容需要更新 TCode 查看」软提示。 */
@@ -436,6 +398,7 @@ export const conversationShareKnownErrorCodeSchema = z.union([
   z.literal(3215),
   z.literal(3216),
   z.literal(3217),
+  z.literal(3218),
 ]);
 export type ConversationShareApiErrorCode = z.infer<typeof conversationShareKnownErrorCodeSchema>;
 
@@ -459,6 +422,7 @@ const SHARE_ERROR_KIND_BY_CODE = {
   3215: "safety_check_pending",
   3216: "safety_check_rejected",
   3217: "safety_check_unavailable",
+  3218: "revoked",
 } as const satisfies Record<ConversationShareApiErrorCode, string>;
 
 export type ConversationShareErrorKind =

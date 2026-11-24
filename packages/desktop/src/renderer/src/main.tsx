@@ -8,8 +8,10 @@ import {
   GlobalDatabaseStartupLoading,
   UpdateStatusWindowRoot,
   TCodeIntlProvider,
+  getRemoteWorkspaceSession,
   registerBaseWorkspaceServices,
   registerRemoteWorkspaceSession,
+  unregisterRemoteWorkspaceSession,
   createRemoteWorkspaceDisconnectedError,
   playTaskNotificationSound,
   setStreamClientId,
@@ -26,6 +28,8 @@ import {
   LAUNCH_MARKS_QUERY_KEY,
   type LaunchMarks,
   DEFAULT_LOCALE,
+  isLocale,
+  sanitizeLocale,
 } from "@tcode/shared";
 import type { Locale } from "@tcode/shared";
 import type { IServiceAccessor } from "@tcode/services";
@@ -33,10 +37,12 @@ import { syncAppTelemetryContext } from "../appTelemetryBridge.js";
 import { createDesktopPlatform } from "./desktopPlatform.js";
 import { startPerformanceTimelineCleanup } from "./performanceTimelineCleanup.js";
 import { initializeDesktopUserActionTrace } from "./userActionTraceBootstrap.js";
+import { wrapSettingServiceWithNetworkPolicySync } from "./settingNetworkSync.js";
 import { buildRemoteWorkspaceSessionServices } from "./remoteWorkspaceSessionServices.js";
 import {
   notifyRemoteWorkspaceServicePortReady,
   parseRemoteWorkspaceServicePortMessage,
+  parseRemoteWorkspaceServicePortReleasedMessage,
   type RemoteWorkspaceServicePortRegistration,
 } from "./remoteWorkspaceServicePortBridge.js";
 
@@ -133,12 +139,13 @@ const initialWorkspacePurpose = readStringFlag("initialWorkspacePurpose");
 const unavailableWorkspacePath = readStringFlag("unavailableWorkspacePath");
 const windowKind = readStringFlag("windowKind");
 const initialLocaleFlag = readStringFlag("locale");
-const initialLocale: Locale =
-  initialLocaleFlag === "zh-CN" || initialLocaleFlag === "en-US"
-    ? initialLocaleFlag
-    : DEFAULT_LOCALE;
+const initialLocale: Locale = isLocale(initialLocaleFlag)
+  ? sanitizeLocale(initialLocaleFlag)
+  : DEFAULT_LOCALE;
 let baseServicesForRemoteSessions: IServiceAccessor | null = null;
 const pendingRemoteWorkspaceServicePorts: RemoteWorkspaceServicePortRegistration[] = [];
+// 登记对象 -> attachmentId：释放通知只作用于对应那次登记，使用 WeakMap 随 session 注销回收。
+const remoteSessionAttachmentIds = new WeakMap<object, string>();
 
 const desktopPlatform = createDesktopPlatform({ isLocalDevelopmentRuntime });
 initializeDesktopLocalTtft(desktopPlatform);
@@ -180,6 +187,7 @@ function renderDatabaseStartup(): void {
               });
           }}
           onCopy={(details) => navigator.clipboard.writeText(details)}
+          onExportLogs={() => desktopPlatform.exportLogs()}
           onExit={() => sendStartupControl({ action: "exit" })}
         />
       </TCodeIntlProvider>
@@ -222,17 +230,27 @@ function registerRemoteWorkspaceServicePort(params: RemoteWorkspaceServicePortRe
     baseServicesForRemoteSessions,
     remoteServices,
   );
-  registerRemoteWorkspaceSession({
+  const session = {
     sessionId: params.sessionId,
     target: params.target,
     terminalOwnerId: params.terminalOwnerId,
     services,
-    dispose: (reason) =>
+    dispose: (reason?: Error) =>
       remoteConnection.dispose(reason ?? createRemoteWorkspaceDisconnectedError()),
-  });
+  };
+  remoteSessionAttachmentIds.set(session, params.attachmentId);
+  registerRemoteWorkspaceSession(session);
   // canonical workspace bind 会换代 remote-scoped port。
   // 只有 store 已注册新 services 后才能确认 ready，bind IPC 返回后的调用方才可重新读取并使用新代 services。
   notifyRemoteWorkspaceServicePortReady(params);
+}
+
+function releaseRemoteWorkspaceServicePort(params: { attachmentId: string; sessionId: string }) {
+  const session = getRemoteWorkspaceSession(params.sessionId);
+  // 仅释放通知指向的那次登记；同一 session 已被后续 attachment 覆盖时保持不变。
+  if (session && remoteSessionAttachmentIds.get(session) === params.attachmentId) {
+    unregisterRemoteWorkspaceSession(params.sessionId);
+  }
 }
 
 function flushPendingRemoteWorkspaceServicePorts(): void {
@@ -276,6 +294,12 @@ function handleServicePortMessage(event: MessageEvent): void {
     return;
   }
 
+  const releasedRemoteWorkspacePort = parseRemoteWorkspaceServicePortReleasedMessage(event);
+  if (releasedRemoteWorkspacePort) {
+    releaseRemoteWorkspaceServicePort(releasedRemoteWorkspacePort);
+    return;
+  }
+
   const remoteWorkspacePort = parseRemoteWorkspaceServicePortMessage(event);
   if (remoteWorkspacePort) {
     if (!baseServicesForRemoteSessions) {
@@ -303,7 +327,18 @@ function handleServicePortMessage(event: MessageEvent): void {
 
 function initializeBusinessRoot(port: MessagePort, terminalOwnerId?: string): void {
   appInitialized = true;
-  const services = connectViaMessagePort(port);
+  const rawServices = connectViaMessagePort(port, {
+    managedWorktreeService: true,
+    // 扩展门面仅在桌面本机 Host 注册。
+    extensionsService: true,
+  });
+  const services: IServiceAccessor = {
+    ...rawServices,
+    settingService: wrapSettingServiceWithNetworkPolicySync(
+      rawServices.settingService,
+      desktopPlatform,
+    ),
+  };
   baseServicesForRemoteSessions = services;
   registerBaseWorkspaceServices(services);
   flushPendingRemoteWorkspaceServicePorts();

@@ -5,6 +5,10 @@ import {
   type BrowserViewRestoredTabShell,
 } from "@tcode/shared";
 import type { PluginUiSidePaneTab } from "@/plugin-ui/contract.js";
+import type {
+  ExtensionLogsSidePaneTab,
+  ExtensionViewSidePaneTab,
+} from "@/extension-slots/contract.js";
 import { inferMediaPreview, isPptxPreviewPath, type CodeViewerSource } from "@/lib/codeViewer.js";
 import { normalizeCodeViewerSource } from "@/lib/codeViewerSource.js";
 
@@ -167,6 +171,8 @@ export interface BrowserUseSidePaneTab {
   faviconUrl?: string | null;
   residency?: BrowserTabResidencyState;
   residencyGeneration?: number;
+  /** main 恢复 shell 的 URL，仅用于识别自动恢复提交，不触发 renderer 导航。 */
+  restoreUrl?: string | null;
   /** 最近一次 agent browser-use 操作的 UI 指示截止时间。 */
   browserUseOperationUntil?: number;
   /** 模型布局命令对应的单调版本；目标 view 据此重建 ResizeObserver 基线。 */
@@ -585,6 +591,8 @@ export type WorkspaceSidePaneTab =
   | SelectionSideChatPaneTab
   | PlanDetailSidePaneTab
   | PluginUiSidePaneTab
+  | ExtensionViewSidePaneTab
+  | ExtensionLogsSidePaneTab
   | WorkflowRunSidePaneTab
   | WorkflowRunDirectorySidePaneTab
   | WorkflowActorSessionSidePaneTab
@@ -1126,11 +1134,26 @@ export function sidePaneOwnerKey(taskId: string | null | undefined): string {
 const WORKSPACE_GLOBAL_SIDE_PANE_TAB_TYPES = new Set<WorkspaceSidePaneTab["type"]>([
   "git",
   "developer-tools",
+  // 扩展视图与扩展日志均是工作区级（docs/plugins/extension-host.md §8、§16.8）：草稿首发、切换会话后保留。
+  "extension-view",
+  "extension-logs",
   "treemapping",
 ]);
 
 export function isWorkspaceGlobalSidePaneTab(tab: WorkspaceSidePaneTab): boolean {
   return WORKSPACE_GLOBAL_SIDE_PANE_TAB_TYPES.has(tab.type);
+}
+
+/** 任务专属 tab：在该任务的 scope 可见、在无任务 scope 不可见；工作区级 tab 与未归属 tab 都不算。 */
+export function isSidePaneTabOwnedByTask(
+  tab: WorkspaceSidePaneTab,
+  workspaceKey: string,
+  taskId: string,
+): boolean {
+  return (
+    getVisibleSidePaneTabsByScope([tab], { workspaceKey, ownerTaskId: taskId }).length > 0 &&
+    getVisibleSidePaneTabsByScope([tab], { workspaceKey, ownerTaskId: null }).length === 0
+  );
 }
 
 export interface SidePaneVisibilityScope {
@@ -1634,6 +1657,7 @@ export function restoreBrowserTabShells(
             openedAt: shell.openedAt,
             title: shell.title,
             faviconUrl: shell.faviconUrl,
+            restoreUrl: shell.restoreUrl,
             residency: "suspended",
             residencyGeneration: 0,
           }
@@ -1794,6 +1818,56 @@ export function activateDeveloperToolsSidePane(
   current: WorkspaceSidePaneState | null,
 ): WorkspaceSidePaneState {
   return activateSidePaneTab(current, createDeveloperToolsSidePaneTab());
+}
+
+/** 打开或聚焦扩展日志标签（§16.8）：固定 id，每个侧栏一个。 */
+export function activateExtensionLogsSidePane(
+  current: WorkspaceSidePaneState | null,
+): WorkspaceSidePaneState {
+  return activateSidePaneTab(current, {
+    id: "extension-logs",
+    type: "extension-logs",
+    openedAt: Date.now(),
+  });
+}
+
+/** 打开或聚焦扩展视图标签：id 由视图全局 id 派生，同一视图只开一个。 */
+export function activateExtensionViewSidePane(
+  current: WorkspaceSidePaneState | null,
+  tab: ExtensionViewSidePaneTab,
+): WorkspaceSidePaneState {
+  return activateSidePaneTab(current, { ...tab, openedAt: tab.openedAt ?? Date.now() });
+}
+
+function isAppScopedExtensionViewTab(tab: WorkspaceSidePaneTab): tab is ExtensionViewSidePaneTab {
+  return tab.type === "extension-view" && tab.appScoped === true && !tab.input;
+}
+
+/**
+ * 切换工作区时移动 app 作用域的扩展视图标签（docs/plugins/extension-host.md §18.1 H5）。
+ * 这些标签任一时刻只在当前工作区的侧栏记录里：从旧记录移走（previous），接到新记录末尾并改记归属（next）。
+ * 只移动不复制，所以在任一工作区关掉它就是关掉了，回到旧工作区不会再出现。
+ * 标签对象与 id 不变，内容不卸载，实例 id 不变。新记录原来的当前标签不变；新记录为空时移来的第一个标签是当前标签。
+ * 没有要移动的标签时返回 null。
+ */
+export function moveAppScopedExtensionViewTabs(
+  previous: WorkspaceSidePaneState | null,
+  next: WorkspaceSidePaneState | null,
+  workspaceKey: string | null,
+): { previous: WorkspaceSidePaneState | null; next: WorkspaceSidePaneState | null } | null {
+  const moving = (previous?.tabs ?? []).filter(isAppScopedExtensionViewTab);
+  if (moving.length === 0) return null;
+  const remaining = moving.reduce<WorkspaceSidePaneState | null>(
+    (state, tab) => closeSidePaneTab(state, tab.id),
+    previous,
+  );
+  const existing = new Set((next?.tabs ?? []).map((tab) => tab.id));
+  const added = moving
+    .filter((tab) => !existing.has(tab.id))
+    .map((tab): WorkspaceSidePaneTab => ({ ...tab, workspaceKey }));
+  const tabs = [...(next?.tabs ?? []), ...added];
+  if (tabs.length === 0) return { previous: remaining, next: null };
+  return { previous: remaining, next: { tabs, activeTabId: next?.activeTabId || tabs[0]!.id } };
 }
 
 export function openTerminalSidePane(

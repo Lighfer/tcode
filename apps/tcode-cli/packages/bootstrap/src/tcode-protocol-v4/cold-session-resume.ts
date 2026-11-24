@@ -9,7 +9,7 @@
 //   vs fault.subscribe.resumeFailed（恢复中途失败，保留原始 cause）。
 //   message 附带 reasonCode——renderer 订阅错误块直显 lastError，无需 UI 改动即透出。
 
-import type { MessageWithParts } from "@tcode/contracts";
+import type { MessageWithParts, SessionEvent } from "@tcode/contracts";
 import type { TCodeWorkspaceRef } from "@tcode/shared";
 
 export type ColdSessionResumeOutcome =
@@ -108,6 +108,8 @@ export class ColdSessionResumeCoordinator {
         `Session is not active and not persisted: ${sessionId}`,
       );
     }
+    // 保留 onDebug 完成事实供重启后重新订阅诊断。
+    this.host.onDebug?.(`cold resume completed session=${sessionId}`);
     return outcome.persistedMessages;
   }
 }
@@ -132,4 +134,31 @@ export function createColdSessionReadyOperation<T>(
   };
   void operation.then(clear, clear);
   return operation;
+}
+
+/** 合并 hydration 前 raw tail 与 await 窗口事件并按 sequenceNumber 升序去重，从持久边界连续重放。 */
+export function collectHydrationReplayEvents(
+  previousRecentEvents: Iterable<SessionEvent> | undefined,
+  bufferedEvents: readonly SessionEvent[],
+  sourceEventSeq: number,
+): SessionEvent[] {
+  const replayByEventId = new Map<string, SessionEvent>();
+  for (const rawEvent of previousRecentEvents ?? []) {
+    if (rawEvent.sequenceNumber <= 0 || rawEvent.sequenceNumber > sourceEventSeq) {
+      replayByEventId.set(String(rawEvent.id), rawEvent);
+    }
+  }
+  for (const rawEvent of bufferedEvents) {
+    if (rawEvent.sequenceNumber <= 0 || rawEvent.sequenceNumber > sourceEventSeq) {
+      replayByEventId.set(String(rawEvent.id), rawEvent);
+    }
+  }
+  return Array.from(replayByEventId.values()).sort((left, right) => {
+    if (left.sequenceNumber > 0 && right.sequenceNumber > 0) {
+      return left.sequenceNumber - right.sequenceNumber;
+    }
+    if (left.sequenceNumber > 0) return -1;
+    if (right.sequenceNumber > 0) return 1;
+    return 0;
+  });
 }

@@ -404,5 +404,5 @@ function buildRemoteServerCommand(
       );
     }
   }
-  return `${envParts.join(" ")} ~/.tcode/server/node ~/.tcode/server/tcode-server.cjs`;
+  return `${envParts.join(" ")} ~/.tcode/server/node ~/.tcode/server/tcode-server.cjs --prepare-credentials`;
 }

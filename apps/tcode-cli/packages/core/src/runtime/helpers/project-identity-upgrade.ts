@@ -13,6 +13,8 @@ import type { AgentRuntimeInternal } from "../internal.js";
 export interface ProjectIdentityWorkspace {
   workspacePath: string;
   workspaceIdentity?: string;
+  /** 受管 worktree 映射到源仓库的目录；本地模式下用于派生共享 projectID（仍要求 workspacePath 匹配 session 目录）。 */
+  projectDirectory?: string;
 }
 
 function sameWorkspace(session: SessionInfo, workspace: ProjectIdentityWorkspace): boolean {
@@ -31,7 +33,12 @@ export async function ensureSessionProjectIdentity(
   session: SessionInfo,
   workspace: ProjectIdentityWorkspace,
 ): Promise<SessionInfo> {
-  const projectID = projectIdFromDirectory(workspace.workspacePath, workspace.workspaceIdentity);
+  const workspaceIdentity = workspace.workspaceIdentity?.trim() || undefined;
+  const projectDirectory =
+    !workspaceIdentity && workspace.projectDirectory
+      ? workspace.projectDirectory
+      : workspace.workspacePath;
+  const projectID = projectIdFromDirectory(projectDirectory, workspaceIdentity);
   const mismatch = () =>
     createCoreError(
       CoreErrorType.SessionCorrupted,
@@ -79,6 +86,9 @@ export async function readRuntimeSessionProjectIdentity(runtime: AgentRuntimeInt
   const owned = await ensureSessionProjectIdentity(store, session, {
     workspacePath: runtime.config.workspacePath ?? runtime.workspaceRoot,
     workspaceIdentity: resolveWorkspaceBindingIdentity(runtime.config),
+    ...(runtime.config.projectDirectory
+      ? { projectDirectory: runtime.config.projectDirectory }
+      : {}),
   });
   if (!runtime.sessionPersisted) {
     const entries = await store.sessionEntries?.({

@@ -5,8 +5,13 @@ import {
   resolveTurnExecutionFailure,
 } from "./turn-creation-failure.js";
 import { injectReferencedSessionContextReminderIntoMessageHistory } from "./turn-input-reminders.js";
-import { beginLocalTurnPreparation } from "@tcode/contracts";
+import { PLUGIN_DISCOVERY_INPUT, beginLocalTurnPreparation } from "@tcode/contracts";
 import { runtimeInputMetadata } from "../../agent/runtime-input-presentation.js";
+import {
+  buildLifecycleHookContextEntry,
+  commitPendingSessionStartContext,
+  stageSessionStartContext,
+} from "./hooks.js";
 import {
   CoreErrorType,
   HookEventName,
@@ -228,10 +233,8 @@ export async function executeTurnCommand(
           admittedModel,
         );
         completeTurnPhase("session_start_hooks", phaseStartedAt);
-        this.injectHookAdditionalContextIntoMessageHistory(
-          HookEventName.SessionStart,
-          sessionStartHookResult.additionalContexts,
-        );
+        // 首轮会话行还没创建，结果先放进待写槽，会话写库后再提交。
+        stageSessionStartContext(this, sessionStartHookResult.additionalContexts);
       }
 
       if (compactInstructions !== null) {
@@ -282,6 +285,10 @@ export async function executeTurnCommand(
         turnMachine = new TurnMachineImpl(turnMachine.start());
         phaseStartedAt = startTurnPhase("session_persistence");
         await this.ensureSessionPersisted(displayInput, turnTraceContext);
+        // SessionStart（startup / resume / fork）的上下文写在本轮输入之前。
+        // 修复原因：以前只写内存，冷恢复后丢失，请求前缀改变、缓存失效。
+        await commitPendingSessionStartContext(this, turnTraceContext);
+        await this.persistPendingWorktreeCreationTimeline(turnTraceContext);
         // execution-scoped 临时 Provider（例如闲时任务）拥有本轮自己的模型，不改写
         // Session Selection；普通 Submission 才在真正开跑时应用其原子选择。
         const submissionModel = creationFailure
@@ -426,7 +433,9 @@ export async function executeTurnCommand(
             projection,
           };
         }
-        this.injectHookAdditionalContextIntoMessageHistory(
+        // UserPromptSubmit 的上下文交给本轮第一次输入附件收集，排在 prompt 之后、输入附件批次末尾；
+        // rewind / retry 切到这条 prompt 时一起删除，不会重复。
+        const userPromptHookContext = buildLifecycleHookContextEntry(
           HookEventName.UserPromptSubmit,
           userPromptHookResult.additionalContexts,
         );
@@ -526,6 +535,9 @@ export async function executeTurnCommand(
           this.messageHistory.addEntries(
             buildRuntimeUserEntriesFromTurn(input, resolvedAttachments, {
               browserAmbientContext: options?.browserAmbientContext,
+              // 设计模式能力信号只认 Host 在 v4 命令里可信注入的 intent.inputOrigin，不用 trace 属性兜底。
+              ...(options?.intent?.inputOrigin ? { inputOrigin: options.intent.inputOrigin } : {}),
+              ...(options?.intent?.clientId ? { inputClientId: options.intent.clientId } : {}),
             }).map((entry) => {
               const metadata = runtimeInputMetadata(options?.inputPresentation);
               return entry.kind !== "attachment" && metadata ? { ...entry, metadata } : entry;
@@ -636,7 +648,8 @@ export async function executeTurnCommand(
           modelStepCount: 0,
           historyRoundCount: 0,
           completedRealToolResultBatch: false,
-          inputAttachmentCollectionPending: true,
+          inputAttachmentCollectionPending: "turn_input",
+          ...(userPromptHookContext ? { userPromptHookContext } : {}),
           reactiveCompactAttemptedInCurrentModelStep: false,
           repeatedToolCallSignature: undefined,
           repeatedToolCallStreakCount: 0,
@@ -650,6 +663,7 @@ export async function executeTurnCommand(
             entries: [...this.messageHistory.borrowReadOnlyRuntimeEntries()],
             outputTokenContinuationCount: 0,
           },
+          pluginDiscoveryUi: options?.intent?.[PLUGIN_DISCOVERY_INPUT] === true,
           toolDisallowlist: options?.toolDisallowlist,
           traceId,
           turnAbortSignal,

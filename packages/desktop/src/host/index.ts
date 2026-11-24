@@ -1,3 +1,4 @@
+import { createCredentialCipherBridge } from "@tcode/shared/credential-security";
 import { createPluginSandboxRegistrationBridge } from "./pluginSandbox/index.js";
 /* eslint-disable max-lines -- Host 入口集中编排 local/remote service wiring，本次退出保护需要在同一处桥接 host 上报。 */
 /* eslint-disable max-lines -- host process 入口集中维护 local/remote 初始化和资源回收，realtime bridge 接入后先保持同文件收口。 */
@@ -16,6 +17,7 @@ import { createPluginSandboxRegistrationBridge } from "./pluginSandbox/index.js"
  */
 import { createHostDatabaseStartup } from "./hostDatabaseStartup.js";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import {
   MessagePortProtocol,
   ChannelServer,
@@ -29,8 +31,14 @@ import { registerHostServiceResourceTelemetry } from "./hostServiceResourceTelem
 import { resolveResourceTelemetryEnvironmentKey } from "./hostResourceTelemetryEnvironment.js";
 import { reportHostSessionCreate } from "./hostSessionCreateTelemetry.js";
 import { createBrowserControlMainBridge } from "./browserControlMainBridge.js";
+import {
+  createAppControlNavigationBridge,
+  createAppControlDiscoverySourceResolver,
+  appNavigationResultMessageSchema,
+} from "#src/app-control-navigation/host.js";
 import { createHubMessageMainBridge } from "./hubMessageMainBridge.js";
 import { materializeBrowserRecordingArtifact } from "./browserRecordingArtifactMaterializer.js";
+import { mainToExtensionWindowMessageSchema } from "@tcode/shared/extension-host";
 import {
   ServiceCollection,
   IFileService,
@@ -39,6 +47,11 @@ import {
   IModelSelectionService,
   ISettingService,
   IOnboardingRecordService,
+  IExtensionsService,
+  IExtensionViewsService,
+  IExtensionGrantsService,
+  IPluginManagementService,
+  IProjectService,
   IWindowControllerService,
   IConversationShareService,
   ITCodeAgentService,
@@ -57,10 +70,16 @@ import {
   createServiceLogger,
   createHostApiNetworkTransport,
   createSettingServiceWithMigrations,
+  createWindowHostExtensions,
+  getPluginUserOptionsReader,
+  type AppControlServiceHandle,
+  type WindowHostExtensions,
+  getAppConfigDir,
   type HostApiNetworkTransport,
 } from "@tcode/services/node";
 import { createHostResourceUsageResponder } from "./hostResourceUsage.js";
 import {
+  CREDENTIAL_KEY_SHARE_UNAVAILABLE_ERROR_CODE,
   HostMessageTypes,
   HostResponseTypes,
   TCODE_VERSION,
@@ -75,6 +94,7 @@ import {
   formatModelPickerValue,
   normalizeUnknownError,
   isRemoteConnectionErrorCode,
+  type Locale,
   type TCodePromptAttachment,
   type TCodeStreamEvent,
   type TCodeTaskMeta,
@@ -174,6 +194,10 @@ type RemoteAssetDirs = Pick<
 >;
 
 const { parentPort } = process;
+const credentialCipherBridge = createCredentialCipherBridge((request) => {
+  if (!parentPort) throw new Error("parentPort unavailable");
+  parentPort.postMessage({ type: HostResponseTypes.CredentialCipherRequest, ...request });
+});
 const hubMessageMainBridge = createHubMessageMainBridge({
   postToMain: (message) => {
     if (!parentPort) throw new Error("Main 收件箱端口不可用");
@@ -217,11 +241,49 @@ function authorizeLocalMediaPreviewPath(path: string): Promise<string> {
   });
 }
 
+interface PendingCredentialKeyShare {
+  resolve: () => void;
+  reject: (error: Error) => void;
+}
+
+const pendingCredentialKeyShares = new Map<string, PendingCredentialKeyShare>();
+
+/**
+ * 数据存储路径切换复制完成后，请求 Main 把当前系统密钥登记到目标数据根。
+ * 只有 Main 访问系统库；失败时 reject，由设置服务中止切换。
+ */
+function shareCredentialKeyWithDataRoot(targetBaseDir: string): Promise<void> {
+  if (!parentPort) {
+    return Promise.reject(new Error("parentPort unavailable"));
+  }
+  const requestId = randomUUID();
+  return new Promise<void>((resolve, reject) => {
+    pendingCredentialKeyShares.set(requestId, { resolve, reject });
+    try {
+      parentPort.postMessage({
+        type: HostResponseTypes.CredentialKeyShareRequest,
+        requestId,
+        targetBaseDir,
+      });
+    } catch (error) {
+      pendingCredentialKeyShares.delete(requestId);
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+}
+
 // browser-use host↔main 桥：把 agent 的 browser 命令经 parentPort 转给 main（WebContentsView+CDP）。
 // parentPort 为空（不应发生于 host 进程）时 postToMain 抛错，bridge 自身返回 backend_unavailable。
 const pluginSandboxRegistrationBridge = createPluginSandboxRegistrationBridge({
   send: (message) => {
     if (!parentPort) throw new Error("Host 登记通道不可用");
+    parentPort.postMessage(message);
+  },
+});
+
+const appControlNavigation = createAppControlNavigationBridge({
+  post: (message) => {
+    if (!parentPort) throw new Error("parentPort unavailable");
     parentPort.postMessage(message);
   },
 });
@@ -582,6 +644,7 @@ async function dispatchCronRun(request: CronRunDispatchRequest): Promise<{
     // prompt 创建的定时任务带 targetTaskId，追加原会话不能计成 session_create。
     if (!request.targetTaskId) {
       reportHostSessionCreate(parentPort, {
+        clientLanguage: resolveHostClientLanguage(),
         sessionId: task.taskId,
         messageId: promptTraceId,
         source: "automation_scheduled",
@@ -734,6 +797,12 @@ const runtimeTaskReporter = {
     });
   },
 } satisfies NonNullable<Parameters<typeof createLocalServices>[0]>["taskRuntimeReporter"];
+
+const quitBlockerReporter = {
+  onQuitBlockersChanged(blockers) {
+    parentPort?.postMessage({ type: HostResponseTypes.QuitBlockersChanged, blockers });
+  },
+} satisfies NonNullable<Parameters<typeof createLocalServices>[0]>["quitBlockerReporter"];
 
 const cuaOperationStateReporter = {
   onStateChanged(event) {
@@ -1219,6 +1288,12 @@ console.error = (...args: unknown[]) => {
 let databaseStartup: ReturnType<typeof createHostDatabaseStartup> | undefined;
 const pendingStartupAttachments = new Map<string, () => void>();
 let activeServices: ServiceCollection | null = null;
+// 扩展门面：InitLocal 建立服务后创建，Host 退出时断开扩展进程端口。
+let windowHostExtensions: WindowHostExtensions | null = null;
+let persistedApplicationLocale: Locale | undefined;
+function resolveHostClientLanguage(): Locale | undefined {
+  return persistedApplicationLocale;
+}
 let activeHostApiNetworkTransport: HostApiNetworkTransport | null = null;
 /** 本地 host services 的资源遥测订阅；远端连接的订阅由各自的 connection handle 持有。 */
 let activeLocalResourceTelemetry: IDisposable | null = null;
@@ -1445,6 +1520,33 @@ const windowHostControllerRuntime = createWindowHostControllerRuntime({
       `window Controller source ${operation} failed, scope=${scope.kind}, workspaceKey=${scope.workspaceIdentity?.trim() || scope.workspacePath}`,
       error,
     );
+  },
+  // 归档/删除任务时关闭属主内置浏览器 tab，避免后台继续播放或占用内存。
+  onTasksArchivedOrDeleted: (scope, taskIds) => {
+    const workspaceKey = scope.workspaceIdentity?.trim() || scope.workspacePath;
+    for (const taskId of taskIds) {
+      void browserControlMainBridge
+        .execute({
+          sessionId: taskId,
+          workspaceKey,
+          workspacePath: scope.workspacePath,
+          ...(scope.workspaceIdentity ? { workspaceIdentity: scope.workspaceIdentity } : {}),
+          ...(scope.kind === "remote" && scope.remoteSessionId
+            ? { remoteSessionId: scope.remoteSessionId }
+            : {}),
+          command: { method: "closeSession", closeTabs: true },
+        })
+        .then((result) => {
+          if (!result.ok) {
+            logger.warn(
+              `archived/deleted task browser tabs cleanup failed, taskId=${taskId}, code=${result.error?.code ?? "unknown"}`,
+            );
+          }
+        })
+        .catch((error) =>
+          logger.warn(`archived/deleted task browser tabs cleanup failed, taskId=${taskId}`, error),
+        );
+    }
   },
   resolveSource: (scope) => {
     const remoteSession = windowRemoteConnectionRegistry.findSessionForWorkspace(scope);
@@ -1689,7 +1791,13 @@ function exposeServicesOnMessagePort(
       ),
     );
   }
-  services.exposeOnChannelServer(server, overrides);
+  services.exposeOnChannelServer(
+    server,
+    overrides,
+    clientMode === "desktop-continuous" && attachmentScope.kind === "local"
+      ? { credentialStoreRecovery: "local-desktop" }
+      : undefined,
+  );
   let disposed = false;
   let flowUpdateChain = Promise.resolve();
   const forwardFlowState = (state: "saturated" | "drained" | "closed") => {
@@ -1805,29 +1913,45 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
     const servicesToDispose = activeServices;
     activeServices = null;
     // Registry 是全部远端 connection 的唯一 owner；释放失败不能阻塞本地服务继续收口。
+    appControlNavigation.dispose();
     pluginSandboxRegistrationBridge.dispose();
-    const shutdownResult = await runHostShutdownPhases(
+    windowHostExtensions?.dispose();
+    windowHostExtensions = null;
+    const remoteDisposal = runHostShutdownPhases(
       [
         {
           name: "remote-registry-dispose",
           run: () => windowRemoteConnectionRegistry.dispose(),
           timeoutMs: 6_000,
         },
-        ...(servicesToDispose
-          ? [
-              {
-                name: "service-dispose",
-                run: () => disposeServiceResourcesAndWait(servicesToDispose),
-                timeoutMs: 3_500,
-              },
-            ]
-          : []),
       ],
       {
-        phaseTimeoutMs: 5_000,
+        phaseTimeoutMs: 6_000,
         log: (message, details) => logger.warn(message, details),
       },
     );
+    // 远端连接与本地服务并行收口，避免等待远端清理时挤占本地 CLI 的退出预算。
+    const serviceDisposal = runHostShutdownPhases(
+      servicesToDispose
+        ? [
+            {
+              name: "service-dispose",
+              run: () => disposeServiceResourcesAndWait(servicesToDispose),
+              timeoutMs: 3_500,
+            },
+          ]
+        : [],
+      {
+        phaseTimeoutMs: 3_500,
+        log: (message, details) => logger.warn(message, details),
+      },
+    );
+    const results = await Promise.all([remoteDisposal, serviceDisposal]);
+    const shutdownResult: HostShutdownResult = {
+      exitCode: results.some((result) => result.exitCode !== 0) ? 1 : 0,
+      failedPhases: results.flatMap((result) => result.failedPhases),
+      timedOutPhases: results.flatMap((result) => result.timedOutPhases),
+    };
     if (shutdownResult.exitCode !== 0) {
       logger.warn("host resource cleanup completed with errors", {
         failedPhases: shutdownResult.failedPhases,
@@ -1853,6 +1977,9 @@ function disposeHostResourcesBestEffort(reason: string): void {
   hasDisposedHostResources = true;
 
   logger.info(`disposing host resources, reason=${reason}`);
+  pluginSandboxRegistrationBridge.dispose();
+  windowHostExtensions?.dispose();
+  windowHostExtensions = null;
   stopHostNetworkTelemetry();
   disposeLocalResourceTelemetry();
   disposeAttachedServicePorts();
@@ -1881,6 +2008,7 @@ function disposeHostResourcesBestEffort(reason: string): void {
 }
 
 process.once("SIGTERM", () => {
+  credentialCipherBridge.dispose();
   void disposeHostResources("SIGTERM").then(
     (result) => process.exit(result.exitCode),
     () => process.exit(1),
@@ -1888,6 +2016,7 @@ process.once("SIGTERM", () => {
 });
 
 process.once("SIGINT", () => {
+  credentialCipherBridge.dispose();
   void disposeHostResources("SIGINT").then(
     (result) => process.exit(result.exitCode),
     () => process.exit(1),
@@ -1895,11 +2024,13 @@ process.once("SIGINT", () => {
 });
 
 process.once("disconnect", () => {
+  credentialCipherBridge.dispose();
   // parent IPC 消失后不会再有人发送 Dispose；有界清理结束后必须明确退出，避免 Host 常驻。
   void disposeHostResources("disconnect").finally(() => process.exit(1));
 });
 
 process.once("exit", () => {
+  credentialCipherBridge.dispose();
   hubMessageMainBridge.dispose();
   disposeHostResourcesBestEffort("exit");
 });
@@ -1931,6 +2062,32 @@ process.on(
 );
 
 parentPort.on("message", async (e: Electron.MessageEvent) => {
+  // 私有凭据回复先交给 bridge 校验并结束等待；通用校验丢弃非法回复会遗留文件锁。
+  if (e.data?.type === HostMessageTypes.CredentialCipherResult) {
+    const { type: _type, ...reply } = e.data;
+    credentialCipherBridge.receive(reply);
+    return;
+  }
+  const navigation = appNavigationResultMessageSchema.safeParse(e.data);
+  if (navigation.success) {
+    appControlNavigation.receive(navigation.data);
+    return;
+  }
+  // 扩展进程的控制消息（牵线、状态）走独立 schema，不进入 Host 消息联合类型。
+  const extensionControl = mainToExtensionWindowMessageSchema.safeParse(e.data);
+  if (extensionControl.success) {
+    const extensionPort = e.ports[0];
+    windowHostExtensions?.receiveControl(
+      extensionControl.data,
+      extensionPort
+        ? {
+            port: wrapElectronPort(extensionPort),
+            onClose: (listener) => extensionPort.once("close", listener),
+          }
+        : undefined,
+    );
+    return;
+  }
   const result = parseHostIncomingMessageEvent(e);
   if (!result.success) {
     logger.error("invalid parentPort message:", formatZodError(result.error));
@@ -1972,6 +2129,24 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
   }
   if (msg.type === HostMessageTypes.ResourceUsageSnapshotCancel) {
     hostResourceUsageResponder.cancelRequest(msg.requestId);
+    return;
+  }
+
+  if (msg.type === HostMessageTypes.CredentialKeyShareResult) {
+    const pending = pendingCredentialKeyShares.get(msg.requestId);
+    if (!pending) {
+      return;
+    }
+    pendingCredentialKeyShares.delete(msg.requestId);
+    if (msg.ok) {
+      pending.resolve();
+      return;
+    }
+    pending.reject(
+      Object.assign(new Error("System credential storage is unavailable"), {
+        code: msg.errorCode ?? CREDENTIAL_KEY_SHARE_UNAVAILABLE_ERROR_CODE,
+      }),
+    );
     return;
   }
 
@@ -2051,6 +2226,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
   }
 
   if (msg.type === HostMessageTypes.Dispose) {
+    credentialCipherBridge.dispose();
     // main 进程通知清理（窗口关闭 / app 退出时）
     // 这里必须等待统一资源清理完成（含异步收尾写回），再让进程退出；main 侧仍有强杀 timer 兜底。
     const result = await disposeHostResources("parent dispose");
@@ -2439,7 +2615,14 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
         // 旧 Team 补组织必须与网络代理读取共用同一个 Setting 实例及写队列。
         // 只注入 service 会跳过默认装配分支，导致缺组织的升级用户永远无法恢复连接。
         const { service: settingService, prepareLegacyAccountConnections } =
-          createSettingServiceWithMigrations();
+          createSettingServiceWithMigrations({ shareCredentialKeyWithDataRoot });
+        // 不阻塞启动：读到持久化语言后作为 X-Client-Language 的兜底。
+        void settingService.get().then(
+          (settings) => {
+            persistedApplicationLocale = settings.locale;
+          },
+          () => {},
+        );
         const hostApiNetworkTransport = createHostApiNetworkTransport(async () => {
           const settings = await settingService.get();
           return {
@@ -2448,11 +2631,23 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
             caCertPath: settings.httpProxyCaCertPath,
           };
         });
+        // 会话控制门面仅在进程内交给扩展网关，不注册到 ServiceCollection。
+        let appControlForExtensions: AppControlServiceHandle | undefined;
         const services = await initializeHostApiNetworkTransportOwner({
           transport: hostApiNetworkTransport,
           log: (message, details) => logger.warn(message, details),
           establishOwner: () => {
             const initializedServices = createLocalServices({
+              onAppControlServiceCreated: (handle) => {
+                appControlForExtensions = handle;
+              },
+              onPluginManagementMutated: (change) => windowHostExtensions?.refreshInventory(change),
+              resolveAppControlDiscoverySource: createAppControlDiscoverySourceResolver({
+                registry: { getOnlineSource: () => undefined },
+                getSourceServerConnectionManager: () => undefined,
+              }),
+              credentialCipherProvider: credentialCipherBridge.cipher,
+              resolveClientLanguage: resolveHostClientLanguage,
               parentPort,
               registerPluginSandbox: pluginSandboxRegistrationBridge.register,
               hubMessageInboxPort: hubMessageMainBridge,
@@ -2470,6 +2665,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
               tcodeBuiltinProviderConfigFilePath: msg.tcodeBuiltinProviderConfigFilePath,
               processLifecycleReporter: runtimeProcessLifecycleReporter,
               taskRuntimeReporter: runtimeTaskReporter,
+              quitBlockerReporter,
               forwardSessionMessageSendRequested: (request) => {
                 parentPort?.postMessage({
                   type: HostResponseTypes.SessionMessageSendRequested,
@@ -2486,6 +2682,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
               // browser-use：agent 的 interaction/browserExecute 经 tcodeAgentService 转到这个 executor，
               // 再经 parentPort 到 main 的 WebContentsView+CDP 执行。
               browserControlExecutor: browserControlMainBridge,
+              appControlNavigation,
               // CUA 顶部提示属于物理 Windows 桌面投影；非 Windows 和远端 authority 都不得上报。
               cuaOperationStateReporter:
                 process.platform === "win32" ? cuaOperationStateReporter : undefined,
@@ -2505,6 +2702,27 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
           );
           services.register(ITCodeTaskService, reportingTCodeTaskService);
         }
+        // 扩展门面只在桌面本机 Host 注册，不进远程 workspace 合同。
+        windowHostExtensions?.dispose();
+        windowHostExtensions = createWindowHostExtensions({
+          pluginManagement: services.get(IPluginManagementService),
+          agent: services.get(ITCodeAgentService),
+          taskRows: {
+            read: () => windowHostControllerRuntime.readTaskRows(),
+            subscribe: (onChange) => windowHostControllerRuntime.subscribeTaskRows(onChange),
+          },
+          registerSandbox: pluginSandboxRegistrationBridge.register,
+          inventoryWorkspacePath: msg.agentSpawnFallbackCwd ?? process.cwd(),
+          userOptionsReader: getPluginUserOptionsReader(services),
+          appControl: appControlForExtensions,
+          projects: services.get(IProjectService),
+          modelSelection: services.get(IModelSelectionService),
+          dataDir: join(getAppConfigDir(), "extensions"),
+          postToMain: (message) => parentPort?.postMessage(message),
+        });
+        services.register(IExtensionsService, windowHostExtensions.service);
+        services.register(IExtensionViewsService, windowHostExtensions.viewsService);
+        services.register(IExtensionGrantsService, windowHostExtensions.grantsService);
         wireLocalResourceTelemetry(services);
         hasDisposedHostResources = false;
         disposeHostResourcesInFlight = null;
@@ -2539,6 +2757,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
           });
         logWindowHostTopology("base-attachment-ready");
         logger.info("local services ready, all channels registered");
+        windowHostExtensions.announceReady();
       },
     });
     await databaseStartup.coordinator.start();

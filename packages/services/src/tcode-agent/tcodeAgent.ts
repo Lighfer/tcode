@@ -1,8 +1,21 @@
 import type {
+  ContextComposition,
+  ContextCompositionChangedEvent,
+  ModelRequestMetricsFact,
   V4SessionDataParams,
   V4SessionDataMeasureResult,
   V4SessionDataPurgeResult,
+  V4SessionDeletionExecuteParams,
+  V4SessionDeletionParams,
+  V4SessionDeletionPreview,
+  V4SessionDeletionResult,
 } from "@tcode/shared/tcode-protocol-v4";
+import type { AgentProcessExitCause } from "@tcode/shared/agent-crash-diagnostic";
+import type { TCodeAgentContextCompositionParams } from "#src/tcode-agent/contextCompositionClient.js";
+import type {
+  TCodeAgentPluginMentionItemsParams,
+  TCodeAgentPluginMentionItemsResult,
+} from "#src/tcode-agent/pluginHostQueriesClient.js";
 import type {
   BackgroundBashOutputResult,
   SessionDebugSnapshot,
@@ -129,6 +142,11 @@ import { createServiceDescriptor } from "../descriptors.js";
 
 export * from "./tcodeAgentPluginParams.js";
 export * from "./tcodeAgentWorkflowParams.js";
+export type { TCodeAgentContextCompositionParams } from "#src/tcode-agent/contextCompositionClient.js";
+export type {
+  TCodeAgentPluginMentionItemsParams,
+  TCodeAgentPluginMentionItemsResult,
+} from "#src/tcode-agent/pluginHostQueriesClient.js";
 import type {
   TCodeAgentAddPluginMarketplaceParams,
   TCodeAgentAutomationIdParams,
@@ -223,6 +241,19 @@ export interface TCodeAgentRuntimeLifecycleEvent extends TCodeAgentWorkspaceTarg
   state: "available" | "unavailable";
 }
 
+/**
+ * runtime 进程意外退出（晚于同一进程的 unavailable，退出码已知）。只用于向用户说明原因；
+ * 回合、子代理的收口由 CLI 投影在重连后给出，界面不据此改写会话状态。
+ */
+export interface TCodeAgentRuntimeExitedEvent extends TCodeAgentWorkspaceTarget {
+  workspaceKey: string;
+  runtimeIdentity: TCodeAgentWorkspaceRuntimeIdentity;
+  exitCode: number | null;
+  signal: string | null;
+  cause?: AgentProcessExitCause;
+  exitedAt: number;
+}
+
 export type TCodeAgentCuaPermissionObservation = CuaPermissionObservation &
   TCodeAgentWorkspaceTarget;
 
@@ -282,11 +313,14 @@ export interface TCodeAgentReadSessionParams extends TCodeAgentSessionTarget {
 export interface TCodeAgentReadSessionMessagesParams extends TCodeAgentSessionTarget {
   afterMessageId?: string;
   limit?: number;
+  direction?: "forward" | "backward";
 }
 
 export interface TCodeAgentReadSessionEventsParams extends TCodeAgentSessionTarget {
   afterSeq?: number;
   limit?: number;
+  /** App 后台状态读取只观察现有 CLI，不因 runtime 消失重启。 */
+  runtimePolicy?: TCodeAgentRuntimePolicy;
 }
 
 export type TCodeAgentReadWorkspacePresentationParams = TCodeAgentWorkspaceTarget;
@@ -298,6 +332,7 @@ export interface TCodeAgentGrantWorkspaceHookTrustParams extends TCodeAgentWorks
 
 export interface TCodeAgentSendPromptParamsBase extends TCodeAgentSessionTarget {
   modelSelection?: ModelSelection;
+  modelSelectionBasis?: ModelSelection;
   modelExecution?: import("@tcode/shared/tcode-protocol-v4").CommandPayloadMap["sendText"]["modelExecution"];
   inputId?: string;
   queryId?: string;
@@ -513,10 +548,18 @@ export interface TCodeAgentConversationFileRewindPreviewParams extends TCodeAgen
   baseLogEpoch: string;
 }
 
+/**
+ * Host 进程内的受管 worktree 服务发送命令时设置的标记。只有带此标记的命令可以携带
+ * createSession.cwd / worktreeCreation 与 forkAssistant.targetCwd；Symbol 键无法经 RPC 序列化伪造。
+ */
+export const HOST_WORKTREE_COMMAND: unique symbol = Symbol("tcode.hostWorktreeCommand");
+
 export interface TCodeAgentConversationCommandParams extends TCodeAgentWorkspaceTarget {
   /** 项目组织归属只供 Host 使用，不转发到 CLI wire。 */
   projectId?: string | null;
   envelope: CommandEnvelope;
+  /** 只有 Host 进程内的受管 worktree 服务设置（见 HOST_WORKTREE_COMMAND）。 */
+  [HOST_WORKTREE_COMMAND]?: true;
   /** 仅 host 内部用于 Browser Use runtime 边界，不进入 v4 wire envelope。 */
   clientMode?: TCodeTaskClientMode;
 }
@@ -620,6 +663,7 @@ export type TCodeAgentServiceEvent =
 export interface TCodeAgentAppRuntimePreferences {
   askUserQuestionAutoResolutionEnabled: boolean;
   modelIoFullRetentionEnabled?: boolean;
+  pluginAutoRecommendationEnabled?: boolean;
 }
 
 export interface TCodeAgentLocalRuntimeChildProcesses {
@@ -671,12 +715,20 @@ export interface ITCodeAgentService {
     params: TCodeAgentListSessionSubagentsParams,
   ): Promise<TCodeSessionSubagentsResult>;
   getAppUsageStats(params: TCodeAgentAppUsageParams): Promise<AppUsageSnapshot>;
+  previewSessionDeletion?(params: V4SessionDeletionParams): Promise<V4SessionDeletionPreview>;
+  executeSessionDeletion?(params: V4SessionDeletionExecuteParams): Promise<V4SessionDeletionResult>;
   /** 只读测量本机会话文件，复用现有进程或管理面，不拉起项目 Agent。 */
   measureSessionData?(params: V4SessionDataParams): Promise<V4SessionDataMeasureResult>;
   /** 仅本机；由持有运行态的进程执行永久清理，运行中或被引用的会话保留。 */
   purgeSessionData?(
     params: V4SessionDataParams & { workspace: TCodeAgentWorkspaceTarget },
   ): Promise<V4SessionDataPurgeResult>;
+  /** 该 workspace 的 CLI 是否在 runtime/capabilities 中声明 worktreeCwd（只供 Host 进程内调用）。 */
+  supportsWorktreeCwd?(target: TCodeAgentWorkspaceTarget): Promise<boolean>;
+  /** 该 workspace 的 CLI 是否在 runtime/capabilities 中声明 extensionInputSource（只供 Host 进程内调用）。 */
+  supportsExtensionInputSource?(target: TCodeAgentWorkspaceTarget): Promise<boolean>;
+  /** 该 workspace 的 CLI 是否在 runtime/capabilities 中声明 conversationQuoteComment。 */
+  supportsConversationQuoteComment?(target: TCodeAgentWorkspaceTarget): Promise<boolean>;
   getTaskTokenUsage(params: TCodeAgentTaskTokenUsageParams): Promise<TCodeTaskTokenUsageResult>;
   readSession(params: TCodeAgentReadSessionParams): Promise<TCodeSessionStateSnapshot>;
   readSessionMessages(
@@ -864,6 +916,14 @@ export interface ITCodeAgentService {
   closeSession(
     params: TCodeAgentSessionTarget & { expectedPersistence?: "deferred" | "immediate" },
   ): Promise<boolean>;
+  /** 卸载 cwd 位于 directory 内的全部驻留会话；只使用已存在的进程。 */
+  releaseSessionsUnderDirectory?(
+    params: TCodeAgentWorkspaceTarget & { directory: string },
+  ): Promise<{ released: string[]; busy: string[] }>;
+  /** 按 commandId 查询 CLI 对一条命令的裁决；CLI 没有记录时返回 "unknown"。 */
+  queryCommandResult?(
+    params: TCodeAgentWorkspaceTarget & { key: CommandKey },
+  ): Promise<CommandAck | "unknown">;
   setModel(params: TCodeAgentSetModelParams): Promise<TCodeSessionStateSnapshot>;
   setThoughtLevel(params: TCodeAgentSetThoughtLevelParams): Promise<TCodeSessionStateSnapshot>;
   setMode(params: TCodeAgentSetModeParams): Promise<TCodeSessionStateSnapshot>;
@@ -877,6 +937,8 @@ export interface ITCodeAgentService {
    * 该事件不属于 session/conversation continuous 或 replayable 状态。
    */
   onDynamicProcessResourceSample(): Event<AgentLaneResourceSample>;
+  /** 插件启动超时的工作区提示；订阅时补投当前进程的降级事实。 */
+  onDynamicPluginStartupDegraded(params: TCodeAgentWorkspaceTarget): Event<void>;
   /** MCP 进程生命周期与低频内存事件，仅供可信 Host relay 上报 ARMS。 */
   onDynamicMcpTelemetry(): Event<TCodeMcpTelemetryEvent>;
   /** MCP 进程树资源事实，只供可信 Host 汇总上报。 */
@@ -979,6 +1041,16 @@ export interface ITCodeAgentService {
   onDynamicConversationTelemetryFact(
     params: TCodeAgentWorkspaceTarget,
   ): Event<ConversationTelemetryFact>;
+  getContextComposition?(
+    params: TCodeAgentContextCompositionParams,
+  ): Promise<ContextComposition | null>;
+  getPluginMentionItems?(
+    params: TCodeAgentPluginMentionItemsParams,
+  ): Promise<TCodeAgentPluginMentionItemsResult>;
+  onDynamicContextCompositionChanged?(
+    target: TCodeAgentWorkspaceTarget,
+  ): Event<ContextCompositionChangedEvent>;
+  onDynamicModelRequestMetrics?(target: TCodeAgentWorkspaceTarget): Event<ModelRequestMetricsFact>;
   /** 当前窗口全部本地 live task 的 CUA 权限观察；历史、远程与 replayable 不在此事件面。 */
   onDynamicCuaPermissionObservation(): Event<TCodeAgentCuaPermissionObservation>;
   // ── sessions-index 通道（列表活性）──
@@ -1018,6 +1090,8 @@ export interface ITCodeAgentService {
   onAgentRuntimeLifecycle?: (
     listener: (event: TCodeAgentRuntimeLifecycleEvent) => void,
   ) => IDisposable;
+  /** 当前 runtime 进程意外退出；界面据此提示原因并提供重新连接。 */
+  onAgentRuntimeExited?: (listener: (event: TCodeAgentRuntimeExitedEvent) => void) => IDisposable;
   /** 当前 desktop-local CUA turn 是否仍在执行，用于 Helper recovery 避免中途回收 Agent。 */
   hasActiveCuaOperationTurn(): boolean;
   disposeWorkspace(params: TCodeAgentWorkspaceTarget): Promise<void>;

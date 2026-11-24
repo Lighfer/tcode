@@ -1,9 +1,9 @@
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { useRunningBackgroundTaskElapsedClock } from "@/hooks/useRunningBackgroundTaskElapsedClock.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
-import type { StorePluginItem } from "@/settings/pluginStoreListing.js";
+import { isStoreItemInstallBlocked, type StorePluginItem } from "@/settings/pluginStoreListing.js";
 
 /** 安装耗时超过该秒数后，按钮上才显示已耗时，避免快速安装时文字闪动。 */
 const INSTALL_ELAPSED_VISIBLE_SECONDS = 3;
@@ -25,6 +25,7 @@ export function PluginStoreInstallButton({
   size?: "sm" | "default" | "lg";
 }) {
   const { intl } = useTCodeIntl();
+  const blocked = isStoreItemInstallBlocked(item);
   const installOperation = actions.activeOperations.find(
     (operation) =>
       operation.id === `plugin:install:${item.name}@${item.marketplace}` ||
@@ -33,7 +34,23 @@ export function PluginStoreInstallButton({
   const installing = installOperation !== undefined;
   // 文件很多的插件要复制并校验全部文件，安装可能超过一分钟，界面只显示“安装中”会让人以为卡住；
   // 安装期间每秒刷新一次已耗时，让用户能区分“还在进行”和“没有响应”。
-  const now = useRunningBackgroundTaskElapsedClock(installing ? 1 : 0);
+  const now = useRunningBackgroundTaskElapsedClock(!blocked && installing ? 1 : 0);
+  if (blocked) {
+    return (
+      <Button
+        type="button"
+        data-testid="plugin-store-install"
+        data-plugin-id={item.id}
+        data-install-blocked="requires-update"
+        variant="secondary"
+        size={size}
+        className="rounded-full"
+        disabled
+      >
+        {intl.formatMessage({ id: "settings.plugins.store.extension.requiresUpdate" })}
+      </Button>
+    );
+  }
   const elapsedSeconds =
     installOperation?.startedAt === undefined
       ? 0
@@ -63,7 +80,7 @@ export function PluginStoreInstallButton({
         });
       }}
     >
-      {installing ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+      {installing ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
       {installing
         ? elapsedSeconds >= INSTALL_ELAPSED_VISIBLE_SECONDS
           ? intl.formatMessage(

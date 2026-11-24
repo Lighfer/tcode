@@ -23,6 +23,7 @@ import {
   type ProjectManagementRow,
   type ProjectManagementSort,
 } from "@/project-sidebar/project-management-view.js";
+import { useProjectDirectory } from "@/project-sidebar/ProjectDirectoryProvider.js";
 import {
   useProjectManagement,
   type ProjectRemovalOptions,
@@ -47,6 +48,7 @@ export function ProjectManagement({
     intl.formatMessage({ id: `projectManagement.${id}` }, values);
   const count = (id: string, n: number, values?: Record<string, string | number>) =>
     formatCountMessage(intl, `projectManagement.${id}`, n, values);
+  const directory = useProjectDirectory();
   const state = useProjectManagement(remoteEntryActions);
   const sortId = useId();
   const [query, setQuery] = useState("");
@@ -81,6 +83,19 @@ export function ProjectManagement({
     [selectable, draft],
   );
   const disabled = state.busy || state.loading;
+  const canEdit = (row: ProjectManagementRow) =>
+    Boolean(
+      directory &&
+      !row.project.legacySingleRoot &&
+      row.sessions !== null &&
+      state.snapshots.some(
+        (snapshot) =>
+          snapshot.source.key === row.sourceKey &&
+          snapshot.online &&
+          !snapshot.error &&
+          snapshot.tree.projects.some((project) => project.id === row.project.id),
+      ),
+    );
 
   const resetView = () => {
     setDraft(new Set());
@@ -306,6 +321,11 @@ export function ProjectManagement({
               now={now}
               checked={draft.has(row.key) && row.removal !== null}
               disabled={disabled}
+              onEdit={
+                canEdit(row)
+                  ? () => directory?.editProject(row.sourceKey, row.project.id)
+                  : undefined
+              }
               onCheckedChange={(checked) => toggle(row, checked)}
               onRemove={() => setPending([row])}
             />
@@ -329,9 +349,10 @@ export function ProjectManagement({
         onRestore={(project) => void state.restore(project)}
       />
       {selected.length ? (
+        // 窄屏仍有设置侧栏，固定高度的单行操作栏会溢出；允许换行，保留所有操作。
         <div
           data-testid="project-management-selection-bar"
-          className="sticky bottom-4 z-10 flex h-12 min-w-0 items-center gap-3 rounded-xl border border-popover-border bg-popover pl-4 pr-2 shadow-md"
+          className="sticky bottom-4 z-10 flex min-h-12 min-w-0 flex-wrap items-center gap-3 rounded-xl border border-popover-border bg-popover py-2 pl-4 pr-2 shadow-md"
         >
           <span className="shrink-0 text-ui-base font-medium">
             {msg("selected", { count: selected.length })}

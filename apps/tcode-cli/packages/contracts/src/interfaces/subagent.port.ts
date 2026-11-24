@@ -52,6 +52,8 @@ export interface SubagentWaitOptions {
 }
 
 export interface SubagentStopOptions {
+  /** 胶囊只允许停止自己观察到的执行；SendMessage 恢复后旧身份失效。 */
+  expectedExecutionId?: string;
   signal?: AbortSignal;
 }
 
@@ -94,6 +96,7 @@ export type SubagentTaskStatus =
 
 export interface SubagentTaskSnapshot {
   taskId: string;
+  executionId?: string;
   agentId: string;
   agentType: string;
   description: string;

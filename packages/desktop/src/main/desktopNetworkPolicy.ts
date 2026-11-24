@@ -1,6 +1,10 @@
 import type { ProxyConfig, Session } from "electron";
-import { EMBEDDED_BROWSER_PARTITION } from "./browserDataManager.js";
+import electronUpdater from "electron-updater";
+import { EMBEDDED_BROWSER_PARTITION } from "./embeddedBrowserPartition.js";
 import { createCustomCaCertificateVerifyProcFromFile } from "./customCaCertificateVerify.js";
+
+// electron-updater 是 CommonJS；命名导入在正式 ESM 包中会导致主进程加载失败。
+const { autoUpdater } = electronUpdater;
 
 interface DesktopNetworkPolicySettings {
   httpProxy?: string;
@@ -19,6 +23,8 @@ interface DesktopNetworkPolicySettings {
 type ProxyFallbackMode = "direct" | "system";
 
 interface DesktopSessionNetworkPolicyOptions {
+  /** 固定出口名称，用于区分多 Session 的策略日志，不传入用户代理配置。 */
+  name?: string;
   /** 是否放行该 Session 的全部证书错误。仅内置浏览器出口可以打开。 */
   allowInsecureCertificates?: boolean;
   /** 设置页代理留空时使用的兜底模式，默认 `direct`。 */
@@ -53,6 +59,14 @@ export async function applyDesktopChromiumNetworkPolicies(
       fallbackProxyMode: "direct" as const,
     },
     {
+      name: "auto-updater",
+      // 更新器使用独立 Session；只配置 defaultSession 会让设置页代理和 CA 对下载无效。
+      // 从公开入口取得实际传输 Session，避免复制 electron-updater 内部的 partition 名称。
+      session: autoUpdater.netSession,
+      allowInsecure: false,
+      fallbackProxyMode: "direct" as const,
+    },
+    {
       name: "embedded-browser",
       session: sessionProvider.fromPartition(EMBEDDED_BROWSER_PARTITION),
       // 自签名放行只开在内置浏览器出口：defaultSession 承载 renderer 对 TCode 后端与模型 API
@@ -68,6 +82,7 @@ export async function applyDesktopChromiumNetworkPolicies(
     targets.map(async (target) => {
       try {
         await applyDesktopSessionNetworkPolicy(target.session, settings, logger, {
+          name: target.name,
           allowInsecureCertificates: target.allowInsecure,
           fallbackProxyMode: target.fallbackProxyMode,
         });
@@ -102,8 +117,9 @@ export async function applyDesktopSessionNetworkPolicy(
 
   const bypassState = proxyConfig.proxyBypassRules ? "enabled" : "disabled";
   const customCaState = verifyProc ? "enabled" : "disabled";
+  // 多个 Session 共用策略入口；通过导出名称区分主界面与自动更新通道。
   logger.info(
-    `[desktop-network] renderer proxy mode=${proxyConfig.mode ?? "fixed_servers"} bypass=${bypassState} customCa=${customCaState} insecureCerts=${options.allowInsecureCertificates ? "allowed" : "rejected"}`,
+    `[desktop-network] ${options.name ?? "session"} proxy mode=${proxyConfig.mode ?? "fixed_servers"} bypass=${bypassState} customCa=${customCaState} insecureCerts=${options.allowInsecureCertificates ? "allowed" : "rejected"}`,
   );
 }
 

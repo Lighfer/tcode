@@ -5,13 +5,14 @@ import { isDeepStrictEqual } from "node:util";
 import {
   addSuppressedBuiltinInFileConfig,
   createConfig,
+  createConfigWithPluginMigrations,
   resolvePath,
   enablePluginsByDefaultInFileConfig,
+  normalizePluginConfigPathForComparison,
   removePluginEnabledFromFileConfig,
   removePluginFromFileConfig,
   removeSuppressedBuiltinInFileConfig,
   updatePluginEnabledInFileConfig,
-  updatePluginOptionsInFileConfig,
   type ConfigResult,
 } from "@tcode/adapters/config";
 import {
@@ -19,9 +20,8 @@ import {
   comparePluginUpdate,
   enrichCachedClaudeMarketplaceIcons,
   ensureDefaultPluginMarketplaces,
-  discoverNodePluginsSync,
+  discoverNodePlugins,
   ensureMarketplaceManifestAvailable,
-  getPluginSourceDiagnosticCode,
   getPluginDataDir,
   installMarketplacePlugin,
   listInstalledPluginRecords,
@@ -37,9 +37,9 @@ import {
   validateMarketplacePlugin,
   validateMarketplaceSource,
   type DescribeMarketplacePluginResult,
-  type InstalledPluginRecord,
   type KnownMarketplaceRecord,
   type MarketplaceSource,
+  type PluginExtensionSummary,
   type PluginMarketplaceEntry,
 } from "@tcode/adapters/plugins";
 import type {
@@ -47,24 +47,56 @@ import type {
   PluginHookDetail,
   PluginLoadOutcome,
   PluginMetadata,
+  PluginPort,
   PluginStoreListing,
 } from "@tcode/contracts";
 import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE, isOfficialMarketplaceId } from "@tcode/contracts";
 import {
+  DEFAULT_PLUGIN_MARKETPLACES,
   TCODE_CUA_HUB_PLUGIN_ID,
   TCODE_CUA_OFFICIAL_PLUGIN_ID,
   isTCodeCuaInternalFeatureEnabled,
 } from "@tcode/shared";
-import { resolveOfficialPluginRoots } from "./app/bundled-plugins.js";
+import {
+  resolveOfficialPluginRoots,
+  type OfficialPluginPreparation,
+} from "./app/bundled-plugins.js";
 import {
   DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
   OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME,
   OFFICIAL_PLUGIN_DEFINITIONS,
 } from "./app/official-plugin-definitions.js";
 import { getCliStorageRoot, getPluginStorageRoot } from "./app/paths.js";
-import { withPluginStorageLock } from "./lib/plugin-storage-lock.js";
+import { type PluginStorageLock, withPluginStorageLock } from "./lib/plugin-storage-lock.js";
+import {
+  MarketplaceSourceRepointError,
+  createMarketplaceSourceRepointDiagnostic,
+  createReservedMarketplaceDeclarationDiagnostic,
+  toMarketplaceInstallDiagnostic,
+  toMarketplaceRefreshDiagnostic,
+  toPluginDiagnostic,
+} from "./plugin-marketplace-diagnostics.js";
+import {
+  removeStoredPluginSecrets,
+  resolvePluginSecretsPath,
+  savePluginOptions,
+  withPluginSecrets,
+} from "./plugin-secrets.js";
+
+import {
+  resolvePluginSelector,
+  toAvailablePluginData,
+  toInstalledPluginData,
+  toMarketplaceSummaryData,
+} from "./plugin-summary-mappers.js";
 
 export interface ResolveTCodePluginsOptions {
+  pluginStorageLock?: PluginStorageLock;
+  abortSignal?: AbortSignal;
+  workspaceIdentity?: string;
+  remoteSessionId?: string;
+  pluginPreparation?: OfficialPluginPreparation;
+  pluginDiscovery?: PluginPort;
   configResult?: ConfigResult;
   env?: NodeJS.ProcessEnv;
   logger?: Logger;
@@ -74,6 +106,27 @@ export interface ResolveTCodePluginsOptions {
   skipUserConfig?: boolean;
   userConfigPath?: string;
   workingDirectory?: string;
+}
+
+/** 所有写入入口（包括独立 CLI）共用此边界。组合操作显式传递当次锁，避免递归等待。 */
+function pluginMutation<O extends ResolveTCodePluginsOptions, T>(
+  operation: (options: O) => Promise<T>,
+): (options: O) => Promise<T> {
+  return async (options) => {
+    const root =
+      options.pluginStorageRoot ?? (await resolvePluginContext(options)).pluginStorageRoot;
+    return withPluginStorageLock(
+      root,
+      (lock) =>
+        operation({
+          ...options,
+          pluginStorageRoot: lock.root,
+          pluginStorageLock: lock,
+        }),
+      options.pluginStorageLock,
+      options.abortSignal ?? options.pluginPreparation?.signal,
+    );
+  };
 }
 
 export interface ListTCodePluginsOptions extends ResolveTCodePluginsOptions {}
@@ -118,6 +171,8 @@ export interface TCodeAvailablePluginData {
   hookDetails?: PluginHookDetail[];
   // 商店信息（显示名/icon/分类/作者/链接/hero/示例提示词），来自目录条目。
   listing?: PluginStoreListing;
+  // 目录条目的扩展摘要；协议层按请求参数决定是否放进 listing。
+  extensionSummary?: PluginExtensionSummary;
 }
 
 export interface TCodeInstalledPluginData {
@@ -136,6 +191,8 @@ export interface TCodeInstalledPluginData {
   latestVersion?: string;
   // 已安装插件的商店信息由目录条目按 id join 得到（市场被移除时缺失，UI 走降级）。
   listing?: PluginStoreListing;
+  // 目录里最新版条目的扩展摘要（不是已装版本的）；App 据此判断最新版能不能装。
+  extensionSummary?: PluginExtensionSummary;
 }
 
 export interface TCodePluginsOverviewData {
@@ -152,7 +209,6 @@ export interface TCodeMarketplaceUpdateData {
 }
 
 export interface AddTCodeMarketplaceOptions extends ResolveTCodePluginsOptions {
-  abortSignal?: AbortSignal;
   dryRun?: boolean;
   source: string;
   /** `marketplace add --sparse`：仅 git/github 源支持 sparse checkout 子目录。 */
@@ -164,12 +220,10 @@ export interface RemoveTCodeMarketplaceOptions extends ResolveTCodePluginsOption
 }
 
 export interface UpdateTCodeMarketplaceOptions extends ResolveTCodePluginsOptions {
-  abortSignal?: AbortSignal;
   marketplace?: string;
 }
 
 export interface InstallTCodeMarketplacePluginOptions extends ResolveTCodePluginsOptions {
-  abortSignal?: AbortSignal;
   dryRun?: boolean;
   marketplace: string;
   pluginName: string;
@@ -186,12 +240,10 @@ export interface UninstallTCodeMarketplacePluginOptions extends ResolveTCodePlug
 }
 
 export interface UpdateTCodeMarketplacePluginOptions extends ResolveTCodePluginsOptions {
-  abortSignal?: AbortSignal;
   pluginId: string;
 }
 
 export interface ValidateTCodePluginPathOptions extends ResolveTCodePluginsOptions {
-  abortSignal?: AbortSignal;
   path: string;
 }
 
@@ -223,8 +275,6 @@ export interface ValidateTCodePluginOptions extends ResolveTCodePluginsOptions {
 }
 
 export interface DescribeTCodePluginOptions extends ResolveTCodePluginsOptions {
-  /** 缺失 manifest 的写入沿协议层现有存储锁串行。 */
-  withWriteLock?: <T>(write: () => Promise<T>) => Promise<T>;
   marketplace: string;
   pluginName: string;
 }
@@ -254,31 +304,80 @@ function countVisibleMarketplacePlugins(
   return plugins.filter((entry) => entry.name !== OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME).length;
 }
 
-export function resolveTCodePlugins(options: ResolveTCodePluginsOptions = {}): PluginLoadOutcome {
-  const { configResult, pluginStorageRoot, workingDirectory } = resolvePluginContext(options);
+export async function resolveTCodePlugins(
+  options: ResolveTCodePluginsOptions = {},
+): Promise<PluginLoadOutcome> {
+  const resolve = async (): Promise<PluginLoadOutcome> => {
+    options.pluginPreparation?.signal.throwIfAborted();
+    const context = await resolvePluginContext(options);
+    const { pluginStorageRoot, workingDirectory } = context;
+    // 敏感选项在私有文件里；按层叠加后再交给发现，运行时展开与投影读到的是同一份有效值。
+    const secrets = await withPluginSecrets(
+      context.configResult,
+      context.pluginSecretsPath,
+      options.logger,
+    );
+    const configResult = secrets.configResult;
 
-  return discoverNodePluginsSync({
-    config: configResult.config.plugins,
-    env: options.env ?? process.env,
-    officialPluginRoots: resolveOfficialPluginRoots({
-      extraRoots: options.officialPluginRoots,
-      // cache 锁冲突已从 fatal 改为 degraded，普通插件入口也必须保留诊断日志。
-      logger: options.logger,
-      storageRoot: pluginStorageRoot,
-      suppressedBuiltins: new Set(configResult.config.plugins.suppressedBuiltins),
-    }),
-    officialPluginsEnabledByDefault: DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
-    storageRoot: pluginStorageRoot,
-    workingDirectory,
-  });
+    const outcome = await (
+      options.pluginDiscovery
+        ? options.pluginDiscovery.discoverPlugins.bind(options.pluginDiscovery)
+        : discoverNodePlugins
+    )(
+      {
+        workspaceIdentity: options.workspaceIdentity,
+        remoteSessionId: options.remoteSessionId,
+        config: configResult.config.plugins,
+        env: options.env ?? process.env,
+        officialPluginRoots: await resolveOfficialPluginRoots({
+          preparation: options.pluginPreparation,
+          extraRoots: options.officialPluginRoots,
+          // cache 锁冲突已从 fatal 改为 degraded，普通插件入口也必须保留诊断日志。
+          logger: options.logger,
+          storageRoot: pluginStorageRoot,
+          suppressedBuiltins: new Set(configResult.config.plugins.suppressedBuiltins),
+        }),
+        officialPluginsEnabledByDefault: DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
+        storageRoot: pluginStorageRoot,
+        workingDirectory,
+      },
+      { signal: options.pluginPreparation?.signal },
+    );
+    return secrets.diagnostics.length > 0
+      ? { ...outcome, diagnostics: [...outcome.diagnostics, ...secrets.diagnostics] }
+      : outcome;
+  };
+  return options.pluginPreparation
+    ? await options.pluginPreparation.resolvePlugins(resolve)
+    : await resolve();
 }
 
-export function getTCodePluginsOverview(
+/**
+ * 叠加敏感选项私有文件后的配置视图，给协议投影读 `optionSources` 用。
+ * resolveTCodePlugins 内部会对同一视图再叠加一次；叠加只读原始配置层，结果不变。
+ */
+export async function resolveTCodePluginConfigWithSecrets(
+  options: ResolveTCodePluginsOptions,
+): Promise<ConfigResult> {
+  const { configResult, pluginSecretsPath } = await resolvePluginContext(options);
+  return (await withPluginSecrets(configResult, pluginSecretsPath)).configResult;
+}
+
+export async function getTCodePluginsOverview(
   options: ResolveTCodePluginsOptions = {},
-): TCodePluginsOverviewData {
-  const { configResult, pluginStorageRoot, workingDirectory } = resolvePluginContext(options);
-  ensureDefaultPluginMarketplaces(pluginStorageRoot);
-  const outcome = resolveTCodePlugins({
+): Promise<TCodePluginsOverviewData> {
+  const { configResult, pluginStorageRoot, workingDirectory } = await resolvePluginContext(options);
+  const knownIds = new Set(loadKnownMarketplacesSync(pluginStorageRoot).map(({ id }) => id));
+  if (DEFAULT_PLUGIN_MARKETPLACES.some(({ id }) => !knownIds.has(id))) {
+    // 只有首次登记缺失的默认市场才写入，锁内重读；已有目录的普通浏览无需等下载。
+    await withPluginStorageLock(
+      pluginStorageRoot,
+      async () => ensureDefaultPluginMarketplaces(pluginStorageRoot),
+      options.pluginStorageLock,
+      options.abortSignal ?? options.pluginPreparation?.signal,
+    );
+  }
+  const outcome = await resolveTCodePlugins({
     ...options,
     configResult,
     pluginStorageRoot,
@@ -327,6 +426,7 @@ export function getTCodePluginsOverview(
   const latestPinByPluginId = new Map<string, { version?: string; sha?: string }>();
   // 同时按 id 收集目录条目的商店信息，供已安装插件 join（详情/图标条/管理视图共用）。
   const listingByPluginId = new Map<string, PluginStoreListing>();
+  const extensionSummaryByPluginId = new Map<string, PluginExtensionSummary>();
   const availablePlugins = catalogs.flatMap((catalog) =>
     catalog.entries.map((entry) => {
       const data = toAvailablePluginData(entry, catalog.summary.id, installedIds);
@@ -337,6 +437,7 @@ export function getTCodePluginsOverview(
           : {}),
       });
       if (entry.listing) listingByPluginId.set(data.id, entry.listing);
+      if (data.extensionSummary) extensionSummaryByPluginId.set(data.id, data.extensionSummary);
       return data;
     }),
   );
@@ -382,11 +483,13 @@ export function getTCodePluginsOverview(
       // latestVersion 展示：优先用 manifest 的 version；否则用最新 sha（短 7 位）让 UI 有可读提示。
       const latestLabel = pin?.version ?? (pin?.sha ? pin.sha.slice(0, 7) : undefined);
       const listing = listingByPluginId.get(record.id);
+      const extensionSummary = extensionSummaryByPluginId.get(record.id);
       return {
         ...data,
         updateStatus,
         ...(latestLabel ? { latestVersion: latestLabel } : {}),
         ...(listing ? { listing } : {}),
+        ...(extensionSummary ? { extensionSummary } : {}),
       };
     }),
     restorableBuiltins,
@@ -412,16 +515,21 @@ export function getTCodePluginsOverview(
 export function enrichCachedClaudeMarketplaceIconsForOverview(
   options: ResolveTCodePluginsOptions = {},
 ): void {
-  const { pluginStorageRoot } = resolvePluginContext(options);
+  const configResult = options.configResult ?? createConfig(options);
+  const pluginStorageRoot =
+    options.pluginStorageRoot ??
+    getPluginStorageRoot(getCliStorageRoot(resolvePath(configResult.config.storage.dir)));
   // 图标是可选展示增强：overview 不等待网络；仅写回阶段进入 storage lock。
   void enrichCachedClaudeMarketplaceIcons(pluginStorageRoot, (write) =>
     withPluginStorageLock(pluginStorageRoot, write),
   );
 }
 
-export function listTCodePlugins(options: ListTCodePluginsOptions = {}): PluginLoadOutcome {
-  const outcome = resolveTCodePlugins(options);
-  const { pluginStorageRoot } = resolvePluginContext(options);
+export async function listTCodePlugins(
+  options: ListTCodePluginsOptions = {},
+): Promise<PluginLoadOutcome> {
+  const outcome = await resolveTCodePlugins(options);
+  const { pluginStorageRoot } = await resolvePluginContext(options);
   return {
     ...outcome,
     // 用户可见名称必须从 marketplace listing 解析；这里按完整 id 传递给 CLI，
@@ -453,20 +561,21 @@ function loadPluginListingsById(storageRoot: string): Record<string, PluginStore
   return Object.fromEntries(listings);
 }
 
-export async function setTCodePluginEnabled(
+export const setTCodePluginEnabled = pluginMutation(setTCodePluginEnabledLocked);
+async function setTCodePluginEnabledLocked(
   options: SetTCodePluginEnabledOptions,
 ): Promise<SetTCodePluginEnabledResult> {
   const workingDirectory = resolve(options.workingDirectory ?? process.cwd());
   const configResult =
     options.configResult ??
-    createConfig({
+    (await createConfigWithPluginMigrations({
       env: options.env,
       projectConfigPath: options.projectConfigPath,
       workingDirectory,
       skipUserConfig: options.skipUserConfig,
       userConfigPath: options.userConfigPath,
-    });
-  const outcome = resolveTCodePlugins({
+    }));
+  const outcome = await resolveTCodePlugins({
     ...options,
     configResult,
     workingDirectory,
@@ -488,10 +597,11 @@ export async function setTCodePluginEnabled(
   };
 }
 
-export async function addTCodePluginMarketplace(
+export const addTCodePluginMarketplace = pluginMutation(addTCodePluginMarketplaceLocked);
+async function addTCodePluginMarketplaceLocked(
   options: AddTCodeMarketplaceOptions,
 ): Promise<TCodeMarketplaceSummaryData> {
-  const { pluginStorageRoot } = resolvePluginContext(options);
+  const { pluginStorageRoot } = await resolvePluginContext(options);
   const source = applySparsePaths(
     await parseMarketplaceSourceInput(options.source),
     options.sparsePaths,
@@ -513,18 +623,34 @@ export async function addTCodePluginMarketplace(
   return toMarketplaceSummaryData(record);
 }
 
-export async function removeTCodePluginMarketplace(
+export const removeTCodePluginMarketplace = pluginMutation(removeTCodePluginMarketplaceLocked);
+async function removeTCodePluginMarketplaceLocked(
   options: RemoveTCodeMarketplaceOptions,
 ): Promise<void> {
-  const { pluginStorageRoot } = resolvePluginContext(options);
+  const { pluginStorageRoot } = await resolvePluginContext(options);
   await removeMarketplace({ ...options, storageRoot: pluginStorageRoot });
 }
 
+const updateMarketplaceWithLock = pluginMutation(updateTCodePluginMarketplaceLocked);
 export async function updateTCodePluginMarketplace(
   options: UpdateTCodeMarketplaceOptions,
 ): Promise<TCodeMarketplaceUpdateData> {
-  const { configResult, pluginStorageRoot } = resolvePluginContext(options);
-  ensureDefaultPluginMarketplaces(pluginStorageRoot);
+  try {
+    return await updateMarketplaceWithLock(options);
+  } catch (error) {
+    // 刷新接口以 diagnostics 返回取消；锁的准入检查可能先于市场初始化，不能因此改成抛错或写入默认目录。
+    if (!options.abortSignal?.aborted || options.abortSignal.reason !== error) throw error;
+    return {
+      marketplaces: [],
+      diagnostics: [toMarketplaceRefreshDiagnostic(error, options.marketplace)],
+    };
+  }
+}
+async function updateTCodePluginMarketplaceLocked(
+  options: UpdateTCodeMarketplaceOptions,
+): Promise<TCodeMarketplaceUpdateData> {
+  const { configResult, pluginStorageRoot } = await resolvePluginContext(options);
+  await ensureDefaultPluginMarketplaces(pluginStorageRoot);
   const declared = resolveDeclaredMarketplaceSources({
     configResult,
   });
@@ -601,11 +727,12 @@ export async function updateTCodePluginMarketplace(
   };
 }
 
-export async function installTCodeMarketplacePlugin(
+export const installTCodeMarketplacePlugin = pluginMutation(installTCodeMarketplacePluginLocked);
+async function installTCodeMarketplacePluginLocked(
   options: InstallTCodeMarketplacePluginOptions,
 ): Promise<TCodePluginInstallData> {
-  const { configResult, pluginStorageRoot, workingDirectory } = resolvePluginContext(options);
-  ensureDefaultPluginMarketplaces(pluginStorageRoot);
+  const { configResult, pluginStorageRoot, workingDirectory } = await resolvePluginContext(options);
+  await ensureDefaultPluginMarketplaces(pluginStorageRoot);
   if (options.dryRun === true) {
     const declarationSource = resolveDeclaredMarketplaceSources({
       configResult,
@@ -663,11 +790,10 @@ export async function installTCodeMarketplacePlugin(
     // 内置插件的 filesystem/SEA entry 只是 Catalog 指针，不是普通 Marketplace source。
     // 直接安装必须复用 restore，避免把同一份官方 cache 写进 installed_plugins.json，
     // 否则卸载/更新会把内置资产误判成用户安装并破坏恢复语义。
-    // 当前调用由协议层的 storage lock 保护；这里必须调用不再加锁的核心，
-    // 否则同一 storageRoot 的 promise-chain lock 会等待自身而永久阻塞。
+    // 安装与恢复属于同一次持锁操作；复用核心，不重复获取文件锁。
     await restoreBuiltinPluginCore({ ...options, configResult, pluginId });
-    const fresh = resolvePluginContext({ ...options, configResult: undefined });
-    const outcome = resolveTCodePlugins({
+    const fresh = await resolvePluginContext({ ...options, configResult: undefined });
+    const outcome = await resolveTCodePlugins({
       ...options,
       configResult: fresh.configResult,
       pluginStorageRoot: fresh.pluginStorageRoot,
@@ -766,11 +892,12 @@ export async function installTCodeMarketplacePlugin(
   };
 }
 
-export async function uninstallTCodeMarketplacePlugin(
-  options: UninstallTCodeMarketplacePluginOptions,
-): Promise<TCodeInstalledPluginData | null> {
-  const { configResult, pluginStorageRoot, workingDirectory } = resolvePluginContext(options);
-  return withPluginStorageLock(pluginStorageRoot, async () => {
+export const uninstallTCodeMarketplacePlugin = pluginMutation(
+  async (
+    options: UninstallTCodeMarketplacePluginOptions,
+  ): Promise<TCodeInstalledPluginData | null> => {
+    const { configResult, pluginSecretsPath, pluginStorageRoot, workingDirectory } =
+      await resolvePluginContext(options);
     const pluginId = resolvePluginIdForMutation(options);
 
     // 官方 CDN marketplace 与内置插件共享 tcode-plugins-official id 空间，且其缓存
@@ -793,13 +920,15 @@ export async function uninstallTCodeMarketplacePlugin(
       if (!removed) return null;
       await removePluginFromFileConfig(configResult.sources.user.path, removed.id);
       await removeSuppressedBuiltinInFileConfig(configResult.sources.user.path, removed.id);
+      // 卸载是彻底清理：私有文件里 user 与全部 workspaces 的条目一起删。
+      await removeStoredPluginSecrets(pluginSecretsPath, removed.id, "all");
       return toInstalledPluginData(removed, false);
     }
 
     // 内置（官方）插件不在 installed_plugins.json 里，无法走 marketplace 卸载路径。
     // 卸载只改变 Runtime 抑制态并清理用户数据/config；Catalog 与不可变 cache 必须保留，
     // 这样详情页仍能离线读取组件，且恢复动作不依赖重新下载或重新构造目录。
-    const outcome = resolveTCodePlugins({
+    const outcome = await resolveTCodePlugins({
       ...options,
       configResult,
       pluginStorageRoot,
@@ -814,6 +943,7 @@ export async function uninstallTCodeMarketplacePlugin(
       // 唯一真相源（写入用原子 temp+rename），即使后续删除抛错，下次 resolve 也会跳过并补删
       // 缓存；把 config 清理放在删除之前可保证「恢复时从干净状态开始」即便删除中途失败。
       await removePluginFromFileConfig(configResult.sources.user.path, pluginId);
+      await removeStoredPluginSecrets(pluginSecretsPath, pluginId, "all");
       // 不删除官方 cache：它与 Marketplace Catalog 同属详情/恢复所需的只读资产。
       if (options.keepData !== true) {
         await rm(getPluginDataDir(pluginStorageRoot, pluginId), { force: true, recursive: true });
@@ -835,18 +965,19 @@ export async function uninstallTCodeMarketplacePlugin(
     }
 
     return null;
-  });
-}
+  },
+);
 
 /**
  * `tcode plugins update <plugin>`：先刷新所属 marketplace 目录，再按同一条目重装。
  * cacheMarketplacePlugin 对已存在的安装记录做原地覆盖并保留 installedAt；启用态只会给
  * 用户配置里尚未显式声明的 id 补默认值，因此更新不会改变用户已经做过的开关选择。
  */
-export async function updateTCodeMarketplacePlugin(
+export const updateTCodeMarketplacePlugin = pluginMutation(updateTCodeMarketplacePluginLocked);
+async function updateTCodeMarketplacePluginLocked(
   options: UpdateTCodeMarketplacePluginOptions,
 ): Promise<TCodePluginUpdateData> {
-  const { pluginStorageRoot } = resolvePluginContext(options);
+  const { pluginStorageRoot } = await resolvePluginContext(options);
   const record = listInstalledPluginRecords(pluginStorageRoot).find(
     (installed) => installed.id === options.pluginId,
   );
@@ -877,7 +1008,7 @@ export async function updateTCodeMarketplacePlugin(
 export async function validateTCodePluginPath(
   options: ValidateTCodePluginPathOptions,
 ): Promise<PluginLoadOutcome["diagnostics"]> {
-  const { pluginStorageRoot } = resolvePluginContext(options);
+  const { pluginStorageRoot } = await resolvePluginContext(options);
   return (
     await validateLocalPluginPath({
       path: options.path,
@@ -903,7 +1034,7 @@ function applySparsePaths(
  * 恢复一个被抑制（uninstall）的内置（官方）插件的无锁核心。
  *
  * 调用方可能已经持有同一 storageRoot 的 storage lock（例如协议 install handler），
- * 因此核心不能再次获取 promise-chain lock；公开入口再负责提供锁保护。
+ * 因此核心不能再次获取文件锁；公开入口再负责提供锁保护。
  */
 async function restoreBuiltinPluginCore(options: RestoreBuiltinPluginOptions): Promise<void> {
   const tcodeCuaPluginId = TCODE_CUA_OFFICIAL_PLUGIN_ID;
@@ -915,28 +1046,27 @@ async function restoreBuiltinPluginCore(options: RestoreBuiltinPluginOptions): P
     // 功能开关关闭时在写盘前失败，确保用户配置与插件缓存都保持零痕迹。
     throw new Error("computer-use built-in plugin requires TCODE_CUA_PRODUCT_HELPER to be enabled");
   }
-  const { configResult } = resolvePluginContext(options);
-  await removeSuppressedBuiltinInFileConfig(configResult.sources.user.path, options.pluginId);
-  // 重读磁盘上的最新 config（patch 后），确保抑制集合不再包含刚恢复的 id；
-  // 不能复用 patch 前可能被传入的 configResult。
-  const fresh = resolvePluginContext({ ...options, configResult: undefined });
-  // 立即重新 seed，让插件即刻可用，无需等待下一次 resolve。
-  resolveOfficialPluginRoots({
-    storageRoot: fresh.pluginStorageRoot,
-    suppressedBuiltins: new Set(fresh.configResult.config.plugins.suppressedBuiltins),
+  const { configResult, pluginStorageRoot } = await resolvePluginContext(options);
+  // 准备取消或失败时不能先改变配置；seed 不按抑制态过滤，成功后再提交恢复。
+  options.pluginPreparation?.signal.throwIfAborted();
+  options.pluginPreparation?.invalidate();
+  await resolveOfficialPluginRoots({
+    preparation: options.pluginPreparation,
+    storageRoot: pluginStorageRoot,
   });
+  options.pluginPreparation?.signal.throwIfAborted();
+  await removeSuppressedBuiltinInFileConfig(configResult.sources.user.path, options.pluginId);
 }
 
-export async function restoreBuiltinPlugin(options: RestoreBuiltinPluginOptions): Promise<void> {
-  const { pluginStorageRoot } = resolvePluginContext(options);
-  await withPluginStorageLock(pluginStorageRoot, () => restoreBuiltinPluginCore(options));
-}
+export const restoreBuiltinPlugin = pluginMutation(restoreBuiltinPluginCore);
 
-export async function configureTCodePlugin(options: ConfigureTCodePluginOptions): Promise<void> {
+export const configureTCodePlugin = pluginMutation(configureTCodePluginLocked);
+async function configureTCodePluginLocked(options: ConfigureTCodePluginOptions): Promise<void> {
   const normalizedOptions = normalizePluginOptions(options.options);
   const clearOptionKeys = normalizePluginOptionKeys(options.clearOptionKeys);
-  const { configResult, pluginStorageRoot, workingDirectory } = resolvePluginContext(options);
-  const outcome = resolveTCodePlugins({
+  const { configResult, pluginSecretsPath, pluginStorageRoot, workingDirectory } =
+    await resolvePluginContext(options);
+  const outcome = await resolveTCodePlugins({
     ...options,
     configResult,
     pluginStorageRoot,
@@ -944,35 +1074,44 @@ export async function configureTCodePlugin(options: ConfigureTCodePluginOptions)
   });
   const plugin = resolvePluginSelector(options.pluginId, outcome.plugins);
   if (options.dryRun === true) return;
-  await updatePluginOptionsInFileConfig(
-    resolvePluginConfigPath(options, configResult, workingDirectory),
-    plugin.id,
-    normalizedOptions,
+  await savePluginOptions({
     clearOptionKeys,
-  );
+    configPath: resolvePluginConfigPath(options, configResult, workingDirectory),
+    options: normalizedOptions,
+    plugin,
+    // workspace 配置固定写 <workingDirectory>/.tcode/config.json，它的 baseDir 就是 workingDirectory。
+    scope:
+      options.scope === "workspace"
+        ? { kind: "workspace", root: workingDirectory }
+        : { kind: "user" },
+    secretsPath: pluginSecretsPath,
+  });
 }
 
 /** 删除指定 scope 的 Plugin 配置键，使 Workspace scope 回退到 User。 */
-export async function resetTCodePluginConfig(
+export const resetTCodePluginConfig = pluginMutation(resetTCodePluginConfigLocked);
+async function resetTCodePluginConfigLocked(
   options: ResetTCodePluginConfigOptions,
 ): Promise<{ path: string; pluginId: string }> {
-  const { configResult, workingDirectory } = resolvePluginContext(options);
+  const { configResult, pluginSecretsPath, workingDirectory } = await resolvePluginContext(options);
   const path = resolvePluginConfigPath(options, configResult, workingDirectory);
   if (options.scope === "workspace") {
     // “恢复继承”只删除 Workspace 的 enable override。options 是独立配置维度，
-    // 不能因为用户恢复开关继承而把 Workspace options/secret 一并抹掉。
+    // 不能因为用户恢复开关继承而把 Workspace options/secret 一并抹掉（私有文件同语义，保留）。
     await removePluginEnabledFromFileConfig(path, options.pluginId);
   } else {
     await removePluginFromFileConfig(path, options.pluginId);
+    await removeStoredPluginSecrets(pluginSecretsPath, options.pluginId, { kind: "user" });
   }
   return { path, pluginId: options.pluginId };
 }
 
-export async function validateTCodePlugin(
+export const validateTCodePlugin = pluginMutation(validateTCodePluginLocked);
+async function validateTCodePluginLocked(
   options: ValidateTCodePluginOptions,
 ): Promise<PluginLoadOutcome["diagnostics"]> {
-  const { pluginStorageRoot } = resolvePluginContext(options);
-  ensureDefaultPluginMarketplaces(pluginStorageRoot);
+  const { pluginStorageRoot } = await resolvePluginContext(options);
+  await ensureDefaultPluginMarketplaces(pluginStorageRoot);
   if (options.source) {
     try {
       const source = await parseMarketplaceSourceInput(options.source);
@@ -1022,32 +1161,43 @@ export async function validateTCodePlugin(
 export async function describeTCodePlugin(
   options: DescribeTCodePluginOptions,
 ): Promise<DescribeMarketplacePluginResult> {
+  const { pluginStorageRoot } = await resolvePluginContext(options);
   return describePluginFromStorage({
     ...options,
-    pluginStorageRoot: resolvePluginContext(options).pluginStorageRoot,
+    pluginStorageRoot,
+    withWriteLock: (write) =>
+      withPluginStorageLock(
+        pluginStorageRoot,
+        write,
+        options.pluginStorageLock,
+        options.abortSignal,
+      ),
   });
 }
 
-function resolvePluginContext(options: ResolveTCodePluginsOptions): {
+async function resolvePluginContext(options: ResolveTCodePluginsOptions): Promise<{
   configResult: ConfigResult;
+  pluginSecretsPath: string;
   pluginStorageRoot: string;
   workingDirectory: string;
-} {
+}> {
   const workingDirectory = resolve(options.workingDirectory ?? process.cwd());
   const configResult =
     options.configResult ??
-    createConfig({
+    (await createConfigWithPluginMigrations({
       env: options.env,
       projectConfigPath: options.projectConfigPath,
       workingDirectory,
       skipUserConfig: options.skipUserConfig,
       userConfigPath: options.userConfigPath,
-    });
+    }));
   const storageRoot = resolvePath(configResult.config.storage.dir);
+  const pluginStorageRoot =
+    options.pluginStorageRoot ?? getPluginStorageRoot(getCliStorageRoot(storageRoot));
   return {
     configResult,
-    pluginStorageRoot:
-      options.pluginStorageRoot ?? getPluginStorageRoot(getCliStorageRoot(storageRoot)),
+    pluginSecretsPath: resolvePluginSecretsPath(pluginStorageRoot),
+    pluginStorageRoot,
     workingDirectory,
   };
 }
@@ -1170,109 +1320,6 @@ async function materializeDeclaredMarketplaceForExplicitAction(input: {
   });
 }
 
-function resolvePluginSelector(selector: string, plugins: PluginMetadata[]): PluginMetadata {
-  const normalized = selector.trim();
-  const exact = plugins.find((plugin) => plugin.id === normalized);
-  if (exact) return exact;
-
-  const nameMatches = plugins.filter((plugin) => plugin.name === normalized);
-  if (nameMatches.length === 1 && nameMatches[0]) return nameMatches[0];
-  if (nameMatches.length > 1) {
-    throw new Error(`Plugin name is ambiguous, use full plugin id: ${normalized}`);
-  }
-  throw new Error(`Plugin not found: ${normalized}`);
-}
-
-function toMarketplaceSummaryData(
-  record: KnownMarketplaceRecord,
-  featured?: string[],
-  pluginCount?: number,
-): TCodeMarketplaceSummaryData {
-  return {
-    id: record.id,
-    name: record.name,
-    source: record.source as unknown as Record<string, unknown>,
-    ...(record.description ? { description: record.description } : {}),
-    ...(record.lastUpdated ? { lastUpdated: record.lastUpdated } : {}),
-    pluginCount: pluginCount ?? record.pluginCount,
-    isOfficial: isOfficialMarketplaceId(record.id),
-    ...(record.lastRefreshFailure
-      ? {
-          refreshFailure: {
-            code: record.lastRefreshFailure.code,
-            failedAt: record.lastRefreshFailure.failedAt,
-            message: record.lastRefreshFailure.message,
-          },
-        }
-      : {}),
-    ...(featured && featured.length > 0 ? { featured } : {}),
-  };
-}
-
-function toAvailablePluginData(
-  entry: PluginMarketplaceEntry,
-  marketplace: string,
-  installedIds: ReadonlySet<string>,
-): TCodeAvailablePluginData {
-  const id = `${entry.name}@${marketplace}`;
-  return {
-    id,
-    name: entry.name,
-    marketplace,
-    ...(entry.description ? { description: entry.description } : {}),
-    ...(entry.version ? { version: entry.version } : {}),
-    installed: installedIds.has(id),
-    componentTypes: inferComponentTypes(entry.raw),
-    ...(entry.listing ? { listing: entry.listing } : {}),
-  };
-}
-
-function toInstalledPluginData(
-  record: InstalledPluginRecord,
-  enabled: boolean,
-  loaded?: PluginMetadata,
-): TCodeInstalledPluginData {
-  return {
-    id: record.id,
-    name: record.name,
-    marketplace: record.marketplace,
-    ...((loaded?.description ?? undefined) ? { description: loaded?.description } : {}),
-    version: loaded?.version ?? record.version,
-    enabled,
-    scope: record.scope,
-    installPath: record.installPath,
-    installedAt: record.installedAt,
-    componentTypes: loaded ? inferComponentTypesFromMetadata(loaded) : undefined,
-    ...(loaded ? { hookDetails: loaded.hookDetails } : {}),
-  };
-}
-
-function inferComponentTypes(raw: Record<string, unknown>): string[] {
-  const types: string[] = [];
-  if ("agents" in raw) types.push("agent");
-  if ("commands" in raw) types.push("command");
-  if ("skills" in raw) types.push("skill");
-  if ("hooks" in raw) types.push("hook");
-  if ("mcpServers" in raw) types.push("mcp");
-  if ("lspServers" in raw) types.push("lsp");
-  return types;
-}
-
-function inferComponentTypesFromMetadata(plugin: PluginMetadata): string[] {
-  const types: string[] = [];
-  // agent 由约定目录枚举，不一定出现在 manifest；只看 manifest 会让已安装列表漏报子代理能力。
-  if (plugin.components.some((group) => group.kind === "agent" && group.items.length > 0)) {
-    types.push("agent");
-  }
-  if (plugin.commandRootCount > 0) types.push("command");
-  if (plugin.skillRootCount > 0 || plugin.skillCount > 0) types.push("skill");
-  if (plugin.declaredMcpServerNames.length > 0 || plugin.mcpServerNames.length > 0) {
-    types.push("mcp");
-  }
-  if (plugin.hookDetails.length > 0) types.push("hook");
-  return types;
-}
-
 function resolvePluginIdForMutation(options: UninstallTCodeMarketplacePluginOptions): string {
   if (options.pluginId) return options.pluginId;
   if (options.pluginName && options.marketplace) {
@@ -1323,14 +1370,6 @@ function resolvePluginConfigPath(
   return workspaceConfigPath;
 }
 
-function normalizePluginConfigPathForComparison(
-  path: string,
-  platform: NodeJS.Platform = process.platform,
-): string {
-  const resolvedPath = platform === "win32" ? win32.resolve(path) : resolve(path);
-  return platform === "win32" ? resolvedPath.replaceAll("\\", "/").toLowerCase() : resolvedPath;
-}
-
 export function isWorkspacePluginConfigPath(
   path: string,
   platform: NodeJS.Platform = process.platform,
@@ -1353,132 +1392,4 @@ export function resolveMarketplaceRefreshTargetIds(input: {
   // refresh-all 只刷新已经物化的 Host known records；项目声明必须逐个显式物化，
   // 避免一次全量刷新把任意 Workspace 声明写进全局 marketplace 状态。
   return [...new Set(input.knownIds)];
-}
-
-function createMarketplaceSourceRepointDiagnostic(
-  marketplaceId: string,
-): PluginLoadOutcome["diagnostics"][number] {
-  return {
-    code: "plugin_marketplace_invalid",
-    message:
-      `Workspace marketplace declaration "${marketplaceId}" conflicts with an existing Host source. ` +
-      "Remove the existing marketplace or use a different marketplace id before materializing it.",
-    pluginId: marketplaceId,
-    severity: "error",
-  };
-}
-
-function createReservedMarketplaceDeclarationDiagnostic(
-  marketplaceId: string,
-): PluginLoadOutcome["diagnostics"][number] {
-  return {
-    code: "plugin_marketplace_declaration_reserved",
-    message:
-      `Workspace marketplace declaration "${marketplaceId}" uses a reserved official id and was ignored. ` +
-      "Use a different marketplace id for project declarations.",
-    pluginId: marketplaceId,
-    severity: "warning",
-  };
-}
-
-class MarketplaceSourceRepointError extends Error {}
-
-function toPluginDiagnostic(diagnostic: {
-  code: string;
-  message: string;
-  pluginId?: string;
-  severity: "warning" | "error";
-}): PluginLoadOutcome["diagnostics"][number] {
-  return {
-    code: diagnostic.code as PluginLoadOutcome["diagnostics"][number]["code"],
-    message: diagnostic.message,
-    ...(diagnostic.pluginId ? { pluginId: diagnostic.pluginId } : {}),
-    severity: diagnostic.severity,
-  };
-}
-
-function toMarketplaceInstallDiagnostic(
-  error: unknown,
-  pluginId: string,
-): PluginLoadOutcome["diagnostics"][number] {
-  const message = error instanceof Error ? error.message : String(error);
-  if (error instanceof MarketplaceSourceRepointError) {
-    return toPluginDiagnostic({
-      code: "plugin_marketplace_invalid",
-      message,
-      pluginId,
-      severity: "error",
-    });
-  }
-  const sourceCode = getPluginSourceDiagnosticCode(error);
-  if (sourceCode) {
-    return toPluginDiagnostic({
-      code: sourceCode,
-      message,
-      pluginId,
-      severity: "error",
-    });
-  }
-  if (message.startsWith("Plugin not found:")) {
-    return toPluginDiagnostic({
-      code: "plugin_not_found",
-      message,
-      pluginId,
-      severity: "error",
-    });
-  }
-  if (message.includes("Cross-marketplace dependency")) {
-    return toPluginDiagnostic({
-      code: "plugin_dependency_cross_marketplace",
-      message,
-      pluginId,
-      severity: "error",
-    });
-  }
-  if (message.includes("dependency cycle")) {
-    return toPluginDiagnostic({
-      code: "plugin_dependency_cycle",
-      message,
-      pluginId,
-      severity: "error",
-    });
-  }
-  if (
-    message.includes("Dependency not found") ||
-    message.includes("Marketplace not found for dependency")
-  ) {
-    return toPluginDiagnostic({
-      code: "plugin_dependency_missing",
-      message,
-      pluginId,
-      severity: "error",
-    });
-  }
-  if (message.includes("source is recognized but not supported")) {
-    return toPluginDiagnostic({
-      code: "plugin_marketplace_source_unsupported",
-      message,
-      pluginId,
-      severity: "error",
-    });
-  }
-  return toPluginDiagnostic({
-    code: "plugin_marketplace_invalid",
-    message,
-    pluginId,
-    severity: "error",
-  });
-}
-
-function toMarketplaceRefreshDiagnostic(
-  error: unknown,
-  marketplaceId: string,
-): PluginLoadOutcome["diagnostics"][number] {
-  const message = error instanceof Error ? error.message : String(error);
-  return toPluginDiagnostic({
-    code: getPluginSourceDiagnosticCode(error) ?? "plugin_marketplace_invalid",
-    message,
-    pluginId: marketplaceId,
-    severity: "error",
-  });
 }

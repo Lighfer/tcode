@@ -38,7 +38,7 @@ export function getTaskListRowActivity(task: TCodeTaskMeta): TaskListRowActivity
 }
 
 /** 只采信 sessions-index 的实时 phase；tasks-index 残留 status=running 不能置顶历史任务。 */
-function isTaskListRowRunning(task: TCodeTaskMeta): boolean {
+export function isTaskListRowRunning(task: TCodeTaskMeta): boolean {
   const phase = getTaskListRowActivity(task)?.phase;
   return phase === "prewarming" || phase === "running";
 }

@@ -21,6 +21,9 @@ export interface DataSyncDeviceSummary {
 }
 export interface DataSyncDialogProps {
   open: boolean;
+  /** 最小化只隐藏模态内容，保留推送 owner。 */
+  minimized?: boolean;
+  onMinimizedChange?(minimized: boolean): void;
   device: DataSyncDeviceSummary;
   online: boolean;
   sourceServices: IServiceAccessor | undefined;
@@ -30,6 +33,13 @@ export interface DataSyncDialogProps {
   workspaceTabs?: readonly WorkspaceTabState[];
   onOpenChange(open: boolean): void;
   onPushFinished(result: DeviceSyncResult): void | Promise<void>;
+}
+
+/** 窗口内同步入口的意图；已有弹窗时恢复该实例，不替换它的设备。 */
+export interface DataSyncDialogRequest {
+  device: DataSyncDeviceSummary & { key: string };
+  initialCategory?: DataSyncCategoryId;
+  workspace?: DataSyncWorkspaceMapping;
 }
 
 /** 弹窗给安装编排的单项停止端口，不表示整个同步操作可取消。 */

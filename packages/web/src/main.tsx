@@ -1,5 +1,10 @@
 /* eslint-disable max-lines -- Web 入口集中编排启动、路由与 workspace shell wiring，与 Root.tsx 同样先保持入口收口，避免跨层状态拆散。 */
+// 补齐低于 Chrome 120 浏览器缺失的 ES 运行时 API；core-js 会先检测原生实现，不覆盖新版浏览器。
+import "core-js/stable/array/to-sorted";
+import "core-js/stable/array/to-reversed";
+import "core-js/stable/object/group-by";
 import { createRoot } from "react-dom/client";
+import { LucideProvider } from "lucide-react";
 import {
   AppErrorBoundary,
   Root,
@@ -21,10 +26,22 @@ import {
   resolveConversationShareRouteLocale,
 } from "./share/conversationSharePreviewClient.js";
 import {
+  conversationShareManagePath,
   isConversationSharePath,
   resolveConversationShareCodeFromPath,
+  resolveConversationShareManageLocale,
 } from "./share/conversationShareRoute.js";
-import type { IPlatformService, RemoteTarget, ServerRemoteInfo } from "@tcode/shared";
+import {
+  ConversationShareManageClient,
+  ConversationShareManageLoader,
+} from "./share-manage/index.js";
+import {
+  resolveLocaleFromLanguageTag,
+  toZhOrEnLocale,
+  type IPlatformService,
+  type RemoteTarget,
+  type ServerRemoteInfo,
+} from "@tcode/shared";
 import { WEB_DEFAULT_THEME, resolveWebInitialTheme } from "./webThemeSeed.js";
 
 function resolveWebThemePreference(defaultTheme: Theme = WEB_DEFAULT_THEME): Theme {
@@ -89,10 +106,12 @@ async function renderConversationSharePage(): Promise<void> {
   const shareCode = resolveConversationShareCodeFromPath(window.location.pathname);
   if (!shareCode) {
     root.render(
-      <ConversationShareLandingStatus
-        state={{ kind: "error", error: "invalid_contract" }}
-        locale={routeLocale}
-      />,
+      <LucideProvider strokeWidth={1.5}>
+        <ConversationShareLandingStatus
+          state={{ kind: "error", error: "invalid_contract" }}
+          locale={routeLocale}
+        />
+      </LucideProvider>,
     );
     return;
   }
@@ -126,14 +145,50 @@ async function renderConversationSharePage(): Promise<void> {
     }
   };
   root.render(
-    <ConversationShareLandingLoader
-      shareCode={shareCode}
-      client={client}
-      getAccessToken={getMockToken}
-      onLogout={onLogout}
-      locale={routeLocale}
-      theme={resolveWebThemePreference("zai-light")}
-    />,
+    <LucideProvider strokeWidth={1.5}>
+      <ConversationShareLandingLoader
+        shareCode={shareCode}
+        client={client}
+        getAccessToken={getMockToken}
+        onLogout={onLogout}
+        locale={routeLocale}
+        theme={resolveWebThemePreference("zai-light")}
+        manageHref={conversationShareManagePath(routeLocale)}
+      />
+    </LucideProvider>,
+  );
+}
+
+async function renderConversationShareManagePage(manageLocale: "zh-CN" | "en-US"): Promise<void> {
+  document.documentElement.lang = manageLocale;
+  document.title = manageLocale === "zh-CN" ? "我的分享 · TCode" : "My shares · TCode";
+  const endpointOrigin = window.location.origin;
+  const mockMode =
+    import.meta.env.DEV && import.meta.env.VITE_CONVERSATION_SHARE_PREVIEW_MOCK === "true";
+  const client = mockMode
+    ? new (
+        await import("./share-manage/mockConversationShareManageClient.js")
+      ).MockConversationShareManageClient()
+    : new ConversationShareManageClient({ baseUrl: `${endpointOrigin}/api/v1` });
+  const getMockToken = () =>
+    mockMode && window.sessionStorage.getItem("tcode:share:mock-auth") === "owner"
+      ? "mock-owner-token"
+      : null;
+  const onLogout = () => {
+    if (mockMode) {
+      window.sessionStorage.removeItem("tcode:share:mock-auth");
+    }
+  };
+  root.render(
+    <LucideProvider strokeWidth={1.5}>
+      <ConversationShareManageLoader
+        client={client}
+        getAccessToken={getMockToken}
+        onLogout={onLogout}
+        locale={manageLocale}
+        theme={resolveWebThemePreference("zai-light")}
+      />
+    </LucideProvider>,
   );
 }
 
@@ -198,7 +253,7 @@ function createWebPlatform(
       window.open(url, "_blank", "noopener,noreferrer");
     },
     openCommunity: async () => {
-      const locale = document.documentElement.lang === "en-US" ? "en-US" : "zh-CN";
+      const locale = toZhOrEnLocale(resolveLocaleFromLanguageTag(document.documentElement.lang));
       const communityUrl = await resolveWebCommunityUrl(locale);
       if (!communityUrl) {
         return;
@@ -376,6 +431,13 @@ function renderWebBootstrapError(error: unknown): void {
 }
 
 async function bootstrapWebApp() {
+  // 管理页必须先于分享码解析匹配，否则 /share/manage 会被当成分享码 "manage" 去请求 preview。
+  const manageLocale = resolveConversationShareManageLocale(window.location.pathname);
+  if (manageLocale) {
+    await renderConversationShareManagePage(manageLocale);
+    return;
+  }
+
   if (isConversationSharePath(window.location.pathname)) {
     await renderConversationSharePage();
     return;

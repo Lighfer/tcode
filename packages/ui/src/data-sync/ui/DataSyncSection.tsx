@@ -5,15 +5,18 @@ import { useServices } from "@/hooks/useServices.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { getRemoteWorkspaceSessionEntries } from "@/lib/remoteWorkspaceHistory.js";
+import { logger } from "@/logger.js";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
 import { useTabStore } from "@/store/TabStoreProvider.js";
 import { isWorkspaceTab } from "@/store/tabStore.js";
-import { logger } from "@/logger.js";
 import { projectDataSyncDevices } from "../domain/devices.js";
 import { DataSyncDialog } from "./DataSyncDialog.js";
+import { useDataSyncResultVersion, useOpenDataSyncDialog } from "./DataSyncDialogProvider.js";
 
 /** 本机设置页只投影历史、连接与结果；分类导入与模型写入仍归原服务/Host所有。 */
 export function DataSyncSection() {
+  const resultVersion = useDataSyncResultVersion();
+  const openDialog = useOpenDataSyncDialog();
   const { intl, locale } = useTCodeIntl();
   const services = useServices();
   const { settings, loading, error } = useSettings();
@@ -52,7 +55,7 @@ export function DataSyncSection() {
     return () => {
       active = false;
     };
-  }, [stateService]);
+  }, [stateService, resultVersion]);
   const liveSelected = selected ? devices.find((device) => device.key === selected.key) : undefined;
   const session = liveSelected?.session;
   // 断连期间保留打开时的真实连接ID用于失效守卫，不退回本机；重连后采用新连接代际。
@@ -100,7 +103,23 @@ export function DataSyncSection() {
               variant="secondary"
               size="sm"
               disabled={!device.session}
-              onClick={() => setSelected(device)}
+              onClick={() => {
+                if (!device.session) return;
+                if (openDialog) {
+                  openDialog({
+                    device: {
+                      key: device.key,
+                      hostIdentity: device.hostIdentity,
+                      name: device.name,
+                      description: device.description,
+                      remoteKind: device.remoteKind,
+                      remoteSessionId: device.session.sessionId,
+                    },
+                  });
+                  return;
+                }
+                setSelected(device);
+              }}
             >
               {intl.formatMessage({
                 id: device.session ? "remoteSync.title" : "remoteSync.targets.offline",

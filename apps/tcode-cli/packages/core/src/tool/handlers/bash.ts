@@ -2,6 +2,7 @@
 // Bash Tool Handler
 // ============================================================
 
+import { createBashInputJsonSchema, createBashTimeoutBudgetResolver } from "./bash-schema.js";
 import { matchDangerousCommand } from "./guarded/command.js";
 import {
   BashInputSchema,
@@ -26,6 +27,11 @@ import {
   shouldInjectEmbeddedSearchBashPrelude,
   supportsEmbeddedSearchShellSelection,
 } from "../../embedded-search/shell.js";
+import {
+  logBashProcessExited,
+  logBashProcessStarted,
+  type BashProcessLogState,
+} from "./bash-process-log.js";
 import type {
   ToolEntry,
   ToolExecutionContext,
@@ -129,6 +135,9 @@ export function resolveBashPermissionCapability(
     );
     if (match.status === "matched") return { userApprovalRule: match.ruleId };
   }
+  // Bash 会把 # 后的 CMD 命令当注释；异构 shell 不能用 Bash AST 证明整条命令只读。
+  const dialect = context?.bashShellSelection?.dialect;
+  if (dialect === "cmd" || dialect === "legacy-shell") return undefined;
   if (!command || !isRuntimeReadOnlyBashCommand(command, context)) return undefined;
   return {
     destructive: false,
@@ -186,7 +195,16 @@ async function executeBashHandler(
   const request = createExecutionRequest(parsed, context, timeoutPolicy);
   const progressTiming: BashProgressTiming = {};
   const commandTelemetry = startBashCommandTelemetry(parsed, context);
-  const runOptions = createExecutionRunOptions(context, progressTiming, commandTelemetry);
+  const processLog: BashProcessLogState = {
+    runInBackground: parsed.run_in_background === true,
+    startedLogged: false,
+  };
+  const runOptions = createExecutionRunOptions(
+    context,
+    progressTiming,
+    commandTelemetry,
+    processLog,
+  );
   // 后台命令完成后 runTaskNotificationBatch 会另起一轮通知 turn，该 turn 不带
   // turnExecutionModel，闲时 turn 结束/失败后就会落到用户自己的套餐上跑完整 agent loop。
   // 与 subagent runner 的 BACKGROUND_UNAVAILABLE 对称：闲时 turn 拒绝显式后台，也关闭超时自动转后台。
@@ -253,12 +271,16 @@ async function executeBashHandler(
     : await runCommand();
 
   if (runResult.kind === "backgrounded") {
+    // explicit 模式下适配器在 started 事件里就提交后台，之后的事件（含这次 started）都不再转发；
+    // 启动日志在这里用 task.pid 补写。auto_on_timeout 已在前台阶段收到 started，不会重复写。
+    logBashProcessStarted(context, processLog, runResult.task.pid);
     const timedOutAfterMs =
       !parsed.run_in_background && eligibleForAutoBackground ? request.timeoutMs : undefined;
     return toBackgroundedBashOutput(runResult.task, parsed, timedOutAfterMs);
   }
 
   const result = runResult.result;
+  logBashProcessExited(context, result);
   const cwdDecision = decideBashCwdPolicy({
     status: result.status,
     exitCode: result.exitCode,
@@ -326,10 +348,15 @@ function createExecutionRunOptions(
   context: ToolExecutionContext,
   progressTiming?: BashProgressTiming,
   telemetry?: CommandExecutionSpanWriter,
+  processLog?: BashProcessLogState,
 ): ExecutionRunOptions {
   return {
     signal: context.abortSignal,
     onEvent: async (event) => {
+      if (event.type === "started") {
+        if (processLog) logBashProcessStarted(context, processLog, event.pid);
+        return;
+      }
       if (event.type !== "progress") return;
       if (
         progressTiming &&
@@ -568,35 +595,6 @@ export function createBashToolEntry(
       maxMs: timeoutPolicy.maxTimeoutMs,
       allowCallOverride: true,
       cleanupGraceMs: 6_000,
-    },
-  };
-}
-
-function createBashTimeoutBudgetResolver(
-  timeoutPolicy: BashTimeoutPolicy,
-): NonNullable<ToolEntry["resolveTimeoutBudgetMs"]> {
-  return (input) => {
-    const parsed = BashInputSchema.safeParse(input);
-    // 旧 watchdog 直接读取 raw timeout，导致 0 被压成 1ms，且字符串数字绕过
-    // Bash policy。这里和 handler 共用 timeout || default / max 解析后再加 cleanup grace。
-    return resolveBashTimeoutMs(parsed.success ? parsed.data.timeout : undefined, timeoutPolicy);
-  };
-}
-
-function createBashInputJsonSchema(timeoutPolicy: BashTimeoutPolicy): Record<string, unknown> {
-  const schema = BashInputJsonSchema as Record<string, unknown>;
-  const properties = schema.properties as Record<string, unknown> | undefined;
-  const timeoutProperty = properties?.timeout as Record<string, unknown> | undefined;
-  if (!properties || !timeoutProperty) return schema;
-
-  return {
-    ...schema,
-    properties: {
-      ...properties,
-      timeout: {
-        ...timeoutProperty,
-        description: `Optional timeout in milliseconds (max ${timeoutPolicy.maxTimeoutMs})`,
-      },
     },
   };
 }

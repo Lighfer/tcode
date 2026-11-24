@@ -57,6 +57,24 @@ export class V4QueueItemNotEditableError extends Error {
   }
 }
 
+/** 冻结项（composer 编辑态）拒绝删除、重排、立即发送和他人改写。 */
+export class V4QueueItemEditLockedError extends Error {
+  readonly reasonCode = "guard.queueItemEditLocked";
+  constructor(queueItemId: string) {
+    super(`v4 queue item is locked by composer edit: ${queueItemId}`);
+    this.name = "V4QueueItemEditLockedError";
+  }
+}
+
+/** editQueueItem 声明的编辑锁已被解除或换主：提交不能覆盖他人此后看到的内容。 */
+export class V4QueueEditLockLostError extends Error {
+  readonly reasonCode = "guard.queueEditLockLost";
+  constructor(queueItemId: string) {
+    super(`v4 queue edit lock is no longer held: ${queueItemId}`);
+    this.name = "V4QueueEditLockLostError";
+  }
+}
+
 export class V4QueuePromotionLeaseUnavailableError extends Error {
   readonly reasonCode = "guard.queuePromotionBusy";
   constructor(activeLeaseId?: string) {
@@ -75,6 +93,9 @@ async function deleteQueueItem(
 ): Promise<CommandResult | undefined> {
   const payload = envelope.payload as CommandPayloadMap["deleteQueueItem"];
   const record = requireRecord(host, envelope.sessionId);
+  if (record.app.runtime.getPendingInputEditLock?.(payload.queueItemId)) {
+    throw new V4QueueItemEditLockedError(payload.queueItemId);
+  }
   // 未命中（并发 drain/重复删除的竞态）= noop，不算失败；留 warn 供观测。
   const removed = await record.app.removeQueueItem(payload.queueItemId);
   if (!removed) {
@@ -101,14 +122,86 @@ async function editQueueItem(
     // 但 commandKind 仍是 compact，消费时产生与 UI 文案不一致的压缩副作用。
     throw new V4QueueItemNotEditableError(payload.queueItemId);
   }
-  // core reducer 同 id 原地更新（保位）；未命中 = noop + warn（同 delete 的竞态语义）。
-  const edited = await record.app.editQueueItem(payload.queueItemId, payload.newText);
-  if (!edited) {
+  const attachments = payload.attachments
+    ? await mapAttachmentRefsToTurnAttachments(record.app, payload.attachments)
+    : undefined;
+  const result = await record.app.editQueueItem(payload.queueItemId, payload.newText, {
+    ...(payload.editorId ? { editorId: payload.editorId } : {}),
+    ...(payload.attachments
+      ? {
+          attachmentRefs: payload.attachments.map((ref) => ({ ...ref })),
+          ...(attachments ? { attachments } : {}),
+        }
+      : {}),
+    ...(payload.conversationQuotes ? { conversationQuotes: payload.conversationQuotes } : {}),
+    ...(payload.modelSelection ? { modelSelection: payload.modelSelection } : {}),
+    ...(payload.mode ? { mode: payload.mode } : {}),
+    ...(payload.planEnabled !== undefined ? { planEnabled: payload.planEnabled } : {}),
+  });
+  if (result === "editLocked") throw new V4QueueItemEditLockedError(payload.queueItemId);
+  if (result === "lockLost") throw new V4QueueEditLockLostError(payload.queueItemId);
+  if (result === "missing") {
     host.logger?.warn?.("v4 editQueueItem missed", {
       queueItemId: payload.queueItemId,
       sessionId: record.app.sessionId,
     });
+    throw new V4CommandNoopError("queue.itemMissing");
   }
+  await host.afterLegacyStateMutation?.(record, "queue_item_edited");
+  return undefined;
+}
+
+/** 编辑提交后把新模型/mode 应用到其余等待中排队项；跳过不存在、非 queued、compact 或冻结项。 */
+async function applyQueueItemsConfig(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  const payload = envelope.payload as CommandPayloadMap["applyQueueItemsConfig"];
+  const record = requireRecord(host, envelope.sessionId);
+  let applied = 0;
+  for (const queueItemId of payload.queueItemIds) {
+    const queueItem = host.getQueueItem?.(record.app.sessionId, queueItemId) ?? null;
+    if (!queueItem || queueItem.kind === "compact" || queueItem.dispatch.state !== "queued") {
+      continue;
+    }
+    const result = await record.app.editQueueItem(queueItemId, undefined, {
+      ...(payload.modelSelection ? { modelSelection: payload.modelSelection } : {}),
+      ...(payload.mode ? { mode: payload.mode } : {}),
+    });
+    if (result === "edited") applied += 1;
+  }
+  if (applied === 0) throw new V4CommandNoopError("queue.itemMissing");
+  return undefined;
+}
+
+async function lockQueueItemEdit(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  const payload = envelope.payload as CommandPayloadMap["lockQueueItemEdit"];
+  const record = requireRecord(host, envelope.sessionId);
+  const queueItem = host.getQueueItem?.(record.app.sessionId, payload.queueItemId) ?? null;
+  if (queueItem?.kind === "compact") throw new V4QueueItemNotEditableError(payload.queueItemId);
+  const result = await record.app.lockQueueItemEdit(payload.queueItemId, {
+    editorId: payload.editorId,
+    clientId: envelope.clientId,
+    ...(envelope.inputOrigin ? { inputOrigin: envelope.inputOrigin } : {}),
+  });
+  if (result === "reserved") throw new V4QueueItemReservedError(payload.queueItemId);
+  if (result === "lockedByOther") throw new V4QueueItemEditLockedError(payload.queueItemId);
+  if (result === "missing") throw new V4CommandNoopError("queue.itemMissing");
+  return undefined;
+}
+
+async function releaseQueueItemEdit(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  const payload = envelope.payload as CommandPayloadMap["releaseQueueItemEdit"];
+  const record = requireRecord(host, envelope.sessionId);
+  const released = await record.app.releaseQueueItemEdit(payload.queueItemId);
+  if (!released) throw new V4CommandNoopError("queue.editLockMissing");
+  await host.afterLegacyStateMutation?.(record, "queue_edit_lock_released");
   return undefined;
 }
 
@@ -118,6 +211,9 @@ async function reorderQueueItem(
 ): Promise<CommandResult | undefined> {
   const payload = envelope.payload as CommandPayloadMap["reorderQueueItem"];
   const record = requireRecord(host, envelope.sessionId);
+  if (record.app.runtime.getPendingInputEditLock?.(payload.queueItemId)) {
+    throw new V4QueueItemEditLockedError(payload.queueItemId);
+  }
   // beforeQueueItemId = null → 移到队尾（协议与 app API 同形，直传）。
   const moved = await record.app.reorderQueueItem(payload.queueItemId, payload.beforeQueueItemId);
   if (!moved) {
@@ -195,8 +291,14 @@ async function sendQueuedNow(
       }
       foregroundPromotionLeaseAcquired = true;
     };
+    if (record.app.runtime.getPendingInputEditLock?.(payload.queueItemId)) {
+      throw new V4QueueItemEditLockedError(payload.queueItemId);
+    }
     if (autoDrainPromotion) acquirePromotionLease("idle-only");
     if (!(await record.app.reserveQueueItem(payload.queueItemId, reservationId, traceOptions))) {
+      if (record.app.runtime.getPendingInputEditLock?.(payload.queueItemId)) {
+        throw new V4QueueItemEditLockedError(payload.queueItemId);
+      }
       throw new V4QueueItemReservedError(payload.queueItemId);
     }
     queueItemReserved = true;
@@ -212,9 +314,8 @@ async function sendQueuedNow(
         ? undefined
         : await mapAttachmentRefsToTurnAttachments(record.app, queueItem.attachments);
     if (!autoDrainPromotion) acquirePromotionLease("after-current");
-    let preempted = false;
     if (!autoDrainPromotion) {
-      preempted = await preemptActiveTurnAndWait(host, record, {
+      await preemptActiveTurnAndWait(host, record, {
         abortMessage: "v4 sendQueuedNow preempts active turn",
         goalPausedMutationReason: "send_queued_now_goal_paused",
         preserveQueueAutoDrainOnCancel: true,
@@ -255,8 +356,6 @@ async function sendQueuedNow(
       const started = await startPromptTurn(host, record, {
         content: queueItem.text,
         inputId: queueItem.sourceCommandId,
-        // 手动提升若实际抢占旧执行，同样是 human steer；自动 drain 不产生此标记。
-        ...(preempted && !attachments?.length ? { inputPresentation: "user_steer" as const } : {}),
         intent,
         requireIdle: true,
         ...turnBackgroundAttributionOf({ automationId: queueItem.automationId }),
@@ -300,8 +399,11 @@ async function sendQueuedNow(
 }
 
 export const queueHandlers = {
+  applyQueueItemsConfig,
   deleteQueueItem,
   editQueueItem,
+  lockQueueItemEdit,
+  releaseQueueItemEdit,
   reorderQueueItem,
   setAutoDrain,
   setFollowupMode,

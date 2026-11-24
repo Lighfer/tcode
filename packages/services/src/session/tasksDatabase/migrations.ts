@@ -43,6 +43,25 @@ const boundIndex = `CREATE UNIQUE INDEX IF NOT EXISTS idx_off_peak_bound_active 
 // 独立加法迁移不改变前三项冻结输入；旧定义明确保留无项目归属。
 const AUTOMATION_PROJECT_SQL =
   "ALTER TABLE automations ADD COLUMN project_id TEXT CHECK(project_id IS NULL OR length(trim(project_id))>0)";
+const TASK_PURGE_SQL = `
+  CREATE TABLE IF NOT EXISTS task_purge (
+    workspace_key TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending','deleted')),
+    PRIMARY KEY(workspace_key, task_id)
+  );
+  CREATE TRIGGER IF NOT EXISTS task_purge_restore_guard BEFORE UPDATE OF archived ON tasks
+  WHEN new.archived = 0 AND EXISTS(
+    SELECT 1 FROM task_purge WHERE workspace_key = new.workspace_key AND task_id = new.task_id
+  )
+  BEGIN SELECT RAISE(ABORT, 'task.permanent-deletion-pending'); END;
+  CREATE TRIGGER IF NOT EXISTS task_purge_insert_guard BEFORE INSERT ON tasks
+  WHEN EXISTS(
+    SELECT 1 FROM task_purge WHERE workspace_key = new.workspace_key AND task_id = new.task_id AND state = 'deleted'
+  )
+  BEGIN SELECT RAISE(ABORT, 'task.permanently-deleted'); END;
+`;
+const TASK_WORKTREE_PLACEMENT_KEY = "task-worktree-placement-v1";
 
 // 与 Agent 同样是库级串行事务，但不跨域依赖其具体 adapter。TS 转换使用冻结语义版本，
 // 禁用 function.toString 哈希：Electron/SEA 打包会改变函数文本而非迁移语义。
@@ -70,6 +89,14 @@ const definitions = [
   {
     id: "0004_automation_project",
     checksumInput: [AUTOMATION_PROJECT_SQL],
+  },
+  {
+    id: "0005_task_permanent_deletion",
+    checksumInput: ["task-permanent-deletion-v1"],
+  },
+  {
+    id: "0006_task_worktree_placement",
+    checksumInput: [TASK_WORKTREE_PLACEMENT_KEY],
   },
 ] as const;
 
@@ -122,7 +149,9 @@ export function runTasksDatabaseMigrations(
       else if (migration.id === "0002_provider_selection") importLegacyAutomationSelections(db);
       else if (migration.id === "0003_official_glm_selection")
         db.exec(OFFICIAL_GLM_SELECTION_MIGRATION_SQL);
-      else db.exec(AUTOMATION_PROJECT_SQL);
+      else if (migration.id === "0004_automation_project") db.exec(AUTOMATION_PROJECT_SQL);
+      else if (migration.id === "0005_task_permanent_deletion") db.exec(TASK_PURGE_SQL);
+      else applyTaskWorktreePlacement(db);
       migrationFacts.executedCount++;
       db.prepare("INSERT INTO tasks_schema_migration VALUES(?,?,?)").run(
         migration.id,
@@ -163,6 +192,24 @@ function adoptSchema(db: DatabaseSync): void {
     GROUP BY workspace_key, session_id HAVING count(*)>1 LIMIT 1`)
     .get();
   if (!duplicate) db.exec(boundIndex);
+}
+
+function applyTaskWorktreePlacement(db: DatabaseSync): void {
+  const existing = db.prepare("PRAGMA table_info(tasks)").all();
+  for (const [name, definition] of [
+    ["root_path", "TEXT"],
+    ["worktree_root", "TEXT"],
+  ]) {
+    if (!existing.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE tasks ADD COLUMN ${name} ${definition}`);
+    }
+  }
+  db.exec(`
+    UPDATE tasks SET root_path = workspace_path WHERE root_path IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_tasks_worktree_root
+      ON tasks(worktree_root)
+      WHERE worktree_root IS NOT NULL;
+  `);
 }
 
 /** 交接只复用已完成初始化；每个新连接仍按冻结账本确认，替换/清空文件不能假 ready。 */

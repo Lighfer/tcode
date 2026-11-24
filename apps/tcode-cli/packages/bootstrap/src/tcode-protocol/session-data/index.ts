@@ -7,7 +7,7 @@ import {
   type V4SessionDataParams,
   type V4SessionDataPurgeResult,
 } from "@tcode/shared/tcode-protocol-v4";
-import { createSessionResidentPoolHost, deactivateSessionRecord } from "../session-residency.js";
+import { deactivateSessionRecord, readSessionBusyState } from "../session-residency.js";
 import { parseParams, type TCodeProtocolAgentServerContext } from "../server-types.js";
 import type { SessionDataHost } from "./contract.js";
 
@@ -149,7 +149,6 @@ function hostFromContext(context: TCodeProtocolAgentServerContext): SessionDataH
     !files
   )
     throw new Error("当前存储不支持永久清理会话数据");
-  const residency = createSessionResidentPoolHost(context);
   return {
     store: {
       listOwnedSessionTrees: store.listOwnedSessionTrees.bind(store),
@@ -166,15 +165,7 @@ function hostFromContext(context: TCodeProtocolAgentServerContext): SessionDataH
         )
         .map(([id]) => id);
     },
-    residency(sessionId) {
-      const facts = residency.readResidencyFacts(sessionId);
-      if (!facts) return null;
-      return facts.hasResidencyBlockingWork ||
-        facts.hasPendingInteractions ||
-        facts.hasQueuedCommands
-        ? "busy"
-        : "idle";
-    },
+    residency: (sessionId) => readSessionBusyState(context, sessionId),
     // 修复原因：曾按 deleteSession 同序 dispose(deleted:true)，在文件删除前就发布 session.removed；
     // 文件删除失败（EACCES/EBUSY）时 Host 已把任务当作删除，CLI 行却还在。这里只做驻留去激活。
     release: (sessionId) => deactivateSessionRecord(context, sessionId),
@@ -229,3 +220,5 @@ export async function purgeSessionData(
   });
   return result;
 }
+
+export { previewSessionDeletion, executeSessionDeletion } from "./permanent-deletion.js";

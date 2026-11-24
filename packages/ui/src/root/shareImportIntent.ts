@@ -114,6 +114,7 @@ export function resolveShareImportFailurePresentation(kind: string): {
     | "conversationShare.import.loginRequired"
     | "conversationShare.import.notFound"
     | "conversationShare.import.expired"
+    | "conversationShare.import.revoked"
     | "conversationShare.import.integrityFailed"
     | "conversationShare.import.notAllowed"
     | "conversationShare.import.unsupportedVersion"
@@ -123,6 +124,12 @@ export function resolveShareImportFailurePresentation(kind: string): {
   if (kind === "authentication_required") {
     return {
       messageId: "conversationShare.import.loginRequired",
+      retryable: false,
+    };
+  }
+  if (kind === "revoked") {
+    return {
+      messageId: "conversationShare.import.revoked",
       retryable: false,
     };
   }

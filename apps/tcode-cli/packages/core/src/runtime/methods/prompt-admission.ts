@@ -33,6 +33,21 @@ export async function admitPrompt(
     options?.intent?.modelSelection,
     options?.modelExecution?.requestDependencies,
   );
+  if (options?.requireQueue === true) {
+    // 队首编辑冻结期间必须保留为独立排队项，不能在跨层 await 后转为空闲时直接启动越过冻结项。
+    return await this.enqueueDeferredInput({
+      attachments,
+      automationId: options.automationId,
+      commandKind: options.commandKind,
+      delivery: "queue",
+      input,
+      inputId: options.inputId,
+      intent: admissionIntent(options.intent, "queue"),
+      queryId: options.queryId,
+      toolDisallowlist: options.toolDisallowlist,
+      traceContext: options.traceContext,
+    });
+  }
   const promotionLeaseOnly =
     options?.requireIdle === true &&
     this.foregroundPromotionLease !== undefined &&

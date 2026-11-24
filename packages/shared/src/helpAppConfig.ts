@@ -62,15 +62,16 @@ export function createHelpAppConfigReader(options: {
   >();
   const now = options.now ?? Date.now;
   return async (url: string, headers?: RequestInit["headers"]): Promise<HelpAppConfig> => {
-    for (const [key, entry] of entries) {
-      if (!entry.pending && !entry.value && entry.expiresAt <= now()) entries.delete(key);
+    for (const [entryKey, entry] of entries) {
+      if (!entry.pending && !entry.value && entry.expiresAt <= now()) entries.delete(entryKey);
     }
-    const cached = entries.get(url);
+    const key = JSON.stringify([url, new Headers(headers).get("authorization")]);
+    const cached = entries.get(key);
     if (cached?.pending) return structuredClone(await cached.pending);
     if (cached?.value && cached.expiresAt > now()) return structuredClone(cached.value);
     const entry: { expiresAt: number; value?: HelpAppConfig; pending?: Promise<HelpAppConfig> } =
       cached ?? { expiresAt: 0 };
-    entries.set(url, entry);
+    entries.set(key, entry);
     entry.pending = (async () => {
       try {
         const response = await options.fetchImpl(url, {
@@ -92,7 +93,7 @@ export function createHelpAppConfigReader(options: {
           entry.expiresAt = now() + 30_000;
           return entry.value;
         }
-        entries.delete(url);
+        entries.delete(key);
         throw error;
       }
     })();

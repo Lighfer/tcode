@@ -1,6 +1,6 @@
 {
   "name": "android-emulator",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Provides Android development workflows and emulator automation for TCode.",
   "author": {
     "name": "TCode"
@@ -11,9 +11,7 @@
   "mcpServers": {
     "android-emulator": {
       "command": "node",
-      "args": [
-        "${TCODE_PLUGIN_ROOT}/dist/mcp/server.js"
-      ],
+      "args": ["${TCODE_PLUGIN_ROOT}/dist/mcp/server.js"],
       "cwd": "${TCODE_PROJECT_DIR}",
       "env": {
         "ANDROID_PLUGIN_DATA": "${TCODE_PLUGIN_DATA}",

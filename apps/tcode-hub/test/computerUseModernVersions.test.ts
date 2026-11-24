@@ -140,12 +140,10 @@ describe("Computer Use 版本表迁移", () => {
     dirs.push(dir);
     const databasePath = join(dir, "hub.sqlite");
 
-    // 先按最新结构建库，再退回到「版本表重建迁移」之前的状态，模拟已部署的旧数据库：
-    // 版本表是带 CHECK 的旧结构；重建迁移之后追加的「用量按日汇总」与「分享发布者 IP」迁移也尚未执行，
-    // 因此要删掉汇总表（连同它的索引）与分享表的 publisher_ip 列，否则重新执行这些迁移会因对象已存在而失败。
+    // 先按最新结构建库，再退回到「版本表重建迁移」（版本 12）之前的状态（版本 11），模拟已部署的旧数据库：
+    // 版本表是带 CHECK 的旧结构；其后追加的「用量按日汇总」「分享发布者 IP」「分享有效期与自助管理」迁移也尚未执行，
+    // 因此要删掉对应表、索引与新增列，否则重新执行这些迁移会因对象已存在而失败。
     const fresh = openDatabase(databasePath);
-    const latest = (fresh.prepare("PRAGMA user_version").get() as { user_version: number })
-      .user_version;
     fresh.exec(`DROP TABLE computer_use_versions;
       CREATE TABLE computer_use_versions (
         version TEXT PRIMARY KEY CHECK (version IN ('0.6.5', '0.6.6')),
@@ -164,8 +162,12 @@ describe("Computer Use 版本表迁移", () => {
     );
     fresh.exec(`
       DROP TABLE usage_daily;
+      DROP INDEX shares_owner_mine;
+      ALTER TABLE shares DROP COLUMN revoked_at;
+      ALTER TABLE shares DROP COLUMN source_session_id;
+      ALTER TABLE shares DROP COLUMN ttl_ms;
       ALTER TABLE shares DROP COLUMN publisher_ip;
-      PRAGMA user_version = ${latest - 3};
+      PRAGMA user_version = 11;
     `);
     fresh.close();
 

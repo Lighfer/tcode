@@ -4,6 +4,7 @@ import {
   TID_LOGIN_API_KEY_PROVIDER_ITEM,
   TID_LOGIN_API_KEY_PROVIDER_TRIGGER,
   testId,
+  toZhOrEnLocale,
 } from "@tcode/shared";
 import {
   Select,
@@ -56,7 +57,7 @@ export function LoginProviderSelect({
               data-testid={testId(TID_LOGIN_API_KEY_PROVIDER_ITEM, template.templateId)}
             >
               <ProviderLogo logo={template.config.logo} className="size-4" />
-              {resolveProviderTemplateName(template.templateId, template, locale)}
+              {resolveProviderTemplateName(template.templateId, template, toZhOrEnLocale(locale))}
             </SelectItem>
           ))}
           <SelectItem

@@ -2,7 +2,6 @@ import { formatLocalIsoDate, type TraceContext } from "@tcode/contracts";
 import { buildCurrentDateSection } from "../../context/sections/current-date.js";
 import {
   buildEnvironmentAnnouncement,
-  buildGitSystemContextSection,
   buildModelSection,
   environmentSnapshot,
   isEnvInfoGitRepository,
@@ -21,18 +20,40 @@ import { querySourceForTask } from "./turn-model-step-usage.js";
 import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
 import type { TurnRequestState } from "./turn-loop-state.js";
 import { countContextPrefixMessages } from "../deps.js";
-import type { Model, OutputStylePromptConfig } from "../deps.js";
+import type { ContextBuildResult, Model, OutputStylePromptConfig } from "../deps.js";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { buildContextHistoryEntries } from "./context-history-entries.js";
 import { throwIfTurnAborted } from "../helpers/turn-errors.js";
 import { buildProjectionAnchor } from "./projection-anchor.js";
 import { persistRuntimeReminderMessage } from "./runtime-reminder-persistence.js";
+import { supersedeContextComposition } from "../context-composition/state.js";
+import { promptSnapshotFor } from "../helpers/prompt-snapshot.js";
+import {
+  announcedInstructionFiles,
+  buildChildEnvironmentUpdate,
+  buildInstructionAnnouncement,
+  currentInstructions,
+  environmentAttachment,
+  fullInstructionAttachment,
+  withDesktopContext,
+} from "./context-refresh-instructions.js";
+
+import {
+  lastAnnouncedAttachments,
+  previewSessionContextAnnouncement,
+  resolveSessionContextAnnouncement,
+} from "./context-refresh-session-context.js";
+
+export { buildChildEnvironmentUpdate };
+export { previewSessionContextAnnouncement, resolveSessionContextAnnouncement };
 
 export function rebuildContextPrefix(
   runtime: AgentRuntimeInternal,
   options: { model?: Model; turnRequestEntries?: readonly RuntimeMessageEntry[] } = {},
 ): readonly RuntimeMessageEntry[] {
+  // 通知在 microtask 之后才发出（bootstrap tracker 合并），届时下面的同步重建已经完成。
+  supersedeContextComposition(runtime, "context_prefix");
   if (!runtime.contextBuilder || !runtime.contextInitialized) {
     // 首轮 context 初始化前，model/outputStyle/language 变更只能刷新同步预览，
     // 不能把 config-only fallback envInfo 写入 config.envInfo。否则真实 context source
@@ -60,7 +81,11 @@ export function rebuildContextPrefix(
     { memoryIndexContent: runtime.memoryIndexContent, model: options.model },
   );
   const effectiveContextResult = runtime.contextBuilder.build();
-  const contextEntries = buildContextHistoryEntries(effectiveContextResult);
+  // 主会话的 prompt 快照适用于这个模型时，system 用快照记录的字节，不用当前代码的渲染结果。
+  const snapshot = promptSnapshotFor(runtime, options.model);
+  const contextEntries: RuntimeMessageEntry[] = snapshot
+    ? snapshot.system.map((message) => ({ message: structuredClone(message) }))
+    : buildContextHistoryEntries(effectiveContextResult);
   const canonicalEntries = runtime.messageHistory.borrowReadOnlyRuntimeEntries();
   const canonicalConversationEntries = canonicalEntries.slice(
     countContextPrefixMessages(canonicalEntries),
@@ -84,35 +109,88 @@ export async function appendRuntimeContextAnnouncements(
   traceContext: TraceContext,
   signal?: AbortSignal,
 ): Promise<void> {
-  const last = lastAnnouncedAttachments(state.entries);
-  const result = runtime.latestContextBuildResult;
-  const attachments: RuntimeAttachmentEntry[] = [];
-  if (result?.sections.some((section) => section.source === "env_info")) {
-    const previous = environmentOf(last.get("environment"))?.snapshot;
-    const snapshot = await resolveCurrentEnvironment(runtime, previous, traceContext, signal);
-    const hasFullBlock = state.entries.some((entry) => environmentOf(entry)?.full);
-    const announcement = snapshot
-      ? buildEnvironmentAnnouncement(snapshot, previous, hasFullBlock)
-      : null;
-    if (announcement) attachments.push(environmentAttachment(announcement));
-    const identity = buildModelSection(model)!;
-    if (last.get("model")?.content !== identity.content) {
-      attachments.push(systemReminderAttachmentEntry("model", identity.content));
-    }
-    // output style 只对主线程宣告。内容与最近一次宣告不同时再宣告；
-    // 清除风格时，若最近一次宣告的是某个风格，宣告一次重置。
-    if (querySourceForTask(runtime.config.taskType) === "main_turn") {
-      const previousStyle = last.get("output_style_instructions")?.content;
-      const instructions =
-        buildOutputStyleInstructionsBody(outputStyle) ??
-        (previousStyle === undefined ? undefined : OUTPUT_STYLE_RESET_REMINDER);
-      if (instructions !== undefined && instructions !== previousStyle) {
-        attachments.push(systemReminderAttachmentEntry("output_style_instructions", instructions));
-      }
-    }
-  }
+  const contextResult = runtime.latestContextBuildResult;
+  const environment = announcesEnvironment(contextResult)
+    ? await resolveCurrentEnvironment(
+        runtime,
+        latestAnnouncedEnvironment(state.entries),
+        traceContext,
+        signal,
+      )
+    : undefined;
+  const attachments = buildRuntimeContextAnnouncements(runtime, state.entries, {
+    contextResult,
+    environment,
+    model,
+    outputStyle,
+  });
   throwIfTurnAborted(signal);
   await persistAnnouncements(runtime, state, attachments, traceContext);
+}
+
+function announcesEnvironment(contextResult: ContextBuildResult | undefined): boolean {
+  return contextResult?.sections.some((section) => section.source === "env_info") === true;
+}
+
+/**
+ * 环境、模型与 output style 指令公告的纯计算部分；当前环境由调用方先读好传入。
+ */
+export function buildRuntimeContextAnnouncements(
+  runtime: AgentRuntimeInternal,
+  entries: readonly RuntimeMessageEntry[],
+  input: {
+    contextResult: ContextBuildResult | undefined;
+    environment: EnvironmentSnapshot | undefined;
+    model: Model;
+    outputStyle: OutputStylePromptConfig | undefined;
+  },
+): RuntimeAttachmentEntry[] {
+  if (!announcesEnvironment(input.contextResult)) return [];
+  const last = lastAnnouncedAttachments(entries);
+  const attachments: RuntimeAttachmentEntry[] = [];
+  const previous = environmentOf(last.get("environment"))?.snapshot;
+  const hasFullBlock = entries.some((entry) => environmentOf(entry)?.full);
+  const environment = input.environment && withDesktopContext(runtime, input.environment);
+  const announcement = environment
+    ? buildEnvironmentAnnouncement(environment, previous, hasFullBlock)
+    : null;
+  if (announcement) attachments.push(environmentAttachment(announcement));
+  const identity = buildModelSection(input.model)!;
+  if (last.get("model")?.content !== identity.content) {
+    attachments.push(systemReminderAttachmentEntry("model", identity.content));
+  }
+  // output style 只对主线程宣告。内容与最近一次宣告不同时再宣告；
+  // 清除风格时，若最近一次宣告的是某个风格，宣告一次重置。
+  if (querySourceForTask(runtime.config.taskType) === "main_turn") {
+    const previousStyle = last.get("output_style_instructions")?.content;
+    const instructions =
+      buildOutputStyleInstructionsBody(input.outputStyle) ??
+      (previousStyle === undefined ? undefined : OUTPUT_STYLE_RESET_REMINDER);
+    if (instructions !== undefined && instructions !== previousStyle) {
+      attachments.push(systemReminderAttachmentEntry("output_style_instructions", instructions));
+    }
+  }
+  return attachments;
+}
+
+/**
+ * 不做 IO 的当前环境：沿用历史里最近一次公告（没有时用启动快照），只换上当前 cwd 与 shell。
+ */
+export function baselineCurrentEnvironment(
+  runtime: AgentRuntimeInternal,
+  previous: EnvironmentSnapshot | undefined,
+): EnvironmentSnapshot | undefined {
+  const initial = runtime.contextSourceSnapshot?.envInfo ?? runtime.config.envInfo;
+  const additionalWorkingDirectories = runtime.config.additionalDirectories ?? [];
+  const baseline =
+    previous ?? (initial ? environmentSnapshot(initial, additionalWorkingDirectories) : undefined);
+  if (!baseline) return undefined;
+  return {
+    ...baseline,
+    cwd: runtime.workingDirectory,
+    shell: runtime.config.bashShellSelection?.display.name ?? baseline.shell,
+    additionalWorkingDirectories: [...additionalWorkingDirectories],
+  };
 }
 
 async function resolveCurrentEnvironment(
@@ -130,12 +208,7 @@ async function resolveCurrentEnvironment(
   const shell = runtime.config.bashShellSelection?.display.name;
   const port = runtime.contextSourcePort;
   if (cwd === baseline.cwd || !port) {
-    const current = {
-      ...baseline,
-      cwd,
-      shell: shell ?? baseline.shell,
-      additionalWorkingDirectories: [...additionalWorkingDirectories],
-    };
+    const current = baselineCurrentEnvironment(runtime, previous)!;
     if (!runtime.repositoryRecheckPending || !port) return current;
     // 修复原因：目录不变时沿用历史，冷恢复后的新 runtime 就一直报告存储里的"是否仓库"；
     // 会话中途 git init 后冷恢复，环境公告仍写 false。新 runtime 第一次公告重读一次，只取是否仓库，
@@ -171,51 +244,38 @@ async function resolveCurrentEnvironment(
 export function collectSkillsListing(
   runtime: AgentRuntimeInternal,
   entries: readonly RuntimeMessageEntry[],
+  contextResult: ContextBuildResult | undefined = runtime.latestContextBuildResult,
 ): RuntimeAttachmentEntry | undefined {
-  const content = currentSkillsListing(runtime);
+  const content = currentSkillsListing(contextResult);
   if (!content || lastAnnouncedAttachments(entries).has("skills_listing")) return undefined;
   return systemReminderAttachmentEntry("skills_listing", content);
 }
 
-// 只在 runtime 启动时读取、加载历史后按当前内容原位更新的公告来源。
-const REFRESHED_ON_LOAD_SOURCES: ReadonlySet<string> = new Set([
-  "skills_listing",
-  "context_prefix",
-]);
-
 /**
- * 从库加载历史后（冷恢复、rewind），已恢复的 skill 列表与指令公告（含 Memory 索引）按
- * runtime 当前内容原位更新：内容不同就在原位置改成当前内容，当前为空就删除。
- * 历史里的公告随加载带回；当前为空时没有新内容可宣告，只靠插入新公告撤回不了旧内容。
- * 只改内存，库里的记录只决定位置，每次加载都重新套用。两者都只在 runtime 启动时读取，
- * 运行中不变；内容变化时之前的请求字节变一次，prompt cache 失效一次。
- * 修复原因：指令公告原来恢复后原样保留，模型看到旧的 MEMORY.md，读文件状态却记录磁盘上的
- * 当前内容；Write 的新鲜度检查放行，模型按旧内容写入，会覆盖它没见过的新内容。
+ * 从库加载历史后（冷恢复、rewind），已恢复的 skill 列表按 runtime 当前目录原位更新：
+ * 内容不同就在原位置改成当前内容，当前为空就删除。
+ * 指令公告（含 Memory 索引）不在这里处理：发出后不改写，变化由请求前公告追加增量。
  */
 export function refreshRestoredAnnouncements(runtime: AgentRuntimeInternal): void {
-  const attachments = runtime.latestContextBuildResult?.metaUserAttachments;
-  if (!attachments) return;
-  const currentContent = (source: string) =>
-    attachments.find((item) => item.source === source)?.content;
+  if (!runtime.latestContextBuildResult) return;
+  const current = currentSkillsListing(runtime.latestContextBuildResult);
   const entries = runtime.messageHistory.borrowReadOnlyRuntimeEntries();
   const isStale = (entry: RuntimeMessageEntry) =>
     entry.kind === "attachment" &&
-    REFRESHED_ON_LOAD_SOURCES.has(entry.metadata.source) &&
-    entry.content !== currentContent(entry.metadata.source);
+    entry.metadata.source === "skills_listing" &&
+    entry.content !== current;
   if (!entries.some(isStale)) return;
   runtime.messageHistory.replaceMessages(
     entries.flatMap((entry) => {
       if (entry.kind !== "attachment" || !isStale(entry)) return [entry];
-      const content = currentContent(entry.metadata.source);
-      return content ? [{ ...entry, content }] : [];
+      return current ? [{ ...entry, content: current }] : [];
     }),
   );
 }
 
-function currentSkillsListing(runtime: AgentRuntimeInternal): string | undefined {
-  return runtime.latestContextBuildResult?.metaUserAttachments.find(
-    (item) => item.source === "skills_listing",
-  )?.content;
+function currentSkillsListing(contextResult: ContextBuildResult | undefined): string | undefined {
+  return contextResult?.metaUserAttachments.find((item) => item.source === "skills_listing")
+    ?.content;
 }
 
 export async function appendRuntimeSkillsAnnouncement(
@@ -262,17 +322,27 @@ export function buildRequestAnnouncements(
   runtime: AgentRuntimeInternal,
   entries: readonly RuntimeMessageEntry[],
   sessionContext?: RuntimeAttachmentEntry,
+  contextResult: ContextBuildResult | undefined = runtime.latestContextBuildResult,
 ): RuntimeAttachmentEntry[] {
-  const last = lastAnnouncedAttachments(entries);
-  const instructions = runtime.latestContextBuildResult?.metaUserAttachments.find(
-    (item) => item.source === "context_prefix",
+  const instructions = buildInstructionAnnouncement(
+    currentInstructions(contextResult),
+    entries,
+    runtime.instructionRefreshReason ?? "session_start",
+    runtime.unreadableInstructionPaths,
   );
-  const attachments =
-    instructions && !last.has("context_prefix")
-      ? [systemReminderAttachmentEntry("context_prefix", instructions.content)]
-      : [];
-  if (sessionContext) attachments.push(sessionContext);
-  const previousDate = last.get("date");
+  return [
+    ...(instructions ? [instructions] : []),
+    ...buildSessionContextAndDate(runtime, entries, sessionContext),
+  ];
+}
+
+function buildSessionContextAndDate(
+  runtime: AgentRuntimeInternal,
+  entries: readonly RuntimeMessageEntry[],
+  sessionContext?: RuntimeAttachmentEntry,
+): RuntimeAttachmentEntry[] {
+  const attachments = sessionContext ? [sessionContext] : [];
+  const previousDate = lastAnnouncedAttachments(entries).get("date");
   // 日期一律取运行时时钟：context snapshot 的日期在会话起点冻结，跨天 compact 后
   // 剩余历史没有日期公告时，回退到它会先宣告一次过期日期。
   const date = formatLocalIsoDate(runtime.now());
@@ -288,18 +358,23 @@ export function buildRequestAnnouncements(
 
 /**
  * compaction 放在 summary 之前的请求前公告：保留段已有的来源不重复，date 也按来源判断。
- * date 不比较内容：保留段里是过期日期时，summary 前若再加一条日期变化，
- * 下一次请求又以保留段里的旧日期为基准追加一条，同一请求出现两次。
  */
 export function buildCompactLeadingAnnouncements(
   runtime: AgentRuntimeInternal,
   keptEntries: readonly RuntimeMessageEntry[],
   sessionContext?: RuntimeAttachmentEntry,
+  instructionSource: ContextBuildResult | undefined = runtime.latestContextBuildResult,
 ): RuntimeAttachmentEntry[] {
   const kept = lastAnnouncedAttachments(keptEntries);
-  return buildRequestAnnouncements(runtime, keptEntries, sessionContext).filter(
-    (entry) => !kept.has(entry.metadata.source),
-  );
+  const current = announcedInstructionFiles(keptEntries)
+    ? undefined
+    : currentInstructions(instructionSource);
+  return [
+    ...(current ? [fullInstructionAttachment(current)] : []),
+    ...buildSessionContextAndDate(runtime, keptEntries, sessionContext).filter(
+      (entry) => !kept.has(entry.metadata.source),
+    ),
+  ];
 }
 
 /**
@@ -340,7 +415,6 @@ function restateEnvironmentAndModel(
   return attachments;
 }
 
-// 已恢复和克隆的条目在 hydrate / clone 时校验过 environment 元数据，这里直接读取。
 function environmentOf(entry: RuntimeMessageEntry | undefined) {
   return entry?.kind === "attachment" && entry.metadata.source === "environment"
     ? entry.metadata.environment
@@ -352,15 +426,6 @@ export function latestAnnouncedEnvironment(entries: readonly RuntimeMessageEntry
   return environmentOf(lastAnnouncedAttachments(entries).get("environment"))?.snapshot;
 }
 
-function environmentAttachment(
-  announcement: NonNullable<ReturnType<typeof buildEnvironmentAnnouncement>>,
-): RuntimeAttachmentEntry {
-  return {
-    ...systemReminderAttachmentEntry("environment", announcement.content),
-    metadata: { source: "environment", environment: announcement.environment },
-  };
-}
-
 function restateOutputStyle(
   preCompactEntries: readonly RuntimeMessageEntry[],
   keptEntries: readonly RuntimeMessageEntry[],
@@ -370,82 +435,6 @@ function restateOutputStyle(
   return latest && latest.content !== OUTPUT_STYLE_RESET_REMINDER
     ? [systemReminderAttachmentEntry("output_style_instructions", latest.content)]
     : [];
-}
-
-/**
- * Git 会话上下文每个窗口（会话开始或 compaction 之后的历史）只决定一次，只看历史：
- * 已有 Git 公告就沿用，什么都不读（切目录也不重读）。请求前已有 date 公告，说明本窗口的首个请求
- * 决定过（决定后同一批写入 date），也什么都不读：当时没有 Git、之后进入仓库或冷恢复后继续都一样。
- * 否则按当前目录读取 Git，是仓库才宣告；不在仓库时不宣告，并记住该目录（是否在仓库由文件系统查找
- * .git 决定，总是确定的）。compaction 为压缩后的历史决定：保留段已有 Git 公告就沿用，否则读取。
- * 新会话初始化时刚读过 Git，只给第一次判断用一次（目录未变时）；恢复的快照来自存储，不算。
- * 读到的 Git 只进入公告，不改 runtime 的 context 快照。
- * 修复原因：原来按「上一次构建结果里有没有 Git 段」决定是否读取；会话从非仓库目录开始，
- * 或在非仓库目录 compact 一次之后，进入仓库也永远不再宣告 Git。现在进入仓库后，从下一个窗口开始宣告。
- * 修复原因（date 判断）：非仓库窗口没有 Git 公告，"已决定"原来只记在 runtime 内存里；冷恢复后的
- * 新 runtime 又读 Git 并宣告，与环境公告里的 "Is a git repository: false" 矛盾。现在恢复的窗口与 live
- * 一样沿用历史、不读 Git；新 runtime 只在环境公告里报告自己读到的是否仓库。
- */
-export async function resolveSessionContextAnnouncement(
-  runtime: AgentRuntimeInternal,
-  entries: readonly RuntimeMessageEntry[],
-  occasion: "request" | "compaction",
-  trace: TraceContext,
-  signal?: AbortSignal,
-): Promise<RuntimeAttachmentEntry | undefined> {
-  // 子 agent 与自定义 system prompt 不带 Git（与 context builder 的分支相同）。
-  if (runtime.config.subagentContext || runtime.config.systemPrompt?.trim()) return undefined;
-  // 预取只服务第一次判断，不论这次历史里有没有 Git；否则很久之后的 compaction 会用到旧快照。
-  const prefetched = runtime.sessionStartGitPrefetch === true;
-  runtime.sessionStartGitPrefetch = false;
-  const last = lastAnnouncedAttachments(entries);
-  if (last.has("session_context")) return undefined;
-  if (occasion === "request" && last.has("date")) return undefined;
-  const directory = runtime.workingDirectory;
-  // 本 runtime 已确认不是仓库的目录，之后的窗口不再检查。修复原因：不在仓库时每次判断都要跑一次
-  // git 检查，慢文件系统上可能等到 git 命令超时。
-  if (runtime.nonGitDirectories?.has(directory)) return undefined;
-  const snapshot = runtime.contextSourceSnapshot;
-  const port = runtime.contextSourcePort;
-  if (!snapshot || !port) {
-    // 没有 context port 时，会话起始快照是唯一的 Git 来源。
-    return startSnapshotSessionContext(runtime);
-  }
-  if (prefetched && directory === snapshot.workingDirectory) {
-    // 修复原因：起始快照原来分不清"确定不是仓库"与"没读到"，为空时不记住，第二个请求还要再查一次。
-    // 现在它来自文件系统查找，说"不是仓库"就是确定结论，同样记住目录。
-    if (snapshot.envInfo.isGitRepository === false) rememberNonGitDirectory(runtime, directory);
-    return startSnapshotSessionContext(runtime);
-  }
-  const git = await port.resolveGitContext({ workingDirectory: directory, trace }, { signal });
-  throwIfTurnAborted(signal);
-  const content = buildGitSystemContextSection({ ...snapshot.envInfo, ...git })?.content;
-  if (content) return systemReminderAttachmentEntry("session_context", content);
-  if (git.isGitRepository === false) rememberNonGitDirectory(runtime, directory);
-  return undefined;
-}
-
-function rememberNonGitDirectory(runtime: AgentRuntimeInternal, directory: string): void {
-  (runtime.nonGitDirectories ??= new Set()).add(directory);
-}
-
-function startSnapshotSessionContext(
-  runtime: AgentRuntimeInternal,
-): RuntimeAttachmentEntry | undefined {
-  const content = runtime.latestContextBuildResult?.metaUserAttachments.find(
-    (item) => item.source === "session_context",
-  )?.content;
-  return content ? systemReminderAttachmentEntry("session_context", content) : undefined;
-}
-
-function lastAnnouncedAttachments(
-  entries: readonly RuntimeMessageEntry[],
-): Map<string, RuntimeAttachmentEntry> {
-  const last = new Map<string, RuntimeAttachmentEntry>();
-  for (const entry of entries) {
-    if (entry.kind === "attachment") last.set(entry.metadata.source, entry);
-  }
-  return last;
 }
 
 export async function persistAnnouncements(

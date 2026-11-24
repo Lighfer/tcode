@@ -7,6 +7,10 @@ import {
   offerPluginUiSurfaceFeed,
 } from "@/plugin-ui/app/pluginUiSurfaceFeedStore.js";
 import { claimPluginUiSurface } from "@/plugin-ui/app/pluginUiSurfaceStore.js";
+import {
+  deliverOfficeViewerDocumentIfReady,
+  subscribeOfficeViewerPendingOpen,
+} from "@/plugin-ui/officeViewerOpen.js";
 import type {
   PluginUiPresentation,
   PluginUiSessionScope,
@@ -203,6 +207,14 @@ export function usePluginUiSidePaneModel({
     // 否则第一次 setWidgetData 没有 toolInput / toolResult，页面先空渲染一次再收通知。
     enabled: presentation !== null && (scopeRef.kind === "toolCall" || rows !== null),
   });
+  // 文件查看面板：消费文件树 / 文件链接入口排入的待开文档。
+  useEffect(() => {
+    if (!tab.surfaceId) return;
+    if (host.phase !== "running") return;
+    return subscribeOfficeViewerPendingOpen(tab.id, () => {
+      deliverOfficeViewerDocumentIfReady(tab.id, host.pageKey);
+    });
+  }, [host.phase, host.pageKey, tab.id, tab.surfaceId]);
 
   return {
     visible,

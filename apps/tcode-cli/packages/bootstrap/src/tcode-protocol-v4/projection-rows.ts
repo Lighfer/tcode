@@ -75,6 +75,16 @@ export function buildTurnHeaderRow(base: RowBaseInput, payload: TurnStartedPaylo
   };
 }
 
+export function userInputSubmittedConfig(
+  intent: Pick<UserInputRow, "modelSelection" | "mode" | "planEnabled"> | undefined,
+): Pick<UserInputRow, "modelSelection" | "mode" | "planEnabled"> {
+  return {
+    ...(intent?.modelSelection ? { modelSelection: structuredClone(intent.modelSelection) } : {}),
+    ...(intent?.mode ? { mode: intent.mode } : {}),
+    ...(intent?.planEnabled !== undefined ? { planEnabled: intent.planEnabled } : {}),
+  };
+}
+
 export function buildUserInputRow(base: RowBaseInput, payload: TurnStartedPayload): UserInputRow {
   // 附件渲染：TurnStarted 携带的展示元信息 → row.attachments。
   // ref 是内容引用占位（本地路径/artifact URI）；无稳定引用时以行内序号占位，
@@ -98,11 +108,19 @@ export function buildUserInputRow(base: RowBaseInput, payload: TurnStartedPayloa
   return {
     ...base,
     kind: "userInput",
-    text: payload.input,
+    text:
+      payload.intent?.conversationQuotes && payload.intent.text !== undefined
+        ? payload.intent.text
+        : payload.input,
     origin: mapUserInputOrigin(payload.inputSource),
     ...(sourceCommandId ? { sourceCommandId } : {}),
     ...(rootSourceCommandId ? { rootSourceCommandId } : {}),
     ...(payload.intent?.clientId ? { clientId: payload.intent.clientId } : {}),
+    ...(payload.intent?.inputOrigin ? { inputOrigin: payload.intent.inputOrigin } : {}),
+    ...(payload.intent?.conversationQuotes
+      ? { conversationQuotes: payload.intent.conversationQuotes }
+      : {}),
+    ...userInputSubmittedConfig(payload.intent),
     ...(payload.epilogueStart === undefined ? {} : { epilogueStart: payload.epilogueStart }),
     ...(attachments && attachments.length > 0 ? { attachments } : {}),
   };

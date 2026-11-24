@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { findOfficialMcpReservedHeaders } from "@tcode/shared";
 import type {
   McpOAuthConfig,
@@ -11,34 +9,28 @@ import type {
 import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@tcode/contracts";
 import { TCODE_PLUGIN_ID_ENV_KEY } from "@tcode/shared";
 import type { LoadedPlugin } from "./types.js";
-import { isNotFoundError, isPluginOptionValue, isRecord, resolveInside } from "./helpers.js";
+import { isPluginOptionValue, isRecord } from "./helpers.js";
+import { loadPluginMcpServerDefinitions } from "./mcp-definitions.js";
 import { buildOfficialProvenance, parseTCodeOfficialAuth } from "./mcp-official-auth.js";
 import { createPluginPathEnvironment } from "./mcp-path-environment.js";
 import { createPluginMcpRuntimeBase } from "./mcp-protocol-version.js";
+
+export { loadPluginMcpServerDefinitions };
 
 const SUPPORTED_MCP_TYPES = new Set(["stdio", "http", "sse"]);
 const TEMPLATE_PATTERN = /\$\{([^}]+)\}/g;
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-export function loadPluginMcpServerDefinitions(input: {
-  diagnostics: PluginDiagnostic[];
-  loaded: LoadedPlugin;
-}): Record<string, unknown> {
-  const fromFile = loadMcpServersFromFile(join(input.loaded.rootPath, ".mcp.json"), input);
-  const fromManifest = loadMcpServersFromSpec(input.loaded.manifest.mcpServers, input);
-  return { ...fromFile, ...fromManifest };
-}
-
 export function resolvePluginMcpServers(input: {
   dataPath: string;
-  definitions?: Record<string, unknown>;
+  definitions: Record<string, unknown>;
   diagnostics: PluginDiagnostic[];
   env: Record<string, string | undefined>;
   loaded: LoadedPlugin;
   options: PluginOptionValues;
   workingDirectory: string;
 }): Record<string, McpServerConfig> {
-  const merged = input.definitions ?? loadPluginMcpServerDefinitions(input);
+  const merged = input.definitions;
   const context = createVariableContext(input);
   const result: Record<string, McpServerConfig> = {};
 
@@ -67,77 +59,6 @@ export function resolvePluginMcpServers(input: {
 
 function toNamespacedServerName(loaded: LoadedPlugin, serverName: string): string {
   return `plugin:${loaded.manifest.name}:${serverName}`;
-}
-
-function loadMcpServersFromSpec(
-  spec: unknown,
-  input: {
-    diagnostics: PluginDiagnostic[];
-    loaded: LoadedPlugin;
-  },
-): Record<string, unknown> {
-  if (spec === undefined) return {};
-  if (typeof spec === "string") {
-    const path = resolveInside(input.loaded.rootPath, spec);
-    if (!path) {
-      input.diagnostics.push({
-        code: "plugin_component_path_invalid",
-        message: `Plugin mcpServers path escapes plugin root: ${spec}`,
-        path: input.loaded.manifestPath,
-        pluginId: input.loaded.id,
-        severity: "error",
-      });
-      return {};
-    }
-    return loadMcpServersFromFile(path, input);
-  }
-  if (Array.isArray(spec)) {
-    return Object.assign({}, ...spec.map((item) => loadMcpServersFromSpec(item, input)));
-  }
-  return normalizeMcpServersShape(spec, input);
-}
-
-function loadMcpServersFromFile(
-  path: string,
-  input: {
-    diagnostics: PluginDiagnostic[];
-    loaded: LoadedPlugin;
-  },
-): Record<string, unknown> {
-  try {
-    return normalizeMcpServersShape(JSON.parse(readFileSync(path, "utf8")), input);
-  } catch (error) {
-    if (isNotFoundError(error)) return {};
-    input.diagnostics.push({
-      code: "plugin_mcp_read_failed",
-      message: error instanceof Error ? error.message : `Failed to read MCP config: ${path}`,
-      path,
-      pluginId: input.loaded.id,
-      severity: "error",
-    });
-    return {};
-  }
-}
-
-function normalizeMcpServersShape(
-  value: unknown,
-  input: {
-    diagnostics: PluginDiagnostic[];
-    loaded: LoadedPlugin;
-  },
-): Record<string, unknown> {
-  if (!isRecord(value)) {
-    input.diagnostics.push({
-      code: "plugin_mcp_invalid",
-      message: "Plugin MCP config must be an object",
-      path: input.loaded.manifestPath,
-      pluginId: input.loaded.id,
-      severity: "error",
-    });
-    return {};
-  }
-  const servers = isRecord(value.mcpServers) ? value.mcpServers : value;
-  return Object.fromEntries(Object.entries(servers).filter(([, config]) => isRecord(config)));
 }
 
 interface VariableContext {

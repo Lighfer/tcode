@@ -1,5 +1,5 @@
 import type { TCodeInstalledPluginSummary } from "@tcode/shared";
-import { isPluginUpdatePending, type StorePluginItem } from "./pluginStoreListing.js";
+import { hasInstallableUpdate, type StorePluginItem } from "./pluginStoreListing.js";
 
 /** 完整插件ID对应的写操作；供没有市场条目的CUA/浏览器设置读取完整忙态。 */
 export function isPluginOperationBusy(
@@ -37,7 +37,10 @@ export function isItemBusy(
  */
 export function needsPluginUpdate(
   state: {
-    installedPlugins: readonly Pick<TCodeInstalledPluginSummary, "id" | "updateStatus">[];
+    installedPlugins: readonly Pick<
+      TCodeInstalledPluginSummary,
+      "id" | "updateStatus" | "listing"
+    >[];
     activeOperations: readonly { id: string }[];
   },
   pluginId: string,
@@ -45,9 +48,7 @@ export function needsPluginUpdate(
   if (state.activeOperations.some((operation) => operation.id === `plugin:update:${pluginId}`)) {
     return false;
   }
-  return isPluginUpdatePending(
-    state.installedPlugins.find((plugin) => plugin.id === pluginId)?.updateStatus,
-  );
+  return hasInstallableUpdate(state.installedPlugins.find((plugin) => plugin.id === pluginId));
 }
 
 /**

@@ -17,16 +17,25 @@ export async function prepareAppProjectIdentity(input: {
   sessionStore: SessionStorePort;
   sessionId: SessionId;
   workingDirectory: string;
+  /** 受管 worktree 会话时为源仓库目录（Hook Trust identity）；缺席回落工作目录。 */
+  projectDirectory?: string;
   options: TCodeAppOptions;
 }) {
   const { sessionStore, sessionId, options } = input;
   const localSettingStore = asLocalSettingStore(sessionStore);
   const inputHistoryStore = options.inputHistoryStore ?? asInputHistoryStore(sessionStore);
+  const workspaceIdentity = resolveWorkspaceBindingIdentity(options.runtimeConfig ?? {});
   const workspace = {
     workspacePath: options.runtimeConfig?.workspacePath ?? input.workingDirectory,
-    workspaceIdentity: resolveWorkspaceBindingIdentity(options.runtimeConfig ?? {}),
+    workspaceIdentity,
+    ...(!workspaceIdentity && input.projectDirectory
+      ? { projectDirectory: input.projectDirectory }
+      : {}),
   };
-  const projectID = projectIdFromDirectory(workspace.workspacePath, workspace.workspaceIdentity);
+  const projectID = projectIdFromDirectory(
+    workspace.projectDirectory ?? workspace.workspacePath,
+    workspace.workspaceIdentity,
+  );
   const persisted =
     options.resume || options.sessionId !== undefined
       ? await sessionStore.getSession(sessionId)

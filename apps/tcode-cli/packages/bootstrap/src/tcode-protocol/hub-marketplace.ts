@@ -76,7 +76,9 @@ export async function refreshHubMarketplaceIfStale(input: {
   logger?: Logger;
 }): Promise<void> {
   const { pluginStorageRoot, logger } = input;
-  ensureDefaultPluginMarketplaces(pluginStorageRoot);
+  await withPluginStorageLock(pluginStorageRoot, () =>
+    ensureDefaultPluginMarketplaces(pluginStorageRoot),
+  );
   const now = Date.now();
   if ((retryNotBefore.get(pluginStorageRoot) ?? 0) > now) return;
   let task = inflight.get(pluginStorageRoot);

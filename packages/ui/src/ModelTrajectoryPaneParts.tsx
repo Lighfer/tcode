@@ -1,20 +1,17 @@
-import type {
-  TCodeModelTrajectoryMessage,
-  TCodeModelTrajectoryRecord,
-  TCodeModelTrajectoryUsage,
-} from "@tcode/services";
+import type { TCodeModelTrajectoryMessage, TCodeModelTrajectoryRecord } from "@tcode/services";
 import { Fragment } from "react";
 import { cn } from "@/components/lib/utils.js";
 import { Badge } from "@/components/ui/badge.js";
-import type { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { ContentPartView, EmptyState, summarizeRecords } from "@/ModelTrajectoryPaneDetails.js";
 import { ExpandableTrajectoryMessage } from "@/ModelTrajectoryExpandableMessage.js";
 import { ModelTrajectoryErrorBlock } from "@/ModelTrajectoryErrorBlock.js";
+import { formatTrajectoryDateTime, formatTrajectoryDuration } from "@/ModelTrajectoryFormat.js";
 import {
-  formatTrajectoryClockTime,
-  formatTrajectoryDateTime,
-  formatTrajectoryDuration,
-} from "@/ModelTrajectoryFormat.js";
+  CallMetadata,
+  finishReasonLabel,
+  TrajectoryRowDivider,
+} from "@/ModelTrajectoryPaneCallMeta.js";
 import { trajectoryRoleTextClass } from "@/ModelTrajectoryRoleStyles.js";
 import { TrajectorySectionTitle } from "@/ModelTrajectorySectionTitle.js";
 
@@ -180,6 +177,8 @@ function MessageBlock({
   expansionKey?: string;
   intl: IntlShape;
 }) {
+  // 调用时间按界面语言格式化（不跟系统语言）
+  const { locale } = useTCodeIntl();
   // 只有已知角色才有 i18n key，未知角色直接展示原始 role，避免触发缺失 key。
   const knownRole = ["system", "user", "assistant", "tool"].includes(message.role);
   const roleLabel = knownRole
@@ -198,7 +197,7 @@ function MessageBlock({
         callDurationLabel={
           typeof callDurationMs === "number" ? formatTrajectoryDuration(callDurationMs) : "—"
         }
-        callDatetimeLabel={formatTrajectoryDateTime(callStartedAt)}
+        callDatetimeLabel={formatTrajectoryDateTime(callStartedAt, locale)}
         callDatetimeTitle={callStartedAt}
         isAlt={isAlt}
         expansionKey={expansionKey}
@@ -330,10 +329,6 @@ function ResponseBlock({
   );
 }
 
-function TrajectoryRowDivider() {
-  return <div data-trajectory-row-divider="" className="col-span-full h-px bg-border/50" />;
-}
-
 function ResponseMessageRow({
   message,
   roleLabel,
@@ -353,6 +348,8 @@ function ResponseMessageRow({
   expansionKey?: string;
   intl: IntlShape;
 }) {
+  // 调用时间按界面语言格式化（不跟系统语言）
+  const { locale } = useTCodeIntl();
   return (
     <ExpandableTrajectoryMessage
       message={message}
@@ -362,61 +359,11 @@ function ResponseMessageRow({
       callDurationLabel={
         typeof callDurationMs === "number" ? formatTrajectoryDuration(callDurationMs) : "—"
       }
-      callDatetimeLabel={formatTrajectoryDateTime(callStartedAt)}
+      callDatetimeLabel={formatTrajectoryDateTime(callStartedAt, locale)}
       callDatetimeTitle={callStartedAt}
       isAlt={isAlt}
       expansionKey={expansionKey}
       intl={intl}
     />
   );
-}
-
-function CallMetadata({
-  record,
-  usage,
-}: {
-  record: TCodeModelTrajectoryRecord;
-  usage?: TCodeModelTrajectoryUsage;
-}) {
-  const items: Array<{ text: string; title?: string }> = [];
-  if (typeof usage?.inputTokens === "number") {
-    items.push({ text: `IN ${usage.inputTokens.toLocaleString()}` });
-  }
-  if (typeof usage?.outputTokens === "number") {
-    items.push({ text: `OUT ${usage.outputTokens.toLocaleString()}` });
-  }
-  if (typeof record.durationMs === "number") {
-    items.push({ text: formatTrajectoryDuration(record.durationMs) });
-  }
-  items.push({ text: formatTrajectoryClockTime(record.startedAt), title: record.startedAt });
-
-  return (
-    <span
-      data-trajectory-call-metadata=""
-      className="ml-auto flex shrink-0 items-center gap-1 font-mono text-ui-xs text-foreground-subtlest"
-    >
-      {items.map((item, index) => (
-        <span key={`${item.text}:${index}`} title={item.title}>
-          {index > 0 ? "· " : ""}
-          {item.text}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function finishReasonLabel(reason: string, intl: IntlShape): string {
-  switch (reason.toLowerCase().replaceAll("_", "-")) {
-    case "stop":
-      return intl.formatMessage({ id: "modelTrajectory.finish.stop" });
-    case "tool-call":
-    case "tool-calls":
-      return intl.formatMessage({ id: "modelTrajectory.finish.toolCalls" });
-    case "length":
-      return intl.formatMessage({ id: "modelTrajectory.finish.length" });
-    case "content-filter":
-      return intl.formatMessage({ id: "modelTrajectory.finish.contentFilter" });
-    default:
-      return reason;
-  }
 }

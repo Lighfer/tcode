@@ -13,6 +13,17 @@ import {
   isPptxElementReferenceAddToChatEvent,
   type PptxElementReference,
 } from "@/lib/pptxElementReference.js";
+import { isComposerEditScopeId } from "@/composer-edit-mode/contract.js";
+
+/** 进入编辑态前为 edit scope 预置待编辑消息的 PPTX 元素引用。 */
+export function seedPptxElementReferencesForScope(
+  options: { workspacePath: string; workspaceIdentity?: string; remoteSessionId?: string },
+  scopeId: string,
+  references: readonly PptxElementReference[],
+) {
+  const scopeKey = buildComposerScopeKey(options.workspacePath, options.workspaceIdentity, scopeId);
+  updateComposerPromptContexts("pptx", scopeKey, () => [...references]);
+}
 
 export function usePptxElementReferences(options: {
   workspacePath: string;
@@ -87,6 +98,16 @@ export function usePptxElementReferences(options: {
     workspaceKey,
     workspacePath,
   ]);
+
+  // composer 编辑态的 edit scope 用完即弃：离开时清除内存副本。
+  useEffect(
+    () => () => {
+      if (isComposerEditScopeId(scopeKey)) {
+        updateComposerPromptContexts("pptx", scopeKey, () => []);
+      }
+    },
+    [scopeKey],
+  );
 
   return useMemo(
     () => ({

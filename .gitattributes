@@ -18,3 +18,9 @@ apps/tcode-cli/packages/visualize-plugin/skills/visualize/assets/calendar.js -te
 apps/tcode-cli/dependencies/offline-plugins/*.zip -text
 apps/tcode-cli/dependencies/offline-plugins/*.whl -text
 apps/tcode-cli/dependencies/offline-plugins/*.tgz -text
+
+# design 内置插件：第三方设计资源保持上游原字节（许可登记按原文哈希校验）；
+# SessionStart hook 是 sh/cmd 双写法脚本，CRLF 会让 sh 解析失败，固定 LF。
+apps/tcode-cli/packages/design-plugin/skills/design/design-resources/** -text -whitespace linguist-vendored=true
+apps/tcode-cli/packages/design-plugin/hooks/design-rules text eol=lf
+apps/tcode-cli/packages/design-plugin/hooks/run-hook.cmd text eol=lf

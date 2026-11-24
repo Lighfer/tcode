@@ -42,6 +42,10 @@ import {
   type MentionPanelGroupId,
 } from "./mentionPanelRouting.js";
 import { $createPromptMentionNode } from "./nodes/PromptMentionNode.js";
+import {
+  ExtensionMentionOptionContent,
+  useExtensionMentionGroups,
+} from "@/extension-slots/index.js";
 import { useFileMentionProvider } from "./providers/fileMentionProvider.js";
 import { usePluginsMentionProvider } from "./providers/pluginsMentionProvider.js";
 import { useSessionsMentionProvider } from "./providers/sessionsMentionProvider.js";
@@ -217,6 +221,15 @@ export function MentionPlugin({
     intl.formatMessage({ id: "chat.mention.plugins.title" }),
   );
 
+  // 插件 composer.mention 条目的分组：只在 `@` 面板，作用域与 Plugins 分组相同。
+  const extensionGroups = useExtensionMentionGroups({
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    sessionId: sessionId ?? null,
+    query: activeQuery,
+    enabled: isOpen && isContextTrigger,
+  });
+
   const panelGroups = useMemo<MentionResultGroup<MentionItem>[]>(() => {
     const groupsById = {
       files: {
@@ -263,10 +276,13 @@ export function MentionPlugin({
 
     // 产品约束：@ 固定为 Plugin → 文件 → 对话 → 画板；旧 # / $ 面板继续走
     // 原单分组 provider。这里仅重排发现入口，候选自身的 canonical markdown 不变。
-    return buildVisibleMentionGroups(
-      getMentionPanelGroupOrder(activeTrigger?.trigger).map((groupId) => groupsById[groupId]),
-    );
+    // 插件分组只在 @ 面板，排在内置分组之后。
+    return buildVisibleMentionGroups([
+      ...getMentionPanelGroupOrder(activeTrigger?.trigger).map((groupId) => groupsById[groupId]),
+      ...(activeTrigger?.trigger === "@" ? extensionGroups : []),
+    ]);
   }, [
+    extensionGroups,
     fileResult.emptyText,
     fileResult.error,
     fileResult.items,
@@ -302,6 +318,7 @@ export function MentionPlugin({
       panelGroups.map((group) => ({
         id: group.id,
         title: group.title,
+        showHeader: activeTrigger?.trigger === "#" || group.showHeader === true,
         options: group.items.map<MentionPanelOption>((item) => ({
           id: item.id,
           label: item.displayLabel ?? item.label,
@@ -343,6 +360,8 @@ export function MentionPlugin({
               <ContextMentionOptionContent item={item} workspacePath={workspacePath} />
             ) : item.category === "plugins" ? (
               <PluginMentionOptionContent item={item} />
+            ) : item.category === "extensions" ? (
+              <ExtensionMentionOptionContent item={item} />
             ) : undefined,
         })),
         loading: group.loading,
@@ -350,9 +369,10 @@ export function MentionPlugin({
           id: "chat.mention.category.loading",
         }),
         errorText: group.errorText,
+        noticeText: group.noticeText ?? null,
         emptyText: group.emptyText,
       })),
-    [intl, panelGroups, workspacePath],
+    [intl, panelGroups, workspacePath, activeTrigger?.trigger],
   );
 
   useEffect(() => {

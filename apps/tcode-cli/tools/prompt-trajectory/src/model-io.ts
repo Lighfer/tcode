@@ -5,13 +5,13 @@ import {
   deriveTrajectoriesFromEntries,
   type DerivedTrajectoryResult,
 } from "./derive.js";
-import { isAppendOnly, isTrajectoryMessageEqual } from "./message-continuity.js";
+import { completeAssistantMessage } from "./message-continuity.js";
 import type { JsonObject, OpenAiMessage, TrajectoryJsonlEntry } from "./types.js";
 
 const DEFAULT_QUERY_SOURCE = "main_turn";
 const SESSION_TITLE_PROMPT_PREFIX = "Generate a concise title for this coding session.";
 
-interface ModelIoJsonlEntry extends JsonObject {
+export interface ModelIoJsonlEntry extends JsonObject {
   querySource?: string;
   request?: ModelIoRequest;
   response?: ModelIoResponse;
@@ -41,7 +41,7 @@ interface ModelIoToolCall {
   name?: string;
 }
 
-interface ModelIoTrajectoryOptions {
+export interface ModelIoTrajectoryOptions {
   querySource?: string;
 }
 
@@ -89,7 +89,7 @@ export async function writeModelIoAnthropicTrajectory(input: {
   return result;
 }
 
-function deriveTrajectoriesFromModelIoEntries(
+export function deriveTrajectoriesFromModelIoEntries(
   entries: readonly ModelIoJsonlEntry[],
   options: ModelIoTrajectoryOptions = {},
 ): DerivedTrajectoryResult {
@@ -260,30 +260,6 @@ function modelIoRecordsToTrajectoryEntries(
   }
 
   return entries;
-}
-
-function completeAssistantMessage(
-  summary: OpenAiMessage,
-  previous: readonly OpenAiMessage[],
-  next: unknown,
-): OpenAiMessage {
-  if (!Array.isArray(next) || !next.every(isOpenAiMessage) || !isAppendOnly(previous, next)) {
-    return summary;
-  }
-  const recorded = next[previous.length];
-  if (recorded?.role !== "assistant" || !Array.isArray(recorded.content)) return summary;
-  // response 摘要没有完整 thinking/签名，直接比较会误分段。
-  // 只从前缀连续且正文/工具完全匹配的下一请求补全；已有历史的 thinking 仍严格比较。
-  const comparable = {
-    ...recorded,
-    content: recorded.content.filter((block: unknown) => {
-      const type = asRecord(block)?.type;
-      return type !== "thinking" && type !== "redacted_thinking";
-    }),
-  };
-  return isTrajectoryMessageEqual(summary, comparable)
-    ? (cloneJsonObject(recorded) as OpenAiMessage)
-    : summary;
 }
 
 function assistantMessageFromModelIoResponse(

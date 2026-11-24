@@ -8,6 +8,7 @@ import { ArtifactUrlSigner } from "../share/artifactUrlSigner.js";
 import type { ShareDeps } from "../share/shareDeps.js";
 import { shareErrors } from "../share/shareErrors.js";
 import { resolveOwnerId } from "../share/shareIdentity.js";
+import { ShareManager } from "../share/shareManager.js";
 import { SharePublisher } from "../share/sharePublisher.js";
 import { ShareViewer } from "../share/shareViewer.js";
 import type { ArtifactDescriptor } from "../share/shareWire.js";
@@ -61,6 +62,7 @@ export function registerShareRoutes(app: Hono, hub: HubContext): void {
     now: () => Date.now(),
   };
   const publisher = new SharePublisher(deps);
+  const manager = new ShareManager(deps);
   const viewer = new ShareViewer(deps);
   const originOf = (c: Context): string => resolvePublicOrigin(c, hub.config.publicUrl);
   const requireOwner = (c: Context): string => {
@@ -116,6 +118,44 @@ export function registerShareRoutes(app: Hono, hub: HubContext): void {
           publisher.confirm(requireOwner(c), c.req.param("id"), await readJsonBody(c), originOf(c)),
         ),
       ),
+  );
+
+  // 设备自助分享管理路由需注册在 `/:code/*` 参数路由之前，避免路径歧义。
+  app.get(`${SHARES_PREFIX}/mine`, (c) =>
+    c.json(
+      okEnvelope(
+        manager.listMine(
+          requireOwner(c),
+          { limit: c.req.query("limit"), cursor: c.req.query("cursor") },
+          originOf(c),
+        ),
+      ),
+    ),
+  );
+
+  app.patch(`${SHARES_PREFIX}/mine/:shareId`, limitBody(SMALL_BODY_BYTES), async (c) =>
+    c.json(
+      okEnvelope(
+        manager.updateMine(
+          requireOwner(c),
+          c.req.param("shareId"),
+          await readJsonBody(c),
+          originOf(c),
+        ),
+      ),
+    ),
+  );
+
+  app.post(`${SHARES_PREFIX}/mine/:shareId/revoke`, (c) =>
+    c.json(okEnvelope(manager.revokeMine(requireOwner(c), c.req.param("shareId"), originOf(c)))),
+  );
+
+  app.post(`${SHARES_PREFIX}/mine/:shareId/restore`, (c) =>
+    c.json(okEnvelope(manager.restoreMine(requireOwner(c), c.req.param("shareId"), originOf(c)))),
+  );
+
+  app.delete(`${SHARES_PREFIX}/mine/:shareId`, async (c) =>
+    c.json(okEnvelope(await manager.deleteMine(requireOwner(c), c.req.param("shareId")))),
   );
 
   app.get(`${SHARES_PREFIX}/:code/preview`, (c) =>

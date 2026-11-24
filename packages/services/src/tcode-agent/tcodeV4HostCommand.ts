@@ -130,6 +130,7 @@ export async function sendHostCasCommandV4<T extends CommandType>(input: {
   type: T;
   payload: CommandPayloadMap[T];
   sessionId: string;
+  clientId?: string;
   contextMessage: string;
   maxAttempts?: number;
 }): Promise<CommandAck> {
@@ -142,6 +143,7 @@ export async function sendHostCasCommandV4<T extends CommandType>(input: {
         type: input.type,
         payload: input.payload,
         sessionId: input.sessionId,
+        ...(input.clientId ? { clientId: input.clientId } : {}),
         baseRevision,
       }),
     );

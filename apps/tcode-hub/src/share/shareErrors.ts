@@ -26,4 +26,5 @@ export const shareErrors = {
   expired: () => new ShareError(3212, 410, "分享已过期"),
   viewAuthRequired: () => new ShareError(3213, 401, "该分享为私有分享，只能在发布它的设备上访问"),
   importNotAllowed: () => new ShareError(3214, 403, "该分享不允许导入"),
+  revoked: () => new ShareError(3218, 410, "分享已被发布者撤销"),
 };

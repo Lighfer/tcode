@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 远端 MCP 同步弹窗集中维护加载、选择、结果和批量选择状态，拆分会增加跨状态传递复杂度。 */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircleIcon, Loader2, Server, UploadCloud } from "lucide-react";
+import { AlertCircleIcon, LoaderCircle, Server, UploadCloud } from "lucide-react";
 import type {
   McpServerConfig,
   McpSyncCandidate,
@@ -527,13 +527,13 @@ export function RemoteMcpSyncDialog(props: RemoteMcpSyncDialogProps) {
           ) : null}
           {step === "loading" ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-3 text-ui-base text-foreground-subtle">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.mcp.remoteSync.loading" })}
             </div>
           ) : null}
           {step === "preflighting" ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-3 text-ui-base text-foreground-subtle">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.remoteSync.preflighting" })}
             </div>
           ) : null}
@@ -547,7 +547,7 @@ export function RemoteMcpSyncDialog(props: RemoteMcpSyncDialogProps) {
           ) : null}
           {step === "syncing" ? (
             <div className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-3 text-ui-base text-foreground-subtle">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
               {intl.formatMessage({ id: "settings.mcp.remoteSync.syncing" })}
             </div>
           ) : null}

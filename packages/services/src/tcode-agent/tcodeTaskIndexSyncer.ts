@@ -47,6 +47,7 @@ import type {
 } from "./tcodeAgent.js";
 import { TCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "./tcodeAgent.js";
 import { formatTaskMetaModelSelectionFromSnapshot } from "./tcodeConfigOptions.js";
+import { resolveSessionOwnershipWorkspace } from "./sessionOwnershipWorkspace.js";
 
 const logger = createServiceLogger("tcode-task-index-syncer");
 
@@ -1833,12 +1834,14 @@ function buildMetaFromSnapshot(
 ): TCodeTaskMeta {
   const modelOverride = options?.modelOverride?.trim();
   const thoughtLevelOverride = options?.thoughtLevelOverride?.trim();
+  const ownership = resolveSessionOwnershipWorkspace(snapshot.session.workspace);
   const meta: TCodeTaskMeta = {
     taskId: snapshot.session.sessionId,
     traceId: snapshot.session.traceId ?? generateTraceId(snapshot.session.sessionId),
     title: deriveTitleFromSnapshot(snapshot),
-    workspacePath: snapshot.session.workspace.workspacePath,
-    workspaceIdentity: snapshot.session.workspace.workspaceIdentity,
+    workspacePath: ownership.workspacePath,
+    workspaceIdentity: ownership.workspaceIdentity,
+    ...(ownership.cwd ? { cwd: ownership.cwd } : {}),
     createdAt: snapshot.session.createdAt,
     updatedAt: snapshot.session.updatedAt,
     mode: fromTCodeMode(snapshot.session.mode),
@@ -1921,9 +1924,12 @@ function buildSearchableTextFromSnapshot(snapshot: TCodeSessionStateSnapshot): s
     if (textParts.length === 0) {
       continue;
     }
-    const chosen = message.info.role === "assistant" ? textParts.slice(-1) : textParts;
-    for (const part of chosen) {
-      const content = part.text.trim();
+    const texts =
+      message.info.role === "assistant"
+        ? [textParts.map((part) => part.text).join("")]
+        : textParts.map((part) => part.text);
+    for (const text of texts) {
+      const content = text.trim();
       if (!content) {
         continue;
       }

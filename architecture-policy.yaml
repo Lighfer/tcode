@@ -2,6 +2,148 @@ version: 1
 
 # 存量模块先标记为 legacy；新模块或完成迁移的模块设置 managed: true。
 modules:
+  - id: session-control
+    roots: [packages/session-control/src, packages/session-control/vitest.config.ts]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/session-control/src/contract.ts
+      - packages/session-control/src/application/cli/index.ts
+      - packages/session-control/src/application/app/index.ts
+      - packages/session-control/src/testing/index.ts
+    layers: { contract: contract, domain: domain, app: application }
+    owner: conversation
+  - id: app-control-protocol
+    roots: [packages/shared/src/app-control]
+    managed: true
+    requires: [session-control]
+    publicEntrypoints:
+      - packages/shared/src/app-control/index.ts
+      - packages/shared/src/app-control/contract.ts
+    layers: { contract: . }
+    owner: conversation
+  # design-runtime：内置浏览器设计模式注入页面的运行时
+  - id: design-runtime
+    roots: [packages/design-runtime/src]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/design-runtime/src/index.ts
+      - packages/design-runtime/src/contract.ts
+    layers: { app: "." }
+    owner: browser
+  # Agent runtime 退出诊断：desktop 稳定性上报与 Host 退出提示共用的纯函数判定。
+  - id: agent-crash-diagnostic
+    roots: [packages/shared/src/agent-crash-diagnostic]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/agent-crash-diagnostic/index.ts
+      - packages/shared/src/agent-crash-diagnostic/contract.ts
+    layers: { app: "." }
+    owner: desktop
+  - id: managed-worktree-shared
+    roots: [packages/shared/src/managed-worktree]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/managed-worktree/index.ts
+      - packages/shared/src/managed-worktree/contract.ts
+    layers: { app: . }
+    owner: desktop
+  - id: credential-security
+    roots: [packages/shared/src/credential-security]
+    managed: true
+    requires: [shared]
+    publicEntrypoints:
+      - packages/shared/src/credential-security/module.ts
+      - packages/shared/src/credential-security/contract.ts
+    layers: { adapters: . }
+    owner: authentication
+  # context-composition：context 组成（扩展进程 P1）：v4 线格式、CLI 与 App 侧查询与通知。
+  - id: context-composition
+    roots:
+      - packages/shared/src/tcode-protocol-v4/context-composition
+      - apps/tcode-cli/packages/core/src/runtime/context-composition
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/context-composition
+      - packages/services/src/tcode-agent/contextCompositionClient.ts
+    managed: true
+    requires: [rpc, services, shared, tcode-cli]
+    publicEntrypoints:
+      - packages/shared/src/tcode-protocol-v4/context-composition/contract.ts
+      - apps/tcode-cli/packages/core/src/runtime/context-composition/index.ts
+      - apps/tcode-cli/packages/core/src/runtime/context-composition/state.ts
+      - apps/tcode-cli/packages/core/src/runtime/context-composition/query.ts
+      - apps/tcode-cli/packages/core/src/runtime/context-composition/classifier.ts
+      - apps/tcode-cli/packages/core/src/runtime/context-composition/items.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/context-composition/index.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/context-composition/tracker.ts
+      - packages/services/src/tcode-agent/contextCompositionClient.ts
+    layers: { app: . }
+    owner: agent
+  # plugin-host-queries：扩展进程 P2 的插件宿主查询（敏感选项私有存储、readUserOptions、mentionItems）。
+  - id: plugin-host-queries
+    roots:
+      - packages/shared/src/tcode-protocol/plugin-host-queries
+      - apps/tcode-cli/packages/adapters/src/config/plugin-secrets.adapter.ts
+      - apps/tcode-cli/packages/bootstrap/src/plugin-secrets.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/plugin-user-options.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/plugin-mention-items.ts
+      - packages/services/src/tcode-agent/pluginHostQueriesClient.ts
+    managed: true
+    requires: [services, shared, tcode-cli]
+    publicEntrypoints:
+      - packages/shared/src/tcode-protocol/plugin-host-queries/contract.ts
+      - apps/tcode-cli/packages/adapters/src/config/plugin-secrets.adapter.ts
+      - apps/tcode-cli/packages/bootstrap/src/plugin-secrets.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/plugin-user-options.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/plugin-mention-items.ts
+      - packages/services/src/tcode-agent/pluginHostQueriesClient.ts
+    layers: { app: . }
+    owner: plugin
+  # 卡片只投影协议载荷并提交选择；不拥有安装或重载状态。
+  - id: plugin-install-interaction
+    roots:
+      - packages/shared/src/plugin-discovery
+      - packages/shared/src/plugin-store-visibility.ts
+      - packages/shared/src/tcode-protocol-v4/pluginInstall.ts
+      - packages/ui/src/v4/PluginInstallCard.tsx
+      - packages/ui/src/settings/PluginAutoRecommendationSetting.tsx
+    managed: true
+    requires: [shared, ui]
+    publicEntrypoints:
+      - packages/shared/src/plugin-discovery/contract.ts
+      - packages/shared/src/plugin-store-visibility.ts
+      - packages/shared/src/tcode-protocol-v4/pluginInstall.ts
+      - packages/ui/src/v4/PluginInstallCard.tsx
+      - packages/ui/src/settings/PluginAutoRecommendationSetting.tsx
+    layers: { app: . }
+    owner: plugin
+  # extension-host-protocol：扩展进程三方共用的纯 schema、类型与纯函数。
+  - id: extension-host-protocol
+    roots: [packages/shared/src/extension-host]
+    managed: true
+    requires: [context-composition, plugin-host-queries, session-control, shared]
+    publicEntrypoints:
+      - packages/shared/src/extension-host/index.ts
+      - packages/shared/src/extension-host/contract.ts
+    layers: { domain: . }
+    owner: plugin
+  # plugin-api：插件作者用的类型包 @tcode/plugin-api。
+  - id: plugin-api
+    roots:
+      - packages/plugin-api/src
+      - packages/plugin-api/scripts
+      - packages/plugin-api/tsup.config.ts
+    managed: true
+    requires: [extension-host-protocol, shared]
+    publicEntrypoints:
+      - packages/plugin-api/src/contract.ts
+      - packages/plugin-api/src/manifest.ts
+      - packages/plugin-api/src/sessions.ts
+      - packages/plugin-api/src/protocol-v4.ts
+    layers: { contract: . }
+    owner: plugin
   - id: data-sync-service
     roots: [packages/services/src/data-sync]
     managed: true
@@ -301,13 +443,340 @@ modules:
       - packages/ui/src/conversation-share-interaction/index.ts
       - packages/ui/src/conversation-share-interaction/contract.ts
       - packages/ui/src/conversation-share-interaction/ConversationSharePopover.tsx
+      - packages/ui/src/conversation-share-interaction/ConversationShareExpiryPicker.tsx
       - packages/ui/src/conversation-share-interaction/ConversationSharePreflightStatus.tsx
       - packages/ui/src/conversation-share-interaction/conversationSharePopoverActions.ts
       - packages/ui/src/conversation-share-interaction/conversationSharePreflightRequest.ts
       - packages/ui/src/conversation-share-interaction/conversationSharePreflightResponse.ts
+      - packages/ui/src/conversation-share-interaction/SettingsShareManagement.tsx
     layers:
       contract: contract.ts
       ui: .
+    owner: conversation
+
+  - id: windows-runtime-host
+    roots: [packages/services/src/windows-runtime-host]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/services/src/windows-runtime-host/index.ts
+      - packages/services/src/windows-runtime-host/contract.ts
+    layers: { adapters: . }
+    owner: runtime
+
+  - id: managed-worktree-repo
+    roots: [packages/services/src/git/managed-worktree]
+    managed: true
+    requires: [managed-worktree-shared, services, shared]
+    publicEntrypoints:
+      - packages/services/src/git/managed-worktree/index.ts
+      - packages/services/src/git/managed-worktree/contract.ts
+    layers: { adapters: . }
+    owner: desktop
+
+  - id: managed-worktree-tasks
+    roots: [packages/services/src/managed-worktree-tasks]
+    managed: true
+    requires:
+      [managed-worktree-repo, managed-worktree-shared, project-storage, rpc, services, shared]
+    publicEntrypoints:
+      - packages/services/src/managed-worktree-tasks/index.ts
+      - packages/services/src/managed-worktree-tasks/contract.ts
+    layers: { app: . }
+    owner: desktop
+
+  - id: app-control
+    roots: [packages/services/src/app-control]
+    managed: true
+    requires: [session-control, shared, services, session, project, project-storage, provider]
+    publicEntrypoints:
+      - packages/services/src/app-control/index.ts
+      - packages/services/src/app-control/contract.ts
+      - packages/services/src/app-control/discovery-directory.ts
+    layers: { adapters: . }
+    owner: conversation
+
+  - id: extensions-service
+    roots: [packages/services/src/extensions]
+    managed: true
+    requires:
+      - extension-host-protocol
+      - mcp-apps-protocol
+      - plugin-ui-bridge
+      - plugin-host-queries
+      - app-control
+      - session-control
+      - project
+      - rpc
+      - services
+      - shared
+    publicEntrypoints:
+      - packages/services/src/extensions/index.ts
+      - packages/services/src/extensions/contract.ts
+      - packages/services/src/extensions/node.ts
+    layers: { app: . }
+    owner: plugin
+
+  - id: app-control-navigation
+    roots: [packages/desktop/src/app-control-navigation]
+    managed: true
+    requires: [app-control, shared, desktop, services]
+    publicEntrypoints:
+      - packages/desktop/src/app-control-navigation/contract.ts
+      - packages/desktop/src/app-control-navigation/index.ts
+      - packages/desktop/src/app-control-navigation/host.ts
+      - packages/desktop/src/app-control-navigation/main.ts
+      - packages/desktop/src/app-control-navigation/renderer.ts
+    layers: { adapters: . }
+    owner: conversation
+
+  - id: extension-host
+    roots:
+      - packages/desktop/src/extension-host
+      - packages/desktop/src/main/extensionHostSupervisor.ts
+      - packages/desktop/src/main/extensionHostEnv.ts
+    managed: true
+    requires: [extension-host-protocol, mcp-apps-protocol, rpc, desktop]
+    publicEntrypoints:
+      - packages/desktop/src/extension-host/index.ts
+      - packages/desktop/src/extension-host/contract.ts
+      - packages/desktop/src/main/extensionHostSupervisor.ts
+    layers: { adapters: . }
+    owner: plugin
+
+  - id: cli-session-control-tools
+    roots: [apps/tcode-cli/packages/core/src/tool/session-control]
+    managed: true
+    requires: [session-control, tcode-cli]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/core/src/tool/session-control/contract.ts
+      - apps/tcode-cli/packages/core/src/tool/session-control/index.ts
+    layers: { app: . }
+    owner: agent
+
+  - id: cli-session-control-bootstrap
+    roots: [apps/tcode-cli/packages/bootstrap/src/session-control]
+    managed: true
+    requires: [session-control, app-control-protocol, shared, tcode-cli, cli-session-control-tools]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/bootstrap/src/session-control/contract.ts
+      - apps/tcode-cli/packages/bootstrap/src/session-control/index.ts
+    layers: { adapters: . }
+    owner: agent
+
+  - id: cli-session-control-runtime
+    roots: [apps/tcode-cli/packages/bootstrap/src/cli-session-control]
+    managed: true
+    requires: [session-control, tcode-cli, cli-active-transcript]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/bootstrap/src/cli-session-control/contract.ts
+      - apps/tcode-cli/packages/bootstrap/src/cli-session-control/index.ts
+    layers: { adapters: . }
+    owner: agent
+
+  - id: cli-active-transcript
+    roots: [apps/tcode-cli/packages/bootstrap/src/active-transcript]
+    managed: true
+    requires: [shared, tcode-cli]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/bootstrap/src/active-transcript/index.ts
+      - apps/tcode-cli/packages/bootstrap/src/active-transcript/contract.ts
+    layers: { adapters: . }
+    owner: conversation
+
+  - id: cli-session-fork-commit
+    roots: [apps/tcode-cli/packages/core/src/runtime/session-fork-commit]
+    managed: true
+    requires: [shared, tcode-cli]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/core/src/runtime/session-fork-commit/index.ts
+      - apps/tcode-cli/packages/core/src/runtime/session-fork-commit/contract.ts
+    layers: { app: . }
+    owner: conversation
+
+  - id: cli-conversation-materialization
+    roots: [apps/tcode-cli/packages/bootstrap/src/tcode-protocol-v4/materialization]
+    managed: true
+    requires: [shared, tcode-cli]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol-v4/materialization/index.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol-v4/materialization/contract.ts
+    layers: { adapters: . }
+    owner: conversation
+
+  - id: agent-plugin-discovery
+    roots:
+      - apps/tcode-cli/packages/bootstrap/src/plugin-discovery
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/plugin-discovery-port.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/plugin-install-interaction.ts
+      - apps/tcode-cli/packages/contracts/src/interfaces/plugin-discovery.port.ts
+      - apps/tcode-cli/packages/contracts/src/tools/plugin-discovery.ts
+      - apps/tcode-cli/packages/core/src/tool/handlers/plugin-discovery.ts
+    managed: true
+    requires: [shared, tcode-cli, plugin-install-interaction]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/bootstrap/src/plugin-discovery/contract.ts
+      - apps/tcode-cli/packages/bootstrap/src/plugin-discovery/subscription.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/plugin-discovery-port.ts
+      - apps/tcode-cli/packages/contracts/src/interfaces/plugin-discovery.port.ts
+      - apps/tcode-cli/packages/contracts/src/tools/plugin-discovery.ts
+      - apps/tcode-cli/packages/core/src/tool/handlers/plugin-discovery.ts
+    layers: { app: . }
+    owner: plugin
+
+  - id: topic-resource-tool
+    roots:
+      - apps/tcode-cli/packages/core/src/tool/topic-resource
+      - apps/tcode-cli/packages/core/src/tool/handlers/read-topic-resource.ts
+    managed: true
+    requires: [shared, tcode-cli]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/core/src/tool/handlers/read-topic-resource.ts
+      - apps/tcode-cli/packages/core/src/tool/topic-resource/contract.ts
+    layers: { app: . }
+    owner: agent
+
+  - id: cli-plugin-startup-budget
+    roots: [apps/tcode-cli/packages/bootstrap/src/plugin-startup-budget]
+    managed: true
+    requires: [tcode-cli]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/bootstrap/src/plugin-startup-budget/index.ts
+      - apps/tcode-cli/packages/bootstrap/src/plugin-startup-budget/contract.ts
+    layers: { app: . }
+    owner: plugin
+
+  - id: cli-memory-diagnostics
+    roots:
+      - apps/tcode-cli/packages/adapters/src/memory-diagnostics
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/resource-sampler.ts
+    managed: true
+    requires: [shared, tcode-cli]
+    publicEntrypoints:
+      - apps/tcode-cli/packages/adapters/src/memory-diagnostics/index.ts
+      - apps/tcode-cli/packages/adapters/src/memory-diagnostics/contract.ts
+      - apps/tcode-cli/packages/bootstrap/src/tcode-protocol/resource-sampler.ts
+    layers: { adapters: . }
+    owner: agent
+
+  - id: composer-edit-mode
+    roots: [packages/ui/src/composer-edit-mode]
+    managed: true
+    requires: [shared, ui]
+    publicEntrypoints:
+      - packages/ui/src/composer-edit-mode/index.ts
+      - packages/ui/src/composer-edit-mode/contract.ts
+    layers:
+      contract: contract.ts
+      ui: .
+    owner: conversation
+
+  - id: selection-comment
+    roots: [packages/ui/src/selection-comment]
+    managed: true
+    requires: [ui]
+    publicEntrypoints:
+      - packages/ui/src/selection-comment/index.ts
+      - packages/ui/src/selection-comment/contract.ts
+    layers: { ui: . }
+    owner: conversation
+
+  - id: image-preview-editor
+    roots:
+      - packages/ui/src/image-preview-editor
+      - packages/ui/src/hooks/useImageFilePreview.ts
+      - packages/ui/src/lib/copyPreviewImage.ts
+      - packages/ui/src/lib/imagePreviewDownload.ts
+      - packages/ui/src/v4/ConversationImageFileMention.tsx
+    managed: true
+    requires: [ui, shared]
+    publicEntrypoints:
+      - packages/ui/src/image-preview-editor/index.ts
+      - packages/ui/src/image-preview-editor/contract.ts
+      - packages/ui/src/hooks/useImageFilePreview.ts
+      - packages/ui/src/lib/copyPreviewImage.ts
+      - packages/ui/src/lib/imagePreviewDownload.ts
+      - packages/ui/src/v4/ConversationImageFileMention.tsx
+    layers: { ui: . }
+    owner: conversation
+
+  - id: conversation-user-input-presentation
+    roots:
+      - packages/ui/src/conversation-user-input-presentation
+      - packages/ui/src/v4/ConversationUserInputBubble.tsx
+    managed: true
+    requires: [ui, shared, image-preview-editor]
+    publicEntrypoints:
+      - packages/ui/src/conversation-user-input-presentation/contract.ts
+      - packages/ui/src/v4/ConversationUserInputBubble.tsx
+    layers: { ui: . }
+    owner: conversation
+
+  - id: managed-worktree-ui
+    roots: [packages/ui/src/managed-worktrees]
+    managed: true
+    requires: [services, shared, ui, conversation-user-input-presentation]
+    publicEntrypoints:
+      - packages/ui/src/managed-worktrees/index.ts
+      - packages/ui/src/managed-worktrees/contract.ts
+    layers:
+      contract: contract.ts
+      ui: .
+    owner: desktop
+
+  - id: extension-slots
+    roots: [packages/ui/src/extension-slots]
+    managed: true
+    requires: [ui, shared, services, plugin-ui, extension-host-protocol, mcp-apps-protocol]
+    publicEntrypoints:
+      - packages/ui/src/extension-slots/index.ts
+      - packages/ui/src/extension-slots/contract.ts
+    layers:
+      domain: domain
+      app: app
+      adapters: adapters
+      ui: components
+    layerOrder: [domain, app, adapters, ui]
+    owner: plugin
+
+  - id: settings-search
+    roots: [packages/ui/src/settings-search]
+    managed: true
+    requires: [ui]
+    publicEntrypoints:
+      - packages/ui/src/settings-search/index.ts
+      - packages/ui/src/settings-search/contract.ts
+    layers: { ui: . }
+    owner: settings
+
+  - id: task-row-hover
+    roots: [packages/ui/src/task-row-hover]
+    managed: true
+    requires: [managed-worktree-ui, shared, ui]
+    publicEntrypoints:
+      - packages/ui/src/task-row-hover/index.ts
+      - packages/ui/src/task-row-hover/contract.ts
+    layers: { ui: . }
+    owner: conversation
+
+  - id: session-tool-presentation
+    roots: [packages/ui/src/ToolCallBlocks/session]
+    managed: true
+    requires: [ui]
+    publicEntrypoints:
+      - packages/ui/src/ToolCallBlocks/session/contract.ts
+    layers: { ui: . }
+    owner: conversation
+
+  - id: web-share-manage
+    roots: [packages/web/src/share-manage]
+    managed: true
+    requires: [shared, ui, web]
+    publicEntrypoints:
+      - packages/web/src/share-manage/index.ts
+      - packages/web/src/share-manage/contract.ts
+      - packages/web/src/share-manage/mockConversationShareManageClient.ts
+    layers: { ui: . }
     owner: conversation
 
 global:
@@ -348,3 +817,12 @@ exceptions:
     rule: max-file-lines
     paths: [apps/tcode-cli/packages/office-runtime/ui/viewers/XlsxView.tsx]
     maxLines: 471
+  # 同步 ZCode 3.18.2 既有受管文件的当前原始行数上限（ImagePreviewSurface 对应 .oxlintrc.json 465 非空非注释行例外）。
+  - id: image-preview-surface-upstream-318
+    rule: max-file-lines
+    paths: [packages/ui/src/image-preview-editor/ImagePreviewSurface.tsx]
+    maxLines: 473
+  - id: managed-worktree-tasks-service-upstream-318
+    rule: max-file-lines
+    paths: [packages/services/src/managed-worktree-tasks/service.ts]
+    maxLines: 402

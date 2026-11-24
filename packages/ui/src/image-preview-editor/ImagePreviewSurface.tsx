@@ -1,14 +1,18 @@
 import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react";
-import { MinusIcon, PlusIcon } from "lucide-react";
-import { Button } from "@/components/ui/button.js";
-import { Input } from "@/components/ui/input.js";
-import { toast } from "@/components/ui/toast.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
-import { logger } from "@/logger.js";
 import type { ImagePreviewSurfaceProps } from "@/image-preview-editor/contract.js";
-import { captureImageComposerTarget } from "@/image-preview-editor/composerTarget.js";
-import { AnnotationLayer, exportAnnotatedImage } from "@/image-preview-editor/annotations.js";
-import { ImageEditorToolbar } from "@/image-preview-editor/ImageEditorToolbar.js";
+import { ImagePreviewActions } from "@/image-preview-editor/ImagePreviewActions.js";
+import { ImagePreviewExitDialog } from "@/image-preview-editor/ImagePreviewExitDialog.js";
+import {
+  ImagePreviewOverlayControls,
+  ImagePreviewViewport,
+  ImagePreviewZoomControls,
+} from "@/image-preview-editor/ImagePreviewOverlayControls.js";
+import {
+  saveAnnotatedPreviewToComposer,
+  useAnnotationAddButtonPosition,
+  useImagePreviewNavigationGuard,
+} from "@/image-preview-editor/useImagePreviewEffects.js";
 import {
   clampOffset,
   zoomAtPoint,
@@ -30,14 +34,22 @@ export function ImagePreviewSurface({
   alt,
   filename,
   imageTestId,
+  onDownload,
+  downloading,
   onSaved,
   onClose,
+  onNavigationGuardChange,
 }: ImagePreviewSurfaceProps) {
   const { intl } = useTCodeIntl();
+  const actionPending = useRef(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [pendingExit, setPendingExit] = useState<(() => void) | null>(null);
+  const [editing, setEditing] = useState(false);
   const viewportRef = useRef<HTMLDivElement>(null),
     surfaceRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null),
     overlayRef = useRef<SVGSVGElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [natural, setNatural] = useState({ width: 0, height: 0 });
   const [transform, setTransform] = useState<Transform>({ scale: 1, offset: ZERO });
@@ -135,7 +147,7 @@ export function ImagePreviewSurface({
     }));
   }, [size.width, size.height, viewport.width, viewport.height]);
   const wheel = useEffectEvent((event: WheelEvent) => {
-    if (saving || gestureRef.current || !natural.width) return;
+    if (saving || actionBusy || pendingExit || gestureRef.current || !natural.width) return;
     event.preventDefault();
     const rect = viewportRef.current!.getBoundingClientRect();
     const delta =
@@ -154,7 +166,10 @@ export function ImagePreviewSurface({
   }, []);
   const keyboard = useEffectEvent((event: KeyboardEvent) => {
     if (
+      !editing ||
       saving ||
+      actionBusy ||
+      pendingExit ||
       (event.target instanceof Element &&
         event.target.closest("input,textarea,[contenteditable=true]"))
     )
@@ -175,7 +190,7 @@ export function ImagePreviewSurface({
     return () => window.removeEventListener("keydown", listener);
   }, []);
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (saving || event.button !== 0 || !natural.width) return;
+    if (saving || actionBusy || pendingExit || event.button !== 0 || !natural.width) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     const client = { x: event.clientX, y: event.clientY };
@@ -191,12 +206,8 @@ export function ImagePreviewSurface({
     const id = (event.target as Element)
       .closest("[data-annotation-id]")
       ?.getAttribute("data-annotation-id");
-    const annotation = history.present.find((a) => a.id === id);
-    if (tool === "eraser") {
-      if (annotation) commit(history.present.filter((a) => a.id !== id));
-      setSelected(null);
-      return;
-    }
+    // 收起标注后只允许预览拖动，不再命中历史标注；隐藏工具栏不能留下隐形编辑入口。
+    const annotation = editing ? history.present.find((a) => a.id === id) : undefined;
     if (tool === "text") {
       if (textDraft?.text?.trim()) commit([...history.present, textDraft]);
       setTextDraft({
@@ -286,8 +297,12 @@ export function ImagePreviewSurface({
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
     const mark = draftRef.current;
-    // cancel/lostcapture 不提交半条标注；主动 release 后的重复事件由 pointer 集合过滤。
-    if (event.type === "pointerup" && mark)
+    // 原生取色器关闭后，松手可能先发 lostpointercapture 再发 pointerup；
+    // buttons=0 表示已松手，仍需提交笔画，否则完整笔画会被误当取消而丢失。
+    // 真正的 cancel / 按住时失去捕获仍丢弃草稿，后续重复结束事件由 pointer 集合过滤。
+    const completed =
+      event.type === "pointerup" || (event.type === "lostpointercapture" && event.buttons === 0);
+    if (completed && mark)
       commit(
         gestureRef.current?.moving
           ? history.present.map((a) => (a.id === mark.id ? mark : a))
@@ -298,30 +313,59 @@ export function ImagePreviewSurface({
     pinch.current = null;
     setDragging(false);
   };
+  const dirty = displayed.length > 0;
+  const activeDrawingId = textDraft?.text?.trim()
+    ? textDraft.id
+    : (draft?.id ?? displayed.find((item) => item.id === selected)?.id ?? displayed.at(-1)?.id);
+  const addPosition = useAnnotationAddButtonPosition({
+    activeDrawingId,
+    viewportRef,
+    overlayRef,
+    addButtonRef,
+    historyPresent: history.present,
+    draft,
+    textDraft,
+    selected,
+    transform,
+    viewport,
+    natural,
+  });
+  useImagePreviewNavigationGuard({
+    dirty,
+    pendingExit,
+    savePending,
+    actionPending,
+    draftRef,
+    movingRef: () => Boolean(gestureRef.current?.moving),
+    pointersRef: pointers,
+    surfaceRef,
+    setHistory,
+    clearActiveGesture: () => {
+      setCurrentDraft(null);
+      gestureRef.current = null;
+      pinch.current = null;
+      setDragging(false);
+    },
+    setPendingExit,
+    onNavigationGuardChange,
+  });
   const save = async () => {
     if (savePending.current || !imageRef.current || !overlayRef.current) return;
-    const target = captureImageComposerTarget();
-    if (!target) {
-      toast(intl.formatMessage({ id: "imageEditor.noComposer" }));
-      return;
-    }
     savePending.current = true;
     setSaving(true);
     try {
-      const file = await exportAnnotatedImage(
-        imageRef.current,
-        overlayRef.current,
-        filename || alt,
-      );
-      if (!alive.current) return;
-      if (!target.append(file)) throw new Error("Composer rejected the image");
-      onSaved();
-    } catch (error) {
-      if (!alive.current) return;
-      logger.warn("[ImagePreviewDialog] 标注图片保存失败", {
-        error: error instanceof Error ? error.message : String(error),
+      await saveAnnotatedPreviewToComposer({
+        image: imageRef.current,
+        overlay: overlayRef.current,
+        filename: filename || alt,
+        alive,
+        messages: {
+          noComposer: intl.formatMessage({ id: "imageEditor.noComposer" }),
+          addedToChat: intl.formatMessage({ id: "imageEditor.addedToChat" }),
+          saveFailed: intl.formatMessage({ id: "imageEditor.saveFailed" }),
+        },
+        onSaved,
       });
-      toast(intl.formatMessage({ id: "imageEditor.saveFailed" }));
     } finally {
       savePending.current = false;
       if (alive.current) setSaving(false);
@@ -329,56 +373,69 @@ export function ImagePreviewSurface({
   };
   return (
     <>
-      <div
-        className="absolute inset-x-4 bottom-28 top-20 overflow-hidden sm:inset-x-20 sm:bottom-16"
-        data-image-preview-viewport=""
-        ref={viewportRef}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) onClose();
+      <ImagePreviewActions
+        src={src}
+        alt={alt}
+        filename={filename}
+        imageRef={imageRef}
+        ready={!saving && natural.width > 0}
+        onAdded={onSaved}
+        onBusyChange={(busy) => {
+          actionPending.current = busy;
+          setActionBusy(busy);
         }}
+        onAddEdited={dirty ? () => void save() : undefined}
+        onDownload={onDownload}
+        downloading={downloading}
+        zoomControls={
+          <ImagePreviewZoomControls
+            scale={transform.scale}
+            disabled={actionBusy || saving}
+            onZoom={(next) => zoom(next)}
+            onReset={() => setTransform({ scale: 1, offset: ZERO })}
+          />
+        }
       >
-        <div
-          data-image-preview-surface=""
-          ref={surfaceRef}
-          className="absolute left-1/2 top-1/2 touch-none select-none"
-          onClick={(event) => event.stopPropagation()}
+        <ImagePreviewViewport
+          viewportRef={viewportRef}
+          surfaceRef={surfaceRef}
+          imageRef={imageRef}
+          overlayRef={overlayRef}
+          src={src}
+          alt={alt}
+          imageTestId={imageTestId}
+          size={size}
+          natural={natural}
+          transform={transform}
+          cursor={cursor}
+          editing={editing}
+          displayed={displayed}
+          selected={selected}
+          onClose={onClose}
+          onNaturalLoad={setNatural}
           onPointerDown={pointerDown}
           onPointerMove={pointerMove}
-          onPointerUp={pointerEnd}
-          onPointerCancel={pointerEnd}
-          onLostPointerCapture={pointerEnd}
-          style={{
-            width: size.width,
-            height: size.height,
-            cursor,
-            transform: `translate(-50%, -50%) translate(${transform.offset.x}px, ${transform.offset.y}px) scale(${transform.scale})`,
-          }}
-        >
-          <img
-            alt={alt}
-            src={src}
-            ref={imageRef}
-            data-testid={imageTestId}
-            draggable={false}
-            className="size-full rounded-xl object-contain"
-            onLoad={(event) =>
-              setNatural({
-                width: event.currentTarget.naturalWidth,
-                height: event.currentTarget.naturalHeight,
-              })
-            }
-          />
-          <svg
-            ref={overlayRef}
-            className="pointer-events-none absolute inset-0 size-full overflow-hidden text-foreground"
-            viewBox={`0 0 ${natural.width || 1} ${natural.height || 1}`}
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <AnnotationLayer annotations={displayed} selected={selected} />
-          </svg>
-        </div>
-      </div>
-      <ImageEditorToolbar
+          onPointerEnd={pointerEnd}
+        />
+      </ImagePreviewActions>
+      <ImagePreviewOverlayControls
+        textDraft={textDraft}
+        onTextChange={(value) =>
+          setTextDraft((current) => (current ? { ...current, text: value } : null))
+        }
+        onTextCommit={() => {
+          if (textDraft?.text?.trim()) commit([...history.present, textDraft]);
+          setTextDraft(null);
+        }}
+        onTextCancel={() => setTextDraft(null)}
+        editing={editing}
+        onToggleEditing={() => {
+          setEditing(!editing);
+          setTool("select");
+          setSelected(null);
+          if (textDraft?.text?.trim()) commit([...history.present, textDraft]);
+          setTextDraft(null);
+        }}
         tool={tool}
         onTool={(value) => {
           setTool(value);
@@ -392,78 +449,24 @@ export function ImagePreviewSurface({
         redo={redo}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
-        disabled={saving || !natural.width}
+        imageWidth={size.width}
+        hasNaturalSize={natural.width > 0}
+        disabled={actionBusy || saving}
+        dirty={dirty}
+        addButtonRef={addButtonRef}
+        addPosition={addPosition}
+        onSave={() => void save()}
       />
-      {textDraft ? (
-        <div
-          className="absolute left-1/2 top-20 z-30 flex max-w-full -translate-x-1/2 gap-1 rounded-xl border border-popover-border bg-popover p-2"
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <Input
-            autoFocus
-            aria-label={intl.formatMessage({ id: "imageEditor.textValue" })}
-            value={textDraft.text}
-            disabled={saving}
-            className="w-48 text-mobile-input-safe sm:text-ui-base"
-            onChange={(event) => setTextDraft({ ...textDraft, text: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                if (textDraft.text?.trim()) commit([...history.present, textDraft]);
-                setTextDraft(null);
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setTextDraft(null);
-              }
-            }}
-          />
-          <Button
-            onClick={() => {
-              if (textDraft.text?.trim()) commit([...history.present, textDraft]);
-              setTextDraft(null);
-            }}
-            disabled={saving}
-          >
-            {intl.formatMessage({ id: "imageEditor.applyText" })}
-          </Button>
-        </div>
-      ) : null}
-      {/* 禁用按钮不接收指针事件，用容器接住点击，避免穿透到遮罩而关闭预览。 */}
-      <div className="absolute left-4 top-4 z-20 platform-mac-desktop:top-12 platform-windows-desktop:top-[calc(env(titlebar-area-height,48px)_+_0.5rem)]">
-        <Button
-          data-image-preview-save=""
-          disabled={saving || displayed.length === 0}
-          onClick={() => void save()}
-        >
-          {intl.formatMessage({ id: saving ? "imageEditor.saving" : "imageEditor.save" })}
-        </Button>
-      </div>
-      <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-popover-border bg-popover p-1 shadow-md">
-        <Button
-          aria-label={intl.formatMessage({ id: "markdownImage.zoomOut" })}
-          disabled={saving || transform.scale <= 0.5}
-          onClick={() => zoom(transform.scale - 0.5)}
-          size="icon-sm"
-          variant="ghost"
-          className="rounded-full"
-        >
-          <MinusIcon />
-        </Button>
-        <span className="min-w-12 text-center text-ui-base">
-          {Math.round(transform.scale * 100)}%
-        </span>
-        <Button
-          aria-label={intl.formatMessage({ id: "markdownImage.zoomIn" })}
-          disabled={saving || transform.scale >= 3}
-          onClick={() => zoom(transform.scale + 0.5)}
-          size="icon-sm"
-          variant="ghost"
-          className="rounded-full"
-        >
-          <PlusIcon />
-        </Button>
-      </div>
+      <ImagePreviewExitDialog
+        pendingExit={pendingExit}
+        saving={saving}
+        onCancel={() => setPendingExit(null)}
+        onDiscard={(proceed) => {
+          setPendingExit(null);
+          proceed();
+        }}
+        onSave={() => void save()}
+      />
     </>
   );
 }

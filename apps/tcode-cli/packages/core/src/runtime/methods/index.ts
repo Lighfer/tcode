@@ -1,52 +1,76 @@
 import { installRuntimeLifecycle } from "./lifecycle.js";
-import { sampleModel } from "./sample-model.js";
-import { activateDynamicWorkflowTools } from "./dynamic-workflow-activation.js";
-import { grantPermissionFullAccess } from "../permission-full-access.js";
+import { installRuntimeExecutionMethods } from "./index-execution.js";
+import { grantPermissionMode } from "../permission-full-access.js";
 import {
-  getSessionShellSelection,
-  initializeSessionShellEnvironmentIfNeeded,
-  updateConfig,
-  setExecutionState,
-} from "./config.js";
-import { getMode, getWorkMode, getPlanEnabled } from "./config.js";
-import {
+  createChildClientPorts,
+  ensureSessionPersistedForExternalActivity,
+  getActiveTurnInfo,
+  getContextBuilder,
+  getMode,
+  getPendingPermissionRequests,
+  getPlanEnabled,
+  getProjectId,
+  getProjection,
+  getSessionEventStore,
+  getSessionId,
   getSessionModelSelection,
+  getSessionShellSelection,
+  getToolExecutor,
+  getToolRegistry,
+  getTools,
+  getWorkMode,
+  initializeSessionShellEnvironmentIfNeeded,
+  invalidateToolCache,
+  notifyExternalChildSessionEvent,
+  setExecutionState,
   setModelFallbackChain,
   setSessionModelSelection,
+  setWorkingDirectory,
+  subscribeEvents,
+  updateConfig,
 } from "./config.js";
-import { getProjectId } from "./config.js";
-import { setWorkingDirectory } from "./config.js";
-import { ensureSessionPersistedForExternalActivity } from "./config.js";
-import { getActiveTurnInfo } from "./config.js";
-import { getTools } from "./config.js";
-import { invalidateToolCache } from "./config.js";
-import { getToolRegistry } from "./config.js";
-import { getToolExecutor } from "./config.js";
-import { subscribeEvents } from "./config.js";
-import { getSessionEventStore } from "./config.js";
-import { notifyExternalChildSessionEvent } from "./config.js";
-import { createChildClientPorts } from "./config.js";
-import { getContextBuilder } from "./config.js";
-import { getPendingPermissionRequests } from "./config.js";
+import {
+  markContextCompositionChanged,
+  subscribeContextCompositionChanged,
+} from "../context-composition/state.js";
+import { getContextComposition } from "../context-composition/query.js";
 import { recordUserInputAutoResolutionUpdate } from "./interaction-auto-resolution.js";
 import { recordDynamicWorkflowRunProgress } from "./dynamic-workflow-run-progress.js";
 import { trackResumedDynamicWorkflowRun } from "./dynamic-workflow-run-track.js";
 import { startSavedWorkflowRun } from "./dynamic-workflow-run-start.js";
 import { amendWorkflowRunSettings } from "./dynamic-workflow-run-settings.js";
-import { getProjection } from "./config.js";
-import { getSessionId } from "./config.js";
-import { enqueueDeferredInput } from "./steering.js";
-import { steerTurn } from "./steering.js";
-import { beginActiveTurn } from "./steering.js";
-import { reserveTurnStart } from "./steering.js";
-import { releaseTurnStart } from "./steering.js";
-import { finishActiveTurn } from "./steering.js";
-import { createPendingInputId } from "./steering.js";
-import { rejectTurnSteer } from "./steering.js";
-import { hasPendingInput } from "./steering.js";
-import { hasInlineGuidePendingInput } from "./steering.js";
-import { fallbackPendingGuidesToQueue } from "./steering.js";
-import { drainPendingInput } from "./steering.js";
+import {
+  beginActiveTurn,
+  clearAllPendingInputs,
+  completeExternalQueueDrain,
+  createPendingInputId,
+  discardHeldPendingInputById,
+  discardPendingInput,
+  discardPersistedPendingSteerInputs,
+  drainPendingInput,
+  editPendingInputById,
+  emitModeChanged,
+  emitModelSelected,
+  enqueueDeferredInput,
+  fallbackPendingGuidesToQueue,
+  finishActiveTurn,
+  getPendingInputEditLock,
+  hasInlineGuidePendingInput,
+  hasPendingInput,
+  lockPendingInputEdit,
+  markPendingInputPromoting,
+  rejectTurnSteer,
+  releasePendingInputEdit,
+  releasePendingInputReservation,
+  removePendingInputById,
+  reorderPendingInput,
+  reservePendingInputById,
+  reserveTurnStart,
+  releaseTurnStart,
+  setFollowupMode,
+  setQueueAutoDrain,
+  steerTurn,
+} from "./steering.js";
 import {
   enqueueBackgroundTaskNotification,
   sealBackgroundTaskNotifications,
@@ -63,23 +87,6 @@ import {
   stopActiveForegroundExecution,
 } from "./runtime-command-queue.js";
 import { hasResidencyBlockingWork, trackResidencyBlockingWork } from "./residency.js";
-import {
-  clearAllPendingInputs,
-  completeExternalQueueDrain,
-  discardHeldPendingInputById,
-  discardPendingInput,
-  editPendingInputById,
-  emitModeChanged,
-  emitModelSelected,
-  markPendingInputPromoting,
-  releasePendingInputReservation,
-  removePendingInputById,
-  reorderPendingInput,
-  reservePendingInputById,
-  setFollowupMode,
-  setQueueAutoDrain,
-} from "./steering.js";
-import { discardPersistedPendingSteerInputs } from "./steering.js";
 import { createDefaultSubagentPort } from "./subagent.js";
 import { ensureContextInitialized, getSkillCatalog } from "./context.js";
 import { createContextBuilderFromSnapshot } from "./context.js";
@@ -109,98 +116,13 @@ import { buildMessageRoleBreakdown } from "./context-usage.js";
 import { estimatedMetric } from "./context-usage.js";
 import { estimatedMetricFromKnown } from "./context-usage.js";
 import { sumMetrics } from "./context-usage.js";
-import { toScheduleState } from "./resume.js";
-import { resumeFromStore } from "./resume.js";
-import { readSessionTodosForContext } from "./resume.js";
-import { readSessionTargetForContext } from "./resume.js";
-import { injectTargetStateIntoMessageHistory } from "./resume.js";
-import { recordTargetChanged } from "./target.js";
-import { recordGoalStateChangeReminder } from "./goal-state-reminder.js";
-import { continueActiveTargetIfIdle } from "./target.js";
-import { continueActiveTargetLoop } from "./target-continuation-loop.js";
-import { targetContinuationCandidate } from "./target.js";
-import { accountTargetTurnCompletion } from "./target.js";
-import { startTargetTurnAccounting } from "./target.js";
-import { heartbeatTargetTurnAccounting } from "./target.js";
-import { finishTargetTurnAccounting } from "./target.js";
-import { pauseActiveTargetForCancellation } from "./target.js";
-import { activatePausedTargetAfterResume } from "./target.js";
-import {
-  injectHookAdditionalContextIntoMessageHistory,
-  runSessionStartHooks,
-  runStopHooks,
-  runUserPromptSubmitHooks,
-  shouldContinueAfterStopHooks,
-} from "./hooks.js";
-import { executeTurn, executeTurnCommand } from "./turn.js";
+import { activateDynamicWorkflowTools } from "./dynamic-workflow-activation.js";
 import { validatePromptImageAttachments } from "./prompt-image-limit.js";
-import { admitPrompt } from "./prompt-admission.js";
-import { executeManualCompact } from "./compact.js";
-import { autoCompactIfNeeded } from "./compact.js";
-import { microcompactIfNeeded } from "./microcompact.js";
-import { reactiveCompactAfterContextExceeded } from "./compact.js";
-import { compactActiveConversation } from "./compact-active.js";
-import { executeRewindCommand } from "./rewind.js";
-import { formatRewindStatus } from "./rewind.js";
-import { rewindWorkspaceToCheckpoint } from "./rewind.js";
-import { finishUnavailableRewind } from "./rewind.js";
-import { rewindConversationToMessage } from "./rewind-message.js";
-import { rewindCascadeToMessage } from "./rewind-message.js";
-import { rewindToMessage } from "./rewind-message.js";
-import { rewindWorkspaceToMessage } from "./rewind-message.js";
-import { restoreWorkspaceCheckpointArtifact } from "./workspace-checkpoints.js";
-import { copySessionMessagesForFork } from "./workspace-checkpoints.js";
-import { listWorkspaceCheckpoints } from "./workspace-checkpoints.js";
-import { forkWorkspaceFromCheckpoint } from "./workspace-checkpoints.js";
-import {
-  createSelectionSideConversation,
-  forkConversationBeforeMessage,
-  forkStableConversationAtMessage,
-} from "./session-fork.js";
-import { loadCheckpointMessagePreviews } from "./workspace-checkpoints.js";
-import { applyWorkspaceFileRewind, previewWorkspaceFileRewind } from "./file-rewind.js";
-import { scheduleTools } from "./tools.js";
-import { executeTools } from "./tools.js";
-import { emitToolScheduledEvents } from "./tools.js";
-import { emitFileMutationCheckpoint } from "./tools.js";
-import { emitPermissionRequest } from "./tools.js";
-import { resolvePermission } from "./tools.js";
-import {
-  cancelBackgroundTask,
-  cancelRunningRuntimeBackgroundTasks,
-  hasRunningBackgroundTasks,
-  stopBackgroundTask,
-} from "./background.js";
-import { buildBackgroundTaskPayload } from "./background.js";
-import { readBackgroundBashOutput } from "./background-bash-output.js";
-import { createEvent } from "./events.js";
-import { appendEvent } from "./events.js";
-import { notifyEventSinks } from "./events.js";
-import { ensureSessionPersisted, isSessionPersisted } from "./events.js";
-import { buildCompactTimelinePayload } from "./compact-persistence.js";
-import { persistCompactTimeline } from "./compact-persistence.js";
-import { finishCompactTimelineFailure } from "./compact-persistence.js";
-import { recoverInterruptedCompactTimelines } from "./compact-persistence.js";
-import { persistCompactSummary } from "./compact-persistence.js";
 import { recordExternalUserPrompt } from "./control-only-turn.js";
-import { persistUserPrompt } from "./message-persistence.js";
-import { persistSyntheticUserNotice } from "./message-persistence.js";
-import { persistSyntheticUserNoticeForSession } from "./message-persistence.js";
-import { persistAssistantMessage } from "./message-persistence.js";
-import { persistMessage } from "./message-persistence.js";
-import { persistPart } from "./message-persistence.js";
-import { rebuildProjection } from "./message-persistence.js";
-import { recordPendingModelChange } from "./timeline-persistence.js";
-import { persistPendingModelChangeTimeline } from "./timeline-persistence.js";
-import { persistAssistantTimelinePartForSession } from "./timeline-persistence.js";
-import { generateWorkspaceText, testModelConnectivity } from "./workspace-generate-text.js";
+import { testModelConnectivity } from "./workspace-generate-text.js";
 import { maybeStartGoalSummaryTitleGeneration } from "./goal-summary-title.js";
 import { maybeStartSessionTitleGenerationFromExternalInput } from "./session-title.js";
 import { setCustomSessionTitle } from "./session-title.js";
-import {
-  drainMemoryExtractions,
-  isProjectMemoryEnabled,
-} from "../helpers/project-memory-extraction.js";
 
 type AgentRuntimeConstructor = { prototype: object };
 
@@ -208,7 +130,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   const proto = ctor.prototype as Record<string, unknown>;
   proto.updateConfig = updateConfig;
   proto.setExecutionState = setExecutionState;
-  proto.grantPermissionFullAccess = grantPermissionFullAccess;
+  proto.grantPermissionMode = grantPermissionMode;
   proto.initializeSessionShellEnvironmentIfNeeded = initializeSessionShellEnvironmentIfNeeded;
   proto.getSessionShellSelection = getSessionShellSelection;
   Object.assign(proto, { getMode, getWorkMode, getPlanEnabled });
@@ -231,6 +153,9 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.getToolRegistry = getToolRegistry;
   proto.getToolExecutor = getToolExecutor;
   proto.subscribeEvents = subscribeEvents;
+  proto.getContextComposition = getContextComposition;
+  proto.subscribeContextCompositionChanged = subscribeContextCompositionChanged;
+  proto.markContextCompositionChanged = markContextCompositionChanged;
   proto.getSessionEventStore = getSessionEventStore;
   proto.notifyExternalChildSessionEvent = notifyExternalChildSessionEvent;
   proto.createChildClientPorts = createChildClientPorts;
@@ -276,6 +201,9 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.markPendingInputPromoting = markPendingInputPromoting;
   proto.releasePendingInputReservation = releasePendingInputReservation;
   proto.editPendingInputById = editPendingInputById;
+  proto.lockPendingInputEdit = lockPendingInputEdit;
+  proto.releasePendingInputEdit = releasePendingInputEdit;
+  proto.getPendingInputEditLock = getPendingInputEditLock;
   proto.reorderPendingInput = reorderPendingInput;
   proto.setQueueAutoDrain = setQueueAutoDrain;
   proto.completeExternalQueueDrain = completeExternalQueueDrain;
@@ -316,89 +244,5 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.estimatedMetric = estimatedMetric;
   proto.estimatedMetricFromKnown = estimatedMetricFromKnown;
   proto.sumMetrics = sumMetrics;
-  proto.toScheduleState = toScheduleState;
-  proto.resumeFromStore = resumeFromStore;
-  proto.readSessionTodosForContext = readSessionTodosForContext;
-  proto.readSessionTargetForContext = readSessionTargetForContext;
-  proto.injectTargetStateIntoMessageHistory = injectTargetStateIntoMessageHistory;
-  proto.recordTargetChanged = recordTargetChanged;
-  proto.recordGoalStateChangeReminder = recordGoalStateChangeReminder;
-  proto.continueActiveTargetIfIdle = continueActiveTargetIfIdle;
-  proto.continueActiveTargetLoop = continueActiveTargetLoop;
-  proto.targetContinuationCandidate = targetContinuationCandidate;
-  proto.accountTargetTurnCompletion = accountTargetTurnCompletion;
-  proto.startTargetTurnAccounting = startTargetTurnAccounting;
-  proto.heartbeatTargetTurnAccounting = heartbeatTargetTurnAccounting;
-  proto.finishTargetTurnAccounting = finishTargetTurnAccounting;
-  proto.pauseActiveTargetForCancellation = pauseActiveTargetForCancellation;
-  proto.activatePausedTargetAfterResume = activatePausedTargetAfterResume;
-  proto.runSessionStartHooks = runSessionStartHooks;
-  proto.runUserPromptSubmitHooks = runUserPromptSubmitHooks;
-  proto.runStopHooks = runStopHooks;
-  proto.injectHookAdditionalContextIntoMessageHistory =
-    injectHookAdditionalContextIntoMessageHistory;
-  proto.shouldContinueAfterStopHooks = shouldContinueAfterStopHooks;
-  proto.executeTurn = executeTurn;
-  proto.admitPrompt = admitPrompt;
-  proto.executeTurnCommand = executeTurnCommand;
-  proto.executeManualCompact = executeManualCompact;
-  proto.autoCompactIfNeeded = autoCompactIfNeeded;
-  proto.microcompactIfNeeded = microcompactIfNeeded;
-  proto.reactiveCompactAfterContextExceeded = reactiveCompactAfterContextExceeded;
-  proto.compactActiveConversation = compactActiveConversation;
-  proto.executeRewindCommand = executeRewindCommand;
-  proto.formatRewindStatus = formatRewindStatus;
-  proto.rewindWorkspaceToCheckpoint = rewindWorkspaceToCheckpoint;
-  proto.rewindToMessage = rewindToMessage;
-  proto.rewindCascadeToMessage = rewindCascadeToMessage;
-  proto.rewindConversationToMessage = rewindConversationToMessage;
-  proto.rewindWorkspaceToMessage = rewindWorkspaceToMessage;
-  proto.finishUnavailableRewind = finishUnavailableRewind;
-  proto.restoreWorkspaceCheckpointArtifact = restoreWorkspaceCheckpointArtifact;
-  proto.copySessionMessagesForFork = copySessionMessagesForFork;
-  proto.listWorkspaceCheckpoints = listWorkspaceCheckpoints;
-  proto.forkWorkspaceFromCheckpoint = forkWorkspaceFromCheckpoint;
-  proto.forkStableConversationAtMessage = forkStableConversationAtMessage;
-  proto.createSelectionSideConversation = createSelectionSideConversation;
-  proto.forkConversationBeforeMessage = forkConversationBeforeMessage;
-  proto.loadCheckpointMessagePreviews = loadCheckpointMessagePreviews;
-  proto.previewWorkspaceFileRewind = previewWorkspaceFileRewind;
-  proto.applyWorkspaceFileRewind = applyWorkspaceFileRewind;
-  proto.scheduleTools = scheduleTools;
-  proto.executeTools = executeTools;
-  proto.emitToolScheduledEvents = emitToolScheduledEvents;
-  proto.emitFileMutationCheckpoint = emitFileMutationCheckpoint;
-  proto.emitPermissionRequest = emitPermissionRequest;
-  proto.resolvePermission = resolvePermission;
-  proto.readBackgroundBashOutput = readBackgroundBashOutput;
-  proto.cancelBackgroundTask = cancelBackgroundTask;
-  proto.stopBackgroundTask = stopBackgroundTask;
-  proto.cancelRunningRuntimeBackgroundTasks = cancelRunningRuntimeBackgroundTasks;
-  proto.hasRunningBackgroundTasks = hasRunningBackgroundTasks;
-  proto.buildBackgroundTaskPayload = buildBackgroundTaskPayload;
-  proto.createEvent = createEvent;
-  proto.appendEvent = appendEvent;
-  proto.notifyEventSinks = notifyEventSinks;
-  proto.ensureSessionPersisted = ensureSessionPersisted;
-  proto.isSessionPersisted = isSessionPersisted;
-  proto.buildCompactTimelinePayload = buildCompactTimelinePayload;
-  proto.persistCompactTimeline = persistCompactTimeline;
-  proto.finishCompactTimelineFailure = finishCompactTimelineFailure;
-  proto.recoverInterruptedCompactTimelines = recoverInterruptedCompactTimelines;
-  proto.persistCompactSummary = persistCompactSummary;
-  proto.persistUserPrompt = persistUserPrompt;
-  proto.recordPendingModelChange = recordPendingModelChange;
-  proto.persistPendingModelChangeTimeline = persistPendingModelChangeTimeline;
-  proto.persistSyntheticUserNotice = persistSyntheticUserNotice;
-  proto.persistSyntheticUserNoticeForSession = persistSyntheticUserNoticeForSession;
-  proto.persistAssistantTimelinePartForSession = persistAssistantTimelinePartForSession;
-  proto.persistAssistantMessage = persistAssistantMessage;
-  proto.persistMessage = persistMessage;
-  proto.persistPart = persistPart;
-  proto.rebuildProjection = rebuildProjection;
-  proto.generateWorkspaceText = generateWorkspaceText;
-  proto.sampleModel = sampleModel;
-  proto.drainMemoryExtractions = drainMemoryExtractions;
-  proto.isProjectMemoryEnabled = isProjectMemoryEnabled;
-  proto.activateDynamicWorkflowTools = activateDynamicWorkflowTools;
+  installRuntimeExecutionMethods(proto);
 }

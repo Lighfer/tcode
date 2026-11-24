@@ -108,14 +108,14 @@ after(async () => {
   await rm(storageRoot, { recursive: true, force: true });
 });
 
-test("ensureDefaultPluginMarketplaces 同时登记官方内置市场与 Hub 市场并持久化", () => {
-  ensureDefaultPluginMarketplaces(storageRoot);
+test("ensureDefaultPluginMarketplaces 同时登记官方内置市场与 Hub 市场并持久化", async () => {
+  await ensureDefaultPluginMarketplaces(storageRoot);
   const known = loadKnownMarketplacesSync(storageRoot);
   const hub = known.find((record) => record.id === TCODE_HUB_PLUGIN_MARKETPLACE_ID);
   assert.deepEqual(hub?.source, { source: "url", url: HUB_URL });
   assert.ok(known.some((record) => record.source.source === "bundled"));
 
-  ensureDefaultPluginMarketplaces(storageRoot);
+  await ensureDefaultPluginMarketplaces(storageRoot);
   const again = loadKnownMarketplacesSync(storageRoot);
   assert.equal(again.filter((record) => record.id === TCODE_HUB_PLUGIN_MARKETPLACE_ID).length, 1);
 });

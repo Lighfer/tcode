@@ -67,14 +67,24 @@ test("UTF-8 字符被分块边界切开时，合并后仍能完整解码", () =>
   assert.equal(readTail(), "启动失败");
 });
 
-test("超过尾部上限时在字符边界截断，不留下残缺字符", () => {
+test("超过尾部上限时在字符与行边界截断，不留下残缺字符也不泄露截断行内的凭据", () => {
   const transport = createFakeTransport();
-  // 上限 4 个字符 = 16 字节；6 个汉字共 18 字节，截断点落在第一个字的中间。
+  // "启动a\n失败启动" 共 20 字节；上限 4 个字符 = 16 字节，截断点落在“动”的中间字节。
+  // createBoundedByteBuffer 先跳过多字节续字节保证整段是合法 UTF-8，再丢弃首行残片并保留后 4 个字符。
+  const readTail = attachMcpStdioLogging("demo", transport, undefined, 4);
+
+  transport.emit(Buffer.from("启动a\n失败启动", "utf8"));
+
+  assert.equal(readTail(), "失败启动");
+});
+
+test("截断尾部若已无任何换行符（单个超长行），为防泄露被截断键名的凭据而失败关闭", () => {
+  const transport = createFakeTransport();
   const readTail = attachMcpStdioLogging("demo", transport, undefined, 4);
 
   transport.emit(Buffer.from("启动失败启动", "utf8"));
 
-  assert.equal(readTail(), "失败启动");
+  assert.equal(readTail(), undefined);
 });
 
 test("没有输出时不返回诊断文本", () => {

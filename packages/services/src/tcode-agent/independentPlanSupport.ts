@@ -42,3 +42,16 @@ export function ensureIndependentPlanSupport(
       throw new Error("proto.independentPlanUnsupported", { cause });
     });
 }
+
+export async function supportsPluginDiscoveryUi(
+  client: Pick<TCodeProtocolClient, "request">,
+): Promise<boolean> {
+  return (await negotiateRuntimeCapabilities(client)).pluginDiscoveryUi === true;
+}
+
+/** plugins/overview 的 includeExtensionSummary：旧 CLI 的参数 schema 是 strict，多一个键整条拒绝。 */
+export async function supportsPluginExtensionSummary(
+  client: Pick<TCodeProtocolClient, "request">,
+): Promise<boolean> {
+  return (await negotiateRuntimeCapabilities(client)).pluginExtensionSummary === true;
+}

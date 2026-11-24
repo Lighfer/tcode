@@ -12,9 +12,22 @@ type PluginRuntimeMutationContext = TCodeAgentPluginViewParams & {
   marketplace?: string;
 };
 
+/** 插件管理变更成功的信号（Window Host 侧）。 */
+export interface PluginMutationSucceededEvent {
+  /** install、uninstall、update、restore、configure、reset_config、enable、disable 等动作名。 */
+  action: string;
+  pluginId?: string;
+  scope?: "user" | "workspace";
+}
+
 interface PluginManagementServiceDependencies {
   beforeRuntimeChanged?: (context: PluginRuntimeMutationContext) => Promise<void>;
   onRuntimeChanged?: (context: PluginRuntimeMutationContext) => Promise<void>;
+  /**
+   * 插件清单变更成功后的 Window Host 侧回调，供扩展进程重读插件清单或通知插件配置变更。
+   * dryRun 不触发。
+   */
+  onMutationSucceeded?: (event: PluginMutationSucceededEvent) => void;
   tcodeAgentService: Pick<
     ITCodeAgentService,
     | "listPlugins"
@@ -59,6 +72,36 @@ export function createPluginManagementService(
     mutationTail = flight.catch(() => undefined);
     return await flight;
   };
+  const emitMutationSucceeded = (
+    action: string,
+    params: { pluginId?: string; scope?: "user" | "workspace"; dryRun?: boolean },
+  ) => {
+    if (params.dryRun) {
+      return;
+    }
+    // 通知方故障不能改变已成功的业务返回。
+    try {
+      dependencies.onMutationSucceeded?.({
+        action,
+        ...(params.pluginId ? { pluginId: params.pluginId } : {}),
+        ...(params.scope ? { scope: params.scope } : {}),
+      });
+    } catch {
+      /* 观察者自行记录错误。 */
+    }
+  };
+  const observe = async <T, P extends object>(
+    action: string,
+    params: P,
+    invoke: (clean: P) => Promise<T>,
+  ): Promise<T> => {
+    const result = await invoke(params);
+    emitMutationSucceeded(
+      action,
+      params as { pluginId?: string; scope?: "user" | "workspace"; dryRun?: boolean },
+    );
+    return result;
+  };
   return {
     listPlugins: (params) => agent.listPlugins(params),
     getPluginReferenceCatalog: (params) => agent.getPluginReferenceCatalog(params),
@@ -66,18 +109,30 @@ export function createPluginManagementService(
     onDynamicPluginOperationProgress: (operationId) =>
       agent.onDynamicPluginOperationProgress(operationId),
     getPluginsOverview: (params) => agent.getPluginsOverview(params),
-    addPluginMarketplace: (params) => agent.addPluginMarketplace(params),
-    removePluginMarketplace: (params) => agent.removePluginMarketplace(params),
-    updatePluginMarketplace: (params) => agent.updatePluginMarketplace(params),
-    installPlugin: (params) => mutate(params, () => agent.installPlugin(params)),
+    addPluginMarketplace: (params) =>
+      observe("source_add", params, (clean) => agent.addPluginMarketplace(clean)),
+    removePluginMarketplace: (params) =>
+      observe("source_remove", params, (clean) => agent.removePluginMarketplace(clean)),
+    updatePluginMarketplace: (params) =>
+      observe("source_refresh", params, (clean) => agent.updatePluginMarketplace(clean)),
+    installPlugin: (params) =>
+      observe("install", params, (clean) => mutate(clean, () => agent.installPlugin(clean))),
     cancelPluginOperation: (params) => agent.cancelPluginOperation(params),
-    uninstallPlugin: (params) => mutate(params, () => agent.uninstallPlugin(params)),
-    updatePlugin: (params) => mutate(params, () => agent.updatePlugin(params)),
-    restoreBuiltinPlugin: (params) => agent.restoreBuiltinPlugin(params),
-    configurePlugin: (params) => agent.configurePlugin(params),
-    resetPluginConfig: (params) => agent.resetPluginConfig(params),
+    uninstallPlugin: (params) =>
+      observe("uninstall", params, (clean) => mutate(clean, () => agent.uninstallPlugin(clean))),
+    updatePlugin: (params) =>
+      observe("update", params, (clean) => mutate(clean, () => agent.updatePlugin(clean))),
+    restoreBuiltinPlugin: (params) =>
+      observe("restore", params, (clean) => agent.restoreBuiltinPlugin(clean)),
+    configurePlugin: (params) =>
+      observe("configure", params, (clean) => agent.configurePlugin(clean)),
+    resetPluginConfig: (params) =>
+      observe("reset_config", params, (clean) => agent.resetPluginConfig(clean)),
     validatePlugin: (params) => agent.validatePlugin(params),
     describePlugin: (params) => agent.describePlugin(params),
-    setPluginEnabled: (params) => mutate(params, () => agent.setPluginEnabled(params)),
+    setPluginEnabled: (params) =>
+      observe(params.enabled ? "enable" : "disable", params, (clean) =>
+        mutate(clean, () => agent.setPluginEnabled(clean)),
+      ),
   };
 }

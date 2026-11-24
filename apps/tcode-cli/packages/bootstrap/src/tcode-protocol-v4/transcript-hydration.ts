@@ -46,6 +46,18 @@ import {
 } from "@tcode/shared/tcode-protocol-v4";
 import { shouldHideInvalidToolCallFromProduct } from "../tool-call-product-visibility.js";
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
+import {
+  attachmentMetasOfMessage,
+  forkContextOfMessage,
+  isForkTimelineMessage,
+  worktreeCreationOfMessage,
+} from "./transcript-hydration-helpers.js";
+export {
+  HOOK_LIFECYCLE_EVENT_TYPES,
+  LIVE_ONLY_EVENT_TYPES,
+  MEMORY_ONLY_EVENT_TYPES,
+  TRANSCRIPT_DERIVED_EVENT_TYPES,
+} from "./cold-event-classification.js";
 
 const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task", "subagent"]);
 const LEGACY_MODEL_REQUEST_CANCELLED_MESSAGE = "Model request was cancelled.";
@@ -484,6 +496,8 @@ function subagentInfoFromToolPart(
     agentType:
       stringField(output, "agentType") ??
       stringField(metadata, "agentType") ??
+      // 历史 Agent 输入使用 subagent_type；漏读会让通用回退覆盖 App 中的真实名称。
+      stringField(input, "subagent_type") ??
       stringField(input, "agent") ??
       stringField(input, "agentType") ??
       "subagent",
@@ -524,104 +538,6 @@ function subagentStatusFromToolPart(
     default:
       return "cancelled";
   }
-}
-
-/**
- * 附件渲染：FilePart → TurnStarted 附件展示元信息（TurnAttachmentMeta）。
- * 冷订阅/fork-child 的历史附件由 transcript 反向合成——与 live 事件同一投影入口
- * （buildUserInputRow），保证冷/热路径行内容一致。
- */
-function attachmentMetasOfMessage(parts: readonly MessagePart[]): Array<{
-  fileName: string;
-  mime: string;
-  bytes: number;
-  ref?: string;
-  truncated?: boolean;
-  totalLines?: number;
-}> {
-  const fileParts = parts.filter(
-    (part): part is Extract<MessagePart, { type: "file" }> => part.type === "file",
-  );
-  return fileParts.map((part, index) => {
-    const urlIsStableRef = part.url.length > 0 && !part.url.startsWith("data:");
-    const basenameFromUrl = urlIsStableRef ? (part.url.split(/[\\/]/).pop() ?? "") : "";
-    // 截断事实在 resolve 时写进 part.metadata.preview，冷恢复据此与 live 的
-    // turn_attachments_resolved 给出一致结果；缺省即未知。
-    const truncated = part.metadata?.preview?.truncated === true;
-    return {
-      fileName: part.filename ?? (basenameFromUrl || `attachment-${index + 1}`),
-      mime: part.mime,
-      bytes: part.metadata?.sizeBytes ?? 0,
-      ...(urlIsStableRef ? { ref: part.url } : {}),
-      ...(truncated ? { truncated: true } : {}),
-      ...(truncated && part.metadata?.preview?.totalLines !== undefined
-        ? { totalLines: part.metadata.preview.totalLines }
-        : {}),
-    };
-  });
-}
-
-function forkContextOfMessage(message: MessageWithParts):
-  | {
-      parentSessionId: string;
-      restoredFileCount?: number;
-      targetCheckpointId?: string;
-      targetMessageId?: string;
-    }
-  | undefined {
-  for (const part of message.parts) {
-    if (part.type === "timeline" && part.timelineType === "session_fork") {
-      return {
-        parentSessionId: String(part.parentSessionId),
-        ...(typeof part.restoredFileCount === "number"
-          ? { restoredFileCount: part.restoredFileCount }
-          : {}),
-        ...(part.targetCheckpointId ? { targetCheckpointId: part.targetCheckpointId } : {}),
-        ...(part.targetMessageId ? { targetMessageId: String(part.targetMessageId) } : {}),
-      };
-    }
-    const metadata = part.type === "text" ? part.metadata : undefined;
-    const context = forkContextFromMetadata(metadata);
-    if (context) return context;
-  }
-  return message.info.role === "user" ? forkContextFromMetadata(message.info.metadata) : undefined;
-}
-
-function forkContextFromMetadata(metadata: Record<string, unknown> | undefined):
-  | {
-      parentSessionId: string;
-      restoredFileCount?: number;
-      targetCheckpointId?: string;
-      targetMessageId?: string;
-    }
-  | undefined {
-  const forkContext = metadata?.forkContext;
-  if (typeof forkContext !== "object" || forkContext === null || Array.isArray(forkContext)) {
-    return undefined;
-  }
-  const context = forkContext as Record<string, unknown>;
-  if (context.kind !== "session_fork" || typeof context.parentSessionId !== "string") {
-    return undefined;
-  }
-  return {
-    parentSessionId: context.parentSessionId,
-    ...(typeof context.restoredFileCount === "number"
-      ? { restoredFileCount: context.restoredFileCount }
-      : {}),
-    ...(typeof context.targetCheckpointId === "string"
-      ? { targetCheckpointId: context.targetCheckpointId }
-      : {}),
-    ...(typeof context.targetMessageId === "string"
-      ? { targetMessageId: context.targetMessageId }
-      : {}),
-  };
-}
-
-function isForkTimelineMessage(message: MessageWithParts): boolean {
-  return (
-    getConversationMessageProjectionPolicy(message) === "timelineOnly" &&
-    forkContextOfMessage(message) !== undefined
-  );
 }
 
 function synthesizeTextPart(
@@ -1412,6 +1328,14 @@ function collectTurnOutput(options: {
           turnId,
         );
       }
+      const worktreeCreation = worktreeCreationOfMessage(message);
+      if (worktreeCreation) push(SessionEventType.WorktreeCreated, { ...worktreeCreation }, turnId);
+      index += 1;
+      continue;
+    }
+    const innerWorktreeCreation = worktreeCreationOfMessage(message);
+    if (innerWorktreeCreation) {
+      push(SessionEventType.WorktreeCreated, { ...innerWorktreeCreation }, turnId);
       index += 1;
       continue;
     }
@@ -1733,6 +1657,15 @@ export function synthesizeEventsFromMessages(
           targetMessageId: forkContext.targetMessageId,
         });
       }
+      const worktreeCreation = worktreeCreationOfMessage(message);
+      if (worktreeCreation) push(SessionEventType.WorktreeCreated, { ...worktreeCreation });
+      index += 1;
+      continue;
+    }
+    const worktreeCreation = worktreeCreationOfMessage(message);
+    if (worktreeCreation) {
+      // 新建 worktree 会话：首轮之前的宿主消息；投影暂存到首个 TurnStarted 落在轮顶。
+      push(SessionEventType.WorktreeCreated, { ...worktreeCreation });
       index += 1;
       continue;
     }

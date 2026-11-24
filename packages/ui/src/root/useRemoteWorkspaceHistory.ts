@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- 远端 workspace 历史目前需要在一个 hook 内同时收口恢复、重连、持久化和清理流程，先保留同文件协作边界，避免为过 lint 临时拆分后引入状态回归。*/
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type {
   AppSettings,
@@ -14,6 +14,7 @@ import {
   bindRemoteWorkspacePath,
   getRemoteWorkspaceSession,
   type RemoteWorkspaceSession,
+  setReconnectingRemoteWorkspaceKeys as syncStoreReconnectingKeys,
   unregisterRemoteWorkspaceSession,
 } from "@/store/remoteWorkspaceSessionStore.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
@@ -105,10 +106,6 @@ interface OpenRemoteWorkspaceFromHistoryParams {
   connectRemoteWorkspaceTarget: (
     target: Parameters<IPlatformService["connectRemote"]>[0],
     requestId?: string,
-  ) => Promise<string>;
-  resolveRemoteWorkspaceCanonicalPath: (
-    sessionId: string,
-    workspacePath: string,
   ) => Promise<string>;
   disposeRemoteWorkspaceSession: (sessionId: string) => Promise<void>;
   bindRemoteWorkspaceSessionContext: BindRemoteWorkspaceSessionContextFn;
@@ -358,6 +355,19 @@ export async function cancelPendingRemoteReconnectsForWorkspaceKeys(params: {
   );
 }
 
+/** tab 是目录 owner 的唯一事实；只认仍注册在 store 中的 session，断连残留的 id 不算 owner。 */
+function readLiveRemoteWorkspaceOwner(
+  tabStoreApi: RemoteWorkspaceTabStoreReader,
+  target: Pick<RemoteWorkspaceSessionEntry, "workspacePath" | "workspaceIdentity">,
+): string | undefined {
+  const key = buildWorkspaceSessionKey(target);
+  const sessionId = tabStoreApi
+    .getState()
+    .tabs.filter(isWorkspaceTab)
+    .find((tab) => buildWorkspaceSessionKey(tab) === key)?.remoteSessionId;
+  return sessionId && getRemoteWorkspaceSession(sessionId) ? sessionId : undefined;
+}
+
 export async function openRemoteWorkspaceFromHistoryEntry({
   workspaceKey,
   tabStoreApi,
@@ -367,7 +377,6 @@ export async function openRemoteWorkspaceFromHistoryEntry({
   setReconnectingRemoteWorkspaceKeys,
   loadCredential,
   connectRemoteWorkspaceTarget,
-  resolveRemoteWorkspaceCanonicalPath,
   disposeRemoteWorkspaceSession,
   bindRemoteWorkspaceSessionContext,
   addTab,
@@ -421,7 +430,6 @@ export async function openRemoteWorkspaceFromHistoryEntry({
       setReconnectingRemoteWorkspaceKeys,
       loadCredential,
       connectRemoteWorkspaceTarget,
-      resolveRemoteWorkspaceCanonicalPath,
       disposeRemoteWorkspaceSession,
       bindRemoteWorkspaceSessionContext,
       bindRemoteWorkspacePath,
@@ -441,6 +449,7 @@ export async function openRemoteWorkspaceFromHistoryEntry({
           pendingRequests: pendingReconnectRequestIds,
           pendingRequestKey: workspaceKey,
         }),
+      readLiveWorkspaceOwner: (target) => readLiveRemoteWorkspaceOwner(tabStoreApi, target),
       onWorkspaceIdentityMigrated: ({ workspaceIdentity }) => {
         if (existingWorkspaceTab) {
           tabStoreApi
@@ -880,7 +889,6 @@ export function useRemoteWorkspaceHistory({
           setReconnectingRemoteWorkspaceKeys,
           loadCredential: services.credentialService.load,
           connectRemoteWorkspaceTarget,
-          resolveRemoteWorkspaceCanonicalPath,
           disposeRemoteWorkspaceSession: handleCancelRemoteProject,
           bindRemoteWorkspaceSessionContext,
           bindRemoteWorkspacePath,
@@ -900,6 +908,7 @@ export function useRemoteWorkspaceHistory({
               pendingRequests: pendingReconnectRequestIdsRef.current,
               pendingRequestKey: workspaceKey,
             }),
+          readLiveWorkspaceOwner: (target) => readLiveRemoteWorkspaceOwner(tabStoreApi, target),
           onWorkspaceIdentityMigrated: ({ workspaceIdentity }) => {
             tabStoreApi.getState().rebindWorkspaceTabIdentity(workspaceTab.id, workspaceIdentity);
             tabWorkspaceIdentity = workspaceIdentity;
@@ -928,7 +937,6 @@ export function useRemoteWorkspaceHistory({
       connectRemoteWorkspaceTarget,
       handleCancelRemoteProject,
       onWorkspaceActivated,
-      resolveRemoteWorkspaceCanonicalPath,
       resetLogsForWorkspaceKey,
       services.credentialService,
       tabStoreApi,
@@ -1103,7 +1111,6 @@ export function useRemoteWorkspaceHistory({
         setReconnectingRemoteWorkspaceKeys,
         loadCredential: services.credentialService.load,
         connectRemoteWorkspaceTarget,
-        resolveRemoteWorkspaceCanonicalPath,
         disposeRemoteWorkspaceSession: handleCancelRemoteProject,
         bindRemoteWorkspaceSessionContext,
         addTab,
@@ -1121,7 +1128,6 @@ export function useRemoteWorkspaceHistory({
       commitRemoteWorkspaceSessionMutation,
       connectRemoteWorkspaceTarget,
       handleCancelRemoteProject,
-      resolveRemoteWorkspaceCanonicalPath,
       resetLogsForWorkspaceKey,
       onWorkspaceActivated,
       services.credentialService,
@@ -1357,6 +1363,19 @@ export function useRemoteWorkspaceHistory({
         ),
       ),
     [remoteWorkspaceSessions],
+  );
+
+  useLayoutEffect(() => {
+    syncStoreReconnectingKeys(reconnectingRemoteWorkspaceKeys);
+  }, [reconnectingRemoteWorkspaceKeys]);
+
+  // 仅在 hook 卸载时清空重连表；若写在上面 effect 的 cleanup 里，并发重连 B 变更时会先把 store 清成 []，
+  // 导致仍在等待重连 A 的导航提前放行并发起重复连接。
+  useLayoutEffect(
+    () => () => {
+      syncStoreReconnectingKeys([]);
+    },
+    [],
   );
 
   return {

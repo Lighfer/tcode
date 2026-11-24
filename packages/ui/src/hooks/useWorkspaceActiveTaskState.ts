@@ -1,11 +1,14 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { TCodeProvider, TCodeTaskMeta } from "@tcode/shared";
 import { useActiveTaskSnapshotMeta } from "@/hooks/useActiveTaskSnapshotMeta.js";
 import { useTaskNativeSessionLogFile } from "@/hooks/useTaskNativeSessionLogFile.js";
 import { useTaskSessionFilePath } from "@/hooks/useTaskSessionFilePath.js";
+import { useTCodeTaskService } from "@/hooks/useTCodeTaskService.js";
+import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { buildTaskEntityKey } from "@/lib/taskQueryCache.js";
 import { mergeTaskMetaCandidates } from "@/lib/tcodeTaskMetaMerge.js";
 import { resolveWorkspaceHeaderProvider } from "@/lib/workspaceHeaderProvider.js";
+import { logger } from "@/logger.js";
 import {
   getTaskMeta,
   selectWorkspaceTCodeState,
@@ -59,6 +62,79 @@ function areResolvedTaskMetasEqual(left: TCodeTaskMeta | null, right: TCodeTaskM
     areTaskMetaJsonFieldsEqual(left.changeSummary, right.changeSummary) &&
     areTaskMetaJsonFieldsEqual(left.target, right.target)
   );
+}
+
+/**
+ * 任务元数据读取 Host 的 tasks-index：先订阅再读取，任务列表或项目变化时重读。
+ */
+export function useIndexedTaskMeta({
+  workspacePath: workspaceAbsPath,
+  workspaceIdentity,
+  remoteSessionId: workspaceRemoteSessionId,
+  taskId: activeTaskId,
+}: {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  remoteSessionId?: string | null;
+  taskId: string | null;
+}): TCodeTaskMeta | null {
+  const service = useTCodeTaskService(
+    workspaceAbsPath,
+    workspaceRemoteSessionId,
+    workspaceIdentity,
+  );
+  const { broadcastService } = useBaseWorkspaceServices();
+  const version = useTCodeSessionStore(
+    (state) =>
+      selectWorkspaceTCodeState(state, workspaceAbsPath, workspaceIdentity).taskListVersion,
+  );
+  const targetKey = JSON.stringify([
+    workspaceIdentity?.trim() || workspaceAbsPath,
+    activeTaskId,
+    workspaceRemoteSessionId ?? null,
+  ]);
+  const [indexed, setIndexed] = useState<{
+    service: typeof service;
+    targetKey: string;
+    meta: TCodeTaskMeta | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!activeTaskId) return;
+    let disposed = false;
+    let serial = 0;
+    const target = { workspacePath: workspaceAbsPath, workspaceIdentity, taskId: activeTaskId };
+    const refresh = async () => {
+      const request = ++serial;
+      try {
+        const meta = await service.getTaskMeta(target);
+        if (!disposed && request === serial) setIndexed({ service, targetKey, meta });
+      } catch (error) {
+        if (!disposed && request === serial)
+          logger.warn("[active-task-meta] 读取 Host 任务元数据失败", { ...target, error });
+      }
+    };
+    const events = service.onDynamicWorkspaceEvent(target)((event) => {
+      if (event.type === "workspace_task_list_changed") void refresh();
+    });
+    const projects = broadcastService.onMessage((event) => {
+      if (event.channel === "state:projects") void refresh();
+    });
+    void refresh();
+    return () => {
+      disposed = true;
+      events.dispose();
+      projects.dispose();
+    };
+  }, [
+    service,
+    broadcastService,
+    workspaceAbsPath,
+    workspaceIdentity,
+    activeTaskId,
+    targetKey,
+    version,
+  ]);
+  return indexed?.service === service && indexed.targetKey === targetKey ? indexed.meta : null;
 }
 
 export function useStableResolvedActiveTaskMeta(taskMeta: TCodeTaskMeta | null) {

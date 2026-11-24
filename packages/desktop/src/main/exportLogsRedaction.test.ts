@@ -240,3 +240,46 @@ test("被截断而无法解析的 JSON 行仍按键值模式脱敏，不抛出�
   assert.match(output, /"token":"\*\*\*REDACTED\*\*\*"/);
   assert.doesNotMatch(output, /abc/);
 });
+
+test("新增遥测计数与构建快照字段不当作凭据，嵌套 JSON 字符串与凭据对象键也会被脱敏", () => {
+  for (const key of [
+    "prompt_cache_hit_tokens",
+    "ephemeral_5m_input_tokens",
+    "ephemeral_1h_input_tokens",
+    "build_snapshot",
+  ]) {
+    assert.equal(isSensitiveKeyName(key), false, `${key} 应在允许清单内`);
+  }
+
+  const output = sanitizeSensitiveLogContent(
+    JSON.stringify({
+      usage: { prompt_cache_hit_tokens: 1200, ephemeral_5m_input_tokens: 400 },
+      build_snapshot: "v0.0.22-main",
+      payload: JSON.stringify({ refresh_token: "rt-nested-secret", keep: "ok" }),
+      auth: { nested: "must-hide", other: "x" },
+    }),
+  );
+  const parsed = JSON.parse(output) as Record<string, unknown>;
+  assert.deepEqual(parsed.usage, {
+    prompt_cache_hit_tokens: 1200,
+    ephemeral_5m_input_tokens: 400,
+  });
+  assert.equal(parsed.build_snapshot, "v0.0.22-main");
+  assert.equal(parsed.auth, REDACTED_PLACEHOLDER);
+  assert.deepEqual(JSON.parse(String(parsed.payload)), {
+    refresh_token: REDACTED_PLACEHOLDER,
+    keep: "ok",
+  });
+});
+
+test("超过深度上限的嵌套 JSON 会在受保护边界截断并保留合法 JSON 结构", () => {
+  let deep: Record<string, unknown> = { secret: "sk-deep-value" };
+  for (let i = 0; i < 270; i += 1) {
+    deep = { child: deep };
+  }
+  const output = sanitizeSensitiveLogContent(JSON.stringify(deep));
+  const parsed = JSON.parse(output) as unknown;
+  assert.deepEqual(parsed, {
+    exportRedaction: "line replaced: JSON nested deeper than 256 levels",
+  });
+});

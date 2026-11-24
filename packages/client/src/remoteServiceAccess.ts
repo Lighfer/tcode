@@ -2,6 +2,7 @@ import { IGenUiService } from "@tcode/services";
 import { ProxyChannel, type IChannelClient } from "@tcode/rpc";
 import {
   IProjectService,
+  IManagedWorktreeService,
   IFileService,
   IMediaPreviewService,
   IGitService,
@@ -28,6 +29,9 @@ import {
   ISkillsService,
   ISkillSyncService,
   IMcpSyncService,
+  IExtensionsService,
+  IExtensionViewsService,
+  IExtensionGrantsService,
   IPluginUiAppToolsService,
   IPluginUiSamplingService,
   IPluginUiBridgeService,
@@ -53,6 +57,7 @@ import {
  */
 export class RemoteServiceAccess implements IServiceAccessor {
   readonly projectService: IProjectService;
+  readonly managedWorktreeService?: IManagedWorktreeService;
   readonly fileService: IFileService;
   readonly mediaPreviewService: IMediaPreviewService;
   readonly gitService: IGitService;
@@ -83,6 +88,10 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly skillsService: ISkillsService;
   readonly skillSyncService: ISkillSyncService;
   readonly mcpSyncService: IMcpSyncService;
+  /** 仅 desktop base attachment 注册：扩展（docs/plugins/extension-host.md）。 */
+  readonly extensionsService?: IExtensionsService;
+  readonly extensionViewsService?: IExtensionViewsService;
+  readonly extensionGrantsService?: IExtensionGrantsService;
   readonly genUiService: IGenUiService;
   readonly pluginUiBridgeService: IPluginUiBridgeService;
   readonly pluginUiSamplingService: IPluginUiSamplingService;
@@ -99,10 +108,22 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly configBackupService: IConfigBackupService;
   readonly promptAttachmentTransferService: IPromptAttachmentTransferService;
 
-  constructor(channelClient: IChannelClient) {
+  constructor(
+    channelClient: IChannelClient,
+    options: {
+      extensionsService?: boolean;
+      managedWorktreeService?: boolean;
+    } = {},
+  ) {
     this.projectService = ProxyChannel.toService<IProjectService>(
       channelClient.getChannel(IProjectService.channelName),
     );
+    // 代理对象不能证明远端注册了频道；只在桌面 base 明确提供能力时创建，避免远程/手机误订阅。
+    this.managedWorktreeService = options.managedWorktreeService
+      ? ProxyChannel.toService<IManagedWorktreeService>(
+          channelClient.getChannel(IManagedWorktreeService.channelName),
+        )
+      : undefined;
     this.fileService = ProxyChannel.toService<IFileService>(
       channelClient.getChannel(IFileService.channelName),
     );
@@ -189,6 +210,23 @@ export class RemoteServiceAccess implements IServiceAccessor {
     this.mcpSyncService = ProxyChannel.toService<IMcpSyncService>(
       channelClient.getChannel(IMcpSyncService.channelName),
     );
+    this.extensionsService = options.extensionsService
+      ? ProxyChannel.toService<IExtensionsService>(
+          channelClient.getChannel(IExtensionsService.channelName),
+        )
+      : undefined;
+    // 扩展视图门面与扩展门面同一开关：同一个 Window Host 服务，只是另一个频道（§8）。
+    this.extensionViewsService = options.extensionsService
+      ? ProxyChannel.toService<IExtensionViewsService>(
+          channelClient.getChannel(IExtensionViewsService.channelName),
+        )
+      : undefined;
+    // 扩展授权门面与扩展门面同一开关（§17.7）：只在桌面 base 连接打开，不进手机白名单。
+    this.extensionGrantsService = options.extensionsService
+      ? ProxyChannel.toService<IExtensionGrantsService>(
+          channelClient.getChannel(IExtensionGrantsService.channelName),
+        )
+      : undefined;
     this.genUiService = ProxyChannel.toService<IGenUiService>(
       channelClient.getChannel(IGenUiService.channelName),
     );

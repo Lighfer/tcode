@@ -44,7 +44,7 @@ describe("数据库迁移：用量按日汇总", () => {
   });
 
   it("新库带有汇总表与三个索引，明细表只保留按起始时间的索引", () => {
-    assert.equal(schemaVersion(testHub.hub.db), 14);
+    assert.equal(schemaVersion(testHub.hub.db), 15);
     const rollup = indexNames(testHub.hub.db, "usage_daily").filter((name) =>
       name.startsWith("usage_daily_"),
     );
@@ -62,10 +62,15 @@ describe("数据库迁移：用量按日汇总", () => {
     testHub.hub.db.close();
 
     // 还原成升级前（结构版本 12）的状态：没有汇总表，明细保持原样。
-    // 分享表的 publisher_ip 由更晚的迁移添加，版本 12 的库里不存在，也要一并去掉，否则重放迁移会因列已存在而失败。
+    // 分享表的 publisher_ip、ttl_ms、source_session_id、revoked_at 与索引由更晚的迁移添加，
+    // 版本 12 的库里不存在，也要一并去掉，否则重放迁移会因列/索引已存在而失败。
     const legacy = new DatabaseSync(databasePath);
     legacy.exec(`
       DROP TABLE usage_daily;
+      DROP INDEX shares_owner_mine;
+      ALTER TABLE shares DROP COLUMN revoked_at;
+      ALTER TABLE shares DROP COLUMN source_session_id;
+      ALTER TABLE shares DROP COLUMN ttl_ms;
       ALTER TABLE shares DROP COLUMN publisher_ip;
       PRAGMA user_version = 12;
     `);
@@ -73,7 +78,7 @@ describe("数据库迁移：用量按日汇总", () => {
 
     const upgraded = openDatabase(databasePath);
     try {
-      assert.equal(schemaVersion(upgraded), 14);
+      assert.equal(schemaVersion(upgraded), 15);
       assert.equal(
         (upgraded.prepare("SELECT COUNT(*) AS n FROM client_usage").get() as { n: number }).n,
         dataset.length,
@@ -113,6 +118,10 @@ describe("数据库迁移：用量按日汇总", () => {
     const legacy = new DatabaseSync(databasePath);
     legacy.exec(`
       DROP TABLE usage_daily;
+      DROP INDEX shares_owner_mine;
+      ALTER TABLE shares DROP COLUMN revoked_at;
+      ALTER TABLE shares DROP COLUMN source_session_id;
+      ALTER TABLE shares DROP COLUMN ttl_ms;
       ALTER TABLE shares DROP COLUMN publisher_ip;
       PRAGMA user_version = 12;
     `);
@@ -120,7 +129,7 @@ describe("数据库迁移：用量按日汇总", () => {
 
     const upgraded = openDatabase(databasePath);
     try {
-      assert.equal(schemaVersion(upgraded), 14);
+      assert.equal(schemaVersion(upgraded), 15);
       assert.deepEqual(readDailyRollup(upgraded), []);
     } finally {
       upgraded.close();
@@ -134,7 +143,7 @@ describe("数据库迁移：用量按日汇总", () => {
     testHub.hub.db.close();
     const reopened = openDatabase(databasePath);
     try {
-      assert.equal(schemaVersion(reopened), 14);
+      assert.equal(schemaVersion(reopened), 15);
       assert.deepEqual(readDailyRollup(reopened), expectedDailyRollup(dataset));
     } finally {
       reopened.close();

@@ -11,6 +11,7 @@ export interface GitCommandExecutionOptions {
   timeoutMs?: number;
   maxOutputBytes?: number;
   env?: NodeJS.ProcessEnv;
+  onOutput?: (chunk: { stream: "stdout" | "stderr"; text: string }) => void;
 }
 
 export interface GitCommandExecutionResult {
@@ -207,6 +208,7 @@ export function createGitCommandProvider(options?: {
           }
 
           const text = chunk.toString("utf-8");
+          command.onOutput?.({ stream: target, text });
           if (target === "stdout") {
             stdout += text;
             stdoutBytes += byteLength;

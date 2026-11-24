@@ -24,6 +24,7 @@
     "lint:fix": "oxlint --write src"
   },
   "dependencies": {
+    "@napi-rs/keyring": "2.1.2",
     "@tcode/adapters": "workspace:*",
     "@tcode/bootstrap": "workspace:*",
     "@tcode/contracts": "workspace:*",

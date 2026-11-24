@@ -1,12 +1,14 @@
 import { TCodeStorageStartupGate } from "#src/tcode-agent/tcodeStorageStartupGate.js";
 import { Emitter } from "@tcode/rpc";
 import type { IDisposable } from "@tcode/rpc";
-import type {
-  TCodeProtocolMethod,
-  TCodeProtocolNotification,
-  TCodeProtocolRequest,
-  TCodeProtocolRequestId,
-  TCodeProtocolTrace,
+import {
+  tcodePluginStartupDegradedSchema,
+  tcodeProtocolNotifications,
+  type TCodeProtocolMethod,
+  type TCodeProtocolNotification,
+  type TCodeProtocolRequest,
+  type TCodeProtocolRequestId,
+  type TCodeProtocolTrace,
 } from "@tcode/shared";
 import type { V4Method } from "@tcode/shared/tcode-protocol-v4";
 import type { z } from "zod";
@@ -42,6 +44,7 @@ interface PendingRequest<T> {
 interface TCodeProtocolClientRequestOptions {
   /** 观测不得参与 runtime 健康判定或业务空闲续期；默认保持业务请求语义。 */
   lifecycle?: "operation" | "observation";
+  invalidateConnectionOnTimeout?: boolean;
   signal?: AbortSignal;
   trace?: TCodeProtocolTrace;
   timeoutMs?: number;
@@ -96,6 +99,8 @@ export class TCodeProtocolClient implements IDisposable {
   }
 
   readonly onNotification = this.notificationEmitter.event;
+  /** 当前连接的降级投影；新进程的新连接自然重置，不跨进程保存。 */
+  pluginStartupDegraded = false;
   readonly onRequest = this.requestEmitter.event;
   readonly onRequestTimeout = this.requestTimeoutEmitter.event;
   readonly onPendingRequestsDrained = this.pendingDrainedEmitter.event;
@@ -178,7 +183,7 @@ export class TCodeProtocolClient implements IDisposable {
         // process manager 仍复用这个 stale client，导致后续 plugins/list 等请求连续卡在超时窗口。
         // 超时事件把“连接已不可信”的事实上抛给 owner，由 owner 负责淘汰进程。
         // 资源查询的短超时只表示本轮无数据，不能被升级成整个 Agent 的故障回收。
-        if (!observation) {
+        if (!observation && options?.invalidateConnectionOnTimeout !== false) {
           this.requestTimeoutEmitter.fire({ method, requestId: id, timeoutMs: requestTimeoutMs });
         }
         reject(error);
@@ -280,14 +285,14 @@ export class TCodeProtocolClient implements IDisposable {
     this.transport.dispose();
   }
 
-  async disposeAndWait(): Promise<void> {
+  async disposeAndWait(options?: { deadlineAtMs?: number }): Promise<void> {
     const wasDisposed = this.disposed;
     if (!wasDisposed) {
       this.disposed = true;
       this.disposeLocalResources();
     }
     if (this.transport.disposeAndWait) {
-      await this.transport.disposeAndWait();
+      await this.transport.disposeAndWait(options);
       return;
     }
     if (!wasDisposed) {
@@ -330,6 +335,13 @@ export class TCodeProtocolClient implements IDisposable {
     }
 
     if ("method" in message) {
+      if (
+        message.method === tcodeProtocolNotifications.pluginStartupDegraded &&
+        tcodePluginStartupDegradedSchema.safeParse((message as TCodeProtocolNotification).params)
+          .success
+      ) {
+        this.pluginStartupDegraded = true;
+      }
       if (
         message.method === "startup/storageState" &&
         this.storageStartup.accept((message as TCodeProtocolNotification).params)

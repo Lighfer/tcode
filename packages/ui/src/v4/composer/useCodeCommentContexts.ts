@@ -14,6 +14,15 @@ import {
   isCodeCommentRemovePayload,
   type CodeCommentComposerAttachment,
 } from "@/lib/codeCommentContext.js";
+import { isComposerEditScopeId } from "@/composer-edit-mode/contract.js";
+
+/** 进入编辑态前为 edit scope 预置待编辑消息的代码评论。 */
+export function seedCodeCommentContextsForScope(
+  scopeKey: string,
+  contexts: readonly CodeCommentComposerAttachment[],
+) {
+  updateComposerPromptContexts("code", scopeKey, () => [...contexts]);
+}
 
 interface UseCodeCommentContextsOptions {
   listenAddToChatEvents?: boolean;
@@ -139,6 +148,16 @@ export function useCodeCommentContexts({
       window.removeEventListener(CODE_COMMENT_REMOVE_FROM_CHAT_EVENT, handleRemove);
     };
   }, [commitContexts, listenAddToChatEvents, removeContext, scopeKey]);
+
+  // composer 编辑态的 edit scope 用完即弃：离开时清除内存副本。
+  useEffect(
+    () => () => {
+      if (isComposerEditScopeId(scopeKey)) {
+        updateComposerPromptContexts("code", scopeKey, () => []);
+      }
+    },
+    [scopeKey],
+  );
 
   return useMemo(
     () => ({

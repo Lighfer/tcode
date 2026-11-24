@@ -1,4 +1,5 @@
 import { OFFICIAL_RUNTIME_PLUGIN_ASSETS } from "./official-runtime-plugin-assets.mjs";
+import { stageCredentialKeyringSync } from "../../../scripts/stage-credential-keyring.mjs";
 // Agent bundle 的暂存动作：把 apps/tcode-cli/packages/cli/dist/tcode.cjs 放进
 // bundled-agents/<平台>/glm，并写 meta。
 //
@@ -67,6 +68,11 @@ export function stageAgentBundle({ repoRoot, platformKey, log = console.log }) {
     log(`[stage:agent-bundle] staged koffi ${nativePath}`);
   }
   stageOfficialContentPlugins({ glmDir, repoRoot, log });
+  stageCredentialKeyringSync({
+    sourceRoot: resolve(repoRoot, "packages/shared"),
+    targetRoot: glmDir,
+    platformKey,
+  });
   const meta = {
     runtime: "electron-node",
     entry: "tcode.cjs",
@@ -84,6 +90,7 @@ const OFFICIAL_CONTENT_PLUGIN_PACKAGES = [
 ];
 
 const OFFICIAL_CONTENT_PLUGIN_TOP_LEVELS = new Set([
+  ".claude-plugin",
   ".mcp.json",
   ".tcode-plugin",
   "README.md",

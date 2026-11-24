@@ -1,6 +1,7 @@
 import { CONVERSATION_SHARE_CONTENT_VERSIONS } from "@tcode/shared/conversation-share-content";
 import { z } from "zod";
 import type { ShareLimits } from "../config.js";
+import { shareErrors } from "./shareErrors.js";
 
 /** Hub 产出与理解的分享载荷版本，与客户端 CONVERSATION_SHARE_SCHEMA_VERSION 对应。 */
 export const SHARE_SCHEMA_VERSION = 1;
@@ -54,6 +55,8 @@ export function isArtifactAllowed(type: string, extension: string, mimeType: str
 export function buildCapabilities(limits: ShareLimits) {
   return {
     ttl_ms: limits.ttlMs,
+    min_ttl_ms: limits.minTtlMs,
+    max_ttl_ms: limits.maxTtlMs,
     max_rows: limits.maxRows,
     max_payload_bytes: limits.maxPayloadBytes,
     max_artifact_count: limits.maxArtifactCount,
@@ -66,6 +69,16 @@ export function buildCapabilities(limits: ShareLimits) {
   };
 }
 
+/** 校验用户选择的分享有效期必须落在服务端允许范围内，越界统一返回 400 / 3203。 */
+export function assertTtlWithinBounds(ttlMs: number | undefined, limits: ShareLimits): void {
+  if (ttlMs === undefined) return;
+  if (ttlMs < limits.minTtlMs || ttlMs > limits.maxTtlMs) {
+    throw shareErrors.invalidRequest(
+      `ttl_ms 必须在 ${limits.minTtlMs} 到 ${limits.maxTtlMs} 毫秒之间，当前值: ${ttlMs}`,
+    );
+  }
+}
+
 const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 const nonEmptyText = z.string().trim().min(1);
 
@@ -76,7 +89,19 @@ export const preparationRequestSchema = z.object({
   access_mode: z.enum(ACCESS_MODES),
   payload_sha256: sha256Schema,
   artifact_count: z.number().int().nonnegative(),
+  ttl_ms: z.number().int().positive().optional(),
+  source_session_id: z.string().trim().min(1).max(128).optional(),
 });
+
+export const managedUpdateRequestSchema = z
+  .object({
+    access_mode: z.enum(ACCESS_MODES).optional(),
+    ttl_ms: z.number().int().positive().optional(),
+  })
+  .strict()
+  .refine((value) => value.access_mode !== undefined || value.ttl_ms !== undefined, {
+    message: "至少需要提供 access_mode 或 ttl_ms",
+  });
 
 /** 宽松对象：未知字段原样保留并回显，客户端导入时按原始值复核摘要。 */
 export const artifactDescriptorSchema = z.looseObject({

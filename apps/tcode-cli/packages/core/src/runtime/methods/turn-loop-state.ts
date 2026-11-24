@@ -15,7 +15,8 @@ import type { SubagentRunOptions } from "@tcode/contracts";
 import type { DrainedPendingInputDiagnostics } from "../types.js";
 import type { TurnMachineImpl } from "../deps.js";
 import type { ModelFallbackRef } from "@tcode/shared";
-import type { RuntimeMessageEntry } from "../../agent/message-history.js";
+import type { RuntimeAttachmentEntry, RuntimeMessageEntry } from "../../agent/message-history.js";
+import type { InputAttachmentCollectionReason } from "../helpers/total-tokens-budget.js";
 
 export type PendingStreamRecoveryRequest = ModelStreamRecoveryStatus;
 
@@ -112,8 +113,13 @@ export interface RegularTurnLoopState {
   /** 当前 query 已成功写入 provider 可见持久历史的 assistant/compact 产物数量。 */
   historyRoundCount: number;
   completedRealToolResultBatch: boolean;
-  /** 新输入/完整工具批次推进一次附件收集；请求重试保持原历史。 */
-  inputAttachmentCollectionPending: boolean;
+  /**
+   * 下一次 loop 迭代要收集输入附件时记录原因：轮首、完整工具批次之后、文本回复后续上 guide。
+   * 原因是唯一来源，total_tokens_reminder 按它决定是否提醒与重新起算。
+   */
+  inputAttachmentCollectionPending: InputAttachmentCollectionReason | false;
+  /** 本轮 UserPromptSubmit 的上下文，等第一次输入附件收集写在输入附件批次末尾。 */
+  userPromptHookContext?: RuntimeAttachmentEntry;
   /** 取消发生在工具结算时，使用工具阶段中断说明。 */
   interruptedDuringToolBatch?: boolean;
   reactiveCompactAttemptedInCurrentModelStep: boolean;
@@ -131,6 +137,7 @@ export interface RegularTurnLoopState {
   /** 当前 Turn 的 provider-local history；Turn 结束后直接释放。 */
   turnRequestState: TurnRequestState;
   /** 当前 turn 不向 provider 暴露的工具名；registry 仍保留，供执行边界做纵深校验。 */
+  pluginDiscoveryUi?: boolean;
   toolDisallowlist?: readonly string[];
   traceId: TraceId;
   turnAbortSignal: AbortSignal;
@@ -193,7 +200,7 @@ export function recordCompactSuccess(
 }
 
 export function recordCompletedToolBatch(state: RegularTurnLoopState): void {
-  state.inputAttachmentCollectionPending = true;
+  state.inputAttachmentCollectionPending = "tool_batch";
   // 旧 guard 活在整个用户 turn，完整工具批次结束后仍保持 used，导致后续真实 overflow 无法再次 reactive compact。
   state.reactiveCompactAttemptedInCurrentModelStep = false;
   if (state.compactTracking) {

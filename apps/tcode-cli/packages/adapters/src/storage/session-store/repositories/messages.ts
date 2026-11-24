@@ -1,12 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
-import type {
-  MessageId,
-  MessageInfo,
-  MessagePart,
-  MessageWithParts,
-  PartId,
-  SessionId,
-  SessionStorePort,
+import {
+  assistantBlockParts,
+  isAssistantBlockPart,
+  sortByCompleteIndex,
+  type MessageId,
+  type MessageInfo,
+  type MessagePart,
+  type MessageWithParts,
+  type PartId,
+  type SessionId,
+  type SessionStorePort,
 } from "@tcode/contracts";
 import { decodeMessageRow, decodePartRow, partCreatedAt } from "../codecs.js";
 import { encodeJson } from "../json.js";
@@ -248,10 +251,10 @@ export function messages(db: DatabaseSync, input: { sessionID: SessionId }): Mes
     partsByMessage.set(row.message_id, list);
   }
 
-  return messageRows.map((row) => ({
-    info: decodeMessageRow(row),
-    parts: partsByMessage.get(row.id) ?? [],
-  }));
+  return messageRows.map((row) => {
+    const info = decodeMessageRow(row);
+    return { info, parts: orderAssistantBlockParts(info, partsByMessage.get(row.id) ?? []) };
+  });
 }
 
 export async function messageWithParts(
@@ -272,8 +275,23 @@ export async function messageWithParts(
       `,
     )
     .all(input.messageID, input.sessionID) as unknown as PartRow[];
-  return {
-    info: decodeMessageRow(messageRow),
-    parts: partRows.map(decodePartRow),
-  };
+  const info = decodeMessageRow(messageRow);
+  return { info, parts: orderAssistantBlockParts(info, partRows.map(decodePartRow)) };
 }
+
+/**
+ * 有序 assistant 消息的块 part 按 blockIndex 稳定排序，消费方（V4 冷恢复、services、fork）拿到流顺序，
+ * 而不是写库顺序（只读工具在流中写库，reasoning/text 在流结束后写库）。
+ * 只在块 part 占用的位置之间重排；step-start、step-finish、file、截图等其他 part 位置不变。
+ * 旧消息保持物理顺序。
+ */
+function orderAssistantBlockParts(info: MessageInfo, parts: MessagePart[]): MessagePart[] {
+  if (info.role !== "assistant") return parts;
+  // 块 part 只筛一次，判定和排序共用；有块缺合法序号（旧消息、混合消息）时保持物理顺序。
+  const blockParts = sortByCompleteIndex(assistantBlockParts(parts), (part) => part.blockIndex);
+  if (!blockParts) return parts;
+  let next = 0;
+  return parts.map((part) => (isAssistantBlockPart(part) ? blockParts[next++]! : part));
+}
+
+export { forkSourceMetadata, copyForkMessages } from "./fork-messages.js";

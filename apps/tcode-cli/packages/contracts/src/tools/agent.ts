@@ -113,6 +113,42 @@ export const AgentOutputSchema = z.union([
 
 export const AgentOutputJsonSchema = toToolJsonSchema(AgentOutputSchema);
 
+/** 同步子代理开始运行后失败时，runner 交给 Agent 工具、只给模型的交接数据（挂在原错误上不可枚举）。 */
+export const AgentFailureHandbackSchema = z
+  .object({
+    agentId: z.string(),
+    report: z.string().optional(),
+    totalToolUseCount: z.number().int().nonnegative(),
+    totalDurationMs: z.number().int().nonnegative(),
+    totalTokens: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+export type AgentFailureHandback = z.infer<typeof AgentFailureHandbackSchema>;
+
+const AGENT_FAILURE_HANDBACK_PROPERTY = "agentFailureHandback";
+
+/** 在原错误上挂不可枚举的交接数据，保持原错误身份与 stack accessor。 */
+export function withAgentFailureHandback<T extends Error>(
+  error: T,
+  handback: AgentFailureHandback,
+): T {
+  Reflect.defineProperty(error, AGENT_FAILURE_HANDBACK_PROPERTY, {
+    configurable: true,
+    enumerable: false,
+    value: handback,
+  });
+  return error;
+}
+
+export function readAgentFailureHandback(error: unknown): AgentFailureHandback | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const parsed = AgentFailureHandbackSchema.safeParse(
+    (error as Record<string, unknown>)[AGENT_FAILURE_HANDBACK_PROPERTY],
+  );
+  return parsed.success ? parsed.data : undefined;
+}
+
 export interface AgentToolCall {
   id: ToolCallId;
   name: "Agent";

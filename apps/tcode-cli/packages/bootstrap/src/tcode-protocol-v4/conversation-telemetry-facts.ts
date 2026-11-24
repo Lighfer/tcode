@@ -23,136 +23,45 @@ import { parseAutomationRunId } from "@tcode/shared";
 import { workflowLifecycleFactFromProgress } from "./conversation-telemetry-workflow-facts.js";
 import {
   conversationTelemetryFactSchema,
+  modelRequestMetricsFactSchema,
   type ConversationTelemetryFact,
+  type ModelRequestMetricsFact,
 } from "@tcode/shared/tcode-protocol-v4";
+import {
+  BoundedKeySet,
+  BoundedValueMap,
+  eventTimestamp,
+  mirroredSubagentToolFields,
+  nonNegative,
+  optionalString,
+  providerHostname,
+  recordValue,
+  skillTelemetryFactFields,
+  streamingParentToolCallId,
+} from "./conversation-telemetry-facts-helpers.js";
 
-const MAX_TRACKED_LIFECYCLE_KEYS = 2_000;
+export { streamingParentToolCallId };
 
-class BoundedKeySet {
-  private readonly keys = new Set<string>();
-
-  add(key: string): boolean {
-    if (this.keys.has(key)) return false;
-    this.keys.add(key);
-    if (this.keys.size > MAX_TRACKED_LIFECYCLE_KEYS) {
-      const oldest = this.keys.values().next().value;
-      if (typeof oldest === "string") this.keys.delete(oldest);
-    }
-    return true;
-  }
-
-  deletePrefix(prefix: string): void {
-    for (const key of this.keys) {
-      if (key.startsWith(prefix)) this.keys.delete(key);
-    }
-  }
-}
-
-class BoundedValueMap<T> {
-  private readonly values = new Map<string, T>();
-
-  get(key: string): T | undefined {
-    return this.values.get(key);
-  }
-
-  set(key: string, value: T): void {
-    this.values.delete(key);
-    this.values.set(key, value);
-    if (this.values.size > MAX_TRACKED_LIFECYCLE_KEYS) {
-      const oldest = this.values.keys().next().value;
-      if (typeof oldest === "string") this.values.delete(oldest);
-    }
-  }
-
-  delete(key: string): void {
-    this.values.delete(key);
-  }
-
-  deletePrefix(prefix: string): void {
-    for (const key of this.values.keys()) {
-      if (key.startsWith(prefix)) this.values.delete(key);
-    }
-  }
-}
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function nonNegative(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
-function providerHostname(baseURL: string | undefined): string | undefined {
-  if (!baseURL) return undefined;
-  try {
-    return new URL(baseURL).hostname || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function recordValue(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function skillTelemetryFactFields(
-  toolName: string | undefined,
-  metadata: unknown,
-): Record<string, unknown> {
-  if (toolName !== "Skill") return {};
-  const value = recordValue(metadata);
-  const qualifiedName = optionalString(value.qualifiedName);
-  const pluginId = optionalString(value.pluginId);
-  const source = optionalString(value.source);
-  return {
-    ...(qualifiedName ? { skillQualifiedName: qualifiedName } : {}),
-    ...(pluginId ? { skillPluginId: pluginId } : {}),
-    ...(source ? { skillSource: source } : {}),
-  };
-}
-
-export function streamingParentToolCallId(payload: Record<string, unknown>): string | undefined {
-  const meta = recordValue(payload._meta);
-  const tcode = recordValue(meta.tcode);
-  return (
-    optionalString(payload.parentToolCallId) ??
-    optionalString(payload.parentToolUseId) ??
-    optionalString(meta.parentToolCallId) ??
-    optionalString(meta.parentToolUseId) ??
-    optionalString(tcode.parentToolCallId) ??
-    optionalString(tcode.parentToolUseId)
-  );
-}
-
-function mirroredSubagentToolFields(
-  payload: Record<string, unknown>,
-  display: Record<string, unknown> = {},
+function factBase(
+  sessionId: string,
+  event: SessionEvent,
+  runtimeMetadata: { memoryEnabled?: boolean } | undefined,
 ) {
-  const parentToolCallId =
-    optionalString(payload.parentToolCallId) ?? optionalString(display.parentToolCallId);
-  const childToolCallId =
-    optionalString(payload.childToolCallId) ?? optionalString(display.childToolCallId);
-  const agentId = optionalString(payload.agentId) ?? optionalString(display.agentId);
-  const agentType = optionalString(payload.agentType) ?? optionalString(display.agentType);
-  const childSessionId =
-    optionalString(payload.childSessionId) ?? optionalString(display.childSessionId);
+  const turnId = event.turnId ? String(event.turnId) : undefined;
   return {
-    ...(parentToolCallId ? { parentToolCallId } : {}),
-    ...(childToolCallId ? { childToolCallId } : {}),
-    ...(agentId ? { agentId } : {}),
-    ...(agentType ? { agentType } : {}),
-    ...(childSessionId ? { childSessionId } : {}),
-    ...(payload.background === true ? { background: true } : {}),
+    turnKey: turnId ? `${sessionId}\0${turnId}` : undefined,
+    base: {
+      ...(runtimeMetadata?.memoryEnabled !== undefined
+        ? { memoryEnabled: runtimeMetadata.memoryEnabled }
+        : {}),
+      version: 1 as const,
+      eventId: String(event.id),
+      eventSeq: Math.max(0, Math.floor(event.sequenceNumber)),
+      occurredAt: eventTimestamp(event),
+      sessionId,
+      ...(turnId ? { turnId } : {}),
+    },
   };
-}
-
-function eventTimestamp(event: SessionEvent): number {
-  const value =
-    event.timestamp instanceof Date ? event.timestamp.getTime() : Number(event.timestamp);
-  return Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
 function automationAdmission(inputId: string | undefined, automationId: string | undefined) {
@@ -296,24 +205,50 @@ export class ConversationTelemetryFactNormalizer {
   }>();
   private readonly completedModelRequests = new BoundedValueMap<CompletedModelRequestIdentity[]>();
 
+  /** 模型请求指标：只由 model_request_completed 产生，必须在 normalize 之后调用以复用 sourceCommandId。 */
+  normalizeModelRequestMetrics(
+    sessionId: string,
+    event: SessionEvent,
+    runtimeMetadata?: { memoryEnabled?: boolean },
+  ): ModelRequestMetricsFact | null {
+    if (event.type !== SessionEventType.ModelNetworkStatus) return null;
+    const payload = event.payload as ModelNetworkStatusPayload;
+    if (payload.type !== "model_request_completed") return null;
+    const { base, turnKey } = factBase(sessionId, event, runtimeMetadata);
+    const sourceCommandId = turnKey ? this.sourceCommandByTurn.get(turnKey) : undefined;
+    const usage = recordValue(payload.usage);
+    const token = (value: unknown) => nonNegative(value);
+    const usageFields = {
+      inputTokens: token(usage.inputTokens),
+      outputTokens: token(usage.outputTokens),
+      reasoningTokens: token(usage.reasoningTokens),
+      cacheReadTokens: token(usage.cacheReadTokens),
+      cacheWriteTokens: token(usage.cacheWriteTokens),
+      totalTokens: token(usage.totalTokens),
+    };
+    return modelRequestMetricsFactSchema.parse({
+      ...base,
+      kind: "model.request.metrics",
+      ...(sourceCommandId ? { sourceCommandId } : {}),
+      requestId: String(payload.requestId),
+      providerId: String(payload.providerId),
+      modelId: String(payload.modelId),
+      ...(payload.querySource ? { querySource: payload.querySource } : {}),
+      ...(payload.queryId ? { queryId: String(payload.queryId) } : {}),
+      durationMs: nonNegative(payload.durationMs) ?? 0,
+      ...(nonNegative(payload.timeToFirstContentMs) !== undefined
+        ? { timeToFirstContentMs: payload.timeToFirstContentMs }
+        : {}),
+      ...Object.fromEntries(Object.entries(usageFields).filter(([, value]) => value !== undefined)),
+    });
+  }
+
   normalize(
     sessionId: string,
     event: SessionEvent,
     runtimeMetadata?: { modelName?: string; modelProvider?: string; memoryEnabled?: boolean },
   ): ConversationTelemetryFact | null {
-    const turnId = event.turnId ? String(event.turnId) : undefined;
-    const turnKey = turnId ? `${sessionId}\0${turnId}` : undefined;
-    const base = {
-      ...(runtimeMetadata?.memoryEnabled !== undefined
-        ? { memoryEnabled: runtimeMetadata.memoryEnabled }
-        : {}),
-      version: 1 as const,
-      eventId: String(event.id),
-      eventSeq: Math.max(0, Math.floor(event.sequenceNumber)),
-      occurredAt: eventTimestamp(event),
-      sessionId,
-      ...(turnId ? { turnId } : {}),
-    };
+    const { base, turnKey } = factBase(sessionId, event, runtimeMetadata);
     const sourceCommandId = turnKey ? this.sourceCommandByTurn.get(turnKey) : undefined;
 
     switch (event.type) {
@@ -422,7 +357,7 @@ export class ConversationTelemetryFactNormalizer {
               : null;
         if (!channel) return null;
         const parentToolCallId = streamingParentToolCallId(rawPayload);
-        const streamKey = `${sessionId}\0${turnId ?? ""}\0${channel}\0${String(payload.partId ?? "")}\0${parentToolCallId ?? ""}`;
+        const streamKey = `${sessionId}\0${base.turnId ?? ""}\0${channel}\0${String(payload.partId ?? "")}\0${parentToolCallId ?? ""}`;
         return conversationTelemetryFactSchema.parse({
           ...base,
           kind: "stream.chunk",

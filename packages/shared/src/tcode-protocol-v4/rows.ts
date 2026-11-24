@@ -2,10 +2,15 @@
 // 三条结构性规则：row 自包含（渲染任一行不需看别的行）；
 // 结构变化换整行（row.upserted），文本增长用 append（row.delta）；turn 是 row 上的标签不是容器。
 import { z } from "zod";
+import { conversationQuotesSchema } from "../conversationSelection.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
+import { attachmentRefSchema } from "./attachment-ref.js";
 import { conversationInputSourceSchema } from "./input-intent.js";
-import { timestampSchema } from "./core.js";
+import { timestampSchema, type Timestamp } from "./core.js";
 import { backgroundResultOriginMetaSchema, workflowLaunchMetaSchema } from "./workflow-row-meta.js";
+import { modelSelectionSchema } from "../model-selection.js";
+import { submissionModeSchema } from "./submission.js";
+import { timelineMarkerLaneSchema, timelineMarkerPayloadSchema } from "./timeline-marker.js";
 
 // RowBase。rowId：session 内单调、永不复用、事件日志的确定性纯函数。
 const rowBaseFields = {
@@ -127,6 +132,13 @@ export type TurnHeaderRow = z.infer<typeof turnHeaderRowSchema>;
 export const userInputRowSchema = z.object({
   ...rowBaseFields,
   kind: z.literal("userInput"),
+  inputOrigin: z.enum(["desktop", "mobile"]).optional(),
+  conversationQuotes: conversationQuotesSchema.optional(),
+  // 该输入提交时的执行配置（canonical intent 原样投影）：编辑最后一条消息时载入工具栏，
+  // 与排队项编辑一致（docs/ui/composer-edit-mode.md）。旧输入缺省，客户端沿用当前配置。
+  modelSelection: modelSelectionSchema.optional(),
+  mode: submissionModeSchema.optional(),
+  planEnabled: z.boolean().optional(),
   text: z.string(),
   source: conversationInputSourceSchema.optional(),
   // text 从此下标起是引擎附加文本（dwf ask 尾注 /
@@ -163,20 +175,8 @@ export const userInputRowSchema = z.object({
   rootSourceCommandId: z.string().optional(),
   // 提交端身份由 CLI admission 写入；旧 transcript 可缺省。
   clientId: z.string().optional(),
-  attachments: z
-    .array(
-      z.object({
-        ref: z.string(),
-        fileName: z.string(),
-        mime: z.string(),
-        bytes: z.number(),
-        previewRef: z.string().optional(),
-        // 附件在上下文里是否被截断；缺省表示未知（老 transcript 无此字段），不得当成「未截断」。
-        truncated: z.boolean().optional(),
-        totalLines: z.number().optional(),
-      }),
-    )
-    .optional(),
+  // 与入站引用共用 attachmentRefSchema，避免出队后 row 校验剥掉 sourceKind / messageCount。
+  attachments: z.array(attachmentRefSchema).optional(),
 });
 export type UserInputRow = z.infer<typeof userInputRowSchema>;
 
@@ -358,85 +358,13 @@ export const hookInvocationRowSchema = z.object({
 });
 export type HookInvocationRow = z.infer<typeof hookInvocationRowSchema>;
 
-// timelineMarker。
-// compact.status=cancelled 表示 auto compact 被 stop；失败终态为 failed。
-export const timelineMarkerPayloadSchema = z.union([
-  z.object({
-    type: z.literal("compact"),
-    origin: z.enum(["manual", "auto"]),
-    status: z.enum(["running", "success", "failed", "noop", "cancelled"]),
-    tokensBefore: z.number().optional(),
-    tokensAfter: z.number().optional(),
-    summaryRef: z.string().optional(),
-  }),
-  // 出现在 child 会话首部（forkTimelineIsBoundary）。
-  z.object({
-    type: z.literal("forkNotice"),
-    parentSessionId: z.string(),
-    parentRowId: z.number(),
-  }),
-  // 出现在 parent（可选展示）。
-  z.object({
-    type: z.literal("forkCreated"),
-    childSessionId: z.string(),
-    atRowId: z.number(),
-  }),
-  z.object({
-    type: z.literal("modelChange"),
-    fromProvider: z.string(),
-    fromModel: z.string(),
-    toProvider: z.string(),
-    toModel: z.string(),
-    toThought: z.string(),
-  }),
-  z.object({
-    type: z.literal("modelChange"),
-    // 显式 ∅→X 模型边界没有来源；never 保证两个来源字段不能只出现一个，
-    // 避免 renderer 接收到半个 provider/model 元组。
-    fromProvider: z.never().optional(),
-    fromModel: z.never().optional(),
-    toProvider: z.string(),
-    toModel: z.string(),
-    toThought: z.string(),
-  }),
-  z.object({
-    type: z.literal("goalSet"),
-    objective: z.string(),
-    previousObjective: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal("goalVerify"),
-    iteration: z.number(),
-    outcome: z.enum(["running", "pass", "notSatisfied", "failed"]),
-    detail: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal("retryNotice"),
-    attempt: z.number(),
-    reasonCode: z.string(),
-  }),
-  // workspace 域动作在时间线上的回执。
-  z.object({
-    type: z.literal("checkpointRestored"),
-    checkpointId: z.string(),
-  }),
-]);
-export type TimelineMarkerPayload = z.infer<typeof timelineMarkerPayloadSchema>;
-
-/**
- * marker 泳道：
- * 落位语义由 CLI 投影裁决，UI 只按 lane 装配、不得按 marker type 自行推断。
- * - assistantWork：assistant 工作活动（compact），进「已工作」折叠组；
- * - turnTailBoundary：轮尾边界（goalVerify/forkNotice），留轮结尾不折叠；
- * - lightBoundary：轮顶轻边界（modelChange），渲染在 user 输入之前。
- * optional = 老 snapshot 兼容（缺省时 UI 按 marker type 回落映射）。
- */
-export const timelineMarkerLaneSchema = z.enum([
-  "assistantWork",
-  "turnTailBoundary",
-  "lightBoundary",
-]);
-export type TimelineMarkerLane = z.infer<typeof timelineMarkerLaneSchema>;
+// timelineMarker 拆到了 timeline-marker.ts（max-lines）；名字在此原样再导出。
+export {
+  timelineMarkerLaneSchema,
+  timelineMarkerPayloadSchema,
+  type TimelineMarkerLane,
+  type TimelineMarkerPayload,
+} from "./timeline-marker.js";
 
 export const timelineMarkerRowSchema = z.object({
   ...rowBaseFields,
@@ -448,6 +376,10 @@ export const timelineMarkerRowSchema = z.object({
 });
 export type TimelineMarkerRow = z.infer<typeof timelineMarkerRowSchema>;
 
+/**
+ * wire 上的行：发送端产出的九种。deltas（`row.appended` / `row.upserted`）与分享导出用它，
+ * 解析失败必须拒帧——丢一条行变更会让投影与权威发散。
+ */
 export const conversationRowSchema = z.discriminatedUnion("kind", [
   turnHeaderRowSchema,
   userInputRowSchema,
@@ -459,8 +391,63 @@ export const conversationRowSchema = z.discriminatedUnion("kind", [
   hookInvocationRowSchema,
   timelineMarkerRowSchema,
 ]);
-export type ConversationRow = z.infer<typeof conversationRowSchema>;
+export type WireConversationRow = z.infer<typeof conversationRowSchema>;
+
+/**
+ * 「这一行读不懂」的占位行（10-protocol-spec §4.4.9）。**发送端永远不产出它**，由消费端合成。
+ *
+ * 只保留 RowBase 里最稳定的四个字段：rowId/turnId 决定身份、排序与分轮，createdAt/createdAtSeq
+ * 决定时间轴位置。其余字段一律不保留——无法判断偏斜的那一处是否就在其中。
+ */
+export interface UnreadableConversationRow {
+  kind: "unreadable";
+  rowId: number;
+  turnId: string;
+  createdAt: Timestamp;
+  createdAtSeq: number;
+  /** 原帧里那一行自报的 kind，原样保留，用于区分「未知行类型」与「已知类型但字段偏斜」。 */
+  sourceKind: string;
+  entityId?: undefined;
+  productTurnId?: undefined;
+  visibility?: undefined;
+  actions?: undefined;
+}
+
+export const unreadableRowSchema = z
+  .object({
+    rowId: z.number(),
+    turnId: z.string(),
+    createdAt: timestampSchema,
+    createdAtSeq: z.number(),
+    kind: z.string(),
+  })
+  .transform(
+    (row): UnreadableConversationRow => ({
+      kind: "unreadable",
+      rowId: row.rowId,
+      turnId: row.turnId,
+      createdAt: row.createdAt,
+      createdAtSeq: row.createdAtSeq,
+      sourceKind: row.kind,
+    }),
+  );
+
+/**
+ * 展示用的行：先按严格 union 解析，失败才退到占位行。只用于 snapshot 的 `rows.window` 与
+ * `rows/range` 的历史回补，不用于 deltas（封闭规则 13 的三档表）。
+ *
+ * union 的顺序是语义的一部分：严格成员必须排在前面，否则合法行也会被当成占位行。
+ */
+export const displayConversationRowSchema = z.union([conversationRowSchema, unreadableRowSchema]);
+
+/** 消费端能持有的行。比 wire 多一个占位行，所以渲染侧的 switch 必须覆盖 `unreadable`。 */
+export type ConversationRow = WireConversationRow | UnreadableConversationRow;
 export type ConversationRowKind = ConversationRow["kind"];
+
+/** 窄化到 wire 行。分享导出、fork 目标等只能作用于真正读得懂的行。 */
+export function isWireConversationRow(row: ConversationRow): row is WireConversationRow {
+  return row.kind !== "unreadable";
+}
 
 /** 行数组的只读视图，不传输或保存状态；history与tail拼接保持原rows顺序。 */
 export interface ConversationRowsPartition {

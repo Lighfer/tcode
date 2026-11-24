@@ -40,7 +40,7 @@ export function createNodeReplMaintenanceResolver(input: {
       options,
     );
     if (configResult.config.features.mcp === false) return undefined;
-    const pluginOutcome = resolveStartupPlugins({
+    const pluginOutcome = await resolveStartupPlugins({
       ...input,
       configResult,
       env: options.env,

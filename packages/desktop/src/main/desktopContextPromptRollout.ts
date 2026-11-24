@@ -86,16 +86,21 @@ export function createElectronDesktopContextPromptConfigFetcher(options: {
   appVersion: string;
   deviceMid: string;
   resolveEndpointOrigin: () => Promise<string>;
+  /** 当前界面语言，随 X-Client-Language 透传。 */
+  getClientLanguage?: () => string;
 }): (signal: AbortSignal) => Promise<unknown> {
   return async (signal) => {
     const { net } = await import("electron");
     const endpointOrigin = await options.resolveEndpointOrigin();
+    signal.throwIfAborted();
     const url = new URL(`${buildTCodeEndpointUrls(endpointOrigin).origin}/api/v1/client/configs`);
     url.searchParams.set("app_version", options.appVersion);
     url.searchParams.set("platform", `${process.platform}-${process.arch}`);
 
     return await new Promise<unknown>((resolve, reject) => {
       const request = net.request(url.toString());
+      // 防止 Chromium 复用旧 HTTP 缓存。
+      request.setHeader("Cache-Control", "no-cache");
       let responseBytes = 0;
       let body = "";
       let settled = false;
@@ -118,6 +123,7 @@ export function createElectronDesktopContextPromptConfigFetcher(options: {
       const sourceHeaders = buildTCodeSourceHeadersFromContext({
         appVersion: options.appVersion,
         arch: process.arch,
+        clientLanguage: options.getClientLanguage?.(),
         deviceMid: options.deviceMid,
         endpointOrigin,
         platform: process.platform,
@@ -127,6 +133,10 @@ export function createElectronDesktopContextPromptConfigFetcher(options: {
       for (const [name, value] of Object.entries(sourceHeaders)) {
         request.setHeader(name, value);
       }
+      request.on("redirect", () => {
+        settle(() => reject(new Error("desktop context prompt config redirect rejected")));
+        request.abort();
+      });
       request.on("response", (response) => {
         const statusCode = response.statusCode ?? 0;
         if (statusCode < 200 || statusCode >= 300) {

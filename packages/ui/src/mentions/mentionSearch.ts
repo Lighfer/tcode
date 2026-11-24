@@ -32,13 +32,21 @@ export interface MentionResultGroup<TItem = MentionItem> {
   loading: boolean;
   errorText: string | null;
   emptyText: string;
+  /** 只有这一组可见时也显示组名。 */
+  showHeader?: boolean;
+  /** 组内一行弱提示。 */
+  noticeText?: string | null;
 }
 
 export function buildVisibleMentionGroups<TItem>(
   groups: MentionResultGroup<TItem>[],
 ): MentionResultGroup<TItem>[] {
   return groups.filter(
-    (group) => group.loading || group.errorText !== null || group.items.length > 0,
+    (group) =>
+      group.loading ||
+      group.errorText !== null ||
+      Boolean(group.noticeText) ||
+      group.items.length > 0,
   );
 }
 

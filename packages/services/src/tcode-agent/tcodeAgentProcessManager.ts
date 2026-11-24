@@ -1,3 +1,4 @@
+import { spawnWindowsRuntimeHost } from "#src/windows-runtime-host/index.js";
 import { localRuntimeNetworkCapture } from "#src/tcode-agent/localRuntimeNetworkCapture.js";
 import { computerUseOperationSidebandEnv } from "./tcodeAgentSidebandEnv.js";
 import { resolveTCodeAgentSpawnCwd } from "#src/tcode-agent/tcodeAgentSpawnCwd.js";
@@ -18,6 +19,11 @@ import {
   TCODE_PROCESS_DIAGNOSTIC_MESSAGE_MAX_CHARS,
   TCODE_PROCESS_DIAGNOSTIC_STACK_MAX_CHARS,
 } from "@tcode/shared/process-diagnostic";
+import {
+  classifyAgentProcessExitCause,
+  redactAgentDiagnosticSecrets,
+  type AgentProcessExitCause,
+} from "@tcode/shared/agent-crash-diagnostic";
 import {
   TCODE_AGENT_RUNTIME,
   TCODE_AGENT_PROVIDER,
@@ -111,12 +117,16 @@ export interface TCodeAgentProcessManagerOptions {
     workspaceKey: string;
     signal?: AbortSignal;
   }) => Promise<void> | void;
+  /** 可选 Windows runtime-host 启动器（默认真实 helper，供单测确定性复现并发启动时序）。 */
+  spawnWindowsRuntimeHost?: typeof spawnWindowsRuntimeHost;
 }
 
 interface ManagedTCodeAgentProcess {
   client: TCodeProtocolClient;
   child: ChildProcessWithoutNullStreams;
+  runtimePid: number | undefined;
   cleanupPromise?: Promise<void>;
+  exitDiagnosticsCompleted: Promise<void>;
   exited: boolean;
   firstCleanupReason?: AgentProcessCleanupReason;
   idleTimer?: ReturnType<typeof setTimeout>;
@@ -227,6 +237,19 @@ export interface TCodeAgentRuntimeLifecycleEvent {
   state: "available" | "unavailable";
 }
 
+/** 当前 runtime 进程意外退出（不是回收、换代或关闭）；状态收口仍以 CLI 投影为准。 */
+export interface TCodeAgentRuntimeExitedEvent {
+  workspacePath: string;
+  workspaceIdentity?: string;
+  workspaceKey: string;
+  runtimeIdentity: TCodeAgentRuntimeIdentity;
+  exitCode: number | null;
+  signal: string | null;
+  /** 退出码能确定的原因；目前只有 Windows 0xE0000008（系统可提交内存耗尽）。 */
+  cause?: AgentProcessExitCause;
+  exitedAt: number;
+}
+
 export interface TCodeAgentRuntimeIdentity {
   generation: number;
   identity: string;
@@ -255,19 +278,10 @@ const errorLog = (...args: unknown[]) => serviceLog.error(undefined, ...args);
 
 const AGENT_STDERR_TAIL_MAX_LINES = 20;
 const AGENT_STDERR_LINE_MAX_CHARS = 1_000;
-const AGENT_STDERR_SENSITIVE_ASSIGNMENT_PATTERN =
-  /(["']?(?:api[-_]?key|authorization|cookie|credential|password|secret|token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi;
-const AGENT_STDERR_AUTH_SCHEME_PATTERN = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
-const AGENT_STDERR_API_KEY_PATTERN = /\b(sk-)[A-Za-z0-9_-]{16,}\b/gi;
 
+// 裸 key 和凭据必须在跨进程诊断和生产日志之前遮盖，规则与 desktop main 上报前共用一份。
 function redactAgentDiagnostic(value: string): string {
-  return (
-    value
-      .replace(AGENT_STDERR_SENSITIVE_ASSIGNMENT_PATTERN, "$1<redacted>")
-      .replace(AGENT_STDERR_AUTH_SCHEME_PATTERN, "$1 <redacted>")
-      // 裸 key 也必须在跨进程诊断和生产日志之前遮盖。
-      .replace(AGENT_STDERR_API_KEY_PATTERN, "$1<redacted>")
-  );
+  return redactAgentDiagnosticSecrets(value);
 }
 
 const debugLog = (...args: unknown[]) => {
@@ -558,6 +572,7 @@ export function wrapTCodeAgentCommandWithStdioTapDevProxy(
 
 export class TCodeAgentProcessManager {
   private readonly processesByWorkspaceKey = new Map<string, ManagedTCodeAgentProcess>();
+  private readonly closingByWorkspaceKey = new Map<string, Promise<void>>();
   private readonly ownedProcesses = new Set<ManagedTCodeAgentProcess>();
   private readonly startingByWorkspaceKey = new Map<string, Promise<TCodeProtocolClient>>();
   private readonly restartGenerationByWorkspaceKey = new Map<string, number>();
@@ -592,11 +607,14 @@ export class TCodeAgentProcessManager {
   private readonly processLifecycleReporter: RuntimeProcessLifecycleReporter | undefined;
   private readonly resolveSpawnEnv: TCodeAgentProcessManagerOptions["resolveSpawnEnv"];
   private readonly waitForSpawnAdmission: TCodeAgentProcessManagerOptions["waitForSpawnAdmission"];
+  private readonly windowsRuntimeHostSpawner: typeof spawnWindowsRuntimeHost;
+  private readonly hasCustomWindowsRuntimeHost: boolean;
   private readonly spawnFallbackCwd: string | undefined;
   private readonly lane: string | undefined;
   private readonly idleTimeoutMs: number | undefined;
   private readonly runtimeRestartedEmitter = new Emitter<TCodeAgentRuntimeRestartedEvent>();
   private readonly runtimeLifecycleEmitter = new Emitter<TCodeAgentRuntimeLifecycleEvent>();
+  private readonly runtimeExitedEmitter = new Emitter<TCodeAgentRuntimeExitedEvent>();
   private disposeAllInFlight: Promise<void> | undefined;
   private disposed = false;
 
@@ -604,6 +622,8 @@ export class TCodeAgentProcessManager {
   readonly onRuntimeRestarted = this.runtimeRestartedEmitter.event;
   /** 进程真实 spawn 后 available，当前 protocol client 关闭后 unavailable。 */
   readonly onRuntimeLifecycle = this.runtimeLifecycleEmitter.event;
+  /** 主泳道 runtime 意外退出；只在 terminationKind=unexpected 时发布。 */
+  readonly onRuntimeExited = this.runtimeExitedEmitter.event;
 
   constructor(options?: TCodeAgentProcessManagerOptions) {
     this.commandResolver = options?.commandResolver ?? resolveDefaultTCodeAgentCommand;
@@ -612,6 +632,8 @@ export class TCodeAgentProcessManager {
     this.processLifecycleReporter = options?.processLifecycleReporter;
     this.resolveSpawnEnv = options?.resolveSpawnEnv;
     this.waitForSpawnAdmission = options?.waitForSpawnAdmission;
+    this.hasCustomWindowsRuntimeHost = Boolean(options?.spawnWindowsRuntimeHost);
+    this.windowsRuntimeHostSpawner = options?.spawnWindowsRuntimeHost ?? spawnWindowsRuntimeHost;
     this.spawnFallbackCwd = options?.spawnFallbackCwd;
     this.lane = options?.lane?.trim() || undefined;
     this.idleTimeoutMs =
@@ -668,7 +690,7 @@ export class TCodeAgentProcessManager {
       }
       log("TCode agent process idle timeout; reclaiming", {
         workspaceKey,
-        pid: managed.child.pid,
+        pid: managed.runtimePid,
         runtimeIdentity: managed.runtimeIdentity.identity,
         idleTimeoutMs: this.idleTimeoutMs,
       });
@@ -727,20 +749,36 @@ export class TCodeAgentProcessManager {
     });
   }
 
+  private reportRuntimeExited(
+    managed: ManagedTCodeAgentProcess,
+    exit: { code: number | null; signal: string | null; endedAt: number },
+  ): void {
+    const cause = classifyAgentProcessExitCause(exit.code);
+    this.runtimeExitedEmitter.fire({
+      ...managed.workspace,
+      workspaceKey: managed.runtimeIdentity.workspaceKey,
+      runtimeIdentity: managed.runtimeIdentity,
+      exitCode: exit.code,
+      signal: exit.signal,
+      ...(cause ? { cause } : {}),
+      exitedAt: exit.endedAt,
+    });
+  }
+
   private reportRuntimeReady(managed: ManagedTCodeAgentProcess): void {
     if (
       !managed.spawned ||
       managed.exited ||
       managed.readyReported ||
       managed.readyAt == null ||
-      typeof managed.child.pid !== "number"
+      typeof managed.runtimePid !== "number"
     ) {
       return;
     }
     managed.readyReported = true;
     this.reportProcessLifecycle((reporter) =>
       reporter.onReady?.({
-        pid: managed.child.pid!,
+        pid: managed.runtimePid!,
         provider: TCODE_AGENT_PROVIDER,
         ...(this.lane ? { lane: this.lane } : {}),
         workspacePath: managed.workspace.workspacePath,
@@ -755,7 +793,7 @@ export class TCodeAgentProcessManager {
   private cleanupManagedProcess(
     managed: ManagedTCodeAgentProcess,
     reason: AgentProcessCleanupReason,
-    options: { reportError?: boolean } = {},
+    options: { reportError?: boolean; deadlineAtMs?: number } = {},
   ): Promise<void> {
     this.recordTerminationIntent(managed, reason);
     this.clearIdleTimer(managed);
@@ -768,12 +806,30 @@ export class TCodeAgentProcessManager {
     // app quit 可以共用同一次幂等回收，Host 也不会丢失已退休进程的所有权。
     let cleanupCompleted = false;
     const cleanupPromise = managed.client
-      .disposeAndWait()
-      .then(() => {
+      .disposeAndWait({ deadlineAtMs: options.deadlineAtMs })
+      .then(async () => {
+        // 进程树回收可能先于异步 exit 监听器返回；必须等 stderr/退出事件完成，
+        // 但同时服从同一关闭预算，避免在树清理结束后又无限等待。
+        let exitDeadlineTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await (options.deadlineAtMs === undefined
+            ? managed.exitDiagnosticsCompleted
+            : Promise.race([
+                managed.exitDiagnosticsCompleted,
+                new Promise<never>((_, reject) => {
+                  exitDeadlineTimer = setTimeout(
+                    () => reject(new Error("runtime process exit diagnostics incomplete")),
+                    Math.max(options.deadlineAtMs! - Date.now(), 0),
+                  );
+                }),
+              ]));
+        } finally {
+          if (exitDeadlineTimer) clearTimeout(exitDeadlineTimer);
+        }
         cleanupCompleted = true;
         log("TCode agent process cleanup completed", {
           workspaceKey: managed.runtimeIdentity.workspaceKey,
-          pid: managed.child.pid,
+          pid: managed.runtimePid,
           runtimeIdentity: managed.runtimeIdentity.identity,
           reason,
         });
@@ -797,7 +853,7 @@ export class TCodeAgentProcessManager {
       }
       errorLog("TCode agent process cleanup failed", {
         workspaceKey: managed.runtimeIdentity.workspaceKey,
-        pid: managed.child.pid,
+        pid: managed.runtimePid,
         runtimeIdentity: managed.runtimeIdentity.identity,
         reason,
         error,
@@ -815,24 +871,76 @@ export class TCodeAgentProcessManager {
     );
   }
 
-  private async cleanupManagedProcessWithRetry(
+  private cleanupManagedProcessWithRetry(
     managed: ManagedTCodeAgentProcess,
     reason: AgentProcessCleanupReason,
     retryReason: AgentProcessCleanupReason,
     retryScope: string,
   ): Promise<void> {
+    const workspaceKey = managed.runtimeIdentity.workspaceKey;
+    const existing = this.closingByWorkspaceKey.get(workspaceKey);
+    if (existing) {
+      return existing;
+    }
+    // 在终止引发同步 close 回调之前登记屏障，避免重复回收或并发启动第二棵进程树。
+    const flight = Promise.resolve()
+      .then(() =>
+        this.performCleanupManagedProcessWithRetry(managed, reason, retryReason, retryScope),
+      )
+      .finally(() => {
+        // 清理失败的 Promise 不能永久阻塞普通重连；旧进程所有权保留在 ownedProcesses，
+        // 下次主动请求通过 recoverRetiredProcess 重新核验与回收后才允许启动新进程。
+        if (this.closingByWorkspaceKey.get(workspaceKey) === flight) {
+          this.closingByWorkspaceKey.delete(workspaceKey);
+        }
+      });
+    this.closingByWorkspaceKey.set(workspaceKey, flight);
+    return flight;
+  }
+
+  private recoverRetiredProcess(workspaceKey: string): Promise<void> | undefined {
+    const closing = this.closingByWorkspaceKey.get(workspaceKey);
+    if (closing) {
+      return closing;
+    }
+    const active = this.processesByWorkspaceKey.get(workspaceKey);
+    const retired = [...this.ownedProcesses].find(
+      (managed) =>
+        managed.runtimeIdentity.workspaceKey === workspaceKey &&
+        (managed !== active || managed.client.isDisposed || managed.exited || managed.child.killed),
+    );
+    if (!retired) {
+      return undefined;
+    }
+    if (active === retired) {
+      this.processesByWorkspaceKey.delete(workspaceKey);
+      this.reportRuntimeUnavailable(retired);
+    }
+    return this.cleanupManagedProcessWithRetry(
+      retired,
+      "protocol-close",
+      "protocol-close",
+      "connection recovery",
+    );
+  }
+
+  private async performCleanupManagedProcessWithRetry(
+    managed: ManagedTCodeAgentProcess,
+    reason: AgentProcessCleanupReason,
+    retryReason: AgentProcessCleanupReason,
+    retryScope: string,
+  ): Promise<void> {
+    // 同一次关闭与重试共用预算；普通重连的新请求才获得新预算。
+    const deadlineAtMs = process.platform === "win32" ? Date.now() + 3_250 : undefined;
     try {
       // 首次 cleanup 的进程树/exit 观察可能只是中间态；在 retry 成功时，
       // 首次 rejection 不应提前升级为生产 error 告警。最终失败仍由本方法统一上报一次。
-      await this.cleanupManagedProcess(managed, reason, { reportError: false });
+      await this.cleanupManagedProcess(managed, reason, { reportError: false, deadlineAtMs });
     } catch (firstError) {
-      // Windows 进程表查询/exit 事件可能短暂落后，首次 cleanup 会误报 root
-      // 残留。restart/app quit 都不能把这种中间态暴露给调用方，需重试一次并复用
-      // transport 内部快照；真实残留会在第二次 cleanup 继续抛出。
       const cleanupError = firstError as NodeJS.ErrnoException;
       warnLog(`TCode agent process cleanup retrying during ${retryScope}`, {
         workspaceKey: managed.runtimeIdentity.workspaceKey,
-        pid: managed.child.pid,
+        pid: managed.runtimePid,
         runtimeIdentity: managed.runtimeIdentity.identity,
         cleanupStage: reason,
         errorName: firstError instanceof Error ? firstError.name || "Error" : "UnknownError",
@@ -840,11 +948,14 @@ export class TCodeAgentProcessManager {
         error: firstError,
       });
       try {
-        await this.cleanupManagedProcess(managed, retryReason, { reportError: false });
+        await this.cleanupManagedProcess(managed, retryReason, {
+          reportError: false,
+          deadlineAtMs,
+        });
       } catch (finalError) {
         errorLog("TCode agent process cleanup failed", {
           workspaceKey: managed.runtimeIdentity.workspaceKey,
-          pid: managed.child.pid,
+          pid: managed.runtimePid,
           runtimeIdentity: managed.runtimeIdentity.identity,
           reason: retryReason,
           retryScope,
@@ -863,9 +974,10 @@ export class TCodeAgentProcessManager {
       throw new Error("TCode agent process manager is disposed.");
     }
     const workspaceKey = resolveWorkspaceKey(params);
-    const existing = this.processesByWorkspaceKey.get(workspaceKey);
-    if (existing && !existing.child.killed) {
-      return existing.client;
+    const closing = this.recoverRetiredProcess(workspaceKey);
+    if (closing) {
+      await closing;
+      return this.getClient(params);
     }
 
     const starting = this.startingByWorkspaceKey.get(workspaceKey);
@@ -880,6 +992,11 @@ export class TCodeAgentProcessManager {
         durationMs: Date.now() - waitStartedAt,
       });
       return client;
+    }
+
+    const existing = this.processesByWorkspaceKey.get(workspaceKey);
+    if (existing && !existing.child.killed && !existing.client.isDisposed && !existing.exited) {
+      return existing.client;
     }
 
     // agent 启动前置后，host warmup 和 UI 首次 readWorkspacePresentation/sendPrompt
@@ -919,8 +1036,20 @@ export class TCodeAgentProcessManager {
     workspacePath: string;
     workspaceIdentity?: string;
   }): TCodeProtocolClient | undefined {
-    const managed = this.processesByWorkspaceKey.get(resolveWorkspaceKey(params));
-    return managed && !managed.child.killed ? managed.client : undefined;
+    const workspaceKey = resolveWorkspaceKey(params);
+    if (this.closingByWorkspaceKey.has(workspaceKey)) {
+      return undefined;
+    }
+    const managed = this.processesByWorkspaceKey.get(workspaceKey);
+    if (!managed || managed.exited || managed.child.killed || managed.client.isDisposed) {
+      return undefined;
+    }
+    // Windows runtime-host 在 windowsRuntime.start() 放行并调用 onSpawn() 之前就已写入
+    // processesByWorkspaceKey；在 starting 仍挂起且未 spawned 前不能向外暴露未就绪进程。
+    if (this.startingByWorkspaceKey.has(workspaceKey) && !managed.spawned) {
+      return undefined;
+    }
+    return managed.client;
   }
 
   /** 资源管理器：当前仍存活的受管 runtime（pid + workspace + client） */
@@ -939,9 +1068,10 @@ export class TCodeAgentProcessManager {
       client: TCodeProtocolClient;
     }> = [];
     for (const managed of this.processesByWorkspaceKey.values()) {
-      if (managed.exited || managed.child.killed || typeof managed.child.pid !== "number") continue;
+      if (managed.exited || managed.child.killed || typeof managed.runtimePid !== "number")
+        continue;
       result.push({
-        pid: managed.child.pid,
+        pid: managed.runtimePid,
         workspacePath: managed.workspace.workspacePath,
         ...(managed.workspace.workspaceIdentity
           ? { workspaceIdentity: managed.workspace.workspaceIdentity }
@@ -1053,41 +1183,56 @@ export class TCodeAgentProcessManager {
       spawnPreflight,
     });
     const spawnRequestedAt = Date.now();
-    const child = spawn(effectiveCommand.command, spawnPreflight.args, {
-      cwd: spawnPreflight.cwd,
-      // agent 可能再派生实际 runtime/MCP 子进程。POSIX 下让 wrapper 进入独立进程组，
-      // 关闭时才能按进程树整体回收；Windows 保持非 detached，交给 taskkill /T 处理。
-      detached: shouldSpawnInDetachedProcessGroup(),
-      env: {
-        ...sanitizeTCodeRuntimeEnv(process.env),
-        [TCODE_RUNTIME_ENV_KEY]: runtimeEnv,
-        ...spawnEnv,
-        ...effectiveCommand.env,
-        ...computerUseOperationSidebandEnv(params.workspaceIdentity),
-        // 宿主版本只能来自Main→Host环境，用户命令env不能覆盖；远端执行不继承本机Electron事实。
-        [TCODE_HOST_ELECTRON_VERSION_ENV]:
-          params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity)
-            ? ""
-            : (process.env[TCODE_HOST_ELECTRON_VERSION_ENV] ?? ""),
-        // 生成文件根目录由执行端 Host 唯一决定，保证 Agent 写入与 Host 读取授权一致。
-        [GEN_UI_OUTPUT_ROOT_ENV]: join(getAppConfigDir(), GEN_UI_OUTPUT_DIRECTORY),
-        // 身份/隔离语义使用 workspaceIdentity；cwd 继续使用 workspacePath。
-        ...buildAgentWorkspaceIdentityEnv(params.workspaceIdentity),
-        ...buildE2EAgentCoverageEnv(),
-      },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const childEnv = {
+      ...sanitizeTCodeRuntimeEnv(process.env),
+      [TCODE_RUNTIME_ENV_KEY]: runtimeEnv,
+      ...spawnEnv,
+      ...effectiveCommand.env,
+      ...computerUseOperationSidebandEnv(params.workspaceIdentity),
+      // 宿主版本只能来自Main→Host环境，用户命令env不能覆盖；远端执行不继承本机Electron事实。
+      [TCODE_HOST_ELECTRON_VERSION_ENV]:
+        params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity)
+          ? ""
+          : (process.env[TCODE_HOST_ELECTRON_VERSION_ENV] ?? ""),
+      // 生成文件根目录由执行端 Host 唯一决定，保证 Agent 写入与 Host 读取授权一致。
+      [GEN_UI_OUTPUT_ROOT_ENV]: join(getAppConfigDir(), GEN_UI_OUTPUT_DIRECTORY),
+      // 身份/隔离语义使用 workspaceIdentity；cwd 继续使用 workspacePath。
+      ...buildAgentWorkspaceIdentityEnv(params.workspaceIdentity),
+      ...buildE2EAgentCoverageEnv(),
+    };
+    const windowsRuntime =
+      process.platform === "win32" || this.hasCustomWindowsRuntimeHost
+        ? await this.windowsRuntimeHostSpawner({
+            command: effectiveCommand.command,
+            args: spawnPreflight.args,
+            cwd: spawnPreflight.cwd,
+            env: childEnv,
+            signal: admissionSignal,
+          })
+        : undefined;
+    const child =
+      windowsRuntime?.child ??
+      spawn(effectiveCommand.command, spawnPreflight.args, {
+        cwd: spawnPreflight.cwd,
+        // agent 可能再派生实际 runtime/MCP 子进程。POSIX 下让 wrapper 进入独立进程组，
+        // 关闭时才能按进程树整体回收。
+        detached: shouldSpawnInDetachedProcessGroup(),
+        env: childEnv,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    let runtimePid = windowsRuntime ? undefined : child.pid;
     const startedAt = Date.now();
     const stderrTail = createAgentStderrTail();
     const transport = new TCodeStdioTransport(child, {
+      windowsRuntime,
       onStderrLine: (line) => {
         const diagnostic = parseTCodeProcessDiagnostic(line);
-        if (diagnostic && typeof child.pid === "number") {
+        if (diagnostic && typeof runtimePid === "number") {
           // 根因：只保存 exit tail 会漏掉存活 runtime 的异常；此旁路不依赖 debug 开关。
           // 身份绑定创建时的 child，不能查当前 workspace，避免重启后的迟到事件串进程。
           this.reportProcessLifecycle((reporter) =>
             reporter.onException?.({
-              pid: child.pid!,
+              pid: runtimePid!,
               provider: TCODE_AGENT_PROVIDER,
               ...(this.lane ? { lane: this.lane } : {}),
               workspacePath: params.workspacePath,
@@ -1123,16 +1268,19 @@ export class TCodeAgentProcessManager {
       ownedProcessStartedAtMs: spawnRequestedAt,
       // POSIX 下 child 由本 manager 以 detached=true 启动，pid 同时就是 Host
       // 拥有的独立 PGID；异常 root exit 后 cleanup 仍可按组回收同组后代。
-      ...(process.platform !== "win32" && child.pid ? { ownedProcessGroupId: child.pid } : {}),
+      ...(process.platform !== "win32" && runtimePid ? { ownedProcessGroupId: runtimePid } : {}),
     });
     const client = new TCodeProtocolClient(transport, {
       requireStorageStartup: effectiveCommand.supportsStorageStartup,
       requestTimeoutMs: this.requestTimeoutMs,
     });
-    if (child.pid) {
-      const unregisterNetworkCapture = localRuntimeNetworkCapture.register(client, child.pid);
-      child.once("close", unregisterNetworkCapture);
-    }
+    const registerNetworkCapture = () => {
+      if (runtimePid) {
+        const unregisterNetworkCapture = localRuntimeNetworkCapture.register(client, runtimePid);
+        child.once("close", unregisterNetworkCapture);
+      }
+    };
+    if (!windowsRuntime) registerNetworkCapture();
     // Agent 进程重启后，Host 仍需要 runtime identity 区分新旧订阅和运行命令。
     // Provider Registry 由新 Worker 从所属 Environment 的 Config 重建，不再由 UI 重新下发。
     const runtimeGeneration = (this.runtimeGenerationByWorkspaceKey.get(workspaceKey) ?? 0) + 1;
@@ -1142,16 +1290,19 @@ export class TCodeAgentProcessManager {
     const runtimeIdentity: TCodeAgentRuntimeIdentity = {
       generation: runtimeGeneration,
       identity: this.lane
-        ? `${workspaceKey}:${runtimeGeneration}:${child.pid ?? "unknown"}:${this.lane}`
-        : `${workspaceKey}:${runtimeGeneration}:${child.pid ?? "unknown"}`,
-      ...(typeof child.pid === "number" ? { processId: child.pid } : {}),
+        ? `${workspaceKey}:${runtimeGeneration}:${runtimePid ?? "unknown"}:${this.lane}`
+        : `${workspaceKey}:${runtimeGeneration}:${runtimePid ?? "unknown"}`,
+      ...(typeof runtimePid === "number" ? { processId: runtimePid } : {}),
       ...(this.lane ? { lane: this.lane } : {}),
       workspaceKey,
     };
+    const exitDiagnostics = Promise.withResolvers<void>();
     const managed: ManagedTCodeAgentProcess = {
       child,
+      runtimePid,
       client,
       exited: false,
+      exitDiagnosticsCompleted: exitDiagnostics.promise,
       readyReported: false,
       runtimeIdentity,
       runtimeInstanceId,
@@ -1183,7 +1334,8 @@ export class TCodeAgentProcessManager {
     if (this.idleTimeoutMs) {
       client.onPendingRequestsDrained(() => this.scheduleIdleReclaim(workspaceKey, managed));
     }
-    child.once("spawn", () => {
+    const onSpawn = () => {
+      if (managed.exited) return;
       managed.spawned = true;
       // Node spawn() 会先返回 ChildProcess，再异步报告 cwd/command ENOENT。
       // 旧代码在确认 spawn 成功前就发布 runtimeRestarted，订阅方随即重连并再次触发
@@ -1202,10 +1354,10 @@ export class TCodeAgentProcessManager {
           state: "available",
         });
       }
-      if (typeof child.pid === "number") {
+      if (typeof runtimePid === "number") {
         this.reportProcessLifecycle((reporter) =>
           reporter.onSpawn({
-            pid: child.pid!,
+            pid: runtimePid!,
             provider: TCODE_AGENT_PROVIDER,
             ...(this.lane ? { lane: this.lane } : {}),
             workspacePath: params.workspacePath,
@@ -1222,16 +1374,19 @@ export class TCodeAgentProcessManager {
         workspaceKey,
         command: effectiveCommand.command,
         cwd: spawnPreflight.cwd,
-        pid: child.pid,
+        pid: runtimePid,
+        runtimeHostPid: windowsRuntime?.child.pid,
         durationMs: Date.now() - startStartedAt,
       });
-    });
+    };
+    if (!windowsRuntime) child.once("spawn", onSpawn);
     child.once("error", (error) => {
       errorLog(
         `TCode agent process error${this.processLifecycleReporter?.onError ? ` ${TCODE_AGENT_LIFECYCLE_LOG_MARKER}` : ""}`,
         {
           workspaceKey,
-          pid: child.pid,
+          pid: runtimePid,
+          runtimeHostPid: windowsRuntime?.child.pid,
           runtimeIdentity: runtimeIdentity.identity,
           errorName: error.name,
           errorMessage: error.message,
@@ -1242,7 +1397,7 @@ export class TCodeAgentProcessManager {
       const errno = error as NodeJS.ErrnoException;
       this.reportProcessLifecycle((reporter) =>
         reporter.onError?.({
-          pid: typeof child.pid === "number" ? child.pid : null,
+          pid: typeof runtimePid === "number" ? runtimePid : null,
           provider: TCODE_AGENT_PROVIDER,
           ...(this.lane ? { lane: this.lane } : {}),
           workspacePath: params.workspacePath,
@@ -1258,70 +1413,81 @@ export class TCodeAgentProcessManager {
         }),
       );
       if (child.pid == null) {
+        exitDiagnostics.resolve();
         this.ownedProcesses.delete(managed);
       }
     });
-    child.once("exit", async (code, signal) => {
-      managed.exited = true;
-      this.clearIdleTimer(managed);
-      const endedAt = Date.now();
-      const terminationKind = managed.terminationIntent?.kind ?? "unexpected";
-      // 协议解析/stream 故障会先触发 protocol-close，再由 Host 用 SIGTERM
-      // 回收仍存活的进程。若只透传主动 termination intent，desktop 只能看到最终信号，
-      // 无法区分协议故障与受控退出；保留首次 cleanup 原因作为结构化根因。
-      const terminationReason = managed.terminationIntent?.reason ?? managed.firstCleanupReason;
-      // 协议已立即失效，但 exit 先于 stderr EOF；保留旧 runtime 闭包身份收齐最后诊断。
-      await transport.waitForStderrDrain();
-      const stderr = stderrTail.snapshot();
-      const exitContext = {
-        workspaceKey,
-        pid: child.pid,
-        runtimeIdentity: runtimeIdentity.identity,
-        code,
-        signal,
-        terminationKind,
-        terminationReason,
-      };
-      // 之前日志只有新的 "process started"，缺少旧 pid 的退出轨迹。
-      // agent native crash 后 UI 只会看到 protocol close/Session is not active，无法判断是崩溃还是主动重启。
-      log("TCode agent process exited", exitContext);
-      if (terminationKind === "unexpected") {
-        // Agent 顶层异常只写 stderr 并以非零 code 退出；stderr 过去仅走开发态
-        // debug，生产日志只剩 code=1，无法还原异常。不能只按非零 code 判断：signal crash
-        // 和长期运行的 Agent 自行 exit 0 同样是非预期退出。
-        // 已有独立生命周期事件，显式标记包装日志，避免 Electron 将其再计为 JS 异常。
-        errorLog(
-          `TCode agent process exited unexpectedly${this.processLifecycleReporter ? ` ${TCODE_AGENT_LIFECYCLE_LOG_MARKER}` : ""}`,
-          {
-            ...exitContext,
-            stderr,
-          },
-        );
+    const onExit = async (code: number | null, signal: NodeJS.Signals | null) => {
+      try {
+        managed.exited = true;
+        this.clearIdleTimer(managed);
+        const endedAt = Date.now();
+        const terminationKind = managed.terminationIntent?.kind ?? "unexpected";
+        // 协议解析/stream 故障会先触发 protocol-close，再由 Host 用 SIGTERM
+        // 回收仍存活的进程。若只透传主动 termination intent，desktop 只能看到最终信号，
+        // 无法区分协议故障与受控退出；保留首次 cleanup 原因作为结构化根因。
+        const terminationReason = managed.terminationIntent?.reason ?? managed.firstCleanupReason;
+        // 协议已立即失效，但 exit 先于 stderr EOF；保留旧 runtime 闭包身份收齐最后诊断。
+        await transport.waitForStderrDrain();
+        const stderr = stderrTail.snapshot();
+        const exitContext = {
+          workspaceKey,
+          pid: runtimePid,
+          runtimeHostPid: windowsRuntime?.child.pid,
+          runtimeIdentity: runtimeIdentity.identity,
+          code,
+          signal,
+          terminationKind,
+          terminationReason,
+        };
+        // 之前日志只有新的 "process started"，缺少旧 pid 的退出轨迹。
+        // agent native crash 后 UI 只会看到 protocol close/Session is not active，无法判断是崩溃还是主动重启。
+        log("TCode agent process exited", exitContext);
+        if (terminationKind === "unexpected") {
+          // Agent 顶层异常只写 stderr 并以非零 code 退出；stderr 过去仅走开发态
+          // debug，生产日志只剩 code=1，无法还原异常。不能只按非零 code 判断：signal crash
+          // 和长期运行的 Agent 自行 exit 0 同样是非预期退出。
+          // 已有独立生命周期事件，显式标记包装日志，避免 Electron 将其再计为 JS 异常。
+          errorLog(
+            `TCode agent process exited unexpectedly${this.processLifecycleReporter ? ` ${TCODE_AGENT_LIFECYCLE_LOG_MARKER}` : ""}`,
+            {
+              ...exitContext,
+              stderr,
+            },
+          );
+          if (!this.lane) {
+            this.reportRuntimeExited(managed, { code, signal, endedAt });
+          }
+        }
+        if (typeof runtimePid === "number") {
+          this.reportProcessLifecycle((reporter) =>
+            reporter.onExit({
+              pid: runtimePid!,
+              provider: TCODE_AGENT_PROVIDER,
+              ...(this.lane ? { lane: this.lane } : {}),
+              workspacePath: params.workspacePath,
+              exitCode: code,
+              signal,
+              endedAt,
+              terminationKind,
+              runtimeReady: managed.readyAt != null,
+              ...(terminationReason ? { terminationReason } : {}),
+              runtimeGeneration,
+              runtimeInstanceId,
+              uptimeMs: Math.max(0, endedAt - startedAt),
+              stderrLineCount: stderr.lineCount,
+              ...(terminationKind === "unexpected" && stderr.tail.length > 0
+                ? { stderrTail: stderr.tail }
+                : {}),
+            }),
+          );
+        }
+      } finally {
+        exitDiagnostics.resolve();
       }
-      if (typeof child.pid === "number") {
-        this.reportProcessLifecycle((reporter) =>
-          reporter.onExit({
-            pid: child.pid!,
-            provider: TCODE_AGENT_PROVIDER,
-            ...(this.lane ? { lane: this.lane } : {}),
-            workspacePath: params.workspacePath,
-            exitCode: code,
-            signal,
-            endedAt,
-            terminationKind,
-            runtimeReady: managed.readyAt != null,
-            ...(terminationReason ? { terminationReason } : {}),
-            runtimeGeneration,
-            runtimeInstanceId,
-            uptimeMs: Math.max(0, endedAt - startedAt),
-            stderrLineCount: stderr.lineCount,
-            ...(terminationKind === "unexpected" && stderr.tail.length > 0
-              ? { stderrTail: stderr.tail }
-              : {}),
-          }),
-        );
-      }
-    });
+    };
+    if (windowsRuntime) windowsRuntime.onRootExit(onExit);
+    else child.once("exit", onExit);
     client.onRequestTimeout((event) => {
       if (this.processesByWorkspaceKey.get(workspaceKey) !== managed) {
         return;
@@ -1333,7 +1499,7 @@ export class TCodeAgentProcessManager {
           method: event.method,
           requestId: event.requestId,
           timeoutMs: event.timeoutMs,
-          pid: child.pid,
+          pid: runtimePid,
         });
         return;
       }
@@ -1342,7 +1508,7 @@ export class TCodeAgentProcessManager {
         method: event.method,
         requestId: event.requestId,
         timeoutMs: event.timeoutMs,
-        pid: child.pid,
+        pid: runtimePid,
       });
       this.processesByWorkspaceKey.delete(workspaceKey);
       this.reportRuntimeUnavailable(managed);
@@ -1360,7 +1526,7 @@ export class TCodeAgentProcessManager {
       const wasActiveClient = this.processesByWorkspaceKey.get(workspaceKey) === managed;
       log("TCode agent protocol client closed", {
         workspaceKey,
-        pid: child.pid,
+        pid: runtimePid,
         runtimeIdentity: runtimeIdentity.identity,
         wasActiveClient,
       });
@@ -1379,6 +1545,42 @@ export class TCodeAgentProcessManager {
         ).catch(() => undefined);
       }
     });
+    if (windowsRuntime) {
+      const assertAdmission = () => {
+        admissionSignal.throwIfAborted();
+        if (
+          this.disposed ||
+          (this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0) !== startGeneration
+        ) {
+          throw new Error("TCode agent process start was cancelled.");
+        }
+      };
+      try {
+        // ready 是异步边界，恢复 CLI 前重新核对原 admission，旧启动不能跨代复活。
+        assertAdmission();
+        runtimePid = await windowsRuntime.ready();
+        managed.runtimePid = runtimePid;
+        runtimeIdentity.processId = runtimePid;
+        runtimeIdentity.identity = this.lane
+          ? `${workspaceKey}:${runtimeGeneration}:${runtimePid}:${this.lane}`
+          : `${workspaceKey}:${runtimeGeneration}:${runtimePid}`;
+        assertAdmission();
+        registerNetworkCapture();
+        await windowsRuntime.start();
+        onSpawn();
+      } catch (error) {
+        if (this.processesByWorkspaceKey.get(workspaceKey) === managed) {
+          this.processesByWorkspaceKey.delete(workspaceKey);
+        }
+        await this.cleanupManagedProcessWithRetry(
+          managed,
+          "protocol-close",
+          "protocol-close",
+          "start cancellation",
+        ).catch(() => undefined);
+        throw error;
+      }
+    }
     return client;
   }
 
@@ -1433,7 +1635,22 @@ export class TCodeAgentProcessManager {
       (this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0) + 1,
     );
     this.abortPendingStarts(workspaceKey);
-    const managed = this.processesByWorkspaceKey.get(workspaceKey);
+    const closing = this.recoverRetiredProcess(workspaceKey);
+    if (closing) {
+      await closing;
+      // 若等待旧进程回收期间有并发 getClient 恢复并开启了新启动/新进程，
+      // 需再次推进代际并取消，确保 disposeWorkspace 返回后该工作区无存活实例。
+      this.restartGenerationByWorkspaceKey.set(
+        workspaceKey,
+        (this.restartGenerationByWorkspaceKey.get(workspaceKey) ?? 0) + 1,
+      );
+      this.abortPendingStarts(workspaceKey);
+    }
+    const managed =
+      this.processesByWorkspaceKey.get(workspaceKey) ??
+      [...this.ownedProcesses].find(
+        (candidate) => candidate.runtimeIdentity.workspaceKey === workspaceKey,
+      );
     this.processesByWorkspaceKey.delete(workspaceKey);
     // dispose 不能把尚未完成的 start promise 从追踪表中删掉。删除会让
     // recovery/UI 的下一次 getClient 再开一条 spawn，旧 promise 随后又可能越过异步

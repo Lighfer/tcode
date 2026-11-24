@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox.js";
-import { XIcon } from "lucide-react";
+import { FolderIcon, GlobeIcon, SquareTerminalIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog.js";
 import { TID_CONFIRM_DIALOG_CONFIRM } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -33,6 +43,16 @@ export function ConfirmDialogHost() {
   );
   const pendingRequest = useConfirmDialogStore((state) => state.pendingRequest);
   const settleConfirmation = useConfirmDialogStore((state) => state.settleConfirmation);
+  const startPreparation = useConfirmDialogStore((state) => state.startPreparation);
+  const requestIdentity = pendingRequest?.resolve;
+  const prepareMountedContent = useCallback(
+    (content: HTMLDivElement | null) => {
+      // 原来先扫描整批会话才弹框；外层 effect 又早于 Radix Portal 的内容挂载。
+      // 由实际弹窗 DOM 启动检查，确保用户先看到可取消的检查状态。
+      if (content && requestIdentity) startPreparation(requestIdentity);
+    },
+    [requestIdentity, startPreparation],
+  );
 
   const settleChoice = useConfirmDialogStore((state) => state.settleChoice);
 
@@ -48,12 +68,17 @@ export function ConfirmDialogHost() {
     request: typeof displayedRequest;
     checked: boolean;
   }>({ request: undefined, checked: false });
+  // 勾选只属于本次请求，关闭后再次打开不能沿用上次的风险确认。
+  const checkboxChecked =
+    checkboxSelection.request === displayedRequest && checkboxSelection.checked;
   const open = Boolean(pendingRequest);
   const isAutomationConfirmation = displayedRequest?.presentation === "automation-confirmation";
+  const isYoloConfirmation = displayedRequest?.presentation === "yolo-confirmation";
   const confirmLabel =
     displayedRequest?.confirmLabel ?? intl.formatMessage({ id: "common.confirm" });
   const cancelLabel = displayedRequest?.cancelLabel ?? intl.formatMessage({ id: "common.cancel" });
   const compact = displayedRequest?.compact === true;
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -71,7 +96,7 @@ export function ConfirmDialogHost() {
   }, [settleConfirmation]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || isYoloConfirmation) {
       return;
     }
 
@@ -98,11 +123,95 @@ export function ConfirmDialogHost() {
     return () => {
       window.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [open, settleConfirmation, displayedRequest]);
+  }, [open, isYoloConfirmation, settleConfirmation, displayedRequest]);
+
+  if (isYoloConfirmation) {
+    return (
+      <AlertDialog open={open} onOpenChange={handleOpenChange}>
+        <AlertDialogContent
+          ref={prepareMountedContent}
+          data-testid="yolo-confirmation-dialog"
+          className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto bg-popover p-4 shadow-md sm:p-5"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            cancelRef.current?.focus();
+          }}
+        >
+          <AlertDialogHeader className="gap-2">
+            <AlertDialogTitle className="flex items-center gap-3">
+              <TriangleAlertIcon className="size-5 shrink-0" aria-hidden="true" />
+              {displayedRequest?.title}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="leading-relaxed sm:leading-6">
+              {intl.formatMessage({ id: "mode.yoloConfirmation.description" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <ul className="divide-y divide-border rounded-xl bg-surface px-3">
+            {(
+              [
+                ["files", FolderIcon, "text-icon-blue"],
+                ["commands", SquareTerminalIcon, "text-foreground-subtle"],
+                ["network", GlobeIcon, "text-icon-blue"],
+              ] as const
+            ).map(([category, Icon, iconColor]) => (
+              <li key={category} className="flex items-center gap-3 py-2">
+                <Icon className={cn("size-5 shrink-0", iconColor)} aria-hidden="true" />
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-ui-base font-semibold">
+                    {intl.formatMessage({ id: `mode.yoloConfirmation.${category}` })}
+                  </p>
+                  <p className="text-ui-base text-foreground-subtle sm:text-ui-sm">
+                    {intl.formatMessage({ id: `mode.yoloConfirmation.${category}.description` })}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="text-ui-base leading-relaxed text-foreground-subtle sm:text-ui-sm sm:leading-5">
+            {intl.formatMessage({ id: "mode.yoloConfirmation.risk" })}
+          </p>
+          <label className="flex cursor-pointer items-start gap-2 text-ui-base leading-relaxed text-foreground">
+            <Checkbox
+              data-testid="yolo-confirmation-risk"
+              className="mt-1"
+              checked={checkboxChecked}
+              onCheckedChange={(value) =>
+                setCheckboxSelection({ request: displayedRequest, checked: value === true })
+              }
+            />
+            <span>{intl.formatMessage({ id: "mode.yoloConfirmation.acknowledgement" })}</span>
+          </label>
+          <AlertDialogFooter className="grid grid-cols-2 gap-3 sm:flex sm:gap-2">
+            <AlertDialogCancel
+              ref={cancelRef}
+              variant="secondary"
+              size="lg"
+              className="h-auto min-h-11 whitespace-normal px-4 sm:h-9 sm:min-h-0 sm:whitespace-nowrap"
+              data-testid="yolo-confirmation-cancel"
+              onClick={() => settleConfirmation(false)}
+            >
+              {intl.formatMessage({ id: "common.cancel" })}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              size="lg"
+              className="h-auto min-h-11 whitespace-normal px-4 sm:h-9 sm:min-h-0 sm:whitespace-nowrap"
+              data-testid="yolo-confirmation-confirm"
+              disabled={!checkboxChecked}
+              onClick={handleConfirm}
+            >
+              {intl.formatMessage({ id: "mode.yoloConfirmation.confirm" })}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
+        ref={prepareMountedContent}
         data-testid={displayedRequest?.testId}
         data-confirm-intent={displayedRequest?.intent}
         showCloseButton={false}
@@ -203,6 +312,7 @@ export function ConfirmDialogHost() {
               // 普通确认沿用主按钮；仅显式声明 destructive 的不可恢复动作使用危险色。
               variant={displayedRequest?.confirmVariant ?? "default"}
               size={"lg"}
+              disabled={displayedRequest?.confirmDisabled}
               data-testid={TID_CONFIRM_DIALOG_CONFIRM}
               onClick={handleConfirm}
               className={cn(

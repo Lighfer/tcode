@@ -17,6 +17,7 @@ import {
   resolvePluginDisplayName,
   TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID,
 } from "@tcode/shared";
+import { isExtensionEngineCompatible } from "@tcode/shared/extension-host";
 import { DEFAULT_MARKETPLACE_ID } from "@/settings/recommendedPlugins.js";
 import { pluginSearchMatches } from "@/settings/pluginSearch.js";
 import { isUserFacingPlugin } from "@/settings/internalPluginVisibility.js";
@@ -79,13 +80,38 @@ export function isPluginUpdatePending(
 }
 
 /**
+ * 目录最新版带扩展且当前宿主版本不兼容时阻止安装/更新。
+ * 没有扩展摘要时不阻断，交给扩展进程加载后判定版本兼容性。
+ */
+export function isExtensionIncompatible(
+  listing: Pick<TCodePluginStoreListing, "extensionSummary"> | undefined,
+): boolean {
+  const range = listing?.extensionSummary?.engines.zcode;
+  return range !== undefined && !isExtensionEngineCompatible(range);
+}
+
+/** 未安装条目需要先升级 TCode 才能安装；卡片、详情页与 handleInstall 共用此判断。 */
+export function isStoreItemInstallBlocked(
+  item: Pick<StorePluginItem, "installed" | "restorable" | "listing">,
+): boolean {
+  return !item.installed && !item.restorable && isExtensionIncompatible(item.listing);
+}
+
+/** CLI 只按版本号报更新；目录最新版不兼容时 App 不提示更新。 */
+export function hasInstallableUpdate(
+  summary: Pick<TCodeInstalledPluginSummary, "updateStatus" | "listing"> | undefined,
+): boolean {
+  return isPluginUpdatePending(summary?.updateStatus) && !isExtensionIncompatible(summary?.listing);
+}
+
+/**
  * 孤立插件可能保留删除来源前的 updateStatus；若各入口只判断该缓存状态，
- * 详情页会在菜单已禁用更新时仍显示更新按钮。更新能力必须同时满足“来源存在”和“有更新”。
+ * 详情页会在菜单已禁用更新时仍显示更新按钮。更新能力必须同时满足“来源存在”和“有可装的更新”。
  */
 export function canUpdatePluginItem(
   item: Pick<StorePluginItem, "installedMeta" | "orphaned"> | null | undefined,
 ): boolean {
-  return Boolean(item && !item.orphaned && isPluginUpdatePending(item.installedMeta?.updateStatus));
+  return Boolean(item && !item.orphaned && hasInstallableUpdate(item.installedMeta));
 }
 
 export function resolveLocalizedList(

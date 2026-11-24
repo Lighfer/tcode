@@ -3,7 +3,7 @@
  */
 import { useState, useEffect, useCallback } from "react";
 import { APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL, type AppSettings } from "@tcode/shared";
-import type { ISettingService } from "@tcode/services";
+import type { IServiceAccessor, ISettingService } from "@tcode/services";
 import { useServices } from "./useServices.js";
 import { usePlatform } from "./usePlatform.js";
 
@@ -104,9 +104,28 @@ async function refreshSettingsStore(settingService: ISettingService | undefined)
   return store.inflightRefresh;
 }
 
+/**
+ * 写入指定设置服务并立即刷新该实例对应的共享快照（如设备级 Memory 设置页）。
+ */
+export async function updateSettingsAndRefreshSnapshot(params: {
+  settingService: Pick<ISettingService, "get" | "update">;
+  patch: Partial<AppSettings>;
+}): Promise<void> {
+  await params.settingService.update(params.patch);
+  await refreshSettingsStore(params.settingService as ISettingService);
+}
+
 /** 获取和更新应用设置 */
-export function useSettings() {
-  const { broadcastService, settingService, tcodeAgentService } = useServices();
+export function useSettings(
+  options: {
+    cacheKey?: string;
+    services?: Pick<IServiceAccessor, "broadcastService" | "settingService" | "tcodeAgentService">;
+  } = {},
+) {
+  const contextualServices = useServices();
+  // SettingsPage 可在远端 workspace 下挂载，本机UI偏好需显式传入 base host services 避免串写远端。
+  const { broadcastService, settingService, tcodeAgentService } =
+    options.services ?? contextualServices;
   const platform = usePlatform();
   const settingsStore = getSettingsStore(settingService);
   const [snapshot, setSnapshot] = useState<SettingsSnapshot>(settingsStore.snapshot);
@@ -144,9 +163,13 @@ export function useSettings() {
       await refresh();
       if (
         typeof patch.askUserQuestionAutoResolutionEnabled === "boolean" ||
-        typeof patch.modelIoFullRetentionEnabled === "boolean"
+        typeof patch.modelIoFullRetentionEnabled === "boolean" ||
+        typeof patch.pluginAutoRecommendationEnabled === "boolean"
       ) {
         const preferences = {
+          pluginAutoRecommendationEnabled:
+            patch.pluginAutoRecommendationEnabled ??
+            settingsStore.snapshot.settings?.pluginAutoRecommendationEnabled === true,
           askUserQuestionAutoResolutionEnabled:
             patch.askUserQuestionAutoResolutionEnabled ??
             settingsStore.snapshot.settings?.askUserQuestionAutoResolutionEnabled !== false,

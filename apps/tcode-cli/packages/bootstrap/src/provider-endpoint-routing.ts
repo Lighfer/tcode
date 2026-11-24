@@ -1,4 +1,5 @@
 import { createConfig, type ConfigResult } from "@tcode/adapters/config";
+import type { SharedTCodeCredentialStore } from "@tcode/adapters/auth";
 import { createNodeHttpClientAdapter } from "@tcode/adapters/http";
 // TCode 保留用户配置的模型地址，不接入官方套餐网关。
 const createProviderEndpointRoutingPort = (_options: unknown): ProviderEndpointRoutingPort => ({
@@ -11,10 +12,15 @@ import type { ModelProviderSourceTitle } from "./model-config.js";
 import { createProviderEndpointRoutingSourceHeaders } from "./provider-endpoint-routing-source-headers.js";
 
 const processRoutingPorts = new Map<string, ProviderEndpointRoutingPort>();
+const delegatedRoutingPorts = new WeakMap<
+  SharedTCodeCredentialStore,
+  Map<string, ProviderEndpointRoutingPort>
+>();
 
 type NetworkConfig = ConfigResult["config"]["network"];
 
 export interface ResolveProcessProviderEndpointRoutingPortOptions {
+  credentialStore?: SharedTCodeCredentialStore;
   appVersion?: string;
   env?: NodeJS.ProcessEnv;
   logger: Logger;
@@ -39,7 +45,14 @@ export function resolveProcessProviderEndpointRoutingPort(
   const env = options.env ?? process.env;
   const endpointOrigin = resolveRuntimeTCodeEndpointOrigin(env);
   const key = routingRegistryKey(endpointOrigin, options.network);
-  const existing = processRoutingPorts.get(key);
+  // App-managed CLI 必须复用宿主凭据端口；不能与 standalone 的本地 Store 混用缓存。
+  let ports = processRoutingPorts;
+  if (options.credentialStore) {
+    const existing = delegatedRoutingPorts.get(options.credentialStore);
+    ports = existing ?? new Map();
+    if (!existing) delegatedRoutingPorts.set(options.credentialStore, ports);
+  }
+  const existing = ports.get(key);
   if (existing) {
     return existing;
   }
@@ -63,7 +76,7 @@ export function resolveProcessProviderEndpointRoutingPort(
         sourceTitle: options.sourceTitle,
       }),
   });
-  processRoutingPorts.set(key, port);
+  ports.set(key, port);
   return port;
 }
 

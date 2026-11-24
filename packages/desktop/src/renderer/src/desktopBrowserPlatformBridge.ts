@@ -15,6 +15,7 @@ type DesktopBrowserPlatformBridge = Pick<
   | "browserViewDetachGuest"
   | "browserViewCloseTab"
   | "browserViewReportResidency"
+  | "browserViewPromoteDraftTabs"
   | "browserViewSuspendReady"
   | "browserViewEnsureResident"
   | "browserViewRestoreTabs"
@@ -24,6 +25,7 @@ type DesktopBrowserPlatformBridge = Pick<
   | "getPathForFile"
   | "saveFile"
   | "printPageToPdf"
+  | "captureBrowserGuestPage"
 >;
 
 // Rebase 集成：browser bridge 若继续内联在 renderer 入口，会让入口越过 max-lines 门禁。
@@ -37,6 +39,9 @@ export const desktopBrowserPlatformBridge = {
   printPageToPdf: window.tcode.printPageToPdf ? () => window.tcode.printPageToPdf!() : undefined,
   onBrowserViewDownloadStarted: (handler) =>
     window.tcode.onBrowserViewDownloadStarted?.(handler) ?? (() => {}),
+  captureBrowserGuestPage: window.tcode.captureBrowserGuestPage
+    ? (payload) => window.tcode.captureBrowserGuestPage!(payload)
+    : undefined,
   browserViewLoadUrl: (payload) =>
     window.tcode.browserViewLoadUrl?.(payload) ??
     Promise.reject(new Error("Browser navigation is unavailable")),
@@ -58,6 +63,8 @@ export const desktopBrowserPlatformBridge = {
     window.tcode.browserViewCloseTab?.(payload) ?? Promise.resolve(),
   browserViewReportResidency: (payload) =>
     window.tcode.browserViewReportResidency?.(payload) ?? Promise.resolve(),
+  browserViewPromoteDraftTabs: (payload) =>
+    window.tcode.browserViewPromoteDraftTabs?.(payload) ?? Promise.resolve([]),
   browserViewSuspendReady: (payload) =>
     window.tcode.browserViewSuspendReady?.(payload) ?? Promise.resolve(),
   browserViewEnsureResident: (payload) =>

@@ -170,6 +170,7 @@ export interface SessionInfo {
     titleUpdated?: number;
     compacting?: number;
     archived?: number;
+    deleted?: number;
   };
 }
 
@@ -216,6 +217,16 @@ export type ForkCommandResult =
   | { type: "editUserQuery"; disposition: "fork"; sessionId: string };
 
 /**
+ * 数据库内 fork 的规划输入。messages 只供选择边界和改写引用：正文、文件 URL、
+ * 工具输入/输出等载荷已省略，不能用于展示或模型请求。隐藏系统提醒保留选型所需文本。
+ * build 必须同步、无 I/O，返回的 copySources 指向该快照；源记录在提交前保持不变。
+ */
+export interface ForkFromSourceInput {
+  sessionID: SessionId;
+  build(source: { session: SessionInfo; messages: MessageWithParts[] }): ForkCommitBundle;
+}
+
+/**
  * conversation fork 的唯一原子提交载荷。core 在内存完成 remap；adapter 不参与业务裁决，
  * 只保证 child/copy/goal/entries/input/parent command fact 全有或全无。
  */
@@ -223,7 +234,7 @@ export interface ForkCommitBundle {
   child: CreateSessionInput;
   messages: MessageWithParts[];
   entries: SessionEntryInfo[];
-  /** 存储复制来源（目标 ID -> 父记录 ID）；只保留旧磁盘快照，不参与模型选择。 */
+  /** 存储复制来源（目标 ID -> 父记录 ID）；用于数据库复制/旧字段保留，不参与模型选择。 */
   copySources?: { messages: Record<string, string>; parts: Record<string, string> };
   goal?: { source: SessionGoal; status: GoalStatus };
   initialInput?: {
@@ -446,6 +457,8 @@ export interface TextPart {
   text: string;
   synthetic?: boolean;
   ignored?: boolean;
+  /** assistant 块到达序号，见 docs/design/v2/model/assistant-block-order.md；旧记录缺失。 */
+  blockIndex?: number;
   time?: {
     start: number;
     end?: number;
@@ -459,6 +472,8 @@ export interface ReasoningPart {
   messageID: MessageId;
   type: "reasoning";
   text: string;
+  /** assistant 块到达序号；不放进 metadata，因为 metadata 会原样变成 providerOptions。 */
+  blockIndex?: number;
   metadata?: Record<string, unknown>;
   time: {
     start: number;
@@ -573,97 +588,8 @@ export interface CompactionPart {
   };
 }
 
-export type TimelinePartDisplay = "separator" | "worklog";
-
-export type TimelinePartStatus =
-  | "started"
-  | "completed"
-  | "failed"
-  | "interrupted"
-  | "cancelled"
-  | string;
-
-export interface TimelineModelSelection extends ModelSelection {
-  label?: string;
-}
-
-export interface TimelinePartBase {
-  id: PartId;
-  sessionID: SessionId;
-  messageID: MessageId;
-  type: "timeline";
-  display: TimelinePartDisplay;
-  status?: TimelinePartStatus;
-  anchorMessageId?: MessageId;
-  anchorTurnId?: TurnId;
-  /** 用户命令产生的 marker 查重锚点；auto/system marker 缺省。 */
-  sourceCommandId?: string;
-  /**
-   * fork copy 降级 provenance：anchor 指向未被复制的消息/父轮时，
-   * 本地 anchor 必须清空（不得参与 child 落位），原引用降级到 origin* 仅供溯源。
-   */
-  originAnchorMessageId?: MessageId;
-  originAnchorTurnId?: TurnId;
-  time?: {
-    start?: number;
-    end?: number;
-  };
-}
-
-export interface ContextCompactionTimelinePart extends TimelinePartBase {
-  timelineType: "context_compaction";
-  operationId: string;
-  trigger: CompactTrigger;
-  phase?: CompactPhase;
-  compactReason?: CompactReason;
-  boundaryId?: string;
-  summaryMessageId?: MessageId;
-  preCompactTokenCount?: number;
-  postCompactTokenCount?: number;
-  truePostCompactTokenCount?: number;
-  attempt?: number;
-  maxAttempts?: number;
-  reason?: string;
-}
-
-export interface GoalVerificationTimelinePart extends TimelinePartBase {
-  timelineType: "goal_verification";
-  targetId: string;
-  verificationId: string;
-  goalIteration?: number;
-  verification?: {
-    passed: boolean;
-    reason: string;
-    nextAction?: string | null;
-  };
-}
-
-export interface SessionForkTimelinePart extends TimelinePartBase {
-  timelineType: "session_fork";
-  parentSessionId: SessionId;
-  targetMessageId: MessageId;
-  targetCheckpointId?: string;
-  restoredFileCount?: number;
-}
-
-export interface ModelChangeTimelinePart extends TimelinePartBase {
-  timelineType: "model_change";
-  fromModel?: TimelineModelSelection;
-  /** 回滚再升级后模型配置可缺失；不能因此丢掉整条历史内容。 */
-  toModel?: TimelineModelSelection & { label: string };
-}
-
-export type TimelinePart =
-  | ContextCompactionTimelinePart
-  | GoalVerificationTimelinePart
-  | SessionForkTimelinePart
-  | ModelChangeTimelinePart;
-
-export type TimelinePartDraft = TimelinePart extends infer Part
-  ? Part extends TimelinePart
-    ? Omit<Part, "id" | "messageID" | "sessionID" | "type">
-    : never
-  : never;
+import type { TimelinePart } from "./session-timeline.port.js";
+export * from "./session-timeline.port.js";
 
 export interface SubtaskPart {
   id: PartId;
@@ -777,8 +703,13 @@ export interface ToolPart {
   messageID: MessageId;
   type: "tool";
   callID: string;
-  /** 同一 assistant 内本地工具的声明序号；旧记录可缺失，不能用落盘顺序代替。 */
+  /** 旧记录的本地工具声明序号；新记录改写 blockIndex，读取保留给旧数据。 */
   declarationIndex?: number;
+  /**
+   * assistant 块到达序号，与 text / reasoning part 共用；重试新建的 part 沿用同一序号。
+   * 每次写入都必须带上：savePart 冲突更新整体替换 data，漏写一次这条消息就静默按旧数据排序。
+   */
+  blockIndex?: number;
   tool: string;
   state: ToolState;
   metadata?: Record<string, unknown>;
@@ -798,6 +729,8 @@ export type MessagePart =
   | SnapshotPart
   | PatchPart
   | ToolPart;
+
+export * from "./session-block-order.js";
 
 export interface MessageWithParts {
   info: MessageInfo;
@@ -1075,7 +1008,6 @@ export interface UsageStorePort {
   recordModelUsage(input: ModelUsageRecord): Promise<void>;
   upsertTurnUsage(input: TurnUsageRecord): Promise<void>;
   upsertToolUsage(input: ToolUsageRecord): Promise<void>;
-  pruneUsage(input?: { beforeTime?: number }): Promise<void>;
   queryAppUsage(input: AppUsageQueryInput): Promise<AppUsageQueryResult>;
   queryTaskUsage(input: TaskUsageQueryInput): Promise<TaskUsageQueryResult>;
 }
@@ -1090,7 +1022,21 @@ export interface LocalSettingStorePort {
   }): CollaborationMode | Promise<CollaborationMode>;
 }
 
+import type { SessionDeletionSnapshot } from "./session-deletion.port.js";
+export * from "./session-deletion.port.js";
+
 export interface SessionStorePort {
+  inspectSessionDeletion?(sessionID: SessionId): Promise<SessionDeletionSnapshot>;
+  beginSessionDeletion?(
+    sessionID: SessionId,
+    revision: string,
+    operationId: string,
+    retained: Array<{ sessionId: SessionId; artifactId: string }>,
+  ): Promise<void>;
+  completeSessionDeletion?(sessionID: SessionId): Promise<void>;
+  registerSessionRuntime?(sessionID: SessionId): Promise<void>;
+  unregisterSessionRuntime?(sessionID: SessionId): Promise<void>;
+  assertSessionNotDeleting?(sessionID: SessionId): Promise<void>;
   createSession(input: CreateSessionInput): Promise<SessionInfo>;
   /** legacy 兼容原语；V4 stable/compact-edit fork 禁止调用，统一走 commitForkBundle。 */
   createForkedSessionWithMetadata?(
@@ -1099,6 +1045,8 @@ export interface SessionStorePort {
   ): Promise<SessionInfo>;
   /** V4 stable/compact-edit fork 的唯一事务入口。legacy workspace fork 不调用。 */
   commitForkBundle?(bundle: ForkCommitBundle): Promise<SessionInfo>;
+  /** 在同一写事务内读取轻量快照、同步规划、批量复制并提交 fork。 */
+  commitForkFromSource?(input: ForkFromSourceInput): Promise<SessionInfo>;
   commitSharedContextImportBundle?(bundle: SharedContextImportCommitBundle): Promise<SessionInfo>;
   /** 同一会话的消息及正文在一个无 await 的事务内按顺序写入。 */
   commitMessageBundle?(bundle: MessageCommitBundle): Promise<void>;

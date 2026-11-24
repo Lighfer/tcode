@@ -11,6 +11,7 @@ export function buildRuntimeProviderRequestMessages(
   input: {
     entries: readonly RuntimeMessageEntry[];
     applyCacheControl?: boolean;
+    skipCacheWrite?: boolean;
     model: Model;
   },
 ): ProviderRequestMessageProjectionResult {
@@ -18,8 +19,7 @@ export function buildRuntimeProviderRequestMessages(
   return buildProviderRequestMessages({
     ...input,
     useMidConversationSystem,
-    foldRemindersIntoToolResults:
-      input.model.requestCapabilities?.foldRemindersIntoToolResults === true,
+    ...requestCapabilityProjectionOptions(input.model),
   });
 }
 
@@ -31,4 +31,13 @@ export function shouldUseMidConversationSystem(
   return (
     config.midConversationSystem?.mode === "force" || model.properties.supportsMidConversationSystem
   );
+}
+
+/** 模型请求能力到投影参数的唯一推导：普通请求与 compact 的记录投影共用，避免两处各自读取漏掉新开关。 */
+export function requestCapabilityProjectionOptions(model: Pick<Model, "requestCapabilities">) {
+  const capabilities = model.requestCapabilities;
+  return {
+    foldRemindersIntoToolResults: capabilities?.foldRemindersIntoToolResults === true,
+    dropReasoningOnlyOrBlankAssistants: capabilities?.dropReasoningOnlyOrBlankAssistants === true,
+  };
 }

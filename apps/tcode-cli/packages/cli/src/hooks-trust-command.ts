@@ -128,6 +128,19 @@ function looksLikeWorkspaceIdentity(value: string): boolean {
   return /^(?:local|remote|ssh|container|wsl):/u.test(value);
 }
 
+/**
+ * 提示命令里的 `--workspace` 参数。受管 worktree 的 workspaceIdentity 是 Trust identity（源仓库路径），
+ * 直接回填会让后续 grant 去审核源仓库的 bundle；本地路径一律回填当前 workspacePath，远程 identity 原样。
+ */
+export function workspaceTrustCommandArgument(status: {
+  workspaceIdentity: string;
+  workspacePath: string;
+}): string {
+  return looksLikeWorkspaceIdentity(status.workspaceIdentity)
+    ? status.workspaceIdentity
+    : status.workspacePath;
+}
+
 function formatHuman(status: WorkspaceHookTrustCliStatus, action: string): string {
   const lines = [
     `Workspace Hook Trust (${action})`,
@@ -148,9 +161,9 @@ function formatHuman(status: WorkspaceHookTrustCliStatus, action: string): strin
   if (status.reasonCode === "workspace_hooks_pending_trust" && status.bundleDigest) {
     lines.push(
       "Pretrust exact declarations with:",
-      `  tcode hooks trust grant --workspace ${quote(status.workspaceIdentity)} --hook-digest <sha256>`,
+      `  tcode hooks trust grant --workspace ${quote(workspaceTrustCommandArgument(status))} --hook-digest <sha256>`,
       "Or trust every currently enabled declaration in this exact bundle with:",
-      `  tcode hooks trust grant --workspace ${quote(status.workspaceIdentity)} --all-current --bundle-digest ${status.bundleDigest}`,
+      `  tcode hooks trust grant --workspace ${quote(workspaceTrustCommandArgument(status))} --all-current --bundle-digest ${status.bundleDigest}`,
     );
   }
   if (status.reasonCode === "workspace_hooks_trust_store_corrupt") {
@@ -175,4 +188,58 @@ function isAction(value: string): value is "status" | "review" | "grant" | "revo
 function fail(ctx: RunContext, message: string): number {
   ctx.stderr.write(`${message}\n${USAGE}`);
   return 1;
+}
+
+const HEADLESS_WORKSPACE_HOOK_BLOCK_REASONS = [
+  "workspace_hooks_pending_trust",
+  "workspace_hooks_require_trust_capable_host",
+  "workspace_hooks_feature_disabled",
+] as const;
+type HeadlessWorkspaceHookBlockReason = (typeof HEADLESS_WORKSPACE_HOOK_BLOCK_REASONS)[number];
+
+export async function resolveHeadlessWorkspaceHookTrustDiagnostic(input: {
+  events: readonly unknown[];
+  inspectWorkspaceHookTrust?: Inspect;
+  userConfigPath?: string;
+  workingDirectory: string;
+}) {
+  let reasonCode: HeadlessWorkspaceHookBlockReason | undefined;
+  for (const event of input.events) {
+    if (!event || typeof event !== "object") continue;
+    const value = event as {
+      type?: string;
+      payload?: { errorCode?: string; descriptor?: { sourceKind?: string } };
+    };
+    if (value.type !== "hook_run_blocked" || value.payload?.descriptor?.sourceKind !== "project") {
+      continue;
+    }
+    const errorCode = value.payload.errorCode;
+    if (HEADLESS_WORKSPACE_HOOK_BLOCK_REASONS.some((candidate) => candidate === errorCode)) {
+      reasonCode = errorCode as HeadlessWorkspaceHookBlockReason;
+      break;
+    }
+  }
+  if (!reasonCode || !input.inspectWorkspaceHookTrust) return undefined;
+  const status = await input.inspectWorkspaceHookTrust({
+    workspacePath: input.workingDirectory,
+    ...(input.userConfigPath ? { userConfigPath: input.userConfigPath } : {}),
+  });
+  return { ...status, reasonCode };
+}
+
+export function writeHeadlessWorkspaceHookTrustDiagnostic(
+  ctx: RunContext,
+  status: WorkspaceHookTrustCliStatus,
+): void {
+  ctx.stderr.write(
+    [
+      `Workspace Hooks skipped: ${status.reasonCode}`,
+      `workspace: ${status.workspaceIdentity}`,
+      `bundle: ${status.bundleDigest ?? "none"}`,
+      ...status.items
+        .filter((item) => item.configuredEnabled && item.trustState !== "trusted_persistent")
+        .map((item) => `pending digest: ${item.hookDeclarationDigest}`),
+      `Review with: tcode hooks trust review --workspace ${quote(workspaceTrustCommandArgument(status))}`,
+    ].join("\n") + "\n",
+  );
 }

@@ -1,6 +1,8 @@
+import { refreshWorkspaceTrustAdmission } from "./mcp.js";
+import { pendingInputTargetTurnId, persistSessionInputUpdates } from "./steering-edit-lock.js";
 import { acceptSubmissionModelSelection } from "./submission-model-selection.js";
 import { createTurnInProgressError } from "../helpers/turn-in-progress-error.js";
-import { parseRuntimeInputPresentation } from "@tcode/contracts";
+import { PLUGIN_DISCOVERY_INPUT, parseRuntimeInputPresentation } from "@tcode/contracts";
 import {
   unpublishedPermissionGrants,
   recoverPendingPermissionGrant,
@@ -465,6 +467,15 @@ export function hasInlineGuidePendingInput(
 }
 
 /**
+ * 用户亲手 steer 进来的输入。协调者、信箱、工具跟进也走 steer，它们不算。
+ * 入队时和取出时共用这一个判据；取出后写进历史的 metadata 在带附件或 source 时不留标记，
+ * 所以不能从历史反推。
+ */
+function isUserSteer(input: Pick<PendingTurnInput, "inputPresentation">): boolean {
+  return input.inputPresentation === "user_steer";
+}
+
+/**
  * 当前 product turn 被 stop/interrupted，或 FIFO barrier 阻止安全 inline 时，把尚未消费的
  * guide 原地改投普通 queue。正常可消费的 text-only guide 仍在当前 active turn 内续跑。
  */
@@ -518,17 +529,6 @@ export async function fallbackPendingGuidesToQueue(
   return changed;
 }
 
-async function pendingInputTargetTurnId(
-  runtime: AgentRuntimeInternal,
-  pendingInputId: string,
-): Promise<TurnId | undefined> {
-  const active = runtime.activeTurn?.pendingInputs.find((item) => item.id === pendingInputId);
-  if (active) return active.turnId;
-  const projection = await runtime.rebuildProjection();
-  return projection.pendingSteerInputs.find((item) => item.pendingInputId === pendingInputId)
-    ?.targetTurnId;
-}
-
 async function appendPendingInputDispatch(
   runtime: AgentRuntimeInternal,
   options: {
@@ -570,16 +570,6 @@ async function settleRemovedSessionInput(
   });
 }
 
-async function persistSessionInputUpdates(
-  runtime: AgentRuntimeInternal,
-  updates: Array<{ id: string; text?: string; queuePosition?: number }>,
-): Promise<void> {
-  await runtime.sessionStore?.updateSessionInputs?.({
-    sessionID: runtime.sessionId,
-    updates,
-  });
-}
-
 export async function reservePendingInputById(
   this: AgentRuntimeInternal,
   options: {
@@ -588,7 +578,12 @@ export async function reservePendingInputById(
     traceContext: TraceContext;
   },
 ): Promise<boolean> {
-  if (this.permissionFullAccessPending || this.pendingInputReservations.has(options.pendingInputId))
+  // 编辑锁与 reservation 互斥：冻结项不能被立即发送或自动续跑提升。
+  if (
+    this.permissionFullAccessPending ||
+    this.pendingInputReservations.has(options.pendingInputId) ||
+    this.pendingInputEditLocks.has(options.pendingInputId)
+  )
     return false;
   if (unpublishedPermissionGrants.has(this)) await recoverPendingPermissionGrant(this);
   const targetTurnId = await pendingInputTargetTurnId(this, options.pendingInputId);
@@ -596,7 +591,8 @@ export async function reservePendingInputById(
   if (
     !targetTurnId ||
     this.permissionFullAccessPending ||
-    this.pendingInputReservations.has(options.pendingInputId)
+    this.pendingInputReservations.has(options.pendingInputId) ||
+    this.pendingInputEditLocks.has(options.pendingInputId)
   )
     return false;
   this.pendingInputReservations.set(options.pendingInputId, options.reservationId);
@@ -680,6 +676,8 @@ export async function removePendingInputById(
 ): Promise<boolean> {
   const reservationId = this.pendingInputReservations.get(options.pendingInputId);
   if (reservationId && reservationId !== options.reservationId) return false;
+  // 冻结项只能由编辑提交或解锁改变；单项删除不得越过编辑锁。
+  if (this.pendingInputEditLocks.has(options.pendingInputId)) return false;
   const activeTurn = this.activeTurn;
   const index =
     activeTurn?.pendingInputs.findIndex(
@@ -777,6 +775,13 @@ export async function clearAllPendingInputs(
   traceContext: TraceContext,
 ): Promise<number> {
   let cleared = 0;
+  // 「清空队列并发送」是用户对全部已确认项的显式处置，冻结项一并删除；发起编辑端从投影
+  // 看到项不存在后进入失效态。
+  // Bug 根因：曾在开头一次性清空锁表，丢弃事件写入失败时项仍留在投影（仍显示锁），
+  // runtime 却已无锁：解除返回 false、删除守卫失效。锁与项同生同灭：只在丢弃事件写入后删除。
+  const releaseLocks = (pendingInputIds: readonly string[]) => {
+    for (const pendingInputId of pendingInputIds) this.pendingInputEditLocks.delete(pendingInputId);
+  };
   const activeTurn = this.activeTurn;
   if (activeTurn && activeTurn.pendingInputs.length > 0) {
     for (const item of activeTurn.pendingInputs) {
@@ -798,6 +803,7 @@ export async function clearAllPendingInputs(
       },
     );
     await this.appendEvent(event, traceContext);
+    releaseLocks(removed.map((item) => item.id));
   }
   const projection = await this.rebuildProjection();
   const heldByTurn = new Map<TurnId, PendingSteerInputInfo[]>();
@@ -825,86 +831,17 @@ export async function clearAllPendingInputs(
       },
     );
     await this.appendEvent(event, traceContext);
+    releaseLocks(group.map((item) => item.pendingInputId));
   }
   return cleared;
 }
 
-/**
- * （v4 queue 单项编辑）：按 id 替换某排队输入的文本，重发 TurnSteerQueued（同 id）。
- * v4 reducer 的 onTurnSteerQueued 对同 id 原地更新（保位）。未命中 / 无 active turn → false。
- */
-export async function editPendingInputById(
-  this: AgentRuntimeInternal,
-  options: {
-    pendingInputId: string;
-    newText: string;
-    traceContext: TraceContext;
-  },
-): Promise<boolean> {
-  const activeTurn = this.activeTurn;
-  const pendingInput = activeTurn?.pendingInputs.find((item) => item.id === options.pendingInputId);
-  if (!activeTurn || !pendingInput) {
-    // held 回落：held 项只在事件日志/投影，经投影定位后
-    // 重发同 id TurnSteerQueued（v4 reducer 原地更新，保位）。
-    const projection = await this.rebuildProjection();
-    const held = projection.pendingSteerInputs.find(
-      (item) => item.pendingInputId === options.pendingInputId,
-    );
-    if (!held) return false;
-    await persistSessionInputUpdates(this, [{ id: held.pendingInputId, text: options.newText }]);
-    const event = createSessionEvent(
-      SessionEventType.TurnSteerQueued,
-      this.sessionId,
-      {
-        pendingInputId: held.pendingInputId,
-        input: options.newText,
-        inputPreview: previewInput(options.newText),
-        inputSize: measureUtf8Bytes(options.newText),
-        ...(held.commandKind ? { commandKind: held.commandKind } : {}),
-        ...(held.intent ? { intent: held.intent } : {}),
-        ...(held.toolDisallowlist ? { toolDisallowlist: held.toolDisallowlist } : {}),
-        ...(held.automationId ? { automationId: held.automationId } : {}),
-        queueLength: projection.pendingSteerInputs.length,
-        targetTurnId: held.targetTurnId,
-      },
-      {
-        traceId: options.traceContext.traceId,
-        turnId: held.targetTurnId,
-      },
-    );
-    await this.appendEvent(event, options.traceContext);
-    return true;
-  }
-  await persistSessionInputUpdates(this, [{ id: pendingInput.id, text: options.newText }]);
-  pendingInput.input = options.newText;
-  const event = createSessionEvent(
-    SessionEventType.TurnSteerQueued,
-    this.sessionId,
-    {
-      pendingInputId: pendingInput.id,
-      queryId: pendingInput.queryId,
-      input: options.newText,
-      inputPreview: previewInput(options.newText),
-      inputSize: measureUtf8Bytes(options.newText),
-      ...(pendingInput.commandKind ? { commandKind: pendingInput.commandKind } : {}),
-      ...(pendingInput.delivery ? { delivery: pendingInput.delivery } : {}),
-      ...(pendingInput.inputPresentation
-        ? { inputPresentation: pendingInput.inputPresentation }
-        : {}),
-      ...(pendingInput.intent ? { intent: pendingInput.intent } : {}),
-      ...(pendingInput.toolDisallowlist ? { toolDisallowlist: pendingInput.toolDisallowlist } : {}),
-      ...(pendingInput.automationId ? { automationId: pendingInput.automationId } : {}),
-      queueLength: activeTurn.pendingInputs.length,
-      targetTurnId: activeTurn.turnId,
-    },
-    {
-      traceId: activeTurn.traceContext.traceId,
-      turnId: activeTurn.turnId,
-    },
-  );
-  await this.appendEvent(event, options.traceContext);
-  return true;
-}
+export {
+  editPendingInputById,
+  getPendingInputEditLock,
+  lockPendingInputEdit,
+  releasePendingInputEdit,
+} from "./steering-edit-lock.js";
 
 /**
  * （v4 queue 重排）：把 pendingInputId 移到 beforePendingInputId 之前（null = 移到队尾），
@@ -918,6 +855,7 @@ export async function reorderPendingInput(
     traceContext: TraceContext;
   },
 ): Promise<boolean> {
+  if (this.pendingInputEditLocks.has(options.pendingInputId)) return false;
   const activeTurn = this.activeTurn;
   const fromIndexActive =
     activeTurn?.pendingInputs.findIndex((item) => item.id === options.pendingInputId) ?? -1;
@@ -1290,11 +1228,15 @@ async function drainPendingInputUnlocked(
   return {
     injectedMessageIds: messageIds,
     ...(pendingInput.intent ? { intent: pendingInput.intent } : {}),
+    pluginDiscoveryUi: pendingInputs.every(
+      (item) => item.intent?.[PLUGIN_DISCOVERY_INPUT] === true,
+    ),
     latestMessageId: messageIds.at(-1),
     pendingInputIds,
     queryIds,
     runtimeEntries,
     ...(toolDisallowlist.length > 0 ? { toolDisallowlist } : {}),
+    userSteered: pendingInputs.some(isUserSteer),
   };
 }
 
@@ -1412,4 +1354,3 @@ export async function discardPersistedPendingSteerInputs(
 
   return pendingInputs.length;
 }
-import { refreshWorkspaceTrustAdmission } from "./mcp.js";

@@ -26,6 +26,7 @@ export function ProjectTaskList({
   onSelectTask,
   sortBy = "updated",
   initialVisibleCount = PROJECT_TASK_PAGE_SIZE,
+  renameOnDoubleClick = true,
 }: {
   snapshot: ProjectSourceSnapshot;
   tasks: ProjectTask[];
@@ -34,6 +35,7 @@ export function ProjectTaskList({
   activeTaskId: string | null;
   sortBy?: "created" | "updated";
   initialVisibleCount?: number;
+  renameOnDoubleClick?: boolean;
   onSelectTask(path: string, taskId: string, identity?: string, expectedUnreadAt?: number): void;
 }) {
   const { intl } = useTCodeIntl();
@@ -119,6 +121,7 @@ export function ProjectTaskList({
               showFooter={false}
               showEmptyState={false}
               allowProjectDrag
+              renameOnDoubleClick={renameOnDoubleClick}
               readOnlyReason={
                 !snapshot.online || snapshot.error
                   ? intl.formatMessage({ id: "project.offline" })

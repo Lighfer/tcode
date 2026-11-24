@@ -1,3 +1,6 @@
+import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeAgentService } from "@/hooks/useTCodeAgentService.js";
+import { toast } from "@/components/ui/toast.js";
 import {
   applyComposerPermissionGrant,
   reconcileComposerPermissionMode,
@@ -42,6 +45,7 @@ import {
   type V4ComposerDraft,
 } from "@/v4/composer/composerDraftStore.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
+import { isComposerEditScopeId } from "@/composer-edit-mode/contract.js";
 import { resolveFallbackDraftSelection } from "@/v4/composer/onlineModelFallback.js";
 import { readWorkspaceModelFallbackChain } from "@/lib/modelFallbackSettings.js";
 import { logger } from "@/logger.js";
@@ -115,14 +119,24 @@ export interface DraftConfigControl {
   captureAcceptedPermissionModeSelection: (
     selection: ComposerDraftConfig["permissionModeSelection"],
   ) => () => void;
-  handleDraftSelectModel: (modelProvider: string, model: string) => void;
+  handleDraftSelectModel: (modelProvider: string, model: string, reasoningLevel?: string) => void;
   handleDraftSelectThought: (thought: string) => void;
   handleDraftSwitchMode: (mode: string) => void;
+  /** composer 编辑提交已结算：退出编辑态回到原草稿时保留编辑态的模型与 mode（Plan 不保留）。 */
+  keepEditConfigOnExit: (editScopeId: string) => void;
   /** 只消费同一预热session的新权限授予事实，不把首次快照当作新授权。 */
   observeDraftPermissionGrant: (
     sourceSessionId: string,
     config: Partial<SessionConfigState>,
   ) => void;
+}
+
+interface ComposerState {
+  scopeKey: string;
+  observedPermission?: { sourceSessionId: string; interactionId?: string };
+  draft: V4ComposerDraft;
+  /** edit = composer 编辑态的 edit scope：内容与配置由进入编辑态时预填，不跟随 Session 快照。 */
+  initialization: "new-task" | "session" | "edit";
 }
 
 export function useDraftConfigControl(params: {
@@ -139,7 +153,10 @@ export function useDraftConfigControl(params: {
   /** provider registry 已通过 renderer readiness 门禁后才允许拉起 Agent。 */
   agentStartupAllowed?: boolean;
   modelSelectionService: IModelSelectionService | null;
+  /** composer 编辑态：草稿切到该 Session 的 edit scope，原草稿留在原 scope 不动。 */
+  editScopeId?: string | null;
 }): DraftConfigControl {
+  const { intl } = useTCodeIntl();
   const {
     workspacePath,
     workspaceIdentity,
@@ -150,15 +167,30 @@ export function useDraftConfigControl(params: {
     sessionConfig,
     agentStartupAllowed = true,
     modelSelectionService,
+    editScopeId = null,
   } = params;
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const displayProvider = provider ?? TCODE_AGENT_PROVIDER;
+  const agentService = useTCodeAgentService(workspacePath, null, workspaceIdentity);
+  useEffect(() => {
+    const subscription = agentService.onDynamicPluginStartupDegraded({
+      workspacePath,
+      workspaceIdentity,
+    })(() => {
+      toast(intl.formatMessage({ id: "plugins.startupTimeout" }), {
+        variant: "warning",
+        durationMs: 10_000,
+        dedupeKey: `plugins-startup:${workspaceKey}`,
+      });
+    });
+    return () => subscription.dispose();
+  }, [agentService, intl, workspacePath, workspaceIdentity, workspaceKey]);
   const tcodeSessionService = useTCodeSessionService(workspacePath, null, workspaceIdentity);
   const { settings: sharedSettings } = useSettings();
   const appFollowupMode = resolveAppFollowupMode(sharedSettings);
-  const scopeId = sessionId ?? newTaskScopeId;
+  const scopeId = sessionId === null ? newTaskScopeId : (editScopeId ?? sessionId);
   const scopeKey = JSON.stringify([workspaceKey, scopeId]);
-  const loadedScope = useMemo(
+  const loadedScope = useMemo<ComposerState>(
     () => ({
       scopeKey,
       observedPermission: undefined as
@@ -168,11 +200,38 @@ export function useDraftConfigControl(params: {
         text: "",
         updatedAt: 0,
       },
+      initialization: isComposerEditScopeId(scopeId)
+        ? "edit"
+        : sessionId === null
+          ? "new-task"
+          : "session",
     }),
     [scopeKey],
   );
   const [storedState, setStoredState] = useState(loadedScope);
-  let currentState = storedState.scopeKey === scopeKey ? storedState : loadedScope;
+  // 进入 composer 编辑态前的原 scope 状态：退出编辑态回到原 scope 时沿用进入前状态。
+  const suspendedStateRef = useRef<ComposerState | null>(null);
+  const suspended = suspendedStateRef.current;
+  const keptEditScopeKeyRef = useRef<string | null>(null);
+  let currentState: ComposerState =
+    storedState.scopeKey === scopeKey
+      ? storedState
+      : storedState.initialization === "edit" && suspended?.scopeKey === scopeKey
+        ? {
+            ...suspended,
+            draft: withKeptEditConfig(
+              loadedScope.draft.updatedAt > 0 ? loadedScope.draft : suspended.draft,
+              keptEditScopeKeyRef.current === storedState.scopeKey ? storedState.draft : null,
+            ),
+          }
+        : loadedScope;
+  if (
+    storedState.scopeKey !== scopeKey &&
+    currentState.initialization === "edit" &&
+    storedState.initialization !== "edit"
+  ) {
+    suspendedStateRef.current = storedState;
+  }
   let draft = currentState.draft;
   const modelSelectionRead = useModelSelectionServiceView(
     modelSelectionService,
@@ -185,7 +244,11 @@ export function useDraftConfigControl(params: {
   const modelSelectionView =
     modelSelectionRead.state.status === "ready" ? modelSelectionRead.state.view : null;
   const initializeAsNewTask = sessionId === null || draft.initializeFromNewTask === true;
-  if (!draft.mode && (initializeAsNewTask ? modelSelectionView !== null : sessionConfig != null)) {
+  if (
+    !draft.mode &&
+    currentState.initialization !== "edit" &&
+    (initializeAsNewTask ? modelSelectionView !== null : sessionConfig != null)
+  ) {
     const mode = submissionModeSchema.safeParse(sessionConfig?.mode);
     // Recent 是初始化原意图，不先按旧 Provider 是否仍在候选中删掉；下一次输入读取
     // 由同一解析入口对应当前账号，或暂时留空。否则冷启动会绕过统一账号对应规则。
@@ -206,7 +269,7 @@ export function useDraftConfigControl(params: {
             modelSelection: sessionConfig?.modelSelection,
           };
   }
-  if (sessionConfig) {
+  if (sessionConfig && currentState.initialization !== "edit") {
     draft = reconcileComposerPermissionMode(draft, sessionConfig);
     draft = applyComposerPlanTransition(draft, sessionConfig.planTransition);
     draft = applyComposerPermissionGrant(draft, sessionConfig.permissionGrant);
@@ -527,13 +590,23 @@ export function useDraftConfigControl(params: {
   ]);
 
   const handleDraftSelectModel = useCallback(
-    (modelProvider: string, model: string) => {
+    (modelProvider: string, model: string, reasoningLevel?: string) => {
       const modelId = modelProvider ? `${modelProvider}/${model}` : model;
       const parsedSelection = parseModelPickerValue(modelId);
-      // 用户点击模型只确定模型身份；Reasoning 没有默认值，保持为空并等待用户选择。
-      const modelSelection = modelSelectionView
+      // 用户点击模型只确定模型身份；显式传入 reasoningLevel 时写入（会话内切档位回写草稿）。
+      const baseSelection = modelSelectionView
         ? (completeNewModelSelection(modelSelectionView, parsedSelection) ?? parsedSelection)
         : parsedSelection;
+      const normalizedThought = reasoningLevel?.trim();
+      const modelSelection = normalizedThought
+        ? {
+            ...baseSelection,
+            options: {
+              ...baseSelection.options,
+              reasoningLevel: normalizedThought,
+            },
+          }
+        : baseSelection;
       logger.debug("[v4-draft-config] select model", {
         modelProvider,
         model,
@@ -606,6 +679,15 @@ export function useDraftConfigControl(params: {
     [updateComposerDraft],
   );
 
+  const keepEditConfigOnExit = useCallback(
+    (targetEditScopeId: string) => {
+      // 只认当前仍在的 edit scope；ACK 迟到时已离开该 scope，不能改写回到的原草稿。
+      if (targetEditScopeId === scopeId && isComposerEditScopeId(scopeId))
+        keptEditScopeKeyRef.current = scopeKey;
+    },
+    [scopeId, scopeKey],
+  );
+
   return {
     modelSelectionRead,
     draftConfig,
@@ -621,7 +703,18 @@ export function useDraftConfigControl(params: {
     handleDraftSelectModel,
     handleDraftSelectThought,
     handleDraftSwitchMode,
+    keepEditConfigOnExit,
     observeDraftPermissionGrant,
+  };
+}
+
+/** 原草稿换入编辑态提交的模型与 mode；Plan、正文仍取原草稿。 */
+function withKeptEditConfig(draft: V4ComposerDraft, edit: V4ComposerDraft | null): V4ComposerDraft {
+  if (!edit) return draft;
+  return {
+    ...draft,
+    ...(edit.modelSelection ? { modelSelection: edit.modelSelection } : {}),
+    ...(edit.mode ? { mode: edit.mode } : {}),
   };
 }
 

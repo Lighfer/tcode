@@ -58,27 +58,27 @@ sequenceDiagram
 
 ### 环境变量
 
-| 变量                              | 默认值                     | 说明                                                                         |
-| --------------------------------- | -------------------------- | ---------------------------------------------------------------------------- |
-| `HUB_HOST`                        | `0.0.0.0`                  | 监听地址                                                                     |
-| `HUB_PORT`                        | `51234`                    | 监听端口                                                                     |
-| `HUB_DATA_DIR`                    | `./data`（镜像内 `/data`） | 唯一数据根目录                                                               |
-| `HUB_PUBLIC_URL`                  | 空                         | 对外地址（反向代理/域名场景）；为空时按请求 Host 与 `X-Forwarded-Proto` 推导 |
-| `HUB_WEB_DIR`                     | `<hub.mjs 所在目录>/web`   | 分享落地页构建产物目录                                                       |
-| `HUB_SHARE_TTL_DAYS`              | `30`                       | 分享有效期（天）                                                             |
-| `HUB_SHARE_MAX_ROWS`              | `20000`                    | 单次分享最大 rows 数                                                         |
-| `HUB_SHARE_MAX_PAYLOAD_MB`        | `32`                       | rows 载荷上限                                                                |
-| `HUB_SHARE_MAX_ARTIFACTS`         | `50`                       | 单次分享最大附件数                                                           |
-| `HUB_SHARE_MAX_ARTIFACT_MB`       | `32`                       | 单个附件上限                                                                 |
-| `HUB_SHARE_MAX_TOTAL_ARTIFACT_MB` | `128`                      | 附件总大小上限                                                               |
-| `HUB_ADMIN_TOKEN`                 | 空                         | 管理令牌；为空时关闭网页管理台与管理接口，设置后至少 16 个字符               |
-| `HUB_ADMIN_WEB_DIR`               | `<hub.mjs 所在目录>/admin` | 管理页构建产物目录                                                           |
-| `HUB_ADMIN_MAX_UPLOAD_MB`         | `2048`                     | 管理界面单次上传（更新源文件、插件包）的大小上限                             |
-| `HUB_CLIENT_RATE_PER_SECOND`      | `100`                      | 每个来源 IP 对控制同步与用量上报的持续速率上限（次/秒），`0` 关闭限速        |
-| `HUB_CLIENT_RATE_BURST`           | `300`                      | 上述限速的瞬时突发容量（令牌桶容量）                                         |
-| `HUB_MAX_TERMINALS`               | `10000`                    | 终端登记总数上限，`0` 不限制                                                 |
-| `HUB_USAGE_RETENTION_DAYS`        | `0`                        | 用量明细保留天数，`0` 不清理；清理只删明细，统计不受影响，不可恢复           |
-| `HUB_DEBUG`                       | 空                         | 设为 `1` 时命令行失败在原因之后附带调用堆栈；默认只输出一行原因              |
+| 变量                              | 默认值                     | 说明                                                                                        |
+| --------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------- |
+| `HUB_HOST`                        | `0.0.0.0`                  | 监听地址                                                                                    |
+| `HUB_PORT`                        | `51234`                    | 监听端口                                                                                    |
+| `HUB_DATA_DIR`                    | `./data`（镜像内 `/data`） | 唯一数据根目录                                                                              |
+| `HUB_PUBLIC_URL`                  | 空                         | 对外地址（反向代理/域名场景）；为空时按请求 Host 与 `X-Forwarded-Proto` 推导                |
+| `HUB_WEB_DIR`                     | `<hub.mjs 所在目录>/web`   | 分享落地页构建产物目录                                                                      |
+| `HUB_SHARE_TTL_DAYS`              | `30`                       | 默认分享有效期（天）；`min_ttl_ms = min(1 小时, 默认值)`、`max_ttl_ms = max(默认值, 30 天)` |
+| `HUB_SHARE_MAX_ROWS`              | `20000`                    | 单次分享最大 rows 数                                                                        |
+| `HUB_SHARE_MAX_PAYLOAD_MB`        | `32`                       | rows 载荷上限                                                                               |
+| `HUB_SHARE_MAX_ARTIFACTS`         | `50`                       | 单次分享最大附件数                                                                          |
+| `HUB_SHARE_MAX_ARTIFACT_MB`       | `32`                       | 单个附件上限                                                                                |
+| `HUB_SHARE_MAX_TOTAL_ARTIFACT_MB` | `128`                      | 附件总大小上限                                                                              |
+| `HUB_ADMIN_TOKEN`                 | 空                         | 管理令牌；为空时关闭网页管理台与管理接口，设置后至少 16 个字符                              |
+| `HUB_ADMIN_WEB_DIR`               | `<hub.mjs 所在目录>/admin` | 管理页构建产物目录                                                                          |
+| `HUB_ADMIN_MAX_UPLOAD_MB`         | `2048`                     | 管理界面单次上传（更新源文件、插件包）的大小上限                                            |
+| `HUB_CLIENT_RATE_PER_SECOND`      | `100`                      | 每个来源 IP 对控制同步与用量上报的持续速率上限（次/秒），`0` 关闭限速                       |
+| `HUB_CLIENT_RATE_BURST`           | `300`                      | 上述限速的瞬时突发容量（令牌桶容量）                                                        |
+| `HUB_MAX_TERMINALS`               | `10000`                    | 终端登记总数上限，`0` 不限制                                                                |
+| `HUB_USAGE_RETENTION_DAYS`        | `0`                        | 用量明细保留天数，`0` 不清理；清理只删明细，统计不受影响，不可恢复                          |
+| `HUB_DEBUG`                       | 空                         | 设为 `1` 时命令行失败在原因之后附带调用堆栈；默认只输出一行原因                             |
 
 非法取值（非正数、非法 URL、过短的管理令牌）在启动时直接报错，不回退默认值。`HUB_CLIENT_RATE_PER_SECOND` 与
 `HUB_MAX_TERMINALS` 须为非负整数（`0` 分别表示不限速、不限制），`HUB_CLIENT_RATE_BURST` 须为正整数；
@@ -282,7 +282,7 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 - 同一 `client_request_id` 的重放沿用首次记录的 IP；准备过期被丢弃后重新创建的记录，取新请求的 IP；确认阶段不更新。
 - IP 随分享记录一起删除（撤销、过期清理），没有单独的保留期。
 - 升级前创建的分享没有这个字段，为空，管理页不显示人名标签；不回填。
-- 预览、导入与发布响应不返回该字段；只有管理接口 `GET /admin/api/shares` 返回 `publisherIp`。
+- 预览、导入、发布与设备自助管理（`/shares/mine*`）响应都不返回该字段；只有管理接口 `GET /admin/api/shares` 返回 `publisherIp`。
 - 经反向代理访问时记录的是代理地址，与终端 IP 同一限制（见「客户端写接口的限速与终端总数上限」）。
 - 结构迁移追加一条：`ALTER TABLE shares ADD COLUMN publisher_ip TEXT`，不改写历史迁移。
 
@@ -294,25 +294,39 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 
 **接口**（错误信封的 `code` 沿用客户端已知业务码，HTTP 状态见下表）
 
-| 接口                                                | 令牌 | 说明                                                                                      |
-| --------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------- |
-| `GET /shares/capabilities`                          | 必需 | 返回 `ttl_ms`、各项上限、`schema_version: 1`、三种 `access_modes` 与允许的附件类型        |
-| `POST /shares/preparations`                         | 必需 | 以 `client_request_id` 幂等创建发布准备；同请求重放返回同一准备，已确认则直接返回分享记录 |
-| `POST /shares/preparations/{id}/artifacts`          | 必需 | `multipart/form-data`（`descriptor` JSON + `file`）上传单个附件                           |
-| `POST /shares/preparations/{id}/confirm`            | 必需 | 提交投影并完成发布，返回 `share_code`、`share_url`、`access_mode`、`expires_at`           |
-| `GET /shares/{code}/preview`                        | 可选 | 预览：`rows`、附件描述（含限时下载地址）、完整性摘要                                      |
-| `POST /shares/{code}/continuation`                  | 可选 | 导入：与预览同形，另含 `import_grant_id`，附件下载地址与导入授权同寿命                    |
-| `GET /shares/{code}/artifacts/{artifactId}?exp&sig` | 无   | 凭签名下载附件字节                                                                        |
+| 接口                                                | 令牌 | 说明                                                                                                                                                     |
+| --------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /shares/capabilities`                          | 必需 | 返回 `ttl_ms`、`min_ttl_ms`、`max_ttl_ms`、各项上限、`schema_version: 1`、`content_block_versions`、三种 `access_modes` 与允许的附件类型                 |
+| `POST /shares/preparations`                         | 必需 | 以 `client_request_id` 幂等创建发布准备，可选 `ttl_ms` 与 `source_session_id`；同请求重放返回同一准备，已确认则直接返回分享记录（已撤销返回 410 / 3218） |
+| `POST /shares/preparations/{id}/artifacts`          | 必需 | `multipart/form-data`（`descriptor` JSON + `file`）上传单个附件                                                                                          |
+| `POST /shares/preparations/{id}/confirm`            | 必需 | 提交投影并完成发布，按准备保存的 `ttl_ms`（缺省取默认值）计算有效期，返回 `share_code`、`share_url`、`access_mode`、`expires_at`                         |
+| `GET /shares/mine`                                  | 必需 | 按 `owner_id`（Bearer 令牌 SHA-256）分页列出当前设备已确认且未过期的分享（含 `active` 与 `revoked`）                                                     |
+| `PATCH /shares/mine/{shareId}`                      | 必需 | 修改本设备分享的 `access_mode` 与/或 `ttl_ms`（从当前时刻重算 `expires_at`）                                                                             |
+| `POST /shares/mine/{shareId}/revoke`                | 必需 | 幂等撤销本设备分享（置为 `revoked`，保留数据库记录与磁盘附件以便恢复）                                                                                   |
+| `POST /shares/mine/{shareId}/restore`               | 必需 | 幂等恢复本设备已撤销的分享（恢复为 `active`，不改变 `expires_at`）                                                                                       |
+| `DELETE /shares/mine/{shareId}`                     | 必需 | 永久删除本设备分享记录及磁盘附件目录，成功返回 `data: null`                                                                                              |
+| `GET /shares/{code}/preview`                        | 可选 | 预览：`rows`、附件描述（含限时下载地址）、完整性摘要                                                                                                     |
+| `POST /shares/{code}/continuation`                  | 可选 | 导入：与预览同形，另含 `import_grant_id`，附件下载地址与导入授权同寿命                                                                                   |
+| `GET /shares/{code}/artifacts/{artifactId}?exp&sig` | 无   | 凭签名下载附件字节                                                                                                                                       |
 
 - `share_url` 形如 `<对外地址>/cn/share/<code>`，分享码为 128 位随机数的 base64url。
-- 准备阶段 24 小时内未确认即过期清理；确认后有效期为 `ttl_ms`。
+- 准备阶段 24 小时内未确认即过期清理；确认后有效期为准备阶段指定的 `ttl_ms`（未指定时为配置默认 `ttl_ms`）。
+- 有效期范围（`capabilities`）：`min_ttl_ms = Math.min(3600000, ttl_ms)`，`max_ttl_ms = Math.max(ttl_ms, 30 * 86400000)`；默认配置（30 天）下范围为 1 小时至 30 天，保证满足客户端 `min_ttl_ms <= ttl_ms <= max_ttl_ms` 且包含 1 小时、1 天、7 天、30 天预设及默认 `ttl_ms`。
 - 发布顺序与校验：
-  - 准备请求：`schema_version` 不高于 1，`artifact_count` 不超过上限；
-  - 上传：`descriptor` 的类型/扩展名/MIME 必须落在允许表内，字节数与 SHA-256 必须与描述一致，
+  - 准备请求：`schema_version` 不高于 1，`artifact_count` 不超过上限；可选 `ttl_ms` 须为正整数且落在 `[min_ttl_ms, max_ttl_ms]` 内（越界返回 400 / 3203）；可选 `source_session_id` 经首尾去白后长度 1–128 字符。`ttl_ms` 与 `source_session_id` 均参与同一 `client_request_id` 的幂等一致性比对，不一致返回 400 / 3204；若对应分享已确认且处于撤销状态，重放返回 410 / 3218。
+  - 上传：若对应分享已被撤销，返回 410 / 3218（与制备、确认重放一致）；未确认的准备才允许上传，`descriptor` 的类型/扩展名/MIME 必须落在允许表内，字节数与 SHA-256 必须与描述一致，
     单个附件与总量不超过上限，同一附件 ID 重传视为覆盖；
-  - 确认：必须携带披露确认；已上传附件数必须等于声明数量；
+  - 确认：请求体不含 `ttl_ms` 与 `source_session_id`；必须携带披露确认；已上传附件数必须等于声明数量；
     `payload_sha256`（对整个确认请求体做规范化 JSON 的 SHA-256）、`projection_sha256`、
-    `artifact_set_sha256`（按附件 ID 排序后的描述集合）必须与实际内容一致；重复确认返回同一分享记录。
+    `artifact_set_sha256`（按附件 ID 排序后的描述集合）必须与实际内容一致；重复确认返回同一分享记录（若该分享已被撤销，返回 410 / 3218）。
+- 设备自助分享管理（`/shares/mine*`）：
+  - 所有管理接口均要求有效的设备 Bearer 令牌（缺少或格式非法返回 401 / 3201），所有者仍由令牌 SHA-256（`shares.owner_id`）判定；任何接口都不返回 `publisherIp`。
+  - `GET /shares/mine`：查询参数 `limit`（整数 1–100，默认 20）与可选 `cursor`（不透明 base64url 键集游标，非法参数返回 400 / 3203）。仅返回当前设备已确认（`status = 'confirmed'`）且未过期（`expires_at > now`）的分享，含生效中与已撤销记录，按 `(confirmed_at DESC, id DESC)` 排序；响应为 `{ items, next_cursor? }`，无下一页时省略 `next_cursor`。每条返回 `share_id`、`share_code`、`share_url`、`title`、`access_mode`、`status`（`"active"` | `"revoked"`）、`created_at`（确认时间）、`expires_at`，以及可选 `source_session_id`（为空时不返回该键，绝不返回 `null`）。
+  - `PATCH /shares/mine/{shareId}`：请求体严格只接受 `{ access_mode?, ttl_ms? }` 且至少含其中一个字段（空对象或未知字段返回 400 / 3203）；`ttl_ms` 须落在 `[min_ttl_ms, max_ttl_ms]` 内（非法返回 400 / 3203），以当前时刻重算 `expires_at = now + ttl_ms`（不改写创建时的 `shares.ttl_ms`，保证 `preparations` 幂等重放不变）。
+  - `POST /shares/mine/{shareId}/revoke` 与 `POST /shares/mine/{shareId}/restore`：无请求体；`revoke` 幂等记录 `revoked_at`（保留行与附件）；`restore` 幂等清空 `revoked_at` 且不改变 `expires_at`。两者均返回更新后的 `ConversationShareManagedItem`。
+  - `DELETE /shares/mine/{shareId}`：先删除磁盘附件目录再删除数据库记录（外键级联删除 `share_artifacts`），返回 `data: null`。
+  - 单条管理接口（`PATCH`、`revoke`、`restore`、`DELETE`）对不存在、未确认或非当前设备所有的 `shareId` 返回 404 / 3211；对当前设备所有但已过期的分享返回 410 / 3212。
+  - `source_session_id` 仅在 `/shares/mine*` 返回，绝不进入公开 `preview` 或 `continuation` 响应；永久删除或过期清理时随分享记录一并清除。
 - 规范化 JSON：对象键按字典序、无空白、字符串与数字用 `JSON.stringify`，与客户端 `sha256ConversationShareJson` 逐字节一致。
 - rows 与附件描述原样存储、原样回显：客户端导入时对服务端回显的原始值复核摘要，任何字段被增删都会导致校验失败。
 - 允许的附件类型：`pdf`、`pptx`、`docx`、`xlsx`、`html`（`.html`/`.htm`）、`md`、`text`（`.txt`）、
@@ -326,7 +340,7 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 | `public_readonly`   | 任何人                                                         | 所有者；其他人 403（3214） |
 | `public_importable` | 任何人                                                         | 任何人                     |
 
-已过期的分享返回 410（3212），删除后返回 404（3211）。
+已过期的分享返回 410（3212），已被发布者软撤销但未过期的分享在预览、导入与下载附件时返回 410（3218）（`private` 分享对非所有者仍按上表先拒绝，不暴露过期或撤销状态）；删除后返回 404（3211）。
 
 **错误码与 HTTP 状态**
 
@@ -344,6 +358,7 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 | 3212 | 410  | 分享已过期                             |
 | 3213 | 401  | 私有分享需要令牌                       |
 | 3214 | 403  | 该分享不允许导入                       |
+| 3218 | 410  | 分享已被发布者撤销                     |
 
 不使用的业务码：3002（Hub 不做限流）、3200（功能不可停用）、3207（Hub 不解析投影结构）、
 3215（Hub 不做内容安全扫描，`safety_status` 恒为 `not_scanned`，确认同步完成）。
@@ -422,33 +437,33 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 前缀 `/admin/api`。成功信封与错误信封沿用通用约定，错误信封的 `code` 等于 HTTP 状态码。
 除 `POST /session` 外都需要凭据；未携带或无效返回 401。
 
-| 接口                            | 说明                                                                                                                                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /session`                 | 请求体 `{ "token": "..." }`，成功 200 并设置 Cookie；令牌错误 401；失败过多 429                                                                                                                         |
-| `GET /session`                  | 会话有效返回 `{ "authenticated": true }`，否则 401（管理页据此决定是否显示登录）                                                                                                                        |
-| `DELETE /session`               | 使当前会话失效                                                                                                                                                                                          |
-| `GET /overview`                 | 数据目录与更新源目录、数据库路径与结构版本、Node 版本与运行时长、场景/模型配置/插件/分享/配置覆盖项数量状态、更新源根目录下的元数据文件名、分享落地页与管理页是否已部署、单次上传上限、`HUB_PUBLIC_URL` |
-| `GET /config`                   | `{ "defaults": {...}, "overrides": {...} }`：Hub 内置默认值与管理员覆盖项                                                                                                                               |
-| `PUT /config/{键}`              | 请求体 `{ "value": <任意 JSON> }`，写入覆盖项；键须匹配 `^[A-Za-z][A-Za-z0-9_.-]{0,127}$`，缺少 `value` 返回 400                                                                                        |
-| `DELETE /config/{键}`           | 移除覆盖项，恢复默认值                                                                                                                                                                                  |
-| `GET /scenes`                   | 场景模板列表（含创建/更新时间）                                                                                                                                                                         |
-| `PUT /scenes`                   | 请求体为场景数组或官方接口响应形状 `{ "data": [...] }`，整体替换；格式非法或 `namespace` + `scene` 重复返回 400 且原有场景不变                                                                          |
-| `GET /provider-presets`         | 模型配置列表：`id`、`name`、`apiType`、`baseUrl`、`modelIds`、`defaultModelId`、`hasApiKey`、`apiKeyHint`、创建/更新时间；不含 Key 明文                                                                 |
-| `POST /provider-presets`        | 请求体 `{ name, apiType, baseUrl, modelIds, defaultModelId?, apiKey? }`，返回 `{ preset }`；字段非法 400，名称重复 409                                                                                  |
-| `PUT /provider-presets/{id}`    | 字段同上，整体替换；`apiKey` 缺省保持原值、`null` 清除、字符串设置新值；不存在 404，名称与其它配置重复 409                                                                                              |
-| `DELETE /provider-presets/{id}` | 删除；不存在返回 404                                                                                                                                                                                    |
-| `POST /provider-presets/probe`  | 上游探测：向表单中的接口地址发一次模型列表 `GET`，返回连通结果与模型 ID，规则见「模型配置」                                                                                                             |
-| `POST /terminals/delete`        | 请求体 `{ ids, dryRun? }`，删除所选离线终端及其用量明细与按日汇总；含在线终端返回 409，规则见「持续控制、终端管理与消息推送」                                                                           |
-| `POST /terminals/cleanup`       | 请求体 `{ offlineDays, dryRun? }`，清理超过天数未连接的终端及其用量明细与按日汇总                                                                                                                       |
-| `GET /plugins`                  | 已发布插件：名称、版本、分类、大小、sha256、压缩包内目录、发布/更新时间、清单展示字段                                                                                                                   |
-| `POST /plugins?path=&category=` | 请求体为 zip 字节（`Content-Type: application/zip`），校验规则与 `plugin add` 一致；压缩包校验失败 400、Computer Use 与已登记状态冲突 409，均给出原因；Hub 数据故障 500，见「插件市场」                 |
-| `DELETE /plugins/{名称}`        | 下架并删除包文件；未发布返回 404                                                                                                                                                                        |
-| `GET /shares`                   | 有效分享：分享码、标题、模式、附件数、创建与过期时间、所有者摘要前缀（仅前 8 位）、发布时的连接 IP（`publisherIp`，升级前的分享为 `null`）                                                              |
-| `DELETE /shares/{分享码}`       | 撤销分享并删除附件；不存在返回 404                                                                                                                                                                      |
-| `POST /shares/gc`               | 清理已过期分享与超时未确认的准备，返回 `{ "purged": n }`                                                                                                                                                |
-| `GET /static`                   | 更新源目录（`static/`）下的文件：相对路径、大小、修改时间；最多 2000 项，超出时 `truncated: true`                                                                                                       |
-| `PUT /static/{相对路径}`        | 请求体为文件字节，写入 `static/` 下的对应路径（已存在则替换），返回路径、大小与 `sha512`（base64）                                                                                                      |
-| `DELETE /static/{相对路径}`     | 删除文件并清理因此变空的子目录；不存在返回 404                                                                                                                                                          |
+| 接口                            | 说明                                                                                                                                                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /session`                 | 请求体 `{ "token": "..." }`，成功 200 并设置 Cookie；令牌错误 401；失败过多 429                                                                                                                                                |
+| `GET /session`                  | 会话有效返回 `{ "authenticated": true }`，否则 401（管理页据此决定是否显示登录）                                                                                                                                               |
+| `DELETE /session`               | 使当前会话失效                                                                                                                                                                                                                 |
+| `GET /overview`                 | 数据目录与更新源目录、数据库路径与结构版本、Node 版本与运行时长、场景/模型配置/插件/分享/配置覆盖项数量状态、更新源根目录下的元数据文件名、分享落地页与管理页是否已部署、单次上传上限、`HUB_PUBLIC_URL`                        |
+| `GET /config`                   | `{ "defaults": {...}, "overrides": {...} }`：Hub 内置默认值与管理员覆盖项                                                                                                                                                      |
+| `PUT /config/{键}`              | 请求体 `{ "value": <任意 JSON> }`，写入覆盖项；键须匹配 `^[A-Za-z][A-Za-z0-9_.-]{0,127}$`，缺少 `value` 返回 400                                                                                                               |
+| `DELETE /config/{键}`           | 移除覆盖项，恢复默认值                                                                                                                                                                                                         |
+| `GET /scenes`                   | 场景模板列表（含创建/更新时间）                                                                                                                                                                                                |
+| `PUT /scenes`                   | 请求体为场景数组或官方接口响应形状 `{ "data": [...] }`，整体替换；格式非法或 `namespace` + `scene` 重复返回 400 且原有场景不变                                                                                                 |
+| `GET /provider-presets`         | 模型配置列表：`id`、`name`、`apiType`、`baseUrl`、`modelIds`、`defaultModelId`、`hasApiKey`、`apiKeyHint`、创建/更新时间；不含 Key 明文                                                                                        |
+| `POST /provider-presets`        | 请求体 `{ name, apiType, baseUrl, modelIds, defaultModelId?, apiKey? }`，返回 `{ preset }`；字段非法 400，名称重复 409                                                                                                         |
+| `PUT /provider-presets/{id}`    | 字段同上，整体替换；`apiKey` 缺省保持原值、`null` 清除、字符串设置新值；不存在 404，名称与其它配置重复 409                                                                                                                     |
+| `DELETE /provider-presets/{id}` | 删除；不存在返回 404                                                                                                                                                                                                           |
+| `POST /provider-presets/probe`  | 上游探测：向表单中的接口地址发一次模型列表 `GET`，返回连通结果与模型 ID，规则见「模型配置」                                                                                                                                    |
+| `POST /terminals/delete`        | 请求体 `{ ids, dryRun? }`，删除所选离线终端及其用量明细与按日汇总；含在线终端返回 409，规则见「持续控制、终端管理与消息推送」                                                                                                  |
+| `POST /terminals/cleanup`       | 请求体 `{ offlineDays, dryRun? }`，清理超过天数未连接的终端及其用量明细与按日汇总                                                                                                                                              |
+| `GET /plugins`                  | 已发布插件：名称、版本、分类、大小、sha256、压缩包内目录、发布/更新时间、清单展示字段                                                                                                                                          |
+| `POST /plugins?path=&category=` | 请求体为 zip 字节（`Content-Type: application/zip`），校验规则与 `plugin add` 一致；压缩包校验失败 400、Computer Use 与已登记状态冲突 409，均给出原因；Hub 数据故障 500，见「插件市场」                                        |
+| `DELETE /plugins/{名称}`        | 下架并删除包文件；未发布返回 404                                                                                                                                                                                               |
+| `GET /shares`                   | 已确认分享（含生效中、已撤销与未清理的过期记录）：分享码、标题、模式、附件数、创建与过期时间、撤销时间戳（`revokedAt`，未撤销为 `null`）、所有者摘要前缀（仅前 8 位）、发布时的连接 IP（`publisherIp`，升级前的分享为 `null`） |
+| `DELETE /shares/{分享码}`       | 永久删除分享并删除附件；不存在返回 404                                                                                                                                                                                         |
+| `POST /shares/gc`               | 清理已过期分享与超时未确认的准备，返回 `{ "purged": n }`                                                                                                                                                                       |
+| `GET /static`                   | 更新源目录（`static/`）下的文件：相对路径、大小、修改时间；最多 2000 项，超出时 `truncated: true`                                                                                                                              |
+| `PUT /static/{相对路径}`        | 请求体为文件字节，写入 `static/` 下的对应路径（已存在则替换），返回路径、大小与 `sha512`（base64）                                                                                                                             |
+| `DELETE /static/{相对路径}`     | 删除文件并清理因此变空的子目录；不存在返回 404                                                                                                                                                                                 |
 
 通用错误：请求体格式非法 400；不存在的 `/admin/api/*` 路径 404；上传或请求体超过上限 413。
 `Content-Length` 已超限时不读取请求体即返回 413；不带 `Content-Length`（分块传输）的请求体在累计超限时中止接收，
@@ -554,7 +569,7 @@ CLI 是始终可用的管理入口（不依赖 `HUB_ADMIN_TOKEN`）；网页管�
 ### 命名与内容
 
 - 包名 `tcode-hub-<版本>-<平台>.tar.gz`，平台写作 `linux-arm64` 或 `linux-amd64`，默认 `linux/arm64`；
-  旁边附 `<包名>.tar.gz.sha256`（`sha256sum -c` 兼容格式）。版本取 Hub 自身 `package.json` 的 `version`。
+  旁边附 `<包名>.tar.gz.sha256`（`sha256sum -c` 兼容格式）。版本取 Hub 自身 `package.json` 的 `version`（当前版本 `0.3.2`，对应会话分享有效期与 `/shares/mine` 管理接口及数据库结构版本 15）。
   Hub 的版本号与桌面端分别管理：Hub 的行为、接口或数据库结构变化时单独提升 Hub 版本号，不随桌面端版本联动。
   镜像带标签 `tcode-hub:<版本>`，同一个版本号不得对应内容不同的镜像：升级时 `docker load` 会让同名标签指向新镜像，
   内容变了却沿用旧版本号，会让服务器上的旧镜像与新镜像无法按版本号区分，回退时也无从指认。
@@ -766,6 +781,31 @@ Hub 是单进程，`node:sqlite` 的调用是同步的：一次耗时很长的�
   执行计划为 `SCAN shares`、关联子查询走 `share_artifacts` 的覆盖索引、`USE TEMP B-TREE FOR ORDER BY`；事件循环延迟最大 110.5 ms，即单次同步查询的阻塞时间。
   基础耗时来自排序键 `confirmed_at` 排在 `rows_json` 之后，SQLite 要沿该字段的溢出页读到它，与本次新增列无关；`publisher_ip` 紧跟在已被读取的 `content_blocks_sha256` 之后，没有增加页读取，新增前后的差异在测量波动之内。
 
+- **设备自助分享列表（`GET /api/v1/shares/mine`）**：用户请求可能高频翻页，不能每次扫描全表或读取 `rows_json` 溢出页。迁移 15 创建覆盖索引
+  `shares_owner_mine(owner_id, status, confirmed_at DESC, id DESC, expires_at, code, title, access_mode, revoked_at, source_session_id)`；
+  查询以 `(owner_id = ?, status = 'confirmed')` 等值匹配、`expires_at > ?` 过滤、按键集游标 `confirmed_at <= ? AND (confirmed_at < ? OR id < ?)` 按索引倒序取 `limit + 1` 行。
+  `EXPLAIN QUERY PLAN` 必须命中 `SEARCH shares USING COVERING INDEX shares_owner_mine`，不得回表、不得扫描 `client_usage`、不得使用 `USE TEMP B-TREE FOR ORDER BY`。
+  耗时预算：在 40 万行用量明细与 100 条大载荷分享（含 32 MB 级或大 `rows_json`）的库上，单次 `listByOwner()` 与 `GET /api/v1/shares/mine` 响应均不超过 10 ms，`listConfirmed()` 保持不超过 150 ms。
+- 实测（Windows 本机，`node:sqlite`；300 台终端、40 万行 `client_usage` 与对应 `usage_daily`、100 条每条约 740 KB / 合计约 74 MB 的已确认分享，目标设备持有 50 条，库大小 186.4 MB）：
+  - `EXPLAIN QUERY PLAN`（第 1 页）：`SEARCH shares USING COVERING INDEX shares_owner_mine (owner_id=? AND status=?)`；
+    游标第 2 页：`SEARCH shares USING COVERING INDEX shares_owner_mine (owner_id=? AND status=? AND confirmed_at<?)`；均无 `USE TEMP B-TREE FOR ORDER BY` 或表扫描。
+
+  | 项目                                       | 轮次 | 中位数    | p99       | 最大      |
+  | ------------------------------------------ | ---- | --------- | --------- | --------- |
+  | `ShareStore.listByOwner`（第 1 页）        | 24   | 0.119 ms  | 0.212 ms  | 0.212 ms  |
+  | `ShareStore.listByOwner`（游标第 2 页）    | 24   | 0.124 ms  | 0.253 ms  | 0.253 ms  |
+  | `GET /api/v1/shares/mine`（第 1 页）       | 24   | 0.927 ms  | 1.552 ms  | 1.552 ms  |
+  | `GET /api/v1/shares/mine`（游标第 2 页）   | 24   | 0.969 ms  | 1.660 ms  | 1.660 ms  |
+  | `PATCH /api/v1/shares/mine/:shareId`       | 24   | 2.376 ms  | 3.087 ms  | 3.087 ms  |
+  | `POST /api/v1/shares/mine/:shareId/revoke` | 24   | 1.844 ms  | 2.403 ms  | 2.403 ms  |
+  | `POST /api/v1/client/control/sync`         | 24   | 1.055 ms  | 1.897 ms  | 1.897 ms  |
+  | `ShareStore.countConfirmed`                | 24   | 0.033 ms  | 0.239 ms  | 0.239 ms  |
+  | `queryUsage`（近 7 天按终端）              | 12   | 0.665 ms  | 0.718 ms  | 0.718 ms  |
+  | `ShareStore.listConfirmed`（100 条大分享） | 12   | 49.984 ms | 54.354 ms | 54.354 ms |
+  | `GET /admin/api/shares`                    | 12   | 54.547 ms | 59.822 ms | 59.822 ms |
+
+  同组 HTTP 压测窗口的事件循环延迟为均值 18.78 ms、p99 67.437 ms、最大 178.389 ms（峰值主要来自同窗内的 `GET /admin/api/shares` 同步列表查询）；`/shares/mine*` 全程在 1～3 ms 内返回。
+
 ### 管理页轮询
 
 - 自动刷新的间隔不变。每个数据块只有在页面可见、且上一次请求已返回（成功或失败）时才发起下一次自动请求；
@@ -843,6 +883,7 @@ Hub 是单进程，`node:sqlite` 的调用是同步的：一次耗时很长的�
   汇总表以完整主键存放，三个索引各再存一份主键列，体积与汇总表接近；能合并的明细越多，汇总行越少，体积与耗时越低。
   升级前按这个数据量需要预留约 300 MB 磁盘空间（文件增量约 147 MB，WAL 峰值约 148 MB），并先备份；数据库不能降级。
 - Computer Use 兼容版本表只存已登记版本的记录，版本白名单由发布校验代码单一持有；表结构不再用 CHECK 重复枚举版本，新增版本不需要再改结构。升级迁移保留既有 0.6.5、0.6.6 记录。
+- 数据库结构版本 15（只追加，不改写 1–14 历史迁移）：为 `shares` 表追加 `ttl_ms INTEGER`、`source_session_id TEXT`、`revoked_at INTEGER` 三列，并创建覆盖索引 `shares_owner_mine` 以支撑 `/api/v1/shares/mine` 键集分页查询；既有历史分享的这三列保持 `NULL`，不回填。
 
 ## 持续控制、终端管理与消息推送
 

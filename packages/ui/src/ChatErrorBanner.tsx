@@ -66,6 +66,14 @@ const MODEL_CONFIG_MISSING_CODES = new Set([
   "ModelConfigMissing",
 ]);
 
+// Core 建模阶段的目录错误码：复用「当前模型已不可用，请重新选择」本地化文案。
+const MODEL_NOT_IN_REGISTRY_CODES = new Set(["provider_not_found", "model_not_found"]);
+
+/** 投影错误是否只是「会话模型不在 Registry」这一事实的 Core 侧表达。 */
+export function isModelNotInRegistryError(error: Pick<TCodeUiError, "code">): boolean {
+  return Boolean(error.code && MODEL_NOT_IN_REGISTRY_CODES.has(error.code));
+}
+
 function isModelConfigMissingError(error: Pick<TCodeUiError, "code" | "message">): boolean {
   // 桌面端发送前 registry 为空时，agent 会退回 CLI config 并抛 Model config is missing。
   // 真实原因是“当前没有可用模型”，不能把 CLI 配置路径直接暴露给桌面用户。
@@ -91,6 +99,10 @@ export function resolveChatErrorBannerDisplayMessage(
 
   if (isSuspiciousEmptyModelResultMessage(error.message)) {
     return intl.formatMessage({ id: "tcode.error.modelSuspiciousEmpty" });
+  }
+
+  if (isModelNotInRegistryError(error)) {
+    return intl.formatMessage({ id: "tcode.error.TCODE_RUNTIME_MODEL_UNAVAILABLE" });
   }
 
   if (error.code && LOCALIZED_ERROR_CODES.has(error.code)) {

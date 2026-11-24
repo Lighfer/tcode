@@ -1,16 +1,18 @@
-import type { FormEvent, ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import {
   Bug,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
   ExternalLink,
+  FileDown,
   Globe,
-  LoaderIcon,
+  ImageDown,
+  LoaderCircle,
   MonitorSmartphone,
   MousePointerClick,
   RefreshCw,
-  TriangleAlertIcon,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import {
@@ -18,14 +20,20 @@ import {
   TID_BROWSER_BACK_BUTTON,
   TID_BROWSER_DEVTOOLS_BUTTON,
   TID_BROWSER_ELEMENT_PICKER_BUTTON,
+  TID_BROWSER_EXPORT_PDF_ITEM,
+  TID_BROWSER_EXPORT_PNG_ITEM,
   TID_BROWSER_FORWARD_BUTTON,
-  TID_BROWSER_LOAD_ERROR,
-  TID_BROWSER_LOAD_ERROR_CERT_HINT,
   TID_BROWSER_MORE_BUTTON,
   TID_BROWSER_OPEN_EXTERNAL_ITEM,
   TID_BROWSER_REFRESH_BUTTON,
   TID_BROWSER_RESPONSIVE_BUTTON,
+  TID_BROWSER_SITE_SETTINGS_ITEM,
 } from "@tcode/shared";
+import { BrowserRecentVisits } from "@/browser-use/BrowserRecentVisits.js";
+export {
+  BrowserGuestFailureState,
+  BrowserLoadErrorState,
+} from "@/browser-use/EmbeddedBrowserStateViews.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -38,10 +46,29 @@ import { Input } from "@/components/ui/input.js";
 import {
   isDefaultBrowserOpenableUrl,
   resolveBrowserReloadControl,
-  type BrowserGuestFailure,
   type BrowserState,
 } from "@/embeddedBrowserHelpers.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
+import type { BrowserVisitRecord } from "@/store/browserRecentVisitsStore.js";
+
+const ADDRESS_BAR_COMPACT_REM = 9;
+
+function useIsAddressBarCompact(ref: RefObject<HTMLDivElement | null>): boolean {
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const rootFontSize = () =>
+      Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const update = () =>
+      setCompact(element.getBoundingClientRect().width < ADDRESS_BAR_COMPACT_REM * rootFontSize());
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return compact;
+}
 
 export function BrowserToolbar({
   addressValue,
@@ -60,6 +87,11 @@ export function BrowserToolbar({
   onSubmit,
   isElementPickerActive,
   isResponsiveMode,
+  canExport = false,
+  isExporting = false,
+  onExportPdf,
+  onExportPng,
+  onOpenSiteSettings,
 }: {
   addressValue: string;
   browserState: BrowserState;
@@ -79,8 +111,15 @@ export function BrowserToolbar({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   isElementPickerActive: boolean;
   isResponsiveMode: boolean;
+  canExport?: boolean;
+  isExporting?: boolean;
+  onExportPdf?: () => void;
+  onExportPng?: () => void;
+  onOpenSiteSettings?: () => void;
 }) {
   const reloadControl = resolveBrowserReloadControl(browserState.isLoading);
+  const addressBarRef = useRef<HTMLDivElement>(null);
+  const isAddressCompact = useIsAddressBarCompact(addressBarRef);
 
   return (
     <form
@@ -122,7 +161,8 @@ export function BrowserToolbar({
         onClick={reloadControl.mode === "stop" ? onStopLoading : onReload}
       />
       <div
-        className="group/browser-address relative min-w-0 flex-1"
+        ref={addressBarRef}
+        className="group/browser-address @container/browser-address relative min-w-0 flex-1"
         data-testid="browser-address-bar"
       >
         <Input
@@ -130,13 +170,13 @@ export function BrowserToolbar({
           value={addressValue}
           data-testid={TID_BROWSER_ADDRESS_INPUT}
           size="sm"
-          className="h-8 rounded-full px-14 text-center focus:px-3 focus:text-left"
+          className="h-8 min-w-0 rounded-full px-2 text-left @min-[9rem]/browser-address:px-3 @min-[9rem]/browser-address:not-focus:px-14 @min-[9rem]/browser-address:not-focus:text-center"
           onChange={(event) => onAddressChange(event.target.value)}
           placeholder={formatMessage({ id: "browser.addressPlaceholder" })}
           spellCheck={false}
         />
         {/* 编辑 URL 时隐藏入口但不卸载，避免将隐藏图标误当成关闭权限申请。 */}
-        <div className="absolute top-1/2 left-0.5 -translate-y-1/2 group-has-[input:focus]/browser-address:hidden">
+        <div className="absolute top-1/2 left-0.5 -translate-y-1/2 group-has-[input:focus]/browser-address:hidden @max-[9rem]/browser-address:hidden">
           {permissionControl}
         </div>
       </div>
@@ -162,6 +202,7 @@ export function BrowserToolbar({
         dataTestId={TID_BROWSER_ELEMENT_PICKER_BUTTON}
         onClick={onPickElement}
         active={isElementPickerActive}
+        pressed={isElementPickerActive}
       />
       <BrowserToolbarMoreMenu
         canOpenExternal={
@@ -171,23 +212,35 @@ export function BrowserToolbar({
         formatMessage={formatMessage}
         onOpenExternal={onOpenExternal}
         onOpenDevTools={onOpenDevTools}
+        canExport={canExport && !isExporting}
+        onExportPdf={onExportPdf}
+        onExportPng={onExportPng}
+        onOpenSiteSettings={isAddressCompact ? onOpenSiteSettings : undefined}
       />
     </form>
   );
 }
 
 function BrowserToolbarMoreMenu({
+  canExport,
   canOpenDevTools,
   canOpenExternal,
   formatMessage,
+  onExportPdf,
+  onExportPng,
   onOpenDevTools,
   onOpenExternal,
+  onOpenSiteSettings,
 }: {
+  canExport: boolean;
   canOpenDevTools: boolean;
   canOpenExternal: boolean;
   formatMessage: (descriptor: { id: string }) => string;
+  onExportPdf?: () => void;
+  onExportPng?: () => void;
   onOpenDevTools: () => void;
   onOpenExternal: () => void;
+  onOpenSiteSettings?: () => void;
 }) {
   const moreLabel = formatMessage({ id: "browser.more" });
   return (
@@ -205,7 +258,7 @@ function BrowserToolbarMoreMenu({
           </Button>
         </DropdownMenuTrigger>
       </ControlHintTooltip>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent align="end" className="w-52 data-closed:animate-none!">
         <DropdownMenuItem
           data-testid={TID_BROWSER_OPEN_EXTERNAL_ITEM}
           disabled={!canOpenExternal}
@@ -214,6 +267,35 @@ function BrowserToolbarMoreMenu({
           <ExternalLink className="size-4" />
           <span>{formatMessage({ id: "browser.openExternal" })}</span>
         </DropdownMenuItem>
+        {onExportPng ? (
+          <DropdownMenuItem
+            data-testid={TID_BROWSER_EXPORT_PNG_ITEM}
+            disabled={!canExport}
+            onSelect={onExportPng}
+          >
+            <ImageDown className="size-4" />
+            <span>{formatMessage({ id: "browser.export.png" })}</span>
+          </DropdownMenuItem>
+        ) : null}
+        {onExportPdf ? (
+          <DropdownMenuItem
+            data-testid={TID_BROWSER_EXPORT_PDF_ITEM}
+            disabled={!canExport}
+            onSelect={onExportPdf}
+          >
+            <FileDown className="size-4" />
+            <span>{formatMessage({ id: "browser.export.pdf" })}</span>
+          </DropdownMenuItem>
+        ) : null}
+        {onOpenSiteSettings ? (
+          <DropdownMenuItem
+            data-testid={TID_BROWSER_SITE_SETTINGS_ITEM}
+            onSelect={onOpenSiteSettings}
+          >
+            <SlidersHorizontal className="size-4" />
+            <span>{formatMessage({ id: "browser.permission.settings" })}</span>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           data-testid={TID_BROWSER_DEVTOOLS_BUTTON}
           disabled={!canOpenDevTools}
@@ -231,16 +313,33 @@ export function BrowserEmptyState({
   browserState,
   formatMessage,
   isGuestStarting = !browserState.isReady,
+  visits = [],
+  onOpenRecentVisit,
+  onRemoveRecentVisit,
 }: {
   browserState: BrowserState;
   formatMessage: (descriptor: { id: string }) => string;
   isGuestStarting?: boolean;
+  visits?: BrowserVisitRecord[];
+  onOpenRecentVisit?: (url: string) => void;
+  onRemoveRecentVisit?: (url: string) => void;
 }) {
+  if (visits.length > 0 && onOpenRecentVisit && !isGuestStarting) {
+    return (
+      <BrowserRecentVisits
+        formatMessage={formatMessage}
+        onOpen={onOpenRecentVisit}
+        onRemove={onRemoveRecentVisit}
+        visits={visits}
+      />
+    );
+  }
+
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center bg-background px-6">
       <div className="flex max-w-sm flex-col pb-10 items-center text-center">
         {isGuestStarting ? (
-          <LoaderIcon className="mb-6 size-16 animate-spin text-foreground opacity-30" />
+          <LoaderCircle className="mb-6 size-16 animate-spin text-foreground opacity-30" />
         ) : (
           <Globe className="mb-6 size-16 text-foreground opacity-30" />
         )}
@@ -250,91 +349,6 @@ export function BrowserEmptyState({
         <p className="mt-2 text-ui-base text-foreground-subtle">
           {formatMessage({ id: "browser.empty" })}
         </p>
-      </div>
-    </div>
-  );
-}
-
-/**
- * 页面加载失败时的可读错误态。
- *
- * Electron 的 `<webview>` 不带 Chrome 的安全插页，被拒的导航只落到一张空的
- * chrome-error 页；过去 errorMessage 只写进 state 没有渲染消费者，空置态又同时被关掉，
- * 用户最终只看到纯黑。证书类失败额外给出放行指引，避免用户无从下手。
- */
-export function BrowserLoadErrorState({
-  errorMessage,
-  formatMessage,
-  isCertificateError,
-  onRetry,
-}: {
-  errorMessage: string;
-  formatMessage: (descriptor: { id: string }, values?: Record<string, number | string>) => string;
-  isCertificateError: boolean;
-  onRetry: () => void;
-}) {
-  return (
-    <div
-      data-testid={TID_BROWSER_LOAD_ERROR}
-      className="absolute inset-0 z-10 flex items-center justify-center bg-background px-6"
-    >
-      <div className="flex max-w-sm flex-col items-center pb-10 text-center">
-        <TriangleAlertIcon className="mb-6 size-16 text-warning opacity-60" />
-        <h3 className="text-ui-base font-medium text-foreground">
-          {formatMessage({
-            id: isCertificateError ? "browser.loadError.certTitle" : "browser.loadError.title",
-          })}
-        </h3>
-        <p className="mt-2 font-mono text-ui-sm break-all text-foreground-subtlest">
-          {errorMessage}
-        </p>
-        {isCertificateError ? (
-          <p
-            data-testid={TID_BROWSER_LOAD_ERROR_CERT_HINT}
-            className="mt-3 text-ui-base text-foreground-subtle"
-          >
-            {formatMessage({ id: "browser.loadError.certHint" })}
-          </p>
-        ) : null}
-        <Button type="button" variant="outline" className="mt-6" onClick={onRetry}>
-          <RefreshCw className="size-4" />
-          {formatMessage({ id: "browser.loadError.retry" })}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** guest 启动失败时由宿主接管画面；自动重建会形成失败循环，因此只提供显式重试。 */
-export function BrowserGuestFailureState({
-  formatMessage,
-  guestFailure,
-  onRetry,
-}: {
-  formatMessage: (descriptor: { id: string }, values?: Record<string, number | string>) => string;
-  guestFailure: BrowserGuestFailure;
-  onRetry: () => void;
-}) {
-  return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center bg-background px-6">
-      <div className="flex max-w-sm flex-col items-center pb-10 text-center">
-        <TriangleAlertIcon className="mb-6 size-16 text-warning opacity-60" />
-        <h3 className="text-ui-base font-medium text-foreground">
-          {formatMessage({ id: "browser.guestFailed.title" })}
-        </h3>
-        <p className="mt-2 text-ui-base text-foreground-subtle">
-          {formatMessage({ id: "browser.guestFailed.description" })}
-        </p>
-        <p className="mt-2 font-mono text-ui-sm text-foreground-subtlest">
-          {formatMessage(
-            { id: "browser.guestFailed.detail" },
-            { exitCode: guestFailure.exitCode, reason: guestFailure.reason },
-          )}
-        </p>
-        <Button type="button" variant="outline" className="mt-6" onClick={onRetry}>
-          <RefreshCw className="size-4" />
-          {formatMessage({ id: "browser.guestFailed.retry" })}
-        </Button>
       </div>
     </div>
   );
@@ -362,7 +376,10 @@ function BrowserIconButton({
       <Button
         type="button"
         size="icon-md"
-        variant={active ? "secondary" : "ghost"}
+        variant="ghost"
+        className={
+          active ? "bg-accent text-icon-blue hover:bg-accent hover:text-icon-blue" : undefined
+        }
         aria-label={title}
         aria-pressed={pressed}
         data-testid={dataTestId}

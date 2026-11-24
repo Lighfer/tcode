@@ -6,21 +6,21 @@ import { join } from "node:path";
 import test from "node:test";
 import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@tcode/contracts";
 import {
-  clearCdnOfficialMarketplacePartitionSync,
-  writeBundledOfficialMarketplacePartitionSync,
-  writeCdnOfficialMarketplacePartitionSync,
+  clearCdnOfficialMarketplacePartition,
+  writeBundledOfficialMarketplacePartition,
+  writeCdnOfficialMarketplacePartition,
 } from "./official-marketplace.js";
 
 test("官方 leftover CDN 分片把遗留 zcode 市场 id 写成规范 id，但不并入目录", async () => {
   const storageRoot = await mkdtemp(join(tmpdir(), "tcode-official-marketplace-"));
-  writeBundledOfficialMarketplacePartitionSync({
+  await writeBundledOfficialMarketplacePartition({
     manifest: {
       name: TCODE_OFFICIAL_PLUGIN_MARKETPLACE,
       plugins: [{ name: "browser-use" }],
     },
     storageRoot,
   });
-  const merged = writeCdnOfficialMarketplacePartitionSync({
+  const merged = await writeCdnOfficialMarketplacePartition({
     manifest: {
       name: "zcode-plugins-official",
       plugins: [{ name: "wind" }],
@@ -44,14 +44,14 @@ test("官方 leftover CDN 分片把遗留 zcode 市场 id 写成规范 id，但�
 
 test("清除 leftover CDN 分片后公开目录只剩内置插件", async () => {
   const storageRoot = await mkdtemp(join(tmpdir(), "tcode-official-marketplace-"));
-  writeBundledOfficialMarketplacePartitionSync({
+  await writeBundledOfficialMarketplacePartition({
     manifest: {
       name: TCODE_OFFICIAL_PLUGIN_MARKETPLACE,
       plugins: [{ name: "browser-use" }],
     },
     storageRoot,
   });
-  writeCdnOfficialMarketplacePartitionSync({
+  await writeCdnOfficialMarketplacePartition({
     manifest: {
       name: TCODE_OFFICIAL_PLUGIN_MARKETPLACE,
       plugins: [{ name: "wind" }],
@@ -59,7 +59,7 @@ test("清除 leftover CDN 分片后公开目录只剩内置插件", async () => 
     storageRoot,
   });
 
-  const merged = clearCdnOfficialMarketplacePartitionSync(storageRoot);
+  const merged = await clearCdnOfficialMarketplacePartition(storageRoot);
   const cdnPath = join(
     storageRoot,
     "marketplaces",

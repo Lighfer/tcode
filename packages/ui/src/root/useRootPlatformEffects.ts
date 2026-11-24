@@ -42,6 +42,7 @@ export function useRootPlatformEffects({
   allowOpenWorkspace = true,
   isDesktop,
   locale,
+  localeResolved = true,
   tabs,
   activeWorkspacePath,
   activeWorkspaceIdentity,
@@ -73,6 +74,8 @@ export function useRootPlatformEffects({
   allowOpenWorkspace?: boolean;
   isDesktop?: boolean;
   locale: ReturnType<typeof import("@/i18n/IntlProvider.js").useTCodeIntl>["locale"];
+  /** IntlProvider 是否已从持久化设置确定语言；未确定前 locale 只是占位初值。 */
+  localeResolved?: boolean;
   tabs: WindowTabState[];
   activeWorkspacePath?: string | null;
   activeWorkspaceIdentity?: string | null;
@@ -606,6 +609,11 @@ export function useRootPlatformEffects({
     if (!isDesktop) {
       return;
     }
+    // 冷启动竞态修复：IntlProvider 读完 setting.json 之前，locale 只是占位初值；
+    // 必须等语言确定后再同步，避免覆盖 Main 启动时同步读取的真实语言。
+    if (!localeResolved) {
+      return;
+    }
 
     let disposed = false;
 
@@ -622,7 +630,7 @@ export function useRootPlatformEffects({
     return () => {
       disposed = true;
     };
-  }, [isDesktop, locale, platform]);
+  }, [isDesktop, locale, localeResolved, platform]);
 
   useEffect(() => {
     // 数量保留旧平台兼容，当前桌面使用所属 Host 的身份投影跨窗口去重。

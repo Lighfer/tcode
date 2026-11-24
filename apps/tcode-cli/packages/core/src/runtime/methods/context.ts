@@ -1,8 +1,4 @@
-import { join } from "node:path";
-import {
-  ensureGenUiOutputDirectory,
-  resolveGenUiOutputDirectory,
-} from "../helpers/gen-ui-output.js";
+import { ensureGenUiOutputDirectory } from "../helpers/gen-ui-output.js";
 
 import {
   traceContextToLogContext,
@@ -20,26 +16,27 @@ import type {
 } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { ensureMemoryDirectoryExists } from "../../memory/directory.js";
-import {
-  formatProjectMemoryIndexContent,
-  MEMORY_INDEX_FILE_NAME,
-} from "../../memory/index-content.js";
-import {
-  ACTIVE_PROJECT_MEMORY_RETRIEVAL_BRANCH,
-  type ProjectMemoryRetrievalBranch,
-} from "../../memory/project-memory-retrieval-branch.js";
-import {
-  normalizeReadFileStateMtimeMs,
-  setReadFileStateEntry,
-} from "../../tool/read-file-state.js";
+import { ACTIVE_PROJECT_MEMORY_RETRIEVAL_BRANCH } from "../../memory/project-memory-retrieval-branch.js";
 import { resolveEnabledProjectMemoryRoot } from "../helpers/project-memory.js";
 import { shouldUseMidConversationSystem } from "../helpers/runtime-provider-request-messages.js";
 import { buildContextHistoryEntries } from "./context-history-entries.js";
 import { resolveRuntimeEmbeddedSearchEnabled } from "./embedded-search-branch.js";
 import { getContextSourceShellDisplayName } from "./session-shell-environment.js";
 import { readManagedSystemRole } from "../../context/managed-system-role.js";
+import {
+  applyRereadInstructionSources,
+  buildRereadInstructionContext,
+  loadProjectMemoryIndex,
+  rereadInstructionSources,
+  unreadableInstructionPaths,
+} from "./context-instruction-reread.js";
 
-export { buildContextHistoryEntries };
+export {
+  applyRereadInstructionSources,
+  buildContextHistoryEntries,
+  buildRereadInstructionContext,
+  rereadInstructionSources,
+};
 
 export async function ensureContextInitialized(
   this: AgentRuntimeInternal,
@@ -82,10 +79,15 @@ export async function ensureContextInitialized(
   this.startMcpStartup(traceContext);
   this.skillLoadOutcome = await this.discoverSkillsForContext(traceContext);
   this.memoryRoot = await this.loadProjectMemoryRoot(traceContext);
-  this.memoryIndexContent = await loadProjectMemoryIndexContent(
+  const memoryIndex = await loadProjectMemoryIndex(
     this,
     this.memoryRoot,
     ACTIVE_PROJECT_MEMORY_RETRIEVAL_BRANCH,
+  );
+  this.memoryIndexContent = memoryIndex.index?.content;
+  // 读不出来的文件不算删除：这一轮的比较不把它们列进 removed，模型保留已宣告的副本。
+  this.unreadableInstructionPaths = new Set(
+    unreadableInstructionPaths(this, snapshot, memoryIndex, traceContext),
   );
   await ensureGenUiOutputDirectory(this);
   this.contextBuilder = this.createContextBuilderFromSnapshot(snapshot, this.memoryRoot, {
@@ -152,7 +154,6 @@ export function createContextBuilderFromSnapshot(
       ? { midConversationSystem: shouldUseMidConversationSystem(this.config, options.model) }
       : {}),
     presentationSurface: this.config.presentationSurface,
-    genUiOutputDirectory: resolveGenUiOutputDirectory(this),
     currentDate: snapshot.currentDate,
     userInstructions: snapshot.userInstructions,
     projectContext: snapshot.projectContext,
@@ -196,38 +197,6 @@ export async function loadProjectMemoryRoot(
   }
   await ensureMemoryDirectoryExists(this.fileSystemPort, memoryRoot, traceContext, this.logger);
   return memoryRoot;
-}
-
-export async function loadProjectMemoryIndexContent(
-  runtime: AgentRuntimeInternal,
-  memoryRoot: string | undefined,
-  retrievalBranch: ProjectMemoryRetrievalBranch,
-): Promise<string | undefined> {
-  if (retrievalBranch !== "default-index") return undefined;
-  const fileSystemPort = runtime.fileSystemPort;
-  if (!fileSystemPort || !memoryRoot) return undefined;
-  const indexPath = join(memoryRoot, MEMORY_INDEX_FILE_NAME);
-  try {
-    const read = await fileSystemPort.readTextFile({ path: indexPath });
-    const formattedContent = formatProjectMemoryIndexContent(read.content);
-    if (!formattedContent) return undefined;
-    setReadFileStateEntry(runtime.readFileState, {
-      content: read.content,
-      isPartialView: formattedContent !== read.content,
-      limit: undefined,
-      mtimeMs: normalizeReadFileStateMtimeMs(read.revision?.mtimeMs),
-      offset: undefined,
-      path: indexPath,
-      seededFromContext: true,
-      readAt: runtime.now(),
-      revisionId: read.revision?.id,
-      sizeBytes: read.sizeBytes,
-    });
-    return read.content;
-  } catch {
-    // 默认 Memory 分支将缺失或不可读的 index 视为没有该 context source。
-    return undefined;
-  }
 }
 
 export function logMemorySkipped(
@@ -356,6 +325,7 @@ export function extractToolCallsFromResult(
           name: tc.name ?? tc.toolName,
           input: tc.input,
           providerExecuted: tc.providerExecuted,
+          blockIndex: tc.blockIndex,
         });
       }
     }
@@ -370,6 +340,7 @@ export function extractToolCallsFromResult(
           name: tc.name ?? tc.toolName,
           input: tc.input,
           providerExecuted: tc.providerExecuted,
+          blockIndex: tc.blockIndex,
         });
       }
     }

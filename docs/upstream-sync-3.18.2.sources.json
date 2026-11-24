@@ -1,0 +1,4456 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-11-22",
+  "scope": "phase1-upstream-scout-analysis-and-plan-only",
+  "baseline": {
+    "checkedDate": "2026-11-22",
+    "localHead": "8bb539b8820c1ff1c5b9ba46ad904ad75e7ccdb9",
+    "localVersion": "0.0.21",
+    "localBranch": "main",
+    "freshness": {
+      "command": "node scripts/check-workspace-freshness.mjs --no-fetch",
+      "output": "[freshness] 基线新鲜：main（与 origin/main 同步），相对 origin/main：ahead 0 / behind 0（阈值 50）",
+      "exitCode": 0
+    },
+    "localClone": ".agent-runtime/upstream-sync-3.18.2/zcode-repo",
+    "diffIndex": ".agent-runtime/upstream-sync-3.18.2/diff-index.json",
+    "officialRepository": "https://github.com/zai-org/ZCode.git",
+    "officialBase": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+    "officialBaseVersion": "3.17.2",
+    "officialIntermediates": [
+      {
+        "version": "3.18.0",
+        "commit": "b95ebaff",
+        "filesNoRenames": 5099
+      },
+      {
+        "version": "3.18.1",
+        "commit": "c5904686",
+        "filesNoRenames": 111
+      },
+      {
+        "version": "3.18.2",
+        "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+        "filesNoRenames": 46
+      }
+    ],
+    "officialTarget": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+    "officialTargetVersion": "3.18.2",
+    "diffStatisticsWithRenames": {
+      "files": 5140,
+      "insertions": 434847,
+      "deletions": 45066
+    },
+    "diffStatisticsNoRenames": {
+      "files": 5806,
+      "insertions": 613316,
+      "deletions": 223535
+    },
+    "productImplementationPerformed": false,
+    "gitIndexCommitPushModified": false
+  },
+  "official": {
+    "changelogUrl": "https://zcode.z.ai/cn/changelog",
+    "releaseHeading": "Release v3.18.2",
+    "releaseDate": "2026年11月13日",
+    "totalEntries": 56,
+    "featuresCount": 25,
+    "fixesCount": 31
+  },
+  "counts": {
+    "official": 56,
+    "features": 25,
+    "fixes": 31,
+    "sync": 46,
+    "split": 1,
+    "excluded": 9,
+    "additionalChanges": 8,
+    "builtinPlugins": 17,
+    "hubOffline": 12,
+    "preservedOverlapFiles": 63
+  },
+  "binaryAndPlaceholderAudit": {
+    "result": "pass-with-windows-native-toolchain-prerequisite",
+    "binaryFilesChanged": [
+      "config/provider/regression/fixtures/color.png",
+      "config/provider/regression/fixtures/marker.pdf",
+      "docs/images/desktop/design.png",
+      "docs/images/desktop/visualize.png"
+    ],
+    "keyModulesAudited": [
+      {
+        "module": "apps/zcode-cli/packages/design-plugin (0.7.2)",
+        "files": 394,
+        "status": "full-source",
+        "note": "纯 TS/MJS/SH/MD/HTML 资源，无闭源二进制占位"
+      },
+      {
+        "module": "packages/design-runtime",
+        "files": 13,
+        "status": "full-source",
+        "note": "纯 TS + parse5 7.3.0，无二进制占位"
+      },
+      {
+        "module": "packages/session-control",
+        "files": 27,
+        "status": "full-source",
+        "note": "纯 TS + zod 4.6.5"
+      },
+      {
+        "module": "packages/plugin-api",
+        "files": 14,
+        "status": "full-source",
+        "note": "纯 TS + zod 4.6.5"
+      },
+      {
+        "module": "apps/zcode-cli/packages/zcode-cua-plugin (0.6.5)",
+        "files": 0,
+        "status": "unchanged-placeholder",
+        "note": "a9fe401e..fec97590 零改动；TCode 继续沿用 Hub 与 apps/tcode-cli/dependencies/computer-use 固定 Windows x64 包"
+      }
+    ],
+    "windowsToolchainBlocker": {
+      "sourceDir": "scripts/windows-runtime-host/",
+      "binariesNeeded": ["zcode-runtime-host.exe (TCode 命名适配)", "installer-process-helper.exe"],
+      "status": "prebuilt-absent-compiler-missing-in-scout-env",
+      "detail": "源码为纯 C++，无预编译 .exe；本地环境检测无 Windows cmake/cl.exe/VS2022 及 mingw64 交叉编译器。Phase 2/3 构建 Windows 产物前必须在配备 CMake + VS 2022 C++ Build Tools 的机器上构建。"
+    }
+  },
+  "shareContractForHub": {
+    "notifiedBoardSeq": 4,
+    "endpoints": [
+      "GET /api/v1/shares/capabilities -> { supported, max_ttl_ms?, min_ttl_ms? }",
+      "POST /api/v1/shares/preparations -> request: { client_type, title, source_session_id?, ttl_ms?, ... } -> response: { share_id, ... } (TTL 于 confirm 时刻起算)",
+      "GET /api/v1/shares/mine?limit=&cursor=&status=all|active|expired|revoked&q= -> { items, next_cursor?, total?, capabilities? }",
+      "PATCH /api/v1/shares/mine/:shareId -> { ttl_ms?: number | null } -> 200",
+      "POST /api/v1/shares/mine/:shareId/revoke -> 200",
+      "POST /api/v1/shares/mine/:shareId/restore -> 200",
+      "DELETE /api/v1/shares/mine/:shareId -> 200",
+      "GET /api/v1/shares/:shareId -> revoked 返回 HTTP 410 + code: 3218"
+    ],
+    "wireInvariant": "可选字符串字段缺席时必须省略，不得输出 null；所有非标准字段严禁透传进 TCode 对话正文或路径。"
+  },
+  "dependenciesAudit": {
+    "runtimeFloor": {
+      "electron": "44.7.0 (unchanged)",
+      "node": "24.14.0 (root >=24.0.0, apps/tcode-cli engines.node=24.14.0)",
+      "pnpm": "10.33.2"
+    },
+    "requiredForSyncedFeatures": [
+      {
+        "name": "electron-updater",
+        "change": "^6.8.3 -> 6.8.10",
+        "scope": "packages/desktop",
+        "reason": "公开 autoUpdater.netSession 代理/证书配置及下载/退出修复"
+      },
+      {
+        "name": "pkijs",
+        "change": "NEW 3.4.3",
+        "scope": "packages/desktop (and REQUIRED_ASAR_RUNTIME_MODULES)",
+        "reason": "主进程 CA/自签名证书链及名称约束校验"
+      },
+      {
+        "name": "@napi-rs/keyring",
+        "change": "NEW 2.1.2",
+        "scope": "packages/desktop, packages/shared, packages/server, apps/tcode-cli/packages/cli",
+        "reason": "系统凭据加解密与无密钥环回退；需要 asarUnpack + 平台裁剪 + stage-credential-keyring.mjs"
+      },
+      {
+        "name": "parse5",
+        "change": "NEW 7.3.0",
+        "scope": "packages/design-runtime",
+        "reason": "宿主侧 HTML Design 源码解析与安全写回"
+      },
+      {
+        "name": "zod",
+        "change": "NEW 4.6.5",
+        "scope": "packages/session-control, packages/plugin-api, apps/tcode-cli/packages/core",
+        "reason": "新子包契约运行时校验"
+      },
+      {
+        "name": "yauzl / @types/yauzl",
+        "change": "NEW ^3.3.0 / ^2.10.3",
+        "scope": "packages/services, apps/tcode-cli/packages/adapters",
+        "reason": "插件 ZIP 解析，desktop electron-builder 需保底 pend 子依赖闭包"
+      },
+      {
+        "name": "@modelcontextprotocol/server",
+        "change": "NEW 2.0.0",
+        "scope": "packages/desktop",
+        "reason": "Extension Host 视图 MCP server 包装"
+      },
+      {
+        "name": "@floating-ui/dom / @radix-ui/react-popper",
+        "change": "NEW 1.7.6 / 1.2.8",
+        "scope": "packages/ui",
+        "reason": "ProjectIdentityHoverCard 与插件平面定位"
+      },
+      {
+        "name": "core-js",
+        "change": "NEW ^3.51.0",
+        "scope": "packages/web",
+        "reason": "旧版本浏览器分享/远控页 array polyfills"
+      },
+      {
+        "name": "esbuild / electron-to-chromium / vitest / node-forge",
+        "change": "devDeps updates (^0.25.0 / 1.5.452 / ^4.1.5 / ^1.4.0)",
+        "scope": "packages/desktop, apps/tcode-cli/packages/*",
+        "reason": "构建与测试工具链"
+      },
+      {
+        "name": "@electron/rebuild>node-abi / @radix-ui/react-menu@2.1.16 patch",
+        "change": "pnpm.overrides 4.37.0 / patches/@radix-ui__react-menu@2.1.16.patch",
+        "scope": "root package.json",
+        "reason": "Electron 44 ABI 对齐与 Radix 菜单修复"
+      }
+    ],
+    "excludedOrUnusedAudit": [
+      {
+        "name": "@larksuiteoapi/node-sdk",
+        "version": "1.61.1 (desktop) / 1.64.0 (services)",
+        "status": "DO_NOT_INSTALL_OR_EXCLUDE",
+        "reason": "仅用于已排除的飞书机器人渠道"
+      },
+      {
+        "name": "@rive-app/react-webgl2",
+        "version": "^4.27.3 (ui)",
+        "status": "DO_NOT_INSTALL_OR_PRUNE",
+        "reason": "仅在未被引用的 ai-elements/persona.tsx 中导入（0 调用方）"
+      },
+      {
+        "name": "lottie-web",
+        "version": "5.13.0 (ui)",
+        "status": "DO_NOT_INSTALL_IF_CLOUD_EXCLUDED",
+        "reason": "仅用于 CloudDialogMediaHero / MarketingBanner 云内容弹窗"
+      },
+      {
+        "name": "qrcode",
+        "version": "^1.5.4 (ui)",
+        "status": "CONDITIONAL_EXCLUDE",
+        "reason": "仅用于 BotsDialog 与上游 WebRemoteControlDialog；当前 TCode 仓库无 packages/ui/src/web-remote-control，可不引入除非后续引入桌面扫码远控"
+      },
+      {
+        "name": "@agentclientprotocol/sdk",
+        "version": "^0.21.1 (services)",
+        "status": "UNUSED_IN_UPSTREAM_SRC",
+        "reason": "仅写入 package.json，在 packages/services/src 无任何导入调用"
+      }
+    ]
+  },
+  "preservedCustomizations": {
+    "commits": ["8bb539b8", "bf216eb0", "39797ed3", "9f350d7b", "5624c937"],
+    "explicitGuardFiles": [
+      "packages/desktop/scripts/update-feed.mjs",
+      "packages/desktop/scripts/update-feed.d.mts",
+      "packages/desktop/scripts/serve-update-feed.mjs",
+      "packages/desktop/src/main/desktopSpellcheckPolicy.ts",
+      "packages/shared/src/env.ts",
+      "packages/shared/src/tcodeEndpoint.ts",
+      "packages/shared/src/officialMcpInert.test.ts",
+      "packages/services/src/session/offPeakInert.test.ts",
+      "packages/shared/src/telemetryGuard.test.ts",
+      "scripts/source-assets.mjs",
+      "scripts/source-assets.spec.md"
+    ],
+    "overlapsWithUpstream3182": [
+      {
+        "upstreamPath": "AGENTS.md",
+        "tcodePath": "AGENTS.md",
+        "bucket": "docs-and-skills",
+        "status": "M",
+        "commits": ["8bb539b8", "bf216eb0", "39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/bootstrap/src/app/create-app.ts",
+        "tcodePath": "apps/tcode-cli/packages/bootstrap/src/app/create-app.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/bootstrap/src/app/types.ts",
+        "tcodePath": "apps/tcode-cli/packages/bootstrap/src/app/types.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/session-mgmt.ts",
+        "tcodePath": "apps/tcode-cli/packages/bootstrap/src/tcode-protocol-v4/commands/handlers/session-mgmt.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/types.ts",
+        "tcodePath": "apps/tcode-cli/packages/bootstrap/src/tcode-protocol-v4/commands/types.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/server-operations.ts",
+        "tcodePath": "apps/tcode-cli/packages/bootstrap/src/tcode-protocol/server-operations.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/server-types.ts",
+        "tcodePath": "apps/tcode-cli/packages/bootstrap/src/tcode-protocol/server-types.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/contracts/src/model/index.ts",
+        "tcodePath": "apps/tcode-cli/packages/contracts/src/model/index.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/contracts/src/model/invocation-context.ts",
+        "tcodePath": "apps/tcode-cli/packages/contracts/src/model/invocation-context.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/index.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/index.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/runtime.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/runtime.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/runtime/agent-runtime.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/runtime/agent-runtime.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/runtime/helpers/runtime-tools.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/runtime/helpers/runtime-tools.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/runtime/internal.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/runtime/internal.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/runtime/methods/config.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/runtime/methods/config.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/runtime/methods/subagent.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/runtime/methods/subagent.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/runtime/types.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/runtime/types.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/tool/executor/call-runner.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/tool/executor/impl.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/tool/executor/impl.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/tool/executor/types.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/tool/executor/types.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/tool/handlers/bash.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/tool/handlers/bash.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["8bb539b8"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/tool/handlers/webfetch.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/tool/handlers/webfetch.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "apps/zcode-cli/packages/core/src/tool/types.ts",
+        "tcodePath": "apps/tcode-cli/packages/core/src/tool/types.ts",
+        "bucket": "cli-author",
+        "status": "M",
+        "commits": ["5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "package.json",
+        "tcodePath": "package.json",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["8bb539b8"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/client/src/globals.d.ts",
+        "tcodePath": "packages/client/src/globals.d.ts",
+        "bucket": "services-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/desktop/package.json",
+        "tcodePath": "packages/desktop/package.json",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["8bb539b8"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/desktop/src/main/browserView/browserGuestManager.ts",
+        "tcodePath": "packages/desktop/src/main/browserView/browserGuestManager.ts",
+        "bucket": "desktop-author",
+        "status": "M",
+        "commits": ["9f350d7b"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/desktop/src/main/desktopMainIpcPlatform.ts",
+        "tcodePath": "packages/desktop/src/main/desktopMainIpcPlatform.ts",
+        "bucket": "desktop-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/desktop/src/main/desktopWindowsOpenFolderContextMenu.ts",
+        "tcodePath": "packages/desktop/src/main/desktopWindowsOpenFolderContextMenu.ts",
+        "bucket": "desktop-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/desktop/src/main/index.ts",
+        "tcodePath": "packages/desktop/src/main/index.ts",
+        "bucket": "desktop-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/desktop/src/preload/index.ts",
+        "tcodePath": "packages/desktop/src/preload/index.ts",
+        "bucket": "desktop-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/desktop/src/renderer/src/desktopPlatform.ts",
+        "tcodePath": "packages/desktop/src/renderer/src/desktopPlatform.ts",
+        "bucket": "desktop-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/services/src/node.ts",
+        "tcodePath": "packages/services/src/node.ts",
+        "bucket": "services-author",
+        "status": "M",
+        "commits": ["39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/services/src/project-storage/contract.ts",
+        "tcodePath": "packages/services/src/project-storage/contract.ts",
+        "bucket": "services-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/services/src/zcode-agent/zcodeAgentService.ts",
+        "tcodePath": "packages/services/src/tcode-agent/tcodeAgentService.ts",
+        "bucket": "services-author",
+        "status": "M",
+        "commits": ["39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/channels.ts",
+        "tcodePath": "packages/shared/src/channels.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/env.ts",
+        "tcodePath": "packages/shared/src/env.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": [],
+        "guardFile": true
+      },
+      {
+        "upstreamPath": "packages/shared/src/index.ts",
+        "tcodePath": "packages/shared/src/index.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/platform.ts",
+        "tcodePath": "packages/shared/src/platform.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/protocol.ts",
+        "tcodePath": "packages/shared/src/protocol.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/test-ids.ts",
+        "tcodePath": "packages/shared/src/test-ids.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/validationAppSettings.ts",
+        "tcodePath": "packages/shared/src/validationAppSettings.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/zcode-protocol-v4/command.ts",
+        "tcodePath": "packages/shared/src/tcode-protocol-v4/command.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/zcode-protocol-v4/index.ts",
+        "tcodePath": "packages/shared/src/tcode-protocol-v4/index.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/shared/src/zcode-protocol/index.ts",
+        "tcodePath": "packages/shared/src/tcode-protocol/index.ts",
+        "bucket": "foundation-contracts",
+        "status": "M",
+        "commits": ["5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/App.tsx",
+        "tcodePath": "packages/ui/src/App.tsx",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["bf216eb0"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/Root.tsx",
+        "tcodePath": "packages/ui/src/Root.tsx",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/SettingsPage.tsx",
+        "tcodePath": "packages/ui/src/SettingsPage.tsx",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/app-shell/AnimatedSidePanePanel.tsx",
+        "tcodePath": "packages/ui/src/app-shell/AnimatedSidePanePanel.tsx",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["bf216eb0"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/browser-use/UnifiedBrowserView.tsx",
+        "tcodePath": "packages/ui/src/browser-use/UnifiedBrowserView.tsx",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["9f350d7b"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/electron-webview.d.ts",
+        "tcodePath": "packages/ui/src/electron-webview.d.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["9f350d7b"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/hooks/useAppPanels.ts",
+        "tcodePath": "packages/ui/src/hooks/useAppPanels.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["bf216eb0"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/i18n/locales/en-US.ts",
+        "tcodePath": "packages/ui/src/i18n/locales/en-US.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["8bb539b8", "39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/i18n/locales/zh-CN.ts",
+        "tcodePath": "packages/ui/src/i18n/locales/zh-CN.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["8bb539b8", "39797ed3", "5624c937"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/lib/userActionTraceCatalog.ts",
+        "tcodePath": "packages/ui/src/lib/userActionTraceCatalog.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/lib/workspaceSidePane.ts",
+        "tcodePath": "packages/ui/src/lib/workspaceSidePane.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["bf216eb0"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/project-sidebar/CONTRACT.md",
+        "tcodePath": "packages/ui/src/project-sidebar/CONTRACT.md",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/root/useRootPlatformEffects.ts",
+        "tcodePath": "packages/ui/src/root/useRootPlatformEffects.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/root/useRootWorkspaceActions.ts",
+        "tcodePath": "packages/ui/src/root/useRootWorkspaceActions.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/settingsPageHelpers.tsx",
+        "tcodePath": "packages/ui/src/settingsPageHelpers.tsx",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["39797ed3"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/store/zcodeSessionStoreTypes.ts",
+        "tcodePath": "packages/ui/src/store/tcodeSessionStoreTypes.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["bf216eb0"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/store/zcodeSessionStoreWorkspaceSlice.ts",
+        "tcodePath": "packages/ui/src/store/tcodeSessionStoreWorkspaceSlice.ts",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["bf216eb0"],
+        "guardFile": false
+      },
+      {
+        "upstreamPath": "packages/ui/src/v4/SessionPane.tsx",
+        "tcodePath": "packages/ui/src/v4/SessionPane.tsx",
+        "bucket": "ui-author",
+        "status": "M",
+        "commits": ["bf216eb0"],
+        "guardFile": false
+      }
+    ]
+  },
+  "entries": [
+    {
+      "key": "3.18.2:9",
+      "index": 1,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "输入框支持语音输入，语音内容实时转成文字。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 9
+      },
+      "title": "输入框实时语音输入",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author / services-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/voice-input/ui/VoiceInputControls.tsx",
+          "line": 1,
+          "symbol": "VoiceInputButton",
+          "detail": "Composer 语音按钮与状态控件",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/voice-input/ui/VoiceInputControls.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/voice-input/voiceInputService.ts",
+          "line": 1,
+          "symbol": "createVoiceInputService",
+          "detail": "向 zcode-server 申请 realtime ASR ticket 的 WebSocket 代理",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/voice-input/voiceInputService.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/v4/ConversationComposer.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "无语音输入入口"
+        }
+      ],
+      "finding": "依赖云端 zcode-server 实时 ASR ticket 与音频上传，违背 TCode 零外联与纯内网边界。",
+      "implementation": "明确排除；不移植 voice-input UI 按钮、services 与 desktop 麦克风 IPC。",
+      "customization": "保留 Composer 纯文本/附件/选区引用输入链路，不引入云端 ASR 外联。",
+      "acceptance": [
+        "UI 不渲染语音按钮；packages/desktop、services、ui 不含 voice-input/ASR 活跃外联代码。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:10",
+      "index": 2,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "支持 Worktree，并行任务开发。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 10
+      },
+      "title": "支持 Worktree 并行任务开发",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "services-author / ui-author / cli-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/services/src/managed-worktree-tasks/service.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "受管 Git worktree 创建、查询与清理服务",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/managed-worktree-tasks/service.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/project-sidebar/ManagedWorktreesDialog.tsx",
+          "line": 378,
+          "symbol": "ManagedWorktreesDialog",
+          "detail": "受管 worktree 管理弹窗",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/project-sidebar/ManagedWorktreesDialog.tsx#L378",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/app-shell/WorkspaceShellLayout.tsx",
+          "line": 384,
+          "symbol": null,
+          "detail": "按 activeTaskCwd 切换工作区与 worktree 创建视图",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/app-shell/WorkspaceShellLayout.tsx#L384",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/project-sidebar/ManagedWorktreesDialog.tsx",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "本地无受管 Worktree 生命周期与隔离 cwd 状态；多并行任务容易互相污染同一工作树。",
+      "implementation": "完整同步 shared/services/cli/ui 的 managed-worktree-tasks 模块，复用 workspaceIdentity 与 activeTaskCwd 隔离。",
+      "customization": "必须保持 workspaceIdentity?.trim() || workspacePath 身份规则，worktree 任务 cwd 不得覆盖主项目身份键。",
+      "acceptance": [
+        "本地项目可开启 worktree 新建并行任务、查看状态、切换目录、清理无引用 worktree 且不误删运行中任务或主目录文件。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:11",
+      "index": 3,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "新增 Design 能力，支持设计系统检查。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 11
+      },
+      "title": "新增 Design 能力与设计系统检查",
+      "decision": "同步",
+      "disposition": "sync-adapt",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "cli-author / foundation-contracts / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/design-plugin/package.json",
+          "line": 1,
+          "symbol": "@zcode/design-plugin",
+          "detail": "内置 Design 插件 0.7.2，共 394 个全量源码与设计资源文件",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/design-plugin/package.json#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/design-runtime/src/sourceEdit.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "宿主侧基于 parse5 7.3.0 的 HTML/CSS 源码安全写回",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/design-runtime/src/sourceEdit.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/design-plugin/hooks/hooks.json",
+          "line": 1,
+          "symbol": null,
+          "detail": "SessionStart design-rules 注入",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/design-plugin/hooks/hooks.json#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "apps/tcode-cli/packages/design-plugin",
+          "symbol": null,
+          "detail": "本地缺失"
+        },
+        {
+          "path": "packages/design-runtime",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "3.18.2 全量开源 design-plugin 0.7.2 与 packages/design-runtime，无未开源二进制占位。",
+      "implementation": "新增 packages/design-runtime（含 parse5 7.3.0）与 apps/tcode-cli/packages/design-plugin 0.7.2，纳入 source-assets 与 builtin 官方插件定义。",
+      "customization": "适配 .tcode-plugin/plugin.json 与 TCODE_PLUGIN_ROOT；检查 design-resources/design-skeletons 中 Google Fonts 链接确保内网离线降级；Windows hook 执行兼顾 sh/run-hook.cmd。",
+      "acceptance": [
+        "Design 插件可在内置插件中发现/启停；design-lint.mjs / design-tokens.mjs / import-design-system.mjs 单测通过；离线环境无外联阻塞。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:12",
+      "index": 4,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "新增日语、俄语、韩语三种界面语言。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 12
+      },
+      "title": "新增日语、俄语、韩语界面语言",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / ui-author / desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/shared/src/locale.ts",
+          "line": 1,
+          "symbol": "resolveLocaleFromLanguageTag",
+          "detail": "5 种语言校验与 uiLocale/uiLocalePreference 兼容映射",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/locale.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/i18n/locales/ja-JP.ts",
+          "line": 1,
+          "symbol": "jaJP",
+          "detail": "日语语言包（8825 行）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/i18n/locales/ja-JP.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/i18n/locales/ko-KR.ts",
+          "line": 1,
+          "symbol": "koKR",
+          "detail": "韩语语言包（8618 行）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/i18n/locales/ko-KR.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/i18n/locales/ru-RU.ts",
+          "line": 1,
+          "symbol": "ruRU",
+          "detail": "俄语语言包（8789 行）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/i18n/locales/ru-RU.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/desktopApplicationLocaleBootstrap.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "启动早期系统语言解析与环境变量注入",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/desktopApplicationLocaleBootstrap.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/i18n/LocaleSwitcher.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "当前仅支持 zh-CN 与 en-US"
+        }
+      ],
+      "finding": "本地仅支持中英双语，旧设置 schema 对其他语言会触发重置。",
+      "implementation": "同步 shared/locale.ts（保留旧字段兼容降级）、ui 3 个新语言包、shared env ZCODE_CLIENT_LANGUAGE（适配名规则），mac-electron-locales 校验与 desktopApplicationLocaleBootstrap。",
+      "customization": "新增语言包及原有 zh-CN/en-US 必须按 TCode 品牌与现有 8bb539b8/39797ed3/5624c937 定制词条同步补齐（避免 ZCode 品牌直漏与缺失关键 UI 翻译）。",
+      "acceptance": [
+        "5 种语言可在设置页切换、重启保留、跟随系统解析正确；macOS lproj 资源与旧设置降级兼容验证通过。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:13",
+      "index": 5,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "新增 Session 管理 Tool，增强自管理能力。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 13
+      },
+      "title": "新增 Session 管理 Tool（自管理与跨会话控制）",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / services-author / cli-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/core/src/tool/session-control/index.ts",
+          "line": 323,
+          "symbol": "sessionControlToolsByKind",
+          "detail": "CLI/App 会话控制工具集",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/core/src/tool/session-control/index.ts#L323",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/app-control/index.ts",
+          "line": 67,
+          "symbol": "createAppControlService",
+          "detail": "App 侧反转 RPC 与发现/操作协调",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/app-control/index.ts#L67",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/app-control/discovery.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "跨项目会话发现",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/app-control/discovery.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "scripts/architecture/session-control-boundary.mjs",
+          "line": 1,
+          "symbol": null,
+          "detail": "架构边界脚本",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/scripts/architecture/session-control-boundary.mjs#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/session-control",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "本地无 packages/session-control、AppControl 服务及 session-control 工具边界。",
+      "implementation": "引入 packages/session-control（含 zod 4.6.5）、CLI core/bootstrap/cli-session-control、services/app-control、ui/useAppControlNavigation 及边界 lint 脚本。",
+      "customization": "严格保留 workspaceIdentity 隔离、CommandInbox 串行准入与目标界面导航不越权规则（后台子代理不因发起者 yolo 跳过审批）。",
+      "acceptance": [
+        "lint 含 session-control-boundary 通过；list/read/send/wait/open/archive 等工具不伪造 identity 且审批边界完整。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:14",
+      "index": 6,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "统一登录授权入口。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 14
+      },
+      "title": "统一登录授权入口",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "services-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "docs/zcode-login-rework.md",
+          "line": 1,
+          "symbol": null,
+          "detail": "ZCode 分区登录（zai_cn/global）与账号关联设计",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/docs/zcode-login-rework.md#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/WelcomeScreen.tsx",
+          "line": 239,
+          "symbol": "LoginPanel",
+          "detail": "OAuth/网站登录与服务协议外链入口",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/WelcomeScreen.tsx#L239",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/web/src/auth/WebRegionalLoginActions.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "Web 区域登录交互",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/web/src/auth/WebRegionalLoginActions.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/WelcomeScreen.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "TCode 仅提供 API Key/Hub 配置与跳过登录"
+        }
+      ],
+      "finding": "属 ZCode 官方云账号与区域 OAuth 登录重构，TCode 无云登录账号体系。",
+      "implementation": "保持不适用，保留 TCode API Key 与跳过登录入口；officialMcpInert 等守卫保持通过。",
+      "customization": "不恢复 WelcomeScreen OAuth、LoginPanel 协议外链与 WebRegionalLoginActions。",
+      "acceptance": ["登录引导页仅见本地 API Key/跳过与内网模型配置；无云 OAuth 外联请求。"],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:15",
+      "index": 7,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "增加插件推荐开关。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 15
+      },
+      "title": "增加插件推荐开关",
+      "decision": "同步",
+      "disposition": "sync-adapt",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / cli-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/settings/PluginAutoRecommendationSetting.tsx",
+          "line": 10,
+          "symbol": "PluginAutoRecommendationSetting",
+          "detail": "设置页插件自动推荐开关",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/settings/PluginAutoRecommendationSetting.tsx#L10",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/core/src/tool/handlers/plugin-discovery.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "SearchPlugins / SuggestPluginInstall 工具与发现逻辑",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/core/src/tool/handlers/plugin-discovery.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/plugin-discovery/search.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "插件目录搜索",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/plugin-discovery/search.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/settings/PluginAutoRecommendationSetting.tsx",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "3.18.2 将按需插件发现与默认关闭的插件自动推荐开关结合，减少启动上下文污染。",
+      "implementation": "同步 shared validationAppSettings 字段（默认 false）、plugin-discovery 协议/CLI 逻辑与 PluginAutoRecommendationSetting 组件。",
+      "customization": "搜索与推荐来源仅指向内网 Hub 插件市场与内置官方插件（tcode-plugins-official），严禁连接官方公网市场 CDN。",
+      "acceptance": [
+        "设置开关默认关闭、切换持久化正确；启用后仅匹配内网 Hub 与本地官方目录，开关关闭时不注入推荐工具。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:16",
+      "index": 8,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "内置浏览器支持点选页面元素，本地网页可直接修改并保存。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 16
+      },
+      "title": "内置浏览器点选元素与本地网页编辑保存",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / services-author / desktop-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/design-runtime/src/pageRuntime.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "注入 guest 的轻量点选/框选与信号探测脚本",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/design-runtime/src/pageRuntime.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/design-runtime/src/sourceEdit.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "基于 parse5 的本机 HTML/CSS 样式与文本写回",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/design-runtime/src/sourceEdit.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/preload/embeddedBrowserDesignBridge.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "guest preload 消息白名单与 256KB 上限转发",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/preload/embeddedBrowserDesignBridge.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/browser-use/useBrowserDesignMode.ts",
+          "line": 487,
+          "symbol": "useBrowserDesignMode",
+          "detail": "设计模式与点选引用 state owner",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/browser-use/useBrowserDesignMode.ts#L487",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/file/fileService.ts",
+          "line": 108,
+          "symbol": "withDesignSourceLock",
+          "detail": "按路径+inode 串行写回本机源文件",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/file/fileService.ts#L108",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/browser-use/UnifiedBrowserView.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "当前仅有普通元素选择芯片，无源码属性写回"
+        }
+      ],
+      "finding": "本地缺失 design-runtime、guest design bridge 与原子源码写回路径。",
+      "implementation": "同步 design-runtime、embeddedBrowserDesignBridge、fileService 设计源读写、useBrowserDesignMode 与 useBrowserDesignSourceWriter。",
+      "customization": "保留 TCode popup sessionStorage 与 9f350d7b guest 销毁归因日志；写回限定本机 file:// / localhost 且严格按路径+inode 加锁防越界。",
+      "acceptance": [
+        "点选网页元素生成引用；本地设计稿属性修改直接写回 HTML 文件且不丢失其余字节；Cmd/Ctrl+Z 撤销有效；跨 iframe 或超 256KB 消息被过滤。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:17",
+      "index": 9,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "内置浏览器新增设备尺寸预设，页面可导出为 PNG 或 PDF。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 17
+      },
+      "title": "内置浏览器设备尺寸预设与导出 PNG/PDF",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/src/main/desktopCaptureBrowserGuestPage.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "主进程捕获 guest 页面截图与保存",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/desktopCaptureBrowserGuestPage.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/browser-use/useResponsiveBrowserViewportControl.ts",
+          "line": 14,
+          "symbol": "useResponsiveBrowserViewportControl",
+          "detail": "桌面/平板/手机设备尺寸预设切换",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/browser-use/useResponsiveBrowserViewportControl.ts#L14",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/browser-use/useBrowserPageExport.ts",
+          "line": 16,
+          "symbol": "useBrowserPageExport",
+          "detail": "页面导出 PNG / PDF 交互逻辑",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/browser-use/useBrowserPageExport.ts#L16",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/browser-use/useResponsiveBrowserViewportControl.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地已有基础响应式视口控制，缺设备预设与 PNG/PDF 导出"
+        }
+      ],
+      "finding": "需补充设备预设选项、主进程 guest 页面截图捕获与 printToPDF 导出通路。",
+      "implementation": "同步 desktopCaptureBrowserGuestPage、desktopSaveFile/desktopPrintToPdf 相关 IPC、EmbeddedBrowserPaneParts 工具栏菜单与 useBrowserPageExport。",
+      "customization": "保留既有 embedded-browser 独立分区与网络策略。",
+      "acceptance": [
+        "切换手机/平板/桌面预设改变视口；导出 PNG 与 PDF 可通过系统保存对话框写出有效魔数文件。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:18",
+      "index": 10,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "可在输入框编辑最近发送或排队中的消息。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 18
+      },
+      "title": "输入框编辑最近发送或排队中消息",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / cli-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/composer-edit-mode/useComposerEditMode.ts",
+          "line": 296,
+          "symbol": "useComposerEditMode",
+          "detail": "Composer 编辑态与原草稿隔离/回填状态机",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/composer-edit-mode/useComposerEditMode.ts#L296",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/fork-edit-retry.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "V4 编辑最近输入与重放分支处理",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/fork-edit-retry.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/shared/src/zcode-protocol-v4/rows.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "投影模型选择与 mode/planEnabled 恢复",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/zcode-protocol-v4/rows.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/composer-edit-mode",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "本地 Composer 不支持就地编辑已发送/排队消息，且排队列修改配置需联动。",
+      "implementation": "同步 packages/ui/src/composer-edit-mode、useDraftConfigControl editScopeId 隔离逻辑及 CLI fork-edit-retry / product-projection 补丁。",
+      "customization": "保持 CommandInbox 串行 admission 语义与 desktop/web 双端恢复，退出编辑态保留/还原草稿 config（含 bf216eb0 侧栏标签交接保护）。",
+      "acceptance": [
+        "已发送最近消息与排队项可进入编辑态修改并重发/保存；取消编辑恢复原草稿文本与 Plan/Model 配置；附件与选区引用正确保留。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:19",
+      "index": 11,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "分享支持设置有效期，并新增分享管理页面。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 19
+      },
+      "title": "分享支持设置有效期并新增分享管理页面",
+      "decision": "同步",
+      "disposition": "sync-with-hub",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / services-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/shared/src/conversation-share.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "share capabilities (min_ttl_ms/max_ttl_ms)、preparations (ttl_ms/source_session_id) 与 /shares/mine 类型契约",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/conversation-share.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/conversation-share/conversationShareHttpClient.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "GET/PATCH/POST revoke|restore/DELETE /api/v1/shares/mine 客户端",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/conversation-share/conversationShareHttpClient.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/conversation-share-interaction/SettingsShareManagement.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "设置页分享管理界面（筛选、延长有效期、撤销、恢复、删除）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/conversation-share-interaction/SettingsShareManagement.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/web/src/share-manage/ConversationShareManagePage.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "独立 Web 分享管理页",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/web/src/share-manage/ConversationShareManagePage.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "apps/tcode-hub/src/http/shareRoutes.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "Hub 分享后端已由 hub-share 协同适配"
+        },
+        {
+          "path": "packages/shared/src/conversation-share.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地尚无 min_ttl_ms/max_ttl_ms 与 /shares/mine 契约"
+        }
+      ],
+      "finding": "客户端需同步 TTL 协商与 /api/v1/shares/mine 全套接口；Hub 后端已在工作区同步开发（注意不得将不存在字段传 null）。",
+      "implementation": "同步 shared/conversation-share.ts、conversationShareHttpClient/Service、UI ConversationShareExpiryPicker & SettingsShareManagement & packages/web/src/share-manage。",
+      "customization": "端点固定走 resolveRuntimeTCodeEndpointOrigin()（Hub 内网服务），保留 Hub 既有的分享发布者 IP 统计标签（8bb539b8）及无登录约束（401 云登录分支在无 user 场景需妥善兼容）。",
+      "acceptance": [
+        "发布对话时可选有效期（受服务端 capabilities 上下限约束）；设置页分享管理可分页查询、筛选、撤销（预览返回 410 code 3218）、恢复与彻底删除。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:20",
+      "index": 12,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "本地网页改动后自动刷新，可设置单击 HTML 直接打开。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 20
+      },
+      "title": "本地网页改动自动刷新与单击 HTML 设置",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/browser-use/useBrowserFileLiveReload.ts",
+          "line": 1,
+          "symbol": "useBrowserFileLiveReload",
+          "detail": "监听 file:// / 预览协议 HTML 及其依赖资源的增量改动并刷新",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/browser-use/useBrowserFileLiveReload.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/settings/FileTreeHtmlOpenSetting.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "文件树单击 HTML 直接在内置浏览器打开的设置项",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/settings/FileTreeHtmlOpenSetting.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/workspace-file-tree/WorkspaceFileTree.tsx",
+          "line": 610,
+          "symbol": null,
+          "detail": "读取 fileTreeHtmlClickOpensBrowser 决定单击行为",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/workspace-file-tree/WorkspaceFileTree.tsx#L610",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/browser-use/useBrowserFileLiveReload.ts",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "本地编辑 HTML/CSS 时需手动刷新内置浏览器，且文件树无单击打开 HTML 开关。",
+      "implementation": "同步 shared 设置 schema（fileTreeHtmlClickOpensBrowser）、useBrowserFileLiveReload、FileTreeHtmlOpenSetting 及 WorkspaceFileTree 分支。",
+      "customization": "注意使用 useBaseWorkspaceServices() 读取本机设置，且文件监听精准 scoped 到当前 HTML 及其静态依赖，避免整盘/大目录全量刷新。",
+      "acceptance": [
+        "改动当前展示的 HTML 或其引用的 CSS 后内置浏览器自动刷新；同目录无关文件变更不触发；开启设置后文件树单击 HTML 在内置浏览器打开。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:21",
+      "index": 13,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "归档的会话支持永久删除。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 21
+      },
+      "title": "归档的会话支持永久删除",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / cli-author / services-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-data/permanent-deletion.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "CLI 永久删除已归档会话及附件资源清理",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-data/permanent-deletion.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/project-sidebar/useArchiveManagement.ts",
+          "line": 31,
+          "symbol": "useArchiveManagement",
+          "detail": "预检(previewArchivedTaskDeletion) + 批量/单个永久删除(permanentlyDeleteArchivedTask)",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/project-sidebar/useArchiveManagement.ts#L31",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/project-sidebar/useArchiveManagement.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地归档管理缺永久删除 preflight/执行入口"
+        }
+      ],
+      "finding": "3.17.2 已引入部分 session-data-files 设施，3.18.2 在归档管理 UI 落地单个与全量永久删除（带 running/in-use/changed 预检保护）。",
+      "implementation": "同步 CLI permanent-deletion、shared V4SessionDeletionPreview 契约、Host/Controller 接口及 ArchiveManagement UI。",
+      "customization": "保留 workspaceIdentity 隔离、running 任务保护及先删自有文件再删 DB 的顺序。",
+      "acceptance": [
+        "仅对已归档且空闲的会话允许永久删除；运行中或被其他 fork/artifact 引用的资产不误删；重启后记录不再出现。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:22",
+      "index": 14,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "连续的工具执行自动分组汇总，阅读更专注。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 22
+      },
+      "title": "连续的工具执行自动分组汇总",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/v4/conversationAssistantWorkItems.ts",
+          "line": 157,
+          "symbol": "groupConsecutiveAssistantSummaries",
+          "detail": "将连续的思考与同类工具摘要自动聚合成工作组",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/conversationAssistantWorkItems.ts#L157",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/SessionPane.tsx",
+          "line": 2184,
+          "symbol": null,
+          "detail": "移除旧的 toolGroupingExploreEnabled/TerminalEnabled/ChangesEnabled 手动细分偏好，统一摘要预览上下文",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/SessionPane.tsx#L2184",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/v4/conversationAssistantWorkItems.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地为旧版按工具类型局部开关分组"
+        }
+      ],
+      "finding": "新版统一将连续的工具调用自动分组并支持摘要预览，精简时间线噪音。",
+      "implementation": "同步 conversationAssistantWorkItems.ts、ToolCallBlocks/renderers/*、ToolLayout.tsx、WorkflowToolSummary.tsx 与 SessionPane.tsx 接线。",
+      "customization": "保留已有中文消息与暗色/亮色样式一致性，同步 5 种语言包词条。",
+      "acceptance": [
+        "连续工具与思考片段折叠分组清晰、计数准确、展开查看详情无闪烁；回归 tool-summary-groups.test.mjs。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:23",
+      "index": 15,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "选中回复文字可添加批注，随引用一起发送。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 23
+      },
+      "title": "选中回复文字可添加批注并随引用发送",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/selection-comment/useSelectionCommentSupport.ts",
+          "line": 7,
+          "symbol": "useSelectionCommentSupport",
+          "detail": "选中回复文本添加批注的编排 hook",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/selection-comment/useSelectionCommentSupport.ts#L7",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/selection-comment/SelectionCommentEditor.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "批注输入浮层",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/selection-comment/SelectionCommentEditor.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/selection-comment/ConversationAnnotationMarks.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "带序号标号的正文批注高亮与芯片",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/selection-comment/ConversationAnnotationMarks.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/ConversationSelectionTooltip.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "选中工具条增加批注入口",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/ConversationSelectionTooltip.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/selection-comment",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "本地仅支持选区引用或侧边讨论，不支持多段正文内嵌批注编号随引用发送。",
+      "implementation": "同步 packages/ui/src/selection-comment 全目录及 ConversationSelectionTooltip / ConversationComposer / message 接线。",
+      "customization": "遵循现有 DESIGN.md 配色与 Lexical 引用芯片序列化格式，兼容 composer-edit-mode。",
+      "acceptance": [
+        "选中助手回复片段可添加批注、编号标注在原文与 Composer 引用芯片对应一致、随消息发出后可正确还原展示。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:24",
+      "index": 16,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "回复流式输出时逐词渐显，阅读更自然。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 24
+      },
+      "title": "回复流式输出时逐词渐显",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/components/ai-elements/message.tsx",
+          "line": 848,
+          "symbol": "segmentRevealUnits",
+          "detail": "基于 Intl.Segmenter + CJK 单字切分与按 block 记录进度的 DOM 透明度逐词浮现插件",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/components/ai-elements/message.tsx#L848",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/styles.css",
+          "line": 1,
+          "symbol": null,
+          "detail": "逐词浮现过渡样式，限制 REVEAL_MAX_LAG_MS=250ms 与 REVEAL_MAX_DELTA_CHARS=600 护栏",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/styles.css#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/components/ai-elements/message.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "当前关闭了 Streamdown 动画且无 rehype 逐词插件"
+        }
+      ],
+      "finding": "本地流式文本直接整块突变，官方新方案不产生第二份文本 DOM，避免了虚拟滚动跳动。",
+      "implementation": "同步 message.tsx 的 createStreamingRevealPlugin、styles.css 过渡动画及 MessageResponse effect 提交逻辑。",
+      "customization": "需测试桌面 30ms 帧率与手机 web-remote-replayable 150ms 帧率下的速度估计，不引入额外渲染重排。",
+      "acceptance": [
+        "英文按词、中日文按字平滑渐显；切回历史/挂载大文本(>600字符)不重播；虚拟滚动测高不抖动。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:25",
+      "index": 17,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "文件卡片和正文链接支持在文件管理器中定位。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 25
+      },
+      "title": "文件卡片和正文链接支持在文件管理器中定位",
+      "decision": "同步",
+      "disposition": "sync-partial-local-exists",
+      "sourceMappingConfidence": "partial",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/OpenSplitButton.tsx",
+          "line": 133,
+          "symbol": "handleReveal",
+          "detail": "文件卡片调用 revealFileInFileManager",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/OpenSplitButton.tsx#L133",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/components/ai-elements/message.tsx",
+          "line": 1831,
+          "symbol": null,
+          "detail": "正文文件链接右键菜单项调用 fileActions.revealFileInFileManager",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/components/ai-elements/message.tsx#L1831",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/hooks/useFileContextActions.ts",
+          "line": 115,
+          "symbol": "revealFileInFileManager",
+          "detail": "统一文件管理器定位/打开目录逻辑",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/hooks/useFileContextActions.ts#L115",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/OpenSplitButton.tsx",
+          "line": 155,
+          "symbol": "handleReveal",
+          "detail": "本地文件卡片已有 revealFileInFileManager"
+        },
+        {
+          "path": "packages/ui/src/components/ai-elements/message.tsx",
+          "line": 1278,
+          "symbol": null,
+          "detail": "本地正文链接右键菜单仅含 copyAbsolutePath/copyRelativePath，缺少定位菜单项！"
+        }
+      ],
+      "finding": "TCode 在 3.17.2 仅同步了 OpenSplitButton 定位入口，遗漏了 message.tsx 正文文件链接右键菜单中的定位能力；另外 useFileContextActions 与上游存在微小差异。",
+      "implementation": "补齐 packages/ui/src/components/ai-elements/message.tsx 正文链接右键“在文件管理器中打开/定位”菜单及 i18n，同步复核 OpenSplitButton 与 useFileContextActions 行为（注意 web-share vite.config.ts 排除循环/无效依赖边界）。",
+      "customization": "遵守 packages/web-share/vite.config.ts 注解的静态导入边界，避免公开分享包拖入桌面 WorkspaceServices。",
+      "acceptance": [
+        "文件卡片操作菜单与回复正文 Markdown 文件链接右键均可打开资源管理器/Finder 并选中文件（目录直接打开）；web-share 打包不报错。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:26",
+      "index": 18,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "浏览器记住各会话最近访问的页面，重启后保留。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 26
+      },
+      "title": "浏览器记住各会话最近访问的页面，重启后保留",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/store/browserRecentVisitsStore.ts",
+          "line": 263,
+          "symbol": "getBrowserVisitScopeKey",
+          "detail": "按 workspaceKey + remoteSessionId + sessionId 持久化各会话最近访问 URL",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/store/browserRecentVisitsStore.ts#L263",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/browser-use/UnifiedBrowserView.tsx",
+          "line": 148,
+          "symbol": null,
+          "detail": "记录、恢复与清理最近访问列表，跳过自动恢复触发",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/browser-use/UnifiedBrowserView.tsx#L148",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/store/browserRecentVisitsStore.ts",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "本地内置浏览器未按会话持久化最近访问历史，重启后无法在空态中快捷打开上次页面。",
+      "implementation": "同步 browserRecentVisitsStore.ts、EmbeddedBrowserPaneParts 空态展示列表、UnifiedBrowserView 与归档删除清理链路。",
+      "customization": "必须包含 workspaceIdentity 与 remoteSessionId scope 隔离；任务永久删除时调用 clearBrowserRecentVisitsForTask 清理。",
+      "acceptance": [
+        "不同会话浏览器历史互不串台；重开客户端后空态可展示最近访问页并点击直达；永久删除任务后同步清理对应历史。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:27",
+      "index": 19,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "授权时可直接选择权限模式，可记住完全访问。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 27
+      },
+      "title": "授权时可直接选择权限模式，可记住完全访问",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "cli-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/PermissionDialog.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "修复按钮嵌套并为授权确认增加切换权限模式菜单（含记住完全访问）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/PermissionDialog.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/core/src/runtime/permission-full-access.ts",
+          "line": 20,
+          "symbol": "grantPermissionMode",
+          "detail": "运行时权限模式切换与草稿态/持久态提交分流",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/core/src/runtime/permission-full-access.ts#L20",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/PermissionDialog.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地已有基础版 PermissionDialog"
+        },
+        {
+          "path": "apps/tcode-cli/packages/core/src/runtime/permission-full-access.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地已有 permission-full-access.ts"
+        }
+      ],
+      "finding": "3.18.2 完善了 PermissionDialog 模式下拉交互（修复按钮嵌套结构，独立模式选择器），并在运行时支持直接授权同时切换/记住完全访问模式。",
+      "implementation": "同步 PermissionDialog.tsx、相关 V4 协议/bootstrap 权限提交接口及 permission-full-access.ts 增量。",
+      "customization": "必须保留 TCode 现有的模型风险审核与 5624c937 网络私网/WebFetch 守卫，不得因记住完全访问绕过已禁用的全局联网策略。",
+      "acceptance": [
+        "权限弹窗可通过下拉选择模式并允许；未持久化草稿不触 SQLite 外键错误；刷新/新轮保留所选模式。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:28",
+      "index": 20,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "设置新增项目编辑、每设备记忆和手机推送开关。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 28
+      },
+      "title": "设置新增项目编辑、每设备记忆和手机推送开关",
+      "decision": "拆分处理",
+      "disposition": "split",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author / foundation-contracts / desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/project-sidebar/ProjectEditor.tsx",
+          "line": 92,
+          "symbol": "ProjectEditor",
+          "detail": "【同步】设置页项目管理与侧栏行菜单编辑项目名称/目录/配置",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/project-sidebar/ProjectEditor.tsx#L92",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/settings/MemorySettingsSection.tsx",
+          "line": 29,
+          "symbol": "MemoryDeviceSettings",
+          "detail": "【同步】按设备（本机 + 各已连接远端设备）独立切换记忆功能开关",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/settings/MemorySettingsSection.tsx#L29",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/SettingsPage.tsx",
+          "line": 1806,
+          "symbol": "mobilePushEnabled",
+          "detail": "【排除】设置页手机推送开关渲染入口",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/SettingsPage.tsx#L1806",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/index.ts",
+          "line": 1137,
+          "symbol": null,
+          "detail": "【保持惰性/排除】main 读取 settings.mobilePushEnabled 传给 mobilePushConnection",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/index.ts#L1137",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/project-sidebar/ProjectEditor.tsx",
+          "symbol": null,
+          "detail": "本地缺失"
+        },
+        {
+          "path": "packages/ui/src/settings/MemorySettingsSection.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地无每设备记忆开关"
+        }
+      ],
+      "finding": "同一条官方更新包含三项独立功能：项目编辑（纳入）、每设备记忆开关（纳入）、手机推送开关（明确排除）。",
+      "implementation": "1) 同步 ProjectEditor 及 ProjectManagement 接入（以 Host + projectId 为键）；2) 同步 MemorySettingsSection 的 MemoryDeviceSettings 每设备配置写入；3) SettingsPage 与 settingsPageHelpers 不渲染手机推送开关控件（如 shared schema 保留字段，保持默认不暴露 UI 且不连接外部推送网关）。",
+      "customization": "保留 39797ed3 项目名解析与 workspaceProjectAdmission 规则；确认 SettingsPage 与设置搜索索引（settingsSearchIndex.ts）中不出现手机推送项。",
+      "acceptance": [
+        "设置与侧栏可编辑项目并正确刷新目录；记忆设置可按本机/远端设备独立保存开关；设置页及设置搜索中不显示手机推送开关。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:29",
+      "index": 21,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "使用统计记录不再自动过期清除。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 29
+      },
+      "title": "使用统计记录不再自动过期清除",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "cli-author / services-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/adapters/src/storage/session-store/repositories/usage.ts",
+          "line": 15,
+          "symbol": null,
+          "detail": "移除 USAGE_RETENTION_DAYS = 30 与 pruneUsage 过期清理调用",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/adapters/src/storage/session-store/repositories/usage.ts#L15",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/adapters/src/storage/session-store/sqlite-session-store.ts",
+          "line": 985,
+          "symbol": null,
+          "detail": "移除 SqliteSessionStore.pruneUsage 方法",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/adapters/src/storage/session-store/sqlite-session-store.ts#L985",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "apps/tcode-cli/packages/adapters/src/storage/session-store/repositories/usage.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍包含 30 天自动清理 pruneUsage"
+        }
+      ],
+      "finding": "本地每次写入 usage 时仍按 30 天窗口自动清理历史记录。",
+      "implementation": "同步删除 usage.ts、sqlite-session-store.ts 及 contracts/adapters 中的自动 pruneUsage 逻辑。",
+      "customization": "与 Hub 内网用量统计互不冲突（Hub 侧保留其自身配置的保留期策略 apps/tcode-hub/src/usage/usageRetention.ts，不改 Hub 策略）；不增加外联上报。",
+      "acceptance": [
+        "写入超 30 天时间跨度的本地 SQLite usage 数据后不会被自动删除，设置页统计图完整保留历史曲线。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:30",
+      "index": 22,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "图片预览整合操作菜单，可添加到对话、复制或另存。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 30
+      },
+      "title": "图片预览整合操作菜单（添加到对话/复制/另存）",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/image-preview-editor/ImagePreviewActions.tsx",
+          "line": 334,
+          "symbol": "ImagePreviewActions",
+          "detail": "整合添加到对话、复制、另存为、打开方式/定位的操作栏与菜单",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/image-preview-editor/ImagePreviewActions.tsx#L334",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/lib/copyPreviewImage.ts",
+          "line": 3,
+          "symbol": "copyPreviewImage",
+          "detail": "图片复制到剪贴板",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/lib/copyPreviewImage.ts#L3",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/lib/imagePreviewDownload.ts",
+          "line": 156,
+          "symbol": "downloadImagePreview",
+          "detail": "图片另存下载（含大小上限保护）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/lib/imagePreviewDownload.ts#L156",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/ConversationImageFileMention.tsx",
+          "line": 571,
+          "symbol": "ConversationImageFileMention",
+          "detail": "正文图片提及点击直接唤起预览",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/ConversationImageFileMention.tsx#L571",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/image-preview-editor/ImagePreviewActions.tsx",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "本地图片预览操作分散且不支持一键复制到剪贴板或从对话内图片提及直达该增强菜单。",
+      "implementation": "同步 ImagePreviewActions、useImageFilePreview、copyPreviewImage、imagePreviewDownload、image-preview-dialog.tsx 及 Radix 焦点的预览回归修复。",
+      "customization": "遵守 Chromium 剪贴板写权限与安全文件下载限流；中文/5 种语言包词条同步。",
+      "acceptance": [
+        "图片预览内可添加到对话（焦点正确回落输入框）、复制图片、另存为及在本地文件上下文定位/默认应用打开。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:31",
+      "index": 23,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "站点部署新增访问统计。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 31
+      },
+      "title": "站点部署新增访问统计",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "cli-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/zcode-site-plugin/commands/site-analytics.md",
+          "line": 1,
+          "symbol": null,
+          "detail": "ZCode Sites 访问统计命令与服务端/UI 路由",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/zcode-site-plugin/commands/site-analytics.md#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/zcode-site-plugin/src/ui/analytics.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "站点访问统计面板",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/zcode-site-plugin/src/ui/analytics.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "apps/tcode-cli/packages/zcode-site-plugin",
+          "symbol": null,
+          "detail": "本地已排除"
+        }
+      ],
+      "finding": "ZCode Sites 插件及其访问统计依赖公网站点部署与账号服务，属于 TCode 明确排除功能。",
+      "implementation": "维持不纳入 zcode-site-plugin。",
+      "customization": "确认官方插件定义清单、插件市场和默认启用集合不包含 zcode-site。",
+      "acceptance": ["客户端与 Hub 内不出现 zcode-site 插件与访问统计面板。"],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:32",
+      "index": 24,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "新增麦克风权限引导，权限被拒后可重新授权。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 32
+      },
+      "title": "新增麦克风权限引导，权限被拒后可重新授权",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/src/main/microphone-access/desktopMicrophoneAccess.ts",
+          "line": 58,
+          "symbol": null,
+          "detail": "macOS 麦克风权限重置与系统设置跳转",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/microphone-access/desktopMicrophoneAccess.ts#L58",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/voice-input/ui/useMicrophonePermissionGuide.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "麦克风权限引导交互",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/voice-input/ui/useMicrophonePermissionGuide.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/src/main/microphone-access",
+          "symbol": null,
+          "detail": "本地缺失"
+        }
+      ],
+      "finding": "专用于已被排除的语音输入（#1）权限申请链路。",
+      "implementation": "同步排除；不注册桌面麦克风权限 IPC（Check/Reset/OpenSettings）也不打包相关引导文案逻辑。",
+      "customization": "packages/desktop/src/main/desktopMainIpcPlatform.ts 合并时跳过 registerDesktopMicrophoneIpcHandlers。",
+      "acceptance": ["桌面 IPC 与设置/输入区域不包含麦克风权限检测、重置或跳转能力。"],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:33",
+      "index": 25,
+      "version": "3.18.2",
+      "category": "feature",
+      "officialText": "新增 macOS 字体平滑设置，默认跟随系统显示。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 33
+      },
+      "title": "新增 macOS 字体平滑设置，默认跟随系统显示",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/SettingsPage.tsx",
+          "line": 454,
+          "symbol": null,
+          "detail": "读取并切换 fontSmoothingEnabled 设置项",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/SettingsPage.tsx#L454",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/store/index.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "UI store fontSmoothingEnabled 持久化状态",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/store/index.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/styles.css",
+          "line": 1,
+          "symbol": null,
+          "detail": "macOS antialiased / system 字体平滑样式类",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/styles.css#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/SettingsPage.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地无此开关"
+        }
+      ],
+      "finding": "macOS 端默认禁用过或写死字体平滑，新设置允许按开关跟随系统。",
+      "implementation": "同步 store/SettingsPage/styles.css/settingsSearchIndex/settingsCodePreview 相关 hunk，Windows 非 macOS 下维持隐藏条件避免误显。",
+      "customization": "保留仅在 macOS 渲染该设置控件的条件，同时满足跨平台类型检查。",
+      "acceptance": [
+        "仅在 macOS 环境显示字体平滑开关，切换即时更新 DOM class 并在代码预览反映；Windows 环境不误显该 macOS 专属项。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:37",
+      "index": 26,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复会话前进、后退导航无法使用的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 37
+      },
+      "title": "修复会话前进、后退导航无法使用的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/app-shell/useWorkspaceTaskNavigation.ts",
+          "line": 143,
+          "symbol": "navigateHistory",
+          "detail": "以 zcodeSessionStoreNavigation 统一事件取代旧 taskNavGoBack/taskNavGoForward 并防并发重入/失效目标处理",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/app-shell/useWorkspaceTaskNavigation.ts#L143",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/App.tsx",
+          "line": 1240,
+          "symbol": null,
+          "detail": "WorkspaceShellLayout 传递 canGoBack/canGoForward 与快捷键标签",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/App.tsx#L1240",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/app-shell/useWorkspaceTaskNavigation.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍为旧 taskNavGoBack/Forward 实现"
+        }
+      ],
+      "finding": "旧版前进后退在目标被归档、缓存未命中或连续切换时未正确提交历史游标或阻断新导航。",
+      "implementation": "同步 zcodeSessionStoreNavigation.ts、useWorkspaceTaskNavigation.ts 与 App.tsx / UnifiedBrowserView 相关修复。",
+      "customization": "替换 zcodeSessionStore 符号名为 tcodeSessionStore，维持与 app-control 导航历史的统一。",
+      "acceptance": [
+        "打开会话 A→B 后点击或快捷键后退到 A、前进到 B 稳定生效；切走不存在目标时准确剔除无效项且不覆盖用户最新导航。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:38",
+      "index": 27,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "托盘图标不再显示常驻红点，角标只计本次新增未读。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 38
+      },
+      "title": "托盘图标不再显示常驻红点，角标只计本次新增未读",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/src/main/unreadBadge.ts",
+          "line": 56,
+          "symbol": "syncUnreadBadgeForPlatform",
+          "detail": "清理废弃点阵数字渲染代码，Windows/macOS 统一按增量未读响应",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/unreadBadge.ts#L56",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/project-sidebar/view.ts",
+          "line": 157,
+          "symbol": "mergeBaselineForHosts",
+          "detail": "引入 countUnreadTasksSinceBaseline 与 per-host 内存基线",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/project-sidebar/view.ts#L157",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/project-sidebar/ProjectDirectoryProvider.tsx",
+          "line": 40,
+          "symbol": "unreadBaseline",
+          "detail": "模块级 Map 锚定 renderer 生命周期吸收开机历史未读",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/project-sidebar/ProjectDirectoryProvider.tsx#L40",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/src/main/unreadBadge.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地含旧全量任务未读数字与点阵渲染"
+        },
+        {
+          "path": "packages/ui/src/project-sidebar/ProjectDirectoryProvider.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地调用旧 countProjectTreeUnreadTasks"
+        }
+      ],
+      "finding": "旧实现将所有历史未读任务都计入托盘/任务栏角标，导致重启后常驻红点无法消除。",
+      "implementation": "同步 view.ts 基线比较逻辑、useProjectTree 的 onlineHostIds 显式透传、ProjectDirectoryProvider 模块级基线与 unreadBadge.ts 清理。",
+      "customization": "保留本地任务列表蓝点（全量未读）与系统角标（本次新增未读）的语义分叉；通知总开关关闭时角标归零。",
+      "acceptance": [
+        "带历史未读任务启动桌面端时，侧栏蓝点可见但托盘/任务栏角标为 0；运行中新建或后台完成任务触发角标 +1，点开查看后归零。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:39",
+      "index": 28,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复 Windows 安装失败后文件残留、清理报错的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 39
+      },
+      "title": "修复 Windows 安装失败后文件残留、清理报错的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/build/installer.nsh",
+          "line": 261,
+          "symbol": "customInstallSectionStarted",
+          "detail": "安装各阶段细化标记与残留清单清理修复",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/build/installer.nsh#L261",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/scripts/patch-nsis-install-section.mjs",
+          "line": 1,
+          "symbol": null,
+          "detail": "补丁 NSIS install/uninstall section 逻辑",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/scripts/patch-nsis-install-section.mjs#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/scripts/test-installer-preserve-files.mjs",
+          "line": 1,
+          "symbol": null,
+          "detail": "安装残留/保留文件烟雾测试",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/scripts/test-installer-preserve-files.mjs#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/build/installer.nsh",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地为 3.17.2 版本 NSIS 脚本"
+        }
+      ],
+      "finding": "普通 NSIS 构建中缺失正确安装清单/备份恢复边界，安装失败时容易残余半状态文件或报错。",
+      "implementation": "同步 installer.nsh、patch-nsis-install-section.mjs 与 electron-builder.config.js NSIS 宏补丁及烟雾测试。",
+      "customization": "注意将路径宏/产品名/进程名（ZCode→TCode）按品牌隔离规则替换为 TCode。",
+      "acceptance": [
+        "Windows NSIS smoke test 与 nsis-install-section-patch.test.ts 通过；安装失败后能按预期清理不报错。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:40",
+      "index": 29,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "应用更新改为手动确认安装，关闭窗口不再中断下载。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 40
+      },
+      "title": "应用更新改为手动确认安装，关闭窗口不再中断下载",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/src/main/autoUpdater.ts",
+          "line": 1389,
+          "symbol": null,
+          "detail": "autoDownload=false、autoInstallOnAppQuit=false，移除 before-quit 自动退出安装监听，统一等待显式安装",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/autoUpdater.ts#L1389",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/desktopWindowLifecycle.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "下载期间关闭主窗口不强退中断下载",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/desktopWindowLifecycle.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/src/main/autoUpdater.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地 macOS/Linux 在 before-quit 仍可触发退出即装"
+        }
+      ],
+      "finding": "自动退出安装与异常 relaunch 组合会导致安装循环，或关闭窗口中断后台更新包下载。",
+      "implementation": "同步 autoUpdater.ts 显式确认状态机及窗口生命周期交互。",
+      "customization": "务必保留 TCode Hub generic / update-feed 更新源选择与 forceUpdateGuard 行为（禁止回流 ZCode 云端渠道默认值）。",
+      "acceptance": [
+        "下载更新期间关闭窗口不中止下载；下载完毕后退出重开或托盘不强制静默重装，仅点击安装按钮触发 quitAndInstall。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:41",
+      "index": 30,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "更新器支持代理与自签名证书，退出登录后仍可检查更新。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 41
+      },
+      "title": "更新器支持代理与自签名证书，退出登录后仍可检查更新",
+      "decision": "同步",
+      "disposition": "sync-adapt",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author / foundation-contracts",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/src/main/desktopNetworkPolicy.ts",
+          "line": 358,
+          "symbol": "applyDesktopChromiumNetworkPolicies",
+          "detail": "为 autoUpdater.netSession 应用设置页 HTTP 代理与系统/自定义 CA 策略，引入 pkijs 3.4.3 做证书链深度校验",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/desktopNetworkPolicy.ts#L358",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/manifestUpdateProvider.ts",
+          "line": 220,
+          "symbol": "resolveZcodeJwtToken",
+          "detail": "按需附加可选 Bearer Token（无 token/读取异常不阻断公开检查）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/manifestUpdateProvider.ts#L220",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/package.json",
+          "line": 93,
+          "symbol": "pkijs",
+          "detail": "新增 pkijs 3.4.3、升级 electron-updater 6.8.10",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/package.json#L93",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/src/main/desktopNetworkPolicy.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地未覆盖 autoUpdater.netSession 且未用 pkijs 校验证书约束"
+        },
+        {
+          "path": "packages/desktop/scripts/update-feed.mjs",
+          "line": 1,
+          "symbol": null,
+          "detail": "TCode 更新源固定指向 Hub generic feed"
+        }
+      ],
+      "finding": "代理与自签名 CA 对更新器下载（独立 netSession）原先无效；同时退出登录后检查更新不应被登录凭据缺失阻塞。",
+      "implementation": "1) 同步 pkijs 3.4.3、electron-updater 6.8.10 与 desktopNetworkPolicy.ts 对 autoUpdater.netSession 的代理+CA 校验（含 app.asar REQUIRED_ASAR_RUNTIME_MODULES）；2) 同步无登录检查更新的容错边界。",
+      "customization": "TCode 更新源统一走 Hub 无登录 generic feed（update-feed.mjs）与 resolveRuntimeTCodeEndpointOrigin()，不携带 ZCode JWT 访问外部域名；auto-update-ca-constraints-smoke 与 network-smoke 需在本地复跑。",
+      "acceptance": [
+        "配置内网 HTTP 代理或自签名根 CA 后可正常检查并下载 Hub 更新包；pkijs 打包进 app.asar；不登录任何云账号可稳定检查更新。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:42",
+      "index": 31,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复登录验证码偶发无法加载的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 42
+      },
+      "title": "修复登录验证码偶发无法加载的问题",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author / desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/WelcomeScreen.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "ZCode 云账号 web/验证码登录流程",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/WelcomeScreen.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/WelcomeScreen.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地无云账号验证码登录界面"
+        }
+      ],
+      "finding": "属于 ZCode 云登录验证码视图修复，TCode 已去除云账号登录路径。",
+      "implementation": "维持不适用，保留本地 API Key 登录页。",
+      "customization": "无验证码或外部云登录 iframe 加载。",
+      "acceptance": ["WelcomeScreen 不出现外部登录验证码页面。"],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:43",
+      "index": 32,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复时间、日期格式不跟随界面语言等本地化问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 43
+      },
+      "title": "修复时间、日期格式不跟随界面语言等本地化问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author / desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/v4/messageTimeLabel.ts",
+          "line": 10,
+          "symbol": "resolveHourDigits",
+          "detail": "使用 Intl.DateTimeFormat(locale) 与 resolvedOptions().hourCycle 修正跨语言时间格式",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/messageTimeLabel.ts#L10",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/i18n/IntlProvider.tsx",
+          "line": 53,
+          "symbol": "resolveLocalePreferenceFromSettings",
+          "detail": "实时解析设置语言并在主窗口间同步回写",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/i18n/IntlProvider.tsx#L53",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/desktopApplicationMenu.ts",
+          "line": 37,
+          "symbol": "resolveSystemApplicationLocale",
+          "detail": "使用 resolveLocaleFromLanguageTag 解析系统首选语言",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/desktopApplicationMenu.ts#L37",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/about.ts",
+          "line": 100,
+          "symbol": "getAboutMessages",
+          "detail": "非中文回退 en-US 而非 DEFAULT_LOCALE(zh-CN)",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/about.ts#L100",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/v4/messageTimeLabel.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍使用早期硬编码逻辑且只适配中英"
+        }
+      ],
+      "finding": "先前多处硬编码 zh-CN 回退或固定 hour:\"2-digit\" 导致英/日/韩/俄界面出现错误中文或错乱的 12/24 小时制前缀。",
+      "implementation": "同步 messageTimeLabel.ts、EmbeddedBrowserPaneParts、ModelTrajectoryFormat、workflowObservationFormat、IntlProvider、about.ts 与 desktopWindowsOpenFolderContextMenu.ts。",
+      "customization": "保留 TCode 系统菜单与关于窗口品牌名称（TCode）。",
+      "acceptance": [
+        "切换 5 种界面语言后，消息时间戳、时间线分组、浏览器空态日期、关于窗口和右键菜单回退语种全部匹配所选界面语言。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:44",
+      "index": 33,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "模型失效时发送会提示重选，横幅关闭后不再误弹。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 44
+      },
+      "title": "模型失效时发送会提示重选，横幅关闭后不再误弹",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author / cli-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/v4/composer/composerSubmissionConfig.ts",
+          "line": 1168,
+          "symbol": "resolveSessionModelUnavailable",
+          "detail": "直接从 ModelSelectionState.view.selectionIssue 派生可读提示与 issue+provider/model 关闭指纹",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/composer/composerSubmissionConfig.ts#L1168",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/SessionPane.tsx",
+          "line": 2040,
+          "symbol": "sessionModelUnavailable",
+          "detail": "结合 dismissedModelUnavailableKey 控制横幅显隐",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/SessionPane.tsx#L2040",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/ChatErrorBanner.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地化无效模型提示并引导前往重选",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/ChatErrorBanner.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/prompt-turn.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "服务端模型失效准入报错对齐",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/prompt-turn.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/v4/composer/composerSubmissionConfig.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地尚无 resolveSessionModelUnavailable"
+        }
+      ],
+      "finding": "模型从 Registry 移除（如配置变更或删除模型）后发送按钮静默失效无原因，或关闭横幅后更换另一失效模型被旧关闭状态吞掉。",
+      "implementation": "同步 composerSubmissionConfig.ts、SessionPane.tsx、ChatErrorBanner.tsx 及 CLI prompt-turn/SlashCommandPlugin 相关指纹控制 hunk。",
+      "customization": "保留 TCode Hub/Custom OpenAI provider 配置界面跳转路径。",
+      "acceptance": [
+        "会话绑定模型被删后提示横幅明确告知原因并引导重选；用户关闭后不再反复误弹；若另选另一个不可用模型则正常重新提示。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:45",
+      "index": 34,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复切换模型后设置偶发不生效或卡顿的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 45
+      },
+      "title": "修复切换模型后设置偶发不生效或卡顿的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "cli-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/model-config.ts",
+          "line": 112,
+          "symbol": "switchModelConfig",
+          "detail": "从目标模型 Registry 元数据一次补全默认思考档位并原子调用 app.setModel，避免分两步更新卡住或半次状态",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/model-config.ts#L112",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/input-admission.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "阻止 Host 异步晚到的旧配置读回倒写覆盖新选模型",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/input-admission.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/SessionPane.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "同模型调档不再被模型切换锁误拦截；编辑态提交后 keepEditConfigOnExit 保持新模型",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/SessionPane.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "apps/tcode-cli/packages/bootstrap/src/tcode-protocol-v4/commands/handlers/model-config.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍为先 setModel 再 setThoughtLevel 两步流"
+        }
+      ],
+      "finding": "跨模型切档位分步提交、Host 旧读取晚到覆写及锁误杀同模型调档导致切换设置丢失或 UI 响应停滞。",
+      "implementation": "同步 CLI model-config.ts、input-admission.ts 及 UI SessionPane / useDraftConfigControl 模型配置同步 hunks。",
+      "customization": "保持 Highspeed 账号分支不启用，保留 TCode 会话请求身份头注入（39797ed3）。",
+      "acceptance": [
+        "快速切换不同模型及同一模型下调节思考档位即时生效且不闪回旧值；连续切草稿/编辑态后下一轮发送使用最新选定模型。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:46",
+      "index": 35,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复内置浏览器网页无法接收键盘输入的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 46
+      },
+      "title": "修复内置浏览器网页无法接收键盘输入的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/src/main/browserView/browserCommandInput.ts",
+          "line": 358,
+          "symbol": "dispatchKeyEvent",
+          "detail": "主 frame 未获焦点时绕过全局按窗路由的 CDP Input.dispatchKeyEvent，改用 guest.webContents.sendInputEvent 直投 RenderWidgetHost（跨进程 iframe 仍走对应 frame CDP）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/browserView/browserCommandInput.ts#L358",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/browserView/browserGuestManager.ts",
+          "line": 3840,
+          "symbol": "sendInputEvent",
+          "detail": "ControlledView 暴露 sendInputEvent 并处理 char 合成",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/browserView/browserGuestManager.ts#L3840",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/src/main/browserView/browserCommandInput.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地缺失 sendInputEvent 分支"
+        }
+      ],
+      "finding": "guest 未持窗口焦点时按 Esc/Enter/Backspace 等按键会被 ZCode 宿主页面截获或丢失。",
+      "implementation": "同步 browserCommandInput.ts、browserCommandTypes.ts、browserGuestManager.ts 与测试 fixture。",
+      "customization": "保留 9f350d7b guest 销毁归因监控与既有 popup/权限契约。",
+      "acceptance": [
+        "内置浏览器文本框与快捷键可稳定响应键盘输入及组合键，不触发宿主页面停会话或误改输入框；回归 keypress-host-isolation E2E。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:47",
+      "index": 36,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "机器人会话支持富文本和更大附件，服务恢复后可续答。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 47
+      },
+      "title": "机器人会话支持富文本和更大附件，服务恢复后可续答",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "services-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/services/src/bots/botsService.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "固定私聊 commandId 去重续答与服务恢复重试",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/bots/botsService.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/bots/providers/feishuProvider.ts",
+          "line": 1843,
+          "symbol": null,
+          "detail": "飞书富文本与大附件传输",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/bots/providers/feishuProvider.ts#L1843",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/bots/weixinChannelRuntime.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "微信通道退避与续答",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/bots/weixinChannelRuntime.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/BotsDialog.tsx",
+          "symbol": null,
+          "detail": "TCode 已排除外联机器人通道"
+        }
+      ],
+      "finding": "涉及飞书/微信/Telegram 外部机器人公网对接（需 @larksuiteoapi/node-sdk 等），TCode 不开放外联机器人通道。",
+      "implementation": "维持排除；不引入 @larksuiteoapi/node-sdk，不启 bots 服务和 BotsDialog。",
+      "customization": "保留零外联边界。",
+      "acceptance": [
+        "packages/desktop 与 packages/services 打包不含 @larksuiteoapi/node-sdk 运行要求；无机器人轮询启动。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:48",
+      "index": 37,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复部分模型内置工具导致回复内容异常的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 48
+      },
+      "title": "修复部分模型内置工具导致回复内容异常的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "cli-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/adapters/src/model/provider-builtin-tool-compat/compat.ts",
+          "line": 143,
+          "symbol": "ProviderBuiltinToolStreamRewriter",
+          "detail": "修复 tool_use_id 缺失、Output 头残留在正文及图片输出字段缺失导致的 SDK 校验失败",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/adapters/src/model/provider-builtin-tool-compat/compat.ts#L143",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/adapters/src/model/reasoning-history-normalization.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "修复思考块签名与历史重放工具排序问题",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/adapters/src/model/reasoning-history-normalization.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "apps/tcode-cli/packages/adapters/src/model/provider-builtin-tool-compat/compat.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地为 3.17.2 版本 compat.ts"
+        }
+      ],
+      "finding": "特定供应商内置服务端工具流输出会因为缺字段或顺序错位引起回复异常/整轮报错。",
+      "implementation": "同步 provider-builtin-tool-compat/compat.ts、reasoning-history-normalization.ts、message-history.ts 与 mcp-format/stream 回归单测。",
+      "customization": "保留 TCode 默认禁用官方联网工具与 5624c937 内网守卫，不因此打开未授权工具。",
+      "acceptance": [
+        "provider-builtin-tool-compat 与 reasoning-history-normalization 单测全部通过；含多轮内置工具卡片及推理签名块回放不报错、不残留格式前缀。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:49",
+      "index": 38,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复工作流脚本可能绕出沙箱的安全问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 49
+      },
+      "title": "修复工作流脚本可能绕出沙箱的安全问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "cli-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/dynamic-workflow-runtime/src/child-source.ts",
+          "line": 112,
+          "symbol": "__emitLine",
+          "detail": "用闭包内私有 __emitLine / __finishExecution 替代 globalThis.__send / __finish 并主动 delete 防止经 fn.constructor.Function 沙箱逃逸",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/dynamic-workflow-runtime/src/child-source.ts#L112",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/dynamic-workflow-runtime/tests/security.test.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "沙箱逃逸对抗安全单测",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/dynamic-workflow-runtime/tests/security.test.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "apps/tcode-cli/packages/dynamic-workflow-runtime/src/child-source.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍挂载 globalThis 宿主回调"
+        }
+      ],
+      "finding": "工作流用户脚本可通过获取外层函数 .constructor 访问宿主 realm 的 Function 并调用 globalThis.__send 等内部通道，构成明显安全漏洞。",
+      "implementation": "直接同步 child-source.ts 及其 security.test.ts / child-source-bundled.test.ts / failures.test.ts。",
+      "customization": "无特殊分歧，需高优先级随 CLI 一起先构建后检验。",
+      "acceptance": [
+        "dynamic-workflow-runtime/tests/security.test.ts 全量通过；子脚本无法访问或伪造宿主通道与外层 Function。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:50",
+      "index": 39,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复设置页窄窗口下控件重叠的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 50
+      },
+      "title": "修复设置页窄窗口下控件重叠的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/settings/model-provider-section/ProviderFamilyModeHeader.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "移除固定高度 h-8 改用自适应换行高度",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/settings/model-provider-section/ProviderFamilyModeHeader.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/SettingsPage.tsx",
+          "line": 284,
+          "symbol": null,
+          "detail": "compact-web 与窄窗口下的横/纵滚动和弹性间距修复",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/SettingsPage.tsx#L284",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/settings/SettingsResourceHeaderActions.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "窄布局操作按钮组防重叠",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/settings/SettingsResourceHeaderActions.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/SettingsPage.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "保留了 39797ed3 的设置溢出修复"
+        }
+      ],
+      "finding": "模型供应商头和设置分组操作栏在窄窗口换行时会和下方元素重叠。",
+      "implementation": "同步 ProviderFamilyModeHeader、SettingsResourceHeaderActions、SettingsPageParts、SubagentsSection 与 SettingsPage.tsx 窄窗 CSS hunk。",
+      "customization": "与 39797ed3 既有溢出修复以及隐藏手机推送开关规则合并时逐块比对，不破坏 PC 端视觉对齐。",
+      "acceptance": [
+        "将桌面窗口调窄至最小可拖宽度时，设置各分区标题、开关、按钮均无文字截断或按钮重叠。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:51",
+      "index": 40,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "额度重置核销前增加确认页，避免误核销。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 51
+      },
+      "title": "额度重置核销前增加确认页，避免误核销",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author / services-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/components/coding-plan-quota-reset/CodingPlanQuotaResetDialog.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "Start / Coding Plan 额度重置核销确认弹层",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/components/coding-plan-quota-reset/CodingPlanQuotaResetDialog.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/services/src/session/offPeakInert.test.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "TCode 已移除云端套餐与额度核销逻辑"
+        }
+      ],
+      "finding": "仅服务于 ZCode 云端 Coding Plan / Start 套餐额度券核销，TCode 无该云业务。",
+      "implementation": "维持排除/保持惰性。",
+      "customization": "确认设置与账单界面不出现额度核销入口。",
+      "acceptance": ["套餐核销组件不激活且无相关服务外联。"],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:52",
+      "index": 41,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复用默认应用打开文件时路径错误的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 52
+      },
+      "title": "修复用默认应用打开文件时路径错误的问题",
+      "decision": "同步",
+      "disposition": "sync-with-attribution-gap",
+      "sourceMappingConfidence": "partial",
+      "ownerBucket": "desktop-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/src/main/desktopMainIpcHelpers.ts",
+          "line": 28,
+          "symbol": "openPathInDefaultApp",
+          "detail": "规范化路径+realpath 后调 shell.openPath（经核对在 BASE a9fe401e 与 TARGET fec97590 间无 diff）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/desktopMainIpcHelpers.ts#L28",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/desktopMainIpcHelpers.ts",
+          "line": 13,
+          "symbol": "openFileUrlInDefaultApp",
+          "detail": "将 file:// URL 转为本地路径后调 openPathInDefaultApp（本地 desktopMainIpcRemote 未引用）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/desktopMainIpcHelpers.ts#L13",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/plugin-ui/officeViewerOpen.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "新增 decodeFilePathUriEscapes 处理带编码的本地文档路径",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/plugin-ui/officeViewerOpen.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/image-preview-editor/ImagePreviewActions.tsx",
+          "line": 79,
+          "symbol": null,
+          "detail": "仅对真实保存后的本机文件路径调用默认应用与系统查询",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/image-preview-editor/ImagePreviewActions.tsx#L79",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/src/main/desktopMainIpcHelpers.ts",
+          "line": 13,
+          "symbol": "openFileUrlInDefaultApp",
+          "detail": "本地已定义该函数，但 desktopMainIpcRemote.ts 尚未接线 openFileUrlInDefaultApp"
+        }
+      ],
+      "finding": "经比对 a9fe401e..fec97590 差异，desktopMainIpcHelpers.ts、file-open-apps/* 与 lib/path.ts 均无变更；关联路径处理散见于 officeViewerOpen.ts URI 解码与 ImagePreviewActions.tsx 本机路径守卫，且本地 desktopMainIpcRemote.ts 漏接了 openFileUrlInDefaultApp。存在一定官方提交归因缺口（可能已提前合入 3.17.2 基线）。",
+      "implementation": "移植 officeViewerOpen.ts 与 ImagePreviewActions.tsx 路径解码/校验；在 desktopMainIpcRemote.ts 核对并补齐 openFileUrlInDefaultApp（或确认是否允许 file:// 外部打开安全边界），并在 Windows 上对含中文、空格、URI 转义字符的文件名做真实回归。",
+      "customization": "保持 isAllowedExternalOpenUrl 安全白名单，不因放开 file:// URL 引入任意路径执行风险。",
+      "acceptance": [
+        "在含空格/中文/URI 编码路径的本地文件上，通过预览卡片或图片预览“使用默认应用打开”均能正确唤起对应程序。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:53",
+      "index": 42,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复添加图片时预览偶发丢失的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 53
+      },
+      "title": "修复添加图片时预览偶发丢失的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/plugin-ui/adapters/usePluginUiContextImages.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "防止分屏关闭/Composer 卸载重挂后上下文图片映射表丢失",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/plugin-ui/adapters/usePluginUiContextImages.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/composer/useComposerAttachments.ts",
+          "line": 138,
+          "symbol": null,
+          "detail": "保留非图片/视频/PDF 预览及 scopeKey 结算隔离",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/composer/useComposerAttachments.ts#L138",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/ConversationComposer.tsx",
+          "line": 402,
+          "symbol": "useContextImageAttachments",
+          "detail": "合并网页元素与上下文截图附件状态管理",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/ConversationComposer.tsx#L402",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/v4/composer/useComposerAttachments.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地为旧附件缓存逻辑"
+        }
+      ],
+      "finding": "面板收起再挂载或编辑/拖拽切换 scope 时内存 ref 映射清空，导致已添加图片缩略图无法预览。",
+      "implementation": "同步 usePluginUiContextImages.ts、useComposerAttachments.ts、useContextImageAttachments.ts 及 ConversationComposer / ConversationImageFileMention 接线。",
+      "customization": "与 bf216eb0 草稿首发保留侧栏逻辑协调验证。",
+      "acceptance": [
+        "拖拽、粘贴、点选网页元素或插件注入图片后切换分屏再返回，缩略图与大图预览均不丢失。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:54",
+      "index": 43,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复删除或归档任务后相关页面未关闭的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 54
+      },
+      "title": "修复删除或归档任务后相关页面未关闭的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/src/host/windowHostControllerService.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "改由权威目录监听发出 onDynamicTasksRemovedSignal，覆盖自动归档与 CLI 直接删除",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/host/windowHostControllerService.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/hooks/useAppPanels.ts",
+          "line": 1697,
+          "symbol": "subscribeTasksRemoved",
+          "detail": "订阅任务归档/删除信号并关闭 isSidePaneTabOwnedByTask 归属的浏览器/终端/预览标签，删除原 taskLifecycleEvents.ts",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/hooks/useAppPanels.ts#L1697",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/test/e2e/conversation-session/task-management/conversation-session-archived-task-closes-side-pane-tabs.test.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "归档自动销毁 guest 与相关 tab 验证",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/test/e2e/conversation-session/task-management/conversation-session-archived-task-closes-side-pane-tabs.test.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/lib/taskLifecycleEvents.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍使用易漏的命令侧本地事件广播"
+        }
+      ],
+      "finding": "之前仅在前端单向突变处触发少数 tab 关闭且遗漏自动归档/后台删除，导致浏览器 guest 等子页面长期残留在后台耗费资源。",
+      "implementation": "同步 windowHostControllerService.ts、services IWindowControllerService 信号通道及 useAppPanels.ts subscribeTasksRemoved，移除旧 taskLifecycleEvents.ts。",
+      "customization": "务必与 bf216eb0 的草稿首发侧栏标签交接保护（adoptDraftSidePaneTabs）对齐，确保草稿首发不被误判定为关闭。",
+      "acceptance": [
+        "归档或删除带有 Browser/Terminal/预览标签的任务后，相关 tab 立即关闭且对应 guest WebContents 销毁；取消归档不复活旧标签。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:55",
+      "index": 44,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复个别异常数据导致对话无法继续同步的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 55
+      },
+      "title": "修复个别异常数据导致对话无法继续同步的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / cli-author / services-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/shared/src/zcode-protocol-v4/rows.ts",
+          "line": 480,
+          "symbol": "UnreadableConversationRow",
+          "detail": "引入 unreadable 占位行 schema (displayConversationRowSchema) 做逐行降级而非整份快照校验失败",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/zcode-protocol-v4/rows.ts#L480",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/conversation-topic-publisher.ts",
+          "line": 568,
+          "symbol": null,
+          "detail": "结合物化/截断行处理避免单行坏数据阻断对话投影同步",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/conversation-topic-publisher.ts#L568",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/topicWireDecoder.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "解码失败诊断日志修复",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/topicWireDecoder.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/shared/src/tcode-protocol-v4/rows.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地缺失 UnreadableConversationRow 降级 union"
+        }
+      ],
+      "finding": "若持久库或流中存在单条字段异常的历史行，V4 strict schema 会拒绝整窗口投影，导致对话无法继续拉取和同步。",
+      "implementation": "同步 rows.ts / snapshot.ts / transport.ts 降级 schema，以及 CLI projection-rows/materialization/topic-publisher 和 UI 渲染占位处理。",
+      "customization": "映射协议命名空间 zcode-protocol-v4 -> tcode-protocol-v4，保留 desktop-continuous 与 web-remote-replayable 双链路兼容性。",
+      "acceptance": [
+        "构造含损坏字段历史行的对话仍可正常加载其余消息与继续发送新消息，不卡死在同步失败态。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:56",
+      "index": 45,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复国内用户通过网站登录失败的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 56
+      },
+      "title": "修复国内用户通过网站登录失败的问题",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author / services-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/web/src/auth/webRegionalOAuth.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "Chrome/Edge 低版本 AbortSignal.any 兼容及网站 OAuth callback 修复",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/web/src/auth/webRegionalOAuth.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/web/src/auth/WebLoginPage.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "TCode 不启用云端网站登录"
+        }
+      ],
+      "finding": "针对官网 OAuth 重定向回调与旧浏览器 AbortSignal.any 登录失败的修复，属于已排除的云端账号登录链。",
+      "implementation": "不适用；保留 Web 端仅服务内网远控/分享管理边界。",
+      "customization": "不启用 zaiWebOAuthProvider 及外部域名 OAuth 回调。",
+      "acceptance": ["无面向官网账号系统的网站登录重试或外联认证请求。"],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:57",
+      "index": 46,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复摘要信息反复刷新的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 57
+      },
+      "title": "修复摘要信息反复刷新的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/ToolCallBlocks/QueuedSummaryContent.tsx",
+          "line": 43,
+          "symbol": "AnimatedSummaryContent",
+          "detail": "重构动画判断逻辑，消除频繁刷新导致的反复入场动画闪烁",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/ToolCallBlocks/QueuedSummaryContent.tsx#L43",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/ToolCallBlocks/ToolLayout.tsx",
+          "line": 527,
+          "symbol": "ToolLayout",
+          "detail": "提取稳定 SummaryPreviewContext，控制 animateSummaryContent=false 避免嵌套重挂载",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/ToolCallBlocks/ToolLayout.tsx#L527",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/ToolCallBlocks/QueuedSummaryContent.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地使用旧版 shouldRefreshQueuedSummaryContent"
+        }
+      ],
+      "finding": "流式工具执行期间依赖字段微小变化会导致 QueuedSummaryContent 持续触发刷新动画。",
+      "implementation": "同步 QueuedSummaryContent.tsx、ToolLayout.tsx、ToolSummaryRow.tsx、conversationTimelineLiveTail.ts 与对应浏览器单测。",
+      "customization": "无特殊分歧，注意同步 i18n 文案引用。",
+      "acceptance": [
+        "工具运行及排队摘要更新过程文本平滑稳定，无反复闪现和父容器重挂；queued-summary-streaming.test.mjs 通过。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:58",
+      "index": 47,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "点选网页元素不再切换到完整视图或弹出面板遮挡内容。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 58
+      },
+      "title": "点选网页元素不再切换到完整视图或弹出面板遮挡内容",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/side-pane-full-view/index.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "删除自动切换完整视图的 enterRequest.ts 入口",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/side-pane-full-view/index.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/browser-use/useBrowserDesignMode.ts",
+          "line": 536,
+          "symbol": "setMode",
+          "detail": "点选模式开启时不自动弹出调整面板，也不强制放大到完整视图；普通网页只注入输入框引用，不弹设计检查面板",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/browser-use/useBrowserDesignMode.ts#L536",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/side-pane-full-view/enterRequest.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍存在 enterRequest 自动放大触发逻辑"
+        }
+      ],
+      "finding": "用户点选元素期望直接引用到左侧输入框，自动切完整视图或弹出空面板会遮挡原网页与聊天栏。",
+      "implementation": "同步删除 enterRequest.ts，移植 useBrowserDesignMode.ts / UnifiedBrowserView.tsx / BrowserDesignInspector.tsx 点选行为。",
+      "customization": "兼容已有 side-pane-full-view 悬浮输入框手工切换功能。",
+      "acceptance": [
+        "点击“选择元素”或在普通/设计页点选元素时侧栏保持并排视图不放大，普通页不弹调整面板遮挡页面；回归 browser-design-mode.test.ts 断言。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:59",
+      "index": 48,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "对话栏可拖得更窄，减少对页面的遮挡。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 59
+      },
+      "title": "对话栏可拖得更窄，减少对页面的遮挡",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/app-shell/WorkspaceShellLayout.tsx",
+          "line": 2784,
+          "symbol": null,
+          "detail": "conversation-column minSize 由 \"35%\" 改为固定像素 \"360px\"，并同步优化 ConversationDraftEmptyState 标题自适应",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/app-shell/WorkspaceShellLayout.tsx#L2784",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/app-shell/WorkspaceShellLayout.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地 conversation-column minSize 仍受百分比 \"35%\" 限制"
+        }
+      ],
+      "finding": "宽屏下 35% 最小宽度占比过大，导致右侧浏览器或文档预览空间局促。",
+      "implementation": "同步 WorkspaceShellLayout.tsx minSize=\"360px\" 及相关 conversation-timeline-resize、ConversationDraftEmptyState 修复。",
+      "customization": "保留 PC 端 360px 下限（与手机端 0px 区分）并确保输入框与工具栏按钮在 360px 下不溢出。",
+      "acceptance": [
+        "在宽屏展开右侧栏时可将对话栏向左拖窄至 360px 附近，Composer 与标题不截断；conversation-timeline-resize.test.mjs 通过。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:60",
+      "index": 49,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复项目搜索菜单可被误拖动的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 60
+      },
+      "title": "修复项目搜索菜单可被误拖动的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/project-sidebar/ProjectComposerMenu.tsx",
+          "line": 363,
+          "symbol": "ProjectComposerMenu",
+          "detail": "为搜索菜单容器显式添加 [app-region:no-drag]，阻断顶部标题栏 draggable 区域穿透",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/project-sidebar/ProjectComposerMenu.tsx#L363",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/project-sidebar/ProjectComposerMenu.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地缺失 [app-region:no-drag]"
+        }
+      ],
+      "finding": "无边框标题栏区域的窗口拖拽属性渗透进弹出项目搜索菜单，导致拖动列表或滚动条误拖窗口。",
+      "implementation": "同步 ProjectComposerMenu.tsx 类名及相关项目菜单样式修复（含 @radix-ui/react-menu@2.1.16 patch）。",
+      "customization": "无特殊分歧，同步检查顶部项目菜单交互。",
+      "acceptance": [
+        "在桌面端标题栏旁打开项目搜索菜单，鼠标拖动搜索框或条目区域不会拖动应用窗口。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:61",
+      "index": 50,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复子代理来源说明显示不全或错乱的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 61
+      },
+      "title": "修复子代理来源说明显示不全或错乱的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/ui/src/InteractionRequestOriginBadge.tsx",
+          "line": 153,
+          "symbol": "InteractionRequestOriginBadge",
+          "detail": "改用完整换行 span (w-full whitespace-normal [overflow-wrap:anywhere]) 替换截断的 max-w-40 truncate Badge",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/InteractionRequestOriginBadge.tsx#L153",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/ui/src/InteractionRequestOriginBadge.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍使用 Badge + max-w-40 truncate 截断显示"
+        }
+      ],
+      "finding": "动态工作流长名称（如 <name> (<siteId>@<ordinal>)）在旧版固定宽度徽标中会被截断且排版错位。",
+      "implementation": "同步 InteractionRequestOriginBadge.tsx、WorkflowAgentFace.tsx（SubagentCollectionIcon）及 interaction-origin-badge.test.mjs。",
+      "customization": "兼容现有 39797ed3 / 5624c937 交互弹窗样式。",
+      "acceptance": ["子代理发起权限或询问卡片时来源名称与 siteId 完整换行显示、不撑破窄屏容器。"],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:62",
+      "index": 51,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复更新时残留旧进程导致更新失败、需重启电脑的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 62
+      },
+      "title": "修复更新时残留旧进程导致更新失败、需重启电脑的问题",
+      "decision": "同步",
+      "disposition": "sync-with-toolchain-blocker",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "scripts/windows-runtime-host/installer-process-helper.cpp",
+          "line": 1,
+          "symbol": null,
+          "detail": "独立 C++ 原生 Windows 安装辅助进程（按安装目录与进程句柄检测并清理残留锁文件进程，无需 PowerShell）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/scripts/windows-runtime-host/installer-process-helper.cpp#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/build/installer.nsh",
+          "line": 322,
+          "symbol": "ZCodeStopPreviousInstallProcesses",
+          "detail": "NSIS 安装阶段调用进程清理宏",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/build/installer.nsh#L322",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/electron-builder.config.js",
+          "line": 556,
+          "symbol": "assertSignedWindowsHelper",
+          "detail": "打包签名与阶段断言复用",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/electron-builder.config.js#L556",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "scripts/windows-runtime-host/installer-process-helper.cpp",
+          "symbol": null,
+          "detail": "本地缺失且需本机 CMake+MSVC/MinGW 工具链编译"
+        }
+      ],
+      "finding": "需将 Windows C++ 原生源码目录（windows-runtime-host + installer-process-helper）与 NSIS 脚本同步引入；当前侦察机缺少 Windows CMake 及 Visual Studio 2022/mingw-w64 工具链（关键前置阻塞！）。",
+      "implementation": "同步 scripts/windows-runtime-host/*、build-windows-runtime-host.mjs、installer.nsh 与 electron-builder.config.js；要求构建机安装 Visual Studio 2022 Build Tools（含 C++ 桌面工作负载）与 CMake 后编译产出 helper 二进制再进行打包。",
+      "customization": "将可执行文件/进程名适配为 TCode（如 tcode-installer-process-helper.exe / tcode-runtime-host.exe）并与 3.17.2 source-assets 门禁协同。",
+      "acceptance": [
+        "Windows 环境编译出二进制后运行 installer-process-helper.test.mjs 与 nsis smoke test 通过；升级覆盖运行时能安全结束残留旧进程无需重启电脑。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:63",
+      "index": 52,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "更新备份失败时仍可继续安装，失败提示也更准确。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 63
+      },
+      "title": "更新备份失败时仍可继续安装，失败提示也更准确",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/build/installer.nsh",
+          "line": 347,
+          "symbol": "ZCodeCleanupSnapshot",
+          "detail": "备份仅作可选保护；失败时放弃半份备份并继续安装，完善 customOldUninstallRetryFailed 提示",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/build/installer.nsh#L347",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/build/installer.nsh",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地安装器备份失败可能中断升级或用残余备份错误还原"
+        }
+      ],
+      "finding": "部分环境文件锁定导致旧版本备份失败时，新版本安装被阻断或提示模糊。",
+      "implementation": "与 #28/#51 合并同步 packages/desktop/build/installer.nsh 与相关测试夹具。",
+      "customization": "文案中英文均按 TCode 名称调整。",
+      "acceptance": [
+        "模拟备份创建失败时安装流程可继续完成或给出明确卸载重试报错，不残留坏备份覆盖文件。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:64",
+      "index": 53,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复 Linux 桌面版在没有系统密钥环服务时无法登录的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 64
+      },
+      "title": "修复 Linux 桌面版在没有系统密钥环服务时无法登录的问题",
+      "decision": "同步",
+      "disposition": "sync-adapt",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / desktop-author / services-author / cli-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/shared/src/credential-security/systemCredentialCipher.ts",
+          "line": 42,
+          "symbol": "enablePrivateFileKeyFallback",
+          "detail": "引入 @napi-rs/keyring 2.1.2 与私有密钥文件 0600 兜底解密方案（Linux 无 D-Bus/Secret Service 时自动启用）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/credential-security/systemCredentialCipher.ts#L42",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/index.ts",
+          "line": 308,
+          "symbol": "fallbackEnabled",
+          "detail": "主进程早期允许私钥文件兜底",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/index.ts#L308",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/scripts/desktop-native-package-policy.mjs",
+          "line": 49,
+          "symbol": null,
+          "detail": "只保留目标平台 @napi-rs/keyring 变体，裁剪其余平台原生包",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/scripts/desktop-native-package-policy.mjs#L49",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "scripts/stage-credential-keyring.mjs",
+          "line": 1,
+          "symbol": null,
+          "detail": "CLI 运行包 stage @napi-rs/keyring 原生库",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/scripts/stage-credential-keyring.mjs#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/shared/src/credential-security",
+          "symbol": null,
+          "detail": "本地尚未同步 credential-security 与 @napi-rs/keyring 2.1.2"
+        }
+      ],
+      "finding": "虽然功能描述带“无法登录”，但底层是 TCode 本地模型 API Key 与本机安全凭据库加密核心（credentialService / adapters/shared-credentials），无系统密钥环时 TCode 保存个人模型 API Key 一样报错不可用，因此必须纳入！",
+      "implementation": "全量引入 packages/shared/src/credential-security、@napi-rs/keyring 2.1.2（含 electron-builder asarUnpack 与 desktop-native-package-policy 裁剪、stage-credential-keyring）、services/credential 与 cli adapters 加密接入。",
+      "customization": "确保仅服务本地模型 API Key/MCP 凭据存储，不因引入凭据模块恢复任何 ZCode 云账号 OAuth 凭据自动导入或外发。",
+      "acceptance": [
+        "credential-security-linux-fallback.test.ts 通过；桌面构建产物仅包含目标平台 @napi-rs/keyring-*.node 并可正常读写加密后的本机 API Key。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:65",
+      "index": 54,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复国内账号未关联 BigModel 时无法使用 Start 套餐权益的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 65
+      },
+      "title": "修复国内账号未关联 BigModel 时无法使用 Start 套餐权益的问题",
+      "decision": "不适用",
+      "disposition": "boundary-excluded",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "services-author / ui-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/services/src/model-provider/accountProviderConnectionResolver.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "为 zai_cn 未关联 BigModel 账号单独解析 Start Plan 连接",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/model-provider/accountProviderConnectionResolver.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/shared/src/model-provider-family.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "resolveStartPlanFamilyFromOAuthProvider",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/model-provider-family.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/shared/src/officialMcpInert.test.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "TCode 已禁用智谱/Z.ai 云账号与 Start 套餐"
+        }
+      ],
+      "finding": "专属于 Z.ai CN 账号与 BigModel Start 付费套餐体系，违反 TCode 纯内网无云账号边界。",
+      "implementation": "保持排除/惰性；不接入 StartPlanBalanceCard、accountProviderRequestAuthService 等云账号家族解析。",
+      "customization": "保持内网自定义/Hub 受管模型配置与 officialMcpInert 守卫。",
+      "acceptance": [
+        "模型设置页不显示 Start 套餐卡片及 Z.ai/BigModel 云授权状态；不发往 Z.ai 鉴权域。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:66",
+      "index": 55,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复切换数据存储目录后可能无法登录或需要重新登录的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 66
+      },
+      "title": "修复切换数据存储目录后可能无法登录或需要重新登录的问题",
+      "decision": "同步",
+      "disposition": "sync-adapt",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "foundation-contracts / services-author / desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/shared/src/credential-security/systemCredentialCipher.ts",
+          "line": 333,
+          "symbol": "shareKeyWithCopiedCredentials",
+          "detail": "切换 dataRoot 复制凭据文件时把系统/私钥加密 key 一并绑定登记到新目录",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/credential-security/systemCredentialCipher.ts#L333",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/setting/settingService.ts",
+          "line": 486,
+          "symbol": "SettingServiceDependencies",
+          "detail": "注入 shareCredentialKeyWithDataRoot 并在切换失败时中止路径修改",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/setting/settingService.ts#L486",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/services/src/setting/settingService.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地数据目录切换未绑定系统加密 key"
+        }
+      ],
+      "finding": "同 #53 属于 TCode 本机加密凭据库（个人模型 Key 与配置凭据）在不同数据目录之间迁移时的解密一致性，必须同步以避免切换数据目录后本机已配模型 Key 失效。",
+      "implementation": "与 #53 成套同步 SettingServiceDependencies.shareCredentialKeyWithDataRoot、main/host 注入以及 shareKeyWithCopiedCredentials。",
+      "customization": "仅作用于本地存储的模型/工具凭据迁移与校验，切换失败必须保留原数据根目录且不回滚丢失原有数据。",
+      "acceptance": [
+        "设置中切换数据存储目录后，原已保存的本地模型 API Key 与设置仍可正常解密读取，无报错或强制重置；system-credential-data-root.test.ts 逻辑通过。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    },
+    {
+      "key": "3.18.2:67",
+      "index": 56,
+      "version": "3.18.2",
+      "category": "fix",
+      "officialText": "修复 Windows 在系统限制或路径含特殊字符时检查更新失败的问题。",
+      "officialChangelog": {
+        "url": "https://zcode.z.ai/cn/changelog",
+        "line": 67
+      },
+      "title": "修复 Windows 在系统限制或路径含特殊字符时检查更新失败的问题",
+      "decision": "同步",
+      "disposition": "sync",
+      "sourceMappingConfidence": "exact",
+      "ownerBucket": "desktop-author",
+      "firstPublicSnapshot": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
+      "upstreamEvidence": [
+        {
+          "path": "packages/desktop/scripts/powershell-command.mjs",
+          "line": 39,
+          "symbol": "escapePowerShellLiteral",
+          "detail": "转义 ASCII 与全角排版单引号防注入；受限语言模式下跳过 .NET Console 调用改由 cmdlet 写独立 UTF-8 临时 JSON 文件",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/scripts/powershell-command.mjs#L39",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/test/powershell-command.test.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "针对含特殊单引号/中文与受限模式签名验证单测",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/test/powershell-command.test.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "localEvidence": [
+        {
+          "path": "packages/desktop/scripts/powershell-command.mjs",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地仍使用 -EncodedCommand $zcodeArg0 与 [Console]::OutputEncoding .NET 调用"
+        }
+      ],
+      "finding": "企业内网 Windows 常开启 PowerShell ConstrainedLanguageMode（禁 .NET 方法调用），或用户安装路径带单引号/空格/中文导致签名校验与更新检查直接失败。",
+      "implementation": "同步 powershell-command.mjs、powershell-command.d.mts 与 powershell-command.test.ts；同时更新注释/临时目录前缀命名风格（如 tcode-signature-）。",
+      "customization": "与 Hub update-feed 签名验签链路完全兼容。",
+      "acceptance": [
+        "powershell-command.test.ts 通过；含单引号、排版引号与中文路径的二进制签名查询成功；受限语言模式下不报 .NET 方法禁用错误。"
+      ],
+      "executionStatus": "scouted-pending-implementation"
+    }
+  ],
+  "additionalChanges": [
+    {
+      "key": "extension-host-subsystem",
+      "title": "扩展进程（Extension Host / @tcode-dev/plugin-api / 插槽体系）",
+      "decision": "条件评估/最小隔离同步",
+      "disposition": "sync-with-policy-guard",
+      "ownerBucket": "foundation-contracts / desktop-author / services-author / ui-author",
+      "upstreamEvidence": [
+        {
+          "path": "docs/plugins/extension-host.md",
+          "line": 1,
+          "symbol": null,
+          "detail": "扩展进程、slots、extension-view、能力表、授权架构文档",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/docs/plugins/extension-host.md#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/plugin-api/package.json",
+          "line": 1,
+          "symbol": "@zcode-dev/plugin-api",
+          "detail": "扩展类型契约包 1.4.0（依赖 zod 4.6.5）",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/plugin-api/package.json#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/extension-host/viewServer.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "本地 plugin 根目录 realpath 边界校验与 MCP Server 封装",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/extension-host/viewServer.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/extensionHostSupervisor.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "主进程单扩展进程监督器",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/extensionHostSupervisor.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "finding": "3.18.2 新增完整扩展体系（共 102+ 变更文件）。经排查，design-plugin 0.7.2 与现有 12 个 Hub 离线插件不依赖扩展进程；若随 3.18.2 引入以对齐插件平台和避免 App/SettingsPage/useAppPanels 大面积撕裂，必须做好权限与零外联管控。",
+      "implementation": "同步 plugin-api、shared/extension-host、services/extensions、desktop/extension-host 与 ui/extension-slots；确保扩展进程只本地执行受信任插件，不支持公网自动下载与未授权外联，Web/手机端照官方契约隐藏扩展入口。",
+      "acceptance": [
+        "无扩展插件时扩展示警/分区不显示；扩展恶意越界路径访问被 viewServer realpath 拒绝；无扩展时不影响现有启动和冷启动性能。"
+      ]
+    },
+    {
+      "key": "windows-runtime-host-native",
+      "title": "Windows 原生进程宿主（windows-runtime-host）",
+      "decision": "同步（存在本机编译工具链阻塞）",
+      "disposition": "sync-with-toolchain-blocker",
+      "ownerBucket": "desktop-author",
+      "upstreamEvidence": [
+        {
+          "path": "scripts/windows-runtime-host/main.cpp",
+          "line": 1,
+          "symbol": null,
+          "detail": "CLI Job containment 原生启动宿主 C++ 源码",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/scripts/windows-runtime-host/main.cpp#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "scripts/windows-runtime-host/installer-process-helper.cpp",
+          "line": 1,
+          "symbol": null,
+          "detail": "NSIS 升级旧进程排查与终止辅助工具",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/scripts/windows-runtime-host/installer-process-helper.cpp#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "scripts/build-windows-runtime-host.mjs",
+          "line": 1,
+          "symbol": null,
+          "detail": "CMake + VS 17 2022 / MinGW 编译脚本",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/scripts/build-windows-runtime-host.mjs#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/services/src/windows-runtime-host/index.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "Windows 下启动 CLI 会调用对应 exe，缺失时直接报 ENOENT",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/services/src/windows-runtime-host/index.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "finding": "上游仓库未带预编译 .exe，必须用 CMake + Visual Studio 2022（或 mingw-w64）从 C++ 源码构建。当前侦察环境未安装 Windows cmake/cl.exe/mingw-w64（WSL 内仅装有 Linux g++，无 mingw 交叉编译器）。",
+      "implementation": "同步 C++ 源码（适配产品/路径命名）及打包检测脚本，同时同步准备 Windows 构建机 MSVC/CMake 工具链后再执行打包与测试。",
+      "acceptance": [
+        "在具备 CMake+MSVC 的构建机上 build-windows-runtime-host.mjs 成功生成宿主与安装 helper，且 CLI Job 回收与 NSIS 安装测试全通。"
+      ]
+    },
+    {
+      "key": "agent-crash-diagnostic",
+      "title": "Agent 崩溃本地诊断归因",
+      "decision": "同步（需保留内网隐私与 RUM 屏蔽）",
+      "disposition": "sync-adapt",
+      "ownerBucket": "foundation-contracts / desktop-author",
+      "upstreamEvidence": [
+        {
+          "path": "packages/shared/src/agent-crash-diagnostic/agentCrashDiagnostic.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "提取崩溃退出码与 stderr 有效摘要",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/agent-crash-diagnostic/agentCrashDiagnostic.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/test/agent-crash-diagnostic.node.test.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "崩溃诊断单测",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/test/agent-crash-diagnostic.node.test.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "finding": "优化 Agent 子进程异常退出时的本地日志诊断与脱敏，注意源码中提及向 RUM 上报分支不得违反 TCode 零外联禁遥测准则。",
+      "implementation": "同步本地诊断分类与凭据脱敏逻辑，确保只写本地日志（配合 9f350d7b 本地 crash dump 策略），严禁向互联网 RUM 域名发包。",
+      "acceptance": ["agent-crash-diagnostic.node.test.ts 与 telemetryGuard 通过；无外网遥测请求。"]
+    },
+    {
+      "key": "plugin-startup-budget-and-discovery",
+      "title": "插件启动预算、目录发现与会话内按需安装审批",
+      "decision": "同步",
+      "disposition": "sync-adapt",
+      "ownerBucket": "cli-author / foundation-contracts / ui-author",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/plugin-startup-budget/module.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "区分插件 seed 与 discovery 超时预算及降级通知",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/plugin-startup-budget/module.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/bootstrap/src/plugin-discovery/refresh.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "会话内插件刷新与索引",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/plugin-discovery/refresh.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/shared/src/zcode-protocol-v4/pluginInstall.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "pluginInstall 交互确认契约",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/zcode-protocol-v4/pluginInstall.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/ui/src/v4/PluginInstallCard.tsx",
+          "line": 1,
+          "symbol": null,
+          "detail": "聊天消息内插件安装审批卡片",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/ui/src/v4/PluginInstallCard.tsx#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "finding": "旧版共用 3 秒总预算会导致超时后整进程彻底跳过插件；新版拆分布局预算并允许降级 toast 提示及会话内受控安装确认。",
+      "implementation": "同步预算控制、降级事件提示与 PluginInstallCard，安装来源强制锁定内网 Hub 市场。",
+      "acceptance": [
+        "首装或大缓存冷启动不再永久丢失插件加载；会话内推荐安装经审批卡片走 Hub 安装流程。"
+      ]
+    },
+    {
+      "key": "cli-runtime-context-and-workflow-hardening",
+      "title": "CLI 上下文组成、提示词缓存稳定、Legacy Fork 与工作流 WebSearch 预算",
+      "decision": "同步",
+      "disposition": "sync",
+      "ownerBucket": "cli-author",
+      "upstreamEvidence": [
+        {
+          "path": "packages/shared/src/zcode-protocol-v4/context-composition/contract.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "统一上下文分类统计契约",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/shared/src/zcode-protocol-v4/context-composition/contract.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/core/src/runtime/methods/context-refresh.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "固定已发系统公告前缀字节避免冷恢复后缓存失效",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/core/src/runtime/methods/context-refresh.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/core/src/runtime/methods/session-fork.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "Legacy fork 补复制 prompt 快照与排除隐藏 model-only 提醒",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/core/src/runtime/methods/session-fork.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/core/src/subagent/runner.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "修复停止子代理已提交 killed 后被延迟 abort 覆写与后台 timer 泄漏",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/core/src/subagent/runner.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "finding": "CLI 内核在上下文缓存命中、子代理生命周期和状态落盘并发上有多处关键稳定修复。",
+      "implementation": "成套同步 core/adapters/bootstrap 相关增量；保留 8bb539b8 bash 文件输出限流、39797ed3 请求身份头与 5624c937 webfetch 私网守卫。",
+      "acceptance": [
+        "apps/tcode-cli 下 core/adapters/bootstrap 全量相关单测通过，8bb539b8/39797ed3/5624c937 回归测试不退化。"
+      ]
+    },
+    {
+      "key": "zcode-server-cli-ops",
+      "title": "服务端 CLI（tcode-server-cli）Docker 僵尸锁与版本回收",
+      "decision": "同步",
+      "disposition": "sync",
+      "ownerBucket": "services-author",
+      "upstreamEvidence": [
+        {
+          "path": "packages/zcode-server-cli/src/runtime/lock.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "解决 Docker PID 1 不回收僵尸进程导致 kill(pid,0) 误判活锁的问题",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/zcode-server-cli/src/runtime/lock.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/zcode-server-cli/src/runtime/releaseManager.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "自动回收历史多版本 release 解压目录避免磁盘持续膨胀",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/zcode-server-cli/src/runtime/releaseManager.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/zcode-server-cli/src/platform/serviceManager.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "OS service 模式就绪状态与错误输出诊断修复",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/zcode-server-cli/src/platform/serviceManager.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "finding": "对 SSH/Docker 远程托管后端稳定性与磁盘空间控制直接有益。",
+      "implementation": "同步到 packages/tcode-server-cli，注意保留本地远端资产与脚本命名。",
+      "acceptance": ["packages/tcode-server-cli packaging.test.ts 及构建检查通过。"]
+    },
+    {
+      "key": "packages-web-share-and-build-identity",
+      "title": "web-share 打包隔离修复与 node-repl-host 构建身份文件",
+      "decision": "同步",
+      "disposition": "sync",
+      "ownerBucket": "cli-author / ui-author",
+      "upstreamEvidence": [
+        {
+          "path": "packages/web-share/vite.config.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "避免 message.tsx/session-control 静态引入拖垮公开分享单页构建",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/web-share/vite.config.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "apps/zcode-cli/packages/node-repl-host/scripts/build.mjs",
+          "line": 1,
+          "symbol": null,
+          "detail": "生成 dist/build-identity.json 供官方插件 seed 感知构建内容变化",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/node-repl-host/scripts/build.mjs#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "finding": "随 3.18.2 引入 session-control 与 message 文件菜单改动配套所需的构建边界修正。",
+      "implementation": "同步 web-share/vite.config.ts 与 node-repl-host build-identity 生成逻辑。",
+      "customization": "与 12 个 Hub 离线插件协同验证。",
+      "acceptance": [
+        "packages/web-share vite 构建通过；node-repl-host dist/build-identity.json 产出并触发正确缓存更新。"
+      ]
+    },
+    {
+      "key": "memory-diagnostics-and-logs-redaction",
+      "title": "CLI 内存诊断日志与导出日志 JSONL 脱敏修复",
+      "decision": "同步",
+      "disposition": "sync",
+      "ownerBucket": "cli-author / desktop-author",
+      "upstreamEvidence": [
+        {
+          "path": "apps/zcode-cli/packages/adapters/src/memory-diagnostics/recorder.ts",
+          "line": 1,
+          "symbol": null,
+          "detail": "CLI 定期内存采样记录",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/adapters/src/memory-diagnostics/recorder.ts#L1",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        },
+        {
+          "path": "packages/desktop/src/main/exportLogs.ts",
+          "line": 178,
+          "symbol": null,
+          "detail": "修复导出日志 JSONL 脱敏破坏行结构与误伤 token 计数键的问题",
+          "url": "https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/packages/desktop/src/main/exportLogs.ts#L178",
+          "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9"
+        }
+      ],
+      "finding": "3.18.1 新增 CLI 内存诊断并修复导出诊断包时的 JSONL 破坏问题。",
+      "implementation": "同步 adapters/memory-diagnostics（含 exports 子路径）与 exportLogs.ts allowlist 规则。",
+      "acceptance": ["export-logs JSONL 每行保持合法 JSON 且敏感键均脱敏，token 计数键完整保留。"]
+    }
+  ],
+  "builtinPlugins": [
+    {
+      "name": "visualize",
+      "upstreamVersion": "0.1.2",
+      "localName": "visualize-plugin",
+      "localVersion": "0.1.1",
+      "decision": "sync-with-offline-guard",
+      "notes": "defaultEnabled改为false；保留TCode固定vendor与runtime-manifest，禁止恢复公网CSP"
+    },
+    {
+      "name": "node-repl-host",
+      "upstreamVersion": "0.7.0",
+      "localName": "node-repl-host",
+      "localVersion": "0.7.0",
+      "decision": "sync-compatible-changes",
+      "notes": "新增dist/build-identity.json与CUA build-id/协议细化，保留TCode MCP维护生命周期"
+    },
+    {
+      "name": "android-emulator",
+      "upstreamVersion": "0.1.1",
+      "localName": "android-emulator-plugin",
+      "localVersion": "0.1.0",
+      "decision": "sync",
+      "notes": "路径与tool-security加固；保持默认关闭与Gradle离线约束"
+    },
+    {
+      "name": "browser-use",
+      "upstreamVersion": "0.5.1",
+      "localName": "browser-use-plugin",
+      "localVersion": "0.5.1",
+      "decision": "retain-verify",
+      "notes": "a9..fec9零diff；继续保留TCode独立浏览器与子代理限制"
+    },
+    {
+      "name": "documents",
+      "upstreamVersion": "0.2.2",
+      "localName": "documents-plugin",
+      "localVersion": "0.2.1",
+      "decision": "sync-bump-with-tcode-assets",
+      "notes": "仅version bump + agents/visual-judge.md color调整；保留document-skills兼容与离线渲染"
+    },
+    {
+      "name": "pdf",
+      "upstreamVersion": "0.2.3",
+      "localName": "pdf-plugin",
+      "localVersion": "0.2.2",
+      "decision": "sync-bump-with-tcode-assets",
+      "notes": "仅version bump + agents/visual-judge.md color调整；保留离线cMaps/WASM约束"
+    },
+    {
+      "name": "presentations",
+      "upstreamVersion": "0.2.2",
+      "localName": "presentations-plugin",
+      "localVersion": "0.2.1",
+      "decision": "sync-bump-with-tcode-assets",
+      "notes": "仅version bump + agents/visual-judge.md color调整"
+    },
+    {
+      "name": "spreadsheets",
+      "upstreamVersion": "0.2.2",
+      "localName": "spreadsheets-plugin",
+      "localVersion": "0.2.1",
+      "decision": "sync-bump-with-tcode-assets",
+      "notes": "仅version bump + agents/visual-judge.md color调整；保留LibreOffice离线重算"
+    },
+    {
+      "name": "image-search",
+      "upstreamVersion": "0.1.1",
+      "localName": null,
+      "localVersion": null,
+      "decision": "exclude",
+      "notes": "依赖Z.ai云JWT MCP，继续排除"
+    },
+    {
+      "name": "ios-simulator",
+      "upstreamVersion": "0.1.0",
+      "localName": "ios-simulator-plugin",
+      "localVersion": "0.1.0",
+      "decision": "retain-no-diff",
+      "notes": "a9..fec9零diff"
+    },
+    {
+      "name": "restore-legacy-sessions",
+      "upstreamVersion": "0.1.0",
+      "localName": "restore-legacy-sessions-plugin",
+      "localVersion": "0.1.0",
+      "decision": "retain-no-diff",
+      "notes": "a9..fec9零diff"
+    },
+    {
+      "name": "plugin-creator",
+      "upstreamVersion": "0.1.1",
+      "localName": "plugin-creator-plugin",
+      "localVersion": "0.1.1",
+      "decision": "retain-no-diff",
+      "notes": "a9..fec9零diff"
+    },
+    {
+      "name": "skill-creator",
+      "upstreamVersion": "0.1.0",
+      "localName": "skill-creator-plugin",
+      "localVersion": "0.1.0",
+      "decision": "retain-no-diff",
+      "notes": "a9..fec9零diff"
+    },
+    {
+      "name": "zcode-guide",
+      "upstreamVersion": "0.3.0",
+      "localName": "tcode-guide-plugin",
+      "localVersion": "0.3.0",
+      "decision": "sync-adapted",
+      "notes": "仅skills/diagnosing-hooks/SKILL.md更新；保留TCode路径与Hub说明"
+    },
+    {
+      "name": "design",
+      "upstreamVersion": "0.7.2",
+      "localName": null,
+      "localVersion": null,
+      "decision": "sync-adapt-brand-and-offline-check",
+      "notes": "全新内置插件(394文件)，含完整源码与design-resources；适配.tcode-plugin、TCODE_PLUGIN_ROOT，审查skeletons外链Google Fonts字体在内网的降级行为"
+    },
+    {
+      "name": "computer-use",
+      "upstreamVersion": "0.6.5",
+      "localName": null,
+      "localVersion": null,
+      "decision": "keep-tcode-hub-distribution",
+      "notes": "a9..fec9零diff，上游仍为占位；TCode继续经Hub独立分发Windows x64原生包(0.6.5/0.6.6)"
+    },
+    {
+      "name": "zcode-site",
+      "upstreamVersion": "0.5.0/0.5.1",
+      "localName": null,
+      "localVersion": null,
+      "decision": "exclude",
+      "notes": "定义0.5.0/package.json 0.5.1新增站点访问统计，属TCode明确排除范围"
+    }
+  ],
+  "localExtraBuiltinPlugins": [
+    {
+      "name": "document-skills",
+      "localVersion": "0.1.9",
+      "localDir": "apps/tcode-cli/packages/document-skills-plugin",
+      "note": "TCode保留历史兼容聚合入口"
+    }
+  ],
+  "hubOffline": {
+    "manifestPath": "apps/tcode-cli/dependencies/offline-plugins/manifest.json",
+    "repository": "https://github.com/zai-org/zcode-plugins",
+    "commit": "a92f7ce079fd7d3cc15b428dbd87522d3576a5b4",
+    "count": 12,
+    "entries": [
+      {
+        "name": "video2code",
+        "version": "0.6.1",
+        "file": "video2code-0.6.1.zip",
+        "bytes": 383012,
+        "sha256": "60d7711d7572e17bbb74aeb0d36a1cf1c86622aa18e657c8c8969203cef05969",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "excalidraw",
+        "version": "0.3.4",
+        "file": "excalidraw-0.3.4.zip",
+        "bytes": 16278945,
+        "sha256": "3ff2bbe7bfbf906bc19ee79cbbd3797daa5b6fb2f8b60513ca7793b7914ed7f3",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "zcode-mcp-app-dev",
+        "version": "0.1.1",
+        "file": "zcode-mcp-app-dev-0.1.1.zip",
+        "bytes": 5763,
+        "sha256": "b721811b450b98f3551cd678b2f81685a810855e918e0b2b1c66fd776083777f",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "photocraft",
+        "version": "0.2.4",
+        "file": "photocraft-0.2.4.zip",
+        "bytes": 24380789,
+        "sha256": "9a3556ae59e713ad8afde56e0de337c16d4d25c64d2c71448427881a413de67b",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "vectorcraft",
+        "version": "0.2.4",
+        "file": "vectorcraft-0.2.4.zip",
+        "bytes": 45831731,
+        "sha256": "74ff6754c08bfdd3ab12621c78dc6c22877108871e581d16e0dda9c1297ebeee",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "pdfcraft",
+        "version": "0.2.4",
+        "file": "pdfcraft-0.2.4.zip",
+        "bytes": 40238274,
+        "sha256": "5e21ce2dac7bf214f35dede866aa91fbc8f0669454f63ec478311a993f9f827e",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "designcraft",
+        "version": "0.2.4",
+        "file": "designcraft-0.2.4.zip",
+        "bytes": 40882942,
+        "sha256": "15097e8ea35462e3bfcb4246facd86237a7687fe13a29b1e7df3ffc7df364cf9",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "wordcraft",
+        "version": "0.2.4",
+        "file": "wordcraft-0.2.4.zip",
+        "bytes": 39952738,
+        "sha256": "dabfc1214336a72faa4d304a09b0ad58fc19e276f401a7176a79f6467a73061e",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "gridcraft",
+        "version": "0.2.4",
+        "file": "gridcraft-0.2.4.zip",
+        "bytes": 20115340,
+        "sha256": "19ab6cc7ea58f4f74a6cfb252be7b1827fe367e9fa7b5782dd39b4656af90e1d",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "deckcraft",
+        "version": "0.2.4",
+        "file": "deckcraft-0.2.4.zip",
+        "bytes": 34802023,
+        "sha256": "f91953fa95142affe4d9dffae50df1eec75f1ab894371430dbcada00bf6eb1f7",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "cadcraft",
+        "version": "0.2.4",
+        "file": "cadcraft-0.2.4.zip",
+        "bytes": 33535730,
+        "sha256": "999b48110bd694bbedd968197aa0597ce76471daf77725d84e3b520cac0d07dd",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      },
+      {
+        "name": "soundcraft",
+        "version": "0.2.4",
+        "file": "soundcraft-0.2.4.zip",
+        "bytes": 18879198,
+        "sha256": "a74dfcdb406338ad95b3611cedf6e18edbccaadd4fb1e82f6d06fea5b781aa23",
+        "compatibility3182": "需核对plugins/pluginInstall/startup-budget/node_repl与MCP主机契约回归；不重新打同版本包，遵循offline-plugins.spec.md"
+      }
+    ],
+    "note": "保持 Hub 离线插件包原字节与版本号（预发布号比较规则），在 Phase 3 针对新版 pluginInstall、startup-budget、office-runtime 与 node-repl-host 0.7.0 契约做生命周期回归。"
+  },
+  "workPackages": [
+    {
+      "owner": "foundation-contracts",
+      "summary": "packages/session-control, packages/design-runtime, packages/plugin-api, packages/shared, root & desktop deps/patches/architecture",
+      "count": 194
+    },
+    {
+      "owner": "cli-author",
+      "summary": "apps/tcode-cli/* (core/adapters/bootstrap/cli/dynamic-workflow-runtime + design-plugin 0.7.2 + builtin plugins)",
+      "count": 1227
+    },
+    {
+      "owner": "services-author",
+      "summary": "packages/services, client, provider, provider-node, server, tcode-server-cli (bots/voice/cloud auth kept inert)",
+      "count": 225
+    },
+    {
+      "owner": "desktop-author",
+      "summary": "packages/desktop main/host/extension-host/preload/renderer/build/scripts + scripts/windows-runtime-host",
+      "count": 156
+    },
+    {
+      "owner": "ui-author",
+      "summary": "packages/ui, packages/web, packages/share-ui (5 locales, share-manage, composer-edit, selection-comment, worktree, design, word-reveal; exclude voice/mobilePush/cloud)",
+      "count": 675
+    },
+    {
+      "owner": "hub-share",
+      "summary": "apps/tcode-hub /api/v1/shares/mine & TTL capabilities/preparations/410 code 3218 (active in parallel)",
+      "count": 0
+    }
+  ]
+}

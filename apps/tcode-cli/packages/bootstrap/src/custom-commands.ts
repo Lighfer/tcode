@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { createConfig } from "@tcode/adapters/config";
+import { createConfigWithPluginMigrations } from "@tcode/adapters/config";
 import { createNodeCustomCommandAdapter } from "@tcode/adapters/commands";
 import type {
   CustomCommandContent,
@@ -7,10 +7,14 @@ import type {
   CustomCommandLoadOutcome,
   Logger,
 } from "@tcode/contracts";
-import { resolveTCodePlugins } from "./plugins.js";
+import { resolveTCodePlugins, type ResolveTCodePluginsOptions } from "./plugins.js";
 import { collectDisabledPaths } from "./skill-command-overrides.js";
 
 export interface ListTCodeCustomCommandsOptions {
+  workspaceIdentity?: string;
+  remoteSessionId?: string;
+  pluginPreparation?: ResolveTCodePluginsOptions["pluginPreparation"];
+  pluginDiscovery?: ResolveTCodePluginsOptions["pluginDiscovery"];
   additionalDirectories?: readonly string[];
   env?: NodeJS.ProcessEnv;
   homeDirectory?: string;
@@ -33,7 +37,7 @@ export interface TCodeCustomCommandInspection {
 export async function listTCodeCustomCommands(
   options: ListTCodeCustomCommandsOptions = {},
 ): Promise<CustomCommandLoadOutcome> {
-  const discovery = createCustomCommandDiscovery(options);
+  const discovery = await createCustomCommandDiscovery(options);
   return await discovery.adapter.discoverCommands({
     workingDirectory: discovery.workingDirectory,
   });
@@ -42,7 +46,7 @@ export async function listTCodeCustomCommands(
 export async function inspectTCodeCustomCommand(
   options: InspectTCodeCustomCommandOptions,
 ): Promise<TCodeCustomCommandInspection> {
-  const discovery = createCustomCommandDiscovery(options);
+  const discovery = await createCustomCommandDiscovery(options);
   const workingDirectory = discovery.workingDirectory;
   const adapter = discovery.adapter;
   const outcome = await adapter.discoverCommands({ workingDirectory });
@@ -63,23 +67,27 @@ export async function inspectTCodeCustomCommand(
 export async function loadTCodeCustomCommand(
   options: InspectTCodeCustomCommandOptions,
 ): Promise<CustomCommandContent> {
-  const discovery = createCustomCommandDiscovery(options);
+  const discovery = await createCustomCommandDiscovery(options);
   return await discovery.adapter.loadCommand({
     name: normalizeCommandName(options.name),
     workingDirectory: discovery.workingDirectory,
   });
 }
 
-function createCustomCommandDiscovery(options: ListTCodeCustomCommandsOptions) {
+async function createCustomCommandDiscovery(options: ListTCodeCustomCommandsOptions) {
   const workingDirectory = resolve(options.workingDirectory ?? process.cwd());
-  const configResult = createConfig({
+  const configResult = await createConfigWithPluginMigrations({
     env: options.env,
     projectConfigPath: options.projectConfigPath,
     workingDirectory,
     skipUserConfig: options.skipUserConfig,
     userConfigPath: options.userConfigPath,
   });
-  const pluginOutcome = resolveTCodePlugins({
+  const pluginOutcome = await resolveTCodePlugins({
+    pluginPreparation: options.pluginPreparation,
+    pluginDiscovery: options.pluginDiscovery,
+    workspaceIdentity: options.workspaceIdentity,
+    remoteSessionId: options.remoteSessionId,
     configResult,
     env: options.env,
     logger: options.logger,

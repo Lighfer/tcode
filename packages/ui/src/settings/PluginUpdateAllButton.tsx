@@ -1,4 +1,4 @@
-import { Download, Loader2 } from "lucide-react";
+import { Download, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { canUpdatePluginItem, type StorePluginItem } from "./pluginStoreListing.js";
@@ -26,7 +26,7 @@ export function PluginUpdateAllButton(props: {
       onClick={() => props.onUpdateAll(ids)}
     >
       {busy ? (
-        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+        <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
       ) : (
         <Download className="size-3.5" aria-hidden="true" />
       )}

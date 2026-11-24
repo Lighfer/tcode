@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
@@ -15,10 +16,10 @@ import type {
   AppSettings,
   IntegratedTerminalShellOption,
   IntegratedTerminalShellSelection,
-  Locale,
   TCodeInteractionBehavior,
 } from "@tcode/shared";
 import {
+  isEnabledLocale,
   TID_SETTINGS_BACK_BUTTON,
   TID_SETTINGS_PAGE,
   TID_SETTINGS_SECTION_NAV,
@@ -57,10 +58,20 @@ import { HooksSection } from "@/settings/HooksSection.js";
 import { WorkspaceFileSearchSection } from "@/settings/WorkspaceFileSearchSection.js";
 import { ProjectManagement } from "@/project-sidebar/index.js";
 import { PersonalizationSection } from "@/settings/PersonalizationSection.js";
-import { MemorySettingsSection } from "@/settings/MemorySettingsSection.js";
+import { MemorySettingsPage } from "@/settings/MemorySettingsPage.js";
 import { BrowserSettingsSection } from "@/settings/BrowserSettingsSection.js";
 import { ComputerUseSection } from "@/settings/ComputerUseSection.js";
 import { ShortcutSettingsSection } from "@/settings/ShortcutSettingsSection.js";
+import {
+  SettingsShareManagement,
+  type SettingsShareTaskTarget,
+} from "@/conversation-share-interaction/SettingsShareManagement.js";
+import {
+  SettingsSearch,
+  SettingsSearchTargetContext,
+  type SettingsSearchId,
+} from "@/settings-search/index.js";
+import { resolveComputerUseAvailability } from "@/settings/computerUseAvailability.js";
 import { DataSyncSection } from "@/data-sync/ui/DataSyncSection.js";
 import { ConfigBackupSection } from "@/settings/ConfigBackupSection.js";
 import { MigrationSection } from "@/settings/MigrationSection.js";
@@ -91,7 +102,7 @@ import { resolveModelProviderConnectivityWorkspacePath } from "@/lib/modelProvid
 import {
   createSettingsPageConfig,
   GeneralSectionContent,
-  GeneralSectionHeader,
+  isSettingsSectionAvailable,
   resolveSettingsSectionForPlatform,
 } from "./settingsPageHelpers.js";
 import { AppearanceSectionContent } from "./settingsCodePreview.js";
@@ -149,6 +160,7 @@ function SettingsSidebarButton({
         className={cn(
           "flex h-8 w-full items-center gap-2 rounded-2xl px-2.5 text-left transition-colors",
           "max-lg:mx-auto max-lg:size-10 max-lg:justify-center max-lg:px-0",
+          "compact-web:mx-0 compact-web:h-8 compact-web:w-auto compact-web:shrink-0 compact-web:px-2.5",
           active
             ? "bg-selected text-foreground"
             : "text-foreground-subtle hover:bg-surface-hover hover:text-foreground",
@@ -158,7 +170,7 @@ function SettingsSidebarButton({
         <span className="flex size-4 shrink-0 items-center justify-center text-current">
           <Icon className="size-4 text-foreground" />
         </span>
-        <span className="min-w-0 flex-1 max-lg:sr-only">
+        <span className="min-w-0 flex-1 max-lg:sr-only compact-web:not-sr-only">
           {children ?? <span className="truncate text-ui-base text-foreground">{label}</span>}
         </span>
       </button>
@@ -174,6 +186,7 @@ export function SettingsPage({
   windowsWindowControlsRightPaddingPx: _windowsWindowControlsRightPaddingPx,
   captionWorkspacePath,
   onBack,
+  onOpenTask,
   onCreateTask,
   onLogout,
   user,
@@ -185,6 +198,8 @@ export function SettingsPage({
   windowsWindowControlsRightPaddingPx?: number;
   captionWorkspacePath?: string | null;
   onBack?: () => void;
+  /** 设置页内跳转到指定会话（分享管理「跳转对话」）；Root 注入。 */
+  onOpenTask?: (target: SettingsShareTaskTarget) => void;
   onCreateTask?: (request?: CreateTaskRequest) => void;
   onOpenWorkspace?: () => void;
   allowOpenWorkspace?: boolean;
@@ -215,6 +230,7 @@ export function SettingsPage({
     writeLastSettingsSectionPreference(visibleInitialSection);
     return visibleInitialSection;
   });
+  const [searchTarget, setSearchTarget] = useState<{ id: SettingsSearchId } | null>(null);
   const [pluginTab, setPluginTab] = useState(() => consumePendingSettingsPluginTab());
   const [pluginNavigationOrigin, setPluginNavigationOrigin] = useState(() =>
     consumePendingSettingsPluginOrigin(),
@@ -223,6 +239,17 @@ export function SettingsPage({
     consumePendingSettingsPluginScopeKey(),
   );
   const [settingsSectionNavigationVersion, setSettingsSectionNavigationVersion] = useState(0);
+  const settingsNavRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = settingsNavRef.current;
+    // 只有 compact-web 横向导航会横向溢出；从其他入口直达某个分区时，把当前项滚进可见区域。
+    if (!nav || nav.scrollWidth <= nav.clientWidth) {
+      return;
+    }
+    nav
+      .querySelector<HTMLElement>('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeSection]);
   useEffect(() => {
     // React Strict Mode 会双执行 state initializer；来源和 scopeKey 都在挂载完成后再清理，
     // Marketplace 只返回 User 已安装视图；Workspace 仍通过设置页自身的配置层切换进入。
@@ -238,6 +265,8 @@ export function SettingsPage({
   const setTheme = useTCodeStore((state) => state.setTheme);
   const codePreviewSettings = useTCodeStore((state) => state.codePreviewSettings);
   const setCodePreviewSettings = useTCodeStore((state) => state.setCodePreviewSettings);
+  const fontSmoothingEnabled = useTCodeStore((state) => state.fontSmoothingEnabled);
+  const setFontSmoothingEnabled = useTCodeStore((state) => state.setFontSmoothingEnabled);
   const uiFontSizePx = useTCodeStore((state) => state.uiFontSizePx);
   const setUiFontSizePx = useTCodeStore((state) => state.setUiFontSizePx);
   const notificationEnabled = useTCodeStore((state) => state.notificationEnabled);
@@ -254,11 +283,23 @@ export function SettingsPage({
   const setActiveSettingsSection = useCallback(
     (section: SettingsSectionId, fallbackSection: SettingsSectionId = activeSection) => {
       const resolvedSection = resolveSettingsSection(section, fallbackSection);
+      setSearchTarget(null);
       setActiveSection(resolvedSection);
       writeLastSettingsSectionPreference(resolvedSection);
     },
     [activeSection],
   );
+  const navigateToSettingsSection = (section: SettingsSectionId, setting?: SettingsSearchId) => {
+    setPluginNavigationOrigin(undefined);
+    setSettingsSectionNavigationVersion((version) => version + 1);
+    setActiveSettingsSection(section);
+    if (setting) setSearchTarget({ id: setting });
+  };
+  useEffect(() => {
+    if (!isSettingsSectionAvailable(activeSection, Boolean(isDesktop))) {
+      setActiveSettingsSection("general");
+    }
+  }, [activeSection, isDesktop, setActiveSettingsSection]);
   const handleOpenModelProviderSettings = useCallback(() => {
     setActiveSettingsSection("modelProvider");
   }, [setActiveSettingsSection]);
@@ -309,7 +350,6 @@ export function SettingsPage({
   );
   const selectDirectory = useSelectDirectory();
   const services = useServices();
-  const onboardingRecordService = services.onboardingRecordService;
   const localHostServices = useBaseWorkspaceServices();
   const {
     settings: sharedSettings,
@@ -330,8 +370,6 @@ export function SettingsPage({
     }
     return [...names];
   }, [sharedSettings?.recentProjects, workspaceTabs]);
-  const memoryEnabled = sharedSettings?.memoryEnabled === true;
-  const managedSystemRoleEnabled = sharedSettings?.managedSystemRoleEnabled === true;
   const nativeSearchEnhancementsEnabled = sharedSettings?.nativeSearchEnhancementsEnabled !== false;
   const askUserQuestionAutoResolutionEnabled =
     sharedSettings?.askUserQuestionAutoResolutionEnabled !== false;
@@ -361,9 +399,6 @@ export function SettingsPage({
   const [autoDownloadAndInstallUpdates, setAutoDownloadAndInstallUpdates] = useState(false);
   const [messageStreamShowReasoning, setMessageStreamShowReasoning] = useState(true);
   const [messageStreamShowTodos, setMessageStreamShowTodos] = useState(false);
-  const [toolGroupingExploreEnabled, setToolGroupingExploreEnabled] = useState(true);
-  const [toolGroupingTerminalEnabled, setToolGroupingTerminalEnabled] = useState(true);
-  const [toolGroupingChangesEnabled, setToolGroupingChangesEnabled] = useState(false);
   const [tcodeInteractionBehavior, setTCodeInteractionBehavior] =
     useState<TCodeInteractionBehavior>("queue");
   const [defaultHomeDir, setDefaultHomeDir] = useState("");
@@ -418,9 +453,6 @@ export function SettingsPage({
         setAutoDownloadAndInstallUpdates(settings.autoDownloadAndInstallUpdates ?? false);
         setMessageStreamShowReasoning(settings.messageStreamShowReasoning ?? true);
         setMessageStreamShowTodos(settings.messageStreamShowTodos ?? false);
-        setToolGroupingExploreEnabled(settings.toolGroupingExploreEnabled ?? true);
-        setToolGroupingTerminalEnabled(settings.toolGroupingTerminalEnabled ?? true);
-        setToolGroupingChangesEnabled(settings.toolGroupingChangesEnabled ?? false);
         setTCodeInteractionBehavior(settings.tcodeInteractionBehavior ?? "queue");
       })
       .catch(() => {});
@@ -451,9 +483,6 @@ export function SettingsPage({
     }
     setMessageStreamShowReasoning(sharedSettings.messageStreamShowReasoning ?? true);
     setMessageStreamShowTodos(sharedSettings.messageStreamShowTodos ?? false);
-    setToolGroupingExploreEnabled(sharedSettings.toolGroupingExploreEnabled ?? true);
-    setToolGroupingTerminalEnabled(sharedSettings.toolGroupingTerminalEnabled ?? true);
-    setToolGroupingChangesEnabled(sharedSettings.toolGroupingChangesEnabled ?? false);
     setTCodeInteractionBehavior(sharedSettings.tcodeInteractionBehavior ?? "queue");
     setReceivePreviewUpdates(sharedSettings.receivePreviewUpdates ?? false);
     setAutoDownloadAndInstallUpdates(sharedSettings.autoDownloadAndInstallUpdates ?? false);
@@ -542,51 +571,6 @@ export function SettingsPage({
         action: "toggle_model_io_retention",
         trigger: "switch",
         operation: () => updateSharedSettings({ modelIoFullRetentionEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
-    },
-    [updateSharedSettings],
-  );
-  const handleMemoryEnabledChange = useCallback(
-    async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.memory",
-        action: "toggle_memory",
-        trigger: "switch",
-        operation: async () => {
-          await updateSharedSettings({ memoryEnabled: enabled });
-          // 手动修改反向回写 record，换号同步不会复活旧值；失败不阻塞开关。
-          await onboardingRecordService
-            ?.updateRecordPreferences({ memoryEnabled: enabled })
-            .catch((cause: unknown) => {
-              console.warn("[settings] 回写引导记录失败", String(cause));
-            });
-        },
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
-    },
-    [updateSharedSettings],
-  );
-  const handleManagedSystemRoleEnabledChange = useCallback(
-    async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.memory",
-        action: "toggle_managed_system_role",
-        trigger: "switch",
-        operation: async () => {
-          try {
-            await updateSharedSettings({ managedSystemRoleEnabled: enabled });
-          } catch (error) {
-            console.warn("[settings] 自定义系统角色开关保存失败", String(error));
-            throw error;
-          }
-        },
         completed: {
           resultSource: "shared_settings",
           stateAfter: enabled ? "enabled" : "disabled",
@@ -898,54 +882,6 @@ export function SettingsPage({
     },
     [updateSharedSettings],
   );
-  const handleToolGroupingExploreEnabledChange = useCallback(
-    async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.tool_grouping",
-        action: "toggle_explore_grouping",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ toolGroupingExploreEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
-      setToolGroupingExploreEnabled(enabled);
-    },
-    [updateSharedSettings],
-  );
-  const handleToolGroupingTerminalEnabledChange = useCallback(
-    async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.tool_grouping",
-        action: "toggle_terminal_grouping",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ toolGroupingTerminalEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
-      setToolGroupingTerminalEnabled(enabled);
-    },
-    [updateSharedSettings],
-  );
-  const handleToolGroupingChangesEnabledChange = useCallback(
-    async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.tool_grouping",
-        action: "toggle_changes_grouping",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ toolGroupingChangesEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
-      setToolGroupingChangesEnabled(enabled);
-    },
-    [updateSharedSettings],
-  );
   const handleTCodeInteractionBehaviorChange = useCallback(
     async (behavior: TCodeInteractionBehavior) => {
       await runSettingsActionAsync({
@@ -970,10 +906,10 @@ export function SettingsPage({
         });
         return;
       }
-      if (value === "zh-CN" || value === "en-US") {
+      if (isEnabledLocale(value)) {
         runUserAction({
           input: { featureId: "settings.locale", action: "change_locale", trigger: "select" },
-          operation: () => setLocalePreference(value as Locale),
+          operation: () => setLocalePreference(value),
           completed: { resultSource: "local_commit", valueAfter: value },
           failureStage: "local_commit",
         });
@@ -1055,7 +991,7 @@ export function SettingsPage({
     (activeSection === "plugin" && pluginNavigationOrigin === "plugin-store");
 
   return (
-    <>
+    <SettingsSearchTargetContext.Provider value={searchTarget}>
       <DesktopWindowFrame
         title={intl.formatMessage({ id: "settings.title" })}
         isDesktop={isDesktop}
@@ -1067,7 +1003,7 @@ export function SettingsPage({
           data-active-section={activeSection}
           // 隐式 auto 行会按 Memory viewer 的内容高度撑出窗口，随后被 DesktopWindowFrame 裁切且没有滚动条。
           // 固定为单个 minmax(0, 1fr) 行，让普通设置页和内部滚动 viewer 都以窗口剩余高度为边界。
-          className="relative grid h-screen min-h-full w-full grid-cols-[68px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[268px_minmax(0,1fr)]"
+          className="relative grid h-screen min-h-full w-full grid-cols-[68px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[268px_minmax(0,1fr)] compact-web:grid-cols-1 compact-web:grid-rows-[auto_minmax(0,1fr)]"
         >
           {isWindowsDesktop ? <WindowsTopLeftLogo /> : null}
 
@@ -1080,10 +1016,11 @@ export function SettingsPage({
               <DesktopWindowControls />
             </div>
           ) : null}
+          {/* 手机窄屏 Web 下 68px 图标栏会挤占内容宽度，compact-web 下改成顶部横向滚动导航条。 */}
           <aside className="min-w-0">
-            <div className="flex h-full flex-col">
-              <div className="h-12 [app-region:drag]"></div>
-              <div className="px-2 pb-3 pt-3">
+            <div className="flex h-full flex-col compact-web:flex-row compact-web:items-center">
+              <div className="h-12 [app-region:drag] compact-web:hidden"></div>
+              <div className="px-2 pb-3 pt-3 compact-web:shrink-0 compact-web:py-1.5 compact-web:pr-0">
                 {onBack ? (
                   <ControlHintTooltip
                     title={intl.formatMessage({
@@ -1100,7 +1037,7 @@ export function SettingsPage({
                       aria-label={intl.formatMessage({
                         id: "workspace.backToWorkspace",
                       })}
-                      className="m-1 w-[calc(100%-0.5rem)] justify-start gap-2 rounded-2xl px-1.5 text-foreground-subtle hover:bg-surface-hover hover:text-foreground max-lg:m-1 max-lg:size-10 max-lg:justify-center max-lg:px-0"
+                      className="m-1 w-[calc(100%-0.5rem)] justify-start gap-2 rounded-2xl px-1.5 text-foreground-subtle hover:bg-surface-hover hover:text-foreground max-lg:m-1 max-lg:size-10 max-lg:justify-center max-lg:px-0 compact-web:m-0 compact-web:w-auto compact-web:px-2"
                       onClick={() => {
                         runUserAction({
                           input: {
@@ -1120,7 +1057,7 @@ export function SettingsPage({
                       }}
                     >
                       <ArrowLeft className="size-4" />
-                      <span className="max-lg:sr-only">
+                      <span className="max-lg:sr-only compact-web:not-sr-only">
                         {intl.formatMessage({
                           id: "workspace.backToWorkspace",
                         })}
@@ -1128,19 +1065,36 @@ export function SettingsPage({
                     </Button>
                   </ControlHintTooltip>
                 ) : null}
+              </div>
 
-                {/* <div className={onBack ? "mt-5" : "pt-2"}>
-                    <h1 className="flex items-center gap-2 px-2.5 text-ui-lg font-medium text-foreground-subtle">
-                      {intl.formatMessage({ id: "settings.title" })}
-                    </h1>
-                  </div> */}
+              <div className="px-3 pb-3 max-lg:flex max-lg:justify-center compact-web:shrink-0 compact-web:px-1 compact-web:pb-0">
+                <SettingsSearch
+                  sections={settingsSections}
+                  availability={{
+                    desktop: Boolean(isDesktop),
+                    windowsHost: hostPlatform === "win32",
+                    tray: Boolean(isWindowsDesktop || isLinuxDesktop),
+                    notWindows: !isWindowsDesktop,
+                    macDesktop: Boolean(isDesktop && isMacDesktop),
+                    computerUse: resolveComputerUseAvailability({
+                      isDesktop: Boolean(isDesktop),
+                      isMacDesktop: Boolean(isMacDesktop),
+                      isWindowsDesktop: Boolean(isWindowsDesktop),
+                      remoteSessionId: activeWorkspaceTab?.remoteSessionId,
+                      remoteTarget: activeWorkspaceTab?.remoteTarget,
+                      workspaceIdentity: activeWorkspaceIdentity,
+                    }).supported,
+                  }}
+                  onSelect={({ section, setting }) => navigateToSettingsSection(section, setting)}
+                />
               </div>
 
               <nav
+                ref={settingsNavRef}
                 aria-label={intl.formatMessage({ id: "settings.navLabel" })}
-                className="flex-1 overflow-y-auto px-2 pb-3"
+                className="flex-1 overflow-y-auto px-2 pb-3 compact-web:min-w-0 compact-web:overflow-x-auto compact-web:overflow-y-hidden compact-web:py-1.5"
               >
-                <div className="space-y-4">
+                <div className="space-y-4 compact-web:flex compact-web:items-center compact-web:gap-2 compact-web:space-y-0">
                   {settingsSectionGroups.map((group, groupIndex) => {
                     const groupLabel = intl.formatMessage({
                       id: group.titleId,
@@ -1153,13 +1107,14 @@ export function SettingsPage({
                         role="group"
                         aria-labelledby={groupLabelId}
                         className={cn(
-                          "space-y-1",
-                          groupIndex > 0 && "max-lg:border-t max-lg:border-border max-lg:pt-3",
+                          "space-y-1 compact-web:flex compact-web:shrink-0 compact-web:items-center compact-web:gap-1 compact-web:space-y-0",
+                          groupIndex > 0 &&
+                            "max-lg:border-t max-lg:border-border max-lg:pt-3 compact-web:border-t-0 compact-web:border-l compact-web:pt-0 compact-web:pl-2",
                         )}
                       >
                         <div
                           id={groupLabelId}
-                          className="px-2.5 pb-1 text-ui-sm font-medium text-foreground-subtlest max-lg:sr-only"
+                          className="px-2.5 pb-1 text-ui-sm font-medium text-foreground-subtlest max-lg:sr-only compact-web:sr-only"
                         >
                           {groupLabel}
                         </div>
@@ -1182,11 +1137,7 @@ export function SettingsPage({
                                     action: "open_section",
                                     trigger: "button",
                                   },
-                                  operation: () => {
-                                    setPluginNavigationOrigin(undefined);
-                                    setSettingsSectionNavigationVersion((version) => version + 1);
-                                    setActiveSettingsSection(id);
-                                  },
+                                  operation: () => navigateToSettingsSection(id),
                                   completed: { resultSource: "local_commit", sectionId: id },
                                   failureStage: "navigation_commit",
                                 });
@@ -1316,9 +1267,6 @@ export function SettingsPage({
                             ) : null}
                           </div>
                         </div>
-                        {activeSection === "general" ? (
-                          <GeneralSectionHeader localePreference={localePreference} />
-                        ) : null}
                       </div>
                       <div className="space-y-8">
                         {activeSection === "general" ? (
@@ -1396,9 +1344,6 @@ export function SettingsPage({
                               taskAutoArchiveOlderThanDays={taskAutoArchiveOlderThanDays}
                               messageStreamShowReasoning={messageStreamShowReasoning}
                               messageStreamShowTodos={messageStreamShowTodos}
-                              toolGroupingExploreEnabled={toolGroupingExploreEnabled}
-                              toolGroupingTerminalEnabled={toolGroupingTerminalEnabled}
-                              toolGroupingChangesEnabled={toolGroupingChangesEnabled}
                               tcodeInteractionBehavior={tcodeInteractionBehavior}
                               askUserQuestionAutoResolutionEnabled={
                                 askUserQuestionAutoResolutionEnabled
@@ -1440,15 +1385,6 @@ export function SettingsPage({
                                 handleMessageStreamShowReasoningChange
                               }
                               onMessageStreamShowTodosChange={handleMessageStreamShowTodosChange}
-                              onToolGroupingExploreEnabledChange={
-                                handleToolGroupingExploreEnabledChange
-                              }
-                              onToolGroupingTerminalEnabledChange={
-                                handleToolGroupingTerminalEnabledChange
-                              }
-                              onToolGroupingChangesEnabledChange={
-                                handleToolGroupingChangesEnabledChange
-                              }
                               onTCodeInteractionBehaviorChange={
                                 handleTCodeInteractionBehaviorChange
                               }
@@ -1459,6 +1395,9 @@ export function SettingsPage({
                           </>
                         ) : activeSection === "appearance" ? (
                           <AppearanceSectionContent
+                            isMacDesktop={Boolean(isDesktop && isMacDesktop)}
+                            fontSmoothingEnabled={fontSmoothingEnabled}
+                            setFontSmoothingEnabled={setFontSmoothingEnabled}
                             codePreviewSettings={codePreviewSettings}
                             setCodePreviewSettings={handleCodePreviewSettingsChange}
                             theme={theme}
@@ -1514,21 +1453,12 @@ export function SettingsPage({
                             isDesktop={isDesktop}
                           />
                         ) : activeSection === "memory" ? (
-                          <ServiceProvider services={localHostServices}>
-                            {/* Memory catalog 始终使用本地 Host，避免远程 workspace 误读本机数据。 */}
-                            <MemorySettingsSection
-                              managedSystemRoleEnabled={managedSystemRoleEnabled}
-                              memoryEnabled={memoryEnabled}
-                              memoryService={localHostServices.memoryService}
-                              settingService={localHostServices.settingService}
-                              onManagedSystemRoleEnabledChange={
-                                handleManagedSystemRoleEnabledChange
-                              }
-                              onMemoryEnabledChange={handleMemoryEnabledChange}
-                              projectMemoryViewerAvailable={Boolean(isDesktop)}
-                              workspaceDisplayNames={memoryWorkspaceDisplayNames}
-                            />
-                          </ServiceProvider>
+                          <MemorySettingsPage
+                            workspacePath={activeWorkspacePath}
+                            workspaceIdentity={activeWorkspaceIdentity}
+                            isDesktop={Boolean(isDesktop)}
+                            workspaceDisplayNames={memoryWorkspaceDisplayNames}
+                          />
                         ) : activeSection === "plugin" ? (
                           <PluginsSection
                             key={`plugin:${settingsSectionNavigationVersion}`}
@@ -1581,6 +1511,10 @@ export function SettingsPage({
                           />
                         ) : activeSection === "usage" ? (
                           <UsageStatsSection activeTab="app" />
+                        ) : activeSection === "shares" ? (
+                          isDesktop ? (
+                            <SettingsShareManagement onOpenTask={onOpenTask} />
+                          ) : null
                         ) : activeSection === "dataSync" ? (
                           <ServiceProvider services={localHostServices}>
                             <DataSyncSection />
@@ -1658,6 +1592,6 @@ export function SettingsPage({
           </section>
         </div>
       </DesktopWindowFrame>
-    </>
+    </SettingsSearchTargetContext.Provider>
   );
 }

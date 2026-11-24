@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { RuntimeConfigPatch, UiLocale } from "@tcode/contracts";
 import { z } from "zod";
+import { withFileLock } from "@tcode/shared/node";
 import {
   CANONICAL_CUA_PLUGIN_ID,
   canonicalizePluginId,
@@ -14,6 +15,17 @@ import {
   pluginIdAliases,
   type ConfigDiagnostic,
 } from "./schema.js";
+
+import {
+  VISUALIZE_MIGRATION_KEY,
+  VISUALIZE_PLUGIN_ID,
+  migrateVisualizeDefaultOffInFileConfig as runVisualizeDefaultOffMigration,
+  needsVisualizeMigration,
+  patchPluginOptions,
+  patchPluginRemoved,
+  readPluginOptionsFromFileConfig as readPluginOptionsFromFile,
+} from "./file-config-plugins.adapter.js";
+export { VISUALIZE_PLUGIN_ID };
 
 interface FileConfigOptions {
   baseDir?: string;
@@ -26,6 +38,8 @@ export interface LoadedConfig {
   diagnostics: ConfigDiagnostic[];
   path: string;
   loaded: boolean;
+  /** 已读取的旧开关需要异步迁移；只在加载快照中传递，不写入配置。 */
+  pendingVisualizeMigration?: boolean;
 }
 
 export interface UiLocalePatchResult {
@@ -101,6 +115,7 @@ export function loadFileConfig(filePath?: string, options: FileConfigOptions = {
       diagnostics: attachDiagnosticFilePath(result.diagnostics, resolvedPath),
       path: resolvedPath,
       loaded: true,
+      ...(needsVisualizeMigration(parsed) ? { pendingVisualizeMigration: true } : {}),
     };
   } catch (error) {
     return {
@@ -110,6 +125,29 @@ export function loadFileConfig(filePath?: string, options: FileConfigOptions = {
       loaded: false,
     };
   }
+}
+
+/** 只处理加载时发现的待迁移文件，返回锁内观察到的开关，避免沿用迁移前的旧值。 */
+export async function migrateVisualizeDefaultOffInFileConfig(
+  filePath: string,
+): Promise<boolean | undefined> {
+  return runVisualizeDefaultOffMigration(filePath, {
+    atomicWriteJson,
+    patchPluginEnabled,
+    readJsonConfigFileOrEmpty,
+    resolvePath,
+  });
+}
+
+/** 读取单个配置文件里某个插件的原始选项（不合并其它层）。 */
+export async function readPluginOptionsFromFileConfig(
+  filePath: string,
+  pluginId: string,
+): Promise<Record<string, string | number | boolean>> {
+  return readPluginOptionsFromFile(filePath, pluginId, {
+    readJsonConfigFileOrEmpty,
+    resolvePath,
+  });
 }
 
 function migratePluginConfigInFile(value: unknown): Record<string, unknown> | undefined {
@@ -216,14 +254,16 @@ export async function updateUiLocaleInFileConfig(
   locale: UiLocale,
 ): Promise<UiLocalePatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const next = patchUiLocale(parsed, locale);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const next = patchUiLocale(parsed, locale);
 
-  await atomicWriteJson(resolvedPath, next);
-  return {
-    locale,
-    path: resolvedPath,
-  };
+    await atomicWriteJson(resolvedPath, next);
+    return {
+      locale,
+      path: resolvedPath,
+    };
+  });
 }
 
 /**
@@ -235,15 +275,17 @@ export async function updatePluginEnabledInFileConfig(
   enabled: boolean,
 ): Promise<PluginEnabledPatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const next = patchPluginEnabled(parsed, pluginId, enabled);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const next = patchPluginEnabled(parsed, pluginId, enabled);
 
-  await atomicWriteJson(resolvedPath, next);
-  return {
-    enabled,
-    path: resolvedPath,
-    pluginId,
-  };
+    await atomicWriteJson(resolvedPath, next);
+    return {
+      enabled,
+      path: resolvedPath,
+      pluginId,
+    };
+  });
 }
 
 /**
@@ -258,30 +300,33 @@ export async function enablePluginsByDefaultInFileConfig(
   pluginIds: readonly string[],
 ): Promise<{ enabledIds: string[]; path: string }> {
   const resolvedPath = resolvePath(filePath);
-  if (pluginIds.length === 0) {
-    return { enabledIds: [], path: resolvedPath };
-  }
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
-  const enabledIds = pluginIds.filter(
-    (id) => !Object.prototype.hasOwnProperty.call(enabledPlugins, id),
-  );
-  if (enabledIds.length === 0) {
-    return { enabledIds: [], path: resolvedPath };
-  }
-  const next = {
-    ...parsed,
-    plugins: {
-      ...plugins,
-      enabledPlugins: {
-        ...enabledPlugins,
-        ...Object.fromEntries(enabledIds.map((id) => [id, true])),
+  return withFileLock(resolvedPath, async () => {
+    if (pluginIds.length === 0) {
+      return { enabledIds: [], path: resolvedPath };
+    }
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
+    const enabledIds = pluginIds.filter(
+      (id) => !Object.prototype.hasOwnProperty.call(enabledPlugins, id),
+    );
+    if (enabledIds.length === 0) {
+      return { enabledIds: [], path: resolvedPath };
+    }
+    const next = {
+      ...parsed,
+      plugins: {
+        ...plugins,
+        ...(enabledIds.includes(VISUALIZE_PLUGIN_ID) ? { [VISUALIZE_MIGRATION_KEY]: true } : {}),
+        enabledPlugins: {
+          ...enabledPlugins,
+          ...Object.fromEntries(enabledIds.map((id) => [id, true])),
+        },
       },
-    },
-  };
-  await atomicWriteJson(resolvedPath, next);
-  return { enabledIds, path: resolvedPath };
+    };
+    await atomicWriteJson(resolvedPath, next);
+    return { enabledIds, path: resolvedPath };
+  });
 }
 
 /**
@@ -294,16 +339,18 @@ export async function updatePluginOptionsInFileConfig(
   clearOptionKeys: string[] = [],
 ): Promise<PluginOptionsPatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const next = patchPluginOptions(parsed, pluginId, options, clearOptionKeys);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const next = patchPluginOptions(parsed, pluginId, options, clearOptionKeys);
 
-  await atomicWriteJson(resolvedPath, next);
-  return {
-    clearedOptionKeys: clearOptionKeys,
-    options,
-    path: resolvedPath,
-    pluginId,
-  };
+    await atomicWriteJson(resolvedPath, next);
+    return {
+      clearedOptionKeys: clearOptionKeys,
+      options,
+      path: resolvedPath,
+      pluginId,
+    };
+  });
 }
 
 /**
@@ -319,18 +366,20 @@ export async function removePluginFromFileConfig(
   pluginId: string,
 ): Promise<PluginRemovePatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const { next, removedEnabled, removedOptions } = patchPluginRemoved(parsed, pluginId);
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const { next, removedEnabled, removedOptions } = patchPluginRemoved(parsed, pluginId);
 
-  if (removedEnabled || removedOptions) {
-    await atomicWriteJson(resolvedPath, next);
-  }
-  return {
-    path: resolvedPath,
-    pluginId,
-    removedEnabled,
-    removedOptions,
-  };
+    if (removedEnabled || removedOptions) {
+      await atomicWriteJson(resolvedPath, next);
+    }
+    return {
+      path: resolvedPath,
+      pluginId,
+      removedEnabled,
+      removedOptions,
+    };
+  });
 }
 
 /**
@@ -344,27 +393,29 @@ export async function removePluginEnabledFromFileConfig(
   pluginId: string,
 ): Promise<{ path: string; pluginId: string; removedEnabled: boolean }> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
-  const aliases = pluginIdAliases(pluginId);
-  const removedEnabled = aliases.some((id) =>
-    Object.prototype.hasOwnProperty.call(enabledPlugins, id),
-  );
-  if (!removedEnabled) {
-    return { path: resolvedPath, pluginId, removedEnabled: false };
-  }
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
+    const aliases = pluginIdAliases(pluginId);
+    const removedEnabled = aliases.some((id) =>
+      Object.prototype.hasOwnProperty.call(enabledPlugins, id),
+    );
+    if (!removedEnabled) {
+      return { path: resolvedPath, pluginId, removedEnabled: false };
+    }
 
-  const nextEnabled = { ...enabledPlugins };
-  for (const id of aliases) delete nextEnabled[id];
-  await atomicWriteJson(resolvedPath, {
-    ...parsed,
-    plugins: {
-      ...plugins,
-      enabledPlugins: nextEnabled,
-    },
+    const nextEnabled = { ...enabledPlugins };
+    for (const id of aliases) delete nextEnabled[id];
+    await atomicWriteJson(resolvedPath, {
+      ...parsed,
+      plugins: {
+        ...plugins,
+        enabledPlugins: nextEnabled,
+      },
+    });
+    return { path: resolvedPath, pluginId, removedEnabled: true };
   });
-  return { path: resolvedPath, pluginId, removedEnabled: true };
 }
 
 export interface SuppressedBuiltinPatchResult {
@@ -383,23 +434,25 @@ export async function addSuppressedBuiltinInFileConfig(
   pluginId: string,
 ): Promise<SuppressedBuiltinPatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const canonicalPluginId = canonicalizePluginId(pluginId);
-  const aliases = pluginIdAliases(canonicalPluginId);
-  const current = Array.isArray(plugins.suppressedBuiltins)
-    ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
-    : [];
-  const retained = current.filter((id) => !aliases.includes(id));
-  if (retained.length === current.length && current.includes(canonicalPluginId)) {
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const canonicalPluginId = canonicalizePluginId(pluginId);
+    const aliases = pluginIdAliases(canonicalPluginId);
+    const current = Array.isArray(plugins.suppressedBuiltins)
+      ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
+      : [];
+    const retained = current.filter((id) => !aliases.includes(id));
+    if (retained.length === current.length && current.includes(canonicalPluginId)) {
+      return { path: resolvedPath, pluginId, suppressed: true };
+    }
+    const next = {
+      ...parsed,
+      plugins: { ...plugins, suppressedBuiltins: [...retained, canonicalPluginId] },
+    };
+    await atomicWriteJson(resolvedPath, next);
     return { path: resolvedPath, pluginId, suppressed: true };
-  }
-  const next = {
-    ...parsed,
-    plugins: { ...plugins, suppressedBuiltins: [...retained, canonicalPluginId] },
-  };
-  await atomicWriteJson(resolvedPath, next);
-  return { path: resolvedPath, pluginId, suppressed: true };
+  });
 }
 
 /**
@@ -411,22 +464,24 @@ export async function removeSuppressedBuiltinInFileConfig(
   pluginId: string,
 ): Promise<SuppressedBuiltinPatchResult> {
   const resolvedPath = resolvePath(filePath);
-  const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const aliases = pluginIdAliases(pluginId);
-  const current = Array.isArray(plugins.suppressedBuiltins)
-    ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
-    : [];
-  const nextSuppressedBuiltins = current.filter((id) => !aliases.includes(id));
-  if (nextSuppressedBuiltins.length === current.length) {
+  return withFileLock(resolvedPath, async () => {
+    const parsed = await readJsonConfigFileOrEmpty(resolvedPath);
+    const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
+    const aliases = pluginIdAliases(pluginId);
+    const current = Array.isArray(plugins.suppressedBuiltins)
+      ? (plugins.suppressedBuiltins as unknown[]).filter((v): v is string => typeof v === "string")
+      : [];
+    const nextSuppressedBuiltins = current.filter((id) => !aliases.includes(id));
+    if (nextSuppressedBuiltins.length === current.length) {
+      return { path: resolvedPath, pluginId, suppressed: false };
+    }
+    const next = {
+      ...parsed,
+      plugins: { ...plugins, suppressedBuiltins: nextSuppressedBuiltins },
+    };
+    await atomicWriteJson(resolvedPath, next);
     return { path: resolvedPath, pluginId, suppressed: false };
-  }
-  const next = {
-    ...parsed,
-    plugins: { ...plugins, suppressedBuiltins: nextSuppressedBuiltins },
-  };
-  await atomicWriteJson(resolvedPath, next);
-  return { path: resolvedPath, pluginId, suppressed: false };
+  });
 }
 
 /**
@@ -504,86 +559,12 @@ function patchPluginEnabled(
     ...parsed,
     plugins: {
       ...plugins,
+      ...(canonicalPluginId === VISUALIZE_PLUGIN_ID ? { [VISUALIZE_MIGRATION_KEY]: true } : {}),
       enabledPlugins: {
         ...nextEnabledPlugins,
         [canonicalPluginId]: enabled,
       },
     },
-  };
-}
-
-function patchPluginOptions(
-  parsed: Record<string, unknown>,
-  pluginId: string,
-  options: Record<string, string | number | boolean>,
-  clearOptionKeys: string[],
-): Record<string, unknown> {
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const currentOptions = isRecord(plugins.options) ? plugins.options : {};
-  const canonicalPluginId = canonicalizePluginId(pluginId);
-  const aliases = pluginIdAliases(canonicalPluginId);
-  const legacyPluginId = aliases.length > 1 ? aliases[1] : undefined;
-  const currentPluginOptions = isRecord(currentOptions[canonicalPluginId])
-    ? currentOptions[canonicalPluginId]
-    : legacyPluginId && isRecord(currentOptions[legacyPluginId])
-      ? currentOptions[legacyPluginId]
-      : {};
-  const nextOptions = { ...currentOptions };
-  for (const id of aliases) delete nextOptions[id];
-  const clearedOptionKeySet = new Set(clearOptionKeys);
-  const retainedPluginOptions = Object.fromEntries(
-    Object.entries(currentPluginOptions).filter(([key]) => !clearedOptionKeySet.has(key)),
-  );
-
-  return {
-    ...parsed,
-    plugins: {
-      ...plugins,
-      options: {
-        ...nextOptions,
-        // 敏感字段按脱敏合同不会回传 UI，二次保存普通字段时请求中自然缺少
-        // 已存 secret。这里按 option key 合并，避免整对象替换把同 scope 的密钥静默清空。
-        // 显式清除走 clearOptionKeys，先删除指定键，再合并本次输入；不会连带删除启用状态
-        // 或同插件的其他配置。
-        [canonicalPluginId]: {
-          ...retainedPluginOptions,
-          ...options,
-        },
-      },
-    },
-  };
-}
-
-function patchPluginRemoved(
-  parsed: Record<string, unknown>,
-  pluginId: string,
-): { next: Record<string, unknown>; removedEnabled: boolean; removedOptions: boolean } {
-  const plugins = isRecord(parsed.plugins) ? parsed.plugins : {};
-  const enabledPlugins = isRecord(plugins.enabledPlugins) ? plugins.enabledPlugins : {};
-  const options = isRecord(plugins.options) ? plugins.options : {};
-  const aliases = pluginIdAliases(pluginId);
-  const removedEnabled = aliases.some((id) => id in enabledPlugins);
-  const removedOptions = aliases.some((id) => id in options);
-  if (!removedEnabled && !removedOptions) {
-    return { next: parsed, removedEnabled, removedOptions };
-  }
-
-  const nextEnabled = { ...enabledPlugins };
-  for (const id of aliases) delete nextEnabled[id];
-  const nextOptions = { ...options };
-  for (const id of aliases) delete nextOptions[id];
-
-  return {
-    next: {
-      ...parsed,
-      plugins: {
-        ...plugins,
-        enabledPlugins: nextEnabled,
-        options: nextOptions,
-      },
-    },
-    removedEnabled,
-    removedOptions,
   };
 }
 

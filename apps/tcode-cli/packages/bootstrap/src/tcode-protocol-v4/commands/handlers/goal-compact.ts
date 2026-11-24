@@ -17,6 +17,7 @@ import type {
 import type { SteerTurnOptions, SubmitPromptOptions } from "../../../app/types.js";
 import { runWithSessionResidencyFinalization } from "../../../tcode-protocol/session-residency.js";
 import { inputIntentMetadata } from "../input-intent.js";
+import { MODEL_UNAVAILABLE_REASON_CODE, resolveModelUnavailableMessage } from "../prompt-turn.js";
 import { requireRecord } from "../record-access.js";
 import type { V4CommandCoreHost, V4SessionRecordView } from "../types.js";
 import {
@@ -34,7 +35,8 @@ export class V4GoalCompactRejectedError extends Error {
       | "compactOperationLock"
       | "restoreWarning"
       | "guard.planGoalMutuallyExclusive"
-      | "emptyObjective",
+      | "emptyObjective"
+      | typeof MODEL_UNAVAILABLE_REASON_CODE,
     message: string,
   ) {
     super(message);
@@ -145,9 +147,7 @@ export async function startManualCompact(
   if (record.restoreWarning) {
     throw new V4GoalCompactRejectedError("restoreWarning", record.restoreWarning.message);
   }
-  // 冷恢复后用户可能直接触发 /compact（不先经 sendText），compact 的后台模型请求
-  // 同样需要模型就绪检查——钩子（见 types.ts）。
-  await host.ensureModelReady?.(record);
+  rejectUnavailableModel(record, params.intent.modelSelection);
   const abortController = new AbortController();
   // compact 的真实模型请求在后台执行，但 Stop 仍通过
   // record.activeAbortController 中断。不登记 controller，压缩中的请求会跑到自然结束。
@@ -256,6 +256,11 @@ export async function applyGoalCommand(
     intent?: SteerTurnOptions["intent"];
   },
 ): Promise<void> {
+  // 目标写入后会立刻后台续跑；模型准入必须先于 held queue 裁决与 setTarget。
+  rejectUnavailableModel(
+    record,
+    params.intent?.modelSelection ?? record.app.runtime?.getSessionModelSelection?.(),
+  );
   // held choice 裁决（同 sendText；sendGoalCommand）。
   await applyHeldQueueDisposition(
     host,
@@ -357,6 +362,7 @@ async function resumeGoal(
       "Plan and Goal cannot be active at the same time.",
     );
   }
+  rejectUnavailableModel(record, record.app.runtime?.getSessionModelSelection?.());
   const target = await record.app.updateTargetStatus("active");
   if (!target) {
     host.logger?.info?.("v4 resumeGoal without target, noop", {
@@ -372,10 +378,18 @@ async function resumeGoal(
   return undefined;
 }
 
+function rejectUnavailableModel(
+  record: V4SessionRecordView,
+  selection: Parameters<typeof resolveModelUnavailableMessage>[1],
+): void {
+  const message = resolveModelUnavailableMessage(record, selection);
+  if (message) throw new V4GoalCompactRejectedError(MODEL_UNAVAILABLE_REASON_CODE, message);
+}
+
 /**
  * goal 变更后的续跑（旧 continueGoalAfterChange 搬运，set/resume 两处共用）：
  * plan 模式或已有 active turn 时不续跑（只落库目标，用户后续显式推进）；
- * 否则模型就绪检查 → 上锁 → 后台 continueActiveTarget。
+ * 否则上锁 → 后台 continueActiveTarget。模型准入已在目标写入前完成。
  */
 async function continueGoalAfterChange(
   host: V4CommandCoreHost,
@@ -391,7 +405,6 @@ async function continueGoalAfterChange(
   // continueActiveTarget 是 App 的必选能力；能否继续只取决于当前模式和是否已有活跃 turn。
   const canContinue = !isPlanMode && !record.activeAbortController;
   if (canContinue) {
-    await host.ensureModelReady?.(record);
     const abortController = new AbortController();
     record.activeAbortController = abortController;
     void runWithSessionResidencyFinalization(record, () =>

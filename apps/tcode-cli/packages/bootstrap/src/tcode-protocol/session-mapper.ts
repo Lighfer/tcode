@@ -1,3 +1,4 @@
+import { mapSessionEventType } from "./session-event-type-map.js";
 import {
   TCODE_PROTOCOL_NAME,
   TCODE_PROTOCOL_VERSION,
@@ -24,6 +25,7 @@ import {
   type TCodeSessionTodoGroup,
   type TCodeWorkspaceRef,
   isMainAgentToolProjectionSource,
+  isConversationRealUserTurnStarter,
 } from "@tcode/shared";
 import {
   EventReducer,
@@ -73,6 +75,8 @@ export async function buildSessionSnapshot(input: {
   target?: SessionGoal | null;
   todos?: TodoItem[];
   workspace: TCodeWorkspaceRef;
+  /** 协议快照 session.workspace 对外出口；缺席沿用 workspace，受管 worktree 传入归属项目 workspace。 */
+  sessionWorkspace?: TCodeWorkspaceRef;
 }): Promise<TCodeSessionStateSnapshot> {
   const runtimeProjection = await input.app.runtime.getProjection();
   const activeTurn = input.app.runtime.getActiveTurnInfo();
@@ -119,7 +123,7 @@ export async function buildSessionSnapshot(input: {
       fallbackUpdatedAt: input.fallbackUpdatedAt,
       projection,
       session: input.session,
-      workspace: input.workspace,
+      workspace: input.sessionWorkspace ?? input.workspace,
     }),
     settings: await mapSessionSettings(input.app, {
       currentModelContextWindow: projection.contextWindow,
@@ -135,7 +139,7 @@ export async function buildSessionSnapshot(input: {
   };
 }
 
-async function mapSnapshotMessages(
+export async function mapSnapshotMessages(
   app: Pick<TCodeApp, "readToolResultArtifact">,
   messages: readonly MessageWithParts[],
 ) {
@@ -441,7 +445,9 @@ function mapToolCallStartedPayload(
   payload: unknown,
   eventTimestamp: Date,
 ): Record<string, unknown> {
-  const record = asRecord(payload);
+  // 修复原因（与 mapPermissionRequestedPayload 的剥离同理）：
+  // readOnly、sideEffectScope 不得漏进 strict 的 tool.updated(started)，否则旧桌面端解析整页事件失败。
+  const { readOnly: _readOnly, sideEffectScope: _sideEffectScope, ...record } = asRecord(payload);
   return {
     ...record,
     // ToolCallStarted 的 startedAt 来自 runtime Date 对象；协议跨进程后必须是
@@ -887,7 +893,13 @@ function mapPendingPermission(permission: PendingPermission): TCodePendingPermis
 function mapPermissionRequestedPayload(payload: unknown): Record<string, unknown> {
   // 同 mapPendingPermission：这个 payload 是整体 spread 出去的，新字段必须在这里显式解构
   // 剔除，否则会直接漏进 strict 的 tcodePermissionRequestedEventPayloadSchema。
-  const { display: _display, optionsPolicy, ...record } = asRecord(payload);
+  // fullAccessSupported（审批里「授予完全访问」）同样只给 v4：legacy 剥掉，原因见上面 started 的注释。
+  const {
+    display: _display,
+    optionsPolicy,
+    fullAccessSupported: _fullAccessSupported,
+    ...record
+  } = asRecord(payload);
   const toolName = stringValue(record.toolName) ?? "unknown";
   return {
     ...record,
@@ -1015,8 +1027,10 @@ function withGoalSummaryTitleFallback(
   if (!target || target.summaryTitle || !session?.title) {
     return projection;
   }
+  // 只取真实用户输入：SessionStart hook 的上下文写在首条 prompt 之前，按时间它才是最早的 user 行。
+  // 修复原因：只按 role 取最早一行时会取到这条隐藏提醒，正文对不上 goal，首轮标题补不回来。
   const firstUserMessage = messages
-    .filter((message) => message.info.role === "user")
+    .filter(isConversationRealUserTurnStarter)
     .sort(compareMessagesByCreatedTime)[0];
   if (
     !firstUserMessage ||
@@ -1481,58 +1495,4 @@ function compareMessagesByCreatedTime(left: MessageWithParts, right: MessageWith
   const byTime = left.info.time.created - right.info.time.created;
   if (byTime !== 0) return byTime;
   return String(left.info.id).localeCompare(String(right.info.id));
-}
-
-function mapSessionEventType(type: SessionEvent["type"]): TCodeSessionEvent["type"] {
-  switch (type) {
-    case SessionEventType.SessionCreated:
-      return "session.created";
-    case SessionEventType.SessionResumed:
-      return "session.resumed";
-    case SessionEventType.SessionTitleUpdated:
-      return "session.titleUpdated";
-    case SessionEventType.SessionEnded:
-      return "session.closed";
-    case SessionEventType.TurnStarted:
-      return "turn.started";
-    case SessionEventType.TurnSteerQueued:
-      return "turn.steerQueued";
-    case SessionEventType.TurnSteerDrained:
-      return "turn.steerDrained";
-    case SessionEventType.TurnComplete:
-      return "turn.completed";
-    case SessionEventType.TurnError:
-      return "turn.failed";
-    case SessionEventType.UserMessage:
-    case SessionEventType.AssistantMessage:
-    case SessionEventType.SystemMessage:
-      return "message.upserted";
-    case SessionEventType.ModelStreaming:
-      return "model.streaming";
-    case SessionEventType.ToolCallScheduled:
-    case SessionEventType.ToolCallStarted:
-    case SessionEventType.ToolCallProgress:
-    case SessionEventType.ToolCallResult:
-    case SessionEventType.ToolCallError:
-    case SessionEventType.ToolBatchComplete:
-      return "tool.updated";
-    case SessionEventType.PermissionRequested:
-      return "permission.requested";
-    case SessionEventType.PermissionResolved:
-    case SessionEventType.PermissionDenied:
-      return "permission.resolved";
-    case SessionEventType.CheckpointCreated:
-      return "checkpoint.created";
-    case SessionEventType.RewindTriggered:
-      return "rewind.triggered";
-    case SessionEventType.StreamRecoveryAnchorCreated:
-    case SessionEventType.StreamRecoveryStarted:
-    case SessionEventType.StreamRecoveryAnchorSelected:
-    case SessionEventType.StreamRecoveryRetryStarted:
-    case SessionEventType.StreamRecoveryTailDiscarded:
-    case SessionEventType.StreamRecoveryBlocked:
-      return "streamRecovery.updated";
-    default:
-      return "session.updated";
-  }
 }

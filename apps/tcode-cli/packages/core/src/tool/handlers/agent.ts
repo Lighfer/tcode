@@ -10,11 +10,13 @@ import {
   AgentType,
   CoreErrorType,
   createCoreError,
+  readAgentFailureHandback,
   type AgentInput,
   type AgentOutput,
   type TraceContext,
 } from "@tcode/contracts";
 import { TASK_TOOL_NAME } from "../compat.js";
+import { truncateMiddleForModel } from "../result-persistence-format.js";
 import type { ToolEntry, ToolHandler } from "../types.js";
 
 const MAX_AGENT_MODEL_BYTES = 120_000;
@@ -120,6 +122,42 @@ function buildAgentProviderDescription(
 
 const AGENT_PROVIDER_DESCRIPTION = buildAgentProviderDescription();
 
+// 同步失败时部分报告前的截断说明：报告不完整，父模型不能把它当成完成的结论。
+const SUBAGENT_PARTIAL_OUTPUT_NOTE =
+  "Everything below is PARTIAL output recovered from the agent before it was cut off. The agent did NOT finish its task \u2014 treat these results as incomplete.";
+
+function formatAgentContinuation(agentId: string): string {
+  return `agentId: ${agentId} (use SendMessage with to: '${agentId}' to continue this agent)`;
+}
+
+function formatAgentUsage(usage: {
+  totalDurationMs: number;
+  totalTokens?: number;
+  totalToolUseCount: number;
+}): string {
+  const usageLines = [
+    ...(usage.totalTokens === undefined ? [] : [`subagent_tokens: ${usage.totalTokens}`]),
+    `tool_uses: ${usage.totalToolUseCount}`,
+    `duration_ms: ${usage.totalDurationMs}`,
+  ];
+  return `<usage>${usageLines.join("\n")}</usage>`;
+}
+
+// 同步子代理跑了很多步后失败时，保留部分报告、agentId 与 usage 供 SendMessage 续接。
+function formatAgentFailureForModel(error: unknown): string | undefined {
+  const handback = readAgentFailureHandback(error);
+  if (!handback) return undefined;
+  const report =
+    handback.report !== undefined && handback.report.trim().length > 0
+      ? truncateMiddleForModel(handback.report)
+      : undefined;
+  return [
+    ...(report === undefined ? [] : [SUBAGENT_PARTIAL_OUTPUT_NOTE, report]),
+    formatAgentContinuation(handback.agentId),
+    formatAgentUsage(handback),
+  ].join("\n");
+}
+
 function formatAgentOutputForModel(output: unknown): string {
   const parsed = AgentOutputSchema.safeParse(output);
   if (!parsed.success) {
@@ -131,16 +169,9 @@ function formatAgentOutputForModel(output: unknown): string {
     const childText = data.content.map((block) => block.text).join("\n");
     const childContent =
       childText.trim().length > 0 ? [childText] : ["(Subagent completed but returned no output.)"];
-    const usageLines = [
-      ...(data.totalTokens === undefined ? [] : [`subagent_tokens: ${data.totalTokens}`]),
-      `tool_uses: ${data.totalToolUseCount}`,
-      `duration_ms: ${data.totalDurationMs}`,
-    ];
-    return [
-      ...childContent,
-      `agentId: ${data.agentId} (use SendMessage with to: '${data.agentId}' to continue this agent)`,
-      `<usage>${usageLines.join("\n")}</usage>`,
-    ].join("\n");
+    return [...childContent, formatAgentContinuation(data.agentId), formatAgentUsage(data)].join(
+      "\n",
+    );
   }
 
   const launchLines = [
@@ -229,6 +260,7 @@ export const agentToolEntry: ToolEntry = {
   },
   handler: agentHandler,
   formatModelContent: formatAgentOutputForModel,
+  formatErrorModelContent: formatAgentFailureForModel,
   inputSchema: AgentInputJsonSchema,
   outputSchema: AGENT_TOOL_OUTPUT_SCHEMA,
   runtimeInputSchema: AgentInputSchema,

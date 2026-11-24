@@ -24,7 +24,7 @@ import {
 } from "@tcode/shared";
 import {
   reduceWorkflowRunsState,
-  type ConversationRow,
+  type WireConversationRow,
   type ArtifactRow,
   type WorkflowRunsState,
 } from "@tcode/shared/tcode-protocol-v4";
@@ -42,13 +42,13 @@ export async function collectConversationShareWorkflowSnapshot(options: {
     PublishTextConversationInput,
     "workspacePath" | "workspaceIdentity" | "remoteSessionId" | "sessionId"
   >;
-  rows: ConversationRow[];
-  allRows: readonly ConversationRow[];
+  rows: WireConversationRow[];
+  allRows: readonly WireConversationRow[];
   capabilities: ConversationShareCapabilities;
   capturedAt: number;
   preflight?: boolean;
 }): Promise<{
-  rows: ConversationRow[];
+  rows: WireConversationRow[];
   drafts: ShareContentDraft[];
   bytes: Map<string, Uint8Array>;
 }> {
@@ -122,7 +122,7 @@ export async function collectConversationShareWorkflowSnapshot(options: {
   const bytes = new Map<string, Uint8Array>();
   const artifactRows: ArtifactRow[] = [];
   const drafts: ShareContentDraft[] = [];
-  const tails = new Map<string, ConversationRow[]>();
+  const tails = new Map<string, WireConversationRow[]>();
   const cache = new Map<string, ShareWorkflowPayload>();
   let nextRow = Math.max(0, ...options.rows.map((row) => row.rowId));
   let resourceCounter = 0;
@@ -384,7 +384,7 @@ export async function collectConversationShareWorkflowSnapshot(options: {
       payload,
     });
   }
-  const rows: ConversationRow[] = [];
+  const rows: WireConversationRow[] = [];
   for (const [index, row] of options.rows.entries()) {
     if (!(row.kind === "userInput" && row.origin === "workflowLaunch")) rows.push(row);
     if (row.productTurnId !== options.rows[index + 1]?.productTurnId && row.productTurnId)

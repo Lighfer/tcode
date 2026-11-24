@@ -57,7 +57,7 @@ test("ensureDefault 登记官方市场为 bundled，并把退役 CDN source 改�
     })}\n`,
   );
 
-  const known = ensureDefaultPluginMarketplaces(storageRoot);
+  const known = await ensureDefaultPluginMarketplaces(storageRoot);
   const official = known.find((record) => record.id === TCODE_OFFICIAL_PLUGIN_MARKETPLACE);
   assert.ok(official);
   assert.deepEqual(official.source, createOfficialBundledMarketplaceSource());
@@ -72,7 +72,7 @@ test("ensureDefault 登记官方市场为 bundled，并把退役 CDN source 改�
 
 test("updateMarketplace 跳过官方市场，不把 bundled 改回远端", async () => {
   const storageRoot = await mkdtemp(join(tmpdir(), "tcode-official-skip-"));
-  ensureDefaultPluginMarketplaces(storageRoot);
+  await ensureDefaultPluginMarketplaces(storageRoot);
   const updated = await updateMarketplace({
     marketplace: TCODE_OFFICIAL_PLUGIN_MARKETPLACE,
     storageRoot,

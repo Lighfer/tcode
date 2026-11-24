@@ -8,6 +8,7 @@ import {
   type RemoteTarget,
 } from "@tcode/shared";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
+import { DataSyncDialogProvider } from "@/data-sync/index.js";
 import { Button } from "@/components/ui/button.js";
 import { PlatformProvider } from "@/hooks/usePlatform.js";
 import { HubMessageInboxProvider } from "@/HubMessageInbox.js";
@@ -112,7 +113,9 @@ export function Root(props: RootProps) {
                       enabled={props.assistantCodeCommentCardsEnabled}
                     >
                       <ProjectDirectoryProvider>
-                        <RootInner {...props} />
+                        <DataSyncDialogProvider>
+                          <RootInner {...props} />
+                        </DataSyncDialogProvider>
                       </ProjectDirectoryProvider>
                     </AssistantCodeCommentFeatureProvider>
                   </DiffsWorkerPoolProvider>
@@ -172,7 +175,7 @@ function RootInner({
   // 工作区级 ServiceProvider 内（远程 Host 的 accessor），由它们取数会拿到另一台 Host 的答案。
   useDynamicWorkflowAvailabilityLoader();
 
-  const { intl, locale } = useTCodeIntl();
+  const { intl, locale, localeResolved } = useTCodeIntl();
   const theme = useTCodeStore((state) => state.theme);
   const user = useTCodeStore((state) => state.user);
   const setUser = useTCodeStore((state) => state.setUser);
@@ -278,6 +281,7 @@ function RootInner({
         askUserQuestionAutoResolutionEnabled:
           appSettings.askUserQuestionAutoResolutionEnabled !== false,
         modelIoFullRetentionEnabled: appSettings.modelIoFullRetentionEnabled === true,
+        pluginAutoRecommendationEnabled: appSettings.pluginAutoRecommendationEnabled === true,
       })
       .catch((error) => {
         logger.warn("[settings] 初始化运行时偏好失败", error);
@@ -285,6 +289,7 @@ function RootInner({
   }, [
     appSettings?.askUserQuestionAutoResolutionEnabled,
     appSettings?.modelIoFullRetentionEnabled,
+    appSettings?.pluginAutoRecommendationEnabled,
     services.tcodeAgentService,
   ]);
 
@@ -379,6 +384,7 @@ function RootInner({
     handleCreateScratchWorkspace,
     handleCreateTask,
     handleBackFromSettings,
+    handleOpenTaskFromSettings,
   } = useRootWorkspaceActions({
     intl,
     platform,
@@ -539,6 +545,7 @@ function RootInner({
     allowOpenWorkspace,
     isDesktop,
     locale,
+    localeResolved,
     tabs,
     activeWorkspacePath,
     activeWorkspaceIdentity,
@@ -740,6 +747,7 @@ function RootInner({
     isWindowsDesktop,
     captionWorkspacePath: activeWorkspacePath,
     onBack: activeWorkspacePath ? handleBackFromSettings : undefined,
+    onOpenTask: handleOpenTaskFromSettings,
     onCreateTask: handleCreateTask,
     onOpenWorkspace: handleOpenWorkspace,
     allowOpenWorkspace,
@@ -820,6 +828,7 @@ function RootInner({
           remoteWorkspaceSessions={remoteWorkspaceSessions}
           allowRemoteWorkspace={allowRemoteWorkspace}
           handleBackFromSettings={handleBackFromSettings}
+          handleOpenTaskFromSettings={handleOpenTaskFromSettings}
           handleLogout={user ? handleLogout : undefined}
           user={user}
           reconnectingRemoteWorkspaceKeys={reconnectingRemoteWorkspaceKeys}

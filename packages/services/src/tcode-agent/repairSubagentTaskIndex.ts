@@ -1,6 +1,7 @@
 import { isAuxiliarySessionKind, resolveWorkspaceKey, TCODE_AGENT_PROVIDER } from "@tcode/shared";
 import type { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
 import type { ITCodeAgentService, TCodeAgentWorkspaceTarget } from "#src/tcode-agent/tcodeAgent.js";
+import { resolveSessionOwnershipWorkspace } from "#src/tcode-agent/sessionOwnershipWorkspace.js";
 
 const IDENTITY_QUERY_BATCH_SIZE = 64;
 
@@ -33,7 +34,8 @@ export async function repairSubagentTaskIndex(params: {
       if (
         !isAuxiliarySessionKind(session.sessionKind) ||
         !batch.includes(session.sessionId) ||
-        resolveWorkspaceKey(session.workspace) !== resolveWorkspaceKey(target)
+        resolveWorkspaceKey(resolveSessionOwnershipWorkspace(session.workspace)) !==
+          resolveWorkspaceKey(target)
       )
         continue;
       await taskIndexRepo.updateTaskState({

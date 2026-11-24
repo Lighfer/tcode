@@ -6,9 +6,10 @@ import {
   type PermissionBrokerResult,
 } from "@tcode/contracts";
 import type React from "react";
+import { useEffect, useMemo } from "react";
 import type { ApprovalPrompt } from "./app-model.js";
 import { createQuestionPromptState } from "./app-question-state.js";
-import type { TuiRequestPermission } from "./types.js";
+import type { TuiRegisterPermissionRequester, TuiRequestPermission } from "./types.js";
 
 /**
  * CreateWorkflow 的确认 gate 在 CLI 侧自动放行。
@@ -109,4 +110,22 @@ export function createTuiPermissionRequester(input: {
           : `Approval required for ${request.toolName}.`,
       );
     });
+}
+
+export function useTuiPermissionRequester(input: {
+  registerPermissionRequester?: TuiRegisterPermissionRequester;
+  setApprovalQueue: React.Dispatch<React.SetStateAction<ApprovalPrompt[]>>;
+  setStatus: (status: string) => void;
+}): TuiRequestPermission {
+  const { registerPermissionRequester, setApprovalQueue, setStatus } = input;
+  const requestPermission = useMemo(
+    () => createTuiPermissionRequester({ setApprovalQueue, setStatus }),
+    [setApprovalQueue, setStatus],
+  );
+  // 挂载期间审批入口一直有效：主会话回合之外的询问（后台会话、通知驱动的回合）也进同一队列。
+  useEffect(
+    () => registerPermissionRequester?.(requestPermission),
+    [registerPermissionRequester, requestPermission],
+  );
+  return requestPermission;
 }

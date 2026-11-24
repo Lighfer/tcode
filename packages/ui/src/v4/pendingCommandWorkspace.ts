@@ -1,9 +1,12 @@
 import type { SessionCreateSource } from "@tcode/shared";
+import type { ComposerRecentReceipt, FullAccessRecentReceipt } from "@/lib/composerRecent.js";
 import type { GroupedDraftTaskState } from "@/store/tcodeSessionStoreTypes.js";
 
 export interface PendingCommandClientContext {
   /** 首发恢复线索保留项目草稿作用域，不能在同 cwd 的另一项目展示或消费。 */
   draftScopeId?: string;
+  fullAccess?: FullAccessRecentReceipt;
+  composer?: ComposerRecentReceipt & { draftId?: string; submittedText?: string };
   workspace?: {
     workspacePath: string;
     workspaceIdentity?: string;
@@ -21,7 +24,9 @@ interface WorkspaceScopedPendingCommand {
   };
 }
 
-function resolvePendingCommandWorkspaceKey(entry: WorkspaceScopedPendingCommand): string | null {
+export function resolvePendingCommandWorkspaceKey(
+  entry: WorkspaceScopedPendingCommand,
+): string | null {
   const workspace = entry.clientContext?.workspace;
   if (workspace) {
     return workspace.workspaceIdentity?.trim() || workspace.workspacePath;

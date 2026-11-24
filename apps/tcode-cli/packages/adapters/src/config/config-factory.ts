@@ -3,9 +3,7 @@
 import { resolve } from "node:path";
 import type {
   ConfigPort,
-  HookConfigSource,
   LoggerFactory,
-  McpServerConfig,
   RuntimeConfig,
   RuntimeConfigPatch,
   WorkspaceHookBundleSnapshot,
@@ -21,7 +19,13 @@ import {
   type WorkspaceHookRuntimeRoot,
 } from "@tcode/shared/workspace-hook-discovery";
 import { createConfigPort } from "./index.js";
-import { loadFileConfig, getDefaultConfigPath, type LoadedConfig } from "./file-config.adapter.js";
+import {
+  loadFileConfig,
+  getDefaultConfigPath,
+  migrateVisualizeDefaultOffInFileConfig,
+  VISUALIZE_PLUGIN_ID,
+  type LoadedConfig,
+} from "./file-config.adapter.js";
 import { parseEnvConfig } from "./env-config.adapter.js";
 import { mergeConfigs, createPrioritizedConfig } from "./config-merger.js";
 import { createNodeLoggerFactory } from "../logging/index.js";
@@ -32,6 +36,22 @@ import {
   type ProjectConfigDiscovery,
   type ProjectConfigFile,
 } from "./project-config.adapter.js";
+import {
+  logConfigDiagnostics,
+  resolveEffectiveMcpServers,
+  summarizeOptionalProjectConfig,
+  withHookConfigSource,
+  type McpServerConfigSource,
+  type OptionalPathLoadedConfig,
+} from "./config-factory-sources.js";
+export type { McpServerConfigSource };
+
+export {
+  classifyLocalSessionDirectory,
+  resolveTCodeDataBaseDir,
+  resolveWorkspaceHookTrustIdentityForWorkspace,
+  type LocalSessionDirectoryRelation,
+} from "./workspace-trust-identity.js";
 
 export interface ConfigFactoryOptions {
   /** Path to user config file (default: ~/.tcode/cli/config.json) */
@@ -42,6 +62,12 @@ export interface ConfigFactoryOptions {
   workingDirectory?: string;
   /** Opaque workspace identity supplied by the existing Host resolver; local callers fall back to workspacePath. */
   workspaceIdentity?: string;
+  /**
+   * Hook Trust identity（D23），由调用方经 resolveWorkspaceHookTrustIdentityForWorkspace 预先算好。
+   * createConfig 是同步函数，而 resolver 需要异步读取 .git 链接，所以不在这里解析。
+   * 缺省时沿用旧规则（远程 identity 优先，否则工作目录）。
+   */
+  workspaceHookTrustIdentity?: string;
   /** Environment variables (default: process.env) */
   env?: Record<string, string | undefined>;
   /** CLI overrides (highest priority) */
@@ -95,11 +121,6 @@ export interface ConfigResult {
   };
 }
 
-type OptionalPathLoadedConfig = Omit<LoadedConfig, "path"> & {
-  path: string | undefined;
-};
-
-export type McpServerConfigSource = "system" | "project" | "user" | "env" | "cli";
 export type PluginConfigScope = "user" | "workspace";
 
 export interface PluginConfigSources {
@@ -110,10 +131,86 @@ export interface PluginConfigSources {
   enabled: Record<string, PluginConfigScope>;
   marketplaces: Record<string, PluginConfigScope>;
   options: Record<string, Record<string, PluginConfigScope>>;
+  /**
+   * 插件选项的原始配置层，按优先级从低到高（user，再按发现顺序的项目配置文件）。
+   * 合并后的 options 分不出值来自哪一层；敏感选项要按层叠加私有文件，所以保留原始层。
+   */
+  optionLayers: PluginOptionLayer[];
   paths: {
     user: string;
     workspace: string | undefined;
   };
+}
+
+export interface PluginOptionLayer {
+  scope: PluginConfigScope;
+  path: string;
+  /** workspace 层配置文件的 baseDir；私有文件按它找 workspace 条目。user 层没有。 */
+  workspaceRoot?: string;
+  options: Record<string, Record<string, string | number | boolean>>;
+}
+
+interface LoadedConfigSources {
+  userConfigResult: LoadedConfig;
+  discoveredProjectConfigs: ProjectConfigDiscovery;
+}
+
+function loadConfigSources(options: ConfigFactoryOptions): LoadedConfigSources {
+  const userConfigResult: LoadedConfig = options.skipUserConfig
+    ? { config: {}, diagnostics: [], path: getDefaultConfigPath(), loaded: false }
+    : loadFileConfig(options.userConfigPath);
+  const discoveredProjectConfigs: ProjectConfigDiscovery = options.workingDirectory
+    ? loadProjectConfigs(options.workingDirectory, options.projectConfigPath)
+    : options.projectConfigPath
+      ? summarizeProjectConfigs([
+          loadProjectConfigFile(options.projectConfigPath, {
+            discoveryOrder: 0,
+            explicitProjectConfig: true,
+          }),
+        ])
+      : summarizeProjectConfigs([]);
+  return { userConfigResult, discoveredProjectConfigs };
+}
+
+/** 复用一次读取的配置层；可选迁移失败只影响该层，不能阻断会话装配。 */
+export async function createConfigWithPluginMigrations(
+  options: ConfigFactoryOptions = {},
+): Promise<ConfigResult> {
+  const sources = loadConfigSources(options);
+  const migrationResults = new Map<string, boolean | undefined>();
+  for (const file of [sources.userConfigResult, ...sources.discoveredProjectConfigs.files]) {
+    if (!file.pendingVisualizeMigration) continue;
+    let enabled: boolean | undefined;
+    if (migrationResults.has(file.path)) {
+      // 同一文件可能同时用于用户层和显式项目层；每次装载只迁移、告警一次。
+      enabled = migrationResults.get(file.path);
+    } else {
+      try {
+        enabled = await migrateVisualizeDefaultOffInFileConfig(file.path);
+      } catch (error) {
+        // 旧实现让只读仓库或文件锁失败连带阻断 App/技能查询。仅在本次配置层关闭，
+        // 不写完成标记；合并仍遵循原有优先级，不能盖掉较高层之后明确开启的值。
+        enabled = false;
+        const failure = error as NodeJS.ErrnoException & { cause?: NodeJS.ErrnoException };
+        const loggerFactory =
+          options.loggerFactory ?? createNodeLoggerFactory({ env: options.env });
+        loggerFactory
+          .createLogger("tcode")
+          .child({ module: "adapters.config" })
+          .warn("Visualize config migration deferred", {
+            event: "config.visualize_migration.deferred",
+            configPath: file.path,
+            errorCode: failure?.code ?? failure?.cause?.code ?? "UNKNOWN",
+          });
+      }
+      migrationResults.set(file.path, enabled);
+    }
+    const enabledPlugins = { ...file.config.plugins?.enabledPlugins };
+    if (enabled === undefined) delete enabledPlugins[VISUALIZE_PLUGIN_ID];
+    else enabledPlugins[VISUALIZE_PLUGIN_ID] = enabled;
+    file.config = { ...file.config, plugins: { ...file.config.plugins, enabledPlugins } };
+  }
+  return assembleConfig(options, sources);
 }
 
 /**
@@ -127,16 +224,17 @@ export interface PluginConfigSources {
  * 5. CLI overrides
  */
 export function createConfig(options: ConfigFactoryOptions = {}): ConfigResult {
+  return assembleConfig(options, loadConfigSources(options));
+}
+
+function assembleConfig(options: ConfigFactoryOptions, sources: LoadedConfigSources): ConfigResult {
+  const { userConfigResult, discoveredProjectConfigs } = sources;
   // 1. System defaults
   const configs: ReturnType<typeof createPrioritizedConfig>[] = [
     createPrioritizedConfig(DefaultRuntimeConfig, ConfigScope.System),
   ];
 
   // 2. User config file
-  const userConfigResult: LoadedConfig = options.skipUserConfig
-    ? { config: {}, diagnostics: [], path: getDefaultConfigPath(), loaded: false }
-    : loadFileConfig(options.userConfigPath);
-
   if (userConfigResult.loaded) {
     configs.push(
       createPrioritizedConfig(
@@ -150,16 +248,6 @@ export function createConfig(options: ConfigFactoryOptions = {}): ConfigResult {
   }
 
   // 3. Project config files
-  const discoveredProjectConfigs: ProjectConfigDiscovery = options.workingDirectory
-    ? loadProjectConfigs(options.workingDirectory, options.projectConfigPath)
-    : options.projectConfigPath
-      ? summarizeProjectConfigs([
-          loadProjectConfigFile(options.projectConfigPath, {
-            discoveryOrder: 0,
-            explicitProjectConfig: true,
-          }),
-        ])
-      : summarizeProjectConfigs([]);
   // explicit 配置曾在 auto-discovery 之后手工追加并自行编号，绕过 shared
   // canonical-path dedup；同一文件会进入 snapshot 两次并使既有 Trust 全部 stale。
   // 修法：有 workspace 时由 loadProjectConfigs 统一走 discoverWorkspaceHookConfigPaths，
@@ -218,7 +306,10 @@ export function createConfig(options: ConfigFactoryOptions = {}): ConfigResult {
   ]);
   const workspacePath = resolve(options.workingDirectory ?? process.cwd());
   const workspaceHookSnapshotData = buildWorkspaceHookBundleSnapshot({
-    workspaceIdentity: options.workspaceIdentity?.trim() || workspacePath,
+    workspaceIdentity:
+      options.workspaceHookTrustIdentity?.trim() ||
+      options.workspaceIdentity?.trim() ||
+      workspacePath,
     workspacePath,
     sources: projectSummary.hookCandidates,
     runtimeRoot: workspaceHookRuntimeRoot,
@@ -232,7 +323,9 @@ export function createConfig(options: ConfigFactoryOptions = {}): ConfigResult {
   const merged = mergeConfigs(...configs);
   const pluginConfigSources = resolvePluginConfigSources({
     projectConfig: projectConfigResult.config,
+    projectFiles: projectConfigFiles,
     projectPath: projectConfigResult.path,
+    skipUserConfig: options.skipUserConfig === true,
     userConfig: userConfigResult.config,
     userPath: userConfigResult.path,
   });
@@ -289,7 +382,9 @@ export function createConfig(options: ConfigFactoryOptions = {}): ConfigResult {
 
 function resolvePluginConfigSources(input: {
   projectConfig: RuntimeConfigPatch;
+  projectFiles: readonly ProjectConfigFile[];
   projectPath: string | undefined;
+  skipUserConfig: boolean;
   userConfig: RuntimeConfigPatch;
   userPath: string;
 }): PluginConfigSources {
@@ -326,31 +421,26 @@ function resolvePluginConfigSources(input: {
     enabled,
     marketplaces,
     options,
+    optionLayers: [
+      ...(input.skipUserConfig
+        ? []
+        : [
+            {
+              scope: "user" as const,
+              path: input.userPath,
+              options: input.userConfig.plugins?.options ?? {},
+            },
+          ]),
+      ...input.projectFiles.map((file) => ({
+        scope: "workspace" as const,
+        path: file.path,
+        workspaceRoot: file.baseDir,
+        options: file.config.plugins?.options ?? {},
+      })),
+    ],
     paths: {
       user: input.userPath,
       workspace: input.projectPath,
-    },
-  };
-}
-
-function withHookConfigSource(
-  config: RuntimeConfigPatch,
-  source: HookConfigSource,
-): RuntimeConfigPatch {
-  if (!config.hooks?.events) return config;
-  return {
-    ...config,
-    hooks: {
-      ...config.hooks,
-      events: Object.fromEntries(
-        Object.entries(config.hooks.events).map(([eventName, matchers]) => [
-          eventName,
-          matchers?.map((matcher) => ({
-            ...matcher,
-            hooks: matcher.hooks.map((hook) => ({ ...hook, source: hook.source ?? source })),
-          })),
-        ]),
-      ) as NonNullable<RuntimeConfigPatch["hooks"]>["events"],
     },
   };
 }
@@ -367,100 +457,4 @@ export function resolveWorkspaceStorageDir(input: {
   }
   const envStorageDir = parseEnvConfig(input.env ?? process.env).storage?.dir;
   return envStorageDir ?? projectStorageDir ?? baseStorageDir;
-}
-
-function resolveEffectiveMcpServers(input: {
-  cliOverrides?: RuntimeConfigPatch;
-  envConfig: RuntimeConfigPatch;
-  projectConfig: RuntimeConfigPatch;
-  userConfig: RuntimeConfigPatch;
-}): {
-  servers: Record<string, McpServerConfig>;
-  sources: Record<string, McpServerConfigSource>;
-} {
-  const servers: Record<string, McpServerConfig> = {};
-  const sources: Record<string, McpServerConfigSource> = {};
-  const apply = (source: McpServerConfigSource, patch: RuntimeConfigPatch | undefined) => {
-    for (const [name, server] of Object.entries(patch?.mcp?.servers ?? {})) {
-      servers[name] = server;
-      sources[name] = source;
-    }
-  };
-
-  apply("system", DefaultRuntimeConfig);
-  // MCP server discovery has an extension-specific rule: user config shadows project config.
-  // This does not change the global config precedence for model/permission/UI fields.
-  apply("project", input.projectConfig);
-  apply("user", input.userConfig);
-  apply("env", input.envConfig);
-  apply("cli", input.cliOverrides);
-  return { servers, sources };
-}
-
-function logConfigDiagnostics(input: {
-  env?: Record<string, string | undefined>;
-  loggerFactory?: LoggerFactory;
-  projectDiagnostics: LoadedConfig["diagnostics"];
-  userDiagnostics: LoadedConfig["diagnostics"];
-}): void {
-  const diagnostics = [
-    ...input.userDiagnostics.map((diagnostic) => ({ ...diagnostic, configScope: "user" })),
-    ...input.projectDiagnostics.map((diagnostic) => ({ ...diagnostic, configScope: "project" })),
-  ];
-  if (diagnostics.length === 0) return;
-
-  const loggerFactory = input.loggerFactory ?? createNodeLoggerFactory({ env: input.env });
-  const logger = loggerFactory.createLogger("tcode").child({
-    module: "adapters.config",
-  });
-
-  for (const diagnostic of diagnostics) {
-    logger.warn(resolveConfigDiagnosticLogMessage(diagnostic.code), {
-      configPath: diagnostic.filePath,
-      configScope: diagnostic.configScope,
-      diagnosticCode: diagnostic.code,
-      diagnosticMessage: diagnostic.message,
-      diagnosticPath: diagnostic.path,
-      event: resolveConfigDiagnosticLogEvent(diagnostic.code),
-      severity: diagnostic.severity,
-    });
-  }
-}
-
-function resolveConfigDiagnosticLogMessage(
-  code: LoadedConfig["diagnostics"][number]["code"],
-): string {
-  if (code === "config_mcp_server_invalid") return "MCP server config skipped";
-  if (code === "config_project_hooks_pending_trust") {
-    return "Project hooks pending workspace trust";
-  }
-  return "Config file failed to load";
-}
-
-function resolveConfigDiagnosticLogEvent(
-  code: LoadedConfig["diagnostics"][number]["code"],
-): string {
-  if (code === "config_mcp_server_invalid") return "config.mcp_server.skipped";
-  if (code === "config_project_hooks_pending_trust") {
-    return "config.project_hooks.pending_trust";
-  }
-  return "config.file.invalid";
-}
-
-function summarizeOptionalProjectConfig(files: ProjectConfigFile[]): OptionalPathLoadedConfig {
-  if (files.length === 0) {
-    return { config: {}, diagnostics: [], path: undefined, loaded: false };
-  }
-
-  const path = files[files.length - 1]?.path;
-  const config = mergeConfigs(
-    ...files.map((file) => createPrioritizedConfig(file.config, ConfigScope.Project)),
-  );
-
-  return {
-    config,
-    diagnostics: files.flatMap((file) => file.diagnostics),
-    path,
-    loaded: true,
-  };
 }

@@ -127,6 +127,13 @@ export interface PluginUiHostController {
   notifyToolResult(result: McpAppsToolResultPayload): void;
   /** 宿主工具被停止 → ui/notifications/tool-cancelled。 */
   notifyToolCancelled(): void;
+  /**
+   * 宿主代表面板调用其 server 的工具一次（以面板实例的归属，经 mcp/uiCallTool）。
+   */
+  callPanelTool(
+    toolName: string,
+    args?: Record<string, unknown>,
+  ): Promise<import("@tcode/services").PluginUiCallToolResult>;
   dispose(): Promise<void>;
   readonly phase: PluginUiHostPhase;
 }

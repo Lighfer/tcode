@@ -15,6 +15,7 @@ interface Entry {
     workspace?: TCodeWorkspaceRef;
   };
   afterStartup?: Promise<void>;
+  idleRestart?: Promise<void>;
   /**
    * 上一次失败的释放动作，仅在 faulted 期间存在。再次打开按原样重试它：close、deactivate
    * 与初始化失败清理的语义各不相同，不能换成默认释放。
@@ -41,7 +42,22 @@ export class SessionLifecycleController {
   }
   isReady(sessionId: string): boolean {
     const entry = this.entry(sessionId);
-    return !entry.afterStartup && !entry.flight && entry.snapshot.state === "ready";
+    return (
+      !entry.idleRestart && !entry.afterStartup && !entry.flight && entry.snapshot.state === "ready"
+    );
+  }
+  /** 自动重载只接管仍就绪的实例；在调用者最后一次同步检查与预留 flight 之间不得 await。 */
+  restartIdle(sessionId: string): Promise<void> | undefined {
+    const entry = this.entry(sessionId);
+    if (entry.flight || !this.isReady(sessionId)) return undefined;
+    const flight = this.restart(sessionId).finally(() => {
+      entry.idleRestart = undefined;
+    });
+    entry.idleRestart = flight;
+    return flight;
+  }
+  idleRestartInProgress(sessionId: string): Promise<void> | undefined {
+    return this.entries.get(sessionId)?.idleRestart;
   }
   getState(sessionId: string): SessionLifecycleSnapshot {
     const state = this.entry(sessionId).snapshot;
@@ -183,6 +199,7 @@ export class SessionLifecycleController {
         (value) => {
           entry.flight = undefined;
           deferred.resolve(value);
+          this.host.onOperationSettled?.(sessionId);
         },
         (error) => {
           entry.flight = undefined;
@@ -193,6 +210,7 @@ export class SessionLifecycleController {
           };
           this.publish(entry);
           deferred.reject(error);
+          this.host.onOperationSettled?.(sessionId);
         },
       );
     return deferred.promise;

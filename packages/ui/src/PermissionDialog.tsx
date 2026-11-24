@@ -1,4 +1,14 @@
 /* eslint-disable max-lines */
+import { modeTriggerColor } from "@/chat-input-toolbar/display-help.js";
+import { resolveModeOptionIcon } from "@/chat-input-toolbar/display.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu.js";
+import { useYoloModeConfirmation } from "@/hooks/useConfirmDialog.js";
 import {
   useCallback,
   useEffect,
@@ -15,7 +25,11 @@ import {
   type TCodePermissionRequest,
   type TCodeProvider,
 } from "@tcode/shared";
-import { MAX_PERMISSION_FEEDBACK_CHARS } from "@tcode/shared/tcode-protocol-v4";
+import {
+  MAX_PERMISSION_FEEDBACK_CHARS,
+  PERMISSION_FULL_ACCESS_OPTION_ID,
+  PERMISSION_GUARDED_OPTION_ID,
+} from "@tcode/shared/tcode-protocol-v4";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { Textarea } from "@/components/ui/textarea.js";
@@ -58,7 +72,7 @@ import { isSaveWorkflowToolCall } from "@/lib/workflowToolNames.js";
 import { useTCodeStoreWithDefault } from "@/store/StoreProvider.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
 import { useTCodeIntl } from "./i18n/IntlProvider.js";
-import { Info, LoaderIcon, WrenchIcon } from "lucide-react";
+import { ChevronDownIcon, Info, LoaderCircle, WrenchIcon } from "lucide-react";
 
 const MCP_PERMISSION_TOOL_ICON = <WrenchIcon className="size-4 shrink-0 text-foreground-subtle" />;
 
@@ -450,9 +464,15 @@ export function PermissionDialog({
   isWebRemoteControl = false,
   responding = false,
   responseError,
+  permissionMode,
+  committedMode,
+  modeSwitch,
 }: {
   request: TCodePermissionRequest;
   responding?: boolean;
+  permissionMode?: string;
+  committedMode?: "guarded" | "yolo";
+  modeSwitch?: "choose" | "fullAccessOnly";
   responseError?: string;
   /**
    * `content` 只在工作流确认窗的放行应答上出现：用户在窗里改过的设置（docs/dynamic-workflow/launch.md
@@ -473,6 +493,34 @@ export function PermissionDialog({
   isWebRemoteControl?: boolean;
 }) {
   const { intl } = useTCodeIntl();
+  const [pickedMode, setPickedMode] = useState<"guarded" | "yolo">("guarded");
+  const canPickMode =
+    !committedMode &&
+    modeSwitch === "choose" &&
+    permissionMode !== "guarded" &&
+    permissionMode !== "yolo";
+  const targetMode = committedMode ?? (canPickMode ? pickedMode : "yolo");
+  const modeLabel = (mode: "guarded" | "yolo") =>
+    intl.formatMessage({
+      id: mode === "guarded" ? "mode.label.glm.guarded" : "mode.label.glm.yolo",
+    });
+  const switchLabel = (mode: string) =>
+    intl.formatMessage({ id: "chat.permission.allowAndSwitch" }, { mode });
+  // 可选模式是独立控件；固定模式在完整句子的占位位置显示带颜色的徽标。
+  const [switchBeforeMode, switchAfterMode] = intl
+    .formatMessage({ id: "chat.permission.allowAndSwitch" })
+    .split("{mode}");
+  const TargetIcon = resolveModeOptionIcon(targetMode);
+  const confirmMode = useYoloModeConfirmation(
+    JSON.stringify([
+      workspacePath,
+      workspaceIdentity,
+      remoteSessionId,
+      request.requestId,
+      responding,
+    ]),
+    modeSwitch === "fullAccessOnly" ? "guarded" : permissionMode,
+  );
   const isMobileTextInputViewport = useIsMobileTextInputViewport();
   // Bug 根因：反馈输入也会渲染在手机 Web 远控的 PermissionDialog 中，14px 输入框聚焦时会触发 iOS 页面放大。
   // 与 composer 复用同一套视口判断和 16px 兼容 token，桌面和非远控 Web 保持原有字号。
@@ -564,6 +612,7 @@ export function PermissionDialog({
 
   useEffect(() => {
     setSelectedIndex(0);
+    setPickedMode("guarded");
     // 草稿按 requestId 归零，避免一个请求的反馈（或工作流修改意见）泄漏进下一个确认窗。
     setFeedback("");
   }, [request.requestId]);
@@ -618,13 +667,20 @@ export function PermissionDialog({
         workflowSettingsContent !== undefined && isWorkflowSettingsCarrier(option)
           ? { ...workflowSettingsContent }
           : undefined;
-      if (content === undefined) {
-        onRespond(request.requestId, option, trimmedFeedback || undefined);
-      } else {
-        onRespond(request.requestId, option, trimmedFeedback || undefined, content);
-      }
+      const switchMode = option.optionId === PERMISSION_FULL_ACCESS_OPTION_ID;
+      if (switchMode && targetMode === "guarded")
+        option = { ...option, optionId: PERMISSION_GUARDED_OPTION_ID };
+      confirmMode(switchMode ? targetMode : "unchanged", () => {
+        if (content === undefined) {
+          onRespond(request.requestId, option, trimmedFeedback || undefined);
+        } else {
+          onRespond(request.requestId, option, trimmedFeedback || undefined, content);
+        }
+      });
     },
     [
+      confirmMode,
+      targetMode,
       feedback,
       isOptionBlocked,
       onRespond,
@@ -714,6 +770,16 @@ export function PermissionDialog({
           moveSelection(1);
           return;
         case "Tab":
+          if (!event.shiftKey && event.currentTarget.dataset.testid === "permission-allow-switch") {
+            const picker = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+              '[data-testid="permission-target-picker"]',
+            );
+            if (picker) {
+              event.preventDefault();
+              picker.focus();
+              return;
+            }
+          }
           // 长命令新增了阅读按钮，旧的选项循环会困住焦点；第一项反向 Tab 交还浏览器，
           // 按 DOM 顺序进入上方命令按钮，其正向 Tab 自然回到当前第一项，不触发授权。
           if (
@@ -794,7 +860,7 @@ export function PermissionDialog({
             ) : null}
             {shouldUseSwitchModePlaceholder ? (
               <div className="flex items-center gap-2 text-ui-base text-foreground">
-                <LoaderIcon className="size-4 shrink-0 animate-spin text-foreground-subtle" />
+                <LoaderCircle className="size-4 shrink-0 animate-spin text-foreground-subtle" />
                 <span className="animated-gradient-text font-medium">
                   {intl.formatMessage({
                     id: "chat.permission.switchMode.placeholder",
@@ -878,9 +944,22 @@ export function PermissionDialog({
                     ? readPermissionRuleScopes(option)
                     : [];
 
-                return (
+                const switchRow =
+                  modeSwitch !== undefined && option.optionId === PERMISSION_FULL_ACCESS_OPTION_ID;
+                const indexLabel = (
+                  <span
+                    className={cn(
+                      "w-5 shrink-0 text-ui-base font-medium self-center",
+                      isSelected ? "text-foreground" : "text-foreground-subtlest",
+                    )}
+                  >
+                    {index + 1}.
+                  </span>
+                );
+                const button = (
                   <button
                     key={option.optionId}
+                    data-testid={switchRow ? "permission-allow-switch" : undefined}
                     // exact rule 按产品语义不展示后，E2E 不能再靠可见规则文本猜 option；
                     // 暴露规范化语义供无障碍自动化稳定选择，不泄露原始命令内容。
                     data-permission-option-kind={getPermissionOptionDisplayKind(option.kind)}
@@ -889,12 +968,12 @@ export function PermissionDialog({
                     }}
                     type="button"
                     role="option"
-                    aria-label={label}
+                    aria-label={switchRow ? switchLabel(modeLabel(targetMode)) : label}
                     aria-selected={isSelected}
                     {...(blocked ? { "aria-disabled": true } : {})}
                     tabIndex={isSelected ? 0 : -1}
                     onClick={() => {
-                      if (isSelected) {
+                      if (isSelected || switchRow) {
                         respondWithOption(option);
                       } else {
                         setSelectedIndex(index);
@@ -903,32 +982,136 @@ export function PermissionDialog({
                     onFocus={() => setSelectedIndex(index)}
                     onKeyDown={handleOptionKeyDown}
                     className={cn(
-                      "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left outline-none transition-colors focus-visible:bg-selected",
-                      isSelected ? "bg-selected" : "hover:bg-hover",
-                      blocked && "cursor-not-allowed opacity-50",
+                      switchRow
+                        ? "inline-flex items-center gap-1 text-left text-ui-base font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-xl"
+                        : "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left outline-none transition-colors focus-visible:bg-selected",
+                      !switchRow && (isSelected ? "bg-selected" : "hover:bg-hover"),
+                      blocked && "cursor-not-allowed",
+                      blocked && !switchRow && "opacity-50",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "w-5 shrink-0 text-ui-base font-medium self-center",
-                        isSelected ? "text-foreground" : "text-foreground-subtlest",
-                      )}
-                    >
-                      {index + 1}.
-                    </span>
-                    <span className="min-w-0 flex flex-1 flex-col">
-                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <span className="text-ui-base font-medium text-foreground">{label}</span>
-                        {ruleScopes.length > 0 ? (
-                          <InlinePermissionPrefixScopes scopes={ruleScopes} />
-                        ) : description ? (
-                          <span className="text-ui-base leading-4 text-foreground-subtle">
-                            {description}
+                    {switchRow ? (
+                      canPickMode ? (
+                        intl.formatMessage({ id: "chat.permission.switchAction" })
+                      ) : (
+                        <>
+                          {switchBeforeMode}
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1",
+                              modeTriggerColor(targetMode),
+                            )}
+                          >
+                            <TargetIcon className="size-4" />
+                            {modeLabel(targetMode)}
                           </span>
-                        ) : null}
+                          {switchAfterMode}
+                        </>
+                      )
+                    ) : (
+                      <>
+                        {indexLabel}
+                        <span className="min-w-0 flex flex-1 flex-col">
+                          <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <span className="inline-flex items-center gap-1 text-ui-base font-medium text-foreground">
+                              {label}
+                            </span>
+                            {ruleScopes.length > 0 ? (
+                              <InlinePermissionPrefixScopes scopes={ruleScopes} />
+                            ) : description ? (
+                              <span className="text-ui-base leading-4 text-foreground-subtle">
+                                {description}
+                              </span>
+                            ) : null}
+                          </span>
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+                if (!switchRow) return button;
+                // Bugfix: 模式菜单是独立按钮，不能嵌进提交按钮。外层画 bg-selected，提交按钮用 after 覆盖整行作为点击区，菜单抬到覆盖层之上。
+                return (
+                  <div
+                    key={option.optionId}
+                    className={cn(
+                      "relative flex w-full items-center gap-3 rounded-xl px-3 py-2 transition-colors",
+                      isSelected ? "bg-selected" : "hover:bg-hover",
+                      blocked && "opacity-50",
+                    )}
+                  >
+                    {indexLabel}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className="inline-flex items-center gap-1">
+                        {button}
+                        {canPickMode && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={responding}
+                                data-testid="permission-target-picker"
+                                data-mode={targetMode}
+                                aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Tab") {
+                                    event.preventDefault();
+                                    optionRefs.current[event.shiftKey ? index : index + 1]?.focus();
+                                  }
+                                }}
+                                className={cn(
+                                  "relative z-1 h-7 gap-1 rounded-lg px-2 text-ui-base",
+                                  modeTriggerColor(targetMode),
+                                )}
+                              >
+                                <TargetIcon className="size-4" />
+                                {modeLabel(targetMode)}
+                                <ChevronDownIcon className="size-3.5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent side="top" align="start">
+                              <DropdownMenuRadioGroup
+                                value={targetMode}
+                                onValueChange={(value) => {
+                                  if (value === "guarded" || value === "yolo") {
+                                    setPickedMode(value);
+                                    // 菜单只选目标；底部确认键应提交本行，而不是先前高亮的允许一次。
+                                    setSelectedIndex(index);
+                                  }
+                                }}
+                              >
+                                {(["guarded", "yolo"] as const).map((mode) => {
+                                  const Icon = resolveModeOptionIcon(mode);
+                                  return (
+                                    <DropdownMenuRadioItem
+                                      key={mode}
+                                      value={mode}
+                                      data-testid={`permission-target-${mode}`}
+                                    >
+                                      <span
+                                        className={cn(
+                                          "inline-flex items-center gap-1",
+                                          modeTriggerColor(mode),
+                                        )}
+                                      >
+                                        <Icon className="size-4" />
+                                        {modeLabel(mode)}
+                                      </span>
+                                    </DropdownMenuRadioItem>
+                                  );
+                                })}
+                              </DropdownMenuRadioGroup>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </span>
+                      <span className="text-ui-base leading-4 text-foreground-subtle">
+                        {intl.formatMessage({ id: "chat.permission.switchProjectHint" })}
                       </span>
                     </span>
-                  </button>
+                  </div>
                 );
               })}
             </div>

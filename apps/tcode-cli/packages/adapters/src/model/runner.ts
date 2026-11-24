@@ -256,6 +256,9 @@ export class AiSdkModelAdapter {
     return createModel({
       requestCapabilities: {
         foldRemindersIntoToolResults: options.providerConfig.api.type === "anthropic-messages",
+        // Anthropic Messages 的请求不带没有可见内容（只有思考和空白文字）的回复，由 core 投影第一步删除。
+        dropReasoningOnlyOrBlankAssistants:
+          options.providerConfig.api.type === "anthropic-messages",
       },
       providerId: resolved.providerId,
       modelId: resolved.modelId,

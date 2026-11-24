@@ -1,14 +1,17 @@
 import { reserveProjectTask } from "./taskAdmission.js";
 import { reconcileProjectTask } from "./taskReconciliation.js";
-import { readProjectName } from "./projectName.js";
+import {
+  findCreationReceipts as queryCreationReceipts,
+  listTasksByWorktree as queryWorktreeTasks,
+  moveProjectTask,
+  readTaskCwd as queryTaskCwd,
+  releaseReservedTask as releaseTaskAdmission,
+  resolveTaskSessionDirectories,
+} from "./worktreePlacement.js";
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { basename, isAbsolute, normalize } from "node:path";
-import {
-  resolveWorkspaceKey,
-  TCODE_AGENT_PROVIDER,
-  isRemoteWorkspaceIdentity,
-} from "@tcode/shared";
+import { resolveWorkspaceKey, TCODE_AGENT_PROVIDER } from "@tcode/shared";
 import {
   rowToMeta,
   resolveRemoteTaskStorageRef,
@@ -311,26 +314,17 @@ export class ProjectRepository implements ProjectRepositoryContract {
   /** 移动只改变归属，缺目录需要明确确认；不修改任何执行路径。 */
   moveTask(input: { task: ProjectTaskRef; projectId: string; addMissingRoot?: boolean }): void {
     this.transaction(() => {
-      input = { ...input, task: this.storageTaskRef(input.task) };
-      const row = this.row(input.task);
-      if (!row || row.deleted === 1) throw new Error("project.task-not-found");
-      const project = this.requireProject(input.projectId);
-      if (project.deleted) throw new Error("project.not-found");
-      if (!this.remoteSingleRoot && isRemoteWorkspaceIdentity(resolveWorkspaceKey(input.task)))
-        throw new Error("project.cross-host-move");
-      if (!project.roots.some((root) => root.rootPath === row.workspace_path)) {
-        if (!input.addMissingRoot) throw new Error("project.root-not-in-project");
-        if (this.remoteSingleRoot) throw new Error("project.remote-single-root-required");
-        this.saveProject({
-          id: project.id,
-          roots: [...project.roots.map((root) => root.rootPath), String(row.workspace_path)],
-        });
-      }
-      this.db
-        .prepare(
-          "UPDATE tasks SET project_id=?,project_ownership_decided=1 WHERE workspace_key=? AND task_id=?",
-        )
-        .run(project.id, resolveWorkspaceKey(input.task), input.task.taskId);
+      const normalized = { ...input, task: this.storageTaskRef(input.task) };
+      moveProjectTask(
+        {
+          db: this.db,
+          remoteSingleRoot: this.remoteSingleRoot,
+          row: (task) => this.row(task),
+          requireProject: (id) => this.requireProject(id),
+          saveRoots: (id, roots) => this.saveProject({ id, roots }),
+        },
+        normalized,
+      );
     });
   }
   /** 排序只接受本 Host 的完整活动项目集合，避免迟到列表覆盖新增项目。 */
@@ -351,45 +345,45 @@ export class ProjectRepository implements ProjectRepositoryContract {
   /** 解析旧会话始终使用其已固定 cwd，显式执行目录快照优先。 */
   resolveSessionDirectories(task: ProjectTaskRef): ProjectDirectories {
     task = this.storageTaskRef(task);
-    const row = this.row(task);
-    const reservation = this.db
-      .prepare("SELECT * FROM project_task_admissions WHERE workspace_key=? AND task_id=?")
-      .get(resolveWorkspaceKey(task), task.taskId);
-    const owner = row ?? reservation;
-    const workspacePath = owner?.workspace_path ? String(owner.workspace_path) : task.workspacePath;
-    const projectId = owner?.project_id ? String(owner.project_id) : null;
-    const additional = owner?.execution_directories
-      ? (JSON.parse(String(owner.execution_directories)) as string[])
-      : // 兼容旧客户端后来写入的单目录行；项目移动或目录编辑不改变任务的执行快照。
-        [];
-    return {
-      workspacePath,
-      ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
-      projectId,
-      projectName: projectId ? readProjectName(this.db, projectId) : null,
-      ...(reservation
-        ? { creationProjectId: reservation.project_id ? String(reservation.project_id) : null }
-        : {}),
-      additionalDirectories: additional,
-    };
+    return resolveTaskSessionDirectories(this.db, task, this.row(task));
+  }
+  findCreationReceipts(
+    input: Parameters<ProjectRepositoryContract["findCreationReceipts"]>[0],
+  ): Array<{ sessionId: string; directories: ProjectDirectories }> {
+    return queryCreationReceipts(this.db, input.creationCommand, (task) =>
+      this.resolveSessionDirectories(task),
+    );
   }
   /** 首发预留幂等且不伪造任务，组织事务仍由仓库统一拥有。 */
   reserveCreatedTask(
     input: Parameters<ProjectRepositoryContract["reserveCreatedTask"]>[0],
-  ): ProjectDirectories {
+  ): ProjectDirectories & { taskId: string } {
     return this.transaction(() => {
-      input = { ...input, task: this.storageTaskRef(input.task) };
+      const normalized = { ...input, task: this.storageTaskRef(input.task) };
       return reserveProjectTask(
         {
           db: this.db,
           remoteSingleRoot: this.remoteSingleRoot,
-          readTask: () => this.row(input.task),
+          readTask: (target) => this.row(target),
           readProject: (id) => this.requireProject(id),
-          resolve: () => this.resolveSessionDirectories(input.task),
-          reconcile: () => this.reconcileTask(input.task),
+          resolve: (target) => this.resolveSessionDirectories(target),
+          reconcile: (target) => this.reconcileTask(target),
         },
-        input,
+        normalized,
       );
     });
+  }
+  readTaskCwd(task: ProjectTaskRef): string | null {
+    return queryTaskCwd(this.db, this.storageTaskRef(task));
+  }
+  releaseReservedTask(
+    input: Parameters<ProjectRepositoryContract["releaseReservedTask"]>[0],
+  ): "released" | "absent" | "kept" {
+    return this.transaction(() => releaseTaskAdmission(this.db, this.storageTaskRef(input.task)));
+  }
+  listTasksByWorktree(
+    input: Parameters<ProjectRepositoryContract["listTasksByWorktree"]>[0],
+  ): ReturnType<ProjectRepositoryContract["listTasksByWorktree"]> {
+    return queryWorktreeTasks(this.db, this.remoteSingleRoot, input.worktreeRoot);
   }
 }

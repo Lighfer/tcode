@@ -2,7 +2,21 @@ import { handleAutomationPauseRequest } from "./automationPauseRequest.js";
 import {
   v4SessionDataMeasureResultSchema,
   v4SessionDataPurgeResultSchema,
+  v4SessionDeletionPreviewSchema,
+  v4SessionDeletionResultSchema,
 } from "@tcode/shared/tcode-protocol-v4";
+import {
+  credentialCipherRequestSchema,
+  isAuxiliarySessionKind,
+  tcodeSessionReleaseUnderDirectoryResultSchema,
+} from "@tcode/shared";
+import {
+  executeCredentialCipherRequest,
+  type CredentialCipher,
+} from "@tcode/shared/credential-security";
+import { createAppControlReverseRpc } from "#src/app-control/index.js";
+import type { AppControlService } from "#src/app-control/contract.js";
+import { SessionControlError } from "@tcode/session-control/contracts";
 import { projectRemoteTaskIndex } from "../session/remoteTaskIndexProjection.js";
 import { createSessionViaCommand } from "./createSessionViaCommand.js";
 import { resolveSessionDirectoryTarget } from "./sessionDirectoryLineage.js";
@@ -72,8 +86,11 @@ import { deriveSessionCreationId } from "@tcode/shared/node";
 import {
   ensureIndependentPlanSupport,
   negotiateRuntimeCapabilities,
+  supportsPluginDiscoveryUi,
+  supportsPluginExtensionSummary,
 } from "./independentPlanSupport.js";
 import { resolveRuntimePreferencesDirectoryTarget } from "./runtimePreferencesDirectory.js";
+import { resolveSessionOwnershipWorkspace } from "./sessionOwnershipWorkspace.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Emitter } from "@tcode/rpc";
@@ -188,6 +205,11 @@ import {
   mergeOffPeakMutationToolDenylist,
 } from "#src/tcode-agent/automationToolPolicy.js";
 import { TCODE_AGENT_RUNTIME_UNAVAILABLE_CODE } from "./tcodeAgent.js";
+import { createContextCompositionClient } from "#src/tcode-agent/contextCompositionClient.js";
+import {
+  createPluginHostQueriesClient,
+  type PluginUserOptionsReader,
+} from "#src/tcode-agent/pluginHostQueriesClient.js";
 import type {
   TCodeProtocolRequestId,
   ModelSelection,
@@ -204,6 +226,7 @@ import type {
   ITCodeAgentService,
   TCodeAgentBackgroundBashOutputParams,
   TCodeAgentAppRuntimePreferences,
+  TCodeAgentRuntimeExitedEvent,
   TCodeAgentRuntimeLifecycleEvent,
   TCodeAgentAddPluginMarketplaceParams,
   TCodeAgentAppUsageParams,
@@ -290,6 +313,7 @@ import type {
   TCodeAgentSessionsIndexSubscribeParams,
   TCodeAgentWorkspaceConfigSubscribeParams,
 } from "./tcodeAgent.js";
+import { HOST_WORKTREE_COMMAND } from "./tcodeAgent.js";
 import {
   backgroundBashOutputResultSchema,
   v4BackgroundBashOutputParamsSchema,
@@ -360,7 +384,10 @@ import { createBackgroundSessionEventCoalescer } from "#src/tcode-agent/tcodeSes
 import { AutomationService } from "#src/session/automationService.js";
 import { AutomationRepo } from "#src/session/automationRepo.js";
 import { TaskIndexRepo } from "#src/session/taskIndexRepo.js";
-import { TCodeAgentMcpStatusModeUnsupportedError } from "#src/tcode-agent/tcodeAgentErrors.js";
+import {
+  TCodeAgentModelSelectionBasisUnsupportedError,
+  TCodeAgentMcpStatusModeUnsupportedError,
+} from "#src/tcode-agent/tcodeAgentErrors.js";
 import { TCodeAgentProcessManager } from "./tcodeAgentProcessManager.js";
 import type { TCodeAgentProcessManagerOptions } from "./tcodeAgentProcessManager.js";
 import {
@@ -513,6 +540,21 @@ function buildWorkspaceRef(params: TCodeAgentWorkspaceTarget): TCodeWorkspaceRef
     remoteSessionId: params.remoteSessionId,
     workspaceKey: resolveWorkspaceKey(params),
   };
+}
+
+/**
+ * 会触发冷恢复的 V4 查询与命令信封带上当前 attachment 的 workspace（docs/git/worktree.md §9.3）。
+ * 修复原因：只有 subscribe 带它；runtime 卸载后先到的计划目录、行分页、附件等查询让 CLI 按存储的
+ * cwd 重建身份，受管 worktree 会话的 key 变成 worktree 路径，之后的反向请求被判为"不属于本 CLI"，
+ * 任务打不开也不能发送。只对本地 workspace 注入：远程 Source Server 可能是不认识该字段的旧版本
+ * （部分 schema 是 strict），worktree 也只支持本地。
+ */
+function coldResumeWorkspace(params: TCodeAgentWorkspaceTarget): {
+  workspace?: TCodeWorkspaceRef;
+} {
+  return params.workspaceIdentity?.trim() || params.remoteSessionId
+    ? {}
+    : { workspace: buildWorkspaceRef(params) };
 }
 
 // 已保存工作流的 target 是否带 workspace：项目档、以及
@@ -777,6 +819,7 @@ function buildSessionSendParams(
     sessionId: params.sessionId,
     // 执行身份/约束不是可忽略的兼容字段；旧 Worker 不支持时必须失败，不能静默剥掉。
     ...(params.modelSelection ? { modelSelection: params.modelSelection } : {}),
+    ...(params.modelSelectionBasis ? { modelSelectionBasis: params.modelSelectionBasis } : {}),
     ...(params.modelExecution ? { modelExecution: params.modelExecution } : {}),
     inputId: params.inputId,
     queryId: params.queryId,
@@ -901,6 +944,7 @@ function createProviderReadinessSnapshotFromSelectionView(
 interface WaitingWorkspaceStartup {
   cancelled: boolean;
   lastLoggedRevision?: string;
+  starting?: Promise<TCodeProtocolClient>;
   workspace: TCodeAgentWorkspaceTarget;
 }
 
@@ -939,16 +983,29 @@ interface CreateTCodeAgentServiceOptions extends Omit<
 > {
   /** 原远端持库服务允许按精确任务归属解析旧路径主键。 */
   legacyRemoteTaskIdentity?: boolean;
-  /** 创建前由组织存储预留稳定会话身份，返回同一次执行的目录配置。 */
+  /** 创建前由组织存储预留稳定会话身份，返回同一次执行的会话身份与目录配置。 */
   prepareSessionCreation?: (
     input: TCodeAgentWorkspaceTarget & {
-      sessionId: string;
+      sessionId?: string;
       projectId: string | null;
+      creationCommand?: { clientId: string; commandId: string };
       additionalDirectories?: string[];
     },
-  ) => Promise<string[]>;
+  ) => Promise<{ sessionId: string; additionalDirectories: string[] }>;
+  /** fork 提交后、ACK 返回前完成 Host 归属交接；duplicate 重放须幂等。 */
+  prepareForkCreation?: (
+    target: TCodeAgentSessionTarget & { parentSessionId: string },
+  ) => Promise<void>;
   /** 恢复和运行时创建读取同一任务目录，不能由 Renderer 自行推断。 */
   resolveSessionDirectories?: (input: TCodeAgentSessionTarget) => Promise<string[]>;
+  /**
+   * 会话操作闸门（受管 worktree 删除租约，docs/git/worktree.md §8.3）：会话命令与冷订阅经它执行，
+   * 会话 cwd 位于删除中的 worktree 时被拒绝。由受管 worktree 服务提供。
+   */
+  runSessionOperation?: <T>(
+    target: TCodeAgentSessionTarget,
+    operation: () => Promise<T>,
+  ) => Promise<T>;
   /**
    * 会话当前所属项目的名称，随每条会话命令写入信封的 context，供 Hub 受管模型请求头使用。
    * 没有所属项目返回 null；缺省（纯 CLI 装配、没有项目存储）时命令不带项目名。
@@ -986,6 +1043,9 @@ interface CreateTCodeAgentServiceOptions extends Omit<
    * browser 命令返回 backend_unavailable，不影响其它功能。
    */
   browserControlExecutor?: BrowserAmbientContextExecutor;
+  /** App 工具只在受信 Host 装配；handler 不接受模型自报权限。 */
+  resolveAppControlService?: () => AppControlService | undefined;
+  appControlSourceServerId?: string;
   /**
    * 官方 Server MCP 身份头解析器。Agent 进程不持有用户身份权威，
    * 经 interaction/requestOfficialMcpAuthHeaders 向 host 索取本次请求的身份头。
@@ -1021,6 +1081,8 @@ interface CreateTCodeAgentServiceOptions extends Omit<
       trusted: boolean;
     }>;
   };
+  /** 已连接的内置 CLI 复用宿主加解密，不直接访问桌面系统钥匙串。 */
+  credentialCipherProvider?: CredentialCipher;
   /** desktop-local Host 注入；只消费已校验、已去重的 live session event。 */
   cuaOperationStateReporter?: CuaOperationStateReporter;
   onCuaPipSessionLifecycle?: (
@@ -1057,6 +1119,19 @@ function toProtocolAutomation(automation: TCodeAutomation) {
     // （如每50小时、每40天），否则只能从兼容 cronExpr 推断出「每小时的第00分」等错误展示。
     scheduleRule: automation.scheduleRule,
   };
+}
+
+function isHostWorktreeCommand(params: TCodeAgentConversationCommandParams): boolean {
+  return (params as { [HOST_WORKTREE_COMMAND]?: unknown })[HOST_WORKTREE_COMMAND] === true;
+}
+
+function assertNoHostOnlyWorktreeFields(envelope: CommandEnvelope): void {
+  const payload = (envelope.payload ?? {}) as Record<string, unknown>;
+  const forbidden =
+    envelope.type === "createSession"
+      ? payload.cwd !== undefined || payload.worktreeCreation !== undefined
+      : envelope.type === "forkAssistant" && payload.targetCwd !== undefined;
+  if (forbidden) throw new Error("worktree.host-only-field");
 }
 
 export function createTCodeAgentService(
@@ -1131,6 +1206,10 @@ export function createTCodeAgentService(
   const sessionRuntimePreferencesRequestEmitter =
     new Emitter<TCodeAgentSessionRuntimePreferencesRequest>();
   const processResourceSampleEmitter = new Emitter<AgentLaneResourceSample>();
+  const pluginStartupDegradedEmitter = new Emitter<{
+    workspaceKey: string;
+    client: TCodeProtocolClient;
+  }>();
   const toolExecResourceEmitter = new Emitter<TCodeToolExecResource>();
   const mcpResourceSamplesEmitter = new Emitter<TCodeMcpResourceSample[]>();
   const mcpTelemetryEmitter = new Emitter<TCodeMcpTelemetryEvent>();
@@ -1143,6 +1222,20 @@ export function createTCodeAgentService(
   const localTtftFactsEmitter = new Emitter<{ workspaceKey: string; facts: LocalTtftFacts }>();
   const conversationTelemetryFactEmitters = new Map<string, Emitter<ConversationTelemetryFact>>();
   const cuaPermissionObservationEmitter = new Emitter<TCodeAgentCuaPermissionObservation>();
+  const contextComposition = createContextCompositionClient({
+    getExistingClient: (target) => getReadOnlyClient(target, "existing-only"),
+    isRuntimeUnavailableError: (error) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === TCODE_AGENT_RUNTIME_UNAVAILABLE_CODE,
+    resolveWorkspaceKey,
+    logger,
+  });
+  // 插件宿主查询：user 层设置走插件管理面进程；`@` 候选项走持有会话的工作区 CLI（existing-only）。
+  const pluginHostQueries = createPluginHostQueriesClient({
+    getPluginManagementClient: () => getPluginManagementClient(),
+    getExistingClient: (target) => getReadOnlyClient(target, "existing-only"),
+  });
   // sessions-index 帧 fan-out：与 conversation 同一 conversationFrame 通知，按 topic 前缀分流到此 emitter。
   const sessionsIndexFrameEmitters = new Map<string, Emitter<SessionsIndexTopicWireCandidate>>();
   // workspace-config 帧 fan-out：配置目录活性（task-index syncer 消费），同一通知按前缀分流。
@@ -1191,6 +1284,27 @@ export function createTCodeAgentService(
   let pushedDynamicWorkflowUserMode: DynamicWorkflowMode | undefined;
   const dynamicWorkflowPolicySyncByWorkspaceKey = new Map<string, Promise<void>>();
   const waitingWorkspaceStartups = new Map<string, WaitingWorkspaceStartup>();
+  /** 在 runtime/capabilities 中声明 worktreeCwd 的 CLI 连接（docs/git/worktree.md §9.3）。 */
+  const worktreeCwdClients = new WeakSet<TCodeProtocolClient>();
+  /** 声明 extensionInputSource 的 CLI 连接。 */
+  const extensionInputSourceClients = new WeakSet<TCodeProtocolClient>();
+  /** 在 runtime/capabilities 中声明 conversationQuoteComment 的 CLI 连接（选区批注）。 */
+  const conversationQuoteCommentClients = new WeakSet<TCodeProtocolClient>();
+  function rememberClientCapabilities(
+    client: TCodeProtocolClient,
+    capabilities: Awaited<ReturnType<typeof negotiateRuntimeCapabilities>>,
+  ): void {
+    // worktree 任务只在 CLI 声明该能力时启用：旧 CLI 会静默丢弃 cwd / targetCwd，
+    // 把会话建在 workspace 目录（docs/git/worktree.md §9.3），所以 Host 不能盲发。
+    if (capabilities.worktreeCwd === true) worktreeCwdClients.add(client);
+    // 扩展来源只发给声明该能力的 CLI：旧 CLI 对 sendText 整条拒绝，对 createSession.firstInput
+    // 静默剥掉来源，消息会被当成用户亲自输入。
+    if (capabilities.extensionInputSource === true) extensionInputSourceClients.add(client);
+    // 旧 CLI 会静默剥掉引用上的 comment / agent：用户看到批注而模型收不到，入口只对声明者开放。
+    if (capabilities.conversationQuoteComment === true) {
+      conversationQuoteCommentClients.add(client);
+    }
+  }
   function cancelWaitingWorkspaceStartup(workspaceKey: string): void {
     const waiting = waitingWorkspaceStartups.get(workspaceKey);
     if (waiting) {
@@ -1938,13 +2052,85 @@ export function createTCodeAgentService(
       return;
     }
     wiredClients.add(client);
+    const appControlConnectionId = `app-control:${randomUUID()}`;
+    const appControl = createAppControlReverseRpc({
+      client,
+      service: () => options?.resolveAppControlService?.(),
+      onResponseError: (error) =>
+        // 这条是唯一记录包装前原因的地方；debug 在生产构建里是 no-op，排查冷会话读取失败时
+        // 完全看不到原因。失败是可恢复的单次调用，用 warn 保留原因。
+        logger.warn(undefined, "App control response failed", { error: String(error) }),
+      bind: async ({ callerSessionId, callId, turnId, trace, signal }) => {
+        // 只有会话泳道的 CLI 才持有工作区根会话；plugin/mcp-status 控制面不得冒充调用方。
+        if (lane !== "chat") {
+          throw new SessionControlError(
+            "forbidden",
+            "App caller workspace is not owned by this CLI",
+          );
+        }
+        const callerWorkspaceKey = resolveWorkspaceKey(workspace);
+        const assertCurrent = () => {
+          const active = activeClientsByWorkspaceKey.get(callerWorkspaceKey);
+          if (active?.client !== client || client.isDisposed || signal.aborted)
+            throw new SessionControlError("forbidden", "App caller connection is no longer active");
+        };
+        assertCurrent();
+        const currentWorkspace = activeClientsByWorkspaceKey.get(callerWorkspaceKey)!.workspace;
+        // callerSessionId 来自 CLI 工具运行上下文，但仍须由同一个实际连接的持久事实核对。
+        // 不能信任模型参数或把未知 root 降级为当前路径中的任意会话。
+        const { sessions } = await client.request(
+          tcodeProtocolMethods.sessionList,
+          { workspace: buildWorkspaceRef(currentWorkspace), sessionIds: [callerSessionId] },
+          tcodeSessionListResultSchema,
+        );
+        const session = sessions.find((item) => item.sessionId === callerSessionId);
+        const sessionOwnership = session
+          ? resolveSessionOwnershipWorkspace(session.workspace)
+          : null;
+        if (
+          !session ||
+          !sessionOwnership ||
+          isAuxiliarySessionKind(session.sessionKind) ||
+          sessionOwnership.workspacePath !== currentWorkspace.workspacePath ||
+          resolveWorkspaceKey(sessionOwnership) !== callerWorkspaceKey
+        )
+          throw new SessionControlError(
+            "forbidden",
+            "App caller is not a bound product root session",
+          );
+        assertCurrent();
+        return {
+          workspacePath: currentWorkspace.workspacePath,
+          workspaceIdentity: currentWorkspace.workspaceIdentity,
+          remoteSessionId: currentWorkspace.remoteSessionId,
+          callerSessionId,
+          callId,
+          turnId,
+          trace,
+          signal,
+          assertCurrent,
+          sourceServerId: options?.appControlSourceServerId ?? "local",
+          connectionId: appControlConnectionId,
+        };
+      },
+    });
     const disposables = [
+      appControl,
       client.onNotification((message) => {
+        if (message.method === tcodeProtocolNotifications.pluginStartupDegraded) {
+          if (client.pluginStartupDegraded && !client.isDisposed)
+            pluginStartupDegradedEmitter.fire({
+              workspaceKey: resolveWorkspaceKey(workspace),
+              client,
+            });
+          return;
+        }
         if (message.method === tcodeProtocolNotifications.providerRuntimeHeadersCancelled) {
           const parsed = tcodeProviderRuntimeHeadersCancelledSchema.safeParse(message.params);
           if (
             !parsed.success ||
-            resolveWorkspaceKey(parsed.data.workspace) !== resolveWorkspaceKey(workspace)
+            resolveWorkspaceKey(resolveSessionOwnershipWorkspace(parsed.data.workspace)) !==
+              resolveWorkspaceKey(workspace)
           )
             return;
           const key = providerRuntimeHeadersRequestKey({
@@ -2085,6 +2271,7 @@ export function createTCodeAgentService(
             });
           return;
         }
+        if (contextComposition.handleNotification(workspace, message)) return;
         if (message.method === V4_NOTIFICATIONS.conversationTelemetryFact) {
           const parsed = conversationTelemetryFactSchema.safeParse(message.params);
           if (parsed.success) {
@@ -2184,6 +2371,24 @@ export function createTCodeAgentService(
         }
       }),
       client.onRequest((request) => {
+        if (request.method === tcodeProtocolMethods.interactionRequestCredentialCipher) {
+          const parsed = credentialCipherRequestSchema.safeParse(request.params);
+          if (!parsed.success || !options?.credentialCipherProvider) {
+            void client
+              .respondError(request.id, {
+                code: -32602,
+                message: "Credential cipher is unavailable",
+              })
+              .catch(() => {});
+            return;
+          }
+          // 该私有能力属于已建立的 stdio 进程连接，不转发至 UI，也不记录载荷。
+          void executeCredentialCipherRequest(options.credentialCipherProvider, parsed.data)
+            .then((reply) => client.respond(request.id, reply))
+            .catch(() => {});
+          return;
+        }
+        if (appControl.handle(request)) return;
         if (
           lane === "mcp-status" &&
           request.method === tcodeProtocolMethods.interactionRequestOfficialMcpAuthHeaders
@@ -2242,6 +2447,8 @@ export function createTCodeAgentService(
                     resolveRuntimePreferencesDirectoryTarget(workspace, parsed.data),
                   );
                 }
+                // App 控制能力属于当前 Host 装配，不能由外部设置声明。
+                preferences.appControlEnabled = Boolean(options?.resolveAppControlService?.());
               } catch (error) {
                 await client.respondError(request.id, {
                   code: -32603,
@@ -2886,20 +3093,24 @@ export function createTCodeAgentService(
 
   async function getOrStartReadOnlyClient(
     params: TCodeAgentWorkspaceTarget,
+    existingClient?: TCodeProtocolClient,
   ): Promise<ActiveWorkspaceClient> {
     const workspaceKey = resolveWorkspaceKey(params);
     const active = activeClientsByWorkspaceKey.get(workspaceKey);
     if (active && isReusableActiveClientEntry(params, active)) {
       active.workspace = params;
       await active.interactionPreferencesReady;
-      if (options?.resolveSessionDirectories)
-        await negotiateRuntimeCapabilities(active.client, true);
+      if (options?.resolveSessionDirectories) {
+        rememberClientCapabilities(
+          active.client,
+          await negotiateRuntimeCapabilities(active.client, true),
+        );
+      }
       return active;
     }
 
-    const client = await processManager.getClient(params);
+    const client = existingClient ?? (await processManager.getClient(params));
     wireClient(client, params, "chat");
-    if (options?.resolveSessionDirectories) await negotiateRuntimeCapabilities(client, true);
 
     // processManager 会按 workspaceKey 对并发启动 single-flight。await 期间若另一条
     // read/write 路径已登记同一 client，必须复用现有 entry，不能把已提升的写能力降回 false。
@@ -2907,6 +3118,12 @@ export function createTCodeAgentService(
     if (concurrent && isReusableActiveClientEntry(params, concurrent)) {
       concurrent.workspace = params;
       await concurrent.interactionPreferencesReady;
+      if (options?.resolveSessionDirectories) {
+        rememberClientCapabilities(
+          concurrent.client,
+          await negotiateRuntimeCapabilities(concurrent.client, true),
+        );
+      }
       return concurrent;
     }
 
@@ -2933,7 +3150,19 @@ export function createTCodeAgentService(
     // 模式的 workspace 级事实，在允许任何 session 工作前同步给 CLI，v4 冷恢复也才拿得到工具面。
     // 关闭时不发请求（CLI 缺省即 false，对旧 CLI/测试假客户端零打扰）。
     const dynamicWorkflowPolicyReady = enqueueDynamicWorkflowPolicySync(entry);
+    const capabilitiesReady = (async () => {
+      try {
+        const capabilities = await negotiateRuntimeCapabilities(
+          client,
+          Boolean(options?.resolveSessionDirectories),
+        );
+        rememberClientCapabilities(client, capabilities);
+      } catch (error) {
+        if (!isProtocolMethodNotFoundError(error)) throw error;
+      }
+    })();
     entry.interactionPreferencesReady = Promise.all([
+      capabilitiesReady,
       interactionPreferencesReady,
       dynamicWorkflowPolicyReady,
     ]).then(() => undefined);
@@ -2964,12 +3193,29 @@ export function createTCodeAgentService(
       return active.client;
     }
 
-    const waiting = waitingWorkspaceStartups.get(workspaceKey) ?? {
+    const waiting: WaitingWorkspaceStartup = waitingWorkspaceStartups.get(workspaceKey) ?? {
       cancelled: false,
       workspace: params,
     };
     waiting.workspace = params;
     waitingWorkspaceStartups.set(workspaceKey, waiting);
+
+    // Bug 根因：并发调用若各自 await readiness，先完成一方删掉 waiting 记录后，
+    // 后继调用会误判为 workspace 已释放。共享同一次启动 Promise，取消仍由 waiting identity 控制。
+    const starting = (waiting.starting ??= startModelExecutionClient(params, waiting));
+    try {
+      return await starting;
+    } finally {
+      if (waiting.starting === starting) delete waiting.starting;
+    }
+  }
+
+  async function startModelExecutionClient(
+    params: TCodeAgentWorkspaceTarget,
+    waiting: WaitingWorkspaceStartup,
+  ): Promise<TCodeProtocolClient> {
+    const workspaceKey = resolveWorkspaceKey(params);
+    const active = activeClientsByWorkspaceKey.get(workspaceKey);
 
     const readinessSnapshot = await resolveStartupReadiness();
     // readiness 读取可能与 workspace release 交错；release 删除 waiting identity 后，
@@ -3035,14 +3281,9 @@ export function createTCodeAgentService(
       if (!existingClient) {
         throw createRuntimeUnavailableError(params);
       }
-      wireClient(existingClient, params, "chat");
-      activeClientsByWorkspaceKey.set(workspaceKey, {
-        client: existingClient,
-        modelExecutionEnabled: false,
-        dynamicWorkflowPolicyMode: "disabled",
-        workspace: params,
-      });
-      return existingClient;
+      // 进程 available 事件可能在原启动 await 恢复前同步触发订阅；必须复用同一初始化与能力协商屏障，
+      // 不能直接写入缺少 interactionPreferencesReady 与 runtime/capabilities 协商的半成品条目。
+      return (await getOrStartReadOnlyClient(params, existingClient)).client;
     }
     return (await getOrStartReadOnlyClient(params)).client;
   }
@@ -3122,6 +3363,7 @@ export function createTCodeAgentService(
     sessionEmitters.clear();
     sessionRuntimePreferencesRequestEmitter.dispose();
     processResourceSampleEmitter.dispose();
+    pluginStartupDegradedEmitter.dispose();
     mcpTelemetryEmitter.dispose();
     toolExecResourceEmitter.dispose();
     mcpResourceSamplesEmitter.dispose();
@@ -3137,6 +3379,7 @@ export function createTCodeAgentService(
       emitter.dispose();
     }
     conversationTelemetryFactEmitters.clear();
+    contextComposition.dispose();
     localTtftFactsEmitter.dispose();
     cuaPermissionObservationEmitter.dispose();
     for (const emitter of workspaceConfigFrameEmitters.values()) {
@@ -3266,6 +3509,9 @@ export function createTCodeAgentService(
   ): Promise<CommandEnvelope> {
     // 内部直调也可能保留可变对象；等待配置、进程或连接之前复制已提交信封。
     let envelope = structuredClone(params.envelope);
+    // cwd / worktreeCreation / targetCwd 只允许 Host 的 worktree 服务设置（docs/git/worktree.md §5.1）：
+    // 渲染进程与手机经 RPC 传来的 JSON 无法携带 Symbol 键，因此不能伪造。
+    if (!isHostWorktreeCommand(params)) assertNoHostOnlyWorktreeFields(envelope);
     if (
       options?.resolveOutputStyleSnapshot &&
       (envelope.type === "sendText" ||
@@ -3300,7 +3546,7 @@ export function createTCodeAgentService(
       const payload = commandPayloadSchemas.createSession.parse(envelope.payload);
       const projectId = params.projectId !== undefined ? params.projectId : payload.projectId;
       const { projectId: _projectId, ...executionPayload } = payload;
-      const sessionId = options?.prepareSessionCreation
+      const fallbackSessionId = options?.prepareSessionCreation
         ? deriveSessionCreationId(
             resolveWorkspaceKey(params),
             envelope.clientId,
@@ -3309,14 +3555,17 @@ export function createTCodeAgentService(
         : payload.sessionId;
       if (projectId !== undefined && !options?.prepareSessionCreation)
         throw new Error("当前 Host 不支持项目任务创建");
-      const directories = options?.prepareSessionCreation
+      const prepared = options?.prepareSessionCreation
         ? await options.prepareSessionCreation({
             ...params,
-            sessionId: sessionId!,
+            sessionId: payload.sessionId ?? fallbackSessionId,
             projectId: projectId ?? null,
+            creationCommand: { clientId: envelope.clientId, commandId: envelope.commandId },
             additionalDirectories: payload.additionalDirectories,
           })
-        : payload.additionalDirectories;
+        : undefined;
+      const sessionId = prepared?.sessionId ?? fallbackSessionId;
+      const directories = prepared?.additionalDirectories ?? payload.additionalDirectories;
       const dynamicWorkflowFlags = await resolveDynamicWorkflowSessionFlags();
       return {
         ...envelope,
@@ -3430,6 +3679,7 @@ export function createTCodeAgentService(
       const normalizedPreferences: TCodeAgentAppRuntimePreferences = {
         ...preferences,
         modelIoFullRetentionEnabled: preferences.modelIoFullRetentionEnabled === true,
+        pluginAutoRecommendationEnabled: preferences.pluginAutoRecommendationEnabled === true,
       };
       latestAppRuntimePreferences = normalizedPreferences;
       const activeClients = [...activeClientsByWorkspaceKey.values()];
@@ -3456,12 +3706,16 @@ export function createTCodeAgentService(
       }
       if (options?.prepareSessionCreation) {
         const sessionId = params.sessionId ?? `session_${randomUUID()}`;
-        const directories = await options.prepareSessionCreation({
+        const prepared = await options.prepareSessionCreation({
           ...params,
           sessionId,
           projectId: params.projectId ?? null,
         });
-        params = { ...params, sessionId, additionalDirectories: directories };
+        params = {
+          ...params,
+          sessionId: prepared.sessionId,
+          additionalDirectories: params.additionalDirectories ?? prepared.additionalDirectories,
+        };
       } else if (params.projectId !== undefined) throw new Error("当前 Host 不支持项目任务创建");
       const startedAt = Date.now();
       const client = await getClient(params);
@@ -3709,6 +3963,31 @@ export function createTCodeAgentService(
       );
     },
 
+    async previewSessionDeletion(params) {
+      const client = isLocalActiveWorkspaceClient(params.workspace)
+        ? await getReadOnlyClient(params.workspace, "existing-only").catch(() =>
+            getPluginManagementClient(),
+          )
+        : await getReadOnlyClient(params.workspace, "existing-only");
+      return client.request(
+        V4_METHODS.sessionDeletionPreview,
+        params,
+        v4SessionDeletionPreviewSchema,
+      );
+    },
+    async executeSessionDeletion(params) {
+      const client = isLocalActiveWorkspaceClient(params.workspace)
+        ? await getReadOnlyClient(params.workspace, "existing-only").catch(() =>
+            getPluginManagementClient(),
+          )
+        : await getReadOnlyClient(params.workspace, "existing-only");
+      return client.request(
+        V4_METHODS.sessionDeletionExecute,
+        params,
+        v4SessionDeletionResultSchema,
+      );
+    },
+
     async measureSessionData(params) {
       const { client } = await resolveGlobalSavedWorkflowCarrier();
       return client.request(
@@ -3769,6 +4048,7 @@ export function createTCodeAgentService(
           sessionId: params.sessionId,
           afterMessageId: params.afterMessageId,
           limit: params.limit,
+          direction: params.direction,
         },
         tcodeSessionMessagesResultSchema,
       );
@@ -3785,7 +4065,7 @@ export function createTCodeAgentService(
     },
 
     async readSessionEvents(params: TCodeAgentReadSessionEventsParams) {
-      const client = await getReadOnlyClient(params);
+      const client = await getReadOnlyClient(params, params.runtimePolicy);
       const result = await client.request(
         tcodeProtocolMethods.sessionEvents,
         {
@@ -4148,11 +4428,15 @@ export function createTCodeAgentService(
 
     async getPluginsOverview(params: TCodeAgentPluginViewParams) {
       const client = await getPluginManagementClient();
+      // 扩展摘要只向声明了能力位的 CLI 要（docs/plugins/plugin-publishing.md §4.3）：参数与结果都是
+      // strict，旧 CLI 收到新参数整条拒绝；不要时 CLI 也不带，旧 services 不会解析到新键。
+      const includeExtensionSummary = await supportsPluginExtensionSummary(client);
       return client.request(
         tcodeProtocolMethods.pluginsOverview,
         {
           workspace: buildWorkspaceRef(params),
           ...(params.configScope ? { configScope: params.configScope } : {}),
+          ...(includeExtensionSummary ? { includeExtensionSummary: true } : {}),
         },
         tcodePluginsOverviewResultSchema,
         { timeoutMs: PLUGIN_MANAGEMENT_REQUEST_TIMEOUT_MS },
@@ -4593,6 +4877,14 @@ export function createTCodeAgentService(
         });
         return result;
       } catch (error) {
+        // 旧 CLI 拒绝 basis 时，剥离重试会重新接纳异步解析前的旧模型。
+        // 必须先于可选字段兼容处理明确失败；首次 schema 拒绝尚未接纳输入。
+        if (
+          protocolParams.modelSelectionBasis &&
+          getUnrecognizedTopLevelKeys(error).includes("modelSelectionBasis")
+        ) {
+          throw new TCodeAgentModelSelectionBasisUnsupportedError(error);
+        }
         const compatFields = getSessionSendCompatFields(error);
         if (compatFields.length > 0) {
           logger.warn(logTraceId, "TCode Agent session/send 命中新旧协议兼容重试", {
@@ -4732,6 +5024,28 @@ export function createTCodeAgentService(
       return result.closed ?? true;
     },
 
+    async releaseSessionsUnderDirectory(params) {
+      // 绝不为卸载拉起 CLI：没有进程时没有驻留会话。
+      const client = processManager.getExistingClient(params);
+      if (!client || client.isDisposed) return { released: [], busy: [] };
+      return await client.request(
+        tcodeProtocolMethods.sessionReleaseUnderDirectory,
+        { directory: params.directory },
+        tcodeSessionReleaseUnderDirectoryResultSchema,
+      );
+    },
+
+    async queryCommandResult(params) {
+      // 命令结果是 CLI 的事实；进程已退出时以只读方式拉起，读取持久化的命令记录。
+      const client = await getReadOnlyClient(params);
+      const result = await client.request(
+        V4_METHODS.commandsQuery,
+        commandsQueryParamsSchema.parse({ commands: [params.key] }),
+        commandsQueryResultSchema,
+      );
+      return result.results[0]?.result ?? "unknown";
+    },
+
     async setModel(params: TCodeAgentSetModelParams) {
       const startedAt = Date.now();
       const client = await getClient(params);
@@ -4840,6 +5154,8 @@ export function createTCodeAgentService(
         preferences = tcodeSessionRuntimePreferencesResultSchema.parse(
           params.resolution.preferences,
         );
+        // App 控制能力属于当前 Host 装配，不能由外部设置应答方声明。
+        preferences.appControlEnabled = Boolean(options?.resolveAppControlService?.());
       } catch (error) {
         logger.warn(undefined, "Host 返回运行时偏好格式非法", {
           ...responseContext,
@@ -5145,6 +5461,9 @@ export function createTCodeAgentService(
           // 缺席即 CLI 按旧消费者发整键 patch，并先裁到旧界——重订阅、recovery、手机
           // relay attachment 都走这一条 subscribe，所以这一处写全即可。
           ...(connection.workflowRunDeltas === true ? { workflowRunDeltas: true } : {}),
+          ...(connection.pluginDiscoveryUi && (await supportsPluginDiscoveryUi(client))
+            ? { pluginDiscoveryUi: true }
+            : {}),
           // Bug 根因：冷订阅过去只传 sessionId，CLI 只能从历史 session.path 反推
           // workspace 身份；该路径已可能被 path.resolve 改写。当前 attachment 才是权威来源。
           workspace: buildWorkspaceRef(params),
@@ -5259,10 +5578,51 @@ export function createTCodeAgentService(
           };
         }
       }
+      // 来自 UI 的同名字段永远不是授权；relay 透传的是下游握手。旧 CLI 严格校验，缺席比发送 false 安全。
+      delete envelope.pluginDiscoveryUi;
+      if (
+        envelope.type === "createSession" &&
+        envelope.payload &&
+        typeof envelope.payload === "object"
+      ) {
+        const { pluginDiscoveryToolEnabled: _untrusted, ...payload } = envelope.payload as Record<
+          string,
+          unknown
+        >;
+        envelope.payload = payload;
+      }
+      if (
+        readTrustedTCodeAgentV4Connection(params)?.pluginDiscoveryUi &&
+        (await supportsPluginDiscoveryUi(client))
+      ) {
+        // 偏好控制下一次输入的工具面；已展示的确认卡片仍可完成或跳过，避免关开关后卡住旧轮。
+        if (
+          latestAppRuntimePreferences?.pluginAutoRecommendationEnabled === true ||
+          envelope.type === "resolveInteraction"
+        ) {
+          envelope.pluginDiscoveryUi = true;
+        }
+      }
+      envelope = { ...envelope, ...coldResumeWorkspace(params) };
       const ack: CommandAck = await client.request(V4_METHODS.command, envelope, commandAckSchema);
       const resolvedInteraction = resolvedInteractionOfAck(envelope, ack);
       if (resolvedInteraction) {
         releaseResolvedInteractionMirror(params, resolvedInteraction, client);
+      }
+      if (
+        envelope.type === "forkAssistant" &&
+        envelope.sessionId &&
+        // fork 到新 worktree 已由 Host 在发送前预留目标 cwd；ACK 不能再按父目录继承并覆盖它。
+        !commandPayloadSchemas.forkAssistant.parse(envelope.payload).targetCwd &&
+        (ack.status === "accepted" || ack.status === "duplicate") &&
+        ack.result?.type === "forkAssistant"
+      ) {
+        // 正文提交不代表 Host 组织态已写入；等待归属交接再允许界面立即打开，失败可重放同一 ACK。
+        await options?.prepareForkCreation?.({
+          ...params,
+          sessionId: ack.result.sessionId,
+          parentSessionId: envelope.sessionId,
+        });
       }
       // Prompt command 在 committed TurnStarted 或 committed WorkspaceHookReviewRequested
       // 任一 authority 到达后即返回；人工审核不能占用 Host RPC，因此继续使用统一默认
@@ -5289,6 +5649,7 @@ export function createTCodeAgentService(
       if (!trusted) throw new Error("fault.attachment.connectionUntrusted");
       const client = await getClient(params);
       const wireParams = {
+        ...coldResumeWorkspace(params),
         connectionId: trusted.connectionId,
         uploadId: params.uploadId,
         sessionId: params.sessionId,
@@ -5352,6 +5713,7 @@ export function createTCodeAgentService(
         throw new Error("fault.attachment.readConnectionUntrusted");
       }
       const wireParams = v4AttachmentReadParamsSchema.parse({
+        ...coldResumeWorkspace(params),
         sessionId: params.sessionId,
         ref: params.ref,
         ...(params.target ? { target: params.target } : {}),
@@ -5372,6 +5734,7 @@ export function createTCodeAgentService(
         );
       }
       const wireParams = v4ConversationAttachmentReadParamsSchema.parse({
+        ...coldResumeWorkspace(params),
         sessionId: params.sessionId,
         ref: params.ref,
         target: params.target,
@@ -5394,6 +5757,7 @@ export function createTCodeAgentService(
         );
       }
       const wireParams = v4ConversationAttachmentStatParamsSchema.parse({
+        ...coldResumeWorkspace(params),
         sessionId: params.sessionId,
         ref: params.ref,
         target: params.target,
@@ -5414,6 +5778,7 @@ export function createTCodeAgentService(
         return { kind: "chunked" } as const;
       }
       const wireParams = v4AttachmentPreviewSourceParamsSchema.parse({
+        ...coldResumeWorkspace(params),
         sessionId: params.sessionId,
         ref: params.ref,
         ...(params.target ? { target: params.target } : {}),
@@ -5446,6 +5811,7 @@ export function createTCodeAgentService(
       return client.request(
         V4_METHODS.conversationRowsRange,
         {
+          ...coldResumeWorkspace(params),
           sessionId: params.sessionId,
           clientMode: trusted.clientMode,
           ...(params.beforeRowId !== undefined ? { beforeRowId: params.beforeRowId } : {}),
@@ -5460,7 +5826,7 @@ export function createTCodeAgentService(
       const client = await getReadOnlyClient(params);
       return client.request(
         V4_METHODS.conversationPlans,
-        { sessionId: params.sessionId },
+        { ...coldResumeWorkspace(params), sessionId: params.sessionId },
         v4ConversationPlansResultSchema,
       );
     },
@@ -5473,6 +5839,7 @@ export function createTCodeAgentService(
       return client.request(
         V4_METHODS.conversationWorkflowRunEvents,
         {
+          ...coldResumeWorkspace(params),
           sessionId: params.sessionId,
           runId: params.runId,
           ...(params.afterSequence !== undefined ? { afterSequence: params.afterSequence } : {}),
@@ -5488,6 +5855,7 @@ export function createTCodeAgentService(
       return client.request(
         V4_METHODS.conversationWorkflowRuns,
         {
+          ...coldResumeWorkspace(params),
           sessionId: params.sessionId,
           ...(params.limit !== undefined ? { limit: params.limit } : {}),
         },
@@ -5504,7 +5872,7 @@ export function createTCodeAgentService(
       const client = await getReadOnlyClient(params);
       return client.request(
         V4_METHODS.conversationWorkflowRunArtifacts,
-        { sessionId: params.sessionId, runId: params.runId },
+        { ...coldResumeWorkspace(params), sessionId: params.sessionId, runId: params.runId },
         v4ConversationWorkflowRunArtifactsResultSchema,
       );
     },
@@ -5518,6 +5886,7 @@ export function createTCodeAgentService(
       return client.request(
         V4_METHODS.conversationWorkflowRunArtifactData,
         {
+          ...coldResumeWorkspace(params),
           sessionId: params.sessionId,
           runId: params.runId,
           artifactId: params.artifactId,
@@ -5537,6 +5906,7 @@ export function createTCodeAgentService(
       return client.request(
         V4_METHODS.conversationWorkflowRunArtifactRead,
         {
+          ...coldResumeWorkspace(params),
           sessionId: params.sessionId,
           runId: params.runId,
           artifactId: params.artifactId,
@@ -5556,7 +5926,7 @@ export function createTCodeAgentService(
       const client = await getReadOnlyClient(params);
       return client.request(
         V4_METHODS.conversationWorkflowRunWorkspace,
-        { sessionId: params.sessionId, runId: params.runId },
+        { ...coldResumeWorkspace(params), sessionId: params.sessionId, runId: params.runId },
         v4ConversationWorkflowRunWorkspaceResultSchema,
       );
     },
@@ -5568,6 +5938,7 @@ export function createTCodeAgentService(
       return client.request(
         V4_METHODS.conversationWorkflowRunNodeResult,
         {
+          ...coldResumeWorkspace(params),
           sessionId: params.sessionId,
           runId: params.runId,
           siteId: params.siteId,
@@ -5611,6 +5982,7 @@ export function createTCodeAgentService(
       return client.request(
         V4_METHODS.conversationFileChanges,
         {
+          ...coldResumeWorkspace(params),
           sessionId: params.sessionId,
           target: params.target,
           baseRevision: params.baseRevision,
@@ -5625,6 +5997,7 @@ export function createTCodeAgentService(
       return client.request(
         V4_METHODS.conversationFileRewindPreview,
         {
+          ...coldResumeWorkspace(params),
           sessionId: params.sessionId,
           target: params.target,
           baseRevision: params.baseRevision,
@@ -5647,6 +6020,10 @@ export function createTCodeAgentService(
     onDynamicConversationTelemetryFact(params: TCodeAgentWorkspaceTarget) {
       return getConversationTelemetryFactEmitter(params).event;
     },
+    getContextComposition: (params) => contextComposition.getContextComposition(params),
+    getPluginMentionItems: (params) => pluginHostQueries.getPluginMentionItems(params),
+    onDynamicContextCompositionChanged: (target) => contextComposition.onDidChange(target),
+    onDynamicModelRequestMetrics: (target) => contextComposition.onModelRequestMetrics(target),
 
     onDynamicCuaPermissionObservation() {
       return cuaPermissionObservationEmitter.event;
@@ -5687,6 +6064,32 @@ export function createTCodeAgentService(
           });
         }
       }
+      // 本地 worktree 任务的 cwd 不是 workspace 目录，CLI 按 directory 冷扫描看不到它们；
+      // 从 tasks-index 精确提供 id（docs/git/worktree.md §6.6.2）。读取失败只影响这些任务的摘要。
+      let worktreeSessionIds: string[] = [];
+      if (!params.workspaceIdentity?.trim()) {
+        try {
+          worktreeSessionIds = (
+            await automationTaskIndexRepo.listTaskMetas({
+              workspacePath: params.workspacePath,
+              provider: "glm",
+            })
+          )
+            .filter((task) => Boolean(task.worktreeRoot))
+            .slice(0, MAX_LEGACY_TASK_IDS_PER_SUBSCRIBE)
+            .map((task) => task.taskId);
+        } catch (error) {
+          logger.warn(
+            undefined,
+            "读取 worktree 任务列表失败，sessions-index 不含这些任务的冷摘要",
+            {
+              error: error instanceof Error ? error.message : String(error),
+              event: "sessions_index.worktree_task_ids_read_failed",
+              workspacePath: params.workspacePath,
+            },
+          );
+        }
+      }
       const result = await client.request(
         V4_METHODS.conversationSubscribe,
         {
@@ -5694,6 +6097,7 @@ export function createTCodeAgentService(
           connectionId: connection.connectionId,
           clientMode: connection.clientMode,
           ...(legacyTaskIds.length > 0 ? { legacyTaskIds } : {}),
+          ...(worktreeSessionIds.length > 0 ? { worktreeSessionIds } : {}),
           ...(params.base ? { base: params.base } : {}),
           ...(params.visibility ? { visibility: params.visibility } : {}),
         },
@@ -5774,6 +6178,26 @@ export function createTCodeAgentService(
       return mcpTelemetryEmitter.event;
     },
 
+    onDynamicPluginStartupDegraded(params: TCodeAgentWorkspaceTarget) {
+      return (listener) => {
+        const key = resolveWorkspaceKey(params);
+        let seen: TCodeProtocolClient | undefined;
+        const accept = (client: TCodeProtocolClient) => {
+          if (client.isDisposed || !client.pluginStartupDegraded || seen === client) return;
+          seen = client;
+          listener();
+        };
+        const disposable = pluginStartupDegradedEmitter.event((event) => {
+          if (event.workspaceKey === key) accept(event.client);
+        });
+        // 先订阅再回放，覆盖预热早于 UI 挂载和手机晚接入；只读取当前工作区进程。
+        for (const runtime of processManager.listManagedProcesses()) {
+          if (resolveWorkspaceKey(runtime) === key) accept(runtime.client);
+        }
+        return disposable;
+      };
+    },
+
     // （CLI 重连重订）：进程换代直通 process manager；v4 订阅方（task-index
     // syncer 等）据此重发 subscribe——订阅活在 CLI 进程内存，换代即静默失活。
     onAgentRuntimeRestarted(listener) {
@@ -5782,6 +6206,10 @@ export function createTCodeAgentService(
 
     onAgentRuntimeLifecycle(listener: (event: TCodeAgentRuntimeLifecycleEvent) => void) {
       return processManager.onRuntimeLifecycle(listener);
+    },
+
+    onAgentRuntimeExited(listener: (event: TCodeAgentRuntimeExitedEvent) => void) {
+      return processManager.onRuntimeExited(listener);
     },
 
     async disposeWorkspace(params): Promise<void> {
@@ -5801,6 +6229,24 @@ export function createTCodeAgentService(
       // workspace/service 真 teardown。销毁 workspace emitter 会让既有 UI/task-index
       // listener 永久绑在死对象上；emitters 只由 disposeLocalState/disposeAll 释放。
       await processManager.disposeWorkspace(params);
+    },
+
+    async supportsWorktreeCwd(target) {
+      // 能力集合在 getClient 的启动屏障内写入，这里读到的是本次连接协商后的结果。
+      const client = await getClient(target);
+      return worktreeCwdClients.has(client);
+    },
+
+    async supportsExtensionInputSource(target) {
+      // 与 supportsWorktreeCwd 同一启动屏障；CLI 换代后 getClient 返回新连接，结果随之重算。
+      const client = await getClient(target);
+      return extensionInputSourceClients.has(client);
+    },
+
+    async supportsConversationQuoteComment(target) {
+      // 与 worktreeCwd 相同：能力集合在 getClient 的启动屏障内写入。
+      const client = await getClient(target);
+      return conversationQuoteCommentClients.has(client);
     },
 
     disposeAll(): void {
@@ -5838,11 +6284,18 @@ export function createTCodeAgentService(
       // desktop-attached remote Host 没有本机设置，推来的值就是选择。
       pushedDynamicWorkflowUserMode = normalizeDynamicWorkflowMode(params.mode);
       options?.forwardDynamicWorkflowUserMode?.(await resolveDynamicWorkflowUserMode());
-      await Promise.all(
-        [...activeClientsByWorkspaceKey.values()].map((entry) =>
-          enqueueDynamicWorkflowPolicySync(entry),
-        ),
-      );
+      // 修复原因：这里原先 await 每个在线 CLI 的策略应答。CLI 正忙（如在途的 readPresentation）
+      // 或还在启动时，调用迟迟不返回，renderer 的可用性快照就一直停在旧模式——用户选「关闭」后
+      // 自动化页仍显示「工作流」标签（DWG-23）。快照只由 Host 的服务端提供与用户选择算出，与 CLI
+      // 无关，所以选择记下即返回；CLI 重发仍走各自的串行链，不等它。
+      for (const entry of activeClientsByWorkspaceKey.values()) {
+        enqueueDynamicWorkflowPolicySync(entry).catch((error: unknown) => {
+          logger.warn(undefined, "动态工作流策略重发失败", {
+            workspaceKey: resolveWorkspaceKey(entry.workspace),
+            errorMessage: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }
     },
 
     async openMcpUiInstance(params) {
@@ -6236,7 +6689,53 @@ export function createTCodeAgentService(
       );
     },
   };
+  // 删除 worktree 期间拒绝其中会话的新命令与冷订阅，避免在正被删除的目录里启动 turn 或恢复会话（§8.3）。
+  const runSessionOperation = options?.runSessionOperation;
+  if (runSessionOperation) {
+    const send = service.sendConversationCommandV4.bind(service);
+    service.sendConversationCommandV4 = (params) => {
+      const sessionId = params.envelope.sessionId;
+      return sessionId
+        ? runSessionOperation(sessionTargetOf(params, sessionId), () => send(params))
+        : send(params);
+    };
+    const subscribe = service.subscribeConversationV4.bind(service);
+    service.subscribeConversationV4 = (params) =>
+      runSessionOperation(sessionTargetOf(params, params.sessionId), () => subscribe(params));
+  }
+  // 敏感设置读取不挂在 service 对象上：service 会整体登记进 ServiceCollection 并经 RPC 暴露，
+  // ProxyChannel 按属性名分派，所以只放进侧表，由 Window Host 进程内取用。
+  inProcessPluginUserOptionsReaders.set(service, {
+    readPluginUserOptions: (params) => pluginHostQueries.readPluginUserOptions(params),
+  });
   return service;
+}
+
+/**
+ * Window Host 进程内的插件 user 层设置读取（含敏感值），键是 createTCodeAgentService 返回的对象。
+ * WeakMap 条目不是任何对象的属性，RPC 的 ProxyChannel 无法按名字触达。
+ */
+const inProcessPluginUserOptionsReaders = new WeakMap<
+  ITCodeAgentService,
+  PluginUserOptionsReader
+>();
+
+/** 只由 node.ts 的 Local Host 装配调用；远端或测试替身的 agent 服务没有条目，返回 undefined。 */
+export function getInProcessPluginUserOptionsReader(
+  service: ITCodeAgentService,
+): PluginUserOptionsReader | undefined {
+  return inProcessPluginUserOptionsReaders.get(service);
+}
+
+function sessionTargetOf(
+  workspace: { workspacePath: string; workspaceIdentity?: string },
+  sessionId: string,
+): TCodeAgentSessionTarget {
+  return {
+    workspacePath: workspace.workspacePath,
+    ...(workspace.workspaceIdentity ? { workspaceIdentity: workspace.workspaceIdentity } : {}),
+    sessionId,
+  };
 }
 import { tcodeWorkspaceMcpTrustResultSchema } from "@tcode/shared";
 import { createMcpProbeTargetRegistry } from "./mcpProbeTargets.js";

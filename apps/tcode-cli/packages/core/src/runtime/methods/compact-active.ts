@@ -4,10 +4,8 @@ import {
   CompactReason,
   CompactTrigger,
   CompactTimelineStatus,
-  MAX_OUTPUT_TOKENS_FOR_SUMMARY,
   SessionEventType,
   createChildTraceContext,
-  isCoreError,
   createMessageId,
   createPartId,
   traceContextToLogContext,
@@ -28,9 +26,7 @@ import {
   estimateRuntimeEntryTokens,
   getRuntimeEntriesToSummarize,
   hasEnoughRuntimeEntriesToCompact,
-  selectCompactEntries,
   selectCompactEntriesAfterPromptTooLong,
-  selectCompactEntriesForInitialPromptTooLong,
   throwIfTurnAborted,
   isTurnCancellationError,
   isModelContextExceededError,
@@ -53,17 +49,27 @@ import {
 import { selectPersistedCompactTail } from "../helpers/compact-preservation.js";
 import {
   buildCompactSummaryRequestMessages,
+  canUseCompactSummaryTruncationFallback,
+  capCompactSummaryMaxOutputTokens,
   createCompactContextExceededFinishError,
   createCompactPromptTooLongError,
   formatCompactSummaryOrThrow,
+  isAutoCompactRetryableError,
   persistCompactTimelineEvent,
+  selectInitialCompactEntriesForActiveConversation,
 } from "./compact-active-helpers.js";
 import { runCompactSummaryModelRequest } from "./compact-summary-model-request.js";
-import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
 import { recordModelUsageFact } from "./usage-observability.js";
 import { resetProjectMemoryRecall } from "../helpers/project-memory-recall.js";
 import { createRuntimeModel } from "./runtime-model.js";
+import { supersedeContextComposition } from "../context-composition/state.js";
+import { requestCapabilityProjectionOptions } from "../helpers/runtime-provider-request-messages.js";
+import { rebuildContextPrefix } from "./context-refresh.js";
+import { applyRereadInstructionSources } from "./context.js";
+import { setReadFileStateEntry } from "../../tool/read-file-state.js";
+import { clearPromptSnapshot } from "../helpers/prompt-snapshot.js";
+import { discardPendingSessionStartContext } from "./hooks.js";
 import {
   filterOutputTokenContinuationEntries,
   preserveCanonicalContextPrefix,
@@ -307,18 +313,24 @@ async function compactActiveConversationImpl(
       };
 
       while (true) {
+        const summaryProjectionOptions = {
+          useMidConversationSystem,
+          ...requestCapabilityProjectionOptions(compactModel),
+        };
         const requestMessages = buildCompactSummaryRequestMessages(
           entriesForSummary,
           compactPrompt,
-          { useMidConversationSystem },
+          summaryProjectionOptions,
         );
         const recordableEntries = filterOutputTokenContinuationEntries(entriesForSummary);
         const recordableRequestMessages =
           recordableEntries === entriesForSummary
             ? requestMessages
-            : buildCompactSummaryRequestMessages(recordableEntries, compactPrompt, {
-                useMidConversationSystem,
-              });
+            : buildCompactSummaryRequestMessages(
+                recordableEntries,
+                compactPrompt,
+                summaryProjectionOptions,
+              );
         // Compact 曾只执行 capability projection，漏掉普通 turn 共用的聚合
         // 媒体预算；统一走模型媒体策略，避免 summary 请求绕过全局请求上限。
         const mediaPolicyProjection = projectMessagesForModelMediaPolicy(
@@ -382,6 +394,7 @@ async function compactActiveConversationImpl(
         const modelStartedAt = Date.now();
         const networkEventStartIndex = events.length;
         const compactSummaryMaxOutputTokens = capCompactSummaryMaxOutputTokens(compactModel);
+        using statusSink = this.createModelStatusSink(modelTraceContext, events);
         const compactModelRequest = {
           abortSignal: options.abortSignal,
           maxOutputTokens: compactSummaryMaxOutputTokens,
@@ -395,7 +408,7 @@ async function compactActiveConversationImpl(
             operation: "context_compaction" as const,
             operationId: compactTimeline.operationId,
           },
-          statusSink: this.createModelStatusSink(modelTraceContext, events),
+          statusSink,
           // compact 的首个真实 provider event 结束 SSE retry 资格；隐藏 partial 在
           // content block 提交前仍可丢弃并 HTTP fallback，block end 后则禁止任何重放。
           preserveProviderStreamBoundaries: true,
@@ -483,16 +496,21 @@ async function compactActiveConversationImpl(
 
       const summary = formatCompactSummaryOrThrow(this, result);
       const persistedSummary = summary;
-      const { fileRestore, leadingReminderEntries, postCompactReminderEntries } =
-        await prepareCompactRestoration(this, {
-          abortSignal: options.abortSignal,
-          traceContext: modelTraceContext,
-          model: options.model ?? compactModel,
-          activeEntries,
-          preservedEntries,
-          runtimeCompactTools,
-          agentListingTools: options.agentListingTools,
-        });
+      const {
+        fileRestore,
+        instructionReread,
+        compactSessionStart,
+        leadingReminderEntries,
+        postCompactReminderEntries,
+      } = await prepareCompactRestoration(this, {
+        abortSignal: options.abortSignal,
+        traceContext: modelTraceContext,
+        model: options.model ?? compactModel,
+        activeEntries,
+        preservedEntries,
+        runtimeCompactTools,
+        agentListingTools: options.agentListingTools,
+      });
 
       const modelCompleteEvent = this.createEvent(
         SessionEventType.ModelComplete,
@@ -609,6 +627,8 @@ async function compactActiveConversationImpl(
         events,
       );
 
+      // compaction 已提交：compact 有结果时替换还没提交的 startup / resume 结果；没有结果时保留，下一轮照常提交。
+      if (compactSessionStart.hasContext) discardPendingSessionStartContext(this);
       this.latestConversationMessageId = summaryMessageId;
       const recordablePostCompactEntries = filterOutputTokenContinuationEntries(postCompactEntries);
       this.messageHistory.replaceMessages(
@@ -620,11 +640,28 @@ async function compactActiveConversationImpl(
           : recordablePostCompactEntries,
       );
       replaceReadFileStateAfterCompact(this.readFileState, fileRestore.readFileStateEntries);
+      if (instructionReread) {
+        applyRereadInstructionSources(this, instructionReread, compactModel);
+        // MEMORY.md 的读取状态与 runtime 持有的索引一致；必须在上面的整表替换之后写入。
+        if (instructionReread.memoryIndex) {
+          setReadFileStateEntry(
+            this.readFileState,
+            instructionReread.memoryIndex.readFileStateEntry,
+          );
+        }
+      }
       resetProjectMemoryRecall(this);
+      const entries = (await clearPromptSnapshot(this, turnTraceContext))
+        ? rebuildContextPrefix(this, {
+            model: compactModel,
+            turnRequestEntries: postCompactEntries,
+          })
+        : postCompactEntries;
+      supersedeContextComposition(this, "compact");
 
       return {
         displayText: "Compacted",
-        entries: postCompactEntries,
+        entries,
         outcome: "compacted",
         tokenCount: providerPostCompactTokenCount,
       };
@@ -678,47 +715,4 @@ async function compactActiveConversationImpl(
       throw error;
     }
   }
-}
-
-function isAutoCompactRetryableError(error: unknown): boolean {
-  return isCoreError(error) ? error.retryable : true;
-}
-
-function canUseCompactSummaryTruncationFallback(trigger: CompactTrigger): boolean {
-  return trigger !== CompactTrigger.Auto && trigger !== CompactTrigger.Reactive;
-}
-
-function selectInitialCompactEntriesForActiveConversation(input: {
-  activeEntries: readonly RuntimeMessageEntry[];
-  initialPromptTooLongCause?: unknown;
-  trigger: CompactTrigger;
-  useMidConversationSystem?: boolean;
-}) {
-  const baseSelection = selectCompactEntries({
-    entries: input.activeEntries,
-    trigger: input.trigger,
-  });
-  if (input.initialPromptTooLongCause === undefined) {
-    return baseSelection;
-  }
-
-  return (
-    selectCompactEntriesForInitialPromptTooLong({
-      entries: input.activeEntries,
-      promptTooLongCause: input.initialPromptTooLongCause,
-      trigger: input.trigger,
-      useMidConversationSystem: input.useMidConversationSystem,
-    }) ?? baseSelection
-  );
-}
-
-function capCompactSummaryMaxOutputTokens(model: Model): number {
-  // Compact 是独立执行链，在这里显式选择模型上限与 summary 20K 上限中的较小值。
-  const desired = Math.min(
-    resolveNormalRequestMaxOutputTokens({
-      modelMaxOutputTokens: model.optionSpecs.maxOutputTokens.max,
-    }),
-    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
-  );
-  return Math.min(desired, model.optionSpecs.maxOutputTokens.max);
 }

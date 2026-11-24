@@ -39,9 +39,15 @@ function resolveTaskFileTreeTarget(
     return null;
   }
 
+  const targetWorkspacePath = task.cwd?.trim() || task.workspacePath;
+  const usesTaskCwd = targetWorkspacePath !== task.workspacePath;
+
   return {
-    workspacePath: task.workspacePath,
-    workspaceName: matchingTab?.label || getPathLeaf(task.workspacePath) || task.workspacePath,
+    workspacePath: targetWorkspacePath,
+    workspaceName:
+      (usesTaskCwd ? undefined : matchingTab?.label) ||
+      getPathLeaf(targetWorkspacePath) ||
+      targetWorkspacePath,
     ...(task.workspaceIdentity?.trim() ? { workspaceIdentity: task.workspaceIdentity } : {}),
     ...(matchingTab?.remoteSessionId
       ? { workspaceRemoteSessionId: matchingTab.remoteSessionId }

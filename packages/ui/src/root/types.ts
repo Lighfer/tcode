@@ -4,6 +4,7 @@ import type { IServiceAccessor } from "@tcode/services";
 import type { ReactNode } from "react";
 import type { ProjectRemoteEntryActions } from "@/project-sidebar/index.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
+import type { SettingsShareTaskTarget } from "@/conversation-share-interaction/SettingsShareManagement.js";
 
 export interface RootProps {
   services: IServiceAccessor;
@@ -55,6 +56,8 @@ export interface WorkspaceSettingsLayerProps {
   windowsWindowControlsRightPaddingPx?: number;
   captionWorkspacePath?: string | null;
   onBack?: () => void;
+  /** 设置页分享管理「跳转对话」；与 Root 层 SettingsPage 共用导航入口。 */
+  onOpenTask?: (target: SettingsShareTaskTarget) => void;
   onCreateTask?: (request?: CreateTaskRequest) => void;
   onOpenWorkspace?: () => void;
   allowOpenWorkspace?: RootProps["allowOpenWorkspace"];

@@ -23,12 +23,26 @@ export {
   systemReminderRuntimeMetadata,
   systemReminderAttachmentEntry,
 } from "./user-message-entry-metadata.js";
-export type { UserMessageAttachment } from "./user-message-entries.js";
+export type { AssistantHistoryBlock } from "./assistant-entries.js";
+export {
+  buildAssistantEntries,
+  hasAssistantReasoningContent,
+  hasOrderedAssistantHistoryBlocks,
+  withCompactGroupKey,
+  withSignedReasoningReset,
+} from "./assistant-entries.js";
+import {
+  assistantEntry,
+  cloneHistoryToolCall,
+  cloneReasoningBlock,
+  cloneTokenUsageInfo,
+} from "./assistant-entries.js";
 export {
   buildUserMessageEntries,
   isPastedInlineImageAttachment,
   promptAttachmentInputForResolvedAttachment,
   isFailedTextAttachmentPlaceholder,
+  type UserMessageAttachment,
 } from "./user-message-entries.js";
 // ============================================================
 // Message History - Maintains conversation context across turns
@@ -42,6 +56,8 @@ import {
   type TokenUsageInfo,
 } from "@tcode/contracts";
 import { parseAgentListingDelta } from "./agent-listing-metadata.js";
+import { parseEnvironmentAnnouncement } from "../context/sections/env-info.js";
+import { parseInstructionAnnouncement } from "../context/sections/instruction-files.js";
 import { SYSTEM_REMINDER_SOURCES, type SystemReminderSource } from "../system-reminder/source.js";
 
 export const INTERRUPT_MARKER_SOURCE = "interrupt_marker" as const;
@@ -314,26 +330,21 @@ export function createRuntimeAssistantEntry(
   model?: Pick<Model, "providerId" | "modelId">,
   tokens?: TokenUsageInfo,
 ): RuntimeMessageMessageEntry {
-  const reasoningBlocks = reasoning?.map((block) => cloneReasoningBlock(block)) ?? [];
-  return {
-    message: {
-      role: "assistant",
-      content:
-        reasoningBlocks.length > 0
-          ? [
-              ...reasoningBlocks,
-              ...(content.length > 0 ? [{ type: "text" as const, text: content }] : []),
-            ]
-          : content,
-      toolCalls: toolCalls?.map((toolCall) => ({
-        id: toolCall.id,
-        name: toolCall.name,
-        input: toolCall.input,
-      })),
-      ...(model ? { providerId: model.providerId, modelId: model.modelId } : {}),
-    },
-    ...(tokens ? { tokens: cloneTokenUsageInfo(tokens) } : {}),
-  };
+  // 旧条目不带 blockIndex。修复原因：非流式结果会在原对象上给 reasoning 编号，原样复制会让旧条目
+  // 部分带序号，只有思考块时还会被请求投影当成有序条目。
+  const reasoningBlocks =
+    reasoning?.map(({ blockIndex: _blockIndex, ...block }) => cloneReasoningBlock(block)) ?? [];
+  return assistantEntry(
+    reasoningBlocks.length > 0
+      ? [
+          ...reasoningBlocks,
+          ...(content.length > 0 ? [{ type: "text" as const, text: content }] : []),
+        ]
+      : content,
+    toolCalls?.map(cloneHistoryToolCall),
+    model,
+    tokens,
+  );
 }
 
 export function createRuntimeToolResultEntry(
@@ -402,25 +413,21 @@ export function invalidateRuntimeTokenUsage(tokens: TokenUsageInfo): TokenUsageI
   };
 }
 
-function cloneTokenUsageInfo(tokens: TokenUsageInfo): TokenUsageInfo {
-  return {
-    ...tokens,
-    cache: { ...tokens.cache },
-  };
-}
-
 export function cloneRuntimeMessageMetadata(
   metadata: RuntimeMessageMetadata | undefined,
 ): RuntimeMessageMetadata | undefined {
   if (!metadata) return undefined;
-  const { agentListingDelta, environment, ...rest } = metadata;
+  const { agentListingDelta, environment, instructions, ...rest } = metadata;
   const delta = parseAgentListingDelta(agentListingDelta);
   const announcement =
     metadata.source === "environment" ? parseEnvironmentAnnouncement(environment) : undefined;
+  const instructionAnnouncement =
+    metadata.source === "context_prefix" ? parseInstructionAnnouncement(instructions) : undefined;
   return {
     ...rest,
     ...(delta ? { agentListingDelta: delta } : {}),
     ...(announcement ? { environment: announcement } : {}),
+    ...(instructionAnnouncement ? { instructions: instructionAnnouncement } : {}),
   };
 }
 
@@ -462,14 +469,8 @@ export function cloneModelInputMessage(message: ModelInputMessage): ModelInputMe
   if (message.isError !== undefined) next.isError = message.isError;
   if (message.providerId) next.providerId = message.providerId;
   if (message.modelId) next.modelId = message.modelId;
+  if (message.signedReasoningReset) next.signedReasoningReset = true;
   return next;
-}
-
-function cloneReasoningBlock(block: ReasoningContentInput): ReasoningContentInput {
-  return {
-    ...block,
-    providerOptions: block.providerOptions ? { ...block.providerOptions } : undefined,
-  };
 }
 
 export function cloneModelMessageContent(content: ModelMessageContent): ModelMessageContent {
@@ -494,4 +495,3 @@ function cloneModelMessageContentBlock(block: ModelMessageContentBlock): ModelMe
 export function createMessageHistory(): MessageHistory {
   return new MessageHistoryImpl();
 }
-import { parseEnvironmentAnnouncement } from "../context/sections/env-info.js";

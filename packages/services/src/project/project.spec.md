@@ -62,7 +62,7 @@ Host 在会话命令信封上附带 `context.projectName`，只含会话当前�
 
 旧 Renderer 的工作区草稿尚未选择项目时，首次读取所属 Host 的项目树后，只在目录唯一匹配时选择该项目；多个匹配或没有匹配保持未归类。先将旧正文和配置迁移到空的目标 scope，再挂载该项目 Composer，不能在用户输入后用迟到查询覆盖。明确选择“不关联项目”后不再自动归类。保留原已存在的目标草稿，不覆盖另一份编辑内容。
 
-新增测试全部位于 .agent-runtime/zcode-3.16.2/qa。覆盖合成旧库迁移、空设置、重复目录/同名项目、相同 cwd 不同身份、移动、重试、改名、目录失效/权限、旧会话 cwd、备份/回滚/重入与并发。桌面连续链路、Web 恢复链路及新旧远端分别验证，不能用本地结果代替远端和其他操作系统。
+项目行为回归测试随仓库源码提交（位于对应包的单元测试与集成测试目录），临时驱动真实客户端的验证脚本与隔离运行数据置于 .agent-runtime/ 目录。覆盖合成旧库迁移、空设置、重复目录/同名项目、相同 cwd 不同身份、移动、重试、改名、目录失效/权限、旧会话 cwd、备份/回滚/重入与并发。桌面连续链路、Web 恢复链路及新旧远端分别验证，不能用本地结果代替远端和其他操作系统。
 
 项目编辑器切到目录选择时复用同一弹窗的嵌入区域，不在带变换和裁剪的弹窗中再放全屏遮罩。表单保留未提交的名称及目录；取消或 Escape 先返回编辑器，确认由目录浏览器自己的加载状态和当前路径裁决。读取失败期间不能确认旧路径。路径、列表和底部操作在窄屏及短窗口中均可操作；父目录计算兼容 Windows 盘符、UNC 共享根与 POSIX 根。编辑及目录选择两个状态的关闭标签均随界面语言切换。
 
@@ -92,3 +92,10 @@ Host 在会话命令信封上附带 `context.projectName`，只含会话当前�
 - 远端身份适配完整转发恢复命令并为返回roots补当前真实authority；项目数据命令在此代理直接以`project.data-local-only`拒绝，不路由到控制端数据端口。
 
 目录清理逐cwd路由到各自实际已有Agent；每目录先获取checkpoint目录外侧共享资源锁，再请求CLI检查/清记忆，成功后计量并删manifest目录，finally释放。具体顺序及测试见git/gitCheckpoint.spec.md。
+
+## 受管 Worktree 任务放置、清理路由与归档暂停联动
+
+- 受管 worktree 任务保持 `workspacePath` 为所属项目主目录，执行目录 `cwd`（与 `workspacePath` 不同时返回）及 `worktreeRoot` 记录于任务行；已有 `worktreeRoot` 的任务禁止通过 `moveTask` 移动到其他项目（`project.worktree-task-immovable`）。
+- 永久清理（`ProjectDataPort.purgeSessions`）按任务所属 `workspacePath` 而非 `cwd` 分组交由对应项目进程执行，避免 worktree 会话落入管理面进程而漏删运行中校验或破坏索引。
+- 同工作区 fork 在首次预留与摄入时继承父任务的 `cwd`、`worktreeRoot` 与 `additionalDirectories`。
+- 归档同步联动：在归档写事务内同步调用 `pauseAutomationsForArchivedTask` 暂停同 `workspace_key` 上绑定该任务的 `active` 且 `enabled` 定时任务；历史归档不追溯，取消归档不恢复调度。

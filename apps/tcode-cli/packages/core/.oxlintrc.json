@@ -355,19 +355,6 @@
       }
     },
     {
-      "files": ["src/tool/handlers/read-session-context.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 425,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/tool/handlers/read.ts"],
       "rules": {
         "max-lines": [

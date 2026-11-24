@@ -13,6 +13,7 @@ export async function cleanupProtocolRuntime(options: {
   /** 保留旧装配兼容；此层不以deadline替代资源完成。 */
   deadlineAt?: number;
   server?: Pick<TCodeProtocolAgentServer, "shutdown" | "disposeProjections">;
+  pluginPreparation?: { dispose(): Promise<void> | void };
   processResourceSampler?: Pick<TCodeProcessResourceSampler, "stop">;
   mcpTelemetryTracker?: Pick<McpTelemetryTracker, "stop">;
   nodeReplBrowserBroker?: Pick<NodeReplBrowserBroker, "close">;
@@ -48,6 +49,7 @@ export async function cleanupProtocolRuntime(options: {
   // Server失败说明所属工作仍可能借用共享资源，不能继续关MCP或数据库。
   await step("sessions", () => options.server?.shutdown());
   await phase([
+    ["plugin_preparation", () => options.pluginPreparation?.dispose()],
     ["projections", () => options.server?.disposeProjections()],
     ["node_repl_browser_broker", () => options.nodeReplBrowserBroker?.close()],
     ["mcp", () => options.mcpPort?.close()],

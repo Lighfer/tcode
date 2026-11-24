@@ -7,36 +7,34 @@ import {
   type DragEndEvent,
   type Modifier,
 } from "@dnd-kit/core";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { memo, useCallback, useMemo, useState, type CSSProperties } from "react";
-import {
-  TID_V4_QUEUE,
-  TID_V4_QUEUE_ITEM,
-  TID_V4_QUEUE_ITEM_DELETE,
-  TID_V4_QUEUE_ITEM_EDIT,
-  TID_V4_QUEUE_ITEM_SEND_NOW,
-  TID_V4_QUEUE_PAUSED_BANNER,
-  TID_V4_QUEUE_RESUME,
-  testId,
-} from "@tcode/shared";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { memo, useCallback, useMemo, useState } from "react";
+import { TID_V4_QUEUE, TID_V4_QUEUE_PAUSED_BANNER, TID_V4_QUEUE_RESUME } from "@tcode/shared";
 import type { QueueState } from "@tcode/shared/tcode-protocol-v4";
-import { ArrowUpFromLine, GripVertical, PencilIcon, Trash2Icon } from "lucide-react";
-import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
-import { runUserAction, runUserActionAsync } from "@/lib/userActionTelemetry.js";
-import { followupFallbackMessageKey } from "@/v4/composer/followupDelivery.js";
+import { runUserActionAsync } from "@/lib/userActionTelemetry.js";
+import { QueueRow, type QueueItem } from "@/v4/ConversationQueueRow.js";
 
-interface ConversationQueuePanelProps {
+export interface ConversationQueuePanelProps {
   queue: QueueState;
   /** 删除队列项（deleteQueueItem command）。 */
   onDeleteItem?: (queueItemId: string) => void;
-  /** 撤回队列项到发起端 composer；权威删除成功后才恢复草稿。 */
+  /** 在底部 composer 编辑该项：先冻结（lockQueueItemEdit），accepted 后进入编辑态。 */
   onEditItem?: (queueItemId: string) => Promise<void> | void;
-  /** 正在等待 delete ACK / composer restore 的目标项；仅锁该 row。 */
+  /** 正在等待 lock ACK 的目标项；仅锁该 row。 */
   pendingEditQueueItemId?: string | null;
+  /** 本窗口编辑器 id：区分冻结锁属于本端（「正在下方编辑」）还是其他窗口/设备。 */
+  editorId?: string;
+  /** 本端编辑态正在编辑的队列项（无编辑态为 null）；「本端锁」只属于这一项。 */
+  activeEditQueueItemId?: string | null;
+  /** 本端编辑态的锁是否已在投影中确认。 */
+  activeEditLockConfirmed?: boolean;
+  /** 其他窗口或设备持有锁时手动「解除」（发起端离线后不靠超时释放）。 */
+  onReleaseEditLock?: (queueItemId: string) => void;
+  /** 点击本端的「正在下方编辑」占位：只聚焦输入框。 */
+  onFocusEditInComposer?: () => void;
   /** 立即发送队列项（sendQueuedNow command，stop 当前 + 消费该项）。 */
   onSendNow?: (queueItemId: string) => void;
   /** 拖拽排序项（reorderQueueItem，移动到锚点前；null=队尾）。 */
@@ -45,7 +43,23 @@ interface ConversationQueuePanelProps {
   onResume?: () => Promise<void> | void;
 }
 
-type QueueItem = QueueState["items"][number];
+/**
+ * 编辑锁归属（docs/ui/composer-edit-mode.md「锁的释放」）：本端锁 = editorId 相同且本地编辑态正在编辑该项。
+ * Bug 根因：
+ * - lock ACK 可能早于 editLock 投影；只看投影时，该行会先回到普通行再变成占位。投影确认前以本端编辑态为准。
+ * - 曾只按 editorId 判定本端，刷新后遗留锁的自动释放失败时，该行只有聚焦按钮、没有「解除」，队首一直冻结。
+ *   没有本地编辑态的锁一律按其他端显示，带「解除」入口。
+ */
+function resolveEditLockOwner(
+  item: QueueItem,
+  editorId: string | undefined,
+  activeEditQueueItemId: string | null,
+  activeEditLockConfirmed: boolean,
+): "self" | "other" | null {
+  const editingHere = activeEditQueueItemId === item.queueItemId;
+  if (!item.editLock) return editingHere && !activeEditLockConfirmed ? "self" : null;
+  return editingHere && item.editLock.editorId === editorId ? "self" : "other";
+}
 
 interface V4QueueReorderAnchor {
   beforeQueueItemId: string | null;
@@ -85,204 +99,26 @@ function resolveV4QueueReorderAnchor(
   };
 }
 
-const restrictQueueDragToPanel: Modifier = ({
-  transform,
-  draggingNodeRect,
-  activeNodeRect,
-  containerNodeRect,
-  windowRect,
-}) => {
-  const nodeRect = draggingNodeRect ?? activeNodeRect;
-  const boundaryRect = containerNodeRect ?? windowRect;
-  if (!nodeRect || !boundaryRect) {
+const restrictQueueDragToPanel: Modifier = ({ transform, draggingNodeRect, containerNodeRect }) => {
+  if (!draggingNodeRect || !containerNodeRect) {
     return {
       ...transform,
       x: 0,
+      scaleX: 1,
+      scaleY: 1,
     };
   }
 
-  const minY = boundaryRect.top - nodeRect.top;
-  const maxY = boundaryRect.bottom - nodeRect.bottom;
+  const minY = containerNodeRect.top - draggingNodeRect.top;
+  const maxY = containerNodeRect.bottom - draggingNodeRect.bottom;
   return {
     ...transform,
     x: 0,
     y: Math.min(Math.max(transform.y, minY), maxY),
+    scaleX: 1,
+    scaleY: 1,
   };
 };
-
-interface QueueRowProps {
-  item: QueueItem;
-  index: number;
-  intl: ReturnType<typeof useTCodeIntl>["intl"];
-  sortable: boolean;
-  onDeleteItem?: (queueItemId: string) => void;
-  onEditItem?: (queueItemId: string) => Promise<void> | void;
-  editPending: boolean;
-  onSendNow?: (queueItemId: string) => void;
-}
-
-const QueueRow = memo(function QueueRow({
-  item,
-  index,
-  intl,
-  sortable,
-  onDeleteItem,
-  onEditItem,
-  onSendNow,
-  editPending,
-}: QueueRowProps) {
-  const dispatchLocked = item.dispatch.state !== "queued";
-  const rowLocked = dispatchLocked || editPending;
-  const isCompact = item.kind === "compact";
-  const {
-    attributes,
-    isDragging,
-    listeners,
-    setActivatorNodeRef,
-    setNodeRef,
-    transform,
-    transition,
-  } = useSortable({
-    disabled: !sortable || rowLocked,
-    id: item.queueItemId,
-  });
-
-  const style = useMemo<CSSProperties>(
-    () => ({
-      transform: CSS.Transform.toString(
-        transform
-          ? {
-              ...transform,
-              // dnd-kit 排序时会按 over 节点尺寸附带 scale；
-              // 队列行是固定触控目标，缩放会让拖拽中的按钮和文本短暂变形。
-              scaleX: 1,
-              scaleY: 1,
-            }
-          : null,
-      ),
-      transition,
-      zIndex: isDragging ? 10 : undefined,
-    }),
-    [isDragging, transition, transform],
-  );
-  return (
-    <li
-      ref={setNodeRef}
-      data-testid={testId(TID_V4_QUEUE_ITEM, item.queueItemId)}
-      data-queue-item-id={item.queueItemId}
-      data-index={index}
-      data-kind={item.kind}
-      data-dispatch-state={item.dispatch.state}
-      data-edit-pending={editPending ? "true" : "false"}
-      className={cn(
-        "relative flex items-center gap-2 rounded-xl px-1.5 py-1 pr-1 transition-colors hover:bg-hover/30",
-        isDragging ? "bg-hover/40 shadow-sm" : null,
-        editPending ? "opacity-60" : null,
-      )}
-      style={style}
-    >
-      <ControlHintTooltip title={intl.formatMessage({ id: "chat.queue.drag" })}>
-        <Button
-          ref={setActivatorNodeRef}
-          type="button"
-          variant="ghost"
-          size="icon-md"
-          data-v4-queue-drag-handle="true"
-          data-queue-item-id={item.queueItemId}
-          aria-label={intl.formatMessage({ id: "chat.queue.drag" })}
-          className="shrink-0 cursor-grab touch-none text-foreground-subtlest active:cursor-grabbing"
-          disabled={rowLocked}
-          {...attributes}
-          {...listeners}
-        >
-          <GripVertical className="size-4" />
-        </Button>
-      </ControlHintTooltip>
-      <span
-        className={cn(
-          "flex min-w-0 flex-1 items-center gap-2 truncate text-ui-base text-foreground",
-          isCompact ? "font-mono" : null,
-        )}
-        title={item.text}
-      >
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate">{isCompact ? "/compact" : item.text}</span>
-          {item.delivery.fallbackReasonCode ? (
-            <span
-              data-followup-fallback={item.delivery.fallbackReasonCode}
-              className="truncate text-ui-caption text-foreground-subtle"
-              title={intl.formatMessage({
-                id: followupFallbackMessageKey(item.delivery.fallbackReasonCode),
-              })}
-            >
-              {intl.formatMessage({
-                id: followupFallbackMessageKey(item.delivery.fallbackReasonCode),
-              })}
-            </span>
-          ) : null}
-        </span>
-      </span>
-      {onSendNow ? (
-        <Button
-          type="button"
-          variant="secondary"
-          size="default"
-          data-icon="inline-start"
-          data-testid={testId(TID_V4_QUEUE_ITEM_SEND_NOW, item.queueItemId)}
-          data-queue-item-id={item.queueItemId}
-          disabled={rowLocked}
-          onClick={() =>
-            runUserAction({
-              input: {
-                featureId: "conversation.queue.item",
-                action: "send_now",
-                trigger: "button",
-              },
-              operation: () => onSendNow(item.queueItemId),
-              completed: { resultSource: "optimistic_projection" },
-              failureStage: "queue_send_now",
-            })
-          }
-        >
-          <ArrowUpFromLine className="size-3.5" />
-          {intl.formatMessage({ id: isCompact ? "chat.queue.runNow" : "chat.queue.sendNow" })}
-        </Button>
-      ) : null}
-      {onEditItem && !isCompact ? (
-        <ControlHintTooltip title={intl.formatMessage({ id: "chat.queue.edit" })}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-md"
-            data-testid={testId(TID_V4_QUEUE_ITEM_EDIT, item.queueItemId)}
-            data-queue-item-id={item.queueItemId}
-            aria-label={intl.formatMessage({ id: "chat.queue.edit" })}
-            disabled={rowLocked}
-            onClick={() => void onEditItem(item.queueItemId)}
-          >
-            <PencilIcon className="size-4" />
-          </Button>
-        </ControlHintTooltip>
-      ) : null}
-      {onDeleteItem ? (
-        <ControlHintTooltip title={intl.formatMessage({ id: "chat.queue.remove" })}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-md"
-            data-testid={testId(TID_V4_QUEUE_ITEM_DELETE, item.queueItemId)}
-            data-queue-item-id={item.queueItemId}
-            aria-label={intl.formatMessage({ id: "chat.queue.remove" })}
-            disabled={rowLocked}
-            onClick={() => onDeleteItem(item.queueItemId)}
-          >
-            <Trash2Icon className="size-4" />
-          </Button>
-        </ControlHintTooltip>
-      ) : null}
-    </li>
-  );
-});
 
 /**
  * 竖切 queue 面板：渲染 projection.queue.items + 单项删除入口。
@@ -293,6 +129,11 @@ function ConversationQueuePanelImpl({
   onDeleteItem,
   onEditItem,
   pendingEditQueueItemId = null,
+  editorId,
+  activeEditQueueItemId = null,
+  activeEditLockConfirmed = false,
+  onReleaseEditLock,
+  onFocusEditInComposer,
   onSendNow,
   onMoveItem,
   onResume,
@@ -396,6 +237,14 @@ function ConversationQueuePanelImpl({
                 onEditItem={onEditItem}
                 onSendNow={onSendNow}
                 editPending={pendingEditQueueItemId === item.queueItemId}
+                editLockOwner={resolveEditLockOwner(
+                  item,
+                  editorId,
+                  activeEditQueueItemId,
+                  activeEditLockConfirmed,
+                )}
+                onReleaseEditLock={onReleaseEditLock}
+                onFocusEditInComposer={onFocusEditInComposer}
               />
             ))}
           </ul>

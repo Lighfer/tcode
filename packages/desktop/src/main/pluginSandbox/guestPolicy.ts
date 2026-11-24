@@ -233,3 +233,36 @@ function isAllowedNavigation(url: string, allowedOrigins: Set<string>): boolean 
     return false;
   }
 }
+
+/**
+ * 停止已挂载的沙箱 guest：先完成 `about:blank` 导航再关闭实例，确保页面存储写入在销毁前中止。
+ */
+export function stopPluginSandboxGuest(
+  guest: WebContents,
+  stopping: WeakMap<WebContents, Promise<void>>,
+): Promise<void> {
+  if (guest.isDestroyed()) return Promise.resolve();
+  const existing = stopping.get(guest);
+  if (existing) return existing;
+  // Electron 41 的 attached guest.close 只销毁包装对象，iframe 仍可写存储。
+  // 先完成原生空白页导航，真正移除旧文档；不用 destroyed 或延时猜测页面已经停止。
+  const stopped = Promise.resolve().then(async () => {
+    if (guest.isDestroyed()) return;
+    const allowUnload = (event: { preventDefault(): void }) => event.preventDefault();
+    guest.on("will-prevent-unload", allowUnload);
+    try {
+      await guest.loadURL("about:blank");
+    } catch (error) {
+      // Renderer 移除 webview / owner 关闭时会中止导航，此时实际文档已释放。
+      if (!guest.isDestroyed()) throw error;
+    } finally {
+      guest.removeListener("will-prevent-unload", allowUnload);
+    }
+    if (guest.isDestroyed()) return;
+    const destroyed = new Promise<void>((resolve) => guest.once("destroyed", resolve));
+    guest.close({ waitForBeforeUnload: false });
+    await destroyed;
+  });
+  stopping.set(guest, stopped);
+  return stopped;
+}

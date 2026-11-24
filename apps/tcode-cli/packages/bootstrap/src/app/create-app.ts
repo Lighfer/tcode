@@ -1,15 +1,18 @@
 import { resolveMcpNodeFallbackProvider } from "./mcp-node-fallback.js";
-import { decodePromptAttachmentDataUrl } from "./prompt-attachment-data-url.js";
 import { startAppWorkflowQuotaAutoResume } from "./dynamic-workflow-quota-resume.js";
 import { loadAppSubagentProfiles } from "./subagent-profiles.js";
 import { subagentProfilesFromSnapshot } from "../subagent-runtime-config.js";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   createInMemorySessionEventStore,
   createNodeToolArtifactStore,
 } from "@tcode/adapters/storage";
 import { createNodeLoggerFactory } from "@tcode/adapters/logging";
-import { createConfig, resolvePath } from "@tcode/adapters/config";
+import {
+  createConfigWithPluginMigrations,
+  resolvePath,
+  resolveWorkspaceHookTrustIdentityForWorkspace,
+} from "@tcode/adapters/config";
 import {
   createNodeExecutionAdapter,
   resolveEffectiveBashShellSelection,
@@ -40,13 +43,8 @@ import {
   createSessionId,
   createSessionEvent,
   type ExecutionShellSelection,
-  type MessageId,
 } from "@tcode/contracts";
 import { isRemoteWorkspaceIdentity, resolveTCodeRuntimeEnv } from "@tcode/shared";
-import {
-  TCODE_ATTACHMENT_FAULT_CODES,
-  TCodeAttachmentFaultError,
-} from "@tcode/shared/tcode-protocol-v4";
 
 import { createModelAdapter } from "../model-factory.js";
 import { StartupTimer, startupNow } from "../startup-logging.js";
@@ -63,7 +61,11 @@ import {
   resolveEffectiveLocale,
   resolveEffectiveConfigResult,
 } from "./app-config-options.js";
-import { getCliStorageRoot, getModelIoDir } from "./paths.js";
+import { getCliStorageRoot, getModelIoDir, getSubagentOutputRootDir } from "./paths.js";
+import { OFFICIAL_VISUALIZE_PLUGIN_ID } from "./official-plugin-definitions.js";
+import { createPromptAttachmentAccess } from "./prompt-attachment-access.js";
+import { setupStandaloneSessionControl } from "./standalone-session-control.js";
+import type { CliSessionControlRuntime } from "../cli-session-control/index.js";
 import { prepareAppProjectIdentity } from "./project-identity.js";
 import { openStartupSessionStore, readSessionModelSelection } from "./session-store.js";
 import { createWorkflowFacade } from "./workflow-facade.js";
@@ -124,12 +126,22 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
   const sessionId = options.sessionId ?? createSessionId();
   const traceContext = options.traceContext ?? createRootTraceContext({ sessionId });
   const workingDirectory = resolve(options.runtimeConfig?.workingDirectory ?? process.cwd());
+  // Hook Trust identity（D23）：受管 worktree 归一为源仓库路径，snapshot 与 Trust record 共用该键。
+  // createConfig 是同步函数，resolver 要异步读取 .git 链接，所以在这里先算好再传入。
+  const workspaceHookTrustIdentity = await resolveWorkspaceHookTrustIdentityForWorkspace({
+    workspacePath: workingDirectory,
+    ...(options.runtimeConfig?.memory?.workspaceIdentity?.trim()
+      ? { workspaceIdentity: options.runtimeConfig.memory.workspaceIdentity.trim() }
+      : {}),
+    ...(options.env ? { env: options.env } : {}),
+  });
   const configResult = resolveEffectiveConfigResult(
-    createConfig({
+    await createConfigWithPluginMigrations({
       env: options.env,
       projectConfigPath: options.projectConfigPath,
       workingDirectory,
       workspaceIdentity: options.runtimeConfig?.memory?.workspaceIdentity,
+      workspaceHookTrustIdentity,
       skipUserConfig: options.skipUserConfig,
       userConfigPath: options.userConfigPath,
       cliOverrides: createConfigCliOverrides(options),
@@ -170,6 +182,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
   let nodeReplBrowserBroker: NodeReplBrowserBroker | undefined;
   let ownedNodeReplBrowserBroker: NodeReplBrowserBroker | undefined;
   let providerModelRuntime: ApiProviderModelRuntime | undefined;
+  let standaloneSessionControl: CliSessionControlRuntime | undefined;
   const startupCleanup = createStartupResourceCleanup(sessionId, logger);
   startupCleanup.resource("model_telemetry", () => modelTelemetry.shutdown());
   try {
@@ -188,7 +201,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         traceContext,
       });
     const tcodeSubagentProfiles = tcodeSubagentProfileOutcome.profiles;
-    const pluginOutcome = resolveStartupPlugins({
+    const pluginOutcome = await resolveStartupPlugins({
       cliStorageRoot,
       configResult,
       env: options.env,
@@ -226,11 +239,42 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       (await openStartupSessionStore(configResult, startupTimer, options.env));
     if (ownsSessionStore && "close" in sessionStore && typeof sessionStore.close === "function")
       startupCleanup.store(sessionStore.close.bind(sessionStore));
+    // 独立 CLI/TUI 同样登记持有关系，其他 App 进程不能把未加载误判为全局空闲。
+    if (ownsSessionStore) await sessionStore.registerSessionRuntime?.(sessionId);
+    let sessionControl = options.sessionControl;
+    let standaloneRootProvenance: "new-independent-root" | "unverified-history" =
+      "unverified-history";
+    if (options.standaloneSessionControl) {
+      const standalone = await setupStandaloneSessionControl({
+        options,
+        sessionId,
+        sessionStore,
+        workingDirectory,
+        createApp: createTCodeApp,
+      });
+      standaloneSessionControl = standalone.runtime;
+      sessionControl = standalone.binding;
+      standaloneRootProvenance = standalone.provenance;
+      startupCleanup.owner("standalone_session_control", () => standaloneSessionControl?.close());
+    }
+    // 优先使用从 .git worktree 链接实测到的源仓库路径；仅当 worktree 已从磁盘删除导致
+    // resolver 回落到 workingDirectory 时，才采用经 Host/协议校验过的 runtimeConfig.projectDirectory。
+    const fallbackProjectDirectory = options.runtimeConfig?.projectDirectory?.trim()
+      ? resolve(options.runtimeConfig.projectDirectory.trim())
+      : undefined;
+    const projectDirectory = !options.runtimeConfig?.memory?.workspaceIdentity?.trim()
+      ? workspaceHookTrustIdentity !== workingDirectory
+        ? workspaceHookTrustIdentity
+        : fallbackProjectDirectory && fallbackProjectDirectory !== workingDirectory
+          ? fallbackProjectDirectory
+          : undefined
+      : undefined;
     const { projectID, persistedMode, localSettingStore, inputHistoryStore } =
       await prepareAppProjectIdentity({
         sessionStore,
         sessionId,
         workingDirectory,
+        ...(projectDirectory ? { projectDirectory } : {}),
         options,
       });
     let { configuredMcpServers, runtimeConfig, untrustedProjectMcpServers } =
@@ -245,12 +289,21 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         pluginRuntimeFeatures,
         builtInSubagentModelSelectionOverrides:
           tcodeSubagentProfileOutcome.builtInModelSelectionOverrides,
-        subagentOutputRootDir: join(cliStorageRoot, "agents"),
+        subagentOutputRootDir: getSubagentOutputRootDir(cliStorageRoot),
         subagentProfiles,
         storageRoot,
         workingDirectory,
         workspaceIdentity: options.runtimeConfig?.memory?.workspaceIdentity,
       });
+    if (
+      !pluginOutcome.plugins.some(
+        (plugin) => plugin.id === OFFICIAL_VISUALIZE_PLUGIN_ID && plugin.enabled,
+      )
+    ) {
+      runtimeConfig.genUiOutputRoot = undefined;
+    }
+    if (projectDirectory) runtimeConfig.projectDirectory = projectDirectory;
+    if (options.workspaceKey) runtimeConfig.workspaceKey = options.workspaceKey;
     const browserControlPort = options.browserControlPort;
     ({
       broker: nodeReplBrowserBroker,
@@ -284,6 +337,10 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       policy: options.workspaceHookPolicy,
       policyProvider: options.workspaceHookPolicyProvider,
       reviewHost: options.workspaceHookReviewHost,
+      ...(options.env ? { env: options.env } : {}),
+      workspaceKey:
+        options.workspaceKey ??
+        (options.runtimeConfig?.memory?.workspaceIdentity?.trim() || workingDirectory),
       workspaceHookTrustEnabled: options.workspaceHookTrustEnabled,
       runtimeRoot: configResult.sources.project.workspaceHookRuntimeRoot ?? {
         // Fallback 只在 config-factory 未导出时生效（理论上不会发生）。
@@ -637,6 +694,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
               submitPort,
               submitProfile,
               escalatePort,
+              webSearchBudgetPort,
               modelRequestAdmission,
             }) =>
               createScriptWorkflowAgentRuntime({
@@ -717,6 +775,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
                 // 就是 core 侧的注册门。恒传（端口在 run service 里恒被构造），不做 opt-in——
                 // 最可能撞上未预见之墙的 actor 恰是作者没标记的那一个。
                 workflowEscalatePort: escalatePort,
+                // 每个 ask 的 WebSearch 预算：同为 actor 会话的控制面，恒传。
+                webSearchBudget: webSearchBudgetPort,
                 // 请求级准入端口：driver 在治理器在场时给出，runner 每次尝试先过闸门。
                 ...(modelRequestAdmission === undefined ? {} : { modelRequestAdmission }),
               }),
@@ -872,9 +932,11 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       dynamicWorkflowRunPort,
       dynamicWorkflowSnippetPort,
       modelCatalogPort,
+      sessionControl,
       automationPort: options.automationPort,
       offPeakPort: options.offPeakPort,
       topicResourcePort: options.topicResourcePort,
+      pluginDiscoveryPort: options.pluginDiscoveryPort,
       appVersion,
       traceContext,
     });
@@ -1013,44 +1075,14 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     });
 
     const closeSession = sessionFacade.close;
-    const resolvePromptAttachment = async (input: {
-      ref: string;
-      mime: string;
-      messageId?: string;
-      attachmentIndex?: number;
-    }): Promise<{ ref: string; mediaType: string; artifactUri?: string }> => {
-      let ref = input.ref;
-      let mediaType = input.mime;
-      let artifactUri: string | undefined;
-      if (input.messageId && input.attachmentIndex !== undefined) {
-        // 预览单个附件曾通过 messages() 解码整段会话；长会话会同步扫描
-        // 所有 parts，且无关坏行也会让目标预览失败。按 session/message 定点读取即可。
-        const persistedMessage = await sessionStore.messageWithParts({
-          sessionID: sessionId,
-          messageID: input.messageId as MessageId,
-        });
-        const persistedAttachment = persistedMessage?.parts.filter((part) => part.type === "file")[
-          input.attachmentIndex
-        ];
-        if (persistedAttachment?.type === "file") {
-          mediaType = persistedAttachment.mime;
-          // live row 的 ref 仍是原始路径；如果直接读取，源文件删除或覆盖后
-          // 热态预览会和冷恢复 artifact 不一致。同一 message/index 必须优先取不可变副本。
-          artifactUri =
-            persistedAttachment.metadata?.artifactUri ??
-            (persistedAttachment.url.startsWith("tcode-artifact://")
-              ? persistedAttachment.url
-              : undefined);
-          ref =
-            artifactUri ??
-            (!persistedAttachment.url.startsWith("data:") ? persistedAttachment.url : input.ref);
-        }
-        // message row 会先于后续 FilePart 逐条落库；目标 part 尚未可见时仍应
-        // 使用已经由当前 projection 授权的 input.ref，不能制造短暂的预览失败窗口。
-      }
-      return { ref, mediaType, ...(artifactUri ? { artifactUri } : {}) };
-    };
-    return {
+    const attachmentAccess = createPromptAttachmentAccess({
+      artifactStore,
+      fileSystemPort,
+      sessionId,
+      sessionStore,
+      traceContext,
+    });
+    const app: TCodeApp = {
       sessionId,
       traceId: traceContext.traceId,
       runtime,
@@ -1131,115 +1163,15 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         mcpPort?.refreshWorkspaceTrustAdmission?.() ?? Promise.resolve(),
       setModelIoFullRetentionEnabled: (enabled) =>
         modelAdapter.setModelIoFullRetentionEnabled(enabled),
-      readToolResultArtifact: (uri) =>
-        artifactStore.readToolResultArtifact({ uri, trace: traceContext }),
-      // wire/staging 全程是 decoded chunk；只有完整 checksum commit 后才在
-      // CLI 进程内恢复既有 data-URL artifact 形态，保持 provider 读取链兼容。
-      writePromptAttachment: async (input) => {
-        const artifact = await artifactStore.writeToolResultArtifact({
-          content: `data:${input.mime};base64,${Buffer.from(input.bytes).toString("base64")}`,
-          contentType: "text/plain",
-          retention: "session",
-          sessionId,
-          toolCallId: `prompt-attachment-upload-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
-          toolName: "prompt-attachment:upload",
-          trace: traceContext,
-        });
-        if (
-          input.mime.startsWith("image/") ||
-          input.mime.startsWith("video/") ||
-          input.mime.split(";", 1)[0]?.trim().toLowerCase() === "application/pdf"
-        ) {
-          // 派生媒体只是可重建缓存；真实 IO 失败不破坏 durable data URL，最终请求投影会再次 ensure。
-          void artifactStore
-            .primeMediaAttachmentPath?.({
-              bytes: input.bytes,
-              mediaType: input.mime,
-              uri: artifact.uri,
-            })
-            .catch(() => undefined);
-        }
-        return { ref: artifact.uri };
-      },
-      readPromptAttachment: async (input) => {
-        const { ref, mediaType } = await resolvePromptAttachment(input);
-        // 读取必须留在 session runtime 内：artifact 走 session store，路径走当前
-        // FileSystemPort，SSH/WSL/Docker 才会命中正确的远端文件系统。
-        if (ref.startsWith("tcode-artifact://")) {
-          const artifact = await artifactStore.readToolResultArtifact({
-            uri: ref,
-            trace: traceContext,
-          });
-          return decodePromptAttachmentDataUrl(artifact.content, mediaType, input.maxBytes);
-        }
-        const read = await fileSystemPort.readBinaryFile({
-          path: ref,
-          maxBytes: input.maxBytes,
-          trace: traceContext,
-        });
-        return { bytes: read.content, mediaType };
-      },
-      statPromptAttachment: async (input) => {
-        const { ref, mediaType, artifactUri } = await resolvePromptAttachment(input);
-        if (artifactUri) {
-          if (!artifactStore.statToolResultArtifact) {
-            throw new TCodeAttachmentFaultError(TCODE_ATTACHMENT_FAULT_CODES.statUnsupported);
-          }
-          const result = await artifactStore.statToolResultArtifact({
-            uri: artifactUri,
-            trace: traceContext,
-          });
-          return {
-            totalBytes: result.bytes,
-            mediaType: result.contentType || mediaType,
-            ...(result.mtimeMs === undefined ? {} : { mtimeMs: result.mtimeMs }),
-          };
-        }
-        const result = await fileSystemPort.stat({ path: ref, trace: traceContext });
-        if (result.kind !== "file") {
-          // 目录/符号链接/已消失都意味着「这个附件不再是可分享的文件」，用稳定码上抛，
-          // 让 share 预检按确定分类处理，而不是靠错误文本猜。
-          throw new TCodeAttachmentFaultError(TCODE_ATTACHMENT_FAULT_CODES.statNotFile);
-        }
-        return {
-          totalBytes: result.sizeBytes,
-          mediaType,
-          ...(result.mtimeMs === undefined ? {} : { mtimeMs: result.mtimeMs }),
-        };
-      },
-      resolvePromptAttachmentPreviewSource: async (input) => {
-        const resolved = await resolvePromptAttachment(input);
-        if (!resolved.mediaType.startsWith("video/")) return { kind: "chunked" };
-        if (resolved.artifactUri) {
-          if (!artifactStore.ensureMediaAttachmentPath) return { kind: "chunked" };
-          try {
-            const materialized = await artifactStore.ensureMediaAttachmentPath({
-              uri: resolved.artifactUri,
-              mediaType: resolved.mediaType,
-            });
-            if (materialized.status === "ready" && materialized.path.trim()) {
-              return {
-                kind: "local_path",
-                path: materialized.path,
-                mediaType: resolved.mediaType,
-              };
-            }
-          } catch {
-            // artifact 仍是不可变事实；派生文件失败只允许 gateway 回到 artifact chunk。
-          }
-          return { kind: "chunked" };
-        }
-        if (isAbsolute(resolved.ref)) {
-          return {
-            kind: "local_path",
-            path: resolved.ref,
-            mediaType: resolved.mediaType,
-          };
-        }
-        return { kind: "chunked" };
-      },
+      ...attachmentAccess,
       ...sessionFacade,
-      close: closeSession,
+      close: async () => {
+        try {
+          await standaloneSessionControl?.close();
+        } finally {
+          await closeSession?.();
+        }
+      },
       ...workflowFacade,
       ...scriptWorkflowFacade,
       // dwf 事件日志的读面。**可选能力**：journal 不可用时 run service 整个不构造，
@@ -1406,6 +1338,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       resume: resumeFromStore,
       ...inputFacade,
     };
+    standaloneSessionControl?.attachRoot(app, standaloneRootProvenance);
+    return app;
   } catch (error) {
     return startupCleanup.fail(
       error,

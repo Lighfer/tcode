@@ -83,19 +83,31 @@ export function attachMcpStdioLogging(
     });
   });
   return () => {
-    const bytes = stderrBuffer.read();
+    const { bytes, truncated } = stderrBuffer.read();
     if (bytes.length === 0) return undefined;
+    const text = decodeStdioOutput(bytes);
+    // 尾部截断可能把 VE_SPEECH_MCP_TOKEN=... 切成 KEN=...，键名正则匹配不到会泄露值。
+    // 截断后丢弃第一行残片，保证脱敏看到的每一行都完整。
+    // 行边界含 \r（进度条只用 \r 刷新）。尾部完全没有换行时（单个超长行），
+    // 空白/分隔符可能位于带引号的凭证值内部（KEN="a b" 的 b），从那里恢复会丢失键名和引号上下文而泄露后缀，
+    // 没有可靠的字段边界就不输出，只保留传输错误。
+    if (truncated) {
+      const lineEnd = text.search(/[\r\n]/);
+      if (lineEnd < 0) return undefined;
+      return sanitizeMcpStdioStderr(text.slice(lineEnd + 1)).slice(-maxChars);
+    }
     // 生产日志里单独的 Connection closed 无法定位 stdio MCP 子进程退出原因。
     // 只在失败事件附带尾部 stderr，并先脱敏，避免把凭据或高频输出写入生产日志。
-    return sanitizeMcpStdioStderr(decodeStdioOutput(bytes)).slice(-maxChars);
+    return sanitizeMcpStdioStderr(text).slice(-maxChars);
   };
 }
 
 function createBoundedByteBuffer(maxBytes: number): {
   append(chunk: Buffer): void;
-  read(): Buffer;
+  read(): { bytes: Buffer; truncated: boolean };
 } {
   let value = Buffer.alloc(0);
+  let truncated = false;
   return {
     append(chunk: Buffer) {
       if (chunk.length === 0) return;
@@ -106,10 +118,11 @@ function createBoundedByteBuffer(maxBytes: number): {
         // 否则残缺的开头会让整段被误判为非 UTF-8。
         while (start < value.length && (value[start]! & 0xc0) === 0x80) start += 1;
         value = value.subarray(start);
+        truncated = true;
       }
     },
     read() {
-      return value;
+      return { bytes: value, truncated };
     },
   };
 }

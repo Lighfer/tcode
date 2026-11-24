@@ -5,6 +5,7 @@ import {
   type Logger,
   type LoggerFactory,
   type McpPort,
+  type PluginActivationPort,
   type SessionEventStorePort,
   type SessionId,
   type SessionTaskType,
@@ -39,6 +40,9 @@ export interface ParamsSchema<T> {
 }
 
 export interface TCodeProtocolAgentDependencies {
+  pluginActivationPort?: PluginActivationPort;
+  pluginPreparation?: TCodeAppOptions["pluginPreparation"];
+  pluginDiscovery?: TCodeAppOptions["pluginDiscovery"];
   createTCodeApp(options?: Omit<TCodeAppOptions, "providerRegistry">): TCodeApp | Promise<TCodeApp>;
   /**
    * 每个 session record 的内存 event store 工厂。
@@ -90,6 +94,7 @@ export interface TCodeProtocolSessionRecord {
   /** 当前实例实际接纳的目录，派生会话继承；不是项目组织状态的副本。 */
   additionalDirectories?: readonly string[];
   app: TCodeApp;
+  appControlEnabled?: boolean;
   subagentRuntimeConfigEnabled?: boolean;
   memoryEnabled: boolean;
   nativeSearchEnhancementsEnabled: boolean;
@@ -117,6 +122,8 @@ export interface TCodeProtocolSessionRecord {
   updatedAt: number;
   workspace: TCodeWorkspaceRef;
   activeAbortController?: AbortController;
+  /** 仅属于本实例；被手动关闭、删除或替换时移除。 */
+  pluginReload?: { check(): void; dispose(): void };
   /** background runner 释放 ready lock 后，持久化/snapshot/broadcast 尚未完成的引用计数。 */
   residencyFinalizationCount?: number;
   /** 当前正在执行的 automation 派发 turn；只在 turn 运行期间存在，禁止递归 CronCreate。 */
@@ -124,7 +131,7 @@ export interface TCodeProtocolSessionRecord {
   /** 当前正在执行的闲时派发 turn；只在 turn 运行期间存在，禁止递归 OffPeakCreate。 */
   activeOffPeakTaskId?: string;
   restoreWarning?: { message: string; type: string };
-  /** 冷恢复候选只供初始投影；新的选模事件立即清除，不能替代 Runtime 执行绑定。 */
+  /** 冷恢复候选供投影与输入接纳重校验；新的选模事件立即清除，不能跳过模型可用性校验。 */
   restoredModelSelection?: ModelSelection;
   /**
    * 会话当前所属项目名，由命令信封的 `context.projectName` 写入，模型请求归属头在每次请求前读取。
@@ -176,7 +183,12 @@ export interface TCodeProtocolAgentServerContext {
   // 单 CLI resident session 池。冷恢复入口经 waitForDeactivation 等待旧 app.close 收尾，
   // 协议请求则持有 operation lease，禁止异步 handler 与容量回收交错。
   sessionResidentPool?: SessionResidentPool;
+  sessionRequestCounts?: Map<string, number>;
+  /** context 组成修订号的唯一 owner（context-composition/tracker.ts），首次使用时创建。 */
+  contextCompositionTracker?: import("./context-composition/tracker.js").ContextCompositionRevisionTracker;
   sessions: Map<string, TCodeProtocolSessionRecord>;
+  /** 仅覆盖异步创建窗口，结束即释放；输入命令仍由 CommandInbox 排队。 */
+  sessionCreationIds?: Set<string>;
   notify(notification: TCodeProtocolNotification): void;
   requestClient<T>(
     method: TCodeProtocolMethod,

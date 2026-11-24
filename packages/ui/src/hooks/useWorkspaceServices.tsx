@@ -52,7 +52,7 @@ function getDisconnectedRemoteServices(): IServiceAccessor {
   return disconnectedRemoteServices;
 }
 
-function resolveWorkspaceServicesForTarget(params: {
+export function resolveWorkspaceServicesForTarget(params: {
   currentContextServices: IServiceAccessor;
   resolvedRemoteSessionId: string | null;
   baseServices: IServiceAccessor | null;

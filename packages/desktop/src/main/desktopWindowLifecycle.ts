@@ -341,7 +341,7 @@ const latestUnreadSourceProjections = new Map<
 >();
 export function syncApplicationUnreadBadge(
   windowUnreadCountMap: Map<number, number | import("@tcode/shared").WindowUnreadProjection>,
-  locale: "zh-CN" | "en-US" = "zh-CN",
+  locale: Locale = "zh-CN",
 ) {
   const totalUnreadCount = countWindowUnreadProjections(
     windowUnreadCountMap,
@@ -362,7 +362,7 @@ export function handleWindowUnreadCountSync(
   payload: unknown,
   windowUnreadCountMap: Map<number, number | import("@tcode/shared").WindowUnreadProjection>,
   logger: { warn: (...args: unknown[]) => void },
-  locale: "zh-CN" | "en-US" = "zh-CN",
+  locale: Locale = "zh-CN",
 ) {
   const unreadCount = parseWindowUnreadProjection(payload);
   if (unreadCount == null) {
@@ -408,6 +408,11 @@ export function handleDesktopWindowCloseRequest(options: {
   logger: { info: (...args: unknown[]) => void };
   shouldConfirmQuit?: boolean;
   confirmQuit: () => boolean;
+  /**
+   * 只关窗口（不退出应用）时的确认：该窗口的 Host 有关闭后无法恢复的事项时返回用户的选择，
+   * 没有这类事项时直接返回 true。缺省视为无需确认。
+   */
+  confirmWindowClose?: () => boolean;
   requestQuit: () => void;
   hideWindow?: () => void;
 }) {
@@ -422,7 +427,13 @@ export function handleDesktopWindowCloseRequest(options: {
     return true;
   }
 
-  if (options.platform === "darwin" || options.forceQuit || !options.isLastWindow) {
+  if (options.forceQuit) return false;
+  if (options.platform === "darwin" || !options.isLastWindow) {
+    // 关闭窗口会结束该窗口的 Host；Host 内正在进行、无法恢复的事项需要用户确认。
+    if (options.confirmWindowClose && !options.confirmWindowClose()) {
+      options.logger.info(`[createWindow] window close canceled by user (${options.label})`);
+      return true;
+    }
     return false;
   }
 

@@ -49,7 +49,7 @@ import {
 } from "@dnd-kit/sortable";
 import {
   getRemoteWorkspaceHostIdentity,
-  type Locale,
+  isEnabledLocale,
   type RemoteTarget,
   type TCodeTaskMeta,
 } from "@tcode/shared";
@@ -87,12 +87,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
+import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { NewTaskButtonGroup } from "@/NewTaskButtonGroup.js";
 import { selectWorkspaceTCodeState, useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import { useTCodeStore } from "@/store/StoreProvider.js";
-import { useTabStore } from "@/store/TabStoreProvider.js";
+import { useTabStore, useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { isWorkspaceReadOnly, isWorkspaceTab, type WorkspaceTabState } from "@/store/tabStore.js";
 import { useWorkspaceTaskLists } from "@/hooks/useWorkspaceTaskLists.js";
 import {
@@ -277,6 +278,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onOpenPluginStore,
   automationsActive = false,
   pluginStoreActive = false,
+  navPrimarySlot,
   onFileTreeOpenChange,
 }: {
   workspacePath: string;
@@ -329,9 +331,12 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onOpenPluginStore?: () => void;
   automationsActive?: boolean;
   pluginStoreActive?: boolean;
+  navPrimarySlot?: ReactNode;
   onFileTreeOpenChange?: (open: boolean) => void;
 }) {
   const { intl, localePreference, setLocalePreference } = useTCodeIntl();
+  const platform = useOptionalPlatform();
+  const tabStoreApi = useTabStoreApi();
   const projectDirectoryState = useProjectDirectory();
   const logicalDirectory = projectDirectoryState?.snapshots.some(hasProjectSourceTree)
     ? projectDirectoryState
@@ -378,6 +383,65 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     },
     [intl, onSelectTask, projectDirectoryState],
   );
+  const appControlNavRef = useRef({ projectDirectoryState, onSelectTask });
+  appControlNavRef.current = { projectDirectoryState, onSelectTask };
+  useEffect(() => {
+    if (!isDesktop || !platform?.onAppControlNavigation) {
+      return;
+    }
+    const lifetime = new AbortController();
+    const unregister = platform.onAppControlNavigation(async (target, signal) => {
+      const activeSignal = AbortSignal.any([signal, lifetime.signal]);
+      if (activeSignal.aborted) {
+        return { status: "unavailable", reason: "project.navigation-cancelled" };
+      }
+      const current = appControlNavRef.current;
+      const knownTask = current.projectDirectoryState?.findTask(
+        target.workspacePath,
+        target.workspaceIdentity,
+        target.taskId,
+      );
+      if (!knownTask || !current.projectDirectoryState) {
+        return { status: "unavailable", reason: "project.task-not-found" };
+      }
+      let opened = false;
+      await current.projectDirectoryState.navigateWorkspace(
+        knownTask.source.key,
+        target.workspacePath,
+        target.workspaceIdentity,
+        (resolved) => {
+          if (activeSignal.aborted) {
+            return;
+          }
+          opened = true;
+          current.onSelectTask(
+            resolved.workspacePath,
+            target.taskId,
+            resolved.workspaceIdentity,
+            resolved.remoteSessionId,
+            knownTask.task.unreadAt,
+          );
+        },
+      );
+      if (activeSignal.aborted) {
+        return { status: "unavailable", reason: "project.navigation-cancelled" };
+      }
+      const tabState = tabStoreApi.getState();
+      const expectedKey = target.workspaceIdentity?.trim() || target.workspacePath;
+      const currentTabKey =
+        tabState.activeWorkspaceIdentity?.trim() || tabState.activeWorkspacePath || "";
+      const activeId = useTCodeSessionStore
+        .getState()
+        .getWorkspaceState(target.workspacePath, target.workspaceIdentity).activeTaskId;
+      return opened && currentTabKey === expectedKey && activeId === target.taskId
+        ? { status: "opened" }
+        : { status: "unavailable", reason: "project.navigation-rejected" };
+    });
+    return () => {
+      lifetime.abort();
+      unregister();
+    };
+  }, [isDesktop, platform, tabStoreApi]);
   const workspaceIdentity = useTabStore((state) => {
     if (!state.activeTabId) {
       return undefined;
@@ -832,8 +896,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
         setLocalePreference("system");
         return;
       }
-      if (value === "zh-CN" || value === "en-US") {
-        setLocalePreference(value as Locale);
+      if (isEnabledLocale(value)) {
+        setLocalePreference(value);
       }
     },
     [setLocalePreference],
@@ -1429,6 +1493,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               <Blocks className="size-4" />
               {intl.formatMessage({ id: "workspace.openPluginsSettings" })}
             </Button>
+            {navPrimarySlot}
           </div>
 
           <div className="relative flex min-h-0 flex-1 flex-col">
@@ -1628,7 +1693,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                       </Button>
                                     </DropdownMenuTrigger>
                                   </ControlHintTooltip>
-                                  <DropdownMenuContent align="end" className="min-w-44">
+                                  <DropdownMenuContent
+                                    align="end"
+                                    className="min-w-44 [app-region:no-drag]"
+                                  >
                                     {logicalDirectory ? (
                                       <DropdownMenuItem
                                         disabled={
@@ -1674,6 +1742,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                   activeWorkspaceIdentity={workspaceIdentity}
                                   activeTaskId={activeTaskId}
                                   sortBy={taskSortBy}
+                                  isDesktop={isDesktop}
                                   onCreateTask={onCreateTask}
                                   onSelectTask={handleTaskRowSelect}
                                   onOpenFiles={(path, identity) =>

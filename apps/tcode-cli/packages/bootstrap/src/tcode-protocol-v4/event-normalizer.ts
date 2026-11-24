@@ -217,6 +217,10 @@ function normalizeTurnStarted(
       ? { foregroundExecutionId: payload.foregroundExecutionId }
       : {}),
     ...(payload.intent?.clientId ? { clientId: payload.intent.clientId } : {}),
+    ...(payload.intent?.inputOrigin ? { inputOrigin: payload.intent.inputOrigin } : {}),
+    ...(payload.intent?.conversationQuotes
+      ? { conversationQuotes: payload.intent.conversationQuotes }
+      : {}),
     ...(payload.intent?.queueItemId ? { queueItemId: payload.intent.queueItemId } : {}),
     ...(payload.intent?.admissionSeq !== undefined
       ? { admissionSeq: payload.intent.admissionSeq }

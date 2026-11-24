@@ -1,13 +1,32 @@
 import { recordArmsCustomEventForE2E } from "@tcode/ui";
-import { DesktopCommandIds, buildLocalMediaPreviewUrl, type IPlatformService } from "@tcode/shared";
+import {
+  DesktopCommandIds,
+  buildLocalMediaPreviewUrl,
+  resolveLocaleFromLanguageTag,
+  type IPlatformService,
+} from "@tcode/shared";
 
 import { desktopBrowserPlatformBridge } from "./desktopBrowserPlatformBridge.js";
+import { registerAppControlNavigationHandler } from "#src/app-control-navigation/renderer.js";
 import { createDesktopPluginSandboxPlatform } from "./plugin-sandbox/desktopPluginSandboxPlatform.js";
 
 export function createDesktopPlatform(options: {
   isLocalDevelopmentRuntime: boolean;
 }): IPlatformService {
   return {
+    onAppControlNavigation: (handler) =>
+      registerAppControlNavigationHandler(
+        {
+          subscribe: (listener) => window.tcode.onAppControlNavigationMessage(listener),
+          register: (generation) =>
+            window.tcode.sendAppControlNavigation({ type: "register", generation }),
+          unregister: (generation) =>
+            window.tcode.sendAppControlNavigation({ type: "unregister", generation }),
+          reply: (message) => window.tcode.sendAppControlNavigation({ type: "result", ...message }),
+        },
+        handler,
+        crypto.randomUUID(),
+      ),
     canOpenLocalFiles: true,
     canSelectFilePath: true,
     // preload 端口须经既有平台工厂注入，否则真实桌面会误判插件页面与网络设置不可用。
@@ -128,6 +147,8 @@ export function createDesktopPlatform(options: {
     onDesktopZoomLevelChanged: (handler) =>
       window.tcode.onDesktopZoomLevelChanged?.(handler) ?? (() => {}),
     onTaskNotificationClick: (handler) => window.tcode.onTaskNotificationClick(handler),
+    showExtensionNotification: (payload) => window.tcode.showExtensionNotification(payload),
+    onExtensionNotificationClick: (handler) => window.tcode.onExtensionNotificationClick(handler),
     exportLogs: () => window.tcode.exportLogs(),
     captureWindowScreenshot: () =>
       window.tcode.captureWindowScreenshot?.() ?? Promise.resolve(null),
@@ -171,7 +192,7 @@ export function createDesktopPlatform(options: {
     setApplicationLocale: (locale) => window.tcode.setApplicationLocale(locale),
     getSystemLocale: () =>
       window.tcode.getSystemLocale?.() ??
-      Promise.resolve(navigator.language.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US"),
+      Promise.resolve(resolveLocaleFromLanguageTag(navigator.language)),
     setTitleBarTheme: (theme) => window.tcode.setTitleBarTheme(theme),
     getDeviceId: () =>
       (window as Window & { __TCODE_DEVICE_ID__?: string }).__TCODE_DEVICE_ID__ ?? "",

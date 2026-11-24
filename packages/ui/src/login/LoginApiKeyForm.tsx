@@ -5,6 +5,7 @@ import {
   TID_LOGIN_API_KEY_CONTINUE_BUTTON,
   TID_LOGIN_API_KEY_ERROR,
   TID_LOGIN_API_KEY_SKIP_BUTTON,
+  toZhOrEnLocale,
 } from "@tcode/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Button } from "@/components/ui/button.js";
@@ -76,7 +77,11 @@ export function LoginApiKeyForm({ onSaved, onSkipped }: LoginApiKeyFormProps) {
     : resolveLoginApiKeyDefaultTemplateId(templates);
   const selectedTemplate = templates.find((template) => template.templateId === selectedTemplateId);
   const providerLabel = selectedTemplate
-    ? resolveProviderTemplateName(selectedTemplate.templateId, selectedTemplate, locale)
+    ? resolveProviderTemplateName(
+        selectedTemplate.templateId,
+        selectedTemplate,
+        toZhOrEnLocale(locale),
+      )
     : intl.formatMessage({ id: "login.apiKey.providerLabel" });
   const templateAccess = selectedTemplate?.config.access;
   const apiKeyUrl = isApiKeyAccess(templateAccess) ? templateAccess.apiKeyManagementUrl : undefined;

@@ -1,9 +1,14 @@
+import {
+  DESIGN_OFFICIAL_PLUGIN_DEFINITION,
+  OFFICIAL_DESIGN_REQUIRED_SEED_PATHS,
+} from "./official-design-plugin-definition.js";
 import { officePluginDefinition } from "./official-office-plugin-definition.js";
 import type { OfficialPluginDefinition } from "./official-plugin-definition-types.js";
 export type {
   OfficialPluginDefinition,
   OfficialPluginListingSeed,
 } from "./official-plugin-definition-types.js";
+export { OFFICIAL_DESIGN_REQUIRED_SEED_PATHS };
 import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@tcode/contracts";
 
 // 内置插件的商店信息 seed（原样写入官方 marketplace.json 的条目 raw，键名与 CDN 目录
@@ -12,6 +17,7 @@ import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@tcode/contracts";
 // 避免商店页面向公网 CDN 发起图片请求。
 const OFFICIAL_BROWSER_USE_PLUGIN_NAME = "browser-use";
 export const OFFICIAL_BROWSER_USE_PLUGIN_ID = `${OFFICIAL_BROWSER_USE_PLUGIN_NAME}@${TCODE_OFFICIAL_PLUGIN_MARKETPLACE}`;
+export const OFFICIAL_VISUALIZE_PLUGIN_ID = `visualize@${TCODE_OFFICIAL_PLUGIN_MARKETPLACE}`;
 /**
  * node_repl 宿主。它不是面向用户的插件：没有 skill、没有 listing、不进市场，唯一职责是
  * 携带 `dist/mcp/server.js` 这个 Browser Use 与 Computer Use 共用的运行时产物。
@@ -29,6 +35,7 @@ export const OFFICIAL_CUA_PLUGIN_ID = `${OFFICIAL_CUA_PLUGIN_NAME}@${TCODE_OFFIC
 const TCODE_AUTHOR = { name: "TCode" } as const;
 
 const OFFICIAL_NODE_REPL_HOST_REQUIRED_SEED_PATHS = ["dist/mcp/server.js"] as const;
+const NODE_REPL_HOST_BUILD_IDENTITY_PATH = "dist/build-identity.json";
 
 export const OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS = [
   "docs/api.json",
@@ -60,7 +67,8 @@ const OFFICIAL_TCODE_GUIDE_REQUIRED_SEED_PATHS = [
 
 export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = [
   {
-    defaultEnabled: true,
+    // 交互视图默认关闭，避免默认注入固定上下文；旧开关由配置迁移关闭一次。
+    defaultEnabled: false,
     listing: {
       author: { name: "TCode" },
       category: "productivity",
@@ -101,7 +109,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../visualize-plugin",
       "../../../visualize-plugin",
     ],
-    version: "0.1.1",
+    version: "0.1.2",
   },
   {
     // 无 listing：宿主不进市场、不对用户露出。它必须始终可用，因为 node_repl 的注册门禁
@@ -111,6 +119,8 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     // 约定要防的是「首启即注入整套工具集并拉起 Helper」，而 seed 宿主两件都不做——工具是否
     // 进模型工具池由两个能力插件的启停决定，Helper 由 SDK 首次调用时才拉起。
     defaultEnabled: true,
+    // server.js 内嵌 CUA Helper build id（每条流水线不同），由构建脚本同步写出。
+    buildIdentityPath: NODE_REPL_HOST_BUILD_IDENTITY_PATH,
     name: OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME,
     requiredSeedPaths: OFFICIAL_NODE_REPL_HOST_REQUIRED_SEED_PATHS,
     rootCandidates: [
@@ -146,7 +156,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../android-emulator-plugin",
       "../../../android-emulator-plugin",
     ],
-    version: "0.1.0",
+    version: "0.1.1",
   },
   {
     // manifest 只声明 browser-use skill；宿主 node_repl MCP 独立注入，package 另外携带其 server/client
@@ -203,10 +213,10 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
     version: "0.1.9",
   },
-  officePluginDefinition("documents", "docx", "0.2.1", "Word 文档"),
-  officePluginDefinition("pdf", "pdf", "0.2.2", "PDF 文档"),
-  officePluginDefinition("presentations", "pptx", "0.2.1", "演示文稿"),
-  officePluginDefinition("spreadsheets", "xlsx", "0.2.1", "电子表格"),
+  officePluginDefinition("documents", "docx", "0.2.2", "Word 文档"),
+  officePluginDefinition("pdf", "pdf", "0.2.3", "PDF 文档"),
+  officePluginDefinition("presentations", "pptx", "0.2.2", "演示文稿"),
+  officePluginDefinition("spreadsheets", "xlsx", "0.2.2", "电子表格"),
   {
     listing: {
       author: TCODE_AUTHOR,
@@ -346,6 +356,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
     version: "0.3.0",
   },
+  DESIGN_OFFICIAL_PLUGIN_DEFINITION,
   {
     // 产品决策：电脑控制回退为默认关闭，需用户在设置页显式开启。
     // 因此这里不声明 defaultEnabled——computer-use 携带 MCP server 与系统 Helper 依赖，

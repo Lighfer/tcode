@@ -23,6 +23,16 @@ export function createInitialConversationSnapshot(
   sessionId: string,
   logEpoch: string,
 ): ConversationSnapshot {
+  const draftContext: SessionAvailabilityContext = {
+    phase: "draft",
+    goalStatus: null,
+    compacting: false,
+    goalVerifying: false,
+    queueLength: 0,
+    autoDrain: true,
+    activeWorkCount: 0,
+    pendingInteractionCount: 0,
+  };
   return {
     protocolVersion: 1,
     sessionId,
@@ -40,25 +50,8 @@ export function createInitialConversationSnapshot(
       lastError: null,
       apiRetry: null,
     },
-    availability: computeAvailability({
-      phase: "draft",
-      goalStatus: null,
-      compacting: false,
-      goalVerifying: false,
-      queueLength: 0,
-      autoDrain: true,
-    }),
-    inputRouting: computeInputRouting(
-      {
-        phase: "draft",
-        goalStatus: null,
-        compacting: false,
-        goalVerifying: false,
-        queueLength: 0,
-        autoDrain: true,
-      },
-      "queue",
-    ),
+    availability: computeAvailability(draftContext),
+    inputRouting: computeInputRouting(draftContext, "queue"),
     meta: { title: "", titleSource: "default" },
     // mode 初值 = core 默认协作模式（session-mode-port getMode 的 "build" 回落）。
     // SessionCreated 事件虽带 mode，但 draft 语义要求无可见 delta（不 bump revision）；
@@ -111,11 +104,37 @@ export interface AvailabilityContext {
   goalVerifying: boolean;
   queueLength: number;
   autoDrain: boolean;
+  /** 队首正被 composer 编辑态冻结；缺省 = 未冻结。 */
+  queueHeadEditLocked?: boolean;
+}
+
+export interface SessionAvailabilityContext extends AvailabilityContext {
+  activeWorkCount: number;
+  pendingInteractionCount: number;
+}
+
+export function availabilityContextOf(
+  snapshot: Pick<ConversationSnapshot, "control" | "goal" | "queue" | "pendingInteractions">,
+): SessionAvailabilityContext {
+  const { activeWorks } = snapshot.control;
+  return {
+    phase: snapshot.control.phase,
+    goalStatus: snapshot.goal?.status ?? null,
+    compacting: activeWorks.some((work) => work.kind === "compact"),
+    goalVerifying: activeWorks.some((work) => work.kind === "goalVerifier"),
+    queueLength: snapshot.queue.items.length,
+    autoDrain: snapshot.queue.autoDrain,
+    queueHeadEditLocked: snapshot.queue.items[0]?.editLock !== undefined,
+    activeWorkCount: activeWorks.length,
+    pendingInteractionCount: snapshot.pendingInteractions.length,
+  };
 }
 
 // 裁决表与 packages/formal-proof/src/model.ts 的 evaluate 逐条对齐
 // （黄金测试 formal-proof-consistency 背书）；reasonCode = product-protocol guard id。
-export function computeAvailability(context: AvailabilityContext): SessionActionAvailability {
+export function computeAvailability(
+  context: SessionAvailabilityContext,
+): SessionActionAvailability {
   const { phase, goalStatus, compacting } = context;
   const running = phase === "running" || phase === "prewarming";
   const compact = compacting
@@ -152,6 +171,11 @@ export function computeAvailability(context: AvailabilityContext): SessionAction
       goalStatus === "paused"
         ? ALLOWED
         : denied(goalStatus === null ? "noGoalToResume" : "goalNotPaused"),
+    rewindFiles: compacting
+      ? denied("compactOperationLock")
+      : context.activeWorkCount > 0 || context.pendingInteractionCount > 0
+        ? denied("fileRewindUnavailable")
+        : ALLOWED,
   };
 }
 
@@ -172,6 +196,9 @@ export function computeInputRouting(
   }
   if (context.phase === "running" || context.phase === "prewarming") {
     return { mode: followupMode === "guide" ? "guide" : "enqueue" };
+  }
+  if (context.queueHeadEditLocked && context.queueLength > 0 && context.autoDrain) {
+    return { mode: "enqueue", reasonCode: "queueHeadEditLocked" };
   }
   // completed + queue>0 + autoDrain=false 时，输入不静默入队；
   // 客户端呈现 clear/keep 选择，disposition 随 command 上行。

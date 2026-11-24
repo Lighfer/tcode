@@ -8,7 +8,7 @@ import type {
   SSHConfigAliasOption,
   WSLDistro,
 } from "@tcode/shared";
-import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, LoaderIcon, Plus } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, ChevronDownIcon, LoaderCircle, Plus } from "lucide-react";
 import {
   TID_DOCKER_CONTAINER_INPUT,
   TID_DOCKER_CONTAINER_SELECT,
@@ -634,7 +634,7 @@ export function RemoteConnectionFields({
                     {dockerContainerTriggerLabel}
                   </span>
                   {runtimeOptionsLoading ? (
-                    <LoaderIcon className="size-3.5 shrink-0 animate-spin text-foreground-subtle" />
+                    <LoaderCircle className="size-3.5 shrink-0 animate-spin text-foreground-subtle" />
                   ) : (
                     <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle" />
                   )}
@@ -650,7 +650,7 @@ export function RemoteConnectionFields({
                   <CommandList className="max-h-56 scroll-py-1">
                     {runtimeOptionsLoading ? (
                       <div className="flex min-h-8 items-center gap-2 rounded-lg px-3 py-1.5 text-ui-base text-foreground-subtle">
-                        <LoaderIcon className="size-3.5 shrink-0 animate-spin" />
+                        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
                         <span className="truncate">
                           {intl.formatMessage({ id: "docker.loading" })}
                         </span>

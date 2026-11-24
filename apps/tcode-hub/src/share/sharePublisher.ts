@@ -7,6 +7,7 @@ import { shareErrors } from "./shareErrors.js";
 import { discardShare } from "./shareLifecycle.js";
 import {
   artifactDescriptorSchema,
+  assertTtlWithinBounds,
   buildCapabilities,
   confirmRequestSchema,
   disclosureSchema,
@@ -49,6 +50,7 @@ export class SharePublisher {
     if (request.artifact_count > limits.maxArtifactCount) {
       throw shareErrors.limitExceeded(`附件数量超过上限 ${limits.maxArtifactCount}`);
     }
+    assertTtlWithinBounds(request.ttl_ms, limits);
 
     const now = this.deps.now();
     const existing = store.findByOwnerRequest(ownerId, request.client_request_id);
@@ -57,8 +59,12 @@ export class SharePublisher {
         existing.title === request.title &&
         existing.accessMode === request.access_mode &&
         existing.payloadSha256 === request.payload_sha256 &&
-        existing.artifactCount === request.artifact_count;
+        existing.artifactCount === request.artifact_count &&
+        existing.ttlMs === (request.ttl_ms ?? null) &&
+        existing.sourceSessionId === (request.source_session_id ?? null);
       if (!replayed) throw shareErrors.payloadMismatch("同一 client_request_id 的请求内容不一致");
+      // 已撤销分享的旧幂等键直接返回 3218，提示客户端重置 attempt 后重新发起。
+      if (existing.revokedAt !== null) throw shareErrors.revoked();
       return this.preparationData(existing, origin);
     }
     if (existing) await discardShare(store, this.deps.files, existing.id);
@@ -76,6 +82,8 @@ export class SharePublisher {
       createdAt: now,
       expiresAt: now + PREPARATION_TTL_MS,
       publisherIp,
+      ttlMs: request.ttl_ms ?? null,
+      sourceSessionId: request.source_session_id ?? null,
     });
     return this.preparationData(store.findById(id)!, origin);
   }
@@ -87,6 +95,9 @@ export class SharePublisher {
   ) {
     const { limits, store, files } = this.deps;
     const preparation = this.requireOwned(ownerId, preparationId);
+    if (preparation.revokedAt !== null) {
+      throw shareErrors.revoked();
+    }
     if (preparation.status !== "preparing") {
       throw shareErrors.invalidRequest("分享已确认，不能再上传附件");
     }
@@ -140,6 +151,7 @@ export class SharePublisher {
   confirm(ownerId: string, preparationId: string, body: unknown, origin: string) {
     const { limits, store } = this.deps;
     const preparation = this.requireOwned(ownerId, preparationId);
+    if (preparation.revokedAt !== null) throw shareErrors.revoked();
     if (preparation.status === "confirmed") return shareRecordData(preparation, origin);
 
     const payload = parseRequest(confirmRequestSchema, body, "确认请求");
@@ -181,7 +193,7 @@ export class SharePublisher {
       projectionSha256: payload.integrity.projection_sha256,
       artifactSetSha256: payload.integrity.artifact_set_sha256,
       confirmedAt: now,
-      expiresAt: now + limits.ttlMs,
+      expiresAt: now + (preparation.ttlMs ?? limits.ttlMs),
     });
     return shareRecordData(store.findById(preparation.id)!, origin);
   }

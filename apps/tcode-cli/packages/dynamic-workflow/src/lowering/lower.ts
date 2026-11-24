@@ -136,6 +136,8 @@ export function lowerWorkflowScript(scriptText: string): LowerResult {
  * 绝不按名字/形状重新识别——那会制造第二份真相。`log` 不入站点表，按 checker 的
  * 签名解析（解析进 facade .d.ts，与 sites.ts 同一机制）识别，属于身份判定而非名字启发。
  */
+const FACADE_VALUE_NAMES: ReadonlySet<string> = new Set(["args", "run"]);
+
 export function lowerWorkflow(workflow: WorkflowProgram, table: SiteTable): LoweredWorkflow {
   const checker = workflow.program.getTypeChecker();
   const siteMap = buildSiteMap(table);
@@ -157,8 +159,14 @@ export function lowerWorkflow(workflow: WorkflowProgram, table: SiteTable): Lowe
       //
       // 刻意**不**改用「在包装函数体里注入 `const args = ...`」：用户脚本里再声明一个
       // `args` 会变成重复声明的运行期 SyntaxError，而编译期完全看不出来。
-      if (ts.isIdentifier(node) && node.text === "args" && isFacadeArgsRead(node, checker)) {
-        return hostMember("args");
+      // `args` 与 `run` 是 facade 仅有的值绑定（非可调用物），走标识符级改写为 `__host.*`；
+      // 按 checker 解析到 facade 声明时才改写，脚本自己声明的局部同名变量原样保留。
+      if (
+        ts.isIdentifier(node) &&
+        FACADE_VALUE_NAMES.has(node.text) &&
+        isFacadeValueRead(node, checker)
+      ) {
+        return hostMember(node.text);
       }
       if (ts.isCallExpression(node)) {
         const emit = siteMap.get(node);
@@ -376,16 +384,14 @@ function workflowBody(sourceFile: ts.SourceFile): ts.NodeArray<ts.Statement> {
  */
 
 /**
- * True iff this `args` identifier is a READ of the facade global (not a shadowing local,
- * not a property name, not a declaration site).
+ * True iff this value identifier (`args` or `run`) is a READ of the facade global (not a
+ * shadowing local, not a property name, not a declaration site).
  *
  * Identity comes from the checker, exactly as facade call sites do: a script that writes
- * its own `const args = ...` resolves to a symbol declared in the script file, so it is
- * left alone and keeps shadowing benignly. The syntactic guards below are for positions
- * where an identifier is not a value read at all — `x.args`, `{ args: 1 }`, and the name
- * in `const args = ...` — where rewriting would produce nonsense like `{ __host.args: 1 }`.
+ * its own `const args = ...` / `const run = ...` resolves to a symbol declared in the script
+ * file, so it is left alone and keeps shadowing benignly.
  */
-function isFacadeArgsRead(node: ts.Identifier, checker: ts.TypeChecker): boolean {
+function isFacadeValueRead(node: ts.Identifier, checker: ts.TypeChecker): boolean {
   const parent = node.parent as ts.Node | undefined;
   if (parent !== undefined) {
     if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;

@@ -6,6 +6,7 @@ import {
   CoreErrorType,
   WEBSEARCH_PROVIDER_NATIVE_SPEC,
   WEBSEARCH_TOOL_CONTRACT,
+  WEB_SEARCH_BUDGET_EXHAUSTED_ERROR_CODE,
   WebSearchInputJsonSchema,
   WebSearchInputSchema,
   WebSearchOutputJsonSchema,
@@ -21,7 +22,7 @@ import {
   type WebSearchInput,
   type WebSearchOutput,
 } from "@tcode/contracts";
-import type { ToolEntry, ToolHandler } from "../types.js";
+import type { ToolEntry, ToolHandler, ToolHandlerFailure } from "../types.js";
 import { auxiliaryModelOptions } from "../../model/auxiliary-model-options.js";
 import { buildWebSearchOutput, formatWebSearchModelContent } from "./websearch-results.js";
 import { webSearchTraceFromContext } from "./websearch-support.js";
@@ -57,7 +58,10 @@ function buildWebSearchProviderDescription(now: Date = new Date()): string {
   ].join("\n");
 }
 
-const webSearchHandler: ToolHandler<WebSearchInput, WebSearchOutput> = async (input, context) => {
+const webSearchHandler: ToolHandler<WebSearchInput, WebSearchOutput | ToolHandlerFailure> = async (
+  input,
+  context,
+) => {
   const startedAt = Date.now();
   const model = context.model;
 
@@ -77,6 +81,18 @@ const webSearchHandler: ToolHandler<WebSearchInput, WebSearchOutput> = async (in
         recoverable: true,
       },
     );
+  }
+
+  // 动态工作流子代理的 per-ask 预算。
+  // 扣减放在能力校验之后、发请求之前：超额的调用不产生任何内部模型请求；端口同步扣减，
+  // 同一批并行调用计数精确。回失败而非正常结果，由 tool_usage error 计数体现命中。
+  const charge = context.webSearchBudget?.charge();
+  if (charge?.kind === "exhausted") {
+    return {
+      result: false,
+      errorCode: WEB_SEARCH_BUDGET_EXHAUSTED_ERROR_CODE,
+      message: charge.message,
+    } satisfies ToolHandlerFailure;
   }
 
   const request: Parameters<typeof model.streamText>[0] = {

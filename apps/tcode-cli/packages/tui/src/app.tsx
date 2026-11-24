@@ -8,7 +8,7 @@ import { useClipboardImagePaste } from "./app-clipboard-image.js";
 import { useFileMentionController } from "./app-file-mentions.js";
 import { useTuiKeyboardControls } from "./app-keyboard.js";
 import { useTuiModeSwitcher } from "./app-mode.js";
-import { createTuiPermissionRequester } from "./app-permission.js";
+import { useTuiPermissionRequester } from "./app-permission.js";
 import { appendAgentResult } from "./app-submit.js";
 import { useSubmitValue } from "./app-submit-controller.js";
 import { filterSlashCommands, reconcileSlashSelection } from "./app-input.js";
@@ -221,10 +221,11 @@ export function TuiApp({
     workspaceDirectory: options.workspaceDirectory,
   });
 
-  const requestPermission = useMemo(
-    () => createTuiPermissionRequester({ setApprovalQueue, setStatus }),
-    [],
-  );
+  useTuiPermissionRequester({
+    registerPermissionRequester: options.registerPermissionRequester,
+    setApprovalQueue,
+    setStatus,
+  });
 
   const resolveSubmittedText = useCallback(
     (submittedValue: string) => {
@@ -252,7 +253,6 @@ export function TuiApp({
     emptyPromptStatus: copy.tui.input.typePrompt,
     messageInsertIndex: messages.length,
     options,
-    requestPermission,
     resolveSubmittedText,
     resolveSubmittedModel: (value) => modelCommand.selectedOption(value)?.ref,
     setBusy,

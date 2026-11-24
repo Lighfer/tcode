@@ -90,19 +90,15 @@ import {
   NUDGE_PROMPT,
   TYPED_TOOL_EPILOGUE,
   effectiveActorName,
-  isTurnCancelled,
   mapViolations,
   mintActorSessionId,
   reportTurnObservations,
+  reportWorkflowTurnRejected,
   schemaEpilogue,
-  toWorkflowError,
 } from "./workflow-driver-helpers.js";
 import { makeSessionSubmitPort, type SubmitBridgeHost } from "./workflow-driver-submit-bridge.js";
-import {
-  countSessionTranscript,
-  journalAskMessageBoundary,
-  seedActorSession,
-} from "./workflow-driver-transcript.js";
+import { makeWebSearchBudgetPort, webSearchLimitOf } from "./workflow-driver-web-search-budget.js";
+import { seedActorSession, settleWorkflowExchange } from "./workflow-driver-transcript.js";
 import type { AgentRuntimeWorkflowDriverDeps, SessionState } from "./workflow-driver-types.js";
 
 /**
@@ -241,6 +237,8 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     // persona 一并入 closure：有效名是**冻结**的（引擎在 createActor 时定下，此后不变），
     // 所以在这里算一次比每次 escalate 现查便宜，也不会中途换名。
     const escalatePort = makeSessionEscalatePort(this.escalationHost, sessionId, actor, persona);
+    // WebSearch 预算端口同构：按会话 closure 绑定，计数在下面才建的会话状态里（端口按 id 晚查）。
+    const webSearchBudgetPort = makeWebSearchBudgetPort(this.sessions, sessionId);
     // 模型活动面：准入端口随 runtime deps 下传（runner 每次尝试先过闸门），
     // waiting / executing 观察只在有在飞 ask、且它还没被引擎结算/取消时上报——迟到的观察对一个
     // 已完结的 ask 没有意义，引擎侧也会再挡一次。state 在下面才建，所以经 closure 晚绑定。
@@ -291,6 +289,7 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       submitPort,
       submitProfile,
       escalatePort,
+      webSearchBudgetPort,
       ...(seed === undefined ? {} : { seed }),
       ...(modelActivity.admission === undefined
         ? {}
@@ -307,6 +306,8 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       turnGeneration: 0,
       pendingEscalations: new Map(),
       escalationsUsed: 0,
+      webSearchesUsed: 0,
+      webSearchLimit: webSearchLimitOf(persona),
       modelActivity,
       actor,
       actorName: effectiveActorName(persona),
@@ -352,6 +353,7 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     state.pendingSubmit = undefined;
     // per-ask 预算归零（nudge 走的是 runTurn，不经这里——nudge 仍在同一个 ask 里）。
     state.escalationsUsed = 0;
+    state.webSearchesUsed = 0;
     state.abortController = new AbortController();
     // 上一个 ask 的 waiting / executing 相位、工具计数都不能带到这个 ask 上；瞬态重驱计数同理。
     state.modelActivity.reset();
@@ -536,7 +538,9 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
       this.reportTurnOutcome(state, instance, result);
       return;
     }
-    void this.settleExchange(state, instance, result);
+    void settleWorkflowExchange(this.deps, state, instance, () =>
+      this.reportTurnOutcome(state, instance, result),
+    );
   }
 
   /**
@@ -558,36 +562,18 @@ class AgentRuntimeWorkflowDriver implements WorkflowDriver {
     return state.turnGeneration === generation;
   }
 
-  /**
-   * 一次交换的收尾：数消息 → 报终局 → 交换真的结束了就把边界写进 ask 的 journal 行。
-   *
-   * **先数后报**，顺序是载荷性的：报出去之后引擎可能立刻在同一个会话上派发这个 actor 的下一个
-   * ask（per-actor FIFO 只保证串行，不保证之间有空隙），那一轮的消息会落进同一个会话，把本次
-   * 计数撑大。先数下来，读到的就是这次交换结束那一刻的长度。
-   */
-  private async settleExchange(
-    state: SessionState,
-    instance: InstanceRef,
-    result: TurnResult,
-  ): Promise<void> {
-    const boundary = await countSessionTranscript(this.deps, state, instance);
-    const ended = this.reportTurnOutcome(state, instance, result);
-    if (!ended || boundary === undefined) return;
-    journalAskMessageBoundary(this.deps, state, instance, boundary);
-  }
-
   private onTurnRejected(state: SessionState, instance: InstanceRef, error: unknown): void {
     // turn 死了就没有人再读工具结果了：停驻中的升级问答必须一并撤下，否则它们会永远留在
     // 快照的 pendingQuestions 里，请主代理去回答一个没有听众的问题。
-    this.withdrawEscalations(state);
-    if (state.cancelled || isTurnCancelled(error)) {
-      // 引擎发起的取消（abort）：引擎已结算该 ask，driver 不重复上报。
-      return;
-    }
-    // 模型侧错误的收容住在 workflow-driver-model-failure.ts（策略表判 stop / context_exceeded /
-    // 瞬态重驱）；不是模型层错误才是 driver 侧失败。
-    if (handleModelTurnFailure(this.modelFailureHost, state, instance, error)) return;
-    this.sink.askFailed(instance, toWorkflowError(error));
+    reportWorkflowTurnRejected({
+      state,
+      instance,
+      error,
+      withdrawEscalations: (s) => this.withdrawEscalations(s),
+      tryHandleModelFailure: () =>
+        handleModelTurnFailure(this.modelFailureHost, state, instance, error),
+      sink: this.sink,
+    });
   }
 
   /**

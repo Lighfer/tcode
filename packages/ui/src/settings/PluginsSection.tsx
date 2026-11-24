@@ -5,7 +5,7 @@ import { usePluginUpdateAll } from "./usePluginUpdateAll.js";
 import { isItemBusy } from "./pluginUpdateOperations.js";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Loader2,
+  LoaderCircle,
   Monitor,
   MoreHorizontal,
   Plus,
@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
+import { useConfirmExtensionEnable } from "@/extension-slots/index.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -333,12 +334,24 @@ function PluginList({
     },
     [intl, pluginStore],
   );
+  // 启用确认（extension-host）：只看本机 user 层的启用，扩展只认本机 user 层。
+  const confirmExtensionEnable = useConfirmExtensionEnable();
+  const extensionEnableApplies =
+    configScope === "user" && !target?.remoteTarget && !target?.remoteSessionId;
+  const confirmEnable = useCallback(
+    (pluginId: string, pluginLabel: string) =>
+      extensionEnableApplies
+        ? confirmExtensionEnable(pluginId, pluginLabel)
+        : Promise.resolve(true),
+    [confirmExtensionEnable, extensionEnableApplies],
+  );
   const handleSetEnabled = useCallback(
     async (pluginId: string, enabled: boolean) => {
       const plugin = plugins.find((candidate) => candidate.id === pluginId);
       const pluginLabel = plugin
         ? resolveManagedPluginDisplay(plugin, storeItemById.get(plugin.id), locale).name
         : pluginId;
+      if (enabled && !(await confirmEnable(pluginId, pluginLabel))) return;
       const succeeded = await setEnabled(pluginId, enabled, pluginManagementService, configScope);
       if (!succeeded) {
         toast(
@@ -361,6 +374,7 @@ function PluginList({
     },
     [
       configScope,
+      confirmEnable,
       describeStoreFailure,
       intl,
       locale,
@@ -644,7 +658,7 @@ function PluginList({
             )}
             <div className="flex shrink-0 items-center gap-2">
               {togglingPluginId === plugin.id ? (
-                <Loader2
+                <LoaderCircle
                   className="size-4 animate-spin text-foreground-subtle"
                   data-testid="plugin-settings-enabled-pending"
                   aria-label={intl.formatMessage(

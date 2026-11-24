@@ -1,7 +1,13 @@
+import { createOfficialPluginPreparation } from "./app/bundled-plugins.js";
 import { resolveProtocolRuntimeSurface } from "./app/runtime-surface.js";
 import { resolveMcpNodeFallbackProvider } from "./app/mcp-node-fallback.js";
-import { createNodeSessionDataFiles } from "@tcode/adapters/storage";
-import { getCliStorageRoot, getProjectMemoryRoot } from "./app/paths.js";
+import { createSharedTCodeCredentialStore } from "@tcode/adapters/auth";
+import {
+  tcodeProtocolNotifications,
+  type TCodeMcpResourceSample,
+  type TCodeMcpTelemetryEvent,
+} from "@tcode/shared";
+import { getCliStorageRoot, getPluginStorageRoot } from "./app/paths.js";
 import { createConfig, resolvePath } from "@tcode/adapters/config";
 import type { McpElicitationPort, McpNotificationPort } from "@tcode/contracts";
 import { createNodeModelSelectionFacade } from "@tcode/provider-node";
@@ -12,16 +18,10 @@ import {
   type McpConnectionPool,
   type McpTelemetryTracker,
 } from "@tcode/adapters/mcp";
-import {
-  tcodeProtocolNotifications,
-  type TCodeMcpResourceSample,
-  type TCodeMcpTelemetryEvent,
-} from "@tcode/shared";
 import type { SqliteSessionStore } from "@tcode/adapters/storage";
 import { traceContextToLogContext, createRootTraceContext } from "@tcode/contracts";
-import type { McpPort, ModelSelection } from "@tcode/contracts";
-import type { PresentationSurface } from "@tcode/core";
-import type { RunTCodeProtocolAgentOptions, TCodeAppOptions } from "./app/types.js";
+import type { McpPort } from "@tcode/contracts";
+import type { RunTCodeProtocolAgentOptions } from "./app/types.js";
 import { createTCodeApp } from "./app/create-app.js";
 import {
   createNodeReplBrowserBroker,
@@ -45,8 +45,8 @@ import {
 import {
   createOfficialMcpTrustedOriginRegistry,
   OFFICIAL_MCP_DEV_TRUSTED_ORIGINS_ENV,
-  TCODE_WORKSPACE_IDENTITY_ENV,
   resolveRuntimeTCodeEndpointOrigin,
+  TCODE_WORKSPACE_IDENTITY_ENV,
 } from "@tcode/shared";
 import { TCodeProtocolAgentServer } from "./tcode-protocol/server.js";
 import { TCodeProtocolNdjsonConnection } from "./tcode-protocol/transport.js";
@@ -55,36 +55,16 @@ import { startProtocolResourceSampler } from "./tcode-protocol/resource-sampler.
 import { acquireProtocolStartupResource } from "./tcode-protocol/startup-resource.js";
 import { prepareTCodeTelemetryEnv, shutdownTCodeTelemetry } from "./telemetry-bootstrap.js";
 import type { TCodeProcessResourceSampler } from "./process-resource-sampler.js";
+import {
+  applyProtocolPresentationSurface,
+  applyProtocolProviderRegistry,
+  buildProtocolTCodeAppOptions,
+  createProtocolCredentialCipher,
+  createProtocolSessionDataFiles,
+  startProtocolPluginPrewarm,
+} from "./tcode-protocol-entrypoint-helpers.js";
 
-export function applyProtocolPresentationSurface(
-  options: Omit<TCodeAppOptions, "providerRegistry">,
-  presentationSurface: PresentationSurface,
-): Omit<TCodeAppOptions, "providerRegistry"> {
-  return {
-    ...options,
-    runtimeConfig: {
-      ...options.runtimeConfig,
-      presentationSurface,
-    },
-  };
-}
-
-/**
- * 进程级 Registry 已就绪后，它就是当前 Environment 的模型事实源。
- *
- * 旧 workspace snapshot 不再参与 Provider 和 Model 执行。
- */
-export function applyProtocolProviderRegistry(
-  options: Omit<TCodeAppOptions, "providerRegistry">,
-  providerRegistry: TCodeAppOptions["providerRegistry"],
-  configuredDefaultModelSelection?: ModelSelection,
-): TCodeAppOptions {
-  return {
-    ...options,
-    providerRegistry,
-    ...(configuredDefaultModelSelection ? { configuredDefaultModelSelection } : {}),
-  };
-}
+export { applyProtocolPresentationSurface, applyProtocolProviderRegistry };
 
 export async function runTCodeProtocolAgent(
   options: RunTCodeProtocolAgentOptions = {},
@@ -128,10 +108,15 @@ export async function runTCodeProtocolAgent(
     stage: "start",
   });
 
+  // 先停用启动预算：seed 等锁仍由 15 秒共享锁预算兜住，超时按单插件降级回退旧缓存。
+  const pluginPreparation = createOfficialPluginPreparation();
+  let pluginDiscovery: ReturnType<typeof startProtocolPluginPrewarm>["pluginDiscovery"] | undefined;
+  let pluginPrewarm: Promise<void> | undefined;
   let sessionStore: SqliteSessionStore | undefined;
   let serverForCleanup: TCodeProtocolAgentServer | undefined;
   let nodeReplBrowserBroker: NodeReplBrowserBroker | undefined;
   let mcpConnectionPool: McpConnectionPool | undefined;
+  let credentialCipherBridge: ReturnType<typeof createProtocolCredentialCipher> | undefined;
   let mcpPort: McpPort | undefined;
   let mcpTelemetryTracker: McpTelemetryTracker | undefined;
   let mcpResourceSink: ((samples: TCodeMcpResourceSample[]) => void) | undefined;
@@ -159,6 +144,17 @@ export async function runTCodeProtocolAgent(
             }),
         }),
     });
+    const prewarm = startProtocolPluginPrewarm({
+      storageRoot: getPluginStorageRoot(
+        getCliStorageRoot(resolvePath(configResult.config.storage.dir)),
+      ),
+      env: options.env,
+      logger,
+      cwd: options.cwd,
+      pluginPreparation,
+    });
+    pluginDiscovery = prewarm.pluginDiscovery;
+    pluginPrewarm = prewarm.pluginPrewarm;
     const runtimeEnv = options.env ?? process.env;
     startHubUsageReporting(sessionStore, runtimeEnv);
     options.lifecycle?.signal.throwIfAborted();
@@ -197,8 +193,18 @@ export async function runTCodeProtocolAgent(
             onEvent: (event) => mcpTelemetrySink?.(event),
             onResourceSamples: (samples) => mcpResourceSink?.(samples),
           });
+    // 官方 MCP 身份头端口（spec §7.1/§7.2）：连接池构造早于 server，故用惰性 holder 回填。
+    // server 就绪前该端口返回 official_auth_unavailable；HTTP tools/call 会匿名交给服务端
+    // 返回结构化权限错误，stdio 则把 reason 下发给插件。连接与工具发现都不受影响。
+    let officialMcpAuthContext: OfficialMcpAuthRequestContext | undefined;
+    credentialCipherBridge = createProtocolCredentialCipher(() => officialMcpAuthContext);
+    const mcpCredentialStore = createSharedTCodeCredentialStore({
+      env: options.env,
+      cipher: credentialCipherBridge.cipher,
+    });
     if (!options.providerEndpointRoutingPort) {
       resolveProcessProviderEndpointRoutingPort({
+        credentialStore: mcpCredentialStore,
         appVersion: options.version,
         env: options.env,
         logger,
@@ -206,10 +212,6 @@ export async function runTCodeProtocolAgent(
         sourceTitle: "electron",
       });
     }
-    // 官方 MCP 身份头端口（spec §7.1/§7.2）：连接池构造早于 server，故用惰性 holder 回填。
-    // server 就绪前该端口返回 official_auth_unavailable；HTTP tools/call 会匿名交给服务端
-    // 返回结构化权限错误，stdio 则把 reason 下发给插件。连接与工具发现都不受影响。
-    let officialMcpAuthContext: OfficialMcpAuthRequestContext | undefined;
     // stdio 官方 MCP 没有 url 可供校验，targetOrigin 只能由宿主给出。
     // 与下面 trustedOrigins 的 resolveTCodeApiOrigin 必须是同一个表达式，否则两侧判定分叉。
     const resolveTCodeApiOrigin = (): string =>
@@ -222,13 +224,13 @@ export async function runTCodeProtocolAgent(
         // 否则同路径不同 identity 的远端 workspace 在审计上下文里无法区分。
         // 注意：agent 进程当前没有 identity 来源，因此实际多为 undefined，key 退化为 path；
         // 详见 official-mcp-auth-port.ts 的"剩余缺口"说明。
-        resolveWorkspace: ({ workspaceIdentity, workspacePath }) => {
+        resolveWorkspace: ({ workspaceIdentity, workspacePath, workspaceKey }) => {
           const path = workspacePath ?? options.cwd;
           if (!path) return undefined;
           const identity = workspaceIdentity?.trim();
           return {
             ...(identity ? { workspaceIdentity: identity } : {}),
-            workspaceKey: identity || path,
+            workspaceKey: workspaceKey || identity || path,
             workspacePath: path,
           };
         },
@@ -251,6 +253,7 @@ export async function runTCodeProtocolAgent(
       configResult.config.features.mcp === false
         ? undefined
         : createMcpAdapterConnectionPool({
+            mcpOAuth: { credentialStore: mcpCredentialStore },
             elicitation: {
               requestElicitation: (request, elicitationOptions) =>
                 elicitationServer
@@ -286,40 +289,24 @@ export async function runTCodeProtocolAgent(
     options.lifecycle?.signal.throwIfAborted();
     const server = (serverForCleanup = new TCodeProtocolAgentServer({
       createTCodeApp: (appOptions = {}) =>
-        createTCodeApp({
-          ...applyProtocolProviderRegistry(
-            applyProtocolPresentationSurface(appOptions, presentationSurface),
-            activeProviderRegistryRuntime.runtime.registryService,
-            activeProviderRegistryRuntime.configuredDefaultModelSelection,
-          ),
-          // 只读同进程已应用快照；不为子任务另发 Host RPC，也不在 ModelFactory 偷换模型。
-          resolveEffectiveModelSelection: (selection) => {
-            const view = modelSelectionFacade.getView(undefined, undefined, { selection });
-            return {
-              effectiveSelection: view.effectiveSelection ?? null,
-              selectionIssue: view.selectionIssue,
-            };
-          },
-          env: {
-            ...telemetryEnv,
-            ...appOptions.env,
-            ...(telemetryDeviceMid ? { TCODE_TELEMETRY_DEVICE_MID: telemetryDeviceMid } : {}),
-          },
-          ...(nodeReplBrowserBroker ? { nodeReplBrowserBroker } : {}),
-          ...(mcpConnectionPool
-            ? {
-                mcpPortFactory: (input) =>
-                  mcpConnectionPool!.acquireLease({
-                    leaseId: appOptions.sessionId,
-                    sessionId: appOptions.sessionId,
-                    resolveServerConfig: input.resolveServerConfig,
-                  }),
-              }
-            : {}),
-          onToolExecResource: (params) =>
-            connection.send({ method: tcodeProtocolNotifications.toolExecResource, params }),
-        }),
+        createTCodeApp(
+          buildProtocolTCodeAppOptions({
+            appOptions,
+            presentationSurface,
+            registryService: activeProviderRegistryRuntime.runtime.registryService,
+            configuredDefaultModelSelection:
+              activeProviderRegistryRuntime.configuredDefaultModelSelection,
+            modelSelectionFacade,
+            telemetryEnv,
+            telemetryDeviceMid,
+            nodeReplBrowserBroker,
+            mcpConnectionPool,
+            sendNotification: (notification) => connection.send(notification),
+          }),
+        ),
       cwd: options.cwd,
+      pluginPreparation,
+      pluginDiscovery,
       env: options.env,
       loggerFactory,
       mcpPort,
@@ -327,15 +314,9 @@ export async function runTCodeProtocolAgent(
       setMcpRuntimeMaintenance: (paused) =>
         mcpConnectionPool?.setServerMaintenance("node_repl", paused) ?? Promise.resolve(0),
       sessionStore,
-      sessionDataFiles: createNodeSessionDataFiles({
-        cliStorageRoot: getCliStorageRoot(resolvePath(configResult.config.storage.dir)),
-        memoryRoot: ({ workspacePath, workspaceIdentity }) =>
-          getProjectMemoryRoot(
-            getCliStorageRoot(resolvePath(configResult.config.storage.dir)),
-            workspacePath,
-            workspaceIdentity,
-          ),
-      }),
+      sessionDataFiles: createProtocolSessionDataFiles(
+        resolvePath(configResult.config.storage.dir),
+      ),
       syncAccountProviderConfig: activeProviderRegistryRuntime.syncAccountProviderConfig,
       refreshProviderRegistry: async (reason) => {
         await activeProviderRegistryRuntime.runtime.registryService.refresh(reason);
@@ -405,6 +386,7 @@ export async function runTCodeProtocolAgent(
     });
     throw error;
   } finally {
+    credentialCipherBridge?.dispose();
     options.lifecycle?.requestShutdown();
     await reportProtocolRuntimeCleanup({
       hasPrimaryFailure,
@@ -413,6 +395,13 @@ export async function runTCodeProtocolAgent(
       logger,
       deadlineAt: options.lifecycle?.deadlineAt,
       server: serverForCleanup,
+      pluginPreparation: {
+        dispose: async () => {
+          pluginDiscovery?.dispose();
+          await pluginPreparation.dispose();
+          await pluginPrewarm;
+        },
+      },
       processResourceSampler,
       mcpTelemetryTracker,
       nodeReplBrowserBroker,

@@ -2,7 +2,10 @@ import { posix } from "node:path";
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_DIR_NAME = "packages";
 
-export const REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES = ["browser-use-plugin"] as const;
+export const REMOTE_AGENT_OFFICIAL_PLUGIN_PACKAGE_NAMES = [
+  "browser-use-plugin",
+  "design-plugin",
+] as const;
 
 export const REMOTE_AGENT_OFFICIAL_PLUGIN_INCLUDED_TOP_LEVEL_PATHS = [
   ".mcp.json",
@@ -45,6 +48,22 @@ export const REMOTE_AGENT_OFFICIAL_PLUGIN_REQUIRED_RELATIVE_PATHS = [
   "browser-use-plugin/scripts/browser-client.mjs",
   "browser-use-plugin/skills/control-browser/SKILL.md",
   "browser-use-plugin/skills/web-gui-tester/SKILL.md",
+  // design 列全本地 seed 必需路径，hook 找不到 SKILL.md 时静默退出，规则与脚本按需读取/执行，缺一份都只在会话里失败。
+  "design-plugin/skills/design/SKILL.md",
+  "design-plugin/skills/design/references/catalog.md",
+  "design-plugin/skills/design/references/check.md",
+  "design-plugin/skills/design/references/create.md",
+  "design-plugin/skills/design/references/design-system.md",
+  "design-plugin/skills/design/references/interact.md",
+  "design-plugin/skills/design/references/output.md",
+  "design-plugin/skills/design/references/redesign.md",
+  "design-plugin/skills/design/scripts/adapt-canvas.mjs",
+  "design-plugin/skills/design/scripts/design-lint.mjs",
+  "design-plugin/skills/design/scripts/design-tokens.mjs",
+  "design-plugin/skills/design/scripts/import-design-system.mjs",
+  "design-plugin/hooks/hooks.json",
+  "design-plugin/hooks/run-hook.cmd",
+  "design-plugin/hooks/design-rules",
   // 仅校验 manifest 无法发现文档插件缺少技能正文或视觉评审 Agent。
 ] as const;
 

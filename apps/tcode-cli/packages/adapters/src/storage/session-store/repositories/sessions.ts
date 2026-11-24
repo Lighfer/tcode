@@ -252,7 +252,7 @@ export async function listSessions(
   db: DatabaseSync,
   input: ListSessionsInput = {},
 ): Promise<SessionInfo[]> {
-  const clauses: string[] = [];
+  const clauses: string[] = ["not exists(select 1 from session_purge where session_id=session.id)"];
   const values: SQLInputValue[] = [];
 
   if (input.projectID) {
@@ -435,3 +435,9 @@ function mustGetSession(db: DatabaseSync, sessionID: SessionId): SessionInfo {
   }
   return session;
 }
+
+export {
+  inspectSessionDeletion,
+  beginSessionDeletion,
+  completeSessionDeletion,
+} from "./session-deletion.js";

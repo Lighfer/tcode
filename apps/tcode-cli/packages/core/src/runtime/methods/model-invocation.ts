@@ -1,4 +1,4 @@
-import type { Model, ModelInvocationContext } from "@tcode/contracts";
+import type { Model, ModelInvocationContext, ModelStatusSink } from "@tcode/contracts";
 import { traceContextToLogContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { RunModelTextRequestOptions } from "../types.js";
@@ -8,6 +8,7 @@ export function createRuntimeModelInvocationContext(
   runtime: AgentRuntimeInternal,
   projectedOptions: RunModelTextRequestOptions,
   model: Model,
+  statusSink?: ModelStatusSink,
 ): ModelInvocationContext {
   return {
     metadata: traceContextToLogContext(projectedOptions.traceContext),
@@ -29,18 +30,16 @@ export function createRuntimeModelInvocationContext(
           }
         : {}),
     },
-    statusSink: runtime.createModelStatusSink(
-      projectedOptions.traceContext,
-      projectedOptions.events,
-      {
+    statusSink:
+      statusSink ??
+      runtime.createModelStatusSink(projectedOptions.traceContext, projectedOptions.events, {
         ...(projectedOptions.onModelNetworkStatus
           ? { onStatus: projectedOptions.onModelNetworkStatus }
           : {}),
         ...(projectedOptions.streamRecovery
           ? { streamRecovery: projectedOptions.streamRecovery }
           : {}),
-      },
-    ),
+      }),
     traceContext: projectedOptions.traceContext,
     refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(runtime, {
       abortSignal: projectedOptions.abortSignal,

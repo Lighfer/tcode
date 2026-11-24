@@ -13,6 +13,8 @@ export { uuidv7 } from "@tcode/shared";
 
 const CLIENT_ID_STORAGE_KEY = "tcode-v4-client-id:v1";
 let cachedClientId: string | null = null;
+const EDITOR_ID_STORAGE_KEY = "tcode-v4-editor-id:v1";
+let cachedEditorId: string | null = null;
 
 /**
  * 本客户端实例的稳定 clientId。优先 localStorage 持久化（刷新后不变，
@@ -36,6 +38,39 @@ export function getV4ClientId(): string {
   }
   cachedClientId = clientId;
   return clientId;
+}
+
+/** 本窗口的编辑器实例 id，作为队列编辑锁的归属。 */
+export function getV4EditorId(): string {
+  if (cachedEditorId) return cachedEditorId;
+  let stored: string | null = null;
+  try {
+    stored = sessionStorage.getItem(EDITOR_ID_STORAGE_KEY);
+  } catch {
+    // 无 sessionStorage 环境退化为进程内稳定
+  }
+  const editorId = stored ?? `editor-${uuidv7()}`;
+  if (!stored) {
+    try {
+      sessionStorage.setItem(EDITOR_ID_STORAGE_KEY, editorId);
+    } catch {
+      // 同上，忽略
+    }
+  }
+  cachedEditorId = editorId;
+  return editorId;
+}
+
+/** 当前 id 已被另一个在线页面占用时换新 id，并写回 sessionStorage 供刷新沿用。 */
+export function regenerateV4EditorId(): string {
+  const editorId = `editor-${uuidv7()}`;
+  try {
+    sessionStorage.setItem(EDITOR_ID_STORAGE_KEY, editorId);
+  } catch {
+    // 无 sessionStorage 环境只在进程内生效
+  }
+  cachedEditorId = editorId;
+  return editorId;
 }
 
 export interface CreateCommandEnvelopeInput<T extends CommandType> {

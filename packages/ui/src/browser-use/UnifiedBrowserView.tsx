@@ -1,17 +1,25 @@
 /* oxlint-disable eslint(max-lines) -- UnifiedBrowserView 集中维护稳定 webview 的导航、事件和 guest 生命周期；横向滚动链已下沉独立 hook。 */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type {
   BrowserViewScreenshotSurfacePreparePayload,
   EmbeddedBrowserViewportPreference,
 } from "@tcode/shared";
-import { browserPreviewSourceUrl } from "@tcode/shared";
+import { browserPreviewSourceUrl, EmbeddedBrowserWebviewChannels } from "@tcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useWebElementPicker } from "@/hooks/useWebElementPicker.js";
+import type { WebElementRect } from "@/lib/webElementContext.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import { BrowserSiteSettingsEntry } from "@/browser-use/BrowserSiteSettingsEntry.js";
 import { BrowserToolbar } from "@/EmbeddedBrowserPaneParts.js";
+import { BrowserDesignInspector } from "@/browser-use/BrowserDesignInspector.js";
+import { BrowserDesignToolbar } from "@/browser-use/BrowserDesignToolbar.js";
+import { captureBrowserElementScreenshot } from "@/browser-use/browserElementScreenshot.js";
+import { useBrowserDesignMode } from "@/browser-use/useBrowserDesignMode.js";
+import { useBrowserFileLiveReload } from "@/browser-use/useBrowserFileLiveReload.js";
+import { useBrowserPageExport } from "@/browser-use/useBrowserPageExport.js";
+import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { EmbeddedBrowserPermissionPrompts } from "@/browser-use/EmbeddedBrowserPermissionPrompts.js";
 import { BrowserViewportSurface } from "@/browser-use/BrowserViewportSurface.js";
 import { BrowserViewportToolbar } from "@/browser-use/BrowserViewportToolbar.js";
@@ -29,6 +37,14 @@ import { useEmbeddedBrowserWheelChain } from "@/browser-use/useEmbeddedBrowserWh
 import { useDesktopZoomFactor } from "@/browser-use/useDesktopZoomFactor.js";
 import { useResponsiveBrowserViewportControl } from "@/browser-use/useResponsiveBrowserViewportControl.js";
 import type { HumanBrowserViewportPreferenceChangeSource } from "@/browser-use/useResponsiveBrowserViewportControl.js";
+import {
+  getBrowserVisitScopeKey,
+  recordBrowserVisit,
+  removeBrowserRecentVisit,
+  resolveTrackableBrowserVisitUrl,
+  updateBrowserVisitMetadata,
+  useBrowserRecentVisits,
+} from "@/store/browserRecentVisitsStore.js";
 import {
   DEFAULT_BROWSER_URL,
   INITIAL_BROWSER_STATE,
@@ -70,6 +86,7 @@ export function UnifiedBrowserView({
   popupSessionStorageTransferId,
   faviconUrl,
   navigationRequest,
+  automaticRestoreUrl,
   onUrlChange,
   onPageMetadataChange,
   onNavigationRequestHandled,
@@ -106,6 +123,8 @@ export function UnifiedBrowserView({
   faviconUrl?: string | null;
   /** 外部请求把该 tab 导航到某 URL（{id,url}）；消费后回执 onNavigationRequestHandled。 */
   navigationRequest?: { id: string; url: string } | null;
+  /** main 驱动的自动恢复 URL；仅匹配其提交时跳过访问排序。 */
+  automaticRestoreUrl?: string | null;
   /** 当前 URL 变化回传（human tab URL 持久化）。 */
   onUrlChange?: (url: string) => void;
   /** 页面标题/favicon 变化回传（驱动 tab 标签）。 */
@@ -140,6 +159,13 @@ export function UnifiedBrowserView({
   const platform = usePlatform();
   const { intl } = useTCodeIntl();
   const desktopZoomFactor = useDesktopZoomFactor();
+  const effectiveWorkspaceKey = workspaceKey ?? (workspaceIdentity?.trim() || workspacePath);
+  const recentVisitsScopeKey = getBrowserVisitScopeKey({
+    workspaceKey: effectiveWorkspaceKey ?? "",
+    ...(remoteSessionId ? { remoteSessionId } : {}),
+    sessionId: sessionId ?? "",
+  });
+  const recentVisits = useBrowserRecentVisits(recentVisitsScopeKey);
 
   const [addressValue, setAddressValue] = useState("");
   const [browserState, setBrowserState] = useState<BrowserState>(INITIAL_BROWSER_STATE);
@@ -158,6 +184,12 @@ export function UnifiedBrowserView({
     setPermissionGuestWebContentsId(id > 0 ? id : undefined);
   }, [webview, browserState.isReady]);
   const [guestAttachRetryNonce, setGuestAttachRetryNonce] = useState(0);
+  const restoreVisitUrlRef = useRef<string | null>(
+    isResidencyRestore ? resolveTrackableBrowserVisitUrl(automaticRestoreUrl) : null,
+  );
+  useEffect(() => {
+    if (!isResidencyRestore) restoreVisitUrlRef.current = null;
+  }, [isResidencyRestore]);
   useBrowserScreenshotSurfaceReady({
     request: screenshotSurfaceRequest ?? null,
     webview,
@@ -282,6 +314,7 @@ export function UnifiedBrowserView({
   );
   const onPageMetadataChangeRef = useRef(onPageMetadataChange);
   onPageMetadataChangeRef.current = onPageMetadataChange;
+  const activeCommittedUrlRef = useRef(DEFAULT_BROWSER_URL);
   const onUrlChangeRef = useRef(onUrlChange);
   onUrlChangeRef.current = onUrlChange;
 
@@ -423,6 +456,17 @@ export function UnifiedBrowserView({
     }
   }, [browserKey, platform]);
 
+  const captureGuestPage = platform.captureBrowserGuestPage;
+  const captureElement = useMemo(
+    () =>
+      captureGuestPage
+        ? (rect: WebElementRect) =>
+            webview
+              ? captureBrowserElementScreenshot({ captureGuestPage, rect, webview })
+              : Promise.resolve(null)
+        : undefined,
+    [captureGuestPage, webview],
+  );
   const {
     cancelPicking: cancelWebElementPicking,
     isPicking: isWebElementPicking,
@@ -435,49 +479,92 @@ export function UnifiedBrowserView({
     workspacePath: workspacePath ?? "",
     workspaceIdentity: workspaceKey ?? workspaceIdentity,
   });
+  const cancelPickingForDesign = useCallback(() => {
+    void cancelWebElementPicking();
+  }, [cancelWebElementPicking]);
+  const isHumanBrowser = onHumanViewportPreferenceChange !== undefined;
+  const { fileService: localFileService, fileWatcherService: localFileWatcherService } =
+    useBaseWorkspaceServices();
+  const designChipTarget = useMemo(
+    () =>
+      isHumanBrowser && workspacePath
+        ? {
+            workspacePath,
+            ...((workspaceKey ?? workspaceIdentity)
+              ? { workspaceIdentity: workspaceKey ?? workspaceIdentity }
+              : {}),
+          }
+        : null,
+    [isHumanBrowser, workspaceIdentity, workspaceKey, workspacePath],
+  );
+  const design = useBrowserDesignMode({
+    captureElement,
+    chipTarget: designChipTarget,
+    currentUrl: browserState.currentUrl,
+    fileService: localFileService,
+    onSelectModeStart: cancelPickingForDesign,
+    isVisible,
+    probeEnabled: isHumanBrowser,
+    remoteSessionId,
+    workspaceIdentity,
+    webview,
+    webviewGeneration,
+  });
 
   // ---- 从 webview 同步 chrome 状态（url/前进后退/标题）----
-  const syncBrowserState = useCallback((target: ElectronWebviewTag) => {
-    // guest 在 dom-ready 前 / 导航 churn / 重附过程中未 attach，同步方法会抛
-    // "must be attached to the DOM"，统一走 safeWebviewCall 兜底，避免冒泡到 window.onerror。
-    const onDetached = (error: unknown) => {
-      logger.debug("[browser-use] 跳过未就绪 webview 的状态同步", {
-        error: error instanceof Error ? error.message : String(error),
+  const syncBrowserState = useCallback(
+    (target: ElectronWebviewTag) => {
+      // guest 在 dom-ready 前 / 导航 churn / 重附过程中未 attach，同步方法会抛
+      // "must be attached to the DOM"，统一走 safeWebviewCall 兜底，避免冒泡到 window.onerror。
+      const onDetached = (error: unknown) => {
+        logger.debug("[browser-use] 跳过未就绪 webview 的状态同步", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      };
+      const currentUrl =
+        safeWebviewCall(() => target.getURL(), "", onDetached) || DEFAULT_BROWSER_URL;
+      const canGoBack = safeWebviewCall(() => target.canGoBack(), false, onDetached);
+      const canGoForward = safeWebviewCall(() => target.canGoForward(), false, onDetached);
+      const title = safeWebviewCall(() => target.getTitle(), "", onDetached);
+      if (currentUrl !== DEFAULT_BROWSER_URL) {
+        lastRestorableUrlRef.current = currentUrl;
+      }
+      setBrowserState((prev) => ({
+        ...prev,
+        canGoBack,
+        canGoForward,
+        currentUrl,
+        isReady: true,
+        title,
+      }));
+      onPageMetadataChangeRef.current?.({ title: title || undefined });
+      updateBrowserVisitMetadata(recentVisitsScopeKey, browserPreviewSourceUrl(currentUrl), {
+        title,
+        faviconUrl: null,
       });
-    };
-    const currentUrl =
-      safeWebviewCall(() => target.getURL(), "", onDetached) || DEFAULT_BROWSER_URL;
-    const canGoBack = safeWebviewCall(() => target.canGoBack(), false, onDetached);
-    const canGoForward = safeWebviewCall(() => target.canGoForward(), false, onDetached);
-    const title = safeWebviewCall(() => target.getTitle(), "", onDetached);
-    if (currentUrl !== DEFAULT_BROWSER_URL) {
-      lastRestorableUrlRef.current = currentUrl;
-    }
-    setAddressValue(displayBrowserUrl(currentUrl));
-    setBrowserState((prev) => ({
-      ...prev,
-      canGoBack,
-      canGoForward,
-      currentUrl,
-      isReady: true,
-      title,
-    }));
-    onPageMetadataChangeRef.current?.({ title: title || undefined });
-    // 页面 url 不可信：仅用于展示与 tab 持久化，不参与任何执行路径。
-    if (currentUrl !== DEFAULT_BROWSER_URL) {
-      onUrlChangeRef.current?.(currentUrl);
-    }
-  }, []);
+      // 页面 url 不可信：仅用于展示与 tab 持久化，不参与任何执行路径。
+      if (currentUrl !== DEFAULT_BROWSER_URL) {
+        onUrlChangeRef.current?.(currentUrl);
+      }
+    },
+    [recentVisitsScopeKey],
+  );
 
   // 一次导航结束后恢复 URL 跟随已提交的 URL：下载响应、ERR_ABORTED、ERR_FAILED 都不提交页面，
   // 回落后 initialUrl / 恢复 URL 不再指向附件，重新挂载时不会再次下载。
+  const downloadNavigationRef = useRef({ urls: new Set<string>(), failedUrl: "" });
   const settleRestorableUrl = useCallback((target: ElectronWebviewTag) => {
     const committedUrl = safeWebviewCall(() => target.getURL(), "") || DEFAULT_BROWSER_URL;
     lastRestorableUrlRef.current = committedUrl === DEFAULT_BROWSER_URL ? null : committedUrl;
     onUrlChangeRef.current?.(committedUrl);
+    const { urls, failedUrl } = downloadNavigationRef.current;
+    if (urls.has(failedUrl)) {
+      setAddressValue((value) =>
+        value === displayBrowserUrl(failedUrl) ? displayBrowserUrl(committedUrl) : value,
+      );
+    }
   }, []);
 
-  const downloadNavigationRef = useRef({ urls: new Set<string>(), failedUrl: "" });
   const isDownloadNavigationFailure = useCallback((url: string, message: string) => {
     if (!message.includes("ERR_FAILED")) return false;
     downloadNavigationRef.current.failedUrl = url;
@@ -501,8 +588,9 @@ export function UnifiedBrowserView({
       if (safeWebviewCall(() => webview.getWebContentsId(), -1) !== payload.webContentsId) return;
       const navigation = downloadNavigationRef.current;
       payload.urls.forEach((url) => navigation.urls.add(url));
-      // will-download 与 loadURL 拒绝可先后到达；晚到时只清除同 URL 的下载错误。
+      // will-download 与 loadURL 拒绝可先后到达；晚到时收敛同 URL 的下载错误与地址。
       if (navigation.urls.has(navigation.failedUrl)) {
+        settleRestorableUrl(webview);
         setBrowserState((prev) => ({
           ...prev,
           errorMessage: null,
@@ -585,18 +673,51 @@ export function UnifiedBrowserView({
       syncBrowserState(webview);
     };
 
-    const handleNavigation = () => {
+    const handleNavigation = (event: ElectronWebviewNavigationEvent) => {
+      const isMainFrame = event.type === "did-navigate" || event.isMainFrame === true;
+      if (isMainFrame) {
+        if (event.url !== DEFAULT_BROWSER_URL || !pendingUrlRef.current) {
+          setAddressValue(displayBrowserUrl(event.url));
+        }
+        // 提交态与最近访问统一解包为稳定来源地址（file://），避免 tcode-html 每次启动更换签名后错失记录或匹配失败。
+        const committedVisitUrl = resolveTrackableBrowserVisitUrl(event.url);
+        activeCommittedUrlRef.current = browserPreviewSourceUrl(event.url);
+        if (committedVisitUrl) {
+          const isAutomaticRestoreCommit = restoreVisitUrlRef.current === committedVisitUrl;
+          restoreVisitUrlRef.current = null;
+          if (!isAutomaticRestoreCommit) {
+            recordBrowserVisit(recentVisitsScopeKey, {
+              url: committedVisitUrl,
+              title: "",
+              faviconUrl: null,
+              lastVisitedAt: Date.now(),
+            });
+          }
+        }
+      }
       syncBrowserState(webview);
     };
 
     const handleTitleUpdated = (event: ElectronWebviewTitleEvent) => {
       setBrowserState((prev) => ({ ...prev, title: event.title }));
       onPageMetadataChangeRef.current?.({ title: event.title || undefined });
+      updateBrowserVisitMetadata(
+        recentVisitsScopeKey,
+        browserPreviewSourceUrl(activeCommittedUrlRef.current),
+        {
+          title: event.title,
+          faviconUrl: null,
+        },
+      );
     };
 
     const handleDidFailLoad = (event: ElectronWebviewDidFailLoadEvent) => {
-      // 忽略子帧失败与 -3(ERR_ABORTED，被后续导航打断)。
-      if (!event.isMainFrame || event.errorCode === -3) return;
+      // 忽略子帧、-3(ERR_ABORTED，被后续导航打断)与下载失败。
+      if (!event.isMainFrame) return;
+      if (restoreVisitUrlRef.current === browserPreviewSourceUrl(event.validatedURL)) {
+        restoreVisitUrlRef.current = null;
+      }
+      if (event.errorCode === -3) return;
       if (event.errorCode === -2 && isDownloadNavigationFailure(event.validatedURL, "ERR_FAILED"))
         return;
       logger.warn("[browser-use] 页面加载失败", {
@@ -647,6 +768,7 @@ export function UnifiedBrowserView({
 
       guestRecoveryInProgressRef.current = true;
       const recoveryUrl = lastRestorableUrlRef.current;
+      restoreVisitUrlRef.current = resolveTrackableBrowserVisitUrl(recoveryUrl);
       void cancelWebElementPicking();
 
       logWebviewRendererGoneRebuilding(
@@ -658,6 +780,7 @@ export function UnifiedBrowserView({
         const detached = await detachBrowserGuestBeforeReplacement();
         if (!detached) {
           guestRecoveryInProgressRef.current = false;
+          restoreVisitUrlRef.current = null;
           setBrowserState((prev) => ({
             ...prev,
             errorMessage: null,
@@ -737,6 +860,7 @@ export function UnifiedBrowserView({
     isSelected,
     platform,
     readWebviewLifecycleContext,
+    recentVisitsScopeKey,
     reportBrowserGuest,
     setGuestZoomFactor,
     settleRestorableUrl,
@@ -864,6 +988,7 @@ export function UnifiedBrowserView({
         return;
       }
 
+      if (source !== "restore") restoreVisitUrlRef.current = null;
       // 外部请求若只能排队给尚未就绪的 guest，必须等 dom-ready 真正接管 loadURL 后再回执；
       // 地址栏/恢复导航没有上游消费确认，不需要等待该生命周期信号。
       const navigationTakenOver =
@@ -1012,6 +1137,22 @@ export function UnifiedBrowserView({
     runWebviewAction(() => webview.openDevTools());
   }, [browserState.isReady, runWebviewAction, webview]);
 
+  useBrowserFileLiveReload({
+    currentUrl: browserState.currentUrl,
+    enabled: onHumanViewportPreferenceChange !== undefined,
+    fileService: localFileService,
+    fileWatcherService: localFileWatcherService,
+    isOwnWrite: design.isOwnSourceWrite,
+    isVisible,
+    webview,
+  });
+
+  const pageExport = useBrowserPageExport({
+    currentUrl: browserState.currentUrl,
+    isReady: browserState.isReady,
+    webview,
+  });
+
   const handleOpenExternal = useCallback(() => {
     if (!webview || !browserState.isReady) return;
     runWebviewAction(() => {
@@ -1022,8 +1163,34 @@ export function UnifiedBrowserView({
     });
   }, [browserState.isReady, platform, runWebviewAction, webview]);
 
+  const { stopSelecting: stopDesignSelecting, requestSelectMode: requestDesignSelectMode } = design;
+  const { undo: undoDesignWrite, redo: redoDesignWrite } = design;
+  const designUndoActive = design.mode === "select";
+  useEffect(() => {
+    if (!webview || !designUndoActive) return;
+    const handleIpcMessage = (event: ElectronWebviewIpcMessageEvent) => {
+      if (event.channel !== EmbeddedBrowserWebviewChannels.DesignUndoShortcut) return;
+      const payload: unknown = event.args[0];
+      const redo =
+        typeof payload === "object" &&
+        payload !== null &&
+        "redo" in payload &&
+        payload.redo === true;
+      void (redo ? redoDesignWrite() : undoDesignWrite());
+    };
+    webview.addEventListener("ipc-message", handleIpcMessage);
+    return () => webview.removeEventListener("ipc-message", handleIpcMessage);
+  }, [designUndoActive, redoDesignWrite, undoDesignWrite, webview]);
+  const isDesignToolsVisible = design.toolsVisible;
+  const isDesignPanelAvailable = isDesignToolsVisible || design.mode !== "off";
+
   const handleTogglePicker = useCallback(() => {
     if (!webview || !browserState.isReady) return;
+    if (isHumanBrowser) {
+      void requestDesignSelectMode();
+      return;
+    }
+    stopDesignSelecting();
     void toggleWebElementPicking().catch((error: unknown) => {
       setBrowserState((prev) => ({
         ...prev,
@@ -1033,7 +1200,15 @@ export function UnifiedBrowserView({
         ),
       }));
     });
-  }, [browserState.isReady, intl, toggleWebElementPicking, webview]);
+  }, [
+    browserState.isReady,
+    intl,
+    isHumanBrowser,
+    requestDesignSelectMode,
+    stopDesignSelecting,
+    toggleWebElementPicking,
+    webview,
+  ]);
 
   const handleToggleResponsiveMode = useCallback(() => {
     toggleResponsiveMode();
@@ -1066,6 +1241,14 @@ export function UnifiedBrowserView({
           onPageMetadataChangeRef.current?.({
             faviconUrl: event.favicons[0] ?? null,
           });
+          updateBrowserVisitMetadata(
+            recentVisitsScopeKey,
+            browserPreviewSourceUrl(activeCommittedUrlRef.current),
+            {
+              title: "",
+              faviconUrl: event.favicons[0] ?? null,
+            },
+          );
         };
         // favicon 是可能只触发一次的 guest 事件；等 useEffect 才接线时，
         // 它可能已在 webview ref 提交与 effect 执行之间发出。ref 阶段同步监听可封住该窗口。
@@ -1080,7 +1263,7 @@ export function UnifiedBrowserView({
       if (node) webviewTeardownProbeRef.current.hadWebview = true;
       setWebview(node);
     },
-    [logWebviewTeardown],
+    [logWebviewTeardown, recentVisitsScopeKey],
   );
 
   const handleRetryGuest = useCallback(() => {
@@ -1145,18 +1328,27 @@ export function UnifiedBrowserView({
             />
           ) : null
         }
+        onOpenSiteSettings={
+          permissionOrigin && onOpenPermissionSettings
+            ? () => onOpenPermissionSettings(permissionOrigin)
+            : undefined
+        }
         formatMessage={intl.formatMessage}
         onAddressChange={setAddressValue}
         onGoBack={handleGoBack}
         onGoForward={handleGoForward}
         onOpenExternal={handleOpenExternal}
         onOpenDevTools={handleOpenDevTools}
+        canExport={pageExport.canExport}
+        isExporting={pageExport.isExporting}
+        onExportPdf={pageExport.exportPdf}
+        onExportPng={pageExport.exportPng}
         onPickElement={handleTogglePicker}
         onReload={handleReload}
         onStopLoading={handleStopLoading}
         onToggleResponsiveMode={handleToggleResponsiveMode}
         onSubmit={handleSubmit}
-        isElementPickerActive={isWebElementPicking}
+        isElementPickerActive={isHumanBrowser ? design.mode === "select" : isWebElementPicking}
         isResponsiveMode={isResponsiveMode}
       />
       {/* 权限弹窗层：只在可见 tab 挂载（多 tab 共享 store，避免重复渲染与
@@ -1164,7 +1356,7 @@ export function UnifiedBrowserView({
       {isVisible ? (
         <EmbeddedBrowserPermissionPrompts guestWebContentsId={permissionGuestWebContentsId} />
       ) : null}
-      {isResponsiveMode ? (
+      {isResponsiveMode && !isDesignToolsVisible ? (
         <BrowserViewportToolbar
           isVisible={isVisible}
           onViewportSizeChange={handleResponsiveViewportInput}
@@ -1173,30 +1365,57 @@ export function UnifiedBrowserView({
           zoom={responsiveViewportZoom}
         />
       ) : null}
-      <BrowserViewportSurface
-        browserRegionRef={browserRegionRef}
-        browserState={browserState}
-        desktopZoomFactor={desktopZoomFactor}
-        isResidencyRestore={isResidencyRestore}
-        popupSessionStorageTransferId={popupSessionStorageTransferId}
-        formatMessage={intl.formatMessage}
-        isEmptyBrowserState={isEmptyBrowserState}
-        isComposed={isVisible || shouldComposeSurface}
-        isResponsiveMode={effectiveIsResponsiveMode}
-        isViewportEmulated={
-          effectiveIsResponsiveMode && screenshotSurfaceRequest?.viewportMode !== "natural"
-        }
-        onRetryGuest={handleRetryGuest}
-        onRetryLoad={handleRetryLoad}
-        onViewportResize={notifyBrowserViewportResize}
-        onViewportSizeChange={handleResponsiveViewportSizeChange}
-        onWebviewRef={handleWebviewRef}
-        shouldMountWebview={shouldMountWebview}
-        showResizeWarning={showResizeWarning}
-        webviewGeneration={webviewGeneration}
-        viewportSize={effectiveViewportSize}
-        viewportZoom={effectiveViewportZoom}
-      />
+      {isDesignToolsVisible ? (
+        <BrowserDesignToolbar
+          design={design}
+          viewportControls={
+            isResponsiveMode ? (
+              <BrowserViewportToolbar
+                embedded
+                isVisible={isVisible}
+                onViewportSizeChange={handleResponsiveViewportInput}
+                onZoomChange={setResponsiveViewportZoom}
+                viewportSize={responsiveViewportSize}
+                zoom={responsiveViewportZoom}
+              />
+            ) : null
+          }
+        />
+      ) : null}
+      <div className="@container/browser-canvas relative flex min-h-0 flex-1">
+        <BrowserViewportSurface
+          browserRegionRef={browserRegionRef}
+          browserState={browserState}
+          desktopZoomFactor={desktopZoomFactor}
+          isResidencyRestore={isResidencyRestore}
+          popupSessionStorageTransferId={popupSessionStorageTransferId}
+          formatMessage={intl.formatMessage}
+          isEmptyBrowserState={isEmptyBrowserState}
+          recentVisits={recentVisits}
+          onOpenRecentVisit={(url) => void openUrl(url)}
+          onRemoveRecentVisit={(url) => removeBrowserRecentVisit(recentVisitsScopeKey, url)}
+          designCanvas={isDesignToolsVisible}
+          designStage={isDesignToolsVisible && design.pageInfo?.stageBackdrop === true}
+          isComposed={isVisible || shouldComposeSurface}
+          isResponsiveMode={effectiveIsResponsiveMode}
+          isViewportEmulated={
+            effectiveIsResponsiveMode && screenshotSurfaceRequest?.viewportMode !== "natural"
+          }
+          onRetryGuest={handleRetryGuest}
+          onRetryLoad={handleRetryLoad}
+          onViewportResize={notifyBrowserViewportResize}
+          onViewportSizeChange={handleResponsiveViewportSizeChange}
+          onWebviewRef={handleWebviewRef}
+          shouldMountWebview={shouldMountWebview}
+          showResizeWarning={showResizeWarning}
+          webviewGeneration={webviewGeneration}
+          viewportSize={effectiveViewportSize}
+          viewportZoom={effectiveViewportZoom}
+        />
+        {isDesignPanelAvailable && design.panelOpen ? (
+          <BrowserDesignInspector design={design} />
+        ) : null}
+      </div>
     </div>
   );
 }

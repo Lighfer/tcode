@@ -5,8 +5,8 @@
 import { type ModelMessage as AiSdkModelMessage, type ToolResultPart } from "ai";
 import {
   ModelErrorCode,
+  isBlockIndex,
   modelMessageContentToText,
-  type ModelCacheControl,
   type ModelInputMessage,
   type ModelInputFormat,
   type ModelMessageContent,
@@ -23,6 +23,7 @@ import {
 } from "./tool-result-media-projection.js";
 import { dataUrlToDataContent, unsupportedInputMediaText } from "./media-transform-policy.js";
 import { normalizeOpenAiCompatibleSystemMessages } from "./system-message-compat.js";
+import { providerOptionsForCacheControl, toAiSdkUserContent } from "./transform-user.js";
 
 export interface AiSdkMessageTransformOptions {
   apiFormat?: string;
@@ -36,9 +37,10 @@ type AiSdkAssistantMessage = Extract<AiSdkModelMessage, { role: "assistant" }>;
 type AiSdkAssistantContent = AiSdkAssistantMessage["content"];
 type AiSdkAssistantContentPart = Extract<AiSdkAssistantContent, unknown[]>[number];
 type AiSdkToolResultOutput = ToolResultPart["output"];
-type AiSdkProviderOptions = NonNullable<
+export type AiSdkProviderOptions = NonNullable<
   Extract<AiSdkModelMessage, { role: "system" }>["providerOptions"]
 >;
+export type AiSdkUserContent = Extract<AiSdkModelMessage, { role: "user" }>["content"];
 type AiSdkAssistantTransformOptions = AiSdkMessageTransformOptions & {
   stripOpenAiResponsesStoredReasoning?: boolean;
 };
@@ -156,8 +158,6 @@ export function toAiSdkMessages(
   return transformedMessages;
 }
 
-type AiSdkUserContent = Extract<AiSdkModelMessage, { role: "user" }>["content"];
-
 function toAiSdkToolResultOutput(
   content: ModelMessageContent,
   options: AiSdkMessageTransformOptions,
@@ -267,20 +267,28 @@ function toAiSdkAssistantContent(
   toolCalls: ModelInputMessage["toolCalls"],
   options: AiSdkAssistantTransformOptions,
 ): AiSdkAssistantContent {
-  const toolCallParts =
-    toolCalls?.map(
-      (toolCall): AiSdkAssistantContentPart => ({
-        type: "tool-call",
-        toolCallId: toolCall.id,
-        toolName: projectToolNameForProvider(toolCall.name, options),
-        input: toolCall.input,
-      }),
-    ) ?? [];
-
-  if (typeof content === "string" && toolCallParts.length === 0) {
+  if (typeof content === "string" && !toolCalls?.length) {
     return content;
   }
+  const toToolCallPart = (toolCall: ModelInputToolCall): AiSdkAssistantContentPart => ({
+    type: "tool-call",
+    toolCallId: toolCall.id,
+    toolName: projectToolNameForProvider(toolCall.name, options),
+    input: toolCall.input,
+  });
 
+  const ordered =
+    typeof content === "string" ? undefined : orderedAssistantItems(content, toolCalls);
+  if (ordered) {
+    // 有序条目：按 orderedAssistantItems 的顺序输出内容块与工具调用。只改变顺序，不合并块；blockIndex 不进入请求。
+    return ordered.flatMap((item) =>
+      item.kind === "content"
+        ? contentBlockToAiSdkAssistantParts(item.block, options)
+        : [toToolCallPart(item.call)],
+    );
+  }
+
+  const toolCallParts = toolCalls?.map(toToolCallPart) ?? [];
   const contentParts =
     typeof content === "string"
       ? content.length > 0
@@ -289,6 +297,34 @@ function toAiSdkAssistantContent(
       : content.flatMap((block) => contentBlockToAiSdkAssistantParts(block, options));
 
   return [...contentParts, ...toolCallParts];
+}
+
+type ModelInputToolCall = NonNullable<ModelInputMessage["toolCalls"]>[number];
+
+/** 有序条目里的一个块：内容块或工具调用，带它的 blockIndex。 */
+export type OrderedAssistantItem =
+  | { kind: "content"; block: ModelMessageContentBlock; blockIndex: number }
+  | { kind: "tool"; call: ModelInputToolCall; blockIndex: number };
+
+/**
+ * 有序条目：内容块与工具调用的 blockIndex 都合法时，返回按 blockIndex 稳定排序的块，序号相同时内容块在前；
+ * 否则返回 undefined。请求排列和 Anthropic 规则（reasoning-history-normalization.ts）共用，保证判定与顺序一致。
+ */
+export function orderedAssistantItems(
+  content: readonly ModelMessageContentBlock[],
+  toolCalls: ModelInputMessage["toolCalls"],
+): OrderedAssistantItem[] | undefined {
+  const items: OrderedAssistantItem[] = [];
+  for (const block of content) {
+    const blockIndex = "blockIndex" in block ? block.blockIndex : undefined;
+    if (!isBlockIndex(blockIndex)) return undefined;
+    items.push({ kind: "content", block, blockIndex });
+  }
+  for (const call of toolCalls ?? []) {
+    if (!isBlockIndex(call.blockIndex)) return undefined;
+    items.push({ kind: "tool", call, blockIndex: call.blockIndex });
+  }
+  return items.sort((left, right) => left.blockIndex - right.blockIndex);
 }
 
 function contentBlockToAiSdkAssistantParts(
@@ -383,133 +419,4 @@ function objectRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
-}
-
-const EMPTY_USER_CONTENT_FALLBACK = "(no content)";
-
-function toAiSdkUserContent(
-  content: ModelMessageContent,
-  options: AiSdkMessageTransformOptions,
-): AiSdkUserContent {
-  // 附件-only query 拆出 prompt attachment 后可能留下空 user
-  // content，空白占位又可能被 provider trim 后视为缺失 prompt。只在 wire
-  // 序列化边界使用固定 fallback，避免改写 session 事实、UI 可见 query 和标题种子。
-  if (typeof content === "string") return content || EMPTY_USER_CONTENT_FALLBACK;
-
-  const parts = content.flatMap((block) => contentBlockToAiSdkUserParts(block, options));
-  return parts.length > 0 ? parts : EMPTY_USER_CONTENT_FALLBACK;
-}
-
-function contentBlockToAiSdkUserParts(
-  block: ModelMessageContentBlock,
-  options: AiSdkMessageTransformOptions,
-): Extract<AiSdkUserContent, unknown[]> {
-  switch (block.type) {
-    case "text":
-      return block.text.length > 0 ? [{ type: "text", text: block.text }] : [];
-
-    case "reasoning":
-      return block.text.length > 0 ? [{ type: "text", text: block.text }] : [];
-
-    case "image": {
-      if (options.stripMedia) {
-        return [{ type: "text", text: modelMessageContentToText([block]) }];
-      }
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
-      if (unsupportedText) {
-        return [
-          {
-            type: "text",
-            text: unsupportedText,
-          },
-        ];
-      }
-      const data = dataUrlToDataContent(block.dataUrl);
-      if (!data) {
-        return [
-          {
-            type: "text",
-            text: "ERROR: Image file is empty or corrupted. Inform the user.",
-          },
-        ];
-      }
-      return [{ type: "image", image: data.data, mediaType: block.mediaType }];
-    }
-
-    case "video": {
-      if (options.stripMedia) {
-        return [{ type: "text", text: modelMessageContentToText([block]) }];
-      }
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
-      if (unsupportedText) {
-        return [
-          {
-            type: "text",
-            text: unsupportedText,
-          },
-        ];
-      }
-      const data = dataUrlToDataContent(block.dataUrl);
-      if (!data) {
-        return [
-          {
-            type: "text",
-            text: "ERROR: Video file is empty or corrupted. Inform the user.",
-          },
-        ];
-      }
-      // AI SDK 无 video part 类型；mediaType 为自由 string，video/* file part 由
-      // patch 后的 @ai-sdk/openai-compatible / @ai-sdk/anthropic 转成 video_url / video block。
-      return [{ type: "file", data: data.data, mediaType: block.mediaType }];
-    }
-
-    case "file": {
-      if (block.text !== undefined && block.text.length > 0) {
-        return [{ type: "text", text: block.text }];
-      }
-      if (options.stripMedia) {
-        return [{ type: "text", text: modelMessageContentToText([block]) }];
-      }
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
-      if (unsupportedText) {
-        return [
-          {
-            type: "text",
-            text: unsupportedText,
-          },
-        ];
-      }
-      const data = block.dataUrl ? dataUrlToDataContent(block.dataUrl) : undefined;
-      if (data) {
-        return [
-          {
-            type: "file",
-            data: data.data,
-            filename: block.name,
-            mediaType: block.mediaType,
-          },
-        ];
-      }
-      return [{ type: "text", text: modelMessageContentToText([block]) }];
-    }
-
-    case "resource_link":
-      return [{ type: "text", text: modelMessageContentToText([block]) }];
-  }
-}
-
-function providerOptionsForCacheControl(
-  cacheControl: ModelCacheControl | undefined,
-): { providerOptions: AiSdkProviderOptions } | Record<string, never> {
-  if (!cacheControl) {
-    return {};
-  }
-
-  return {
-    providerOptions: {
-      anthropic: {
-        cacheControl: { ...cacheControl },
-      },
-    },
-  };
 }

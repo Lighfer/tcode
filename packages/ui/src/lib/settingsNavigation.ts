@@ -16,6 +16,7 @@ export type SettingsSectionId =
   | "mcp"
   | "skill"
   | "plugins"
+  | "shares"
   | "usage"
   | "configBackup"
   | "dataSync"
@@ -79,6 +80,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "mcp" ||
     value === "skill" ||
     value === "plugins" ||
+    value === "shares" ||
     value === "usage" ||
     value === "configBackup" ||
     value === "dataSync" ||

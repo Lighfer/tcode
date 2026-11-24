@@ -1,4 +1,4 @@
-import type { TurnInputIntentMetadata } from "@tcode/contracts";
+import { PLUGIN_DISCOVERY_INPUT, type TurnInputIntentMetadata } from "@tcode/contracts";
 import type { ModelSelection } from "@tcode/shared";
 import type { AttachmentRef, CommandEnvelope, QueueItem } from "@tcode/shared/tcode-protocol-v4";
 import type { SubmissionMode } from "@tcode/shared/tcode-protocol-v4";
@@ -6,6 +6,8 @@ import { commandAdmissionOf } from "./executor.js";
 import { matchesPermissionModeSelection } from "@tcode/shared/tcode-protocol-v4";
 
 interface CanonicalCommandIntent {
+  inputOrigin?: TurnInputIntentMetadata["inputOrigin"];
+  conversationQuotes?: TurnInputIntentMetadata["conversationQuotes"];
   workMode?: TurnInputIntentMetadata["workMode"];
   outputStyleSnapshot?: TurnInputIntentMetadata["outputStyleSnapshot"];
   source?: TurnInputIntentMetadata["source"];
@@ -28,6 +30,8 @@ interface CanonicalCommandIntent {
 export function inputIntentMetadata(
   envelope: CommandEnvelope,
   options: {
+    inputOrigin?: TurnInputIntentMetadata["inputOrigin"];
+    conversationQuotes?: TurnInputIntentMetadata["conversationQuotes"];
     text: string;
     requestedDelivery: TurnInputIntentMetadata["requestedDelivery"];
     admittedDelivery?: TurnInputIntentMetadata["admittedDelivery"];
@@ -42,6 +46,13 @@ export function inputIntentMetadata(
 ): TurnInputIntentMetadata {
   const admission = commandAdmissionOf(envelope);
   return {
+    ...(envelope.pluginDiscoveryUi === true ? { [PLUGIN_DISCOVERY_INPUT]: true as const } : {}),
+    ...((envelope.inputOrigin ?? options.inputOrigin)
+      ? { inputOrigin: envelope.inputOrigin ?? options.inputOrigin }
+      : {}),
+    ...(options.conversationQuotes
+      ? { conversationQuotes: structuredClone(options.conversationQuotes) }
+      : {}),
     sourceCommandId: envelope.commandId,
     queueItemId: admission.queueItemId,
     clientId: envelope.clientId || "cli",
@@ -121,6 +132,13 @@ export function inputIntentMetadataFromCanonical(
   const originalSourceCommandId =
     canonical.provenance?.sourceCommandId ?? canonical.sourceCommandId;
   return {
+    ...(envelope.pluginDiscoveryUi === true ? { [PLUGIN_DISCOVERY_INPUT]: true as const } : {}),
+    ...((envelope.inputOrigin ?? canonical.inputOrigin)
+      ? { inputOrigin: envelope.inputOrigin ?? canonical.inputOrigin }
+      : {}),
+    ...(canonical.conversationQuotes
+      ? { conversationQuotes: structuredClone(canonical.conversationQuotes) }
+      : {}),
     sourceCommandId: envelope.commandId,
     queueItemId: admission.queueItemId,
     clientId: envelope.clientId || canonical.clientId || "cli",
@@ -162,6 +180,10 @@ export function inputIntentMetadataFromQueueItem(
   canonicalText: string,
 ): TurnInputIntentMetadata {
   return {
+    ...(item.inputOrigin ? { inputOrigin: item.inputOrigin } : {}),
+    ...(item.conversationQuotes
+      ? { conversationQuotes: structuredClone(item.conversationQuotes) }
+      : {}),
     sourceCommandId: item.sourceCommandId,
     queueItemId: item.queueItemId,
     clientId: item.clientId,

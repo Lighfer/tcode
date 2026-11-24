@@ -66,9 +66,11 @@ export interface LogicalProjectsProps {
   activeWorkspaceIdentity?: string;
   activeTaskId: string | null;
   sortBy?: "created" | "updated";
+  isDesktop?: boolean;
   onCreateTask(request: CreateTaskRequest): void;
   onSelectTask(path: string, taskId: string, identity?: string, expectedUnreadAt?: number): void;
   onOpenFiles(path: string, identity?: string): void;
+  onOpenWorktrees?(project: VirtualProject): void;
 }
 
 /** 本机远端入口元数据命令由Root历史写队列拥有；不删除远端数据、不自动连接。 */
@@ -77,7 +79,17 @@ export interface ProjectRemoteEntryActions {
   restore(entries: readonly RemoteWorkspaceSessionEntry[]): Promise<void>;
 }
 
-export type { VirtualProject, ProjectTree } from "@tcode/services";
+export type {
+  ManagedWorktreeEntry,
+  ManagedWorktreeTaskRef as ManagedWorktreeTask,
+} from "@tcode/shared";
+export type {
+  IManagedWorktreeService,
+  ManagedWorktreeGroup,
+  ProjectTask,
+  VirtualProject,
+  ProjectTree,
+} from "@tcode/services";
 /** 只读设备呈现，身份来自既有Host来源，不建立Source Server目录。 */
 export interface RemoteProjectHost {
   id: string;

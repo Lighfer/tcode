@@ -18,6 +18,8 @@ import {
   resolveSessionContextAnnouncement,
   restateContextAfterCompact,
 } from "./context-refresh.js";
+import { buildRereadInstructionContext, rereadInstructionSources } from "./context.js";
+import { runCompactSessionStartHooks } from "./hooks.js";
 
 /** 在摘要产出后准备恢复内容，返回候选；调用方持久化成功后才提交读取状态与历史。 */
 export async function prepareCompactRestoration(
@@ -32,8 +34,8 @@ export async function prepareCompactRestoration(
     agentListingTools?: readonly { name: string }[];
   },
 ) {
-  // 文件恢复重读磁盘，候选结果只在压缩持久化成功后写回共享读取状态。
-  const [planFileReferenceEntry, fileRestore] = await Promise.all([
+  // plan 文件、补回文件和指令文件互不依赖，并行读取。
+  const [planFileReferenceEntry, fileRestore, instructionReread] = await Promise.all([
     runtime.fileSystemPort
       ? readApprovedPlanFileReferenceEntry({
           abortSignal: input.abortSignal,
@@ -48,8 +50,12 @@ export async function prepareCompactRestoration(
       preservedEntries: input.preservedEntries,
       traceContext: input.traceContext,
     }),
+    rereadInstructionSources(runtime, input.traceContext, input.abortSignal),
   ]);
   throwIfTurnAborted(input.abortSignal);
+  const rereadInstructionContext = instructionReread
+    ? buildRereadInstructionContext(runtime, instructionReread, input.model)
+    : undefined;
   const agentListingEntry = collectRuntimeAgentListing(
     runtime,
     input.preservedEntries,
@@ -68,6 +74,7 @@ export async function prepareCompactRestoration(
             input.traceContext,
             input.abortSignal,
           ),
+          rereadInstructionContext,
         )
       : [];
   const planModeReminderBody = hasFullRuntimeModeReminder(input.preservedEntries)
@@ -84,6 +91,14 @@ export async function prepareCompactRestoration(
             }
           : undefined,
       );
+  const compactSessionStart = await runCompactSessionStartHooks(
+    runtime,
+    input.preservedEntries,
+    input.traceContext,
+    input.abortSignal,
+    input.model,
+  );
+  throwIfTurnAborted(input.abortSignal);
   const postCompactReminderEntries = [
     ...fileRestore.entries,
     ...(planFileReferenceEntry ? [planFileReferenceEntry] : []),
@@ -93,7 +108,14 @@ export async function prepareCompactRestoration(
     ...(agentListingEntry ? [agentListingEntry] : []),
     ...(skillsListingEntry ? [skillsListingEntry] : []),
     ...restateContextAfterCompact(runtime, input.activeEntries, input.preservedEntries),
+    ...(compactSessionStart.entry ? [compactSessionStart.entry] : []),
   ];
 
-  return { fileRestore, leadingReminderEntries, postCompactReminderEntries };
+  return {
+    fileRestore,
+    instructionReread,
+    compactSessionStart,
+    leadingReminderEntries,
+    postCompactReminderEntries,
+  };
 }

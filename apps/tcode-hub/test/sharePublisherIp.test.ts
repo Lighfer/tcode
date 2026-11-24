@@ -244,9 +244,13 @@ describe("数据库迁移：分享发布者 IP", () => {
     const databasePath = testHub.hub.paths.database;
     testHub.hub.db.close();
 
-    // 还原成升级前（结构版本 13）的状态：分享表没有 publisher_ip，其余数据原样保留。
+    // 还原成升级前（结构版本 13）的状态：分享表没有 publisher_ip 及 15 的新增列/索引，其余数据原样保留。
     const legacy = new DatabaseSync(databasePath);
     legacy.exec(`
+      DROP INDEX shares_owner_mine;
+      ALTER TABLE shares DROP COLUMN revoked_at;
+      ALTER TABLE shares DROP COLUMN source_session_id;
+      ALTER TABLE shares DROP COLUMN ttl_ms;
       ALTER TABLE shares DROP COLUMN publisher_ip;
       PRAGMA user_version = 13;
     `);

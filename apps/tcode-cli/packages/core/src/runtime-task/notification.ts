@@ -380,6 +380,13 @@ function formatUsage(input: TaskNotificationInput["usage"]): string[] {
   return lines;
 }
 
+// 一批通知作为一轮输入文本时的分隔符。模型上下文里每条通知是一个文本块，不依赖它拆分。
+const TASK_NOTIFICATION_BATCH_SEPARATOR = "\n\n";
+
+export function joinTaskNotificationBatch(notifications: readonly string[]): string {
+  return notifications.join(TASK_NOTIFICATION_BATCH_SEPARATOR);
+}
+
 export function truncateTaskNotification(value: string): string {
   if (value.length <= TASK_NOTIFICATION_MAX_CHARS) return value;
   return `${value.slice(0, TASK_NOTIFICATION_MAX_CHARS)}\n[truncated]`;

@@ -17,7 +17,7 @@ import {
   type TelemetryEventPayload,
   type ProviderProvisioningLaneStatus,
 } from "@tcode/shared";
-import { dispatchTaskNotification } from "./desktopNotifications.js";
+import { dispatchExtensionNotification, dispatchTaskNotification } from "./desktopNotifications.js";
 import { clearOAuthRoutesForWindow, deliverPendingDeepLink } from "./desktopOAuthDeepLink.js";
 import {
   dispatchFinalArmsCustomEvent,
@@ -28,7 +28,7 @@ import {
   reportRemoteConnectResultToArms,
   type RemoteConnectionStats,
 } from "./desktopRemoteUsageArmsTelemetry.js";
-import { openPathInDefaultApp } from "./desktopMainIpcHelpers.js";
+import { openFileUrlInDefaultApp, openPathInDefaultApp } from "./desktopMainIpcHelpers.js";
 
 function isAllowedExternalOpenUrl(value: string): boolean {
   try {
@@ -214,6 +214,10 @@ export function registerRemoteIpcHandlers(options: {
       options.logger.warn("[open-external] blocked unsupported url", url);
       return;
     }
+    if (new URL(url).protocol === "file:") {
+      void openFileUrlInDefaultApp(url, options.logger);
+      return;
+    }
     void Promise.resolve(shell.openExternal(url)).catch((error: unknown) => {
       options.logger.warn("[open-external] 外部 URL 打开失败", {
         url,
@@ -289,6 +293,9 @@ export function registerRemoteIpcHandlers(options: {
   });
   ipcMain.handle(PlatformChannels.ShowTaskNotification, (event, payload: unknown) =>
     dispatchTaskNotification({ event, payload, logger: options.logger }),
+  );
+  ipcMain.handle(PlatformChannels.ShowExtensionNotification, (event, payload: unknown) =>
+    dispatchExtensionNotification({ event, payload, logger: options.logger }),
   );
 
   app.on("browser-window-created", (_, win) => {

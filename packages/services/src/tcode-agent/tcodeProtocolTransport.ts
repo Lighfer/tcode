@@ -14,5 +14,5 @@ export interface TCodeProtocolTransport extends IDisposable {
   readonly onMessage: Event<TCodeProtocolMessage>;
   readonly onClose: Event<TCodeProtocolTransportClosedEvent>;
   send(message: TCodeProtocolMessage): Promise<void>;
-  disposeAndWait?(): Promise<void>;
+  disposeAndWait?(options?: { deadlineAtMs?: number }): Promise<void>;
 }

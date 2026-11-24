@@ -80,7 +80,8 @@ export function DialogFooterBar(props: {
             disabled={pushDisabled}
             onClick={() => props.onPushCategory(activeCategory.id)}
           >
-            {categoryPushing ? (
+            {/* 当前分类失败后，其他分类可能仍在推送；文案与禁用条件必须使用同一整批状态。 */}
+            {props.pushing ? (
               <>
                 <RefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
                 {formatMessage({ id: "remoteSync.action.transferring" })}

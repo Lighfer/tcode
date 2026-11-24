@@ -15,6 +15,7 @@ import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { parseWorkbenchSessionDragPayload } from "@/v4/workbenchDragDrop.js";
+import { ManagedWorktreeCreatingRows } from "@/managed-worktrees/index.js";
 import { ProjectTaskList } from "./ProjectTaskList.js";
 import { useProjectDirectory } from "./ProjectDirectoryProvider.js";
 import type { LogicalProjectsProps, ProjectSourceSnapshot } from "./contract.js";
@@ -219,6 +220,15 @@ export function ProjectNode({
             >
               {msg("project.edit")}
             </DropdownMenuItem>
+            {props.onOpenWorktrees ? (
+              <DropdownMenuItem
+                disabled={!writable}
+                data-testid="project-menu-worktrees"
+                onSelect={() => props.onOpenWorktrees?.(project)}
+              >
+                {msg("git.managedWorktree.menuItem")}
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem
               disabled={!writable}
               onSelect={() => {
@@ -257,29 +267,35 @@ export function ProjectNode({
               {msg("project.moveDown")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            {project.roots.map((root) => (
-              <DropdownMenuItem
-                key={root.rootPath}
-                disabled={!snapshot.online}
-                onSelect={() => {
-                  void directory
-                    .navigateWorkspace(
-                      source.key,
-                      root.rootPath,
-                      root.workspaceIdentity ??
-                        (source.target
-                          ? buildRemoteWorkspaceIdentity(root.rootPath, source.target)
-                          : undefined),
-                      (target) => props.onOpenFiles(target.workspacePath, target.workspaceIdentity),
-                      { activateWorkspace: false },
-                    )
-                    .catch(() => toast(msg("project.actionFailed")));
-                }}
-              >
-                <FolderOpen className="size-4 shrink-0" />
-                <span className="truncate">{root.rootPath}</span>
-              </DropdownMenuItem>
-            ))}
+            {project.roots.map((root) => {
+              const showFilesLabel = `${msg("workspaceSidebar.showFileTree")} · ${root.rootPath}`;
+              return (
+                <DropdownMenuItem
+                  key={root.rootPath}
+                  disabled={!snapshot.online}
+                  onSelect={() => {
+                    void directory
+                      .navigateWorkspace(
+                        source.key,
+                        root.rootPath,
+                        root.workspaceIdentity ??
+                          (source.target
+                            ? buildRemoteWorkspaceIdentity(root.rootPath, source.target)
+                            : undefined),
+                        (target) =>
+                          props.onOpenFiles(target.workspacePath, target.workspaceIdentity),
+                        { activateWorkspace: false },
+                      )
+                      .catch(() => toast(msg("project.actionFailed")));
+                  }}
+                >
+                  <FolderOpen className="size-4 shrink-0" />
+                  <span className="truncate" title={showFilesLabel}>
+                    {showFilesLabel}
+                  </span>
+                </DropdownMenuItem>
+              );
+            })}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               disabled={!writable}
@@ -309,12 +325,15 @@ export function ProjectNode({
         </p>
       ) : null}
       {open ? (
-        <ProjectTaskList
-          {...props}
-          snapshot={snapshot}
-          tasks={tasks}
-          initialVisibleCount={PROJECT_NODE_INITIAL_TASK_COUNT}
-        />
+        <>
+          {source.key === "local" ? <ManagedWorktreeCreatingRows projectId={project.id} /> : null}
+          <ProjectTaskList
+            {...props}
+            snapshot={snapshot}
+            tasks={tasks}
+            initialVisibleCount={PROJECT_NODE_INITIAL_TASK_COUNT}
+          />
+        </>
       ) : null}
     </li>
   );

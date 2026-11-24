@@ -1,10 +1,23 @@
+import type { SessionId } from "@tcode/contracts";
+import {
+  dispatchV4GatewayRequest,
+  notifyWorkspaceHookTrustGrantSessions,
+  PLUGIN_PREPARATION_MUTATION_METHODS,
+} from "./server-v4-dispatch.js";
+export { notifyWorkspaceHookTrustGrantSessions };
 import {
   collectResidencySessionIds,
   getPluginOperationId,
   getOperationId,
 } from "./server-request-identifiers.js";
-import { measureSessionData, purgeSessionData } from "./session-data/index.js";
+import {
+  measureSessionData,
+  purgeSessionData,
+  previewSessionDeletion,
+  executeSessionDeletion,
+} from "./session-data/index.js";
 import { querySessionDebug } from "./session-debug.js";
+import { getConversationContextComposition } from "./context-composition/index.js";
 import { createNodeNetworkCapture } from "@tcode/shared/node";
 import { networkCaptureControlSchema, tcodeProtocolNotifications } from "@tcode/shared";
 import {
@@ -23,12 +36,7 @@ import type {
 } from "@tcode/contracts";
 import { requestMcpElicitation } from "./interaction-broker.js";
 import { InMemoryWorkspaceHookPolicyProvider } from "@tcode/core";
-import {
-  V4_METHODS,
-  V4_NOTIFICATIONS,
-  parseSessionsIndexTopic,
-  parseWorkspaceConfigTopic,
-} from "@tcode/shared/tcode-protocol-v4";
+import { V4_METHODS } from "@tcode/shared/tcode-protocol-v4";
 import type {
   TCodeProtocolError,
   TCodeProtocolMessage,
@@ -42,6 +50,7 @@ import {
   activateSessionRuntime,
   cancelBackgroundTask,
   closeSession,
+  releaseSessionsUnderDirectory,
   compactSession,
   createSession,
   forkSession,
@@ -89,6 +98,8 @@ import {
   resolveSuggestedPluginReference,
 } from "./plugin-reference-catalog.js";
 import { getSkillReferenceCatalog } from "./skill-reference-catalog.js";
+import { readPluginUserOptions } from "./plugin-user-options.js";
+import { getPluginMentionItems } from "./plugin-mention-items.js";
 import {
   deleteSavedWorkflowOp,
   getSavedWorkflowOp,
@@ -157,27 +168,10 @@ import { createInMemorySessionEventStore } from "@tcode/contracts";
 export type { TCodeProtocolAgentDependencies, TCodeProtocolSessionRecord };
 
 import { closeMcpUiInstance, openMcpUiInstance, validateMcpUiInstance } from "./mcp-ui/index.js";
+
 const MAX_CLIENT_REQUEST_REANNOUNCE_INTERVAL_MS = 10_000;
 
 type TCodeProtocolOutboundMessage = TCodeProtocolNotification | TCodeProtocolRequest;
-
-/**
- * Trust store 落盘后各 session 的 coordinator
- * 内存镜像（仅创建时 load）不会自动更新，已信任 Hook 继续被拒、banner pendingCount
- * 停留旧值。pretrust 授权成功后按 workspaceKey 通知所有匹配的活跃 session 重载。
- * 独立导出为纯调度函数（不触网、不发事件），便于回归测试直接构造 sessions Map。
- */
-export async function notifyWorkspaceHookTrustGrantSessions(input: {
-  grantedWorkspaceKey?: string;
-  sessions: Map<string, TCodeProtocolSessionRecord>;
-}): Promise<void> {
-  if (!input.grantedWorkspaceKey) return;
-  await Promise.all(
-    [...input.sessions.values()]
-      .filter((record) => record.workspace.workspaceKey === input.grantedWorkspaceKey)
-      .map((record) => record.app.reloadWorkspaceHookTrust()),
-  );
-}
 
 export interface TCodeProtocolPostResponseBatch {
   readonly messages: readonly TCodeProtocolOutboundMessage[];
@@ -246,11 +240,25 @@ export class TCodeProtocolAgentServer {
   private nextClientRequestId = 1;
 
   constructor(deps: TCodeProtocolAgentDependencies) {
-    this.runtimeResources = new ProtocolRuntimeResources(deps.createTCodeApp, async app => {
-      if (this.context?.sessions.get(app.sessionId)?.app !== app || !this.context.sessionLifecycle) return false;
-      await this.context.sessionLifecycle.dispose(app.sessionId, () => releaseSessionRecord(this.context, app.sessionId, "shutdown"));
-      return true;
-    });
+    this.runtimeResources = new ProtocolRuntimeResources(
+      (options) =>
+        deps.createTCodeApp({
+          ...options,
+          ...(deps.pluginPreparation ? { pluginPreparation: deps.pluginPreparation } : {}),
+          ...(deps.pluginDiscovery ? { pluginDiscovery: deps.pluginDiscovery } : {}),
+        }),
+      async (app) => {
+        if (
+          this.context?.sessions.get(app.sessionId)?.app !== app ||
+          !this.context.sessionLifecycle
+        )
+          return false;
+        await this.context.sessionLifecycle.dispose(app.sessionId, () =>
+          releaseSessionRecord(this.context, app.sessionId, "shutdown"),
+        );
+        return true;
+      },
+    );
     const resolvedDeps = {
       ...deps,
       createTCodeApp: this.runtimeResources.create,
@@ -284,13 +292,30 @@ export class TCodeProtocolAgentServer {
       ),
     };
     this.context.sessionLifecycle = new SessionLifecycleController({
-      exists: async sessionId => this.context.sessions.has(sessionId) || Boolean(await resolvedDeps.sessionStore?.getSession(sessionId as never)),
-      hasRuntime: sessionId => this.context.sessions.has(sessionId),
-      validateActivation: (sessionId, workspace) => validateSessionActivationWorkspace(this.context, sessionId, workspace),
-      activate: async (sessionId, workspace) => { await activateSessionRuntime(this.context, { sessionId, workspace }); },
+      exists: async (sessionId) =>
+        this.context.sessions.has(sessionId) ||
+        Boolean(await resolvedDeps.sessionStore?.getSession(sessionId as never)),
+      hasRuntime: (sessionId) => this.context.sessions.has(sessionId),
+      validateActivation: (sessionId, workspace) =>
+        validateSessionActivationWorkspace(this.context, sessionId, workspace),
+      activate: async (sessionId, workspace) => {
+        await activateSessionRuntime(this.context, { sessionId, workspace });
+      },
       assertCanStop: () => {},
-      release: (sessionId, initializationFailed) => releaseSessionRecord(this.context, sessionId, initializationFailed ? "initialization-failed" : "close"),
-      onCleanupFailure: (sessionId, primary, cleanupError) => this.logger?.warn("初始化失败后的会话清理未完成", { event: "session.lifecycle.cleanup_failed", sessionId, primary: primary instanceof Error ? primary.message : String(primary), error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError) }),
+      release: (sessionId, initializationFailed) =>
+        releaseSessionRecord(
+          this.context,
+          sessionId,
+          initializationFailed ? "initialization-failed" : "close",
+        ),
+      onOperationSettled: (id) => this.context.sessions.get(id)?.pluginReload?.check(),
+      onCleanupFailure: (sessionId, primary, cleanupError) =>
+        this.logger?.warn("初始化失败后的会话清理未完成", {
+          event: "session.lifecycle.cleanup_failed",
+          sessionId,
+          primary: primary instanceof Error ? primary.message : String(primary),
+          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        }),
     });
     // v4 通道：gateway 闭包持有 context 做帧出口与命令副作用，构造完立即挂回。
     this.context.v4Gateway = createConversationV4Gateway(this.context);
@@ -338,25 +363,24 @@ export class TCodeProtocolAgentServer {
   }
 
   /**
-   * 内存诊断计数器，随 60s 资源采样写本地日志。
-   * 只读 Map.size / 数组长度，不触碰 session 状态；持久化 event store 不提供 getStats 时计 0。
+   * 内存诊断计数器；完整事件统计沿用 60s 周期，不触碰 session 状态。
+   * getStats 会扫描历史事件，15s 分配诊断必须跳过，避免长对话因采集增加 CPU 开销。
    */
-  collectMemoryDiagnostics(): Record<string, number> {
-    let eventRows = 0;
-    let eventEvicted = 0;
-    let eventTransientRetained = 0;
-    for (const record of this.context.sessions.values()) {
-      const stats = record.eventStore.getStats?.();
-      eventRows += stats?.events ?? 0;
-      eventEvicted += stats?.evictedEvents ?? 0;
-      eventTransientRetained += stats?.retainedTransient ?? 0;
-    }
+  collectMemoryDiagnostics(options?: { includeEventStats?: boolean }): Record<string, number> {
     const counters: Record<string, number> = {
       sessions: this.context.sessions.size,
-      eventRows,
-      eventEvicted,
-      eventTransientRetained,
     };
+    if (options?.includeEventStats !== false) {
+      counters.eventRows = 0;
+      counters.eventEvicted = 0;
+      counters.eventTransientRetained = 0;
+      for (const record of this.context.sessions.values()) {
+        const stats = record.eventStore.getStats?.();
+        counters.eventRows += stats?.events ?? 0;
+        counters.eventEvicted += stats?.evictedEvents ?? 0;
+        counters.eventTransientRetained += stats?.retainedTransient ?? 0;
+      }
+    }
     const v4 = this.context.v4Gateway?.collectMemoryDiagnostics();
     if (v4) {
       for (const [key, value] of Object.entries(v4)) {
@@ -466,17 +490,38 @@ export class TCodeProtocolAgentServer {
     // request id 可在前一请求完成后复用；新请求不能继承未消费的旧 outbox。
     this.postResponseOutbox.delete(request.id);
     let releaseResidencyOperation: (() => void) | undefined;
+    const deletionRequest =
+      request.method === V4_METHODS.sessionDeletionPreview ||
+      request.method === V4_METHODS.sessionDeletionExecute;
+    const requestSessionIds = deletionRequest ? [] : collectResidencySessionIds(request.params);
+    const requestCounts = (this.context.sessionRequestCounts ??= new Map<string, number>());
+    // 运行态还未进入 busy 的异步请求也必须阻止删除，避免确认期间恢复与删除交错。
+    for (const id of requestSessionIds) requestCounts.set(id, (requestCounts.get(id) ?? 0) + 1);
+    const changesPlugins = PLUGIN_PREPARATION_MUTATION_METHODS.has(request.method);
+    // 变更前仍按源元数据校验；只在完成后失效，避免一次写入反复打断并发读。
     try {
       // subscribe hydration、workspace 配置与 resume 都可能跨 await。若只看
       // session 当前状态，sampler 会在 handler 持有旧 record 时把它关闭。进程级 lease
       // 覆盖整个 request；能识别的 sessionIds 额外用于冷恢复闸门与 LRU touch。
       if (request.method !== V4_METHODS.sessionDataPurge) {
-        releaseResidencyOperation = await this.context.sessionResidentPool?.acquireOperation(
-          collectResidencySessionIds(request.params),
-        );
+        // 若先一步取得自动重载资格，新请求等新实例就绪才获取租约，不能在旧 Inbox 留下输入。
+        for (const id of requestSessionIds) {
+          const flight = this.context.sessionLifecycle?.idleRestartInProgress(id);
+          if (flight) await flight;
+        }
+        releaseResidencyOperation =
+          await this.context.sessionResidentPool?.acquireOperation(requestSessionIds);
       }
       // 等待维护门期间进程可能已关闭；迟到请求不能再访问即将释放的 SQLite 或重建实例。
       this.runtimeResources.assertServing();
+      if (
+        request.method !== V4_METHODS.sessionDeletionPreview &&
+        request.method !== V4_METHODS.sessionDeletionExecute
+      ) {
+        for (const id of collectResidencySessionIds(request.params)) {
+          await this.context.deps.sessionStore?.assertSessionNotDeleting?.(id as SessionId);
+        }
+      }
       const result = await this.dispatchRequest(request);
       return this.ok(request.id, result);
     } catch (error) {
@@ -484,113 +529,39 @@ export class TCodeProtocolAgentServer {
       const protocolError = toProtocolError(error);
       return this.fail(request.id, protocolError.code, protocolError.message, protocolError.data);
     } finally {
+      if (changesPlugins) {
+        this.context.deps?.pluginPreparation?.invalidate();
+        this.context.deps?.pluginDiscovery?.invalidate?.();
+      }
       releaseResidencyOperation?.();
+      for (const id of requestSessionIds) {
+        const remaining = (requestCounts.get(id) ?? 1) - 1;
+        if (remaining) requestCounts.set(id, remaining);
+        else requestCounts.delete(id);
+      }
     }
   }
 
   private async dispatchRequest(request: TCodeProtocolRequest) {
+    const v4Result = await dispatchV4GatewayRequest({
+      requireGateway: () => this.requireV4Gateway(),
+      method: request.method,
+      params: request.params,
+      requestId: request.id,
+      setOutbox: (requestId, batch) => {
+        this.postResponseOutbox.set(requestId, batch);
+      },
+    });
+    if (v4Result.handled) return v4Result.result;
     switch (request.method) {
-      // ── v4 conversation 通道（竖切，与旧 session/* 并存）──
-      case V4_METHODS.connectionFlow: {
-        this.requireV4Gateway().setConnectionFlowState(request.params);
-        return {};
-      }
-      case V4_METHODS.conversationSubscribe: {
-        // 同一 subscribe 方法按 topic 前缀分派：
-        // sessions-index/* → 列表订阅；workspace-config/* → 配置目录订阅；否则 conversation。
-        const gateway = this.requireV4Gateway();
-        const topic = (request.params as { topic?: unknown } | null)?.topic;
-        let dispatch;
-        if (typeof topic === "string" && parseSessionsIndexTopic(topic) !== null) {
-          dispatch = await gateway.subscribeSessionsIndexReserved(request.params);
-        } else if (typeof topic === "string" && parseWorkspaceConfigTopic(topic) !== null) {
-          dispatch = await gateway.subscribeWorkspaceConfigReserved(request.params);
-        } else {
-          dispatch = await gateway.subscribeReserved(request.params);
-        }
-        if (dispatch.initialWires.length > 0) {
-          this.postResponseOutbox.set(request.id, {
-            messages: dispatch.initialWires.map((wire) => ({
-              method: V4_NOTIFICATIONS.conversationFrame,
-              params: wire,
-            })),
-            commit: dispatch.commit,
-          });
-        }
-        return { ack: dispatch.ack };
-      }
-      case V4_METHODS.conversationResync: {
-        // same-sub recovery 与 subscribe 共用确定性 post-response outbox；公共
-        // response 仍 strict ACK-only，physical recovery 只能在 ACK line 后发送。
-        const dispatch = this.requireV4Gateway().resyncReserved(request.params);
-        if (dispatch.initialWires.length > 0) {
-          this.postResponseOutbox.set(request.id, {
-            messages: dispatch.initialWires.map((wire) => ({
-              method: V4_NOTIFICATIONS.conversationFrame,
-              params: wire,
-            })),
-            commit: dispatch.commit,
-          });
-        }
-        return { ack: dispatch.ack };
-      }
-      case V4_METHODS.conversationUnsubscribe: {
-        // topic + subscriptionId + connectionId 精确命中唯一 publisher；禁止按裸
-        // subId 对 conversation/sessions-index/workspace-config 广撒网。
-        this.requireV4Gateway().unsubscribe(request.params);
-        return {};
-      }
-      // ── 行分页 query（独立分支，便于与帧分派改动合并）──
-      case V4_METHODS.conversationRowsRange:
-        return await this.requireV4Gateway().rowsRange(request.params);
-      case V4_METHODS.conversationPlans:
-        return await this.requireV4Gateway().plans(request.params);
-      case V4_METHODS.backgroundBashOutput:
-        return await this.requireV4Gateway().backgroundBashOutput(request.params);
-      case V4_METHODS.conversationFileChanges:
-        return await this.requireV4Gateway().fileChanges(request.params);
-      case V4_METHODS.conversationFileRewindPreview:
-        return await this.requireV4Gateway().fileRewindPreview(request.params);
-      // workflow run 事件日志分页（只读、无状态、超时重发安全；新方法天然偏斜安全）。
-      case V4_METHODS.conversationWorkflowRunEvents:
-        return await this.requireV4Gateway().workflowRunEvents(request.params);
-      // dwf run 枚举（重启后的发现查询）。
-      case V4_METHODS.conversationWorkflowRuns:
-        return await this.requireV4Gateway().workflowRuns(request.params);
-      // dwf 用户面产物的三个读面。同族：只读、无状态、
-      // 超时重发安全；ArtifactRead 的授权在宿主端口侧，网关只校参数与分块。
-      case V4_METHODS.conversationWorkflowRunArtifacts:
-        return await this.requireV4Gateway().workflowRunArtifacts(request.params);
-      case V4_METHODS.conversationWorkflowRunArtifactData:
-        return await this.requireV4Gateway().workflowRunArtifactData(request.params);
-      case V4_METHODS.conversationWorkflowRunArtifactRead:
-        return await this.requireV4Gateway().workflowRunArtifactRead(request.params);
-      // dwf 工作区 transcript 的两个读面。同族。
-      case V4_METHODS.conversationWorkflowRunWorkspace:
-        return await this.requireV4Gateway().workflowRunWorkspace(request.params);
-      case V4_METHODS.conversationWorkflowRunNodeResult:
-        return await this.requireV4Gateway().workflowRunNodeResult(request.params);
-      // 附件只能走小 RPC transaction，禁止 full-data attachment/put 单行。
-      case V4_METHODS.attachmentBegin:
-        return await this.requireV4Gateway().attachmentBegin(request.params);
-      case V4_METHODS.attachmentChunk:
-        return await this.requireV4Gateway().attachmentChunk(request.params);
-      case V4_METHODS.attachmentCommit:
-        return await this.requireV4Gateway().attachmentCommit(request.params);
-      case V4_METHODS.attachmentAbort:
-        await this.requireV4Gateway().attachmentAbort(request.params);
-        return {};
-      case V4_METHODS.attachmentRead:
-        return await this.requireV4Gateway().attachmentRead(request.params);
-      case V4_METHODS.conversationAttachmentRead:
-        return await this.requireV4Gateway().conversationAttachmentRead(request.params);
-      case V4_METHODS.conversationAttachmentStat:
-        return await this.requireV4Gateway().conversationAttachmentStat(request.params);
-      case V4_METHODS.attachmentPreviewSource:
-        return await this.requireV4Gateway().attachmentPreviewSource(request.params);
       // ── usage query（additive）：与旧 usage/stats、session/usage 同一数据访问
       // 层（usage store 聚合），仅换 v4 名字空间——不经 v4Gateway（无会话投影依赖），
       // 也不经旧 op 分派（无桥）。旧 case 保留到旧词删除（老 host 版本兼容）。──
+      // 项目数据彻底删除：不经 v4Gateway 会话投影，直接操作本进程的 store 与会话注册表。
+      case V4_METHODS.sessionDeletionPreview:
+        return previewSessionDeletion(this.context, request.params);
+      case V4_METHODS.sessionDeletionExecute:
+        return executeSessionDeletion(this.context, request.params);
       case V4_METHODS.sessionDataMeasure:
         return await measureSessionData(this.context, request.params);
       case V4_METHODS.sessionDataPurge:
@@ -601,10 +572,8 @@ export class TCodeProtocolAgentServer {
         return await getUsageStats(this.context, request.params);
       case V4_METHODS.conversationUsage:
         return await getTaskTokenUsage(this.context, request.params);
-      case V4_METHODS.command:
-        return this.requireV4Gateway().handleCommand(request.params);
-      case V4_METHODS.commandsQuery:
-        return this.requireV4Gateway().queryCommands(request.params);
+      case V4_METHODS.conversationContextComposition:
+        return await getConversationContextComposition(this.context, request.params);
       case tcodeProtocolMethods.sessionCreate:
         return await createSession(this.context, request.params, request.trace);
       case tcodeProtocolMethods.sessionResume:
@@ -641,6 +610,8 @@ export class TCodeProtocolAgentServer {
         return await setMode(this.context, request.params);
       case tcodeProtocolMethods.sessionClose:
         return await closeSession(this.context, request.params);
+      case tcodeProtocolMethods.sessionReleaseUnderDirectory:
+        return await releaseSessionsUnderDirectory(this.context, request.params);
       case tcodeProtocolMethods.workspaceReadPresentation:
         return await readWorkspacePresentation(this.context, request.params);
       case tcodeProtocolMethods.workspaceHookTrustGrant: {
@@ -649,14 +620,11 @@ export class TCodeProtocolAgentServer {
           policyProvider: this.context.deps.workspaceHookPolicyProvider,
         });
         if (grantResult.accepted) {
+          const grantedParams = tcodeWorkspaceHookTrustGrantParamsSchema.safeParse(request.params);
           await notifyWorkspaceHookTrustGrantSessions({
             // dispatch 层的 params 是弱类型；grant 内部已用同一 schema parse 过，这里
-            // safeParse 只为取出 workspaceKey 做匹配，失败即跳过通知（防御，正常必成功）。
-            grantedWorkspaceKey: tcodeWorkspaceHookTrustGrantParamsSchema.safeParse(request.params)
-              .success
-              ? tcodeWorkspaceHookTrustGrantParamsSchema.parse(request.params).workspace
-                  .workspaceKey
-              : undefined,
+            // safeParse 只为取出 workspace 做匹配，失败即跳过通知（防御，正常必成功）。
+            grantedWorkspace: grantedParams.success ? grantedParams.data.workspace : undefined,
             sessions: this.context.sessions,
           });
         }
@@ -765,10 +733,28 @@ export class TCodeProtocolAgentServer {
       case tcodeProtocolMethods.runtimeCapabilities: {
         const params = tcodeRuntimeCapabilitiesParamsSchema.parse(request.params ?? {});
         if (params.hostCapabilities) {
-          this.context.sessionDirectorySourceEnabled = params.hostCapabilities.sessionDirectorySource === true;
-          this.context.sessionWorkspaceRoutingEnabled = params.hostCapabilities.sessionWorkspaceRouting === true;
+          this.context.sessionDirectorySourceEnabled =
+            params.hostCapabilities.sessionDirectorySource === true;
+          this.context.sessionWorkspaceRoutingEnabled =
+            params.hostCapabilities.sessionWorkspaceRouting === true;
         }
-        return { independentPlanState: true, sessionLifecycleWorkspace: true, sessionDirectorySource: true, sessionWorkspaceRouting: true };
+        return {
+          independentPlanState: true,
+          sessionLifecycleWorkspace: true,
+          sessionDirectorySource: true,
+          sessionWorkspaceRouting: true,
+          pluginDiscoveryUi: true,
+          // 会话 cwd 可与 workspace 不同（受管 worktree）：createSession.cwd / worktreeCreation、
+          // forkAssistant.targetCwd、按 Host workspace key 冷恢复。旧 Host 的结果 schema 非 strict。
+          worktreeCwd: true,
+          // 认识 {kind:"extension"} 输入来源（sendText / createSession.firstInput）。旧 CLI 会拒绝或
+          // 静默剥掉它，Host 据此决定能否代扩展发消息。
+          extensionInputSource: true,
+          // 对话引用的 comment / agent 字段会进入模型输入（选区批注）；旧 CLI 会静默剥掉。
+          conversationQuoteComment: true,
+          // plugins/overview 认识 includeExtensionSummary，并按它在商店信息里带扩展摘要。
+          pluginExtensionSummary: true,
+        };
       }
       case tcodeProtocolMethods.pluginsMarketplaceAdd:
         return await this.withPluginOperationSignal(request, (signal) =>
@@ -800,6 +786,10 @@ export class TCodeProtocolAgentServer {
         return await validatePlugin(this.context, request.params);
       case tcodeProtocolMethods.pluginsDescribe:
         return await describePlugin(this.context, request.params);
+      case tcodeProtocolMethods.pluginsReadUserOptions:
+        return await readPluginUserOptions(this.context, request.params);
+      case tcodeProtocolMethods.pluginsMentionItems:
+        return await getPluginMentionItems(this.context, request.params);
       case tcodeProtocolMethods.usageStats:
         return await getUsageStats(this.context, request.params);
       case tcodeProtocolMethods.sessionDebug:

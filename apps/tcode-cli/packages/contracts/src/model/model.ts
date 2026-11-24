@@ -49,7 +49,11 @@ export interface Model {
   readonly optionSpecs: ModelOptionSpecs;
   readonly options: ModelOptions;
   /** 仅由已解析协议决定的请求形态；缺省保持 provider-neutral 旧投影。 */
-  readonly requestCapabilities?: { readonly foldRemindersIntoToolResults?: boolean };
+  readonly requestCapabilities?: {
+    readonly foldRemindersIntoToolResults?: boolean;
+    /** 协议的请求不带没有工具调用、没有可见内容（只有思考和空白文字）的回复时为 true，投影第一步删除这类回复。 */
+    readonly dropReasoningOnlyOrBlankAssistants?: boolean;
+  };
 
   bind(options?: ModelOptions): Model;
   generateText(request: ModelRequest): Promise<ModelResult>;

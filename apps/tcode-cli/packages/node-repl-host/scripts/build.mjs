@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
@@ -67,6 +67,12 @@ export const buildNodeReplHostBundle = async ({
       );
     }
   }
+  // 官方插件 seed 按版本复用缓存，而 server.js 的 build id 随构建变化、版本号不变。
+  // 写出构建身份文件，供 bootstrap 的 buildIdentityPath 比较，升级后才会重新 seed。
+  await writeFile(
+    resolve(dirname(outfile), "..", "build-identity.json"),
+    `${JSON.stringify({ cuaHelperBuildId })}\n`,
+  );
   return { outfile, cuaHelperBuildId };
 };
 

@@ -11,15 +11,20 @@ import { stopDynamicWorkflowBackgroundTask } from "./background-stop-dynamic-wor
 import type {
   RuntimeBackgroundStopOptions,
   RuntimeBackgroundStopResult,
-  RuntimeBackgroundStopStatus,
   RuntimeBackgroundStopTarget,
   TypedRuntimeBackgroundStopTarget,
 } from "./background-stop-types.js";
-import type { RuntimeTaskSnapshot, RuntimeTaskType } from "../../runtime-task/registry.js";
 import {
   hasRunningBackgroundRuntimeTask,
   isTerminalRuntimeTask,
 } from "../../runtime-task/registry.js";
+import {
+  backgroundInfoFromRuntimeTask,
+  commandFromRuntimeTask,
+  isTerminalBackgroundTaskInfoStatus,
+  runtimeTaskTypeFromBackgroundInfo,
+  toBackgroundTaskInfoStatus,
+} from "./background-task-mapping.js";
 
 // 停止分派的类型集中在 background-stop-types.ts（供各分支模块共用）；这里 re-export
 // 保持既有 import 路径不变。
@@ -74,6 +79,27 @@ export async function stopBackgroundTask(
   options: RuntimeBackgroundStopOptions,
 ): Promise<RuntimeBackgroundStopResult> {
   const traceContext = options.traceContext ?? this.rootTraceContext;
+  if (options.expectedExecutionId !== undefined) {
+    // 胶囊能力不能从历史投影恢复；父 runtime 先证明归属，子代理 owner 在提交时再次校验执行身份。
+    const task = this.runtimeTaskRegistry.get(taskId);
+    if (!task || task.parentSessionId !== this.sessionId || task.type !== "local_agent") {
+      return { ok: false, reason: "background_task_not_found", taskId };
+    }
+    if (task.executionId !== options.expectedExecutionId || isTerminalRuntimeTask(task)) {
+      return { ok: false, reason: "background_task_not_running", taskId, status: task.status };
+    }
+    return stopLocalAgentBackgroundTask.call(
+      this,
+      {
+        currentStatus: task.status,
+        existing: undefined,
+        registryTask: task,
+        taskId,
+        taskType: "local_agent",
+      },
+      options.expectedExecutionId,
+    );
+  }
   const target = await resolveBackgroundStopTarget.call(this, taskId);
   if (!target) {
     return {
@@ -177,11 +203,23 @@ function unsupportedBackgroundStopResult(
 async function stopLocalAgentBackgroundTask(
   this: AgentRuntimeInternal,
   target: TypedRuntimeBackgroundStopTarget,
+  expectedExecutionId?: string,
 ): Promise<RuntimeBackgroundStopResult> {
   if (!this.subagentPort?.stopTask) {
     return unsupportedBackgroundStopResult(target);
   }
-  const snapshot = await this.subagentPort.stopTask(target.taskId);
+  const snapshot = await this.subagentPort.stopTask(
+    target.taskId,
+    expectedExecutionId !== undefined ? { expectedExecutionId } : undefined,
+  );
+  if (expectedExecutionId !== undefined && snapshot?.status !== "killed") {
+    return {
+      ok: false,
+      reason: "background_task_not_running",
+      taskId: target.taskId,
+      status: snapshot?.status,
+    };
+  }
   if (!snapshot) {
     return {
       ok: false,
@@ -391,91 +429,4 @@ export function buildBackgroundTaskPayload(
     stdoutTail,
     terminalId: existing?.terminalId ?? taskId,
   };
-}
-
-function backgroundInfoFromRuntimeTask(task: RuntimeTaskSnapshot): BackgroundTaskInfo {
-  return {
-    taskId: task.taskId,
-    toolCallId: typeof task.parentToolCallId === "string" ? task.parentToolCallId : undefined,
-    toolName: toolNameFromRuntimeTaskType(task.type),
-    cancellable: task.status === "running",
-    command: commandFromRuntimeTask(task, undefined),
-    description: task.description,
-    status: toBackgroundTaskInfoStatus(task.status) ?? "lost",
-    pid: task.pid,
-    startedAt: task.startedAt,
-    completedAt: task.completedAt,
-    outputPath: task.outputFile,
-    terminalId: task.taskId,
-  };
-}
-
-function commandFromRuntimeTask(
-  task: RuntimeTaskSnapshot | undefined,
-  existing: BackgroundTaskInfo | undefined,
-): string | undefined {
-  // TaskStop 对 local_agent 返回短 description；旧 projection 的 command
-  // 可能已保存为完整 prompt，因此运行时任务必须先于 existing.command 取值。
-  if (task?.type === "local_agent") return task.description;
-  if (!task && existing?.toolName === "Agent") return existing.description;
-  if (existing?.command) return existing.command;
-  if (task?.type === "local_bash") return task.description || task.prompt;
-  return task?.prompt;
-}
-
-function runtimeTaskTypeFromBackgroundInfo(
-  task: BackgroundTaskInfo | undefined,
-): RuntimeTaskType | undefined {
-  switch (task?.toolName) {
-    case "Bash":
-      return "local_bash";
-    case "Agent":
-      return "local_agent";
-    case "Workflow":
-      return "local_workflow";
-    case "CreateWorkflow":
-    case "AmendWorkflow":
-      return "local_dynamic_workflow";
-    default:
-      return undefined;
-  }
-}
-
-function toolNameFromRuntimeTaskType(type: RuntimeTaskType): string {
-  switch (type) {
-    case "local_agent":
-      return "Agent";
-    case "local_bash":
-      return "Bash";
-    case "local_workflow":
-      return "Workflow";
-    case "local_dynamic_workflow":
-      return "CreateWorkflow";
-    case "monitor_mcp":
-      return "Monitor";
-  }
-}
-
-function isTerminalBackgroundTaskInfoStatus(status: BackgroundTaskInfoStatus | undefined): boolean {
-  return Boolean(status && status !== "running");
-}
-
-function toBackgroundTaskInfoStatus(
-  status: RuntimeBackgroundStopStatus | undefined,
-): BackgroundTaskInfoStatus | undefined {
-  switch (status) {
-    case "cancelled":
-    case "killed":
-    case "stopped":
-      return "cancelled";
-    case "completed":
-    case "failed":
-    case "lost":
-    case "running":
-    case "spawn_error":
-    case "timed_out":
-      return status;
-    default:
-      return undefined;
-  }
 }

@@ -1,4 +1,5 @@
 import { Emitter } from "@tcode/rpc";
+import { pauseAutomationsForArchivedTask } from "#src/session/automationRepo.js";
 import { resolveRemoteTaskStorageRef, expandRemoteWorkspaceScopes } from "./remoteTaskIdentity.js";
 import {
   isTasksStorageMigrated,
@@ -83,6 +84,10 @@ export interface TaskIndexRow {
   title_overridden: number;
   searchable_text: string;
   meta_json: string;
+  /** 任务 cwd；本地普通任务与 workspace_path 相同，worktree 任务指向 worktree 内。 */
+  root_path?: string | null;
+  /** 受管 worktree 根目录；不是 worktree 任务时为 NULL。 */
+  worktree_root?: string | null;
 }
 
 interface TaskGroupRow {
@@ -208,6 +213,16 @@ function resolveTaskIndexRowWorkspaceIdentity(row: TaskIndexRow): string | undef
   return undefined;
 }
 
+/** worktree 任务的 cwd 与根目录只来自列（唯一数据源），不写进 meta_json。 */
+function readWorktreePlacement(row: TaskIndexRow): Pick<TCodeTaskMeta, "worktreeRoot" | "cwd"> {
+  const worktreeRoot = row.worktree_root ?? undefined;
+  const cwd = row.root_path && row.root_path !== row.workspace_path ? row.root_path : undefined;
+  return {
+    ...(worktreeRoot ? { worktreeRoot } : {}),
+    ...(cwd ? { cwd } : {}),
+  };
+}
+
 export function rowToMeta(row: TaskIndexRow): TCodeTaskMeta {
   const workspaceIdentity = resolveTaskIndexRowWorkspaceIdentity(row);
   try {
@@ -215,6 +230,7 @@ export function rowToMeta(row: TaskIndexRow): TCodeTaskMeta {
     if (parsed.success) {
       return {
         ...(parsed.data as TCodeTaskMeta),
+        ...readWorktreePlacement(row),
         // SQLite 使用这些字段查询并隔离实体，旧 meta_json 里的 identity
         // 可能缺失或属于旧远端。读取时必须与行主键投影一致，sessions-index 才能
         // 按 workspaceKey + taskId 附加 running activity。
@@ -247,6 +263,7 @@ export function rowToMeta(row: TaskIndexRow): TCodeTaskMeta {
     titleOverridden: row.title_overridden === 1,
     workspacePath: row.workspace_path,
     workspaceIdentity,
+    ...readWorktreePlacement(row),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     mode: row.mode as TCodeTaskMeta["mode"],
@@ -263,7 +280,9 @@ export function rowToMeta(row: TaskIndexRow): TCodeTaskMeta {
 
 /** 序列化 meta 到 meta_json。cron 身份随 meta 一起写入（单一来源），另在 writeRecord 投影到 cron_automation_id 索引列。 */
 function serializeMetaJson(meta: TCodeTaskMeta): string {
-  return JSON.stringify(meta);
+  // worktreeRoot / cwd 是列投影，写回 meta_json 会形成第二份数据源。
+  const { worktreeRoot: _worktreeRoot, cwd: _cwd, ...persisted } = meta;
+  return JSON.stringify(persisted);
 }
 
 function normalizeLimit(limit: number | undefined): number | null {
@@ -775,7 +794,9 @@ export class TaskIndexRepo {
           deleted,
           title_overridden,
           searchable_text,
-          meta_json
+          meta_json,
+          root_path,
+          worktree_root
         FROM tasks
         WHERE workspace_key = ? AND task_id = ?`,
       )
@@ -986,7 +1007,9 @@ export class TaskIndexRepo {
           deleted,
           title_overridden,
           searchable_text,
-          meta_json
+          meta_json,
+          root_path,
+          worktree_root
         FROM tasks
         WHERE ${where.join(" AND ")}
         ORDER BY updated_at DESC, created_at DESC, task_id DESC`,
@@ -1005,6 +1028,7 @@ export class TaskIndexRepo {
     try {
       for (const row of rows) {
         archiveTask.run(row.workspace_key, row.task_id);
+        pauseAutomationsForArchivedTask(this.getDatabase(), row.workspace_key, row.task_id);
       }
       this.getDatabase().exec("COMMIT");
     } catch (error) {
@@ -1258,7 +1282,9 @@ export class TaskIndexRepo {
           deleted,
           title_overridden,
           searchable_text,
-          meta_json
+          meta_json,
+          root_path,
+          worktree_root
         ) VALUES (
           @workspace_key,
           @workspace_path,
@@ -1282,7 +1308,9 @@ export class TaskIndexRepo {
           @deleted,
           @title_overridden,
           @searchable_text,
-          @meta_json
+          @meta_json,
+          @root_path,
+          @worktree_root
         )
         ON CONFLICT(workspace_key, task_id) DO UPDATE SET
           workspace_path = excluded.workspace_path,
@@ -1312,7 +1340,9 @@ export class TaskIndexRepo {
           deleted = excluded.deleted,
           title_overridden = excluded.title_overridden,
           searchable_text = excluded.searchable_text,
-          meta_json = excluded.meta_json`,
+          meta_json = excluded.meta_json,
+          root_path = COALESCE(tasks.root_path, excluded.root_path),
+          worktree_root = COALESCE(tasks.worktree_root, excluded.worktree_root)`,
       )
       .run({
         workspace_key: this.storageWorkspaceKey(record.meta),
@@ -1341,6 +1371,8 @@ export class TaskIndexRepo {
         title_overridden: record.titleOverridden ? 1 : 0,
         searchable_text: searchableText,
         meta_json: serializeMetaJson(record.meta),
+        root_path: record.meta.cwd ?? record.meta.workspacePath,
+        worktree_root: record.meta.worktreeRoot ?? null,
       });
     // CLI 事实与首次组织归属沿同一原写入事务提交，不另插虚假 task。
     this.projectStorageHooks?.admitTask(this.getDatabase(), record.meta);
@@ -1658,10 +1690,11 @@ export class TaskIndexRepo {
     return this.enqueueWrite(params, () => {
       const database = this.getDatabase();
       const deleting = params.patch.deleted === true;
+      const archiving = params.patch.archived === true;
       const requestedUnreadAt = params.patch.unreadAt;
       const allocatingUnreadAt = typeof requestedUnreadAt === "number";
       const mutatingUnreadAt = "unreadAt" in params.patch;
-      const transactional = deleting || mutatingUnreadAt;
+      const transactional = deleting || mutatingUnreadAt || archiving;
       if (transactional) {
         database.exec("BEGIN IMMEDIATE");
       }
@@ -1718,6 +1751,10 @@ export class TaskIndexRepo {
           // 删除标记和 grouped 引用必须原子提交；否则任一写入失败都会让
           // sessions-index 内容、task 可见性和 SQLite 分组归属长期处于互相矛盾的状态。
           this.deleteTaskGroupingReferencesReady(row.workspace_key, row.task_id);
+        }
+        // 归档是一次性暂停事件；重复请求不能覆盖用户在归档后手动开启的选择。
+        if (params.patch.archived === true && row.archived !== 1) {
+          pauseAutomationsForArchivedTask(database, row.workspace_key, row.task_id);
         }
         if (transactional) database.exec("COMMIT");
         return persistedMeta;
@@ -1801,7 +1838,9 @@ export class TaskIndexRepo {
           deleted,
           title_overridden,
           searchable_text,
-          meta_json
+          meta_json,
+          root_path,
+          worktree_root
         FROM tasks
         WHERE (@workspace_keys IS NULL OR workspace_key IN (SELECT value FROM json_each(@workspace_keys)))
           AND (@include_deleted = 1 OR deleted = 0)
@@ -1841,6 +1880,11 @@ export class TaskIndexRepo {
         WHERE workspace_key IN (SELECT value FROM json_each(@workspace_keys))
           AND deleted = 1
           AND (@provider IS NULL OR provider = @provider)
+        UNION
+        SELECT task_id
+        FROM task_purge
+        WHERE workspace_key IN (SELECT value FROM json_each(@workspace_keys))
+          AND state = 'deleted'
         ORDER BY task_id`,
       )
       .all({
@@ -1880,7 +1924,9 @@ export class TaskIndexRepo {
           deleted,
           title_overridden,
           searchable_text,
-          meta_json
+          meta_json,
+          root_path,
+          worktree_root
         FROM tasks
         WHERE cron_automation_id = @automation_id
           AND deleted = 0
@@ -1908,6 +1954,13 @@ export class TaskIndexRepo {
     const args: Array<string | number> = [...workspaceKeys];
     if (params.provider) {
       appendTCodeAgentIndexedProviderFilter(where, args, params.provider);
+    }
+    if (params.taskIds) {
+      if (params.taskIds.length === 0) {
+        return { items: [], total: 0, hasMore: false };
+      }
+      where.push(`task_id IN (${params.taskIds.map(() => "?").join(", ")})`);
+      args.push(...params.taskIds);
     }
     if (params.kind === "pinned") {
       where.push("pinned = 1", "archived = 0");
@@ -1964,7 +2017,9 @@ export class TaskIndexRepo {
           deleted,
           title_overridden,
           searchable_text,
-          meta_json
+          meta_json,
+          root_path,
+          worktree_root
         FROM tasks
         WHERE ${whereClause}
         ORDER BY ${orderBy}${limit === null ? "" : " LIMIT ?"}`,
@@ -2218,7 +2273,9 @@ export class TaskIndexRepo {
                 deleted,
                 title_overridden,
                 searchable_text,
-                meta_json
+                meta_json,
+                root_path,
+                worktree_root
               FROM tasks
               WHERE ${activeTaskWhere.join(" AND ")}`,
             )
@@ -2663,6 +2720,119 @@ export class TaskIndexRepo {
       workspaceScopes: params.workspaceScopes,
       provider: params.provider,
     });
+  }
+
+  async isTaskArchived(target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    taskId: string;
+  }): Promise<boolean> {
+    await this.ensureReady();
+    const row = this.getTaskRow(target);
+    return row?.archived === 1 && row.deleted === 0;
+  }
+
+  async listPermanentlyDeletedTaskIds(target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+  }): Promise<string[]> {
+    await this.ensureReady();
+    const rows = this.getDatabase()
+      .prepare("SELECT task_id FROM task_purge WHERE workspace_key=? AND state='deleted'")
+      .all(workspaceKey(target)) as Array<{ task_id: string }>;
+    return rows.map((row) => row.task_id);
+  }
+
+  /** 组织态准入在同一事务内检查归档；跨窗口取消归档不能越过已确认的删除。 */
+  async reservePermanentDeletion(target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    taskId: string;
+  }): Promise<boolean> {
+    await this.ensureReady();
+    return this.enqueueWrite(target, () => {
+      const db = this.getDatabase();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const key = workspaceKey(target);
+        const receipt = db
+          .prepare("SELECT state FROM task_purge WHERE workspace_key=? AND task_id=?")
+          .get(key, target.taskId);
+        const row = this.getTaskRow(target);
+        if (!receipt && (!row || row.archived !== 1 || row.deleted === 1)) {
+          db.exec("COMMIT");
+          return false;
+        }
+        db.prepare("INSERT OR IGNORE INTO task_purge VALUES(?,?,'pending')").run(
+          key,
+          target.taskId,
+        );
+        db.exec("COMMIT");
+        return true;
+      } catch (error) {
+        if (db.isTransaction) db.exec("ROLLBACK");
+        throw error;
+      }
+    });
+  }
+
+  async releasePermanentDeletion(target: {
+    workspacePath: string;
+    workspaceIdentity?: string;
+    taskId: string;
+  }): Promise<void> {
+    await this.ensureReady();
+    this.getDatabase()
+      .prepare("DELETE FROM task_purge WHERE workspace_key=? AND task_id=? AND state='pending'")
+      .run(workspaceKey(target), target.taskId);
+  }
+
+  async completePermanentDeletion(
+    target: { workspacePath: string; workspaceIdentity?: string; taskId: string },
+    sessionIds: string[],
+  ): Promise<void> {
+    await this.ensureReady();
+    const db = this.getDatabase();
+    const hasProjectAdmissions = Boolean(
+      db
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_task_admissions'",
+        )
+        .get(),
+    );
+    const hasGroupAdmissions = Boolean(
+      db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_group_admissions'")
+        .get(),
+    );
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const key = workspaceKey(target);
+      for (const id of sessionIds) {
+        // 只保留身份屏障；标题、正文搜索缓存与组织记录必须随会话物理移除。
+        db.prepare(
+          "INSERT INTO task_purge VALUES(?,?,'deleted') ON CONFLICT(workspace_key,task_id) DO UPDATE SET state='deleted'",
+        ).run(key, id);
+        this.deleteTaskGroupingReferencesReady(key, id);
+        db.prepare("DELETE FROM tasks WHERE workspace_key=? AND task_id=?").run(key, id);
+        if (hasProjectAdmissions) {
+          db.prepare("DELETE FROM project_task_admissions WHERE workspace_key=? AND task_id=?").run(
+            key,
+            id,
+          );
+        }
+        if (hasGroupAdmissions) {
+          db.prepare("DELETE FROM task_group_admissions WHERE workspace_key=? AND task_id=?").run(
+            key,
+            id,
+          );
+        }
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      if (db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   async getTaskMeta(params: {

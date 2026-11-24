@@ -1,0 +1,31 @@
+export interface CredentialCipher {
+  encrypt(value: string): string | Promise<string>;
+  decrypt(value: string): string | Promise<string>;
+  needsMigration?(value: string): boolean;
+}
+export interface SystemCredentialCipher extends CredentialCipher {
+  /** 独立 Server 在开放服务前验证安全后端；不返回密钥。 */
+  initialize(): Promise<void>;
+  /**
+   * 数据根复制后，保证目标凭据路径的系统条目能满足复制过去的依赖；不读出密钥。
+   * `targetKeyStore` 只供测试替换目标条目。
+   */
+  shareKeyWithCopiedCredentials(
+    targetFilePath: string,
+    targetKeyStore?: CredentialKeyStore,
+  ): Promise<void>;
+}
+/** 仅后端可持有；不得通过 RPC 暴露系统密钥。 */
+export interface CredentialKeyStore {
+  get(): Promise<string | null>;
+  set(value: string): Promise<void>;
+}
+export interface SystemCredentialCipherOptions {
+  filePath: string;
+  env?: Readonly<Record<string, string | undefined>>;
+  keyStore?: CredentialKeyStore;
+}
+/** Linux Desktop Main 开启私有文件密钥回退时的观察入口；回调不接收密钥或路径内容。 */
+export interface PrivateFileKeyFallbackOptions {
+  onFallback?(): void;
+}

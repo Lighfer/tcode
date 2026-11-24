@@ -10,6 +10,7 @@ import {
   COMMAND_MENTION_ICON_NODE,
   COMPACT_COMMAND_MENTION_ICON_NODE,
   createMentionSvgIcon,
+  ELEMENT_MENTION_ICON_NODE,
   GOAL_COMMAND_MENTION_ICON_NODE,
   PLUGIN_MENTION_ICON_NODE,
   SESSION_MENTION_ICON_NODE,
@@ -71,6 +72,10 @@ export function decoratePromptMention(
     else fallback();
     return;
   }
+  if (category === "extensions") {
+    setMask(dom, PLUGIN_MENTION_ICON_NODE);
+    return;
+  }
   if (category === "files") {
     const descriptor = resolveFileDisplayDescriptor(data?.path ?? data?.relativePath ?? value);
     const url = data?.kind === "directory" ? FOLDER_FILE_ICON_SRC : descriptor.fileIconSrc;
@@ -91,12 +96,14 @@ export function decoratePromptMention(
           ? SESSION_MENTION_ICON_NODE
           : category === "whiteboards"
             ? WHITEBOARD_MENTION_ICON_NODE
-            : command === "goal"
-              ? GOAL_COMMAND_MENTION_ICON_NODE
-              : command === "workflow"
-                ? WORKFLOW_COMMAND_MENTION_ICON_NODE
-                : command === "compact"
-                  ? COMPACT_COMMAND_MENTION_ICON_NODE
-                  : COMMAND_MENTION_ICON_NODE;
+            : category === "elements"
+              ? ELEMENT_MENTION_ICON_NODE
+              : command === "goal"
+                ? GOAL_COMMAND_MENTION_ICON_NODE
+                : command === "workflow"
+                  ? WORKFLOW_COMMAND_MENTION_ICON_NODE
+                  : command === "compact"
+                    ? COMPACT_COMMAND_MENTION_ICON_NODE
+                    : COMMAND_MENTION_ICON_NODE;
   setMask(dom, icon);
 }

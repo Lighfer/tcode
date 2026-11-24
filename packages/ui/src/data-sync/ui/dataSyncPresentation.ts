@@ -1,4 +1,4 @@
-import type { DataSyncBlockedReason } from "@tcode/shared";
+import type { DataSyncBlockedReason, DataSyncModelOverrideSummary } from "@tcode/shared";
 
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
@@ -63,6 +63,20 @@ export function formatItemError(formatMessage: FormatMessage, error: DataSyncIte
         { id: "remoteSync.item.failed" },
         { error: error.message ?? formatMessage({ id: "remoteSync.item.unknownError" }) },
       );
+}
+
+/** 内置智能体模型覆盖行：说明行用 builtInModel，「差异」行的远端模型用 targetModel；没有档位时省略档位。 */
+export function formatModelOverride(
+  formatMessage: FormatMessage,
+  id: "remoteSync.subagents.builtInModel" | "remoteSync.subagents.targetModel",
+  summary: DataSyncModelOverrideSummary,
+): string {
+  return summary.reasoningLevel
+    ? formatMessage(
+        { id: `${id}WithReasoning` },
+        { model: summary.modelId, level: summary.reasoningLevel },
+      )
+    : formatMessage({ id }, { model: summary.modelId });
 }
 
 /** 多个缺失项合并为一行：同类名称之间、MCP 与技能两组之间各用本地化分隔符。 */

@@ -11,6 +11,7 @@ import {
   type BrowserViewportZoom,
 } from "@/browser-use/browserViewportZoom.js";
 import { cn } from "@/components/lib/utils.js";
+import type { BrowserVisitRecord } from "@/store/browserRecentVisitsStore.js";
 import {
   BrowserEmptyState,
   BrowserGuestFailureState,
@@ -30,6 +31,11 @@ export function BrowserViewportSurface({
   popupSessionStorageTransferId,
   formatMessage,
   isEmptyBrowserState,
+  recentVisits = [],
+  onOpenRecentVisit,
+  onRemoveRecentVisit,
+  designCanvas = false,
+  designStage = false,
   isComposed,
   isResponsiveMode,
   isViewportEmulated = isResponsiveMode,
@@ -52,6 +58,11 @@ export function BrowserViewportSurface({
   popupSessionStorageTransferId?: string;
   formatMessage: (descriptor: { id: string }, values?: Record<string, number | string>) => string;
   isEmptyBrowserState: boolean;
+  recentVisits?: BrowserVisitRecord[];
+  onOpenRecentVisit?: (url: string) => void;
+  onRemoveRecentVisit?: (url: string) => void;
+  designCanvas?: boolean;
+  designStage?: boolean;
   isComposed: boolean;
   isResponsiveMode: boolean;
   isViewportEmulated?: boolean;
@@ -107,6 +118,8 @@ export function BrowserViewportSurface({
       ) : null}
       <ResponsiveBrowserViewport
         active={isResponsiveMode}
+        designCanvas={designCanvas}
+        designStage={designStage}
         desktopZoomFactor={desktopZoomFactor}
         isComposed={isComposed}
         onResize={onViewportResize}
@@ -133,6 +146,9 @@ export function BrowserViewportSurface({
             browserState={browserState}
             formatMessage={formatMessage}
             isGuestStarting={shouldMountWebview && !browserState.isReady}
+            visits={recentVisits}
+            onOpenRecentVisit={onOpenRecentVisit}
+            onRemoveRecentVisit={onRemoveRecentVisit}
           />
         ) : null}
         {/* 自由尺寸开关只改变稳定 frame 的 CSS 宽高，不能条件替换 webview 的父层级；
@@ -174,9 +190,7 @@ export function BrowserViewportSurface({
             // absolute 避免补偿布局污染 Fit 的 scroll extent。
             // 这里只改变宿主布局/合成；guest zoom、CSS viewport、DPR 与 Browser Use 回读保持不变。
             style={{
-              // 网页画布默认按浏览器语义使用白色；这里只设置 webview 节点底色，
-              // 不增加覆盖层，也不向 guest 页面注入或覆盖任何样式。
-              backgroundColor: "#fff",
+              backgroundColor: designStage ? "transparent" : "#fff",
               // Electron guest surface 可能早于 Tailwind hidden 类完成首次合成，
               // 导致新 tab 闪一帧白色；创建期内联 visibility 可封住该时序窗口。
               ...(isEmptyBrowserState ? { visibility: "hidden" as const } : {}),

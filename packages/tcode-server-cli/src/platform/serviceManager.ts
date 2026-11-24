@@ -11,11 +11,16 @@ export interface ServiceDescriptor {
 
 interface ServiceCommandExecutor {
   run(command: string, args: readonly string[]): Promise<void>;
-  runResult?: (command: string, args: readonly string[]) => Promise<ServiceCommandResult>;
+  runResult?: (
+    command: string,
+    args: readonly string[],
+    options?: { timeoutMs?: number },
+  ) => Promise<ServiceCommandResult>;
 }
 
 interface ServiceCommandResult {
   exitCode: number;
+  stdout: string;
   stderr: string;
 }
 
@@ -80,16 +85,31 @@ export function createServiceDescriptor(options: {
 async function defaultExecutorResult(
   command: string,
   args: readonly string[],
+  options?: { timeoutMs?: number },
 ): Promise<ServiceCommandResult> {
   const { spawn } = await import("node:child_process");
   return await new Promise<ServiceCommandResult>((resolve, reject) => {
-    const child = spawn(command, [...args], { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(command, [...args], {
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(options?.timeoutMs ? { timeout: options.timeoutMs, killSignal: "SIGKILL" as const } : {}),
+    });
+    let stdout = "";
     let stderr = "";
+    child.stdout?.on("data", (chunk) => {
+      stdout += String(chunk);
+    });
     child.stderr?.on("data", (chunk) => {
       stderr += String(chunk);
     });
     child.once("error", reject);
-    child.once("exit", (code) => resolve({ exitCode: code ?? -1, stderr }));
+    child.once("exit", (_code, signal) => {
+      // 超时只杀死命令本身，后代持有管道会让 close 继续等待，信号终止时关闭本端管道。
+      if (signal !== null) {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }
+    });
+    child.once("close", (code) => resolve({ exitCode: code ?? -1, stdout, stderr }));
   });
 }
 
@@ -154,6 +174,67 @@ export async function registerService(
       { cause: error },
     );
   }
+}
+
+const SYSTEMD_STATE_PROPERTIES = [
+  "ActiveState",
+  "SubState",
+  "Result",
+  "ExecMainStatus",
+  "NRestarts",
+] as const;
+
+/**
+ * 读取 OS service 当前状态的一行摘要，只用于 serve --daemon 等待失败时的错误详情；查询有界，
+ * 失败返回 undefined。
+ */
+export async function describeServiceState(
+  descriptor: ServiceDescriptor,
+  executor: ServiceCommandExecutor = defaultServiceCommandExecutor,
+): Promise<string | undefined> {
+  if (!executor.runResult) return undefined;
+  try {
+    if (descriptor.kind === "systemd") {
+      const result = await executor.runResult(
+        "systemctl",
+        [
+          "--user",
+          "show",
+          `${descriptor.name}.service`,
+          `--property=${SYSTEMD_STATE_PROPERTIES.join(",")}`,
+        ],
+        { timeoutMs: 2_000 },
+      );
+      if (result.exitCode !== 0) return undefined;
+      const values = new Map(
+        result.stdout
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line.includes("="))
+          .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      );
+      const parts = SYSTEMD_STATE_PROPERTIES.flatMap((key) =>
+        values.get(key) ? [`${key}=${values.get(key)}`] : [],
+      );
+      return parts.length > 0 ? parts.join(" ") : undefined;
+    }
+    if (descriptor.kind === "launchd") {
+      const result = await executor.runResult("launchctl", ["list", descriptor.name], {
+        timeoutMs: 2_000,
+      });
+      if (result.exitCode !== 0) return undefined;
+      const pid = /"PID"\s*=\s*(\d+);/u.exec(result.stdout)?.[1];
+      const lastExitStatus = /"LastExitStatus"\s*=\s*(-?\d+);/u.exec(result.stdout)?.[1];
+      const parts = [
+        ...(pid ? [`PID=${pid}`] : []),
+        ...(lastExitStatus ? [`LastExitStatus=${lastExitStatus}`] : []),
+      ];
+      return parts.length > 0 ? parts.join(" ") : undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 export async function unregisterService(

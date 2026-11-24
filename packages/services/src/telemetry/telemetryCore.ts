@@ -57,6 +57,8 @@ interface TelemetryCoreDependencies {
   osVersion?: string;
   homeDir?: string;
   resolveTCodeEndpointOrigin?: () => Promise<string> | string;
+  /** 宿主的实时界面语言，有值时覆盖 renderer context 中的 clientLanguage。 */
+  resolveClientLanguage?: () => string | undefined;
   requestTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
   warn?: (message: string) => void;
@@ -358,7 +360,7 @@ export function createTelemetryCore(dependencies: TelemetryCoreDependencies = {}
 
   async function sendReport(
     payload: TelemetryEventPayload,
-    context: TelemetryRendererContext,
+    rendererContext: TelemetryRendererContext,
     eventId: string,
     userId: string,
     deviceMid: string,
@@ -367,6 +369,10 @@ export function createTelemetryCore(dependencies: TelemetryCoreDependencies = {}
     if (!TCODE_TELEMETRY_ENABLED || !TCODE_TELEMETRY_REPORT_ENDPOINT) {
       return;
     }
+    const hostClientLanguage = dependencies.resolveClientLanguage?.()?.trim();
+    const context = hostClientLanguage
+      ? { ...rendererContext, clientLanguage: hostClientLanguage }
+      : rendererContext;
     let marketingParams: Record<string, unknown> | null = null;
     try {
       marketingParams = await loadMarketingParams();

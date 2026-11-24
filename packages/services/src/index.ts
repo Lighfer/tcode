@@ -145,6 +145,7 @@ export type {
   WindowHostControllerMutation,
   WindowHostControllerTaskListItem,
   WindowHostControllerTaskListResult,
+  WindowHostTasksRemovedSignal,
 } from "./window-controller/windowController.js";
 
 // TCode agent service — ITCodeAgentService is both a type (interface) and value (descriptor)
@@ -154,6 +155,8 @@ export {
   TCODE_AGENT_RUNTIME_UNAVAILABLE_CODE,
 } from "./tcode-agent/tcodeAgent.js";
 export {
+  isTCodeAgentModelSelectionBasisUnsupportedError,
+  TCodeAgentModelSelectionBasisUnsupportedError,
   isTCodeAgentMcpStatusModeUnsupportedError,
   TCODE_AGENT_MCP_STATUS_MODE_UNSUPPORTED_ERROR_CODE,
   TCodeAgentMcpStatusModeUnsupportedError,
@@ -175,6 +178,7 @@ export type {
   TCodeAgentCuaPermissionObservation,
   TCodeAgentInitializeResult,
   TCodeAgentStorageStartupSnapshot,
+  TCodeAgentRuntimeExitedEvent,
   TCodeAgentRuntimeLifecycleEvent,
   TCodeAgentRuntimePolicy,
   TCodeAgentReadSessionParams,
@@ -254,6 +258,12 @@ export {
   IDeviceSyncStateService,
   type IDataSyncCategoryService,
 } from "./data-sync/index.js";
+export {
+  IExtensionGrantsService,
+  IExtensionsService,
+  IExtensionViewsService,
+  type ExtensionsContributionsMessage,
+} from "./extensions/index.js";
 export { IMcpSyncService } from "./mcp-sync/mcpSync.js";
 export { IPluginSyncService } from "./plugin-sync/pluginSync.js";
 export {
@@ -299,6 +309,12 @@ export { IClientConfigService } from "./client-config/clientConfig.js";
 export { IHubMessagesService } from "./hub-control/hubMessages.js";
 
 export { IProjectService } from "./project/contract.js";
+export {
+  IManagedWorktreeService,
+  type ManagedWorktreeGroup,
+  type ManagedWorktreeWorkspace,
+  type StartManagedWorktreeCreationResult,
+} from "./managed-worktree-tasks/contract.js";
 export type { ProjectDataMeasure, ProjectDataDeleteResult } from "./project/contract.js";
 export type {
   ProjectTree,

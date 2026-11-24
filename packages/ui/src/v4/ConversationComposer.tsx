@@ -19,6 +19,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,6 +27,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { cn } from "@/components/lib/utils.js";
 import { buildComposerScopeKey } from "@/lib/composerScope.js";
 import {
@@ -150,13 +152,22 @@ import {
 import { isAppleKeyboardPlatform } from "@/lib/keyboardShortcuts.js";
 import { usePrimaryFollowupModifier } from "@/v4/composer/usePrimaryFollowupModifier.js";
 import { consumeV4ComposerDraftWorkspaceTransferRequest } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
-import { useComposerAttachments } from "@/v4/composer/useComposerAttachments.js";
+import {
+  buildScopeKey as buildComposerAttachmentScopeKey,
+  useComposerAttachments,
+} from "@/v4/composer/useComposerAttachments.js";
+import { isComposerEditScopeId } from "@/composer-edit-mode/contract.js";
 import {
   PluginUiModelContextChip,
+  type ContextImageAttachmentsOptions,
+  useContextImageAttachments,
   usePluginUiContextImages,
   usePluginUiModelContexts,
 } from "@/plugin-ui/index.js";
-import type { ConversationDropTargetController } from "@/v4/composer/conversationDropTarget.js";
+import type {
+  ConversationDropTargetController,
+  RegisterConversationDropTarget,
+} from "@/v4/composer/conversationDropTarget.js";
 import { CodeCommentAttachmentChip } from "@/v4/composer/CodeCommentAttachmentChip.js";
 import { removeCodeCommentPreview } from "@/v4/composer/codeCommentPreviewSync.js";
 import {
@@ -165,11 +176,20 @@ import {
 } from "@/v4/composer/composerPromptContexts.js";
 import { useCodeCommentContexts } from "@/v4/composer/useCodeCommentContexts.js";
 import { useWebElementContexts } from "@/v4/composer/useWebElementContexts.js";
+import {
+  webElementScreenshotFiles,
+  type WebElementContextComposerAttachment,
+} from "@/lib/webElementContext.js";
 import { usePptxElementReferences } from "@/v4/composer/usePptxElementReferences.js";
 import { PptxElementReferenceChip } from "@/v4/composer/PptxElementReferenceChip.js";
 import { useOpenPptxElementReference } from "@/v4/composer/useOpenPptxElementReference.js";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import { useConversationSelectionReferences } from "@/v4/composer/useConversationSelectionReferences.js";
+import {
+  dispatchConversationSelectionEdit,
+  recordSentConversationSelections,
+} from "@/lib/conversationSelectionReference.js";
+import { deleteConversationAnnotationWithUndo } from "@/selection-comment/index.js";
 import { ConversationBackgroundWorkTrigger } from "@/v4/composer/ConversationBackgroundWorkTrigger.js";
 import { TurnMetricsBar } from "@/v4/composer/TurnMetricsBar.js";
 import { resolveTurnMetricsView } from "@/chat-input-toolbar/turnMetrics.js";
@@ -185,11 +205,13 @@ import {
   V4ComposerModelControls,
   type ModelSelectionSource,
 } from "@/v4/composer/V4ComposerToolbar.js";
+import { ComposerStatusSlot } from "@/extension-slots/index.js";
 import {
   resolveV4ComposerConfigPickerState,
   type V4ComposerConfigPicker,
 } from "@/v4/composer/configPickerState.js";
 import { WebElementContextAttachmentChip } from "@/v4/composer/WebElementContextAttachmentChip.js";
+import { ElementMentionSyncPlugin } from "@/v4/composer/ElementMentionSyncPlugin.js";
 import { ConversationSelectionReferenceChip } from "@/v4/composer/ConversationSelectionReferenceChip.js";
 import type { AttachmentPutFn } from "@/v4/composer/attachmentUpload.js";
 import { useScopedConversationTelemetrySupervisor } from "@/v4/telemetry/ConversationTelemetryAttachment.js";
@@ -221,6 +243,7 @@ export interface ConversationComposerSendOptions {
   attachments?: AttachmentRef[];
   /** Prompt 文本内携带的上下文附件数量；用于阻止 /goal 等本地命令误消费。 */
   contextAttachmentCount?: number;
+  conversationQuotes?: import("@tcode/shared").ConversationSelectionText[];
   /** renderer-only：ACK accepted 后由 SessionPane 绑定真实 commandId/sessionId。 */
   telemetrySeed?: ConversationPromptTelemetrySeed;
   /** 本次 busy input 的一次性投递覆盖，不改 session 偏好。 */
@@ -330,63 +353,6 @@ function applyExternalTextInsertRequestToComposer({
   return request.requestId;
 }
 
-export interface ComposerRestoreRequest {
-  requestId: number;
-  sessionId: string;
-  workspaceKey: string;
-  inputKind: "sendText" | "sendGoalCommand";
-  text: string;
-  attachments: readonly AttachmentRef[];
-  config?: Pick<V4ComposerDraft, "mode" | "planEnabled" | "modelSelection">;
-}
-
-function applyComposerRestoreRequestToComposer({
-  appliedRequestId,
-  currentSessionId,
-  currentWorkspaceKey,
-  hasDraftContent,
-  inputApi,
-  request,
-  requestFocus,
-  restoreSessionOwnedAttachments,
-  restoreDraftConfig,
-  scheduleDraftPersist,
-  updateText,
-}: {
-  appliedRequestId: number | null;
-  currentSessionId: string | null;
-  currentWorkspaceKey: string;
-  hasDraftContent: boolean;
-  inputApi: Pick<LexicalChatInputHandle, "setText"> | null;
-  request: ComposerRestoreRequest | null | undefined;
-  requestFocus: () => void;
-  restoreSessionOwnedAttachments: (attachments: readonly AttachmentRef[]) => boolean;
-  restoreDraftConfig?: (config: NonNullable<ComposerRestoreRequest["config"]>) => void;
-  scheduleDraftPersist: () => void;
-  updateText: (text: string) => void;
-}): number | null {
-  if (!request || request.requestId === appliedRequestId) {
-    return appliedRequestId;
-  }
-  if (
-    request.sessionId !== currentSessionId ||
-    request.workspaceKey !== currentWorkspaceKey ||
-    hasDraftContent ||
-    !inputApi
-  ) {
-    return appliedRequestId;
-  }
-  if (!restoreSessionOwnedAttachments(request.attachments)) {
-    return appliedRequestId;
-  }
-  inputApi.setText(request.text);
-  updateText(request.text);
-  if (request.config) restoreDraftConfig?.(request.config);
-  scheduleDraftPersist();
-  requestFocus();
-  return request.requestId;
-}
-
 function arePromptHistoryEntriesEqual(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
@@ -428,6 +394,7 @@ interface ConversationComposerProps {
    */
   blockingRequestId?: string | null;
   disabled?: boolean;
+  modelSelectionPending?: boolean;
   /**
    * 是否在新建任务 / 切换会话 / 挂载后自动把光标聚焦到输入框（默认开）。
    * 竖切多 pane 时由宿主传入 SessionPane.focused，仅焦点 pane 聚焦、后台 pane 不抢焦点。
@@ -467,7 +434,8 @@ interface ConversationComposerProps {
     provider: string,
     model: string,
     sourceModel: ModelSelectionSource | null,
-  ) => void;
+    reasoningLevel?: string,
+  ) => void | Promise<void>;
   /** 选中思考深度；同时带上用户操作时看到的模型，避免异步回流后把 thought 归到另一模型。 */
   onSelectThought: (thought: string, modelContext: { provider: string; model: string }) => void;
   onSwitchMode: (mode: string) => void;
@@ -505,23 +473,38 @@ interface ConversationComposerProps {
   externalTextInsertRequest?: ExternalTextInsertRequest | null;
   onExternalTextInsertApplied?: (requestId: number) => void;
   /**
-   * 队列“编辑”在 delete ACK 后把完整未来意图取回输入框。
-   * requestId + session/workspace binding 保证幂等且不会串写其他 task。
+   * composer 编辑态：草稿切到 edit scope，原草稿留在原 scope；
+   * 退出编辑态只需切回，即可完整恢复原草稿。缺省 = sessionId / newTaskScopeId。
    */
-  composerRestoreRequest?: ComposerRestoreRequest | null;
-  onComposerRestoreApplied?: (requestId: number) => void;
+  draftScopeId?: string;
+  /** 当前会话 CLI 支持注释评论时，注释列表提供"编辑/添加评论"入口（在正文编号处打开编辑浮层）。 */
+  selectionCommentEnabled?: boolean;
+  /** 编辑态状态条，渲染在输入框卡片内顶部。 */
+  editBar?: ReactNode;
+  /** 点击原消息位置的「正在下方编辑」占位时递增：只聚焦输入框，不滚动。 */
+  editFocusRequest?: number;
+  /** 状态条的「对话 + 文件重置」等编辑态动作递增：按当前内容走同一提交流程。 */
+  editSubmitRequest?: number;
+  /**
+   * 一次提交已被接纳且附件已移交、草稿已结算后回调（scopeId = 提交时的草稿 scope）。
+   * composer 编辑态据此退出：必须晚于附件 adopt，否则切回原 scope 会把新附件当未发送清理。
+   */
+  onSubmissionSettled?: (scopeId: string) => void;
   /** 副屏会话不提供 goal 能力；协议层仍会拒绝直接调用。 */
   suppressGoalCommands?: boolean;
   /** App 层本地斜杠命令（如 `/side`），由 SessionPane 按门禁组装后透传。 */
   appSlashCommands?: readonly AppSlashCommand[];
   /** 把 composer 的 drop 路由暴露给整个对话 pane / 桌面草稿标题栏。 */
-  onDropTargetControllerChange?: (controller: ConversationDropTargetController | null) => void;
+  onDropTargetControllerChange?: RegisterConversationDropTarget;
 }
 
 function formatAttachmentLineCount(attachment: ChatComposerAttachment, locale: string): string {
   const formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   return formatter.format(typeof attachment.lineCount === "number" ? attachment.lineCount : 0);
 }
+
+const WEB_ELEMENT_CONTEXT_IMAGE_OPTIONS: ContextImageAttachmentsOptions<WebElementContextComposerAttachment> =
+  { toFiles: webElementScreenshotFiles, removeStrategy: "attached" };
 
 function ConversationComposerImpl({
   snapshot,
@@ -541,6 +524,7 @@ function ConversationComposerImpl({
   centered = false,
   blockingRequestId = null,
   disabled = false,
+  modelSelectionPending = false,
   autoFocusEnabled = true,
   workspacePath,
   workspaceIdentity,
@@ -575,8 +559,12 @@ function ConversationComposerImpl({
   listenAddToChatEvents = true,
   externalTextInsertRequest = null,
   onExternalTextInsertApplied,
-  composerRestoreRequest = null,
-  onComposerRestoreApplied,
+  draftScopeId: draftScopeIdProp,
+  selectionCommentEnabled = false,
+  editBar,
+  editFocusRequest = 0,
+  editSubmitRequest = 0,
+  onSubmissionSettled,
   suppressGoalCommands = false,
   appSlashCommands,
   onDropTargetControllerChange,
@@ -588,7 +576,7 @@ function ConversationComposerImpl({
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
     ...(remoteSessionId ? { remoteSessionId } : {}),
   });
-  const draftScopeId = sessionId ?? newTaskScopeId;
+  const draftScopeId = draftScopeIdProp ?? sessionId ?? newTaskScopeId;
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
   const configPickerScopeKey = buildComposerScopeKey(
     workspacePath,
@@ -785,10 +773,10 @@ function ConversationComposerImpl({
       handleConversationDrop,
     ],
   );
-  useEffect(() => {
-    onDropTargetControllerChange?.(dropTargetController);
-    return () => onDropTargetControllerChange?.(null);
-  }, [dropTargetController, onDropTargetControllerChange]);
+  useLayoutEffect(
+    () => onDropTargetControllerChange?.(dropTargetController),
+    [dropTargetController, onDropTargetControllerChange],
+  );
   const [attachmentPreviewIndex, setAttachmentPreviewIndex] = useState(0);
   const [attachmentPreviewOpen, setAttachmentPreviewOpen] = useState(false);
   const [pdfAttachmentPreview, setPdfAttachmentPreview] =
@@ -804,8 +792,9 @@ function ConversationComposerImpl({
   const {
     contexts: webElementContexts,
     hasContexts: hasWebElementContexts,
-    removeContext: removeWebElementContext,
-    clearContexts: clearWebElementContexts,
+    removeContextByUser: removeWebElementContextByUser,
+    clearContextsByUser: clearWebElementContextsByUser,
+    removeSentContexts: removeSentWebElementContexts,
   } = useWebElementContexts({
     workspacePath,
     workspaceIdentity,
@@ -814,6 +803,43 @@ function ConversationComposerImpl({
     listenAddToChatEvents: listenAddToChatEvents && !disabled,
     scopeId: draftScopeId,
   });
+  // 设计模式点选的元素（inline）在正文里是元素 token；普通网页「选择元素」的仍是输入框上方的元素标签
+  const [inlineWebElementContexts, pillWebElementContexts] = useMemo(() => {
+    const inline: WebElementContextComposerAttachment[] = [];
+    const pill: WebElementContextComposerAttachment[] = [];
+    for (const context of webElementContexts) (context.inline ? inline : pill).push(context);
+    return [inline, pill];
+  }, [webElementContexts]);
+  const elementMentions = useMemo(
+    () =>
+      inlineWebElementContexts.map((context) => ({
+        id: context.id,
+        label: context.accessibleName || context.text || context.tagName.toLowerCase(),
+      })),
+    [inlineWebElementContexts],
+  );
+  const elementMentionPlugin = useMemo(
+    () => (
+      <ElementMentionSyncPlugin
+        mentions={elementMentions}
+        onRemovedByUser={(ids) => ids.forEach(removeWebElementContextByUser)}
+      />
+    ),
+    [elementMentions, removeWebElementContextByUser],
+  );
+  // 设计模式元素 token 的截图 → 本 composer 的图片附件（预上传、随消息发出），但不在附件行出缩略图：正文里已经有 token。
+  // token 覆盖 / 删除 / 切会话时撤掉（切会话撤旧 scope 的）。普通网页的元素卡片不带截图。
+  const webElementScreenshotIds = useContextImageAttachments(
+    inlineWebElementContexts,
+    attachmentsApi,
+    WEB_ELEMENT_CONTEXT_IMAGE_OPTIONS,
+  );
+  // 上传失败的截图照常显示：失败会挡住发送，藏起来用户就看不到原因和重试入口
+  const isHiddenWebElementScreenshot = useCallback(
+    (attachment: { id: string; uploadStatus?: string }) =>
+      webElementScreenshotIds.has(attachment.id) && attachment.uploadStatus !== "failed",
+    [webElementScreenshotIds],
+  );
   const {
     references: pptxElementReferences,
     hasReferences: hasPptxElementReferences,
@@ -838,9 +864,11 @@ function ConversationComposerImpl({
     removeReference: removeConversationSelectionReference,
     clearReferences: clearConversationSelectionReferences,
   } = useConversationSelectionReferences({
-    sessionId,
+    // 编辑态的会话引用属于 edit scope，不能与原草稿共用同一份。
+    sessionId: draftScopeIdProp ?? sessionId,
     workspaceKey,
     draftScopeKey: configPickerScopeKey,
+    liveSourceRows: draftScopeIdProp ? null : snapshot?.rows,
   });
   const hasConversationSelectionReferences = conversationSelectionReferences.length > 0;
 
@@ -920,7 +948,6 @@ function ConversationComposerImpl({
   const sendTriggerRef = useRef<"button" | "shortcut">("shortcut");
   // 修饰键点击先于 form submit；这里只保存这一拍的 delivery 反转意图，submit 消费后清零。
   const reversePointerDeliveryRef = useRef(false);
-  const appliedComposerRestoreRequestRef = useRef<number | null>(null);
   const appliedExternalTextInsertRequestRef = useRef<number | null>(null);
   // 决策入参经 ref 读取，避免把 autoFocusEnabled/disabled/viewport 灌进 scope effect 依赖，
   // 触发多余的草稿重恢复（disabled 变化本不应重放草稿）。
@@ -975,65 +1002,30 @@ function ConversationComposerImpl({
     scopeKey: `${workspaceKey}\0${draftScopeId}`,
   });
 
+  // 离开 composer 编辑态的 edit scope 时（取消、切换目标）丢弃其中未提交的附件；
+  // 已提交的附件在结算时已 adopt 并移除，这里只剩需要按未发送规则清理的部分。
+  const previousDraftScopeIdRef = useRef(draftScopeId);
   useEffect(() => {
-    if (!composerRestoreRequest) return;
-    const applyRequest = () => {
-      const nextAppliedRequestId = applyComposerRestoreRequestToComposer({
-        appliedRequestId: appliedComposerRestoreRequestRef.current,
-        currentSessionId: sessionId,
-        currentWorkspaceKey: workspaceKey,
-        hasDraftContent:
-          textRef.current.length > 0 ||
-          attachmentsApi.attachments.length > 0 ||
-          codeCommentContexts.length > 0 ||
-          webElementContexts.length > 0 ||
-          pptxElementReferences.length > 0 ||
-          conversationSelectionReferences.length > 0 ||
-          pluginUiContexts.length > 0,
-        inputApi: inputApiRef.current,
-        request: composerRestoreRequest,
-        requestFocus: requestComposerFocus,
-        restoreSessionOwnedAttachments: attachmentsApi.restoreSessionOwnedAttachments,
-        // 撤回项携带独立 Submission 配置；沿用草稿 owner，一次恢复且保留已处理授权标记。
-        restoreDraftConfig: (config) =>
-          replaceComposerDraft({
-            ...ownerDraftRef.current.draft,
-            ...config,
-            text: composerRestoreRequest.text,
-            editorStateJson: undefined,
-            mention: undefined,
-          }),
-        scheduleDraftPersist,
-        updateText,
-      });
-      const appliedNow =
-        nextAppliedRequestId === composerRestoreRequest.requestId &&
-        appliedComposerRestoreRequestRef.current !== composerRestoreRequest.requestId;
-      appliedComposerRestoreRequestRef.current = nextAppliedRequestId;
-      if (appliedNow) onComposerRestoreApplied?.(composerRestoreRequest.requestId);
-      return nextAppliedRequestId === composerRestoreRequest.requestId;
-    };
-    if (applyRequest()) return;
-    if (typeof requestAnimationFrame !== "function") return;
-    const frame = requestAnimationFrame(applyRequest);
-    return () => cancelAnimationFrame(frame);
-  }, [
-    attachmentsApi.attachments.length,
-    attachmentsApi.restoreSessionOwnedAttachments,
-    codeCommentContexts.length,
-    composerRestoreRequest,
-    conversationSelectionReferences.length,
-    onComposerRestoreApplied,
-    replaceComposerDraft,
-    requestComposerFocus,
-    scheduleDraftPersist,
-    sessionId,
-    updateText,
-    webElementContexts.length,
-    pptxElementReferences.length,
-    pluginUiContexts.length,
-    workspaceKey,
-  ]);
+    const previousScopeId = previousDraftScopeIdRef.current;
+    previousDraftScopeIdRef.current = draftScopeId;
+    if (previousScopeId === draftScopeId || !isComposerEditScopeId(previousScopeId)) return;
+    attachmentsApi.clearAttachments(
+      undefined,
+      undefined,
+      buildComposerAttachmentScopeKey(workspacePath, workspaceIdentity, previousScopeId),
+    );
+  }, [attachmentsApi, draftScopeId, workspaceIdentity, workspacePath]);
+
+  const lastEditFocusRequestRef = useRef(editFocusRequest);
+  useEffect(() => {
+    if (lastEditFocusRequestRef.current === editFocusRequest) return;
+    lastEditFocusRequestRef.current = editFocusRequest;
+    // 占位点击是用户显式意图：直接聚焦，不受自动聚焦策略限制，也不滚动时间线。
+    inputApiRef.current?.focus();
+  }, [editFocusRequest]);
+
+  // 最近一次已把草稿载入 Lexical 的 edit scope；只用于编辑态顶部内容的显示时机。
+  const [appliedDraftScopeId, setAppliedDraftScopeId] = useState<string | null>(null);
 
   // scope 切换：先落旧 scope 草稿，再恢复新 scope（editorStateJson 优先，退纯文本）。
   useEffect(() => {
@@ -1071,8 +1063,12 @@ function ConversationComposerImpl({
       scopeId: draftScopeId,
     };
 
+    const shouldClearHistory = targetChanged && !transferredDraft;
     const draft = transferredDraft ?? composerDraft;
     const restoreDraftInto = (api: LexicalChatInputHandle) => {
+      // Composer 跨会话复用时，恢复正文也曾推入同一 undo 栈，留下旧会话内容。
+      // 在新 scope 回填前断开旧历史；项目解绑沿用正文时保留编辑历史。
+      if (shouldClearHistory) api.clearHistory();
       if (!draft) {
         if (textRef.current) {
           api.clear();
@@ -1092,8 +1088,13 @@ function ConversationComposerImpl({
     };
     const applyDraft = () => {
       const api = inputApiRef.current;
+      if (api) restoreDraftInto(api);
+      // 与草稿正文同一帧显示编辑态顶部内容（见 editPresentationReady）；输入框未就绪时
+      // 没有正文可等，也必须放行，否则编辑态状态条（含「取消」）不会出现。
+      if (isComposerEditScopeId(draftScopeId)) {
+        flushSync(() => setAppliedDraftScopeId(draftScopeId));
+      }
       if (!api) return;
-      restoreDraftInto(api);
       // 草稿恢复后把光标交还输入框（切会话/切草稿/挂载）；连接中会话待可编辑后兑现。
       requestComposerFocus();
     };
@@ -1286,10 +1287,12 @@ function ConversationComposerImpl({
       // 草稿首发 accepted 后同一 composer 会原地从 __draft__ promotion 到
       // session scope；若成功清理时再读可变 ref，会误清新 scope，并把首条输入残留在
       // __draft__，下次新建任务又恢复。发送开始时冻结真正提交的 scope。
+      const submittedScopeId = draftScopeId;
       const submittedDraft = snapshotDraftOfEditor();
       let cleanupRevision = contentRevisionRef.current;
       const submission = createSubmissionFromComposer?.() ?? null;
       const submittedAttachmentIds = attachmentsApi.attachments.map((item) => item.id);
+      const submittedAttachmentScopeKey = attachmentsApi.scopeKey;
       const submittedAttachmentOperations = new Map(
         attachmentsApi.attachments.map((item) => [item.id, item.operationId]),
       );
@@ -1500,6 +1503,22 @@ function ConversationComposerImpl({
         }
         const sendResult = await onSendText(promptText, {
           submission,
+          ...(currentConversationSelections.length
+            ? {
+                conversationQuotes: currentConversationSelections.map(
+                  ({ text, path, senderName, senderId, messageId, sentAt, comment, agent }) => ({
+                    text,
+                    path,
+                    senderName,
+                    senderId,
+                    messageId,
+                    sentAt,
+                    comment,
+                    agent,
+                  }),
+                ),
+              }
+            : {}),
           telemetrySeed,
           ...(requestedDelivery ? { requestedDelivery } : {}),
           ...(heldQueueDisposition ? { heldQueueDisposition } : {}),
@@ -1553,22 +1572,32 @@ function ConversationComposerImpl({
         }
         setHeldQueueConfirmation(null);
         // 暂存内容只有在发送成功后才移交给 task；失败仍保留为可重试草稿。
+        // 按提交时的附件 scope 结算：等待期间 scope 可能已切走（composer 编辑态结束）。
         await attachmentsApi.adoptSentAttachments(
           submittedAttachmentIds,
           submittedAttachmentOperations,
+          submittedAttachmentScopeKey,
         );
         // Bug 原因：发送等待期间产生的新正文属于下一次 Submission，旧 ACK 不能清除。
         if (contentRevisionRef.current === cleanupRevision) {
           inputApiRef.current?.clear();
           updateText("");
         }
-        attachmentsApi.clearAttachments(submittedAttachmentIds, submittedAttachmentOperations);
+        attachmentsApi.clearAttachments(
+          submittedAttachmentIds,
+          submittedAttachmentOperations,
+          submittedAttachmentScopeKey,
+        );
         // 与附件相同，只移除本次冻结的引用；等待期间新加入的引用属于下一条消息。
         currentCodeCommentContexts.forEach(removeCodeCommentContext);
-        currentWebElementContexts.forEach((context) => removeWebElementContext(context.id));
+        removeSentWebElementContexts(currentWebElementContexts.map((context) => context.id));
         currentPptxElementReferences.forEach((reference) =>
           removePptxElementReference(reference.id),
         );
+        // 已发出的注释在正文里改画灰色“已发送”标记；编辑态（edit scope）的引用不属于主时间线。
+        if (sessionId && !draftScopeIdProp) {
+          recordSentConversationSelections(sessionId, workspaceKey, currentConversationSelections);
+        }
         currentConversationSelections.forEach((reference) =>
           removeConversationSelectionReference(reference.id),
         );
@@ -1576,6 +1605,7 @@ function ConversationComposerImpl({
         // 发送成功：清本次提交捕获的 scope 草稿；prompt history 已在真实发送前同步写盘，
         // 避免首发 promote 丢失或误清 promotion 后的新 scope。
         finalizeSubmittedDraft();
+        onSubmissionSettled?.(submittedScopeId);
         sendAction.complete({ resultSource: "authority_ack", admissionResult: "accepted" });
       } catch (error) {
         rollbackPromptHistory();
@@ -1602,6 +1632,8 @@ function ConversationComposerImpl({
       conversationSelectionReferences,
       conversationTelemetry,
       draftConfig,
+      draftScopeId,
+      draftScopeIdProp,
       createSubmissionFromComposer,
       submissionReady,
       runtimeBlocked,
@@ -1615,7 +1647,7 @@ function ConversationComposerImpl({
       removeCodeCommentContext,
       removeConversationSelectionReference,
       removePptxElementReference,
-      removeWebElementContext,
+      removeSentWebElementContexts,
       removePluginUiContext,
       sessionId,
       snapshotDraftOfEditor,
@@ -1625,9 +1657,19 @@ function ConversationComposerImpl({
       pptxElementReferences,
       pluginUiContexts,
       workspaceIdentity,
+      workspaceKey,
       workspacePath,
+      onSubmissionSettled,
     ],
   );
+
+  const lastEditSubmitRequestRef = useRef(editSubmitRequest);
+  useEffect(() => {
+    if (lastEditSubmitRequestRef.current === editSubmitRequest) return;
+    lastEditSubmitRequestRef.current = editSubmitRequest;
+    // 与发送按钮共用提交事务：草稿冻结、附件门禁、失败恢复与成功结算保持一致。
+    void submit();
+  }, [editSubmitRequest, submit]);
 
   // Lexical onChange（首字符也稳定回传，见 LexicalChatInput.TextContentPlugin）。
   const handleEditorChange = useCallback(
@@ -1880,12 +1922,25 @@ function ConversationComposerImpl({
       ),
     [composerAttachments],
   );
-  const topContentNode = useMemo(() => {
+  // 隐藏的元素截图不进 DOM 附件行；在输入框根节点上留「文件名:上传状态」，便于测试判断截图是否就绪
+  const hiddenElementScreenshotsMarker = useMemo(
+    () =>
+      composerAttachments
+        .filter((item) => isHiddenWebElementScreenshot(item))
+        .map((item) => `${item.filename}:${item.uploadStatus ?? "ready"}`)
+        .join(" "),
+    [composerAttachments, isHiddenWebElementScreenshot],
+  );
+  const attachmentsTopContentNode = useMemo(() => {
+    // 元素 token 的截图是隐藏附件：只剩它们时整行不渲染，否则卡片的 gap 会在截图晚到时把输入框撑高一截
+    const hasVisibleComposerAttachments = composerAttachments.some(
+      (item) => !isHiddenWebElementScreenshot(item),
+    );
     // 插件上下文单独存在时也需要显示附件区，不能因其它附件为空而提前返回。
     if (
-      composerAttachments.length === 0 &&
+      !hasVisibleComposerAttachments &&
       codeCommentContexts.length === 0 &&
-      webElementContexts.length === 0 &&
+      pillWebElementContexts.length === 0 &&
       pptxElementReferences.length === 0 &&
       conversationSelectionReferences.length === 0 &&
       pluginUiContexts.length === 0
@@ -1894,7 +1949,7 @@ function ConversationComposerImpl({
     }
     return (
       <div className="flex max-w-full flex-col items-start gap-2">
-        {composerAttachments.length > 0 ? (
+        {hasVisibleComposerAttachments ? (
           <Attachments
             variant="inline"
             className="flex max-w-full flex-wrap gap-2"
@@ -1951,11 +2006,12 @@ function ConversationComposerImpl({
                   data-upload-status={attachment.uploadStatus}
                   // 图片、视频方块里没有文件名文字，多个附件时靠悬停提示核对是哪一个文件。
                   title={isMediaAttachment ? attachment.filename : undefined}
-                  className={
+                  className={cn(
                     isMediaAttachment
                       ? "relative size-12 overflow-hidden rounded-lg bg-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:border after:border-border after:content-['']"
-                      : "h-12 w-fit max-w-full min-w-0 gap-2 rounded-lg border border-border bg-surface p-1.5 pr-6 [--attachment-bg:var(--color-surface)] hover:bg-surface-hover"
-                  }
+                      : "h-12 w-fit max-w-full min-w-0 gap-2 rounded-lg border border-border bg-surface p-1.5 pr-6 [--attachment-bg:var(--color-surface)] hover:bg-surface-hover",
+                    isHiddenWebElementScreenshot(attachment) && "hidden",
+                  )}
                   data={{
                     id: attachment.id,
                     type: "file",
@@ -2156,7 +2212,7 @@ function ConversationComposerImpl({
           </Attachments>
         ) : null}
         {codeCommentContexts.length > 0 ||
-        webElementContexts.length > 0 ||
+        pillWebElementContexts.length > 0 ||
         pptxElementReferences.length > 0 ||
         conversationSelectionReferences.length > 0 ||
         pluginUiContexts.length > 0 ? (
@@ -2170,9 +2226,9 @@ function ConversationComposerImpl({
               onRemoveAll={clearCodeCommentContexts}
             />
             <WebElementContextAttachmentChip
-              contexts={webElementContexts}
-              onRemove={removeWebElementContext}
-              onRemoveAll={clearWebElementContexts}
+              contexts={pillWebElementContexts}
+              onRemove={removeWebElementContextByUser}
+              onRemoveAll={clearWebElementContextsByUser}
             />
             <PptxElementReferenceChip
               references={pptxElementReferences}
@@ -2182,7 +2238,26 @@ function ConversationComposerImpl({
             />
             <ConversationSelectionReferenceChip
               references={conversationSelectionReferences}
-              onRemove={removeConversationSelectionReference}
+              // 正文编号对应主 composer scope；编辑态（edit scope）的列表不编号，避免与正文错位。
+              numbered={!draftScopeIdProp}
+              onRemove={(id) => {
+                deleteConversationAnnotationWithUndo({
+                  sessionId: draftScopeIdProp ?? sessionId,
+                  workspaceKey,
+                  draftScopeKey: configPickerScopeKey,
+                  id,
+                  formatMessage: (messageId) => intl.formatMessage({ id: messageId }),
+                });
+                // 存储里已删除；这里只同步清掉 hook 内的超限提示。
+                removeConversationSelectionReference(id);
+              }}
+              onEdit={
+                // 编号对应主时间线正文；编辑态（edit scope）的引用不在主时间线上画标记。
+                selectionCommentEnabled && sessionId && !draftScopeIdProp
+                  ? (id, fallback) =>
+                      dispatchConversationSelectionEdit({ sessionId, workspaceKey, id, fallback })
+                  : undefined
+              }
               onRemoveAll={clearConversationSelectionReferences}
             />
             <PluginUiModelContextChip
@@ -2199,28 +2274,47 @@ function ConversationComposerImpl({
     attachmentsApi,
     clearCodeCommentContexts,
     clearConversationSelectionReferences,
-    clearWebElementContexts,
+    clearWebElementContextsByUser,
     clearPptxElementReferences,
     clearPluginUiContexts,
     codeCommentContexts,
     composerAttachments,
     composerMediaPreviewItems,
     orderedComposerAttachments,
+    isHiddenWebElementScreenshot,
     intl,
     locale,
     removeCodeCommentContext,
     removeConversationSelectionReference,
-    removeWebElementContext,
+    removeWebElementContextByUser,
     removePptxElementReference,
     removePluginUiContext,
     conversationSelectionReferences,
     pendingShareContext,
-    webElementContexts,
+    pillWebElementContexts,
     pptxElementReferences,
     pluginUiContexts,
     onOpenCodeViewer,
     openPptxElementReference,
+    configPickerScopeKey,
+    draftScopeIdProp,
+    selectionCommentEnabled,
+    sessionId,
+    workspaceKey,
   ]);
+  // Bug 根因：草稿正文晚一帧（rAF）才载入 Lexical，状态条与附件行却随 scope 切换立即渲染；
+  // 多行编辑时队列面板会先因状态条上移、下一帧再因正文上移（两次跳位）。
+  // 进入 edit scope 时等正文载入后再显示顶部内容，使高度变化只发生一次。
+  const editPresentationReady =
+    !isComposerEditScopeId(draftScopeId) || appliedDraftScopeId === draftScopeId;
+  const topContentNode = !editPresentationReady ? null : editBar && attachmentsTopContentNode ? (
+    <div className="flex w-full max-w-full flex-col gap-2">
+      {editBar}
+      {attachmentsTopContentNode}
+    </div>
+  ) : (
+    (editBar ?? attachmentsTopContentNode)
+  );
 
   // 发送/停止控制簇（对齐旧 ChatViewComposer.submitControlNode 结构：
   // 左侧 model/thought/usage 簇 + 右侧 stop 或 send）。
@@ -2252,6 +2346,12 @@ function ConversationComposerImpl({
     () => (
       <div className="flex min-w-0 items-center gap-1">
         <span className="flex min-w-0 shrink items-center gap-1 overflow-hidden empty:hidden">
+          {/* 扩展插槽 composer.status：紧挨用量圆环左边。 */}
+          <ComposerStatusSlot
+            workspacePath={workspacePath}
+            workspaceIdentity={workspaceIdentity}
+            sessionId={sessionId ?? null}
+          />
           <V4ComposerModelControls
             workspacePath={workspacePath}
             workspaceIdentity={workspaceIdentity}
@@ -2265,6 +2365,7 @@ function ConversationComposerImpl({
             draftConfig={draftConfig}
             usage={composerUsage}
             disabled={disabled || runtimeBlocked}
+            modelSelectionPending={modelSelectionPending}
             activeConfigPicker={activeConfigPicker}
             onConfigPickerOpenChange={handleConfigPickerOpenChange}
             onSelectModel={handleSelectModelTrace}
@@ -2325,6 +2426,7 @@ function ConversationComposerImpl({
       mode,
       handleSelectModelTrace,
       modelSelectionReload,
+      modelSelectionPending,
       modelSelectionState,
       modelSelectionView,
       onSelectThought,
@@ -2350,6 +2452,9 @@ function ConversationComposerImpl({
 
   // 左下：模式选择 + CUA 入口 + 当前 session 后台任务入口。followupMode 由 app 设置页同步到 CLI，
   // 不在 composer 暴露局部开关；后台入口只消费同一 snapshot，不维护第二份任务状态。
+  // memo 捕获整个 snapshot 会让共享词法环境中的稳定发送回调也持有旧历史；只捕获展示字段。
+  const workspaceMcpAdmission = snapshot?.workspaceMcpAdmission;
+  const backgroundWorks = snapshot?.backgroundWorks;
   const leadingActionsNode = useMemo(
     () => (
       <>
@@ -2384,18 +2489,18 @@ function ConversationComposerImpl({
           readHasInlineReferences={readPromptEnhanceHasInlineReferences}
           writeDraftText={writePromptEnhanceDraft}
         />
-        {sessionId && snapshot?.workspaceMcpAdmission ? (
+        {sessionId && workspaceMcpAdmission ? (
           <WorkspaceMcpPendingIndicator
             key={JSON.stringify([
               workspaceIdentity,
               workspacePath,
               sessionId,
-              snapshot.workspaceMcpAdmission.bundleDigest,
+              workspaceMcpAdmission.bundleDigest,
             ])}
             sessionId={sessionId}
             workspacePath={workspacePath}
             workspaceIdentity={workspaceIdentity}
-            admission={snapshot.workspaceMcpAdmission}
+            admission={workspaceMcpAdmission}
           />
         ) : null}
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
@@ -2407,7 +2512,7 @@ function ConversationComposerImpl({
           currentSessionBusy={canStop}
         />
         <ConversationBackgroundWorkTrigger
-          backgroundWorks={snapshot?.backgroundWorks ?? []}
+          backgroundWorks={backgroundWorks ?? []}
           runningSubagentCount={runningSubagentCount}
           onOpen={onOpenRunningBackgroundWorks}
           openTarget={backgroundWorkOpenTarget}
@@ -2434,8 +2539,8 @@ function ConversationComposerImpl({
       readPromptEnhanceHasInlineReferences,
       remoteSessionId,
       runningSubagentCount,
-      snapshot?.backgroundWorks,
-      snapshot?.workspaceMcpAdmission,
+      backgroundWorks,
+      workspaceMcpAdmission,
       sessionId,
       workspaceIdentity,
       workspacePath,
@@ -2491,6 +2596,7 @@ function ConversationComposerImpl({
         onRetry={onRetryInitialization}
       />
       <div
+        data-composer-element-screenshots={hiddenElementScreenshotsMarker || undefined}
         className={cn(
           "chat-composer-input-surface w-full",
           contextHeader && "rounded-2xl bg-surface shadow-xl/5",
@@ -2511,6 +2617,7 @@ function ConversationComposerImpl({
           </div>
         ) : null}
         <ChatPromptEditor
+          extraPlugins={elementMentionPlugin}
           workspacePath={workspacePath}
           workspaceIdentity={workspaceIdentity}
           taskId={sessionId}

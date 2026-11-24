@@ -6,10 +6,13 @@ export type ProjectDataResult =
   | { operation: "measure"; projects: ProjectDataMeasure[] }
   | { operation: "purge"; result: ProjectDataDeleteResult };
 
-/** 彻底删除数据的一个会话：sessionId 即任务 ID，cwd 决定由哪个 Agent 进程执行。 */
+/**
+ * 彻底删除数据的一个会话：sessionId 即任务 ID；workspacePath 是会话的归属 workspace，
+ * 决定由哪个 Agent 进程执行（docs/git/worktree.md §2.1）。worktree 任务的 cwd 与它不同。
+ */
 export interface ProjectDataSession {
   sessionId: string;
-  cwd: string;
+  workspacePath: string;
 }
 
 /** 清理失败的可重试原因，来源为CLI实际结果，不由UI推断运行态。 */

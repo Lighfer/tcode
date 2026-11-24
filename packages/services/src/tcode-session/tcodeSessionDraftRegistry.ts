@@ -1,4 +1,5 @@
 import type { TCodeSessionStateSnapshot } from "@tcode/shared";
+import { resolveSessionOwnershipWorkspace } from "#src/tcode-agent/sessionOwnershipWorkspace.js";
 import type {
   TCodeSessionWorkspaceTarget,
   TCodeTaskTarget,
@@ -17,11 +18,11 @@ export function createTCodeDeferredDraftRegistry() {
 
   return {
     remember(params: TCodeSessionWorkspaceTarget, snapshot: TCodeSessionStateSnapshot): void {
+      const ownership = resolveSessionOwnershipWorkspace(snapshot.session.workspace);
       sessionKeys.add(
         getSessionScopedKey({
-          workspacePath: snapshot.session.workspace.workspacePath,
-          workspaceIdentity:
-            snapshot.session.workspace.workspaceIdentity ?? params.workspaceIdentity,
+          workspacePath: ownership.workspacePath,
+          workspaceIdentity: ownership.workspaceIdentity ?? params.workspaceIdentity,
           sessionId: snapshot.session.sessionId,
         }),
       );

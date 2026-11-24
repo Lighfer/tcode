@@ -10,6 +10,7 @@ import { buildCliPrefixSection } from "../context/sections/cli-prefix.js";
 import { buildCurrentDateSection } from "../context/sections/current-date.js";
 import { buildRequestUserContextSection } from "../context/sections/request-user-context.js";
 import { buildSkillsSection } from "../context/sections/skills.js";
+import { TOTAL_TOKENS_SYSTEM_LINE } from "../context/total-tokens.js";
 import { estimateTokens } from "../context/utils.js";
 import { buildSubagentCommonNotes } from "./system-prompt.js";
 
@@ -101,6 +102,13 @@ function buildSubagentContextSections(config: SubagentContextBuilderConfig): Con
       cacheHint: "stable",
       // TCode by design：后续 Subagent system block 统一自带双换行左边界。
       content: `\n\n${buildSubagentCommonNotes()}`,
+    }),
+    // 固定的 token 预算行紧跟 Notes，是子 agent system 的最后一段。
+    createSubagentSection({
+      name: "Total Tokens",
+      source: "total_tokens",
+      cacheHint: "stable",
+      content: `\n\n${TOTAL_TOKENS_SYSTEM_LINE}`,
     }),
     ...buildEnvironmentSections(config.envInfo, config.model),
   );

@@ -110,6 +110,24 @@ export async function applyHeldQueueDisposition(
   }
 }
 
+/** 并行或异步选模期间保留提交基准，避免迟到读取覆盖当前会话模型。 */
+export function resolveModelSelectionAtAdmission(
+  current: ModelSelection | undefined,
+  payload: { modelSelection?: ModelSelection; modelSelectionBasis?: ModelSelection },
+): ModelSelection | undefined {
+  const basis = payload.modelSelectionBasis;
+  if (
+    basis &&
+    current &&
+    (basis.providerId !== current.providerId ||
+      basis.modelId !== current.modelId ||
+      basis.options?.reasoningLevel !== current.options?.reasoningLevel)
+  ) {
+    return current;
+  }
+  return payload.modelSelection;
+}
+
 /**
  * M3 兼容 admission：新发送端显式提交 Selection/Mode/Plan；旧发送端在 CLI 接收边界把
  * 当前 Session 值固定进 canonical intent。固定完成后 Queue/Guide 不再读取可变 Session。
@@ -118,6 +136,7 @@ export function resolveSubmittedExecutionState(
   record: V4SessionRecordView,
   payload: {
     modelSelection?: ModelSelection;
+    modelSelectionBasis?: ModelSelection;
     mode?: SubmissionMode;
     planEnabled?: boolean;
     workMode?: import("@tcode/shared").WorkMode;
@@ -128,23 +147,25 @@ export function resolveSubmittedExecutionState(
   planEnabled: boolean;
   workMode: import("@tcode/shared").WorkMode;
 } {
-  let modelSelection = payload.modelSelection;
+  // 冷恢复时 Provider 暂缺会留下空运行绑定；未携带模型时沿用 owner 保留的恢复选择。
+  const sessionSelection =
+    record.app.runtime?.getSessionModelSelection?.() ?? record.restoredModelSelection;
+  let modelSelection = resolveModelSelectionAtAdmission(sessionSelection, payload);
   if (!modelSelection) {
-    const runtimeSelection = record.app.runtime?.getSessionModelSelection?.();
-    const entrySelection = runtimeSelection
+    const entrySelection = sessionSelection
       ? undefined
       : parseProviderQualifiedModelSelection(record.app.getModel());
-    if (!runtimeSelection && !entrySelection) {
+    if (!sessionSelection && !entrySelection) {
       throw new Error(`Session model must be provider-qualified: ${record.app.getModel()}`);
     }
     // 修复原因：getThoughtLevel() 是 Active Model 的 effective 展示事实。把它补回
     // canonical intent 会把 Config 默认值伪装成显式 pin；旧发送端只能固定 Session
     // 已经持有的稀疏 Selection，不能在 admission 时重新解释它。
-    modelSelection = runtimeSelection
+    modelSelection = sessionSelection
       ? {
-          providerId: runtimeSelection.providerId,
-          modelId: runtimeSelection.modelId,
-          ...(runtimeSelection.options ? { options: { ...runtimeSelection.options } } : {}),
+          providerId: sessionSelection.providerId,
+          modelId: sessionSelection.modelId,
+          ...(sessionSelection.options ? { options: { ...sessionSelection.options } } : {}),
         }
       : {
           providerId: entrySelection!.providerId,

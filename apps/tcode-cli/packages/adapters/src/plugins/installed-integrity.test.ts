@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { discoverNodePluginsSync } from "./index.js";
+import { discoverNodePlugins } from "./index.js";
 import {
   addMarketplace,
   inspectInstalledPluginRecords,
@@ -175,7 +175,7 @@ test("插件发现为被排除的记录给出诊断，且不加载它", async (t
   registry.plugins.push(forged);
   writeRawRegistry(storageRoot, registry);
 
-  const outcome = discoverNodePluginsSync({
+  const outcome = await discoverNodePlugins({
     config: {
       dirs: [],
       enabled: true,

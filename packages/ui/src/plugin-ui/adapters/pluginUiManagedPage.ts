@@ -234,10 +234,8 @@ export function createPage(
         setPhase(next);
         if (detail?.handle) {
           setHandle(detail.handle);
-          // 资源声明的初始高度替代固定 240；仍受 min / max clamp。
           const hint = detail.handle.resourceMeta?.heightHint;
           if (hint !== undefined) setHeight(clampPluginUiCardHeight(hint, detail.handle));
-          // 资源声明的浏览器权限随句柄到达（早于端口），进 hostContext 让页面 feature detect（规范草案 `permissions`）。
           const permissions = detail.handle.resourceMeta?.permissions;
           if (permissions?.length) {
             nextController.updateHostContext({
@@ -297,6 +295,13 @@ export function createPage(
     },
     busy: () => controller?.isBusy() ?? false,
     running: () => controller !== null || starting,
+    callPanelTool(toolName, args) {
+      if (!controller) return Promise.reject(new Error("MCP App page is not running"));
+      return controller.callPanelTool(toolName, args);
+    },
+    notifyPanelToolResult(result) {
+      controller?.notifyToolResult(result);
+    },
     bind(node, sidebar) {
       const off = plane.bind({
         node,

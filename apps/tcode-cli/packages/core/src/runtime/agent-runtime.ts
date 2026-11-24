@@ -8,7 +8,7 @@ import {
   type DynamicWorkflowActivationSource,
 } from "./methods/dynamic-workflow-activation.js";
 import { DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY, resolveExecutionState } from "@tcode/shared";
-import type { BackgroundBashOutputResult, ModelFallbackRef } from "@tcode/shared";
+import type { AgentRuntimeQueueAndControlSurface } from "./agent-runtime-surfaces.js";
 import {
   createDenyPermissionBroker,
   createRootTraceContext,
@@ -23,23 +23,16 @@ import {
 import type {
   CollaborationMode,
   Logger,
-  BackgroundTaskCancelResult,
-  SessionEvent,
   MessageId,
-  Model,
   ModelSelection,
-  ModelSelectionOrigin,
   ModelToolContract,
   PermissionBrokerPort,
-  PermissionBrokerRequest,
   ProjectId,
   SessionEventSink,
   SessionEventStorePort,
   SessionId,
-  SessionProjection,
   SessionStorePort,
   SessionGoal,
-  SavedWorkflowScope,
   TargetChangedPayload,
   DynamicWorkflowRunProgressPayload,
   UserInputAutoResolutionUpdatedPayload,
@@ -58,9 +51,7 @@ import type {
   ToolArtifactStorePort,
   ToolCallId,
   TraceContext,
-  TurnSteerInput,
   TurnInputIntentMetadata,
-  TurnSteerResult,
   ToolCall,
   TurnState,
   MessageHistory,
@@ -73,14 +64,10 @@ import type {
   ContextSourceSnapshot,
   ExecutionShellSelection,
   HookRunner,
+  PendingInputEditLock,
   TurnId,
 } from "./deps.js";
 import { installAgentRuntimeMethods } from "./methods/index.js";
-import type { StartSavedWorkflowRunResult } from "./methods/dynamic-workflow-run-start.js";
-import type {
-  AmendWorkflowRunSettingsInput,
-  AmendWorkflowRunSettingsResult,
-} from "./methods/dynamic-workflow-run-settings.js";
 import { createRuntimeCommandQueue } from "./command-queue.js";
 import type { RuntimeCommandQueue } from "./command-queue.js";
 import type {
@@ -88,28 +75,25 @@ import type {
   WorkspaceGenerateTextInput,
   WorkspaceGenerateTextResult,
 } from "./methods/workspace-generate-text.js";
-import type {
-  RuntimeBackgroundStopOptions,
-  RuntimeBackgroundStopResult,
-} from "./methods/background.js";
 import { initializeRuntimeTooling } from "./helpers/runtime-tools.js";
+import {
+  createTotalTokensBudgetState,
+  type TotalTokensBudgetState,
+} from "./helpers/total-tokens-budget.js";
 import type {
   ActiveTurnInfo,
   ActiveForegroundExecutionState,
-  AcquireForegroundPromotionLeaseResult,
   ActiveTurnStartReservation,
   ActiveTurnSteeringState,
   AgentRuntimeConfig,
   AgentRuntimeDeps,
   ContinueActiveTargetLoopOptions,
   ConversationBeforeInputForkOptions,
-  ConversationRewindResult,
   ExecuteToolsOptions,
   ExecuteToolsResult,
   ExecuteTurnOptions,
   PromptAdmissionOptions,
   PromptAdmissionReceipt,
-  ForegroundPromotionLeaseMode,
   ForegroundPromotionLeaseState,
   PendingModelChangeTimeline,
   PermissionDecisionResult,
@@ -123,13 +107,12 @@ import type {
   StopActiveForegroundExecutionResult,
   TurnResult,
   WorkspaceCheckpointSummary,
-  WorkspaceFileRewindApplyResult,
-  WorkspaceFileRewindPreview,
   WorkspaceForkResult,
 } from "./types.js";
 import type { AgentRuntimeInternal } from "./internal.js";
 import { InMemoryRuntimeTaskRegistry, type RuntimeTaskRegistry } from "../runtime-task/registry.js";
-import type { ChildClientPortsContext, ClientFacingPorts } from "./helpers/child-client-ports.js";
+import type { BackgroundSubagentStallClock } from "../subagent/background-stall.js";
+import { createSubagentStallReminder } from "./methods/subagent-stall-reminder.js";
 import type { ProjectMemoryExtractionScheduler } from "./helpers/project-memory-extraction.js";
 import { projectPersistentAgentMemoryTools } from "../subagent/persistent-memory.js";
 import { RuntimeTelemetryFacade } from "../telemetry/runtime-telemetry.js";
@@ -170,6 +153,7 @@ export class AgentRuntime {
   private messageHistory: MessageHistory;
   private readFileState: ReadFileStateMap;
   private cachedTools: ModelToolContract[] | null = null;
+  private sessionControlKind: "cli" | "app" | undefined;
   /** launch.md「On demand: activation」：onDemand 会话出生为 false，`activateDynamicWorkflowTools` 翻为 true。 */
   private dynamicWorkflowToolsActivated: boolean;
   private dynamicWorkflowActivationSource?: DynamicWorkflowActivationSource;
@@ -209,6 +193,7 @@ export class AgentRuntime {
   private dynamicWorkflowRunPort?: DynamicWorkflowRunPort;
   private modelCatalogPort?: ModelCatalogPort;
   private runtimeTaskRegistry: RuntimeTaskRegistry;
+  private subagentStallReminder?: BackgroundSubagentStallClock;
   private branchGeneration = 0;
   private artifactStore?: ToolArtifactStorePort;
   private executionPort?: ExecutionPort;
@@ -221,6 +206,7 @@ export class AgentRuntime {
   private sessionStore?: SessionStorePort;
   private sessionPersisted = false;
   private needsPlanModeExitReminder = false;
+  private pendingPreviousRuntimeAgentNotice?: string;
   private latestConversationMessageId?: MessageId;
   private latestAssistantMessageId?: MessageId;
   private latestAssistantTurnId?: TurnId;
@@ -230,6 +216,7 @@ export class AgentRuntime {
     totalCacheReadTokens: 0,
     totalCacheWriteTokens: 0,
   };
+  private totalTokensBudget: TotalTokensBudgetState = createTotalTokensBudgetState();
   private currentTurnFileChanges: RuntimeTurnFileChangeMap = new Map();
   private lastAssistantCompletedAtMs?: number;
   private lastEmittedLocalDate?: string;
@@ -244,6 +231,8 @@ export class AgentRuntime {
   private pendingInputSequence = 0;
   /** sendQueuedNow reservation；只活在当前 CLI 进程，防 drain/多端重复提升。 */
   private pendingInputReservations = new Map<string, string>();
+  /** composer 编辑态冻结锁；只活在当前 CLI 进程，与 reservation 互斥。 */
+  private pendingInputEditLocks = new Map<string, PendingInputEditLock>();
   // v4 setAutoDrain：false 时排队输入不自动消费
   // （turn-stop 不续跑、roundtrip 间不 drain），保留成 held 供显式消费。
   private queueAutoDrain = true;
@@ -254,6 +243,7 @@ export class AgentRuntime {
   private backgroundTaskNotificationsSealed = false;
   private backgroundTaskNotificationSealReason?: "subagent_terminal" | "subagent_cancelled";
   private pendingModelChangeTimeline?: PendingModelChangeTimeline;
+  private pendingWorktreeCreation?: import("@tcode/contracts").WorktreeCreationFact;
   private sessionStartHookRan = false;
   private sessionTitleGenerationAttempted = false;
   private agentTelemetry: RuntimeTelemetryFacade;
@@ -330,6 +320,7 @@ export class AgentRuntime {
     this.mcpPort = deps.mcpPort;
     this.runtimeTaskRegistry = deps.runtimeTaskRegistry ?? new InMemoryRuntimeTaskRegistry();
     this.runtimeTaskRegistry.setActiveBranchGeneration?.(this.branchGeneration);
+    this.subagentStallReminder = createSubagentStallReminder(runtime);
     this.artifactStore = deps.artifactStore;
     this.executionPort = deps.executionPort;
     this.fileSystemPort = deps.fileSystemPort;
@@ -358,9 +349,21 @@ export class AgentRuntime {
   get shutdownSignal(): AbortSignal {
     return this.shutdownController.signal;
   }
+
+  /** 观察原有后台所有者的完成事件；是否空闲仍只由 hasResidencyBlockingWork 判定。 */
+  onResidencyWorkChanged(notify: () => void): () => void {
+    this.workChanged.add(notify);
+    const removeTaskListener = this.runtimeTaskRegistry.subscribe?.(notify);
+    const removeEventListener = this.subscribeEvents({ onSessionEvent: notify });
+    return () => {
+      this.workChanged.delete(notify);
+      removeTaskListener?.();
+      removeEventListener();
+    };
+  }
 }
 
-export interface AgentRuntime {
+export interface AgentRuntime extends AgentRuntimeQueueAndControlSurface {
   finishRuntimeRetirement(): Promise<void>;
   beginShutdown(): void;
   retire(): Promise<void>;
@@ -378,7 +381,11 @@ export interface AgentRuntime {
   getMode(): CollaborationMode;
   getWorkMode(): import("@tcode/shared").WorkMode | undefined;
   getPlanEnabled(): boolean;
-  grantPermissionFullAccess(interactionId: string, signal?: AbortSignal): Promise<string>;
+  grantPermissionMode(
+    interactionId: string,
+    mode: "guarded" | "yolo",
+    signal?: AbortSignal,
+  ): Promise<string>;
   setExecutionState(
     input: { mode?: string; planEnabled?: boolean },
     traceContext?: TraceContext,
@@ -421,6 +428,11 @@ export interface AgentRuntime {
     toModel: ModelSelection;
     toModelLabel: string;
   }): void;
+  /**
+   * 受管 worktree 新建会话：记录 "已创建 worktree"，首轮持久化会话后、TurnStarted 之前
+   * 写成 timeline part 并发出 WorktreeCreated（docs/git/worktree.md §6.6.4）。只记录一次。
+   */
+  recordPendingWorktreeCreation(fact: import("@tcode/contracts").WorktreeCreationFact): void;
   getActiveTurnInfo(): ActiveTurnInfo | undefined;
   admitPrompt(
     input: string,
@@ -451,77 +463,6 @@ export interface AgentRuntime {
    */
   isSessionPersisted(): boolean;
   getActiveForegroundExecutionId(): string | undefined;
-  acquireForegroundPromotionLease(options: {
-    leaseId: string;
-    mode: ForegroundPromotionLeaseMode;
-    promotedInputId: string;
-  }): AcquireForegroundPromotionLeaseResult;
-  releaseForegroundPromotionLease(leaseId: string): boolean;
-  enqueueDeferredInput(input: string | TurnSteerInput): Promise<TurnSteerResult>;
-  steerTurn(input: string | TurnSteerInput): Promise<TurnSteerResult>;
-  /** v4 queue 单项删除：按 pendingInputId 移除当前 active turn 的一条排队输入。 */
-  removePendingInputById(options: {
-    pendingInputId: string;
-    reason: "user_removed" | "promoted";
-    reservationId?: string;
-    traceContext?: TraceContext;
-  }): Promise<boolean>;
-  reservePendingInputById(options: {
-    pendingInputId: string;
-    reservationId: string;
-    traceContext?: TraceContext;
-  }): Promise<boolean>;
-  markPendingInputPromoting(options: {
-    pendingInputId: string;
-    reservationId: string;
-    traceContext?: TraceContext;
-  }): Promise<boolean>;
-  releasePendingInputReservation(options: {
-    pendingInputId: string;
-    reservationId: string;
-    traceContext?: TraceContext;
-  }): Promise<boolean>;
-  /** v4 queue 单项编辑：按 pendingInputId 替换排队输入文本（保位）。 */
-  editPendingInputById(options: {
-    pendingInputId: string;
-    newText: string;
-    traceContext?: TraceContext;
-  }): Promise<boolean>;
-  /** v4 queue 重排：移动 pendingInputId 到 beforePendingInputId 之前（null=队尾）。 */
-  reorderPendingInput(options: {
-    pendingInputId: string;
-    beforePendingInputId: string | null;
-    traceContext?: TraceContext;
-  }): Promise<boolean>;
-  /**
-   * v4 heldQueueDisposition=clearQueueAndSend 执行件：
-   * 清空全部排队输入（active turn 内存项 + held 投影残留），返回丢弃条数。
-   */
-  clearAllPendingInputs(traceContext: TraceContext): Promise<number>;
-  /** v4 setAutoDrain：翻转 queue autoDrain 授权位（会话级）。 */
-  setQueueAutoDrain(options: { autoDrain: boolean; traceContext?: TraceContext }): Promise<void>;
-  /** 暂停队列外层 FIFO 已消费到空，恢复后续 running queue 的行内 drain。 */
-  completeExternalQueueDrain(): void;
-  /** v4 setFollowupMode：翻转 followup 路由模式（queue/guide，会话级）。 */
-  setFollowupMode(options: { mode: "queue" | "guide"; traceContext?: TraceContext }): Promise<void>;
-  /** 替换当前 runtime 的备用模型顺序。不改当前选型，下一次可换失败才消费它。 */
-  setModelFallbackChain(chain: readonly ModelFallbackRef[]): void;
-  /** v4 switchModelConfig：模型选型变化后补发 ModelSelected（config/marker 投影）。 */
-  emitModelSelected(options: {
-    modelSelection: ModelSelection;
-    model?: Model;
-    effectiveReasoningLevel?: string;
-    previousModelSelection?: ModelSelection | null;
-    origin?: ModelSelectionOrigin;
-    supportedThoughtLevels?: readonly string[];
-    traceContext?: TraceContext;
-  }): Promise<void>;
-  /** v4 switchCollaborationMode：协作模式切换后补发 SessionModeChanged（config.mode 投影）。 */
-  emitModeChanged(options: {
-    mode: CollaborationMode;
-    previousMode: CollaborationMode;
-    traceContext: TraceContext;
-  }): Promise<void>;
   getToolRegistry(): ToolRegistry;
   /**
    * 注册表被外部改写后让 getTools 重算。公开它的唯一使用者是 dwf driver 的 submit profile 运行时
@@ -531,35 +472,6 @@ export interface AgentRuntime {
   invalidateToolCache(): void;
   getToolExecutor(): ToolExecutor;
   subscribeEvents(sink: SessionEventSink): () => void;
-  /** Bootstrap-owned lifecycle producers append only validated session events through this durable path. */
-  appendEvent(event: SessionEvent, traceContext: TraceContext): Promise<void>;
-  /**
-   * 外部子 runtime 的接缝（一）：交出本 runtime 的会话事件 store，供 class 外构造的子
-   * runtime 共享（照 `subagent.ts` 的 `eventStore: this.eventStore`）。理由见
-   * `methods/config.ts` 的实现注释。
-   */
-  getSessionEventStore(): SessionEventStorePort;
-  /**
-   * 外部子 runtime 的接缝（二）：把子会话的原始事件扇出给本 runtime 的外部 sink 集
-   * （保留子 sessionId、只通知不 append）。**必须在子 runtime 构造期装成它的
-   * `deps.eventSink`**——理由见 `methods/config.ts` 的实现注释。
-   */
-  notifyExternalChildSessionEvent(input: {
-    childSessionId: SessionId;
-    event: SessionEvent;
-    traceContext?: TraceContext;
-    /**
-     * 子 runtime 的交互归属（与 `createChildClientPorts` 同一份）。在场时交互事件
-     * （PermissionRequested / Resolved / Denied）另镜像一份到本会话，确认窗才能在父界面出现。
-     */
-    interactionOrigin?: ChildClientPortsContext;
-  }): Promise<void>;
-  /**
-   * 外部子 runtime 的接缝（三）：铸造子 runtime 的对外交互端口（permission broker +
-   * provider runtime headers），已绑定本 runtime 的客户端路由身份。class 外构造的子 runtime
-   * **必须**经这里取这两个端口，不能自行从 appOptions 取——理由见 `methods/config.ts` 的实现注释。
-   */
-  createChildClientPorts(context: ChildClientPortsContext): ClientFacingPorts;
   getContextBuilder(): ContextBuilder;
   /** Composer 使用的 Session Skill 快照；同一 runtime 冻结，runtime 重建后重新发现。 */
   getSkillCatalog(traceContext: TraceContext): Promise<SkillLoadOutcome>;
@@ -572,39 +484,6 @@ export interface AgentRuntime {
   recordDynamicWorkflowRunProgress(
     input: DynamicWorkflowRunProgressPayload & { traceContext?: TraceContext },
   ): Promise<void>;
-  /** 恢复的 dwf run 的追踪重臂（registry 登记 + started 事件 + waiter + 结算通知）。 */
-  /**
-   * onDemand 会话注册十个工作流工具（docs/dynamic-workflow/launch.md「On demand: activation」）。
-   * 已激活时 no-op 返回 false。触发点：`/workflow` 展开、GUI 的 Resume / 配置 / 直接启动、冷恢复。
-   */
-  activateDynamicWorkflowTools(input: {
-    source: DynamicWorkflowActivationSource;
-    traceContext?: TraceContext;
-  }): Promise<boolean>;
-  trackResumedDynamicWorkflowRun(input: {
-    runId: string;
-    toolCallId?: string;
-    name?: string;
-    traceContext?: TraceContext;
-  }): Promise<void>;
-  /**
-   * 中枢直接启动一个已保存的工作流：解析 + 校验 + 编译，
-   * 干净则 submit 启动 run、落 controlOnly 启动轮、登记后台追踪。`app.startSavedWorkflow` 能力的
-   * 落地实现（端口在场时注册）。
-   */
-  startSavedWorkflowRun(input: {
-    name: string;
-    scope?: SavedWorkflowScope;
-    args?: Record<string, unknown>;
-    traceContext?: TraceContext;
-  }): Promise<StartSavedWorkflowRunResult>;
-  /**
-   * GUI「配置」改一个 run 的子代理模型与并发上界：以同一份脚本修订出新 run、登记后台追踪、把设置轮排进队列。
-   * `app.amendWorkflowRunSettings` 能力的落地实现。
-   */
-  amendWorkflowRunSettings(
-    input: AmendWorkflowRunSettingsInput,
-  ): Promise<AmendWorkflowRunSettingsResult>;
   recordGoalStateChangeReminder(input: {
     text: string;
     traceContext?: TraceContext;
@@ -634,25 +513,6 @@ export interface AgentRuntime {
   ): Promise<ExecuteToolsResult>;
   emitPermissionRequest(toolCallId: ToolCallId, toolName: string, riskLevel: string): Promise<void>;
   resolvePermission(toolCallId: ToolCallId, decision: PermissionDecisionResult): Promise<void>;
-  getPendingPermissionRequests(): PermissionBrokerRequest[];
-  getProjection(): Promise<SessionProjection>;
-  readBackgroundBashOutput(workId: string, sessionId?: string): Promise<BackgroundBashOutputResult>;
-  cancelBackgroundTask(
-    taskId: string,
-    options?: { traceContext?: TraceContext },
-  ): Promise<BackgroundTaskCancelResult>;
-  stopBackgroundTask(
-    taskId: string,
-    options: RuntimeBackgroundStopOptions,
-  ): Promise<RuntimeBackgroundStopResult>;
-  cancelRunningRuntimeBackgroundTasks(input: {
-    reason: "subagent_cancelled" | "session_closed";
-    traceContext?: TraceContext;
-  }): Promise<void>;
-  sealBackgroundTaskNotifications(input: {
-    reason: "subagent_terminal" | "subagent_cancelled";
-    traceContext?: TraceContext;
-  }): void;
   getSessionId(): SessionId;
   listWorkspaceCheckpoints(options?: { limit?: number }): Promise<WorkspaceCheckpointSummary[]>;
   forkWorkspaceFromCheckpoint(options?: {
@@ -671,35 +531,6 @@ export interface AgentRuntime {
   forkConversationBeforeMessage(
     options: ConversationBeforeInputForkOptions,
   ): Promise<WorkspaceForkResult>;
-  /**
-   * conversation edit/retry 的 same-session branch cut primitive。
-   *
-   * 该入口故意不经过 executeTurn command queue：组合文件 rewind 会在文件事务的
-   * commit gate 内调用它；若再排队 `/rewind`，当前 edit command 会等待自己释放队列。
-   */
-  rewindConversationToMessage(options: {
-    abortSignal?: AbortSignal;
-    events: SessionEvent[];
-    targetMessageId: MessageId;
-    traceContext: TraceContext;
-  }): Promise<ConversationRewindResult>;
-  previewWorkspaceFileRewind(options?: {
-    abortSignal?: AbortSignal;
-    targetCheckpointId?: string;
-    targetMessageId?: MessageId;
-    targetMessageIds?: MessageId[];
-    targetTurnId?: TurnId;
-    traceContext?: TraceContext;
-  }): Promise<WorkspaceFileRewindPreview>;
-  applyWorkspaceFileRewind(options?: {
-    abortSignal?: AbortSignal;
-    targetCheckpointId?: string;
-    targetMessageId?: MessageId;
-    targetMessageIds?: MessageId[];
-    targetTurnId?: TurnId;
-    traceContext?: TraceContext;
-    commitAfterApply?: () => Promise<void>;
-  }): Promise<WorkspaceFileRewindApplyResult>;
   sampleModel(
     input: import("./methods/sample-model.js").SampleModelInput,
     options: { abortSignal: AbortSignal; traceContext?: TraceContext },

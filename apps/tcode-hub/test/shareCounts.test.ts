@@ -110,6 +110,9 @@ describe("分享：计数与列表只读取摘要列", () => {
       confirmedAt: 7_000,
       expiresAt: FUTURE,
       publisherIp: "10.0.0.3",
+      ttlMs: null,
+      sourceSessionId: null,
+      revokedAt: null,
       uploadedArtifacts: 3,
     });
     for (const summary of summaries) {
@@ -122,8 +125,14 @@ describe("分享：计数与列表只读取摘要列", () => {
     const store = new ShareStore(spy.db);
     store.countConfirmed();
     store.listConfirmed();
+    store.findSummaryById("share-3");
+    store.listByOwner({
+      ownerId: "owner-000000000003-tail",
+      now: 1,
+      limit: 20,
+    });
 
-    assert.equal(spy.statements.length, 2);
+    assert.equal(spy.statements.length, 4);
     for (const statement of spy.statements) {
       assert.doesNotMatch(statement.sql, HEAVY_COLUMNS, statement.sql);
     }

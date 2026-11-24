@@ -47,6 +47,7 @@ import {
   KEY_BACKSPACE_COMMAND,
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
+  CLEAR_HISTORY_COMMAND,
   COMPOSITION_START_COMMAND,
   COMPOSITION_END_COMMAND,
   KEY_ENTER_COMMAND,
@@ -85,6 +86,7 @@ export interface ChatComposerPasteEvent {
 
 export interface LexicalChatInputHandle {
   clear: () => void;
+  clearHistory: () => void;
   focus: () => void;
   getEditorState: () => EditorState;
   getMarkdown: () => string;
@@ -1392,6 +1394,9 @@ function EditorApiPlugin({
 
     editorApiRef.current = {
       clear: () => resetEditor(editor),
+      clearHistory: () => {
+        editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+      },
       focus: () => editor.focus(),
       getEditorState: () => editor.getEditorState(),
       getMarkdown: () => getEditorMarkdown(editor.getEditorState()),
@@ -1461,6 +1466,8 @@ interface LexicalChatInputProps {
   appSlashCommands?: readonly AppSlashCommand[];
   /** mention（@/#）面板开关。v4 数据面未就绪时显式关闭，入口保留。 */
   enableMentionPanel?: boolean;
+  /** 调用方额外挂在同一个 LexicalComposer 里的插件（如设计模式元素 token 同步）。 */
+  extraPlugins?: React.ReactNode;
 }
 
 const EDITOR_THEME = {
@@ -1492,6 +1499,7 @@ export function LexicalChatInput({
   onPaste,
   excludedSlashCommandNames,
   appSlashCommands,
+  extraPlugins,
   enableMentionPanel = true,
 }: LexicalChatInputProps) {
   const inputMountedAtRef = useRef(Date.now());
@@ -1658,6 +1666,7 @@ export function LexicalChatInput({
             onWhiteboardMentionSelected={onWhiteboardMentionSelected}
           />
         ) : null}
+        {extraPlugins}
       </LexicalComposer>
     </div>
   );

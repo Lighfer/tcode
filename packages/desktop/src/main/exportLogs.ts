@@ -24,7 +24,11 @@ import {
   getExportLogStageDir as getDefaultExportLogStageDir,
 } from "@tcode/services/node";
 import type { BrowserWindow } from "electron";
-import type { Locale } from "@tcode/shared";
+import {
+  CLI_MEMORY_DIAGNOSTIC_DIRECTORY,
+  CLI_MEMORY_FILE_PATTERN,
+  type Locale,
+} from "@tcode/shared";
 import { createAboutSnapshot, formatAboutDetail, readBuildMetadata } from "./about.js";
 import { confirmExportLogs } from "./exportLogsConfirm.js";
 import { sanitizeSensitiveLogContent } from "./exportLogsRedaction.js";
@@ -857,6 +861,12 @@ export async function createLogArchiveArtifacts(
   );
 
   const tcodeCliDir = getTCodeCliDir();
+  await collectLogArchiveFilesByName(
+    join(tcodeCliDir, CLI_MEMORY_DIAGNOSTIC_DIRECTORY),
+    posix.join(".tcode", "cli", CLI_MEMORY_DIAGNOSTIC_DIRECTORY),
+    (name) => CLI_MEMORY_FILE_PATTERN.test(name),
+    files,
+  );
   // 排查 agent CLI 问题还需要它的运行配置与模型 IO 轨迹。
   // config.json 是当前生效配置；rollout 是 model-io 调用轨迹，
   // 二者都不在 ~/.tcode/cli/log 下，需要额外收集才能完整还原现场。

@@ -14,6 +14,14 @@ CREATE TABLE IF NOT EXISTS project_task_admissions(workspace_key TEXT NOT NULL,w
 -- tasks additions: project_id TEXT, project_ownership_decided INTEGER NOT NULL DEFAULT 0, execution_directories TEXT
 -- preserved settings seeds, unique root ownership v1
 `;
+const WORKTREE_AND_RECEIPTS_SQL = `
+CREATE TABLE IF NOT EXISTS session_creation_commands (
+  workspace_key TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  command_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  PRIMARY KEY (workspace_key, client_id, command_id)
+);`;
 // 事实版本由数据库在同一写事务中推进，多个窗口/进程读取同一库也有一致顺序，不依赖系统时钟。
 const PROJECTION_VERSION_SQL = `
 INSERT OR IGNORE INTO project_migration_state(key,value) VALUES('projection_version','0');
@@ -101,6 +109,42 @@ export function createProjectStorage(options: {
               appVersion: "0.0.13",
               sql: PROJECTION_VERSION_SQL,
               touchedTables: ["project_migration_state", "tasks", "projects", "project_roots"],
+            },
+            {
+              id: "0008_worktree_and_creation_receipts",
+              appVersion: "3.18.2",
+              sql: WORKTREE_AND_RECEIPTS_SQL,
+              touchedTables: ["tasks", "project_task_admissions", "session_creation_commands"],
+              apply(database) {
+                database.exec(WORKTREE_AND_RECEIPTS_SQL);
+                const taskColumns = database.prepare("PRAGMA table_info(tasks)").all();
+                for (const [name, definition] of [
+                  ["root_path", "TEXT"],
+                  ["worktree_root", "TEXT"],
+                ]) {
+                  if (!taskColumns.some((column) => column.name === name)) {
+                    database.exec(`ALTER TABLE tasks ADD COLUMN ${name} ${definition}`);
+                  }
+                }
+                database.exec(
+                  "UPDATE tasks SET root_path = workspace_path WHERE root_path IS NULL; CREATE INDEX IF NOT EXISTS idx_tasks_worktree_root ON tasks(worktree_root) WHERE worktree_root IS NOT NULL;",
+                );
+                const admissionColumns = database
+                  .prepare("PRAGMA table_info(project_task_admissions)")
+                  .all();
+                for (const [name, definition] of [
+                  ["workspace_identity", "TEXT"],
+                  ["cwd", "TEXT"],
+                  ["worktree_root", "TEXT"],
+                  ["forked_from_task_id", "TEXT"],
+                ]) {
+                  if (!admissionColumns.some((column) => column.name === name)) {
+                    database.exec(
+                      `ALTER TABLE project_task_admissions ADD COLUMN ${name} ${definition}`,
+                    );
+                  }
+                }
+              },
             },
           ],
           {

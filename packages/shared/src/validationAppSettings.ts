@@ -1,5 +1,12 @@
 /* oxlint-disable eslint(max-lines) -- AppSettings schema 聚合历史迁移、默认值和 patch 校验，拆分会削弱设置迁移的单一入口。 */
 import { z } from "zod";
+import { SUPPORTED_LOCALES } from "./protocol.js";
+import {
+  resolvePersistedUiLocale,
+  resolvePersistedUiLocalePreference,
+  sanitizeLocale,
+  sanitizeLocalePreference,
+} from "./locale.js";
 import { normalizePluginPageNetworkOrigin } from "./mcp-apps/network-policy.js";
 import { modelFallbackChainSchema } from "./model-selection.js";
 import { REMOTE_ASSET_INSTALL_MODES } from "./remoteAssetInstallMode.js";
@@ -42,8 +49,13 @@ const configBackupWebdavSettingsSchema = z
   })
   .strict();
 
-export const localeSchema = z.enum(["zh-CN", "en-US"]);
-export const localePreferenceSchema = z.enum(["system", "zh-CN", "en-US"]);
+export const localeSchema = z.enum(SUPPORTED_LOCALES);
+export const localePreferenceSchema = z.enum(["system", ...SUPPORTED_LOCALES]);
+// 屏蔽语言在解析阶段统一安全收敛到 en-US，兼容历史 setting.json / 配置备份不触发整份重置。
+const activeLocaleSchema = localeSchema.transform((locale) => sanitizeLocale(locale));
+const activeLocalePreferenceSchema = localePreferenceSchema.transform((preference) =>
+  sanitizeLocalePreference(preference),
+);
 const tcodeInteractionBehaviorSchema = z.enum(["queue", "guide"]);
 // launch.md「The user's choice」：读文件时未知取值（降级后读到新版本写的值）按「跟随」处理，
 // 不能让一个偏好字段把整份设置读坏。
@@ -235,6 +247,27 @@ function migrateMessageStreamShowReasoningDefault(value: unknown): unknown {
     messageStreamShowReasoning: true,
     messageStreamShowReasoningMigrationInitialized: true,
   };
+}
+
+/**
+ * setting.json 的 uiLocale / uiLocalePreference（真实界面语言）合并回内存字段 locale / localePreference。
+ * 落盘时旧字段只存中英以兼容旧版本 schema，见 locale.ts「setting.json 界面语言存储格式」。
+ * 新字段不进 appSettingsObjectSchema：内存 AppSettings 只有一份真实语言，由 z.object 默认 strip 掉。
+ */
+function applyPersistedUiLocaleFields(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return value;
+  }
+  const raw = value as Record<string, unknown>;
+  if (!("uiLocale" in raw) && !("uiLocalePreference" in raw)) {
+    return value;
+  }
+  const merged: Record<string, unknown> = { ...raw };
+  const locale = resolvePersistedUiLocale(raw);
+  const localePreference = resolvePersistedUiLocalePreference(raw);
+  if (locale !== undefined) merged.locale = locale;
+  if (localePreference !== undefined) merged.localePreference = localePreference;
+  return merged;
 }
 
 function migrateLegacyLocalePreference(value: unknown): unknown {
@@ -432,11 +465,11 @@ function migrateLegacyWorkspaceSession(value: unknown): unknown {
 
 const appSettingsObjectSchema = z.object({
   recentProjects: z.array(z.string()).default([]),
-  locale: localeSchema.default("zh-CN"),
+  locale: activeLocaleSchema.default("zh-CN"),
   // 快捷键用户覆盖（语义校验在 ui/src/shortcuts 生效表阶段容错，schema 只管形状）
   shortcutBindings: z.record(z.string(), z.array(z.string())).optional(),
   // 全新安装默认简体中文；「跟随系统」只在用户显式选择后生效，已落盘的偏好不受默认值影响。
-  localePreference: localePreferenceSchema.default("zh-CN"),
+  localePreference: activeLocalePreferenceSchema.default("zh-CN"),
   terminalInheritSystemProfile: z.boolean().default(true),
   terminalFontFamily: nonEmptyStringSchema.optional(),
   integratedTerminalShell: integratedTerminalShellSelectionSchema.optional(),
@@ -444,6 +477,7 @@ const appSettingsObjectSchema = z.object({
   httpProxyNoProxy: nonEmptyStringSchema.optional(),
   httpProxyCaCertPath: nonEmptyStringSchema.optional(),
   embeddedBrowserAllowInsecureCertificates: z.boolean().default(false),
+  fileTreeHtmlClickOpensBrowser: z.boolean().default(false),
   embeddedBrowserViewportPreference: embeddedBrowserViewportPreferenceSchema.default(
     DEFAULT_EMBEDDED_BROWSER_VIEWPORT_PREFERENCE,
   ),
@@ -457,6 +491,8 @@ const appSettingsObjectSchema = z.object({
   // default(false)：新装与存量用户首次启动都视为未归位，由 main 进程按平台决定是否迁移。
   closeToTrayLinuxMigrationInitialized: z.boolean().default(false),
   keepAwakeWhileRunning: z.boolean().default(false),
+  // 本机推送开关（保留与上游一致的设置契约字段；TCode 桌面与 UI 保持惰性不启用外部推送）。
+  mobilePushEnabled: z.boolean().default(true),
   // 右键菜单会写入当前用户的注册表，必须由用户在设置页显式开启，缺省为关闭。
   windowsExplorerContextMenuEnabled: z.boolean().default(false),
   desktopZoomLevel: desktopZoomLevelSchema.optional(),
@@ -466,12 +502,10 @@ const appSettingsObjectSchema = z.object({
   messageStreamShowReasoningMigrationInitialized: z.boolean().default(true),
   messageStreamShowTodos: z.boolean().default(false),
   composerTurnMetricsVisible: z.boolean().default(true),
-  toolGroupingExploreEnabled: z.boolean().default(true),
-  toolGroupingTerminalEnabled: z.boolean().default(true),
-  toolGroupingChangesEnabled: z.boolean().default(false),
   tcodeInteractionBehavior: tcodeInteractionBehaviorSchema.default("queue"),
   modelFallbackByWorkspace: z.record(z.string(), modelFallbackChainSchema).optional(),
   askUserQuestionAutoResolutionEnabled: z.boolean().default(true),
+  pluginAutoRecommendationEnabled: z.boolean().default(false),
   modelIoFullRetentionEnabled: z.boolean().default(false),
   dynamicWorkflowMode: dynamicWorkflowModeSettingSchema,
   startPlanRecommendationDismissed: z.boolean().default(false),
@@ -528,7 +562,9 @@ export const appSettingsSchema = z.preprocess(
         migrateMessageStreamShowReasoningDefault(
           migrateCloseToTrayOnWindowsDefault(
             migrateLegacyLocalePreference(
-              sanitizeTCodeEndpointOrigin(migrateLegacyWorkspaceSession(value)),
+              applyPersistedUiLocaleFields(
+                sanitizeTCodeEndpointOrigin(migrateLegacyWorkspaceSession(value)),
+              ),
             ),
           ),
         ),
@@ -539,9 +575,9 @@ export const appSettingsSchema = z.preprocess(
 
 export const appSettingsPatchSchema = z.object({
   recentProjects: z.array(z.string()).optional(),
-  locale: localeSchema.optional(),
+  locale: activeLocaleSchema.optional(),
   shortcutBindings: z.record(z.string(), z.array(z.string())).optional(),
-  localePreference: localePreferenceSchema.optional(),
+  localePreference: activeLocalePreferenceSchema.optional(),
   terminalInheritSystemProfile: z.boolean().optional(),
   terminalFontFamily: nonEmptyStringSchema.optional(),
   integratedTerminalShell: integratedTerminalShellSelectionSchema.optional(),
@@ -549,12 +585,14 @@ export const appSettingsPatchSchema = z.object({
   httpProxyNoProxy: nonEmptyStringSchema.optional(),
   httpProxyCaCertPath: nonEmptyStringSchema.optional(),
   embeddedBrowserAllowInsecureCertificates: z.boolean().optional(),
+  fileTreeHtmlClickOpensBrowser: z.boolean().optional(),
   embeddedBrowserViewportPreference: embeddedBrowserViewportPreferenceSchema.optional(),
   computerUseComposerEntryHidden: z.boolean().optional(),
   taskAutoArchiveEnabled: z.boolean().optional(),
   taskAutoArchiveOlderThanDays: z.number().int().positive().max(365).optional(),
   closeToTrayOnWindows: z.boolean().optional(),
   keepAwakeWhileRunning: z.boolean().optional(),
+  mobilePushEnabled: z.boolean().optional(),
   windowsExplorerContextMenuEnabled: z.boolean().optional(),
   closeToTrayOnWindowsMigrationInitialized: z.boolean().optional(),
   closeToTrayLinuxMigrationInitialized: z.boolean().optional(),
@@ -565,12 +603,10 @@ export const appSettingsPatchSchema = z.object({
   messageStreamShowReasoningMigrationInitialized: z.boolean().optional(),
   messageStreamShowTodos: z.boolean().optional(),
   composerTurnMetricsVisible: z.boolean().optional(),
-  toolGroupingExploreEnabled: z.boolean().optional(),
-  toolGroupingTerminalEnabled: z.boolean().optional(),
-  toolGroupingChangesEnabled: z.boolean().optional(),
   tcodeInteractionBehavior: tcodeInteractionBehaviorSchema.optional(),
   modelFallbackByWorkspace: z.record(z.string(), modelFallbackChainSchema).optional(),
   askUserQuestionAutoResolutionEnabled: z.boolean().optional(),
+  pluginAutoRecommendationEnabled: z.boolean().optional(),
   modelIoFullRetentionEnabled: z.boolean().optional(),
   // 空串是「删除选择、回到跟随」的哨兵：RPC 会吞掉 undefined，normalizeSettingsPatch 把它归一成删除。
   // 空值表示跟随默认策略；写入入口和读取入口都将其归一为未设置。

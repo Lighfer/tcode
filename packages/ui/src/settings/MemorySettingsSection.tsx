@@ -49,19 +49,21 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function MemorySettingsSection({
-  managedSystemRoleEnabled,
+  managedSystemRoleEnabled = false,
   memoryEnabled,
   memoryService,
   settingService,
   onManagedSystemRoleEnabledChange,
   onMemoryEnabledChange,
+  disabled = false,
   projectMemoryViewerAvailable,
+  remoteDevice = false,
   workspaceDisplayNames = [],
 }: {
-  managedSystemRoleEnabled: boolean;
+  managedSystemRoleEnabled?: boolean;
   memoryEnabled: boolean;
   memoryService: MemoryCatalogService;
-  settingService: Pick<
+  settingService?: Pick<
     ISettingService,
     | "readManagedSystemRoleContent"
     | "writeManagedSystemRoleContent"
@@ -69,9 +71,11 @@ export function MemorySettingsSection({
     | "updateManagedSystemRolePreset"
     | "deleteManagedSystemRolePreset"
   >;
-  onManagedSystemRoleEnabledChange: (enabled: boolean) => Promise<void>;
+  onManagedSystemRoleEnabledChange?: (enabled: boolean) => Promise<void>;
   onMemoryEnabledChange: (enabled: boolean) => Promise<void>;
+  disabled?: boolean;
   projectMemoryViewerAvailable: boolean;
+  remoteDevice?: boolean;
   workspaceDisplayNames?: readonly string[];
 }) {
   const { intl } = useTCodeIntl();
@@ -179,38 +183,47 @@ export function MemorySettingsSection({
 
   return (
     <div className="space-y-6">
-      <SettingsGroupCard>
-        <SettingsRow
-          label={intl.formatMessage({
-            id: "settings.managedSystemRole",
-          })}
-          description={intl.formatMessage({
-            id: "settings.managedSystemRoleDescription",
-          })}
-          control={
-            <Switch
-              aria-label={intl.formatMessage({
+      {settingService && onManagedSystemRoleEnabledChange ? (
+        <>
+          <SettingsGroupCard>
+            <SettingsRow
+              label={intl.formatMessage({
                 id: "settings.managedSystemRole",
               })}
-              checked={managedSystemRoleChecked}
-              data-testid={TID_SETTINGS_MANAGED_SYSTEM_ROLE_SWITCH}
-              onCheckedChange={(checked) => {
-                setPendingManagedSystemRoleEnabled(checked);
-                void onManagedSystemRoleEnabledChange(checked).catch(() => {
-                  setPendingManagedSystemRoleEnabled(null);
-                });
-              }}
+              description={intl.formatMessage({
+                id: "settings.managedSystemRoleDescription",
+              })}
+              control={
+                <Switch
+                  aria-label={intl.formatMessage({
+                    id: "settings.managedSystemRole",
+                  })}
+                  checked={managedSystemRoleChecked}
+                  disabled={disabled}
+                  data-testid={TID_SETTINGS_MANAGED_SYSTEM_ROLE_SWITCH}
+                  onCheckedChange={(checked) => {
+                    setPendingManagedSystemRoleEnabled(checked);
+                    void onManagedSystemRoleEnabledChange(checked).catch(() => {
+                      setPendingManagedSystemRoleEnabled(null);
+                    });
+                  }}
+                />
+              }
             />
-          }
-        />
-      </SettingsGroupCard>
+          </SettingsGroupCard>
 
-      {managedSystemRoleChecked ? (
-        <ManagedSystemRoleEditor ready={managedSystemRoleEnabled} settingService={settingService} />
+          {managedSystemRoleChecked ? (
+            <ManagedSystemRoleEditor
+              ready={managedSystemRoleEnabled}
+              settingService={settingService}
+            />
+          ) : null}
+        </>
       ) : null}
 
       <SettingsGroupCard>
         <SettingsRow
+          searchId="settings.memory.workspaceMemory"
           label={intl.formatMessage({
             id: "settings.memory.workspaceMemory",
           })}
@@ -223,6 +236,7 @@ export function MemorySettingsSection({
                 id: "settings.memory.workspaceMemory",
               })}
               checked={memoryEnabled}
+              disabled={disabled}
               data-testid={TID_SETTINGS_MEMORY_SWITCH}
               onCheckedChange={(checked) => {
                 void onMemoryEnabledChange(checked);
@@ -233,8 +247,15 @@ export function MemorySettingsSection({
       </SettingsGroupCard>
 
       {!projectMemoryViewerAvailable ? (
-        <div className="rounded-xl border border-dashed border-border bg-transparent px-4 py-8 text-center text-ui-base text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.memory.viewer.localOnly" })}
+        <div
+          data-testid={remoteDevice ? "settings-memory-remote-details" : undefined}
+          className="rounded-xl border border-dashed border-border bg-transparent px-4 py-8 text-center text-ui-base text-foreground-subtle"
+        >
+          {intl.formatMessage({
+            id: remoteDevice
+              ? "settings.memory.viewer.remoteUnavailable"
+              : "settings.memory.viewer.localOnly",
+          })}
         </div>
       ) : !memoryEnabled ? null : (
         <MemorySettingsViewer

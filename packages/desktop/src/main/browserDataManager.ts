@@ -29,8 +29,9 @@ import {
 import type { LinuxChromePasswordStore } from "./chromeInstallationCandidates.js";
 import type { WindowsChromeAppBoundKeyReader } from "./windowsChromeAppBoundKey.js";
 import { clearEmbeddedBrowserSitePermissions } from "./embeddedBrowserSitePermissions.js";
+import { EMBEDDED_BROWSER_PARTITION } from "./embeddedBrowserPartition.js";
 
-export const EMBEDDED_BROWSER_PARTITION = "persist:tcode-embedded-browser";
+export { EMBEDDED_BROWSER_PARTITION };
 const CACHE_STORAGE_TYPES: Electron.ClearStorageDataOptions["storages"] = [
   "shadercache",
   "serviceworkers",

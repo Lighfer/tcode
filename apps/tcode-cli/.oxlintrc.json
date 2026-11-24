@@ -1,13 +1,9 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "extends": [
-    "../../.oxlintrc.json"
-  ],
+  "extends": ["../../.oxlintrc.json"],
   "overrides": [
     {
-      "files": [
-        "packages/adapters/src/browser/index.ts"
-      ],
+      "files": ["packages/adapters/src/browser/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -20,9 +16,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/config/file-config.adapter.ts"
-      ],
+      "files": ["packages/adapters/src/config/file-config.adapter.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -35,9 +29,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/config/index.ts"
-      ],
+      "files": ["packages/adapters/src/config/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -50,9 +42,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/fs/index.ts"
-      ],
+      "files": ["packages/adapters/src/fs/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -65,9 +55,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/mcp/index.ts"
-      ],
+      "files": ["packages/adapters/src/mcp/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -80,9 +68,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/mcp/oauth-interactive.ts"
-      ],
+      "files": ["packages/adapters/src/mcp/oauth-interactive.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -95,9 +81,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/mcp/oauth.ts"
-      ],
+      "files": ["packages/adapters/src/mcp/oauth.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -110,9 +94,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/mcp/official-auth.ts"
-      ],
+      "files": ["packages/adapters/src/mcp/official-auth.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -125,9 +107,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/mcp/pool.ts"
-      ],
+      "files": ["packages/adapters/src/mcp/pool.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -140,9 +120,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/model/failure-classifier.ts"
-      ],
+      "files": ["packages/adapters/src/model/failure-classifier.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -155,9 +133,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/model/runner-debug.ts"
-      ],
+      "files": ["packages/adapters/src/model/runner-debug.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -170,9 +146,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/model/runner-diagnostics.ts"
-      ],
+      "files": ["packages/adapters/src/model/runner-diagnostics.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -185,9 +159,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/model/runner-generate.ts"
-      ],
+      "files": ["packages/adapters/src/model/runner-generate.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -200,9 +172,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/model/runner-stream.ts"
-      ],
+      "files": ["packages/adapters/src/model/runner-stream.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -215,9 +185,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/model/transform.ts"
-      ],
+      "files": ["packages/adapters/src/model/transform.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -230,9 +198,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/plugins/index.ts"
-      ],
+      "files": ["packages/adapters/src/plugins/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -245,9 +211,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/plugins/marketplace.ts"
-      ],
+      "files": ["packages/adapters/src/plugins/marketplace.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -260,9 +224,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/plugins/mcp.ts"
-      ],
+      "files": ["packages/adapters/src/plugins/mcp.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -275,9 +237,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/plugins/zip-source.ts"
-      ],
+      "files": ["packages/adapters/src/plugins/zip-source.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -290,9 +250,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/skills/index.ts"
-      ],
+      "files": ["packages/adapters/src/skills/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -305,9 +263,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/storage/index.ts"
-      ],
+      "files": ["packages/adapters/src/storage/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -320,9 +276,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/storage/session-store/migrations.ts"
-      ],
+      "files": ["packages/adapters/src/storage/session-store/migrations.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -335,9 +289,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/storage/session-store/repositories/usage.ts"
-      ],
+      "files": ["packages/adapters/src/storage/session-store/repositories/usage.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -350,9 +302,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/storage/session-store/sqlite-session-store.ts"
-      ],
+      "files": ["packages/adapters/src/storage/session-store/sqlite-session-store.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -365,9 +315,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/storage/session-target.ts"
-      ],
+      "files": ["packages/adapters/src/storage/session-target.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -380,9 +328,7 @@
       }
     },
     {
-      "files": [
-        "packages/adapters/src/storage/workspace-hook-trust-store.ts"
-      ],
+      "files": ["packages/adapters/src/storage/workspace-hook-trust-store.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -395,9 +341,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/app/bundled-plugins.ts"
-      ],
+      "files": ["packages/bootstrap/src/app/bundled-plugins.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -410,9 +354,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/app/create-app.ts"
-      ],
+      "files": ["packages/bootstrap/src/app/create-app.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -425,9 +367,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/app/session-facade.ts"
-      ],
+      "files": ["packages/bootstrap/src/app/session-facade.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -440,9 +380,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/app/types.ts"
-      ],
+      "files": ["packages/bootstrap/src/app/types.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -455,9 +393,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/app/workspace-hook-review-controller.ts"
-      ],
+      "files": ["packages/bootstrap/src/app/workspace-hook-review-controller.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -470,9 +406,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/plugins.ts"
-      ],
+      "files": ["packages/bootstrap/src/plugins.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -485,9 +419,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/cold-event-merge.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/cold-event-merge.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -500,9 +432,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/command-inbox.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/command-inbox.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -515,9 +445,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/commands/handlers/goal-compact.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/commands/handlers/goal-compact.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -530,9 +458,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/conversation-telemetry-facts.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/conversation-telemetry-facts.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -545,9 +471,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/conversation-topic-publisher.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/conversation-topic-publisher.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -560,9 +484,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/event-normalizer.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/event-normalizer.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -575,9 +497,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/product-projection.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/product-projection.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -590,9 +510,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/transcript-hydration.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/transcript-hydration.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -605,9 +523,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol-v4/v4-gateway.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol-v4/v4-gateway.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -620,9 +536,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol/interaction-broker.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol/interaction-broker.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -635,9 +549,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol/plugins.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol/plugins.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -650,9 +562,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol/server.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol/server.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -665,9 +575,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol/session-mapper.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol/session-mapper.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -680,9 +588,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol/subagent-session-query.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol/subagent-session-query.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -695,9 +601,7 @@
       }
     },
     {
-      "files": [
-        "packages/bootstrap/src/tcode-protocol/v4-bridge.ts"
-      ],
+      "files": ["packages/bootstrap/src/tcode-protocol/v4-bridge.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -710,9 +614,7 @@
       }
     },
     {
-      "files": [
-        "packages/cli/src/plugins-command.ts"
-      ],
+      "files": ["packages/cli/src/plugins-command.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -725,9 +627,7 @@
       }
     },
     {
-      "files": [
-        "packages/cli/src/prompt-command.ts"
-      ],
+      "files": ["packages/cli/src/prompt-command.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -740,9 +640,7 @@
       }
     },
     {
-      "files": [
-        "packages/cli/src/run.ts"
-      ],
+      "files": ["packages/cli/src/run.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -755,9 +653,7 @@
       }
     },
     {
-      "files": [
-        "packages/contracts/src/events/event-reducer.ts"
-      ],
+      "files": ["packages/contracts/src/events/event-reducer.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -770,9 +666,7 @@
       }
     },
     {
-      "files": [
-        "packages/contracts/src/interfaces/browser-control.port.ts"
-      ],
+      "files": ["packages/contracts/src/interfaces/browser-control.port.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -785,9 +679,7 @@
       }
     },
     {
-      "files": [
-        "packages/contracts/src/interfaces/dynamic-workflow-run.port.ts"
-      ],
+      "files": ["packages/contracts/src/interfaces/dynamic-workflow-run.port.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -800,9 +692,7 @@
       }
     },
     {
-      "files": [
-        "packages/contracts/src/interfaces/session-store.port.ts"
-      ],
+      "files": ["packages/contracts/src/interfaces/session-store.port.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -815,9 +705,7 @@
       }
     },
     {
-      "files": [
-        "packages/contracts/src/model/index.ts"
-      ],
+      "files": ["packages/contracts/src/model/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -830,9 +718,7 @@
       }
     },
     {
-      "files": [
-        "packages/contracts/src/workflow/index.ts"
-      ],
+      "files": ["packages/contracts/src/workflow/index.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -845,9 +731,7 @@
       }
     },
     {
-      "files": [
-        "packages/debug/server/analyzer.ts"
-      ],
+      "files": ["packages/debug/server/analyzer.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -860,9 +744,7 @@
       }
     },
     {
-      "files": [
-        "packages/debug/src/App.tsx"
-      ],
+      "files": ["packages/debug/src/App.tsx"],
       "rules": {
         "max-lines": [
           "error",
@@ -875,9 +757,7 @@
       }
     },
     {
-      "files": [
-        "packages/pdf-plugin/skills/pdf/scripts/html2pdf-next.js"
-      ],
+      "files": ["packages/pdf-plugin/skills/pdf/scripts/html2pdf-next.js"],
       "rules": {
         "max-lines": [
           "error",
@@ -890,9 +770,7 @@
       }
     },
     {
-      "files": [
-        "packages/office-runtime/src/adapters/server.ts"
-      ],
+      "files": ["packages/office-runtime/src/adapters/server.ts"],
       "rules": {
         "max-lines": [
           "error",
@@ -905,9 +783,7 @@
       }
     },
     {
-      "files": [
-        "packages/office-runtime/ui/main.tsx"
-      ],
+      "files": ["packages/office-runtime/ui/main.tsx"],
       "rules": {
         "max-lines": [
           "error",
@@ -920,9 +796,7 @@
       }
     },
     {
-      "files": [
-        "packages/office-runtime/ui/shell/parts.tsx"
-      ],
+      "files": ["packages/office-runtime/ui/shell/parts.tsx"],
       "rules": {
         "max-lines": [
           "error",
@@ -935,9 +809,7 @@
       }
     },
     {
-      "files": [
-        "packages/office-runtime/ui/viewers/DocxView.tsx"
-      ],
+      "files": ["packages/office-runtime/ui/viewers/DocxView.tsx"],
       "rules": {
         "max-lines": [
           "error",
@@ -950,9 +822,7 @@
       }
     },
     {
-      "files": [
-        "packages/office-runtime/ui/viewers/PdfView.tsx"
-      ],
+      "files": ["packages/office-runtime/ui/viewers/PdfView.tsx"],
       "rules": {
         "max-lines": [
           "error",
@@ -965,9 +835,7 @@
       }
     },
     {
-      "files": [
-        "packages/office-runtime/ui/viewers/PptxView.tsx"
-      ],
+      "files": ["packages/office-runtime/ui/viewers/PptxView.tsx"],
       "rules": {
         "max-lines": [
           "error",
@@ -980,9 +848,7 @@
       }
     },
     {
-      "files": [
-        "packages/office-runtime/ui/viewers/XlsxView.tsx"
-      ],
+      "files": ["packages/office-runtime/ui/viewers/XlsxView.tsx"],
       "rules": {
         "max-lines": [
           "error",
@@ -996,6 +862,7 @@
     }
   ],
   "ignorePatterns": [
-    "packages/visualize-plugin/skills/visualize/assets/vendor/**"
+    "packages/visualize-plugin/skills/visualize/assets/vendor/**",
+    "packages/design-plugin/skills/design/design-resources/**"
   ]
 }

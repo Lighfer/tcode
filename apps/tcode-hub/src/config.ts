@@ -2,11 +2,16 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const MEGABYTE = 1024 * 1024;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const MIN_SHARE_TTL_FLOOR_MS = HOUR_MS;
+const MAX_SHARE_TTL_CEIL_MS = 30 * DAY_MS;
 
 /** 会话分享的服务端上限，随 capabilities 一并告知客户端。 */
 export interface ShareLimits {
   ttlMs: number;
+  minTtlMs: number;
+  maxTtlMs: number;
   maxRows: number;
   maxPayloadBytes: number;
   maxArtifactCount: number;
@@ -126,6 +131,7 @@ function readAdminToken(env: NodeJS.ProcessEnv): string | null {
 }
 
 export function loadHubConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
+  const shareTtlMs = Math.round(readPositiveNumber(env, "HUB_SHARE_TTL_DAYS", 30) * DAY_MS);
   return {
     host: env.HUB_HOST?.trim() || "0.0.0.0",
     port: readPositiveNumber(env, "HUB_PORT", HUB_DEFAULT_PORT),
@@ -133,7 +139,9 @@ export function loadHubConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
     webDir: resolve(env.HUB_WEB_DIR?.trim() || join(import.meta.dirname, "web")),
     publicUrl: readPublicUrl(env),
     share: {
-      ttlMs: Math.round(readPositiveNumber(env, "HUB_SHARE_TTL_DAYS", 30) * DAY_MS),
+      ttlMs: shareTtlMs,
+      minTtlMs: Math.min(MIN_SHARE_TTL_FLOOR_MS, shareTtlMs),
+      maxTtlMs: Math.max(shareTtlMs, MAX_SHARE_TTL_CEIL_MS),
       maxRows: Math.round(readPositiveNumber(env, "HUB_SHARE_MAX_ROWS", 20_000)),
       maxPayloadBytes: Math.round(
         readPositiveNumber(env, "HUB_SHARE_MAX_PAYLOAD_MB", 32) * MEGABYTE,

@@ -2,9 +2,9 @@ import { isItemBusy } from "./pluginUpdateOperations.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 /* eslint-disable max-lines -- 商店列表页把标题/搜索/已安装条/公开-个人分段/Featured/分类折叠聚合成一个连贯浏览面，拆散反而难以维持 1:1 布局。 */
 import { useMemo, useState } from "react";
-import { Download, Loader2, Settings2 } from "lucide-react";
+import { Download, LoaderCircle, Settings2 } from "lucide-react";
 import type { PluginStoreOrder, TCodePluginMarketplaceSummary } from "@tcode/shared";
-import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID } from "@tcode/shared";
+import { isPluginStoreVisible } from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
@@ -30,7 +30,6 @@ import { resolveMarketplaceDisplayName } from "@/settings/pluginSourceLabel.js";
 
 // 分类/市场分组手动收起后的展示数量；默认完整展示，避免较少的插件又被自动隐藏。
 const CATEGORY_VISIBLE_LIMIT = 6;
-const RETIRED_STORE_PLUGIN_ID = `restore-legacy-sessions@${TCODE_OFFICIAL_PLUGIN_MARKETPLACE_ID}`;
 
 export type PluginStoreSegment = "public" | "personal";
 
@@ -64,10 +63,7 @@ export function PluginStoreListView({
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   // 旧版会话恢复入口退出市场；统一过滤所有浏览投影，旧缓存/精选也不能重新露出。
   // 完整 ID 只命中官方插件，插件管理页继续使用原始条目管理已有安装。
-  const items = useMemo(
-    () => allItems.filter((item) => item.id !== RETIRED_STORE_PLUGIN_ID),
-    [allItems],
-  );
+  const items = useMemo(() => allItems.filter((item) => isPluginStoreVisible(item.id)), [allItems]);
 
   const installedItems = useMemo(
     () =>
@@ -221,7 +217,7 @@ export function PluginStoreListView({
                         }}
                       >
                         {updating ? (
-                          <Loader2 className="size-2.5 animate-spin" aria-hidden="true" />
+                          <LoaderCircle className="size-2.5 animate-spin" aria-hidden="true" />
                         ) : (
                           <Download className="size-2.5" aria-hidden="true" />
                         )}

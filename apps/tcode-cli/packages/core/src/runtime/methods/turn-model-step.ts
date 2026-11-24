@@ -12,15 +12,7 @@ import {
   TurnMachineImpl,
 } from "../deps.js";
 import type { MessageId, ModelNetworkStatusEvent, ModelToolContract } from "../deps.js";
-import {
-  createRuntimeAssistantEntry,
-  type RuntimeMessageEntry,
-} from "../../agent/message-history.js";
-import {
-  createProviderToolRoundEntries,
-  providerToolRoundsCompactGroupKey,
-  withCompactGroupKey,
-} from "../provider-tool-rounds/contract.js";
+import { type RuntimeMessageEntry } from "../../agent/message-history.js";
 import {
   createContentFilteredModelResultError,
   createModelContextExceededFinishError,
@@ -51,7 +43,9 @@ import {
   persistOutputTokenLimitErrorCarrier,
 } from "./turn-stop.js";
 import { createStreamingToolCoordinator } from "./streaming-tool-coordinator.js";
-import { persistCancelledStreamSnapshot } from "./cancelled-stream-persistence.js";
+import { handleCancelledStreamTurnStep } from "./cancelled-stream-persistence.js";
+import { buildAutomationCreateLimitFallback, maxResultBlockIndex } from "./turn-step-finish.js";
+import { persistTextBlockParts } from "./message-persistence.js";
 import {
   beginStartPlanBusyAdmissionRetryAttempt,
   createStartPlanBusyAutoRetryExhaustedError,
@@ -77,7 +71,6 @@ import {
   appendOutputTokenContinuation,
   classifyOutputTokenContinuation,
   commitAssistantToTurnRequest,
-  commitTurnRequestEntries,
   completeOutputTokenRecovery,
   hasAssistantReasoningContent,
   OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE,
@@ -93,6 +86,7 @@ export async function runModelBackedTurnStep(
     latestRealUserMessageIndex?: number;
     messages: RunModelTextRequestOptions["messages"];
     sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
+    originEntries?: readonly (readonly RuntimeMessageEntry[])[];
     recordedMessages: RunModelTextRequestOptions["messages"];
     requestEntries: readonly RuntimeMessageEntry[];
     tools: ModelToolContract[];
@@ -138,6 +132,7 @@ async function runModelBackedTurnStepImpl(
     latestRealUserMessageIndex?: number;
     messages: RunModelTextRequestOptions["messages"];
     sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
+    originEntries?: readonly (readonly RuntimeMessageEntry[])[];
     recordedMessages: RunModelTextRequestOptions["messages"];
     requestEntries: readonly RuntimeMessageEntry[];
     tools: ModelToolContract[];
@@ -248,6 +243,7 @@ async function runModelBackedTurnStepImpl(
       latestRealUserMessageIndex: options.latestRealUserMessageIndex,
       messages: options.messages,
       sourceEntries: options.sourceEntries,
+      originEntries: options.originEntries,
       model,
       onStreamSnapshot: (snapshot) => {
         latestStreamSnapshot = snapshot;
@@ -384,48 +380,12 @@ async function runModelBackedTurnStepImpl(
       state.turnAbortSignal.aborted &&
       isTurnCancellationError(finalError, state.turnAbortSignal)
     ) {
-      await persistCancelledStreamSnapshot(this, {
+      await handleCancelledStreamTurnStep(this, state, {
         assistantCreatedAt,
         assistantMessageId,
         snapshot: latestStreamSnapshot,
         traceContext: modelTraceContext,
       });
-      const reasoning = latestStreamSnapshot.reasoning.filter(hasAssistantReasoningContent);
-      const modelRef = state.model
-        ? { providerId: state.model.providerId, modelId: state.model.modelId }
-        : undefined;
-      // 已收起的服务端内置工具轮在流中就已落盘，取消时同样要进入 live history。
-      const providerRoundEntries = createProviderToolRoundEntries(
-        latestStreamSnapshot.providerToolRounds,
-        modelRef,
-        hasAssistantReasoningContent,
-      );
-      const hasCurrentRound = latestStreamSnapshot.text.length > 0 || reasoning.length > 0;
-      if (hasCurrentRound || providerRoundEntries.length > 0) {
-        // 取消时 durable snapshot 已经持久化，但成功路径的 live history commit
-        // 和 historyRoundCount 不会执行，导致当前进程与 cold resume 的 provider history 不一致。
-        commitTurnRequestEntries(
-          this,
-          state.turnRequestState,
-          withCompactGroupKey(
-            [
-              ...providerRoundEntries,
-              ...(hasCurrentRound
-                ? [
-                    createRuntimeAssistantEntry(
-                      latestStreamSnapshot.text,
-                      undefined,
-                      reasoning,
-                      modelRef,
-                    ),
-                  ]
-                : []),
-            ],
-            providerToolRoundsCompactGroupKey(latestStreamSnapshot.providerToolRounds),
-          ),
-        );
-        recordModelHistoryRound(state);
-      }
     }
     const finalErrorRecord =
       finalError && typeof finalError === "object"
@@ -508,6 +468,17 @@ async function runModelBackedTurnStepImpl(
     state.modelResponse = buildAutomationCreateLimitFallback(state.input);
   } else if (state.automationCreateLimitReached && state.modelResponse.trim().length === 0) {
     state.modelResponse = buildAutomationCreateLimitFallback(state.input);
+  }
+  if (result.textBlocks && state.modelResponse !== result.text) {
+    // fallback 替换了模型文字：只保留一个 fallback 文字块，序号排在已有块之后，
+    // 写库与 live history 都读 result.textBlocks，两边保持一致。
+    result.textBlocks = [
+      {
+        type: "text",
+        text: state.modelResponse,
+        blockIndex: maxResultBlockIndex(result) + 1,
+      },
+    ];
   }
   const usage = result.usage ?? {};
   const responseLength = state.modelResponse.length;
@@ -628,6 +599,7 @@ async function runModelBackedTurnStepImpl(
         messageID: assistantMessageId,
         type: "reasoning",
         text: reasoning.text,
+        ...(reasoning.blockIndex !== undefined ? { blockIndex: reasoning.blockIndex } : {}),
         metadata: reasoning.providerOptions,
         time: {
           start: modelStartedAt,
@@ -637,22 +609,16 @@ async function runModelBackedTurnStepImpl(
       modelTraceContext,
     );
   }
-  if (state.modelResponse.length > 0) {
-    await this.persistPart(
-      {
-        id: createPartId(),
-        sessionID: this.sessionId,
-        messageID: assistantMessageId,
-        type: "text",
-        text: state.modelResponse,
-        time: {
-          start: modelStartedAt,
-          end: Date.now(),
-        },
-      },
-      modelTraceContext,
-    );
-  }
+  await persistTextBlockParts(
+    this,
+    {
+      messageId: assistantMessageId,
+      textBlocks: result.textBlocks,
+      text: state.modelResponse,
+      time: { start: modelStartedAt, end: Date.now() },
+    },
+    modelTraceContext,
+  );
 
   const cacheHit =
     querySource === "main_turn" ? recordMainTurnCacheHitUsage(this, result.usage) : undefined;
@@ -798,11 +764,4 @@ async function runModelBackedTurnStepImpl(
     streamedToolResults,
   });
   return toolStepResult;
-}
-
-function buildAutomationCreateLimitFallback(input: string): string {
-  if (/\p{Script=Han}/u.test(input)) {
-    return "定时任务已达到 20 个上限，本次未创建。请前往“自动化”手动删除一个已有任务后重试。";
-  }
-  return "The limit of 20 scheduled tasks has been reached, so no task was created. Manually delete an existing task on the Automations page, then try again.";
 }

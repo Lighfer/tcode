@@ -31,6 +31,7 @@ export default defineConfig({
   define: SERVER_CLI_DEFINES,
   external: [
     "node-pty",
+    "@napi-rs/keyring",
     "ssh2",
     "yaml",
     "node-forge",

@@ -15,7 +15,13 @@ import { createMathPlugin } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import type { EditorInfo, FileStat, OpenInEditorOptions } from "@tcode/shared";
 import type { UIMessage } from "ai";
-import { ChevronLeftIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  FolderOpenIcon,
+} from "lucide-react";
 import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import type {
   ComponentProps,
@@ -35,6 +41,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { BundledTheme } from "shiki";
@@ -87,7 +94,10 @@ import { stripBalancedAssistantPathQuotes } from "@/lib/assistantPathQuotes.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { getWorkspaceFileRelativePath } from "@/workspace-file-tree/model.js";
 import { resolveWorkspaceEditorSelection } from "@/lib/workspaceEditorSelection.js";
-import { sortInstalledEditorsForFileTree } from "@/workspace-file-tree/helpers.js";
+import {
+  getFileManagerLabel,
+  sortInstalledEditorsForFileTree,
+} from "@/workspace-file-tree/helpers.js";
 import type { CodePreviewSettings } from "@/lib/codePreviewSettings.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
 import { useTCodeStore } from "@/store/StoreProvider.js";
@@ -360,7 +370,6 @@ export type MessageResponseProps = {
   children?: ReactNode;
   dir?: "auto" | "ltr" | "rtl";
   streaming?: boolean;
-  streamingAnimationKey?: string;
   workspacePath?: string;
   /**
    * Markdown 文件预览专用：文件所在目录相对工作区根的路径（`/` 分隔，根目录为空串）。
@@ -482,6 +491,8 @@ type MessageStreamdownMode = "static" | "streaming";
 type HastElementNode = {
   type?: string;
   tagName?: string;
+  /** 文本节点的内容；逐词浮现要按词重切文本节点。 */
+  value?: string;
   properties?: Record<string, unknown>;
   children?: HastElementNode[];
 };
@@ -862,6 +873,366 @@ function resolveMessageRehypePlugins(relativeLinkBaseDirectory: string | undefin
   ];
 }
 
+/* 逐字 / 逐词浮现：不生成第二份正文，DOM 里的文本从第一帧起就是完整的，只通过透明度延迟逐单元渐显。 */
+const REVEAL_SKIP_TAGS = new Set(["pre", "svg", "math"]);
+const REVEAL_MAX_INTERVAL_MS = 40;
+const REVEAL_MAX_LAG_MS = 250;
+const REVEAL_MIN_LAG_MS = 80;
+const REVEAL_LAG_UNITS = 6;
+const REVEAL_LAG_GAP_FACTOR = 1.5;
+const REVEAL_MIN_SPREAD_MS = 15;
+const REVEAL_PAUSE_MS = 300;
+const REVEAL_RATE_ALPHA = 0.3;
+const REVEAL_MIN_GAP_MS = 10;
+const REVEAL_FIRST_WINDOW_MS = 30;
+const REVEAL_MAX_DELTA_CHARS = 600;
+const REVEAL_COMMITTED_BLOCK_CAP = 16;
+const REVEAL_TAIL_SLACK_CHARS = 8;
+const REVEAL_WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+const REVEAL_FALLBACK_WORD_RE = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+const REVEAL_CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+let cachedWordSegmenter: Intl.Segmenter | null | undefined;
+
+function getWordSegmenter(): Intl.Segmenter | null {
+  if (cachedWordSegmenter !== undefined) return cachedWordSegmenter;
+  cachedWordSegmenter =
+    typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(undefined, { granularity: "word" })
+      : null;
+  return cachedWordSegmenter;
+}
+
+/** 拉丁文按单词，中日文按字，确保逐字浮现不被分词器粘连。 */
+function segmentRevealUnits(text: string): string[] {
+  const segmenter = getWordSegmenter();
+  const words = segmenter
+    ? Array.from(segmenter.segment(text), ({ segment }) => segment)
+    : (text.match(REVEAL_FALLBACK_WORD_RE) ?? [text]);
+  const units: string[] = [];
+  for (const word of words) {
+    if (REVEAL_CJK_RE.test(word)) units.push(...Array.from(word));
+    else units.push(word);
+  }
+  return units;
+}
+
+type RevealPlan = {
+  now: number;
+  start: number;
+  interval: number;
+  end: number;
+  count: number;
+};
+
+type StreamingRevealState = {
+  committed: string[];
+  pending: string[];
+  clock: number;
+  rate: number | undefined;
+  gap: number | undefined;
+  arrival: number;
+  pendingSchedules: Map<string, RevealPlan>;
+  incremental: boolean;
+};
+
+function createStreamingRevealState(): StreamingRevealState {
+  return {
+    committed: [],
+    pending: [],
+    clock: Number.NEGATIVE_INFINITY,
+    rate: undefined,
+    gap: undefined,
+    arrival: Number.NEGATIVE_INFINITY,
+    pendingSchedules: new Map(),
+    incremental: false,
+  };
+}
+
+/** 非前缀变化意味着 snapshot 回填或切会话，整段按已稳定处理避免吞字重播。 */
+function isIncrementalRevealSource(previous: string, next: string): boolean {
+  return (
+    next.length > previous.length &&
+    next.length - previous.length <= REVEAL_MAX_DELTA_CHARS &&
+    next.startsWith(previous)
+  );
+}
+
+function commonPrefixLength(left: string, right: string): number {
+  const limit = Math.min(left.length, right.length);
+  let index = 0;
+  while (index < limit && left.charCodeAt(index) === right.charCodeAt(index)) index += 1;
+  return index;
+}
+
+function revealPredecessorLength(text: string, entry: string): number {
+  const prefix = commonPrefixLength(text, entry);
+  if (prefix === 0) return 0;
+  const tail = entry.slice(prefix);
+  return tail.length <= REVEAL_TAIL_SLACK_CHARS && !REVEAL_WORD_CHAR_RE.test(tail) ? prefix : 0;
+}
+
+function resolveRevealedLength(blockText: string, committed: readonly string[]): number {
+  let revealed = 0;
+  for (const entry of committed) {
+    revealed = Math.max(revealed, revealPredecessorLength(blockText, entry));
+  }
+  return revealed;
+}
+
+function commitStreamingReveal(state: StreamingRevealState) {
+  if (state.pendingSchedules.size > 0) {
+    let count = 0;
+    let arrival = Number.NEGATIVE_INFINITY;
+    for (const planned of state.pendingSchedules.values()) {
+      state.clock = Math.max(state.clock, planned.end);
+      count += planned.count;
+      arrival = Math.max(arrival, planned.now);
+    }
+    state.pendingSchedules.clear();
+    const gap = arrival - state.arrival;
+    if (gap <= REVEAL_PAUSE_MS) {
+      const instant = count / Math.max(gap, REVEAL_MIN_GAP_MS);
+      state.rate =
+        state.rate === undefined
+          ? instant
+          : state.rate + (instant - state.rate) * REVEAL_RATE_ALPHA;
+      state.gap = state.gap === undefined ? gap : state.gap + (gap - state.gap) * REVEAL_RATE_ALPHA;
+    }
+    state.arrival = arrival;
+  }
+  if (state.pending.length === 0) return;
+  let committed = state.committed;
+  for (const text of state.pending) {
+    if (text.length === 0) continue;
+    committed = committed.filter((entry) => revealPredecessorLength(text, entry) === 0);
+    committed.push(text);
+  }
+  state.committed = committed.slice(-REVEAL_COMMITTED_BLOCK_CAP);
+  state.pending = [];
+}
+
+type RevealSlot =
+  | { kind: "text"; parent: HastElementNode; index: number; start: number; units: string[] }
+  | { kind: "element"; node: HastElementNode; start: number }
+  | { kind: "marker"; node: HastElementNode; start: number };
+
+function mergeRevealProperties(node: HastElementNode, extra: Record<string, string>) {
+  const existingStyle = node.properties?.style;
+  node.properties = {
+    ...node.properties,
+    ...extra,
+    ...(typeof existingStyle === "string" && existingStyle && extra.style
+      ? { style: `${existingStyle};${extra.style}` }
+      : {}),
+  };
+}
+
+function collectHastText(node: HastElementNode): string {
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(collectHastText).join("");
+}
+
+function isMathCodeElement(node: HastElementNode): boolean {
+  const className = node.properties?.className;
+  return (
+    Array.isArray(className) &&
+    className.some((name) => name === "language-math" || name === "math-inline")
+  );
+}
+
+type RevealSchedule = { now: number; start: number; interval: number };
+
+function clampRevealMs(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function planRevealSchedule(
+  state: StreamingRevealState,
+  blockText: string,
+  count: number,
+): RevealSchedule {
+  const now = performance.now();
+  const planned = state.pendingSchedules.get(blockText);
+  if (planned) return { now, start: planned.start, interval: planned.interval };
+  let clock = state.clock;
+  for (const [key, entry] of state.pendingSchedules) {
+    if (blockText.startsWith(key)) state.pendingSchedules.delete(key);
+    else clock = Math.max(clock, entry.end);
+  }
+  const perUnit = state.rate !== undefined ? 1 / state.rate : REVEAL_FIRST_WINDOW_MS / count;
+  const lag = clampRevealMs(
+    Math.max(REVEAL_LAG_UNITS * perUnit, REVEAL_LAG_GAP_FACTOR * (state.gap ?? 0)),
+    REVEAL_MIN_LAG_MS,
+    REVEAL_MAX_LAG_MS,
+  );
+  const tail = Math.max(clock, now);
+  const ceiling = Math.max(0, now + REVEAL_MAX_LAG_MS - tail);
+  const available = Math.min(ceiling, Math.max(now + lag - tail, REVEAL_MIN_SPREAD_MS));
+  const interval = Math.min(REVEAL_MAX_INTERVAL_MS, available / count);
+  const start = Math.max(now, clock + interval);
+  state.pendingSchedules.set(blockText, {
+    now,
+    start,
+    interval,
+    end: start + (count - 1) * interval,
+    count,
+  });
+  return { now, start, interval };
+}
+
+let streamingRevealPluginSeq = 0;
+
+/** 按消息维度创建唯一命名的 rehype 插件实例，避免命中 Streamdown 模块级 processor 缓存导致跨消息串状态。 */
+function createStreamingRevealPlugin(state: StreamingRevealState) {
+  const plugin = function streamingRevealRehypePlugin() {
+    return (tree: HastElementNode) => {
+      const slots: RevealSlot[] = [];
+      const blockTexts: string[] = [];
+      let offset = 0;
+
+      const walk = (node: HastElementNode, skip: boolean) => {
+        const children = node.children;
+        if (!children) return;
+        for (let index = 0; index < children.length; index += 1) {
+          const child = children[index];
+          if (child === undefined) continue;
+          if (child.type === "text") {
+            const value = child.value ?? "";
+            if (value.length === 0) continue;
+            if (!skip) {
+              slots.push({
+                kind: "text",
+                parent: node,
+                index,
+                start: offset,
+                units: segmentRevealUnits(value),
+              });
+            }
+            blockTexts.push(value);
+            offset += value.length;
+            continue;
+          }
+          const tagName = child.tagName;
+          const childSkip = skip || (tagName !== undefined && REVEAL_SKIP_TAGS.has(tagName));
+          if (!childSkip && tagName === "li") {
+            slots.push({ kind: "marker", node: child, start: offset });
+          }
+          if (!childSkip && tagName === "code") {
+            const text = collectHastText(child);
+            if (text.length === 0) continue;
+            if (!isMathCodeElement(child)) {
+              slots.push({ kind: "element", node: child, start: offset });
+            }
+            blockTexts.push(text);
+            offset += text.length;
+            continue;
+          }
+          walk(child, childSkip);
+        }
+      };
+      walk(tree, false);
+
+      const blockText = blockTexts.join("");
+      state.pending.push(blockText);
+      if (slots.length === 0) return;
+      const revealed = state.incremental
+        ? resolveRevealedLength(blockText, state.committed)
+        : Number.POSITIVE_INFINITY;
+
+      let fresh = 0;
+      for (const slot of slots) {
+        if (slot.kind !== "text") {
+          if (slot.start >= revealed) fresh += 1;
+          continue;
+        }
+        let cursor = slot.start;
+        for (const unit of slot.units) {
+          if (cursor >= revealed && unit.trim().length > 0) fresh += 1;
+          cursor += unit.length;
+        }
+      }
+      const schedule = fresh > 0 ? planRevealSchedule(state, blockText, fresh) : undefined;
+      let revealIndex = 0;
+      const nextRevealDelay = () => {
+        const delay = schedule
+          ? schedule.start + revealIndex * schedule.interval - schedule.now
+          : 0;
+        revealIndex += 1;
+        return `${delay.toFixed(1)}ms`;
+      };
+      const nextRevealProperties = () => ({
+        "data-tcode-reveal": "new",
+        style: `--tcode-reveal-delay:${nextRevealDelay()}`,
+      });
+
+      const replacements = new Map<HastElementNode, Map<number, HastElementNode[]>>();
+      for (const slot of slots) {
+        if (slot.kind === "marker") {
+          mergeRevealProperties(
+            slot.node,
+            slot.start >= revealed
+              ? {
+                  "data-tcode-reveal-marker": "new",
+                  style: `--tcode-reveal-marker-delay:${nextRevealDelay()}`,
+                }
+              : { "data-tcode-reveal-marker": "settled" },
+          );
+          continue;
+        }
+        if (slot.kind === "element") {
+          mergeRevealProperties(
+            slot.node,
+            slot.start >= revealed ? nextRevealProperties() : { "data-tcode-reveal": "settled" },
+          );
+          continue;
+        }
+        let cursor = slot.start;
+        const out: HastElementNode[] = [];
+        for (const unit of slot.units) {
+          if (unit.trim().length === 0) {
+            out.push({ type: "text", value: unit });
+          } else {
+            out.push({
+              type: "element",
+              tagName: "span",
+              properties:
+                cursor >= revealed ? nextRevealProperties() : { "data-tcode-reveal": "settled" },
+              children: [{ type: "text", value: unit }],
+            });
+          }
+          cursor += unit.length;
+        }
+        if (out.length === 0) continue;
+        let perParent = replacements.get(slot.parent);
+        if (!perParent) {
+          perParent = new Map();
+          replacements.set(slot.parent, perParent);
+        }
+        perParent.set(slot.index, out);
+      }
+
+      for (const [parent, perParent] of replacements) {
+        const children = parent.children;
+        if (!children) continue;
+        const next: HastElementNode[] = [];
+        for (let index = 0; index < children.length; index += 1) {
+          const replacement = perParent.get(index);
+          const child = children[index];
+          if (replacement) next.push(...replacement);
+          else if (child !== undefined) next.push(child);
+        }
+        parent.children = next;
+      }
+    };
+  };
+  streamingRevealPluginSeq += 1;
+  Object.defineProperty(plugin, "name", {
+    value: `streamingRevealRehypePlugin$${streamingRevealPluginSeq}`,
+  });
+  return plugin;
+}
+
 const messageDefaultRemarkPlugins: PluggableList = Object.entries(defaultRemarkPlugins).map(
   ([name, plugin]) => {
     if (name !== "gfm") {
@@ -1158,12 +1529,26 @@ function MessageFileLink({ className, fileIconSrc, fileLink, onOpen }: MessageFi
   const { intl } = useTCodeIntl();
   const platform = usePlatform();
   const services = useOptionalServices();
-  const fileActions = useFileContextActions();
   const openInEditorContext = useWorkspaceOpenInEditorTarget({
     workspacePath: fileLink.workspacePath,
     workspaceIdentity: fileLink.workspaceIdentity,
     workspaceRemoteSessionId: fileLink.workspaceRemoteSessionId,
   });
+  const fileActions = useFileContextActions({
+    canOpenLocalFileManager: Boolean(platform.canOpenLocalFiles),
+    isRemoteWorkspace: openInEditorContext.isRemoteWorkspace,
+    remoteTarget: openInEditorContext.remoteTarget,
+    workspaceIdentity: fileLink.workspaceIdentity,
+  });
+  const revealTarget = useMemo(
+    () => ({
+      path: fileLink.path,
+      kind: (fileLink.pathKind === "directory" ? "directory" : "file") as "file" | "directory",
+    }),
+    [fileLink.path, fileLink.pathKind],
+  );
+  const canReveal = fileActions.canRevealInFileManager(revealTarget);
+  const fileManagerLabel = getFileManagerLabel(intl);
   const [editors, setEditors] = useState<EditorInfo[]>([]);
   const [editorsLoaded, setEditorsLoaded] = useState(false);
   const [loadingEditors, setLoadingEditors] = useState(false);
@@ -1259,6 +1644,12 @@ function MessageFileLink({ className, fileIconSrc, fileLink, onOpen }: MessageFi
         <ContextMenuItem onSelect={onOpen}>
           {intl.formatMessage({ id: "common.open" })}
         </ContextMenuItem>
+        {canReveal ? (
+          <ContextMenuItem onSelect={() => void fileActions.revealFileInFileManager(revealTarget)}>
+            <FolderOpenIcon className="size-4" />
+            {fileManagerLabel}
+          </ContextMenuItem>
+        ) : null}
         <ContextMenuSeparator />
         {selectedEditor ? (
           sortedEditors.map((editor) => (
@@ -1338,7 +1729,6 @@ export const messageResponsePropsAreEqual = (
   prevProps.children === nextProps.children &&
   prevProps.forceCodeWrap === nextProps.forceCodeWrap &&
   nextProps.streaming === prevProps.streaming &&
-  nextProps.streamingAnimationKey === prevProps.streamingAnimationKey &&
   nextProps.workspacePath === prevProps.workspacePath &&
   nextProps.relativeLinkBaseDirectory === prevProps.relativeLinkBaseDirectory &&
   nextProps.workspaceHomePath === prevProps.workspaceHomePath &&
@@ -1393,6 +1783,19 @@ export const MessageResponse = memo(
       [projectedCitationMarkdown],
     );
     const streamdownMode = resolveMessageStreamdownMode(renderStreaming);
+    // 逐词浮现：插件实例按消息挂一次，引用必须稳定，避免 Block 比较器触发整段重解析。
+    const revealStateRef = useRef(createStreamingRevealState());
+    const revealPreviousSourceRef = useRef("");
+    const revealPlugin = useMemo(() => createStreamingRevealPlugin(revealStateRef.current), []);
+    if (targetMarkdown !== revealPreviousSourceRef.current) {
+      revealStateRef.current.incremental =
+        renderStreaming &&
+        isIncrementalRevealSource(revealPreviousSourceRef.current, targetMarkdown);
+    }
+    useEffect(() => {
+      commitStreamingReveal(revealStateRef.current);
+      revealPreviousSourceRef.current = targetMarkdown;
+    });
     const messageRemarkPlugins = useMemo<PluggableList>(
       () => [
         // 显式传 remarkPlugins 会覆盖 Streamdown 默认插件；
@@ -1442,6 +1845,10 @@ export const MessageResponse = memo(
     const rehypePlugins = useMemo(
       () => resolveMessageRehypePlugins(relativeLinkBaseDirectory),
       [relativeLinkBaseDirectory],
+    );
+    const messageRehypePluginsWithReveal = useMemo<PluggableList>(
+      () => (renderStreaming ? [...rehypePlugins, revealPlugin] : rehypePlugins),
+      [rehypePlugins, renderStreaming, revealPlugin],
     );
     const streamdownRenderKey = useMemo(() => {
       return (
@@ -1692,11 +2099,10 @@ export const MessageResponse = memo(
           controls={STREAMDOWN_CONTROLS}
           // Streamdown 的 harden 插件会在自定义 a renderer 之前把 file:// 标成 [blocked]。
           // 这里先把 file URI 规整成本地路径 href，让后续 resolveMarkdownFileLink 统一走预览/文件树打开逻辑。
-          rehypePlugins={rehypePlugins}
+          rehypePlugins={messageRehypePluginsWithReveal}
           remarkPlugins={messageRemarkPlugins}
           shikiTheme={shikiTheme}
-          // markdown 正文流式淡入会在重渲染时让历史文本整段重新闪烁。
-          // 这里保留 streaming 解析模式，但彻底关闭 Streamdown/正文 rehype 动画。
+          // 这里保留 streaming 解析模式，但关闭 Streamdown 内置动画，由上面的 revealPlugin 负责逐词渐显。
           animated={false}
           isAnimating={false}
         >

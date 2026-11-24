@@ -10,6 +10,7 @@ import { normalizeAskUserQuestionInput, readAskUserQuestionInput } from "@/lib/a
 
 export type ToolCallPresentationFamily =
   | TCodeToolFamily
+  | "web-fetch"
   | "plan-guidance"
   | "switch-mode"
   | "explore"
@@ -83,6 +84,14 @@ function identityFromKnownToolName(
   const toolName = normalizeTCodeToolName(value);
   if (!toolName) {
     return null;
+  }
+  if (toolName === "WebFetch") {
+    return {
+      toolName,
+      family: "web-fetch",
+      source,
+      isLegacy: false,
+    };
   }
   const family = getTCodeToolFamilyForName(toolName);
   if (!family) {
@@ -173,10 +182,11 @@ function resolveLegacyKindFamily(kind: string): ToolCallPresentationFamily | nul
   if (/^(?:execute|run|exec|bash|shell|command|terminal)(?:_|$)/i.test(kind)) {
     return "shell";
   }
+  if (/^(?:web_fetch|webfetch)(?:_|$)/i.test(kind)) {
+    return "web-fetch";
+  }
   if (
-    /^(?:search|grep|find|fetch|web_search|web_fetch|webfetch|query|lookup|glob|list|ls|dir|tree)(?:_|$)/i.test(
-      kind,
-    )
+    /^(?:search|grep|find|fetch|web_search|query|lookup|glob|list|ls|dir|tree)(?:_|$)/i.test(kind)
   ) {
     return "search";
   }

@@ -3,8 +3,9 @@
   "compilerOptions": {
     "outDir": "out/preload",
     "rootDir": "src",
+    "tsBuildInfoFile": "./out/preload/tsconfig.preload.tsbuildinfo",
     "lib": ["es2025", "dom"]
   },
   "include": ["src/preload", "src/shared/armsRumBridgeForward.ts"],
-  "references": [{ "path": "../shared" }]
+  "references": [{ "path": "../shared" }, { "path": "./tsconfig.app-navigation.json" }]
 }

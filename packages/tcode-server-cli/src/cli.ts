@@ -1,16 +1,20 @@
 /* eslint-disable max-lines -- CLI 入口集中编排子命令分发与进程管理，oxfmt 换行后略超 400 行，拆分会割裂编排流程。 */
 import { fork } from "node:child_process";
-import { access, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, isAbsolute, join } from "node:path";
 import { TCODE_VERSION } from "@tcode/shared";
+import { prepareServerCredentialStorage } from "@tcode/shared/credential-security";
 import {
   controlRequestSchema,
   createStoppedServerStatus,
+  SERVER_CREDENTIAL_FORMAT,
+  SERVER_CREDENTIAL_FORMAT_ENV,
   serverStatusSchema,
   type ServerStatus,
 } from "./contracts.js";
 import { requestControl } from "./ipc/controlClient.js";
+import type { ServiceDescriptor } from "./platform/serviceManager.js";
 import {
   resolveCanonicalServerLayout,
   resolveServerLayout,
@@ -89,6 +93,12 @@ export async function runServerCli(
     const layout = ["serve", "status", "stop", "restart", "update", "uninstall"].includes(command)
       ? await resolveCanonicalServerLayout(parsed.layout.serverRoot)
       : parsed.layout;
+    if (["serve", "update"].includes(command) && parsed.argv.includes("--prepare-credentials")) {
+      // 在线更新先于 ensureDaemon；候选 Core 启动前也必须准备同一持久密钥。
+      await prepareServerCredentialStorage({
+        filePath: join(layout.dataBaseDir, ".tcode", "v2", "credentials.json"),
+      });
+    }
     switch (command) {
       case "serve":
         return await runServe(parsed.argv.slice(1), io, json, layout, runtimeOptions);
@@ -144,6 +154,7 @@ async function runServe(
   const daemonRequested = args.includes("--daemon");
   const supervisorProcess = args.includes("--supervisor");
   if (shouldRegisterService(daemonRequested, supervisorProcess)) {
+    const startupStartedAt = Date.now();
     const startupMode = daemonStartupMode();
     const legacyIdentityMigration =
       startupMode === "service" && (await hasLegacyServiceRegistration(layout));
@@ -173,9 +184,17 @@ async function runServe(
       await requestControl(layout.controlEndpoint, { command: "stop" });
       await waitForServerStopped(layout, stopBaselineUpdatedAt, true);
     }
+    const unreusedSupervisor =
+      existing &&
+      existing.state !== "ready" &&
+      existing.state !== "starting" &&
+      !(existing.state === "stop-failed" && existing.pid === null)
+        ? existing
+        : undefined;
     const baselineUpdatedAt = (await readPersistedStatus(layout))?.updatedAt ?? 0;
     let serviceStarted = false;
     let childEarlyExit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
+    let registeredServiceDescriptor: ServiceDescriptor | undefined;
     if (startupMode === "service") {
       const { createDaemonServiceDescriptor, registerService, serviceDescriptorPath } =
         await import("./platform/serviceManager.js");
@@ -193,6 +212,7 @@ async function runServe(
       // 注册失败必须向调用方返回真实错误；只有显式 opt-out 才允许 detached fallback。
       await registerService(descriptor, descriptorPath);
       serviceStarted = true;
+      registeredServiceDescriptor = descriptor;
     }
     if (!serviceStarted) {
       const child = fork(
@@ -218,18 +238,33 @@ async function runServe(
         childEarlyExit = { code, signal };
       });
     }
+    // 本次启动没有写过状态时，从残留的 supervisor 状态、启动失败记录与 service 状态补齐详情。
+    const readStartupFailureFacts = async (): Promise<string[]> => {
+      const facts: string[] = [];
+      if (unreusedSupervisor) {
+        facts.push(
+          `running supervisor: state=${unreusedSupervisor.state}${unreusedSupervisor.lastExitReason ? `, last exit: ${unreusedSupervisor.lastExitReason}` : ""}`,
+        );
+      }
+      const supervisorFailure = await readSupervisorStartupFailure(layout, startupStartedAt);
+      if (supervisorFailure) facts.push(`supervisor: ${supervisorFailure}`);
+      if (registeredServiceDescriptor) {
+        const { describeServiceState } = await import("./platform/serviceManager.js");
+        const serviceState = await describeServiceState(registeredServiceDescriptor);
+        if (serviceState) facts.push(`service: ${serviceState}`);
+      }
+      return facts;
+    };
     const started = await waitForPersistedStatus(
       layout,
       "ready",
       baselineUpdatedAt,
-      () => {
-        if (childEarlyExit) {
-          throw new Error(
-            `TCode Server daemon exited before ready (code=${childEarlyExit.code ?? "null"} signal=${childEarlyExit.signal ?? "none"}); check ${layout.statusFile} for details`,
-          );
-        }
-      },
+      () =>
+        childEarlyExit
+          ? `TCode Server daemon exited before ready (code=${childEarlyExit.code ?? "null"} signal=${childEarlyExit.signal ?? "none"})`
+          : undefined,
       serviceStarted,
+      readStartupFailureFacts,
     );
     if (json) stdout(io, started);
     else stdout(io, `TCode Server ${started.state} at ${started.host ?? ""}:${started.port ?? ""}`);
@@ -240,6 +275,10 @@ async function runServe(
   const daemon = supervisorProcess;
   const { Supervisor } = await import("./supervisor/supervisor.js");
   const serviceRegistered = supervisorProcess && isRegisteredServiceEntry(args);
+  const recordStartupFailure = async (error: unknown): Promise<never> => {
+    if (supervisorProcess) await recordSupervisorStartupFailure(layout, error);
+    throw error;
+  };
   let foregroundStopped: (() => void) | undefined;
   const supervisor = new Supervisor({
     layout,
@@ -264,6 +303,7 @@ async function runServe(
           execPath: runtimeNode,
           env: {
             ...inheritedEnv,
+            [SERVER_CREDENTIAL_FORMAT_ENV]: String(SERVER_CREDENTIAL_FORMAT),
             ...releaseWiring,
             ...(runtimeRoot ? { TCODE_SERVER_RUNTIME_ROOT: runtimeRoot } : {}),
           },
@@ -279,7 +319,7 @@ async function runServe(
       if (supervisorProcess) process.disconnect?.();
     },
   });
-  await supervisor.start();
+  await supervisor.start().catch(recordStartupFailure);
   let status: ServerStatus;
   try {
     status = await waitForSupervisorReady(supervisor);
@@ -457,9 +497,15 @@ async function waitForPersistedStatus(
   layout: ReturnType<typeof resolveServerLayout>,
   expectedState: "ready" | "stopped",
   minUpdatedAt = 0,
-  assertStillWaiting?: () => void,
+  readEarlyFailure?: () => string | undefined,
   expectedServiceRegistered?: boolean,
+  /** 本次启动没有写过状态时，失败详情改用这些事实；只在失败时调用。 */
+  readFailureFacts?: () => Promise<string[]>,
 ): Promise<ServerStatus> {
+  const describeFailureFacts = async (): Promise<string> => {
+    const facts = (await readFailureFacts?.().catch(() => [])) ?? [];
+    return facts.length > 0 ? ` (${facts.join("; ")})` : "";
+  };
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const status = await readPersistedStatus(layout);
@@ -470,10 +516,55 @@ async function waitForPersistedStatus(
         status.serviceRegistered === expectedServiceRegistered)
     )
       return status;
-    assertStillWaiting?.();
+    const earlyFailure = readEarlyFailure?.();
+    if (earlyFailure) {
+      const detail = await describeFailureFacts();
+      throw new Error(`${earlyFailure}${detail || `; check ${layout.statusFile} for details`}`);
+    }
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error(`Timed out waiting for Server ${expectedState}`);
+  const detail = await describeFailureFacts();
+  throw new Error(`Timed out waiting for Server ${expectedState}${detail}`);
+}
+
+// Supervisor 写出第一份状态前失败时的诊断记录。失败的实例不持有锁，不能写 status.json；
+// 记录只供发起 serve --daemon 的 CLI 带进错误详情，任何状态判断都不读它，写入失败不改变原错误。
+async function recordSupervisorStartupFailure(
+  layout: ReturnType<typeof resolveServerLayout>,
+  error: unknown,
+): Promise<void> {
+  const message = (error instanceof Error ? error.message : String(error)).trim().slice(0, 300);
+  const temporary = `${layout.supervisorStartupFailureFile}.${process.pid}.tmp`;
+  try {
+    await mkdir(layout.runDir, { recursive: true, mode: 0o700 });
+    await writeFile(
+      temporary,
+      `${JSON.stringify({ pid: process.pid, version: TCODE_VERSION, at: Date.now(), message })}\n`,
+      { encoding: "utf8", mode: 0o600 },
+    );
+    await rename(temporary, layout.supervisorStartupFailureFile);
+  } catch {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
+}
+
+/** 读取 at 不早于 since 的失败记录；本次启动之前留下的记录不能冒充本次原因。 */
+async function readSupervisorStartupFailure(
+  layout: ReturnType<typeof resolveServerLayout>,
+  since: number,
+): Promise<string | undefined> {
+  try {
+    const record = JSON.parse(await readFile(layout.supervisorStartupFailureFile, "utf8")) as {
+      at?: unknown;
+      message?: unknown;
+    };
+    if (typeof record.at !== "number" || record.at < since) return undefined;
+    return typeof record.message === "string" && record.message.trim()
+      ? record.message.trim()
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function waitForSupervisorReady(supervisor: {

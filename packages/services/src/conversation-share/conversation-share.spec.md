@@ -105,3 +105,15 @@ Renderer 收到导入意图时冻结目标目录和所选项目；若当前是�
 分享弹层的访问权限默认选中「仅自己可见」（`private`），用户要让同事访问时再显式改选「拥有链接的人都可查看」或「拥有链接的人可导入并继续」。选择按任务记住：同一任务再次打开保持上次的选择，换到另一个任务回到默认值。默认值的唯一来源是 `DEFAULT_CONVERSATION_SHARE_ACCESS_MODE`（`packages/ui/src/store/conversationShareSelectionStore.ts`）；发布前仍须勾选披露确认。
 
 验收：`packages/ui/test/conversationShareSelectionStore.test.ts` 覆盖新任务默认私有、同一任务记住改选、另一个任务回到默认值。
+
+## 7. 分享有效期、来源会话与设备自助管理（对接 Hub `0.3.2`）
+
+1. **能力协商与有效期（`ttlOptions` / `ttl_ms`）**：
+   - `GET /api/v1/shares/capabilities` 返回可选正整数 `min_ttl_ms` / `max_ttl_ms`。`resolveConversationShareTtlOptions` 仅在 `min_ttl_ms <= ttl_ms <= max_ttl_ms` 成立时输出 `ttlOptions`，候选由标准预设与默认 `ttl_ms` 并集排序组成；条件不成立时不向 UI 返回 `ttlOptions`。
+   - `POST /api/v1/shares/preparations` 仅附带可选正整数 `ttl_ms` 与不透明 `source_session_id`（不附带任何宿主路径）；同一 `client_request_id` 重试由客户端及 Mock 核对 `ttl_ms` 与 `source_session_id` 一致性。
+2. **设备自助管理与已撤销语义**：
+   - 仅使用本机设备 Bearer 令牌（`resolveRuntimeTCodeEndpointOrigin()`），不要求账号或登录；服务端及客户端均**禁止**对可选 string 字段（`source_session_id`、`next_cursor`）发送或期待 `null`（无值省略键）。
+   - 接口映射：`listManagedShares({ cursor? })` 调 `GET /api/v1/shares/mine?limit=20&cursor=...`；`revokeManagedShare(shareId)` 调 `POST /api/v1/shares/mine/:shareId/revoke`；`restoreManagedShare(shareId)` 调 `POST /api/v1/shares/mine/:shareId/restore`；`deleteManagedShare(shareId)` 调 `DELETE /api/v1/shares/mine/:shareId`。
+   - 对已撤销分享的 `GET /preview`、`POST /continuation` 及附件下载返回 `HTTP 410 / code: 3218`，统一映射为 `reason: "revoked"`。
+3. **过滤与兼容**：
+   - 公开投影过滤受管 worktree 系统的 `worktreeCreated` marker 行；导入遇到不可读消息行（`UnreadableConversationRow`）计入 `skippedUnsupportedRows` 提示；`formatImportedShareSessionTitle` 支持 5 种应用语言。

@@ -15,6 +15,7 @@ import type {
   BrowserWebmRecorderFactory,
   BrowserWebmRecorderSession,
 } from "./browserVideoRecorder.js";
+import { isAllowedRecorderNavigationUrl } from "./electronBrowserWebmRecorderNavigation.js";
 
 const RECORDER_PORT_CHANNEL = "tcode-browser-video-recorder:port";
 const RECORDER_START_TIMEOUT_MS = 15_000;
@@ -267,6 +268,14 @@ function clearDisplayMediaHandler(recorderSession: Session): void {
   }
 }
 
+function clearPermissionRequestHandler(recorderSession: Session): void {
+  try {
+    recorderSession.setPermissionRequestHandler(null);
+  } catch {
+    // session 可能已随 renderer 销毁；清理失败不影响后续录制隔离。
+  }
+}
+
 /**
  * 使用 Electron 自带 Chromium 捕获指定 IAB WebFrameMain，并把 MediaRecorder 的 WebM 分片
  * 顺序写入主进程临时文件。这里不启动外部进程，也不读取 PATH。
@@ -284,6 +293,10 @@ export async function createElectronBrowserWebmRecorder(
   );
 
   const recorderSession = session.fromPartition(`tcode-browser-video-recorder-${randomUUID()}`);
+  // 录制隔离会话仅用于本地离屏帧捕获，一律拒绝权限请求。
+  recorderSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
   const recorderWindow = new BrowserWindow({
     show: false,
     width: Math.max(1, input.viewport.width),
@@ -299,6 +312,13 @@ export async function createElectronBrowserWebmRecorder(
     },
   });
   recorderWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // 禁止离屏录制页跳转到临时 HTML 以外的地址，防止意外脚本导航突破隔离边界。
+  const onWillNavigate = (event: Electron.Event, url: string): void => {
+    if (isAllowedRecorderNavigationUrl(url, recorderDocumentPath)) return;
+    event.preventDefault();
+    debug?.(`[browser-recording] blocked unexpected recorder navigation: ${url}`);
+  };
+  recorderWindow.webContents.on("will-navigate", onWillNavigate);
 
   const { port1: mainPort, port2: rendererPort } = new MessageChannelMain();
   const ready = deferred<void>();
@@ -400,6 +420,8 @@ export async function createElectronBrowserWebmRecorder(
     closePort(mainPort);
     closePort(rendererPort);
     clearDisplayMediaHandler(recorderSession);
+    clearPermissionRequestHandler(recorderSession);
+    recorderWindow.webContents.removeListener("will-navigate", onWillNavigate);
     recorderWindow.webContents.removeListener("render-process-gone", onRendererGone);
     recorderWindow.webContents.removeListener("console-message", onConsoleMessage);
     closeWindow(recorderWindow);

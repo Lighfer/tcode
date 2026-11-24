@@ -1,5 +1,5 @@
 import { readPluginDescriptionManifest } from "./description-manifest.js";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -45,6 +45,7 @@ import {
   buildHubMarketplaceRuntimeHeaders,
 } from "./hub-marketplace.js";
 import { enumeratePluginComponents, type PluginComponentGroup } from "./plugin-components.js";
+import { normalizeAuthorValue, parseEntryStoreListing } from "./marketplace-metadata.js";
 import {
   computeInstalledPluginIntegrity,
   INSTALLED_INTEGRITY_VERSION,
@@ -61,8 +62,8 @@ import {
 import { applyNetworkEgressEnv } from "../network/subprocess-env.js";
 import { createNodeWebFetchHttpClientAdapter } from "../http/index.js";
 import {
-  clearCdnOfficialMarketplacePartitionSync,
-  rebuildOfficialMarketplaceSync,
+  clearCdnOfficialMarketplacePartition,
+  rebuildOfficialMarketplace,
 } from "./official-marketplace.js";
 import {
   isZipPluginUrlSource,
@@ -72,6 +73,8 @@ import {
 import {
   activateDirectoryAtomically,
   recoverAtomicTargetSync,
+  readStandaloneAtomicFile,
+  resolveAtomicReadPath,
   writeFileAtomically,
   type AtomicDirectoryActivation,
 } from "./atomic-directory.js";
@@ -368,7 +371,9 @@ export function loadKnownMarketplacesSync(storageRoot: string): KnownMarketplace
   return [];
 }
 
-export function ensureDefaultPluginMarketplaces(storageRoot: string): KnownMarketplaceRecord[] {
+export async function ensureDefaultPluginMarketplaces(
+  storageRoot: string,
+): Promise<KnownMarketplaceRecord[]> {
   const known = loadKnownMarketplacesSync(storageRoot);
   const now = new Date().toISOString();
   let next = [...known];
@@ -405,10 +410,11 @@ export function ensureDefaultPluginMarketplaces(storageRoot: string): KnownMarke
   next = hub.records;
   changed ||= hub.changed;
 
-  // leftover CDN 分片必须在登记官方 known record 时清掉，否则公开目录仍会混入 Z.ai 清单。
-  clearCdnOfficialMarketplacePartitionSync(storageRoot);
+  // leftover CDN 分片必须在登记官方 known record 时清掉，否则公开目录仍会混入旧清单。
+  await clearCdnOfficialMarketplacePartition(storageRoot);
   if (changed) {
-    writeKnownMarketplacesSync(storageRoot, next);
+    // 热查询不持锁，首次登记也必须发布完整一代，不能让读者看见半份 JSON。
+    await writeKnownMarketplaces(storageRoot, next);
     return next;
   }
   return known;
@@ -433,7 +439,7 @@ export async function ensureMarketplaceManifestAvailable(input: {
   storageRoot: string;
 }): Promise<KnownMarketplaceRecord | null> {
   throwIfPluginOperationAborted(input.signal);
-  ensureDefaultPluginMarketplaces(input.storageRoot);
+  await ensureDefaultPluginMarketplaces(input.storageRoot);
   if (loadMarketplaceManifestSync(input.storageRoot, input.marketplace)) {
     return (
       loadKnownMarketplacesSync(input.storageRoot).find(
@@ -522,7 +528,7 @@ export async function addMarketplace(input: {
     parseRequiredMarketplaceManifest(enrichedRaw);
     const persistedManifest =
       loaded.manifest.name === TCODE_OFFICIAL_PLUGIN_MARKETPLACE
-        ? parseRequiredMarketplaceManifest(rebuildOfficialMarketplaceSync(input.storageRoot))
+        ? parseRequiredMarketplaceManifest(await rebuildOfficialMarketplace(input.storageRoot))
         : loaded.manifest;
     // 旧流程先删 marketplace target 再复制 source，刷新失败会丢失最后成功快照。
     // source tree 与规范 manifest 在同一 staging 目录准备完毕后一次 rename 激活。
@@ -764,7 +770,7 @@ export async function updateMarketplace(input: {
   signal?: AbortSignal;
   storageRoot: string;
 }): Promise<KnownMarketplaceRecord[]> {
-  ensureDefaultPluginMarketplaces(input.storageRoot);
+  await ensureDefaultPluginMarketplaces(input.storageRoot);
   const known = loadKnownMarketplacesSync(input.storageRoot);
   const selected = input.marketplace
     ? known.filter((record) => record.id === input.marketplace)
@@ -886,6 +892,38 @@ export function inspectInstalledPluginRecords(storageRoot: string): {
   return { records: trusted, rejected };
 }
 
+export async function listInstalledPluginRecordsAsync(
+  storageRoot: string,
+): Promise<InstalledPluginRecord[]> {
+  return (await inspectInstalledPluginRecordsAsync(storageRoot)).records;
+}
+
+/** `inspectInstalledPluginRecords` 的非阻塞版本，供异步插件发现与完整性诊断共用。 */
+export async function inspectInstalledPluginRecordsAsync(storageRoot: string): Promise<{
+  records: InstalledPluginRecord[];
+  rejected: RejectedInstalledPluginRecord[];
+}> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readStandaloneAtomicFile(join(storageRoot, INSTALLED_PLUGINS_FILE)));
+  } catch {
+    parsed = undefined;
+  }
+  const state = normalizeInstalledPluginsState(parsed);
+  const resolvedRoots = new Map<InstalledPluginRecord, string>();
+  await Promise.all(
+    state.plugins.map(async (record) => {
+      resolvedRoots.set(record, await resolveInstalledPluginRootAsync(storageRoot, record));
+    }),
+  );
+  const { trusted, rejected } = partitionInstalledRecords(
+    state,
+    state.plugins,
+    (record) => resolvedRoots.get(record)!,
+  );
+  return { records: trusted, rejected };
+}
+
 function partitionStoredRecords(
   storageRoot: string,
   state: InstalledPluginsState,
@@ -903,6 +941,16 @@ export function resolveInstalledPluginRoot(
     record.installPath ||
     getPluginCacheDir(storageRoot, record.marketplace, record.name, record.version);
   return recoverAtomicTargetSync(root);
+}
+
+export async function resolveInstalledPluginRootAsync(
+  storageRoot: string,
+  record: InstalledPluginRecord,
+): Promise<string> {
+  const root =
+    record.installPath ||
+    getPluginCacheDir(storageRoot, record.marketplace, record.name, record.version);
+  return resolveAtomicReadPath(root);
 }
 
 export async function installMarketplacePlugin(input: {
@@ -1071,12 +1119,12 @@ export async function validateMarketplacePlugin(input: {
       storageRoot: input.storageRoot,
     });
     diagnostics.push(
-      ...validatePluginRoot({
+      ...(await validatePluginRoot({
         entry: plugin,
         marketplace: input.marketplace,
         rootPath: resolved.path,
         storageRoot: input.storageRoot,
-      }),
+      })),
     );
   } catch (error) {
     diagnostics.push(toValidationDiagnostic(error, `${input.name}@${input.marketplace}`));
@@ -1111,7 +1159,7 @@ export async function describeMarketplacePlugin(input: {
   if (installedRecord) {
     const rootPath = resolveInstalledPluginRoot(input.storageRoot, installedRecord);
     if (directoryExists(rootPath)) {
-      const read = readComponentsAtRoot({
+      const read = await readComponentsAtRoot({
         diagnostics,
         marketplace: input.marketplace,
         rootPath,
@@ -1163,7 +1211,7 @@ export async function describeMarketplacePlugin(input: {
       marketplace: input.marketplace,
       storageRoot: input.storageRoot,
     });
-    const read = readComponentsAtRoot({
+    const read = await readComponentsAtRoot({
       diagnostics,
       entry,
       marketplace: input.marketplace,
@@ -1183,12 +1231,12 @@ export async function describeMarketplacePlugin(input: {
 }
 
 /** 读插件根目录的 manifest（失败按 null 降级），再交给纯枚举器列出组件名称+描述。 */
-function readComponentsAtRoot(input: {
+async function readComponentsAtRoot(input: {
   diagnostics: PluginValidationDiagnostic[];
   entry?: PluginMarketplaceEntry;
   marketplace: string;
   rootPath: string;
-}): { components: PluginComponentGroup[]; metadata?: PluginManifestDisplayMetadata } {
+}): Promise<{ components: PluginComponentGroup[]; metadata?: PluginManifestDisplayMetadata }> {
   let loadedManifest: { manifest: PluginManifest; manifestPath?: string } | null = null;
   try {
     loadedManifest = readPluginManifestFromRoot(
@@ -1209,10 +1257,14 @@ function readComponentsAtRoot(input: {
         source: "cache" as const,
       }
     : undefined;
-  const components = enumeratePluginComponents(input.rootPath, loadedManifest?.manifest ?? null, {
-    diagnostics: input.diagnostics as PluginDiagnostic[],
-    ...(loaded ? { loaded } : {}),
-  });
+  const components = await enumeratePluginComponents(
+    input.rootPath,
+    loadedManifest?.manifest ?? null,
+    {
+      diagnostics: input.diagnostics as PluginDiagnostic[],
+      ...(loaded ? { loaded } : {}),
+    },
+  );
   const metadata = loadedManifest ? toManifestDisplayMetadata(loadedManifest.manifest) : undefined;
   return { components, ...(metadata ? { metadata } : {}) };
 }
@@ -1313,12 +1365,12 @@ export async function validateMarketplaceSource(input: {
           storageRoot: input.storageRoot,
         });
         diagnostics.push(
-          ...validatePluginRoot({
+          ...(await validatePluginRoot({
             entry,
             marketplace: loaded.manifest.name,
             rootPath: resolved.path,
             storageRoot: input.storageRoot,
-          }),
+          })),
         );
       } catch (error) {
         diagnostics.push(toValidationDiagnostic(error, `${entry.name}@${loaded.manifest.name}`));
@@ -1365,7 +1417,7 @@ export async function validateLocalPluginPath(input: {
     ? resolved
     : resolveManifestRootFromFile(resolved);
   if (findMarketplaceManifestPath(rootPath)) {
-    return validateMarketplaceSource({
+    return await validateMarketplaceSource({
       signal: input.signal,
       source: { source: "directory", path: rootPath },
       storageRoot: input.storageRoot,
@@ -1398,7 +1450,7 @@ export async function validateLocalPluginPath(input: {
   }
   // 本地目录没有 marketplace 条目：用 manifest 自己的 name 合成一个 strict 条目，
   // 让 validatePluginRoot 走与已安装插件完全相同的 manifest/MCP 校验。
-  return validatePluginRoot({
+  return await validatePluginRoot({
     entry: { name: name || basename(rootPath), raw: {} },
     marketplace: "inline",
     rootPath,
@@ -1864,6 +1916,8 @@ function createManifestFromMarketplaceEntry(
   delete raw.examplePrompts;
   delete raw.examplePrompts_i18n;
   delete raw.requiresPaidPlan;
+  // 扩展摘要也是目录层的信息，不是清单的 extension 键。
+  delete raw.extensionSummary;
   return {
     ...raw,
     name: entry.name,
@@ -2252,26 +2306,6 @@ async function writeKnownMarketplaces(
   });
 }
 
-function writeKnownMarketplacesSync(
-  storageRoot: string,
-  marketplaces: KnownMarketplaceRecord[],
-): void {
-  const path = join(storageRoot, KNOWN_MARKETPLACES_FILE);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    `${JSON.stringify(
-      {
-        version: 1,
-        marketplaces,
-      },
-      null,
-      2,
-    )}\n`,
-    "utf8",
-  );
-}
-
 function defaultMarketplaceSourceFromString(source: string): MarketplaceSource {
   const trimmed = source.trim();
   if (/^[^/]+\/[^/]+(?:[#@].+)?$/u.test(trimmed) && !trimmed.includes(":")) {
@@ -2375,88 +2409,12 @@ function normalizeMarketplaceManifest(
   };
 }
 
-/**
- * 从目录条目解析可选的商店展示信息。兼容字符串或对象形式的 author、i18n map 和多值字段；
- * 解析不到有效内容时返回 undefined，避免给每个条目挂空对象。
- */
-export function parseEntryStoreListing(
-  entry: Record<string, unknown>,
-): PluginStoreListing | undefined {
-  const readString = (key: string): string | undefined => {
-    const value = entry[key];
-    return typeof value === "string" && value.trim().length > 0 ? value : undefined;
-  };
-  const readStringMap = (key: string): Record<string, string> | undefined => {
-    const value = entry[key];
-    if (!isRecord(value)) return undefined;
-    const map: Record<string, string> = {};
-    for (const [locale, text] of Object.entries(value)) {
-      if (typeof text === "string") map[locale] = text;
-    }
-    return Object.keys(map).length > 0 ? map : undefined;
-  };
-  const readStringListMap = (key: string): Record<string, string[]> | undefined => {
-    const value = entry[key];
-    if (!isRecord(value)) return undefined;
-    const map: Record<string, string[]> = {};
-    for (const [locale, list] of Object.entries(value)) {
-      if (!Array.isArray(list)) continue;
-      const items = list.filter((item): item is string => typeof item === "string");
-      if (items.length > 0) map[locale] = items;
-    }
-    return Object.keys(map).length > 0 ? map : undefined;
-  };
-
-  const listing: PluginStoreListing = {};
-  const displayName = readString("displayName");
-  if (displayName) listing.displayName = displayName;
-  const displayNameI18n = readStringMap("displayName_i18n");
-  if (displayNameI18n) listing.displayNameI18n = displayNameI18n;
-  const descriptionI18n = readStringMap("description_i18n");
-  if (descriptionI18n) listing.descriptionI18n = descriptionI18n;
-  for (const key of [
-    "icon",
-    "category",
-    "homepage",
-    "privacyPolicy",
-    "termsOfService",
-    "heroImage",
-  ] as const) {
-    const value = readString(key);
-    if (value) listing[key] = value;
-  }
-  const author = normalizeAuthorValue(entry.author);
-  if (author?.name) listing.author = author.name;
-  if (author?.url) listing.authorUrl = author.url;
-  const examplePrompts = Array.isArray(entry.examplePrompts)
-    ? entry.examplePrompts.filter(
-        (item): item is string => typeof item === "string" && item.trim().length > 0,
-      )
-    : undefined;
-  if (examplePrompts && examplePrompts.length > 0) listing.examplePrompts = examplePrompts;
-  const examplePromptsI18n = readStringListMap("examplePrompts_i18n");
-  if (examplePromptsI18n) listing.examplePromptsI18n = examplePromptsI18n;
-  // 付费套餐提示只认显式布尔 true；字符串 "true"、1 等歧义写法一律按无需套餐处理，
-  // 避免目录写错就给免费插件挂上付费提示。
-  if (entry.requiresPaidPlan === true) listing.requiresPaidPlan = true;
-  return Object.keys(listing).length > 0 ? listing : undefined;
-}
-
-/** author 字段兼容 string 与 {name,url}（plugin.json 与目录条目共用此规则）。 */
-export function normalizeAuthorValue(value: unknown): { name?: string; url?: string } | undefined {
-  if (typeof value === "string") {
-    const name = value.trim();
-    return name.length > 0 ? { name } : undefined;
-  }
-  if (!isRecord(value)) return undefined;
-  const name = typeof value.name === "string" ? value.name.trim() : "";
-  const url = typeof value.url === "string" ? value.url.trim() : "";
-  if (!name && !url) return undefined;
-  return {
-    ...(name ? { name } : {}),
-    ...(url ? { url } : {}),
-  };
-}
+export {
+  normalizeAuthorValue,
+  parseEntryExtensionSummary,
+  parseEntryStoreListing,
+  type PluginExtensionSummary,
+} from "./marketplace-metadata.js";
 
 function normalizeDependencyRef(value: unknown): string | null {
   if (typeof value === "string") return value.replace(/@\^[^@]*$/u, "");
@@ -2543,12 +2501,12 @@ function readPluginManifestFromRoot(
   return null;
 }
 
-function validatePluginRoot(input: {
+async function validatePluginRoot(input: {
   entry: PluginMarketplaceEntry;
   marketplace: string;
   rootPath: string;
   storageRoot: string;
-}): PluginValidationDiagnostic[] {
+}): Promise<PluginValidationDiagnostic[]> {
   const diagnostics: PluginValidationDiagnostic[] = [];
   const pluginId = `${input.entry.name}@${input.marketplace}`;
   let loadedManifest: { manifest: PluginManifest; manifestPath?: string } | null = null;
@@ -2593,7 +2551,7 @@ function validatePluginRoot(input: {
     pluginId,
     source: "cache",
   });
-  pushMcpValidationDiagnostics({
+  await pushMcpValidationDiagnostics({
     diagnostics,
     manifest: loadedManifest.manifest,
     manifestPath,
@@ -2645,7 +2603,7 @@ function pushManifestCompatibilityDiagnostics(input: {
   }
 }
 
-function pushMcpValidationDiagnostics(input: {
+async function pushMcpValidationDiagnostics(input: {
   diagnostics: PluginValidationDiagnostic[];
   manifest: PluginManifest;
   manifestPath: string;
@@ -2653,7 +2611,7 @@ function pushMcpValidationDiagnostics(input: {
   pluginId: string;
   rootPath: string;
   storageRoot: string;
-}): void {
+}): Promise<void> {
   const diagnostics = input.diagnostics as PluginDiagnostic[];
   const loaded = {
     id: input.pluginId,
@@ -2663,7 +2621,7 @@ function pushMcpValidationDiagnostics(input: {
     rootPath: input.rootPath,
     source: "cache" as const,
   };
-  const definitions = loadPluginMcpServerDefinitions({ diagnostics, loaded });
+  const definitions = await loadPluginMcpServerDefinitions({ diagnostics, loaded });
   resolvePluginMcpServers({
     dataPath: join(input.storageRoot, "data", sanitizePluginId(input.pluginId)),
     definitions,
@@ -2965,7 +2923,7 @@ async function writeJsonFile(path: string, value: unknown): Promise<void> {
 }
 
 export function getPluginDataDir(storageRoot: string, pluginId: string): string {
-  // 与 NodePluginAdapter.discoverPluginsSync 的 dataPath 解析保持一致：<storageRoot>/data/<sanitized-id>。
+  // 与 NodePluginAdapter.discoverPlugins 的 dataPath 解析保持一致：<storageRoot>/data/<sanitized-id>。
   return join(storageRoot, "data", sanitizePluginId(pluginId));
 }
 

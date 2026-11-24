@@ -20,8 +20,8 @@ import {
 } from "./conversationSharePreviewClient.js";
 import { resolveShareHeaderView, type ShareHeaderView } from "./shareHeaderLayout.js";
 
-type ConversationShareLandingLocale = "zh-CN" | "en-US";
-type ConversationShareLandingState =
+export type ConversationShareLandingLocale = "zh-CN" | "en-US";
+export type ConversationShareLandingState =
   | { kind: "loading" }
   | { kind: "login_required" }
   | { kind: "ready"; preview: ConversationSharePreview }
@@ -50,6 +50,9 @@ interface Copy {
   authorizationDescription: string;
   expiredTitle: string;
   expiredDescription: string;
+  revokedTitle: string;
+  revokedDescription: string;
+  manageShares: string;
   notFoundTitle: string;
   notFoundDescription: string;
   notFoundAccessHint: string;
@@ -82,6 +85,9 @@ const COPY: Record<ConversationShareLandingLocale, Copy> = {
       "私有分享只允许发布它的设备访问。请在发布设备的 TCode 中打开，或请分享者提供公开链接。",
     expiredTitle: "分享已过期",
     expiredDescription: "这个分享链接已经过期，请让分享者重新生成链接。",
+    revokedTitle: "分享已撤销",
+    revokedDescription: "分享者已撤销这个链接。如需查看，请让分享者重新分享。",
+    manageShares: "管理我的分享",
     notFoundTitle: "找不到分享内容",
     notFoundDescription: "链接可能无效、分享已被移除，或当前访问者无法查看。",
     notFoundAccessHint:
@@ -112,6 +118,9 @@ const COPY: Record<ConversationShareLandingLocale, Copy> = {
       "Private shares are available only on the device that published them. Open it in TCode on that device, or ask the author for a public link.",
     expiredTitle: "Share expired",
     expiredDescription: "This share link has expired. Ask the author to create a new one.",
+    revokedTitle: "Share revoked",
+    revokedDescription: "The author revoked this link. Ask them to share it again.",
+    manageShares: "Manage my shares",
     notFoundTitle: "Share not found",
     notFoundDescription:
       "The link may be invalid, the share may have been removed, or this visitor may not have access.",
@@ -159,7 +168,7 @@ const SHARE_CONTINUE_COMPACT_CLASS =
 const SHARE_THEME_TOGGLE_CLASS =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused";
 
-function ShareThemeToggle({
+export function ShareThemeToggle({
   theme,
   copy,
   onThemeChange,
@@ -185,6 +194,11 @@ function ShareThemeToggle({
       <Icon className="size-4" aria-hidden="true" />
     </button>
   );
+}
+
+/** TCode 分享页与管理页共用的纯文本品牌标识。 */
+export function ShareBrandMark() {
+  return <span data-share-brand-wordmark="true">TCode</span>;
 }
 
 function ShareContentRail({
@@ -230,12 +244,15 @@ export function ConversationShareLandingPage({
   locale,
   theme,
   onThemeChange,
+  manageHref,
 }: {
   shareCode: string;
   preview: ConversationSharePreview;
   locale?: ConversationShareLandingLocale;
   theme?: Theme;
   onThemeChange?: (theme: Theme) => void;
+  /** 具备访问凭据时展示「管理我的分享」链接；不改变顶部栏连续几何轨道。 */
+  manageHref?: string;
 }) {
   const resolvedLocale = localeOf(locale);
   const copy = COPY[resolvedLocale];
@@ -491,6 +508,15 @@ export function ConversationShareLandingPage({
               // 「2026年9月3日 11:55 · 1 artifact」这种中英混排。
               <span aria-label={artifactCountLabel}>· {artifactCountLabel}</span>
             ) : null}
+            {manageHref ? (
+              <a
+                data-share-manage-link="true"
+                className="ml-auto text-brand underline-offset-2 hover:underline"
+                href={manageHref}
+              >
+                {copy.manageShares}
+              </a>
+            ) : null}
           </div>
         </ShareContentInset>
         {importLink && showContinueHelp ? (
@@ -548,28 +574,37 @@ export function ConversationShareLandingStatus({
   state,
   locale,
   onRetry,
+  loginCopy,
 }: {
   state: Exclude<ConversationShareLandingState, { kind: "ready" }>;
   locale?: ConversationShareLandingLocale;
   onRetry?: () => void;
+  /** 管理页复用同一状态卡片，在无云账户/401 时展示本地化说明。 */
+  loginCopy?: { title: string; description: string };
 }) {
   const copy = COPY[localeOf(locale)];
+  const authContent = loginCopy ?? {
+    title: copy.authorizationTitle,
+    description: copy.authorizationDescription,
+  };
   const content =
     state.kind === "loading"
       ? { title: copy.loading, description: copy.loadingDescription }
       : state.kind === "login_required"
-        ? { title: copy.authorizationTitle, description: copy.authorizationDescription }
+        ? authContent
         : state.error === "expired"
           ? { title: copy.expiredTitle, description: copy.expiredDescription }
-          : state.error === "not_found"
-            ? { title: copy.notFoundTitle, description: copy.notFoundDescription }
-            : state.error === "unsupported_schema_version"
-              ? { title: copy.outdatedTitle, description: copy.outdatedDescription }
-              : state.error === "invalid_contract"
-                ? { title: copy.invalidTitle, description: copy.invalidDescription }
-                : state.error === "authentication_required"
-                  ? { title: copy.authorizationTitle, description: copy.authorizationDescription }
-                  : { title: copy.networkTitle, description: copy.networkDescription };
+          : state.error === "revoked"
+            ? { title: copy.revokedTitle, description: copy.revokedDescription }
+            : state.error === "not_found"
+              ? { title: copy.notFoundTitle, description: copy.notFoundDescription }
+              : state.error === "unsupported_schema_version"
+                ? { title: copy.outdatedTitle, description: copy.outdatedDescription }
+                : state.error === "invalid_contract"
+                  ? { title: copy.invalidTitle, description: copy.invalidDescription }
+                  : state.error === "authentication_required"
+                    ? authContent
+                    : { title: copy.networkTitle, description: copy.networkDescription };
   const requiresAuthorization =
     state.kind === "login_required" ||
     (state.kind === "error" && state.error === "authentication_required");
@@ -577,7 +612,7 @@ export function ConversationShareLandingStatus({
   /**
    * 只在「重发同一个请求有可能得到不同结果」时给重试。
    *
-   * 缺少发布设备凭据时，重发相同未授权请求结果不变；已过期不会自己变回未过期；载荷版本
+   * 缺少发布设备凭据时，重发相同未授权请求结果不变；已过期或已撤销不会自己恢复；载荷版本
    * 高于本 build 得升级客户端。这几种给重试等于给一个必然无效的动作。
    */
   const canRetry =
@@ -586,7 +621,9 @@ export function ConversationShareLandingStatus({
     !requiresAuthorization &&
     !(
       state.kind === "error" &&
-      (state.error === "expired" || state.error === "unsupported_schema_version")
+      (state.error === "expired" ||
+        state.error === "revoked" ||
+        state.error === "unsupported_schema_version")
     );
   return (
     <main className="flex h-full min-h-0 items-center justify-center overflow-y-auto bg-background px-4 py-8 text-foreground">
@@ -623,6 +660,7 @@ export function ConversationShareLandingLoader({
   onLogout,
   locale,
   theme,
+  manageHref,
 }: {
   shareCode: string;
   client: {
@@ -632,6 +670,7 @@ export function ConversationShareLandingLoader({
   onLogout?: () => void;
   locale?: ConversationShareLandingLocale;
   theme?: Theme;
+  manageHref?: string;
 }) {
   const [state, setState] = useState<ConversationShareLandingState>({ kind: "loading" });
   const [activeTheme, setActiveTheme] = useState<Theme>(theme ?? "zai-light");
@@ -678,6 +717,7 @@ export function ConversationShareLandingLoader({
         locale={locale}
         theme={activeTheme}
         onThemeChange={handleThemeChange}
+        manageHref={getAccessToken?.() ? manageHref : undefined}
       />
     );
   return (

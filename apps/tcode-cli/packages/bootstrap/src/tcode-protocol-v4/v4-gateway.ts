@@ -1,9 +1,13 @@
 import { resolveQueryRowTarget } from "./gateway-command-context.js";
 import { toShareStatFault } from "./gateway-attachment-fault.js";
+import { GatewayBinaryReadCache } from "./v4-gateway-binary-cache.js";
 import { V4CommandNotImplementedError, V4CommandNoopError } from "./gateway-command-errors.js";
 export { V4CommandNotImplementedError, V4CommandNoopError } from "./gateway-command-errors.js";
 import { toRuntimeTurnId, rowTargetActionForCommand } from "./gateway-command-context.js";
-import { runSessionInitializationFlight } from "./session-initialization-flight.js";
+import {
+  dispatchColdSessionReady,
+  runSessionInitializationFlight,
+} from "./session-initialization-flight.js";
 import { WORKFLOW_RUN_EVENTS_PAGE_LIMITS } from "@tcode/shared/tcode-protocol-v4";
 import type {
   DynamicWorkflowRunArtifactItemsResult,
@@ -37,7 +41,7 @@ import type {
   TurnId,
 } from "@tcode/contracts";
 import type { ConversationSnapshot } from "@tcode/shared/tcode-protocol-v4";
-import { SessionEventType } from "@tcode/contracts";
+import { SessionEventType, slimRetainedModelRequest } from "@tcode/contracts";
 import type { TCodeWorkspaceRef } from "@tcode/shared";
 import { extractMarkdownArtifactImageRefs } from "@tcode/shared";
 import type {
@@ -132,7 +136,7 @@ import {
 import { AttachmentUploadRegistry } from "./attachment-upload-registry.js";
 import {
   ColdSessionResumeCoordinator,
-  createColdSessionReadyOperation,
+  collectHydrationReplayEvents,
   type ColdSessionResumeOutcome,
 } from "./cold-session-resume.js";
 import { CommandInbox } from "./command-inbox.js";
@@ -170,28 +174,6 @@ interface PersistedEventsLoadResult {
 
 type V4GatewayErrorContext = Record<string, unknown>;
 
-/**
- * 一条已读回的**整份字节**，供分块读取复用。
- *
- * 两个家族共用这张表：已发送附件的预览（`attachmentRead`）与 dwf 用户面产物的字节
- * （`workflowRunArtifactRead`）。共用是有意的——两者的失效规则逐字相同（TTL、字节预算、
- * 最旧先逐、会话销毁时按 `sessionId` 清），而分成两张表会得到两份**各自**的字节预算，
- * 于是"最多缓存多少字节"这条约束就再也说不清了。
- *
- * 键空间靠**首段标签**区分（`att` / `dwfart`），不靠字段个数或内容——两个家族的键都是
- * NUL 分隔的四五段，段数相同、内容也可能撞（一个叫 "1" 的产物 id 与一个 attachmentIndex
- * 1 会长得一样），只有一个不可能相等的首段才是可证明的隔离。
- *
- * `bytes` 为 null 表示读还在飞：此时它不计入预算，也不会被按预算逐出（逐出一个正在被
- * await 的条目只会让下一块重新读一遍整份文件，正是这张表要消灭的事）。
- */
-interface BinaryReadCacheEntry {
-  sessionId: string;
-  accessedAt: number;
-  bytes: number | null;
-  payload: Promise<{ bytes: Uint8Array; mediaType: string }>;
-}
-
 export interface V4GatewayHost {
   cliVersion?: string;
   /** 会话是否在宿主注册表中活跃（inbox 的 sessionNotFound 裁决依据）。 */
@@ -216,6 +198,10 @@ export interface V4GatewayHost {
   emitWireFrame(frame: RoutedTopicWireFrame): void;
   /** 当前进程 live ingest 的无正文事实；不缓存、不进入 topic replay。 */
   emitConversationTelemetryFact?(fact: ConversationTelemetryFact): void;
+  /** 当前进程 live 的模型请求指标；独立通知，不进 telemetry fact union。 */
+  emitModelRequestMetrics?(
+    fact: import("@tcode/shared/tcode-protocol-v4").ModelRequestMetricsFact,
+  ): void;
   emitLocalTtftFacts?(facts: import("@tcode/shared").LocalTtftFacts): void;
   /** 当前进程 live request_access 权限事实；不缓存、不进入 topic replay。 */
   emitCuaPermissionObservation?(observation: CuaPermissionObservation): void;
@@ -273,6 +259,14 @@ export interface V4GatewayHost {
     workspaceId: string,
     legacyTaskIds: readonly string[],
   ): Promise<SessionSummary[] | null> | SessionSummary[] | null;
+  /**
+   * 本地 workspace 下 cwd 位于受管 worktree 的会话摘要（docs/git/worktree.md §6.6.2）。
+   * id 由 Host 从 tasks-index 精确提供；只读，宿主校验归属后才返回。
+   */
+  getWorktreeSessionSummaries?(
+    workspaceId: string,
+    sessionIds: readonly string[],
+  ): Promise<SessionSummary[]> | SessionSummary[];
   /**
    * workspace-config：某 workspace 的配置目录（config options + slash 命令）。
    * 订阅时的种子与 invalidateWorkspaceConfig 重拉都走这里。
@@ -465,6 +459,8 @@ interface RawSequenceState {
   pendingByRawSeq: Map<number, SessionEvent>;
   /** synthesized hydration 重建投影时，补回持久读取边界之后已经到达的 raw 事实。 */
   recentRawEventsById: Map<string, SessionEvent>;
+  /** 是否摄入过非 SessionResumed 的运行事件；仅凭占位期间的一条 SessionResumed 不能跳过冷重放。 */
+  hasNonResumeEvent: boolean;
 }
 
 interface ProjectionEventCommitWaiter {
@@ -572,8 +568,7 @@ export class ConversationV4Gateway {
   private readonly projectionFaultedSessions = new Set<string>();
   private readonly inbox: CommandInbox;
   private readonly attachmentUploads: AttachmentUploadRegistry;
-  private readonly binaryReadCache = new Map<string, BinaryReadCacheEntry>();
-  private binaryReadCacheBytes = 0;
+  private readonly binaryReadCache = new GatewayBinaryReadCache(() => this.now());
   private readonly localTtft = new LocalTtftRecorder(
     localTtftNow,
     () => {
@@ -612,6 +607,50 @@ export class ConversationV4Gateway {
     }
   }
 
+  /** durable session_input 已提交后、Core 启动前发布；仍由原 owner 控制生命周期。 */
+  admitPendingInput(sessionId: string, envelope: CommandEnvelope, admittedAt: number): void {
+    const publisher = this.ensurePublisher(sessionId);
+    const snapshot = publisher.getSnapshot();
+    if (
+      snapshot.pendingCommands.some((command) => command.commandId === envelope.commandId) ||
+      snapshot.queue.items.some((item) => item.sourceCommandId === envelope.commandId)
+    )
+      return;
+    this.updatePendingInputs(sessionId, publisher, [
+      ...snapshot.pendingCommands,
+      {
+        commandId: envelope.commandId,
+        clientId: envelope.clientId,
+        type: envelope.type,
+        state: "accepted",
+        at: admittedAt,
+      },
+    ]);
+  }
+
+  cancelPendingInput(sessionId: string, commandId: string): void {
+    const publisher = this.publishers.get(sessionId);
+    if (!publisher) return;
+    const pending = publisher.getSnapshot().pendingCommands;
+    const remaining = pending.filter((command) => command.commandId !== commandId);
+    if (remaining.length !== pending.length)
+      this.updatePendingInputs(sessionId, publisher, remaining);
+  }
+
+  private updatePendingInputs(
+    sessionId: string,
+    publisher: ConversationTopicPublisher,
+    pending: ConversationSnapshot["pendingCommands"],
+  ): void {
+    publisher.setPendingCommands(pending);
+    const sequence = this.getOrCreateRawSequenceState(sessionId);
+    sequence.lastTransportSeq = publisher.getSnapshot().seq;
+    sequence.offset = sequence.lastTransportSeq - sequence.sourceEventSeq;
+    for (const [routeKey, state] of this.flushStates) {
+      if (state.sessionId === sessionId) this.scheduleFlush(routeKey, state, publisher);
+    }
+  }
+
   constructor(
     private readonly host: V4GatewayHost,
     options: ConversationV4GatewayOptions = {},
@@ -620,6 +659,18 @@ export class ConversationV4Gateway {
     this.createLogEpoch = options.createLogEpoch ?? defaultLogEpoch;
     this.coldResume = new ColdSessionResumeCoordinator(host);
     this.inbox = new CommandInbox({
+      prepareDecision: async (envelope) => {
+        if (
+          envelope.sessionId &&
+          (envelope.type === "renameSession" || envelope.type === "deleteSession") &&
+          !this.host.sessionExists(envelope.sessionId)
+        ) {
+          // 历史行的重命名 / 删除仍由 CLI 原命令写持久事实；只在真实命令 admission 后冷恢复。
+          // 身份取 Host 注入的 workspace（docs/git/worktree.md §9.3），否则 worktree 会话的 key
+          // 会按存储 cwd 重建为 worktree 路径。
+          await this.ensureColdReadyPublisher(envelope.sessionId, undefined, envelope.workspace);
+        }
+      },
       getRevision: (sessionId) => {
         if (!this.host.sessionExists(sessionId)) return null;
         // 已知会话但尚无事件 → 投影未建，revision 视为 0（draft 起点）。
@@ -767,6 +818,10 @@ export class ConversationV4Gateway {
       if (fact) {
         this.host.emitConversationTelemetryFact?.(fact);
       }
+      const metrics = this.telemetryNormalizer.normalizeModelRequestMetrics(sessionId, event, {
+        memoryEnabled: this.host.getSessionMemoryEnabled?.(sessionId),
+      });
+      if (metrics) this.host.emitModelRequestMetrics?.(metrics);
     } catch (error) {
       // 轮次事实绝不能反向阻断 conversation 投影；严格 schema 失败只记录诊断。
       this.host.onError?.("v4.telemetry.normalize", error);
@@ -1150,7 +1205,11 @@ export class ConversationV4Gateway {
     if (workspaceId === null) {
       throw new Error(`Not a sessions-index topic: ${params.topic}`);
     }
-    const publisher = await this.ensureIndexPublisher(workspaceId, params.legacyTaskIds);
+    const publisher = await this.ensureIndexPublisher(
+      workspaceId,
+      params.legacyTaskIds,
+      params.worktreeSessionIds,
+    );
     // ensure 内部可能跨异步 store/claim；dispose 发生在 await 返回前时禁止继续登记订阅。
     this.indexPublishers.ensureActive();
     const result = publisher.subscribeReserved(params.connectionId, params.base);
@@ -1176,14 +1235,17 @@ export class ConversationV4Gateway {
   private async ensureIndexPublisher(
     workspaceId: string,
     legacyTaskIds?: readonly string[],
+    worktreeSessionIds?: readonly string[],
   ): Promise<SessionsIndexPublisher> {
     const existing = this.indexPublishers.get(workspaceId);
     const shouldRefreshLegacy =
       Boolean(legacyTaskIds?.length) && Boolean(this.host.refreshLegacySessionSummaries);
-    if (existing && !shouldRefreshLegacy) return existing;
+    const shouldLoadWorktree =
+      Boolean(worktreeSessionIds?.length) && Boolean(this.host.getWorktreeSessionSummaries);
+    if (existing && !shouldRefreshLegacy && !shouldLoadWorktree) return existing;
 
     return this.indexPublishers.runExclusive(workspaceId, () =>
-      this.ensureIndexPublisherExclusive(workspaceId, legacyTaskIds),
+      this.ensureIndexPublisherExclusive(workspaceId, legacyTaskIds, worktreeSessionIds),
     );
   }
 
@@ -1191,16 +1253,25 @@ export class ConversationV4Gateway {
   private async ensureIndexPublisherExclusive(
     workspaceId: string,
     legacyTaskIds?: readonly string[],
+    worktreeSessionIds?: readonly string[],
   ): Promise<SessionsIndexPublisher> {
     const refreshed =
       legacyTaskIds && legacyTaskIds.length > 0
         ? ((await this.host.refreshLegacySessionSummaries?.(workspaceId, legacyTaskIds)) ?? null)
         : null;
+    // 受管 worktree 会话不在目录扫描结果里；每次带 id 订阅都补读一次（只补缺失项）。
+    const worktreeSummaries =
+      worktreeSessionIds && worktreeSessionIds.length > 0
+        ? ((await this.host.getWorktreeSessionSummaries?.(workspaceId, worktreeSessionIds)) ?? [])
+        : [];
     const existing = this.indexPublishers.get(workspaceId);
     if (existing) {
       // claim 不能绑定到首次构造：空种子一旦进 Map 就永久挡住重试。
       // 重读只补缺失项，避免冷存储默认态覆盖已有 live projection。
-      if (refreshed && existing.mergeMissingStoredSummaries(refreshed)) {
+      const mergedLegacy = refreshed ? existing.mergeMissingStoredSummaries(refreshed) : false;
+      const mergedWorktree =
+        worktreeSummaries.length > 0 && existing.mergeMissingStoredSummaries(worktreeSummaries);
+      if (mergedLegacy || mergedWorktree) {
         this.flushIndex(workspaceId);
       }
       return existing;
@@ -1213,6 +1284,7 @@ export class ConversationV4Gateway {
     // 种子 1：store 里全部会话的轻量摘要（未加载的靠它进列表）。
     const stored = refreshed ?? (await this.host.getStoredSessionSummaries?.(workspaceId)) ?? [];
     for (const summary of stored) publisher.seed(summary);
+    for (const summary of worktreeSummaries) publisher.seed(summary);
     // 种子 2：已加载会话用 live 投影覆盖（更准的 phase/preview/backgroundWork）。
     const liveIds =
       this.host.listWorkspaceSessionIds?.(workspaceId) ?? Array.from(this.publishers.keys());
@@ -1399,6 +1471,7 @@ export class ConversationV4Gateway {
       // 与 clientMode 同族的可信注入：能力位来自该连接的 clientHello，缺席一律按旧消费者办
       // （整键 patch + 旧界裁剪）。resync / rehydrate 沿用订阅上已记下的这一位，不再重取。
       workflowRunDeltas: params.workflowRunDeltas === true,
+      pluginDiscoveryUi: params.pluginDiscoveryUi === true,
     });
     const routeKey = subscriptionRouteKey(
       params.topic,
@@ -1554,7 +1627,7 @@ export class ConversationV4Gateway {
     const publisher = existingReady
       ? await existingReady
       : !this.hasLiveConversation(params.sessionId)
-        ? await this.ensureColdReadyPublisher(params.sessionId)
+        ? await this.ensureColdReadyPublisher(params.sessionId, undefined, params.workspace)
         : await this.hydratePublisher(params.sessionId);
     return publisher.getRowsRange(
       {
@@ -1573,7 +1646,7 @@ export class ConversationV4Gateway {
     const publisher = existingReady
       ? await existingReady
       : !this.hasLiveConversation(params.sessionId)
-        ? await this.ensureColdReadyPublisher(params.sessionId)
+        ? await this.ensureColdReadyPublisher(params.sessionId, undefined, params.workspace)
         : await this.hydratePublisher(params.sessionId);
     return publisher.getPlans();
   }
@@ -1593,7 +1666,7 @@ export class ConversationV4Gateway {
     if (!this.host.listDynamicWorkflowRunEvents) {
       throw new V4CapabilityUnsupportedError("listDynamicWorkflowRunEvents", params.sessionId);
     }
-    await this.ensureHostRecordForJournalRead(params.sessionId);
+    await this.ensureHostRecordForJournalRead(params.sessionId, params.workspace);
     const page = await this.host.listDynamicWorkflowRunEvents(params.sessionId, {
       runId: params.runId,
       ...(params.afterSequence === undefined ? {} : { afterSequence: params.afterSequence }),
@@ -1613,7 +1686,7 @@ export class ConversationV4Gateway {
     if (!this.host.listDynamicWorkflowRuns) {
       throw new V4CapabilityUnsupportedError("listDynamicWorkflowRuns", params.sessionId);
     }
-    await this.ensureHostRecordForJournalRead(params.sessionId);
+    await this.ensureHostRecordForJournalRead(params.sessionId, params.workspace);
     const runs = await this.host.listDynamicWorkflowRuns(
       params.sessionId,
       params.limit === undefined ? {} : { limit: params.limit },
@@ -1638,7 +1711,7 @@ export class ConversationV4Gateway {
     if (!this.host.listDynamicWorkflowRunArtifacts) {
       throw new V4CapabilityUnsupportedError("listDynamicWorkflowRunArtifacts", params.sessionId);
     }
-    await this.ensureHostRecordForJournalRead(params.sessionId);
+    await this.ensureHostRecordForJournalRead(params.sessionId, params.workspace);
     const artifacts = await this.host.listDynamicWorkflowRunArtifacts(params.sessionId, {
       runId: params.runId,
     });
@@ -1661,7 +1734,7 @@ export class ConversationV4Gateway {
         params.sessionId,
       );
     }
-    await this.ensureHostRecordForJournalRead(params.sessionId);
+    await this.ensureHostRecordForJournalRead(params.sessionId, params.workspace);
     const limit = Math.max(
       1,
       Math.min(
@@ -1699,7 +1772,7 @@ export class ConversationV4Gateway {
     if (!this.host.readDynamicWorkflowRunArtifact) {
       throw new V4CapabilityUnsupportedError("readDynamicWorkflowRunArtifact", params.sessionId);
     }
-    await this.ensureHostRecordForJournalRead(params.sessionId);
+    await this.ensureHostRecordForJournalRead(params.sessionId, params.workspace);
     const artifact = await this.readWorkflowArtifactPayload(params);
     const totalBytes = artifact.bytes.byteLength;
     const start = Math.min(params.offset, totalBytes);
@@ -1731,7 +1804,7 @@ export class ConversationV4Gateway {
         params.sessionId,
       );
     }
-    await this.ensureHostRecordForJournalRead(params.sessionId);
+    await this.ensureHostRecordForJournalRead(params.sessionId, params.workspace);
     const nodes =
       (await this.host.listDynamicWorkflowRunWorkspaceNodes(params.sessionId, {
         runId: params.runId,
@@ -1755,7 +1828,7 @@ export class ConversationV4Gateway {
     if (!this.host.readDynamicWorkflowRunNodeResult) {
       throw new V4CapabilityUnsupportedError("readDynamicWorkflowRunNodeResult", params.sessionId);
     }
-    await this.ensureHostRecordForJournalRead(params.sessionId);
+    await this.ensureHostRecordForJournalRead(params.sessionId, params.workspace);
     const maxBytes = Math.max(
       1,
       Math.min(
@@ -1803,48 +1876,22 @@ export class ConversationV4Gateway {
     artifactId: string;
     version: number;
   }): Promise<{ bytes: Uint8Array; mediaType: string }> {
-    const now = this.now();
-    this.pruneBinaryReadCache(now);
-    // 首段标签 `dwfart`：与附件预览共用同一张表，靠首段隔离（见 BinaryReadCacheEntry）。
+    // 首段标签 `dwfart`：与附件预览共用同一张表，靠首段隔离。
     const key = `dwfart\u0000${params.sessionId}\u0000${params.runId}\u0000${params.artifactId}\u0000${params.version}`;
-    const cached = this.binaryReadCache.get(key);
-    if (cached) {
-      cached.accessedAt = now;
-      return cached.payload;
-    }
-
-    const payload = this.host.readDynamicWorkflowRunArtifact!(params.sessionId, {
-      runId: params.runId,
-      artifactId: params.artifactId,
-      version: params.version,
-    })
-      .then((artifact) => {
-        if (artifact === undefined) {
-          throw new Error(
-            `fault.workflowRunArtifactRead.notFound: ${params.runId}/${params.artifactId}@${params.version}`,
-          );
-        }
-        const current = this.binaryReadCache.get(key);
-        if (current) {
-          current.bytes = artifact.bytes.byteLength;
-          this.binaryReadCacheBytes += artifact.bytes.byteLength;
-          this.pruneBinaryReadCache(this.now());
-        }
-        // contentType 归一成表里的 mediaType 词汇；值仍是 journal 记录上的那一份
-        // （UI 分派渲染器的精确匹配契约），不是 store 按文件名再推的那个。
-        return { bytes: artifact.bytes, mediaType: artifact.contentType };
-      })
-      .catch((error: unknown) => {
-        this.deleteBinaryReadCacheEntry(key);
-        throw error;
+    return this.binaryReadCache.getOrLoad(params.sessionId, key, async () => {
+      const artifact = await this.host.readDynamicWorkflowRunArtifact!(params.sessionId, {
+        runId: params.runId,
+        artifactId: params.artifactId,
+        version: params.version,
       });
-    this.binaryReadCache.set(key, {
-      sessionId: params.sessionId,
-      accessedAt: now,
-      bytes: null,
-      payload,
+      if (artifact === undefined) {
+        throw new Error(
+          `fault.workflowRunArtifactRead.notFound: ${params.runId}/${params.artifactId}@${params.version}`,
+        );
+      }
+      // contentType 归一成表里的 mediaType 词汇；值仍是 journal 记录上的那一份。
+      return { bytes: artifact.bytes, mediaType: artifact.contentType };
     });
-    return payload;
   }
 
   /**
@@ -1867,9 +1914,12 @@ export class ConversationV4Gateway {
    * runtime：它向同一份事件日志追加 SessionResumed、丢弃 pending steer、重放 resume hooks，
    * 双写把序列账搞乱，transcript 从此定格（症状是直播冻结在「已工作 xx 秒」）。
    */
-  private async ensureHostRecordForJournalRead(sessionId: string): Promise<void> {
+  private async ensureHostRecordForJournalRead(
+    sessionId: string,
+    workspace?: TCodeWorkspaceRef,
+  ): Promise<void> {
     if (this.hasLiveConversation(sessionId)) return;
-    await this.coldResume.ensureResumed(sessionId);
+    await this.coldResume.ensureResumed(sessionId, undefined, workspace);
   }
 
   async fileChanges(rawParams: unknown): Promise<V4ConversationFileChangesResult> {
@@ -1881,7 +1931,7 @@ export class ConversationV4Gateway {
     const publisher = existingReady
       ? await existingReady
       : !this.hasLiveConversation(params.sessionId)
-        ? await this.ensureColdReadyPublisher(params.sessionId)
+        ? await this.ensureColdReadyPublisher(params.sessionId, undefined, params.workspace)
         : await this.hydratePublisher(params.sessionId);
     const resolution = resolveQueryRowTarget(publisher, params, "fileChanges");
     const messageIds = resolution.messageIds ?? [];
@@ -1912,7 +1962,7 @@ export class ConversationV4Gateway {
     const publisher = existingReady
       ? await existingReady
       : !this.host.sessionExists(params.sessionId)
-        ? await this.ensureColdReadyPublisher(params.sessionId)
+        ? await this.ensureColdReadyPublisher(params.sessionId, undefined, params.workspace)
         : await this.hydratePublisher(params.sessionId);
     const resolution = resolveQueryRowTarget(publisher, params, "fileRewindPreview");
     const messageIds = resolution.messageIds ?? [];
@@ -1932,7 +1982,7 @@ export class ConversationV4Gateway {
       throw new Error("fault.attachment.putUnsupported");
     }
     if (!this.host.sessionExists(params.sessionId)) {
-      await this.coldResume.ensureResumed(params.sessionId);
+      await this.coldResume.ensureResumed(params.sessionId, undefined, params.workspace);
     }
     return this.attachmentUploads.begin(params);
   }
@@ -1958,7 +2008,7 @@ export class ConversationV4Gateway {
     const publisher = existingReady
       ? await existingReady
       : !this.host.sessionExists(params.sessionId)
-        ? await this.ensureColdReadyPublisher(params.sessionId)
+        ? await this.ensureColdReadyPublisher(params.sessionId, undefined, params.workspace)
         : await this.hydratePublisher(params.sessionId);
     const resolution = this.resolveReadableMediaAttachment(
       publisher,
@@ -1973,7 +2023,8 @@ export class ConversationV4Gateway {
       throw new Error("fault.attachment.previewRefNotAuthorized");
     }
 
-    const payload = await this.readAttachmentPayload(
+    const payload = await this.binaryReadCache.readAttachmentPayload(
+      this.host.readSessionAttachment!.bind(this.host),
       params.sessionId,
       params.ref,
       resolution.attachment.mime,
@@ -2004,7 +2055,7 @@ export class ConversationV4Gateway {
     const publisher = existingReady
       ? await existingReady
       : !this.host.sessionExists(params.sessionId)
-        ? await this.ensureColdReadyPublisher(params.sessionId)
+        ? await this.ensureColdReadyPublisher(params.sessionId, undefined, params.workspace)
         : await this.hydratePublisher(params.sessionId);
     const row = publisher
       .getSnapshot()
@@ -2022,7 +2073,8 @@ export class ConversationV4Gateway {
     const messageId = publisher.getMessageIdForRow(row.rowId) ?? undefined;
     let payload: { bytes: Uint8Array; mediaType: string };
     try {
-      payload = await this.readAttachmentPayload(
+      payload = await this.binaryReadCache.readAttachmentPayload(
+        this.host.readSessionAttachment!.bind(this.host),
         params.sessionId,
         params.ref,
         attachment.mime,
@@ -2057,7 +2109,7 @@ export class ConversationV4Gateway {
     const publisher = existingReady
       ? await existingReady
       : !this.host.sessionExists(params.sessionId)
-        ? await this.ensureColdReadyPublisher(params.sessionId)
+        ? await this.ensureColdReadyPublisher(params.sessionId, undefined, params.workspace)
         : await this.hydratePublisher(params.sessionId);
     const row = publisher
       .getSnapshot()
@@ -2101,7 +2153,7 @@ export class ConversationV4Gateway {
     const publisher = existingReady
       ? await existingReady
       : !this.host.sessionExists(params.sessionId)
-        ? await this.ensureColdReadyPublisher(params.sessionId)
+        ? await this.ensureColdReadyPublisher(params.sessionId, undefined, params.workspace)
         : await this.hydratePublisher(params.sessionId);
     const resolution = this.resolveReadableMediaAttachment(
       publisher,
@@ -2196,99 +2248,6 @@ export class ConversationV4Gateway {
       }
     }
     return null;
-  }
-
-  /**
-   * 读取附件全部字节（带 TTL/容量缓存）。
-   *
-   * 注意语义：conversationAttachmentRead 的 offset/limit 是**切片**，不是流式读取——
-   * 每个首次请求都会把整个附件物化进内存再切片，后续 chunk 命中同一份缓存。
-   * 接入方不要把 chunk 协议当作「按需分段拉取」来规划超大文件；真正的 range 读取
-   * 需要 host 侧 readBinaryFile 支持 offset（尚未实现）。
-   */
-  private readAttachmentPayload(
-    sessionId: string,
-    ref: string,
-    mime: string,
-    messageId?: string,
-    attachmentIndex?: number,
-    allowGeneric = false,
-  ): Promise<{ bytes: Uint8Array; mediaType: string }> {
-    const now = this.now();
-    this.pruneBinaryReadCache(now);
-    // 首段标签 `att`：这张表与 dwf 产物字节共用（见 BinaryReadCacheEntry），两个键空间
-    // 只能靠一个不可能相等的首段隔离。
-    const key = `att\u0000${sessionId}\u0000${messageId ?? "legacy"}\u0000${attachmentIndex ?? -1}\u0000${ref}`;
-    const cached = this.binaryReadCache.get(key);
-    if (cached) {
-      cached.accessedAt = now;
-      return cached.payload;
-    }
-
-    // 预览读取曾复用上传的 20MiB 总量上限；video 使用已有全局输入上限，
-    // image 和上传事务继续保持原边界。
-    const maxBytes = allowGeneric
-      ? PROTOCOL_V4_LIMITS.attachmentPreviewMaxBytes
-      : mime.startsWith("video/")
-        ? PROTOCOL_V4_LIMITS.attachmentPreviewMaxBytes
-        : PROTOCOL_V4_LIMITS.attachmentMaxBytes;
-    const payload = this.host.readSessionAttachment!(sessionId, {
-      ref,
-      mime,
-      maxBytes,
-      ...(messageId ? { messageId } : {}),
-      ...(attachmentIndex !== undefined ? { attachmentIndex } : {}),
-    })
-      .then((result) => {
-        const resultMime = result.mediaType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-        if (
-          !allowGeneric &&
-          !resultMime.startsWith("image/") &&
-          !resultMime.startsWith("video/") &&
-          resultMime !== "application/pdf"
-        ) {
-          throw new TCodeAttachmentFaultError(TCODE_ATTACHMENT_FAULT_CODES.previewNotMedia);
-        }
-        if (result.bytes.byteLength > maxBytes) {
-          throw new TCodeAttachmentFaultError(TCODE_ATTACHMENT_FAULT_CODES.previewTooLarge);
-        }
-        const current = this.binaryReadCache.get(key);
-        if (current) {
-          current.bytes = result.bytes.byteLength;
-          this.binaryReadCacheBytes += result.bytes.byteLength;
-          this.pruneBinaryReadCache(this.now());
-        }
-        return result;
-      })
-      .catch((error) => {
-        this.deleteBinaryReadCacheEntry(key);
-        throw error;
-      });
-    this.binaryReadCache.set(key, { sessionId, accessedAt: now, bytes: null, payload });
-    return payload;
-  }
-
-  private pruneBinaryReadCache(now = this.now()): void {
-    for (const [key, entry] of this.binaryReadCache) {
-      if (now - entry.accessedAt > PROTOCOL_V4_LIMITS.attachmentReadCacheTtlMs) {
-        this.deleteBinaryReadCacheEntry(key);
-      }
-    }
-    if (this.binaryReadCacheBytes <= PROTOCOL_V4_LIMITS.attachmentReadCacheMaxBytes) return;
-    const oldest = Array.from(this.binaryReadCache.entries())
-      .filter(([, entry]) => entry.bytes !== null)
-      .sort((left, right) => left[1].accessedAt - right[1].accessedAt);
-    for (const [key] of oldest) {
-      this.deleteBinaryReadCacheEntry(key);
-      if (this.binaryReadCacheBytes <= PROTOCOL_V4_LIMITS.attachmentReadCacheMaxBytes) break;
-    }
-  }
-
-  private deleteBinaryReadCacheEntry(key: string): void {
-    const entry = this.binaryReadCache.get(key);
-    if (!entry) return;
-    this.binaryReadCache.delete(key);
-    this.binaryReadCacheBytes = Math.max(0, this.binaryReadCacheBytes - (entry.bytes ?? 0));
   }
 
   /** v4/conversation/unsubscribe。 */
@@ -2520,9 +2479,31 @@ export class ConversationV4Gateway {
         return ready;
       }),
     );
+    const results = await this.inbox.query(params.commands);
     return commandsQueryResultSchema.parse({
-      results: await this.inbox.query(params.commands),
+      results: results.map((item) => {
+        const turn = this.commandTurn(item.key);
+        return turn ? { ...item, turn } : item;
+      }),
     });
+  }
+
+  /**
+   * 修复原因：Host 只能在快照尾窗（60 行）里按 sourceCommandId 找 turnHeader，长回合的 header
+   * 滚出窗口后 wait 拿到 unknown、审批匹配不到回合。投影内部快照保留全量行，由 owner 直接回答。
+   * 取第一个匹配的 header，与客户端在尾窗中的匹配规则一致。
+   */
+  private commandTurn(key: { sessionId: string | null; commandId: string }) {
+    if (key.sessionId === null) return undefined;
+    const header = this.publishers
+      .get(key.sessionId)
+      ?.getSnapshot()
+      .rows.window.find(
+        (row) => row.kind === "turnHeader" && row.sourceCommandId === key.commandId,
+      );
+    return header?.kind === "turnHeader"
+      ? { turnId: header.turnId, state: header.state }
+      : undefined;
   }
 
   getQueueItem(sessionId: string, queueItemId: string): QueueItem | null {
@@ -2561,6 +2542,7 @@ export class ConversationV4Gateway {
   getQueueHead(sessionId: string): {
     autoDrain: boolean;
     dispatchState: QueueItem["dispatch"]["state"];
+    editLocked: boolean;
     kind: QueueItem["kind"];
     queueItemId: string;
     text: string;
@@ -2571,6 +2553,7 @@ export class ConversationV4Gateway {
     return {
       autoDrain: snapshot.queue.autoDrain,
       dispatchState: item.dispatch.state,
+      editLocked: item.editLock !== undefined,
       kind: item.kind,
       queueItemId: item.queueItemId,
       text: item.text,
@@ -2697,6 +2680,10 @@ export class ConversationV4Gateway {
       detachedLive: this.detachedLiveSessions.size,
       detachedTerminal: this.detachedTerminalAt.size,
       rawSeqStates: this.rawSequenceStates.size,
+      hydrations: this.hydrationInFlight.size,
+      historyOpenings: this.readyFlights.size,
+      binaryCacheEntries: this.binaryReadCache.size,
+      binaryCacheBytes: this.binaryReadCache.bytes,
     };
   }
 
@@ -2717,9 +2704,7 @@ export class ConversationV4Gateway {
       ),
     );
     this.attachmentUploads.clearSession(sessionId);
-    for (const [key, entry] of this.binaryReadCache) {
-      if (entry.sessionId === sessionId) this.deleteBinaryReadCacheEntry(key);
-    }
+    this.binaryReadCache.clearSession(sessionId);
     if (options.notifyIndexRemoved) {
       // 先取 workspaceId（会话 record 还在时），把 session.removed 推给列表订阅者。
       try {
@@ -2790,7 +2775,6 @@ export class ConversationV4Gateway {
     this.indexFanoutThrottle.clear();
     this.attachmentUploads.clear();
     this.binaryReadCache.clear();
-    this.binaryReadCacheBytes = 0;
     for (const state of this.flushStates.values()) {
       if (state.timer) clearTimeout(state.timer);
     }
@@ -2912,19 +2896,26 @@ export class ConversationV4Gateway {
     additionalDirectories?: string[],
     retryInitialization?: boolean,
   ): Promise<ConversationTopicPublisher> {
-    // 先登记同一个 READY，再开始所有耗时工作。
-    const existing = this.readyFlights.get(sessionId);
-    if (existing) return existing;
-    return this.runSessionInitialization(
+    return dispatchColdSessionReady({
       sessionId,
-      () =>
-        createColdSessionReadyOperation(
-          this.coldResume,
-          [sessionId, resumeThoughtLevel, workspace, additionalDirectories, retryInitialization],
-          (messages) => this.hydratePublisher(sessionId, messages),
-        ),
-      (publisher) => Promise.resolve(publisher),
-    );
+      flights: this.readyFlights,
+      reuseExistingHydrated:
+        !retryInitialization &&
+        this.hydratedSessions.has(sessionId) &&
+        this.publishers.has(sessionId),
+      coldResume: this.coldResume,
+      resumeArgs: [
+        sessionId,
+        resumeThoughtLevel,
+        workspace,
+        additionalDirectories,
+        retryInitialization,
+      ],
+      hydrate: (messages) => this.hydratePublisher(sessionId, messages),
+      isDisposed: () => this.disposed,
+      ensurePublisher: () => this.ensurePublisher(sessionId),
+      publish: (publisher, state) => this.setInitialization(sessionId, publisher, state),
+    });
   }
 
   /**
@@ -3009,10 +3000,17 @@ export class ConversationV4Gateway {
     const latestPublisher = this.publishers.get(sessionId);
     const existingDroppedContent =
       latestPublisher !== undefined && latestPublisher.getDroppedContentStreamEventCount() > 0;
+    const hasLivePublisherEvents =
+      this.hydratedSessions.has(sessionId) ||
+      this.detachedLiveSessions.has(sessionId) ||
+      this.rawSequenceStates.get(sessionId)?.hasNonResumeEvent === true;
     // 事件日志完整（synthesized=false）且已有健康 live publisher（流式）→ 保留，不重放。
+    // 注意：runSessionInitializationFlight 会提前通过 ensurePublisher() 创建只带 initializing 状态的
+    // 空占位 publisher；这类既未 hydrated 也未摄入过任何事件的占位对象必须走 rehydrate 重放。
     if (
       existingAtStart &&
       latestPublisher === existingAtStart &&
+      hasLivePublisherEvents &&
       !loaded.synthesized &&
       !forceRebuild &&
       !existingDroppedContent
@@ -3078,32 +3076,17 @@ export class ConversationV4Gateway {
       failedEventById: new Map(previousSequenceState?.failedEventById),
       pendingByRawSeq: new Map(),
       recentRawEventsById: new Map(),
+      hasNonResumeEvent: loaded.events.some(
+        (event) => event.type !== SessionEventType.SessionResumed,
+      ),
     };
     this.rawSequenceStates.set(sessionId, sequenceState);
-    // 持久读取的 sourceEventSeq 是 load 开始时的水位；hydration buffer
-    // 只能记录 load 开始后的事件。若 seq=N 已在 buffer 创建前进入 live publisher，而
-    // load 只读到 N-1 时，rehydrate 后不能仅重放 N+1：raw reorder 会永久等待已经被
-    // 丢掉的 N，连带让 running Agent 控制行消失。保留与 publisher 相同大小的 raw tail，
-    // 与 await 窗口 buffer 合并后从持久边界连续重放。
-    const replayByEventId = new Map<string, SessionEvent>();
-    for (const rawEvent of previousSequenceState?.recentRawEventsById.values() ?? []) {
-      if (rawEvent.sequenceNumber <= 0 || rawEvent.sequenceNumber > sourceEventSeq) {
-        replayByEventId.set(String(rawEvent.id), rawEvent);
-      }
-    }
-    for (const rawEvent of buffer.rawEvents) {
-      if (rawEvent.sequenceNumber <= 0 || rawEvent.sequenceNumber > sourceEventSeq) {
-        replayByEventId.set(String(rawEvent.id), rawEvent);
-      }
-    }
-    const replayEvents = Array.from(replayByEventId.values()).sort((left, right) => {
-      if (left.sequenceNumber > 0 && right.sequenceNumber > 0) {
-        return left.sequenceNumber - right.sequenceNumber;
-      }
-      if (left.sequenceNumber > 0) return -1;
-      if (right.sequenceNumber > 0) return 1;
-      return 0;
-    });
+    // 合并 load 前保留的 raw tail 与 await 窗口 buffer，从持久边界连续重放避免 missing seq 死锁。
+    const replayEvents = collectHydrationReplayEvents(
+      previousSequenceState?.recentRawEventsById.values(),
+      buffer.rawEvents,
+      sourceEventSeq,
+    );
     for (const rawEvent of replayEvents) {
       for (const normalized of this.normalizeRuntimeEventSequence(sessionId, rawEvent)) {
         try {
@@ -3173,9 +3156,11 @@ export class ConversationV4Gateway {
     const state = this.getOrCreateRawSequenceState(sessionId);
     const eventId = String(event.id);
     if (state.seenEventIds.has(eventId)) return [];
+    if (event.type !== SessionEventType.SessionResumed) state.hasNonResumeEvent = true;
 
     const rawSeq = event.sequenceNumber;
-    state.recentRawEventsById.set(eventId, event);
+    // EventStore 瘦身会替换对象，无法释放此缓存持有的旧 messages；回放只需元数据与序号。
+    state.recentRawEventsById.set(eventId, slimRetainedModelRequest(event));
     while (state.recentRawEventsById.size > PROTOCOL_V4_LIMITS.eventRetentionPerSession) {
       const oldestEventId = state.recentRawEventsById.keys().next().value;
       if (oldestEventId === undefined) break;
@@ -3247,6 +3232,7 @@ export class ConversationV4Gateway {
       failedEventById: new Map(),
       pendingByRawSeq: new Map(),
       recentRawEventsById: new Map(),
+      hasNonResumeEvent: false,
     };
     this.rawSequenceStates.set(sessionId, created);
     return created;

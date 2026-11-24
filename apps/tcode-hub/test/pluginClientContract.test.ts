@@ -21,7 +21,7 @@ interface KnownRecord {
 }
 
 interface MarketplaceClient {
-  ensureDefaultPluginMarketplaces(storageRoot: string): KnownRecord[];
+  ensureDefaultPluginMarketplaces(storageRoot: string): Promise<KnownRecord[]>;
   updateMarketplace(input: { marketplace: string; storageRoot: string }): Promise<KnownRecord[]>;
   loadMarketplaceManifestSync(
     storageRoot: string,
@@ -114,9 +114,9 @@ describe("客户端契约：真实客户端代码经 Hub 市场安装插件", ()
     await startHub();
     await publish("1.0.0");
 
-    const seeded = client
-      .ensureDefaultPluginMarketplaces(storageRoot)
-      .find((r) => r.id === HUB_MARKETPLACE_ID);
+    const seeded = (await client.ensureDefaultPluginMarketplaces(storageRoot)).find(
+      (r) => r.id === HUB_MARKETPLACE_ID,
+    );
     assert.equal(seeded?.source.url, `${origin}/marketplace/marketplace.json`);
 
     const record = await refresh();

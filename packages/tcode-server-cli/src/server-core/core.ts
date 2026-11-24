@@ -1,3 +1,8 @@
+import { join } from "node:path";
+import {
+  createLegacyServerCredentialCipher,
+  createServerCredentialCipher,
+} from "@tcode/shared/credential-security";
 import {
   createLocalServices,
   disposeServiceResourcesAndWait,
@@ -7,6 +12,7 @@ import {
 } from "@tcode/services/node";
 import { ITCodeAgentService } from "@tcode/services";
 import { TCODE_VERSION } from "@tcode/shared";
+import { SERVER_CREDENTIAL_FORMAT, SERVER_CREDENTIAL_FORMAT_ENV } from "../contracts.js";
 import { createCoreHttpServer } from "./http.js";
 import { installParentDisconnectHandler } from "./parentDisconnect.js";
 import { resolveCoreServerId } from "./serverIdentity.js";
@@ -37,7 +43,18 @@ export async function runServerCore(generation: number): Promise<void> {
       `当前构建未嵌入 TCode Built-in Provider Config，且未设置 ${TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV}`,
     );
   }
+  // 旧 Supervisor 会自行回滚，候选 Core 在 owner 换代前必须保持旧格式可读。
+  const legacyUpdateOwner =
+    process.env[SERVER_CREDENTIAL_FORMAT_ENV] !== String(SERVER_CREDENTIAL_FORMAT);
+  const credentialCipherProvider = legacyUpdateOwner
+    ? await createLegacyServerCredentialCipher({
+        filePath: join(getAppConfigDir(), "credentials.json"),
+      })
+    : await createServerCredentialCipher({
+        filePath: join(getAppConfigDir(), "credentials.json"),
+      });
   const services = createLocalServices({
+    credentialCipherProvider,
     tcodeBuiltinProviderConfigFilePath,
     serviceAuthorityMode: "standalone-server",
   });

@@ -1,7 +1,8 @@
-import { updatePreparationResultSchema } from "../contracts.js";
+import { updatePreparationResultSchema, type ReleaseManifest } from "../contracts.js";
 import { requestControl } from "../ipc/controlClient.js";
 import { createServiceLogger } from "@tcode/services/node";
 import type { ServerLayout } from "./paths.js";
+import { ReleaseManager } from "./releaseManager.js";
 import { prepareOnlineUpdate } from "./updatePreparation.js";
 
 interface UpdateCliIO {
@@ -33,6 +34,18 @@ async function discardPreparedUpdateBestEffort(
   }
 }
 
+async function pruneReleasesBestEffort(
+  layout: ServerLayout,
+  previous: ReleaseManifest | null,
+): Promise<void> {
+  try {
+    await new ReleaseManager(layout).pruneReleases(previous);
+  } catch (error: unknown) {
+    // 回收是更新成功后的收尾；读取指针或解析目录失败只记录，不改变已成功的更新结果。
+    log.warn("failed to prune inactive releases after update", error);
+  }
+}
+
 export async function runUpdateCommand(
   argv: readonly string[],
   io: UpdateCliIO,
@@ -40,6 +53,7 @@ export async function runUpdateCommand(
   layout: ServerLayout,
   applyUpdate: () => Promise<number>,
 ): Promise<number> {
+  const previous = await new ReleaseManager(layout).readCurrent();
   const force = argv.includes("--force");
   let discardPreparedUpdate: (() => Promise<void>) | undefined;
   if (!force) {
@@ -79,6 +93,7 @@ export async function runUpdateCommand(
   try {
     const result = await applyUpdate();
     discardPreparedUpdate = undefined;
+    await pruneReleasesBestEffort(layout, previous);
     return result;
   } catch (error: unknown) {
     if (isRunningTaskUpdateGuard(error)) {

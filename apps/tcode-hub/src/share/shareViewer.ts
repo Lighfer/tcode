@@ -75,6 +75,7 @@ export class ShareViewer {
     const share = store.findByCode(code);
     if (!share || share.status !== "confirmed") throw shareErrors.notFound();
     if (share.expiresAt <= now()) throw shareErrors.expired();
+    if (share.revokedAt !== null) throw shareErrors.revoked();
     const artifact = store.findArtifact(share.id, artifactId);
     if (!artifact) throw shareErrors.notFound();
     return { artifact, relativePath: `/${share.id}/${ShareFiles.fileName(artifactId)}` };
@@ -88,6 +89,7 @@ export class ShareViewer {
       throw ownerId === null ? shareErrors.viewAuthRequired() : shareErrors.notFound();
     }
     if (share.expiresAt <= this.deps.now()) throw shareErrors.expired();
+    if (share.revokedAt !== null) throw shareErrors.revoked();
     if (purpose === "import" && share.accessMode === "public_readonly" && !isOwner) {
       throw shareErrors.importNotAllowed();
     }

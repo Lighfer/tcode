@@ -1,3 +1,4 @@
+import type { ImageFilePreviewContext } from "@/hooks/useImageFilePreview.js";
 import { ConversationUserInputEpilogue } from "@/v4/ConversationUserInputEpilogue.js";
 import { ConversationUserInputBody } from "@/v4/ConversationUserInputBody.js";
 import { ConversationUserInputContent } from "@/v4/ConversationUserInputContent.js";
@@ -9,12 +10,14 @@ export function ConversationUserInputBubble({
   attachments,
   contextAttachmentCount,
   epilogue,
+  imagePreviewContext,
 }: {
   text: string;
   rowId: string | number;
   attachments?: readonly unknown[];
   contextAttachmentCount?: number;
   epilogue?: string;
+  imagePreviewContext?: ImageFilePreviewContext;
 }) {
   if (!text.trim() && epilogue === undefined) return null;
   return (
@@ -26,6 +29,7 @@ export function ConversationUserInputBubble({
         <ConversationUserInputBody contentText={text} rowId={rowId}>
           <ConversationUserInputContent
             text={text}
+            imagePreviewContext={imagePreviewContext}
             attachments={attachments}
             contextAttachmentCount={contextAttachmentCount}
           />

@@ -1,31 +1,36 @@
 import { useCallback } from "react";
-import type { Locale } from "@tcode/shared";
+import { ENABLED_LOCALES, type Locale } from "@tcode/shared";
 import { TID_LOCALE_TOGGLE } from "@tcode/shared";
 import { useTCodeIntl } from "./IntlProvider.js";
 
-const LOCALE_CYCLE: Locale[] = ["zh-CN", "en-US"];
-
+/** 按钮上的短标签用各语言本名缩写，不随界面语言翻译。 */
 const LOCALE_LABELS: Record<Locale, string> = {
   "zh-CN": "中",
   "en-US": "En",
+  "ja-JP": "日",
+  "ru-RU": "Ру",
+  "ko-KR": "한",
 };
 
 /**
- * 语言切换按钮 —— 点击循环切换语言
+ * 语言切换按钮 —— 点击按 ENABLED_LOCALES 顺序循环切换已开放语言
  */
 export function LocaleSwitcher() {
   const { intl, locale, setLocale } = useTCodeIntl();
 
   const cycleLocale = useCallback(() => {
-    const idx = LOCALE_CYCLE.indexOf(locale);
-    const next = LOCALE_CYCLE[(idx + 1) % LOCALE_CYCLE.length] ?? LOCALE_CYCLE[0]!;
-    setLocale(next);
+    const idx = ENABLED_LOCALES.indexOf(locale);
+    const next = ENABLED_LOCALES[(idx + 1) % ENABLED_LOCALES.length] ?? ENABLED_LOCALES[0];
+    if (next) {
+      setLocale(next);
+    }
   }, [locale, setLocale]);
 
   return (
     <button
       onClick={cycleLocale}
       data-testid={TID_LOCALE_TOGGLE}
+      lang={locale}
       className="cursor-pointer rounded-lg bg-btn-alt-bg px-3 py-1 text-ui-base text-btn-alt-text transition hover:bg-surface-raised"
       title={intl.formatMessage({ id: "locale.switchLanguage" })}
     >

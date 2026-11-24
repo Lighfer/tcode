@@ -13,8 +13,8 @@ import {
   type TCodeProtocolAgentServerContext,
   type TCodeProtocolSessionRecord,
 } from "./server-types.js";
-import { runSessionModelConfigMutation } from "../tcode-protocol-v4/model-config-mutation.js";
 import { createProviderRuntimeHeadersPort } from "./provider-runtime-headers.js";
+import { ownershipWorkspaceRef } from "./workspace.js";
 
 export async function readWorkspacePresentation(
   context: TCodeProtocolAgentServerContext,
@@ -29,6 +29,10 @@ export async function readWorkspacePresentation(
       dynamicWorkflowEnabled: context.appRuntimePreferences.dynamicWorkflowEnabled,
       env: context.deps.env,
       logger: context.logger,
+      pluginPreparation: context.deps?.pluginPreparation,
+      pluginDiscovery: context.deps?.pluginDiscovery,
+      workspaceIdentity: params.workspace.workspaceIdentity,
+      remoteSessionId: params.workspace.remoteSessionId,
       workingDirectory: params.workspace.workspacePath,
     }),
   };
@@ -72,9 +76,12 @@ export async function createWorkspaceTCodeApp(
   options: Omit<TCodeAppOptions, "providerRegistry">,
 ): Promise<TCodeApp> {
   const providerRuntimeHeadersPort =
-    options.providerRuntimeHeadersPort ?? createProviderRuntimeHeadersPort(context, workspace);
+    options.providerRuntimeHeadersPort ??
+    createProviderRuntimeHeadersPort(context, ownershipWorkspaceRef(workspace));
   return context.deps.createTCodeApp({
     ...options,
+    // Hook Trust 等对外字段用会话所属 workspace 的 key；受管 worktree 会话 = 项目 key。
+    workspaceKey: workspace.workspaceKey,
     includeVisualize: true,
     platform: context.deps.platform,
     providerRuntimeHeadersPort,
@@ -111,27 +118,6 @@ export function hasSessionModelProvider(
   providerId: string,
 ): boolean {
   return record.app.listModels().some((model) => model.ref.providerId === providerId);
-}
-
-async function ensureSessionModelAvailableUnlocked(
-  context: TCodeProtocolAgentServerContext,
-  record: TCodeProtocolSessionRecord,
-): Promise<boolean> {
-  // 存量模型失效时不能静默改成 Registry 第一项覆盖用户选择；失效选择保持未绑定，
-  // 由恢复/Composer 的选择校验和首发门禁处理；这里不能再写入另一份默认模型事实。
-  // 保留该过渡入口是为了让旧协议调用方平稳退场。
-  void context;
-  void record;
-  return false;
-}
-
-export async function ensureSessionModelAvailable(
-  context: TCodeProtocolAgentServerContext,
-  record: TCodeProtocolSessionRecord,
-): Promise<boolean> {
-  return runSessionModelConfigMutation(record.app, () =>
-    ensureSessionModelAvailableUnlocked(context, record),
-  );
 }
 
 export function resolveSessionModelContextWindow(

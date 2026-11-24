@@ -218,6 +218,9 @@ export async function openMcpUiInstance(
   rawParams: unknown,
 ) {
   const params = parseParams(tcodeMcpUiOpenInstanceParamsSchema, rawParams);
+  // 冷打开时历史订阅已建立，但 session 可能仍在恢复；直接 requireSession 会让面板停在错误页。
+  // 复用生命周期 owner 的恢复 Promise，等 ready 后再签发实例，不靠延时或重复初始化。
+  await context.sessionLifecycle?.ensureReady(params.sessionId);
   const record = requireSession(context, params.sessionId, { operation: "mcp/uiOpenInstance" });
   // 会话 ready 可能早于 MCP 握手；初次等待之后再次验证，不复活被关闭或换代的来源。
   const source = await record.app.waitForMcpAppConnection(params.serverName);

@@ -85,3 +85,6 @@ packages/desktop/src/**/*.d.ts.map
 !packages/desktop/src/renderer/src/plugin-sandbox/genUiTweakRuntime.js
 !packages/desktop/src/renderer/src/plugin-sandbox/genUiTweakRuntime.d.ts
 !packages/desktop/src/renderer/src/plugin-sandbox/genUiTweakHelpers.js
+
+# afterPack 生成的 NSIS helper define，按架构命名，不得入库
+packages/desktop/build/generated/

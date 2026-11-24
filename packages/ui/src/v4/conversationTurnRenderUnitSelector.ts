@@ -3,7 +3,7 @@ import type {
   ConversationRowsPartition,
   SessionPhase,
 } from "@tcode/shared/tcode-protocol-v4";
-import { isPluginUiPinnedToolRow } from "@/plugin-ui/index.js";
+import { isPluginUiPinnedToolRow } from "@/plugin-ui/domain/pluginUiRowPolicy.js";
 import {
   groupConversationDraftUnits,
   materializeDraftUnit,

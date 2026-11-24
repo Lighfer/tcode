@@ -20,6 +20,7 @@
     "@tcode/provider": "workspace:*",
     "@tcode/provider-node": "workspace:*",
     "@tcode/rpc": "workspace:*",
+    "@tcode/session-control": "workspace:*",
     "@tcode/shared": "workspace:*",
     "@tcode/tcode-cua": "workspace:*",
     "chokidar": "^4.0.3",

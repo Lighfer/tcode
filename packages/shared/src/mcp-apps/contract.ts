@@ -168,54 +168,12 @@ export const MCP_APPS_HOST_VISIBILITY_CONTEXT_KEY = "tcode/visibility";
 /** 宿主 renderer ↔ relay shell 之间唯一一条 MessageChannel 的名字；上面跑原始 JSON-RPC（官方 AppBridge / App）。 */
 export const PLUGIN_SANDBOX_PORT_NAME = "plugin-sandbox-rpc";
 
-/** MessagePort 的最小结构类型；宿主 renderer 的 Transport 与 relay shell 都只依赖这几个成员。 */
-export interface PluginSandboxTransportPort {
-  postMessage(message: unknown): void;
-  onmessage: ((event: { data: unknown }) => void) | null;
-  start?(): void;
-  close(): void;
-}
-
-/** main → 宿主 renderer 的端口事件（经 preload `window.postMessage` transfer）。 */
-export interface PluginSandboxPortsEvent {
-  sandboxId: string;
-  initId: number;
-  port: PluginSandboxTransportPort;
-}
-/**
- * renderer 可用的沙箱平台端口，以 `IPlatformService.pluginSandbox` 可选字段挂载；web 端为 undefined，UI 据此回退。
- * 登记沙箱不在这里：它由 host 经 parentPort 完成，renderer 只拿句柄。
- */
-export interface PluginSandboxPlatformPort {
-  /** preload 已安装限定的沙箱原子移动适配。 */
-  supportsRetainedMove?: boolean;
-  /** 仅宿主操作可用；Main 校验 owner/代次后复制当前页面内容。 */
-  copyImage?(input: PluginSandboxCaptureRequest): Promise<void>;
-  /** 只调整捕获的当前guest代次，不能改变其他页面或窗口。 */
-  setExecutionActive?(sandboxId: string, initId: number, active: boolean): Promise<void>;
-  /** 设置落盘后由 Main 关闭旧连接、更新 CSP 并重载已打开页面。 */
-  refreshNetworkPolicy?(): Promise<void>;
-  /** Main 已撤销旧网络页面；窗口 owner 沿原 prepare 入口重新创建 MCP 页面。 */
-  onNetworkPolicyChanged?(handler: () => void): () => void;
-  /** 浏览器分区清理完成；窗口 owner 撤销旧页面，现有挂载入口重新获取新实例。 */
-  onBrowserDataCleared?(handler: () => void): () => void;
-  /** 宿主窗口 webContents id；prepareSandbox 用它作为 owner，main 在 will-attach 时校验。 */
-  getOwnerWebContentsId(): Promise<number>;
-  /**
-   * 释放沙箱。带 initId 时只释放捕获的登记：新页面使用新 Agent 凭证和 sandboxId，
-   * 两条 IPC 路径不同（host parentPort vs ipcMain），旧 dispose 到得晚也不能误杀新登记。
-   */
-  disposeSandbox(sandboxId: string, initId?: number): Promise<void>;
-  consumeUserGesture(sandboxId: string): Promise<boolean>;
-  onPorts(handler: (event: PluginSandboxPortsEvent) => void): () => void;
-}
-
-export interface PluginSandboxCaptureRequest {
-  sandboxId: string;
-  initId: number;
-  captureRect: { x: number; y: number; width: number; height: number };
-  viewportSize: { width: number; height: number };
-}
+export type {
+  PluginSandboxCaptureRequest,
+  PluginSandboxPlatformPort,
+  PluginSandboxPortsEvent,
+  PluginSandboxTransportPort,
+} from "./sandboxPort.js";
 
 /**
  * 沙箱作用域。工具卡片按 toolCallId，面板（清单 `ui.surfaces[]`）按 surfaceId；
@@ -228,21 +186,14 @@ export function buildPluginSandboxScopeId(scope: PluginUiScopeRef): string {
   return scope.kind === "toolCall" ? `tool:${scope.toolCallId}` : `surface:${scope.surfaceId}`;
 }
 
-/** host → main 登记沙箱内容的消息载荷（模式同 LocalMediaPreviewPathAuthorize*）。 */
-export interface PluginSandboxRegisterRequestPayload {
+interface PluginSandboxRegisterRequestBase {
   instance: import("./instance.js").McpAppInstance;
   requestId: string;
   /** 工作区隔离；旧调用允许缺省，新宿主登记须贯穿实际 workspace 范围。 */
   workspacePath?: string;
   workspaceIdentity?: string;
   ownerWebContentsId: number;
-  sessionId: string;
-  /** Gen UI has Host provenance and never impersonates an MCP plugin. */
-  contentKind?: "gen-ui";
-  pluginId?: string;
-  /** 资源所属的 MCP server 运行时名；沙箱 partition 按它派生（同一 server 的页面共享一份持久存储）。 */
-  serverName?: string;
-  /** `buildPluginSandboxScopeId` 的结果：`tool:<toolCallId>` 或 `surface:<surfaceId>`。 */
+  /** `buildPluginSandboxScopeId` 的结果：`tool:<toolCallId>` 或 `surface:<surfaceId>`；扩展视图为 `extension-view:<实例 id>`。 */
   scopeId: string;
   html: string;
   /** 有效 CSP：资源级优先，工具级兜底（host plugin-ui-bridge 已合并）。 */
@@ -259,8 +210,43 @@ export interface PluginSandboxRegisterRequestPayload {
   showInline?: boolean;
   backgroundRetention?: boolean;
 }
+
+/**
+ * host → main 登记沙箱内容的消息载荷（模式同 LocalMediaPreviewPathAuthorize*）。
+ * 只有扩展视图不属于会话：它不填 sessionId，也不伪造会话 id；
+ * MCP App 与 Gen UI 仍必须带会话。运行时校验见 validation.ts 的登记 schema 与 Main 注册表。
+ */
+export type PluginSandboxRegisterRequestPayload = PluginSandboxRegisterRequestBase &
+  (
+    | {
+        contentKind?: undefined;
+        sessionId: string;
+        pluginId: string;
+        /** 资源所属的 MCP server 运行时名；沙箱 partition 按它派生（同一 server 的页面共享一份持久存储）。 */
+        serverName: string;
+      }
+    | {
+        /** Gen UI has Host provenance and never impersonates an MCP plugin. */
+        contentKind: "gen-ui";
+        sessionId: string;
+        pluginId?: undefined;
+        serverName?: undefined;
+      }
+    | {
+        /** 扩展视图：Window Host 签发凭证，appIdentity 按插件派生；没有会话与 MCP server 名。 */
+        contentKind: "extension";
+        sessionId?: undefined;
+        pluginId: string;
+        serverName?: undefined;
+      }
+  );
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** host 内部使用的登记输入：去掉传输层 requestId。 */
-export type PluginSandboxRegisterInput = Omit<PluginSandboxRegisterRequestPayload, "requestId">;
+export type PluginSandboxRegisterInput = DistributiveOmit<
+  PluginSandboxRegisterRequestPayload,
+  "requestId"
+>;
 export interface PluginSandboxHandle {
   instance: import("./instance.js").McpAppInstance;
   sandboxId: string;

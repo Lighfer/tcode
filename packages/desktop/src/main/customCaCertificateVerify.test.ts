@@ -1,9 +1,55 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createCustomCaCertificateVerifyProcFromFile } from "./customCaCertificateVerify.js";
+import {
+  createCustomCaCertificateVerifyProc,
+  createCustomCaCertificateVerifyProcFromFile,
+  readCustomCaCertificatesFromPem,
+} from "./customCaCertificateVerify.js";
+
+interface ForgeAsn1Node {
+  tagClass: number;
+  type: number;
+  constructed: boolean;
+  value: unknown;
+}
+
+interface ForgeKeyPair {
+  publicKey: unknown;
+  privateKey: unknown;
+}
+
+interface ForgeCertificate {
+  publicKey: unknown;
+  serialNumber: string;
+  validity: { notBefore: Date; notAfter: Date };
+  subject: { attributes: unknown[] };
+  setSubject(attrs: unknown[]): void;
+  setIssuer(attrs: unknown[]): void;
+  setExtensions(extensions: object[]): void;
+  sign(key: unknown, md: unknown): void;
+}
+
+interface NodeForgeTestApi {
+  pki: {
+    rsa: { generateKeyPair(bits: number): ForgeKeyPair };
+    createCertificate(): ForgeCertificate;
+    certificateToPem(cert: ForgeCertificate): string;
+  };
+  md: { sha256: { create(): unknown } };
+  asn1: {
+    Class: { UNIVERSAL: number; CONTEXT_SPECIFIC: number };
+    Type: { SEQUENCE: number };
+    create(tagClass: number, type: number, constructed: boolean, value: unknown): ForgeAsn1Node;
+    toDer(node: ForgeAsn1Node): { getBytes(): string };
+  };
+}
+
+const require = createRequire(import.meta.url);
+const forge = require("node-forge") as NodeForgeTestApi;
 
 // 测试证书由 openssl 生成（EC P-256，有效期 100 年），只含公钥证书，不含任何私钥。
 // 叶子证书的 SAN 为 127.0.0.1 与 localhost；链关系为：
@@ -118,23 +164,31 @@ async function createProcWithRootCa(t: test.TestContext, caPem: string): Promise
 function verify(
   proc: VerifyProc,
   request: {
+    hostname?: string;
+    errorCode?: number;
     verificationResult: string;
     certificate: FakeCertificate;
     validatedCertificate?: FakeCertificate;
   },
-): number {
-  let result: number | undefined;
-  proc({ validatedCertificate: request.certificate, ...request } as never, (value: number) => {
-    result = value;
+): Promise<number> {
+  return new Promise((resolve) => {
+    proc(
+      {
+        hostname: request.hostname ?? "127.0.0.1",
+        validatedCertificate: request.certificate,
+        ...request,
+      } as never,
+      (value: number) => {
+        resolve(value);
+      },
+    );
   });
-  assert.notEqual(result, undefined, "校验过程必须同步给出结果");
-  return result as number;
 }
 
 test("服务器只发送叶子证书时，由自定义根证书签发的叶子被放行", async (t) => {
   const proc = await createProcWithRootCa(t, ROOT_CA_PEM);
 
-  const result = verify(proc, {
+  const result = await verify(proc, {
     verificationResult: AUTHORITY_INVALID,
     certificate: { data: LEAF_PEM },
   });
@@ -145,7 +199,7 @@ test("服务器只发送叶子证书时，由自定义根证书签发的叶子�
 test("服务器发送叶子与中间证书时，经中间证书链到自定义根证书的叶子被放行", async (t) => {
   const proc = await createProcWithRootCa(t, ROOT_CA_PEM);
 
-  const result = verify(proc, {
+  const result = await verify(proc, {
     verificationResult: AUTHORITY_INVALID,
     certificate: { data: LEAF_VIA_INTERMEDIATE_PEM, issuerCert: { data: INTERMEDIATE_PEM } },
   });
@@ -156,7 +210,7 @@ test("服务器发送叶子与中间证书时，经中间证书链到自定义�
 test("根证书出现在服务器发送的链里时仍然放行", async (t) => {
   const proc = await createProcWithRootCa(t, ROOT_CA_PEM);
 
-  const result = verify(proc, {
+  const result = await verify(proc, {
     verificationResult: AUTHORITY_INVALID,
     certificate: { data: LEAF_PEM, issuerCert: { data: ROOT_CA_PEM } },
   });
@@ -167,7 +221,7 @@ test("根证书出现在服务器发送的链里时仍然放行", async (t) => {
 test("叶子由无关的根证书签发时交给 Chromium 默认校验", async (t) => {
   const proc = await createProcWithRootCa(t, ROOT_CA_PEM);
 
-  const result = verify(proc, {
+  const result = await verify(proc, {
     verificationResult: AUTHORITY_INVALID,
     certificate: { data: OTHER_LEAF_PEM, issuerCert: { data: OTHER_ROOT_CA_PEM } },
   });
@@ -178,7 +232,7 @@ test("叶子由无关的根证书签发时交给 Chromium 默认校验", async (
 test("服务器发送的上一级证书并未签发叶子时不放行", async (t) => {
   const proc = await createProcWithRootCa(t, ROOT_CA_PEM);
 
-  const result = verify(proc, {
+  const result = await verify(proc, {
     verificationResult: AUTHORITY_INVALID,
     certificate: { data: LEAF_VIA_INTERMEDIATE_PEM, issuerCert: { data: OTHER_ROOT_CA_PEM } },
   });
@@ -189,7 +243,7 @@ test("服务器发送的上一级证书并未签发叶子时不放行", async (t
 test("Chromium 已判定通过时不介入", async (t) => {
   const proc = await createProcWithRootCa(t, ROOT_CA_PEM);
 
-  const result = verify(proc, { verificationResult: "OK", certificate: { data: LEAF_PEM } });
+  const result = await verify(proc, { verificationResult: "OK", certificate: { data: LEAF_PEM } });
 
   assert.equal(result, USE_CHROMIUM_DEFAULT_VERIFICATION);
 });
@@ -202,10 +256,23 @@ test("主机名不符、过期等其它错误不因签发关系被放行", async
     "net::ERR_CERT_DATE_INVALID",
     "net::ERR_CERT_REVOKED",
   ]) {
-    const result = verify(proc, { verificationResult, certificate: { data: LEAF_PEM } });
+    const result = await verify(proc, { verificationResult, certificate: { data: LEAF_PEM } });
 
     assert.equal(result, USE_CHROMIUM_DEFAULT_VERIFICATION, verificationResult);
   }
+});
+
+test("主机名不匹配时即使签发链正确也不放行", async (t) => {
+  const proc = await createProcWithRootCa(t, ROOT_CA_PEM);
+
+  const result = await verify(proc, {
+    hostname: "wrong.example.invalid",
+    errorCode: -202,
+    verificationResult: AUTHORITY_INVALID,
+    certificate: { data: LEAF_PEM },
+  });
+
+  assert.equal(result, USE_CHROMIUM_DEFAULT_VERIFICATION);
 });
 
 test("路径为空、文件缺失或不含证书时不生成校验过程，并记录原因", async (t) => {
@@ -227,4 +294,350 @@ test("路径为空、文件缺失或不含证书时不生成校验过程，并�
   assert.equal(warnings.length, 2);
   assert.match(warnings[0] ?? "", /contains no certificates/);
   assert.match(warnings[1] ?? "", /failed to load custom CA file/);
+});
+
+test("NameConstraints、KeyUsage、EKU、RSA 强度、未知关键扩展与单自签证书精确匹配校验", async () => {
+  const keys = Array.from({ length: 3 }, () => forge.pki.rsa.generateKeyPair(2048));
+  const weakKey = forge.pki.rsa.generateKeyPair(1024);
+  let serial = 5000;
+  const toPem = forge.pki.certificateToPem;
+  const asn = forge.asn1;
+  const seq = (children: ForgeAsn1Node[]) =>
+    asn.create(asn.Class.UNIVERSAL, asn.Type.SEQUENCE, true, children);
+
+  const signCert = (
+    cn: string,
+    key: ForgeKeyPair,
+    issuer: ForgeCertificate | null,
+    signer: ForgeKeyPair,
+    extensions: object[],
+    ca = false,
+  ) => {
+    const cert = forge.pki.createCertificate();
+    cert.publicKey = key.publicKey;
+    cert.serialNumber = (++serial).toString(16);
+    cert.validity.notBefore = new Date(Date.now() - 86400_000);
+    cert.validity.notAfter = new Date(Date.now() + 86400_000);
+    cert.setSubject([{ name: "commonName", value: cn }]);
+    cert.setIssuer(issuer?.subject.attributes ?? cert.subject.attributes);
+    cert.setExtensions([{ name: "basicConstraints", critical: true, cA: ca }, ...extensions]);
+    cert.sign(signer.privateKey, forge.md.sha256.create());
+    return cert;
+  };
+
+  const makeConstraint = (
+    permitted: Array<[number, string]>,
+    excluded: Array<[number, string]> = [],
+  ) => {
+    const subtree = ([type, value]: [number, string]) =>
+      seq([asn.create(asn.Class.CONTEXT_SPECIFIC, type, false, value)]);
+    return {
+      id: "2.5.29.30",
+      critical: true,
+      value: asn
+        .toDer(
+          seq([
+            ...(permitted.length
+              ? [asn.create(asn.Class.CONTEXT_SPECIFIC, 0, true, permitted.map(subtree))]
+              : []),
+            ...(excluded.length
+              ? [asn.create(asn.Class.CONTEXT_SPECIFIC, 1, true, excluded.map(subtree))]
+              : []),
+          ]),
+        )
+        .getBytes(),
+    };
+  };
+
+  const caUsage = { name: "keyUsage", critical: true, keyCertSign: true };
+  const root = signCert("Root", keys[0]!, null, keys[0]!, [caUsage], true);
+
+  // 允许的子域限制
+  const allowedInter = signCert(
+    "Allowed Inter",
+    keys[1]!,
+    root,
+    keys[0]!,
+    [caUsage, makeConstraint([[2, ".allowed.invalid"]], [[2, "blocked.allowed.invalid"]])],
+    true,
+  );
+  const allowedLeaf = signCert("api.allowed.invalid", keys[2]!, allowedInter, keys[1]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 2, value: "api.allowed.invalid" }] },
+    { name: "extKeyUsage", serverAuth: true },
+  ]);
+  const excludedLeaf = signCert("blocked.allowed.invalid", keys[2]!, allowedInter, keys[1]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 2, value: "blocked.allowed.invalid" }] },
+    { name: "extKeyUsage", serverAuth: true },
+  ]);
+  const outsideLeaf = signCert("evil.other.invalid", keys[2]!, allowedInter, keys[1]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 2, value: "evil.other.invalid" }] },
+    { name: "extKeyUsage", serverAuth: true },
+  ]);
+
+  // 自签名叶证书与各类安全缺陷
+  const selfSignedOk = signCert("127.0.0.1", keys[0]!, null, keys[0]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 7, ip: "127.0.0.1" }] },
+    { name: "extKeyUsage", serverAuth: true },
+  ]);
+  const selfSignedClientOnly = signCert("127.0.0.1", keys[0]!, null, keys[0]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 7, ip: "127.0.0.1" }] },
+    { name: "extKeyUsage", clientAuth: true },
+  ]);
+  const selfSignedWeakRsa = signCert("127.0.0.1", weakKey, null, weakKey, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 7, ip: "127.0.0.1" }] },
+    { name: "extKeyUsage", serverAuth: true },
+  ]);
+  const selfSignedUnknownCritical = signCert("127.0.0.1", keys[0]!, null, keys[0]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 7, ip: "127.0.0.1" }] },
+    { id: "1.2.3.4.5.6.7.8.1", critical: true, value: asn.toDer(seq([])).getBytes() },
+  ]);
+  const crlOnlyCa = signCert(
+    "CRL Only CA",
+    keys[1]!,
+    root,
+    keys[0]!,
+    [{ name: "keyUsage", critical: true, cRLSign: true }],
+    true,
+  );
+  const leafUnderCrlOnly = signCert("leaf.crl.invalid", keys[2]!, crlOnlyCa, keys[1]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 2, value: "leaf.crl.invalid" }] },
+  ]);
+
+  const pemBundle = [
+    toPem(root),
+    toPem(selfSignedOk),
+    toPem(selfSignedClientOnly),
+    toPem(selfSignedWeakRsa),
+    toPem(selfSignedUnknownCritical),
+  ].join("\n");
+  const proc = createCustomCaCertificateVerifyProc(readCustomCaCertificatesFromPem(pemBundle));
+  assert.ok(proc);
+
+  assert.equal(
+    await verify(proc, {
+      hostname: "api.allowed.invalid",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: { data: toPem(allowedLeaf), issuerCert: { data: toPem(allowedInter) } },
+    }),
+    ACCEPT_CERTIFICATE,
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "blocked.allowed.invalid",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: { data: toPem(excludedLeaf), issuerCert: { data: toPem(allowedInter) } },
+    }),
+    USE_CHROMIUM_DEFAULT_VERIFICATION,
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "evil.other.invalid",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: { data: toPem(outsideLeaf), issuerCert: { data: toPem(allowedInter) } },
+    }),
+    USE_CHROMIUM_DEFAULT_VERIFICATION,
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "127.0.0.1",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: { data: toPem(selfSignedOk) },
+    }),
+    ACCEPT_CERTIFICATE,
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "127.0.0.1",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: { data: toPem(selfSignedClientOnly) },
+    }),
+    USE_CHROMIUM_DEFAULT_VERIFICATION,
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "127.0.0.1",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: { data: toPem(selfSignedWeakRsa) },
+    }),
+    USE_CHROMIUM_DEFAULT_VERIFICATION,
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "127.0.0.1",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: { data: toPem(selfSignedUnknownCritical) },
+    }),
+    USE_CHROMIUM_DEFAULT_VERIFICATION,
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "leaf.crl.invalid",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: { data: toPem(leafUnderCrlOnly), issuerCert: { data: toPem(crlOnlyCa) } },
+    }),
+    USE_CHROMIUM_DEFAULT_VERIFICATION,
+  );
+
+  // 通配符 SAN 正反例：合法左端通配符应通过 NameConstraints，但不能绕过 excludedSubtrees 或伪装多级/前缀通配符。
+  const wildcardPermittedInter = signCert(
+    "Wildcard Permitted Inter",
+    keys[1]!,
+    root,
+    keys[0]!,
+    [caUsage, makeConstraint([[2, ".allowed.invalid"]], [[2, "blocked.sub.allowed.invalid"]])],
+    true,
+  );
+  const wildcardLeafAllowed = signCert(
+    "*.allowed.invalid",
+    keys[2]!,
+    wildcardPermittedInter,
+    keys[1]!,
+    [
+      { name: "keyUsage", critical: true, digitalSignature: true },
+      { name: "subjectAltName", altNames: [{ type: 2, value: "*.allowed.invalid" }] },
+      { name: "extKeyUsage", serverAuth: true },
+    ],
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "api.allowed.invalid",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: {
+        data: toPem(wildcardLeafAllowed),
+        issuerCert: { data: toPem(wildcardPermittedInter) },
+      },
+    }),
+    ACCEPT_CERTIFICATE,
+  );
+
+  // 无前导点的 permittedSubtrees（allowed.invalid）同样允许 *.allowed.invalid。
+  const domainPermittedInter = signCert(
+    "Domain Permitted Inter",
+    keys[1]!,
+    root,
+    keys[0]!,
+    [caUsage, makeConstraint([[2, "allowed.invalid"]])],
+    true,
+  );
+  const wildcardLeafDomain = signCert(
+    "*.allowed.invalid",
+    keys[2]!,
+    domainPermittedInter,
+    keys[1]!,
+    [
+      { name: "keyUsage", critical: true, digitalSignature: true },
+      { name: "subjectAltName", altNames: [{ type: 2, value: "*.allowed.invalid" }] },
+      { name: "extKeyUsage", serverAuth: true },
+    ],
+  );
+  assert.equal(
+    await verify(proc, {
+      hostname: "service.allowed.invalid",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: {
+        data: toPem(wildcardLeafDomain),
+        issuerCert: { data: toPem(domainPermittedInter) },
+      },
+    }),
+    ACCEPT_CERTIFICATE,
+  );
+
+  // 反例 1：allowedInter 含 excludedSubtrees: ["blocked.allowed.invalid"]，
+  // 通配符叶证书 *.allowed.invalid 覆盖该被排除的单标签主机名，必须整链拒绝，即使访问的是 api.allowed.invalid。
+  const wildcardBypassExcluded = signCert("*.allowed.invalid", keys[2]!, allowedInter, keys[1]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 2, value: "*.allowed.invalid" }] },
+    { name: "extKeyUsage", serverAuth: true },
+  ]);
+  assert.equal(
+    await verify(proc, {
+      hostname: "api.allowed.invalid",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: {
+        data: toPem(wildcardBypassExcluded),
+        issuerCert: { data: toPem(allowedInter) },
+      },
+    }),
+    USE_CHROMIUM_DEFAULT_VERIFICATION,
+  );
+
+  // 反例 2：permittedSubtrees 为 ["api.allowed.invalid"] 时，*.allowed.invalid 超出允许子树范围。
+  const narrowInter = signCert(
+    "Narrow Permitted Inter",
+    keys[1]!,
+    root,
+    keys[0]!,
+    [caUsage, makeConstraint([[2, "api.allowed.invalid"]])],
+    true,
+  );
+  const wildcardOutsidePermitted = signCert("*.allowed.invalid", keys[2]!, narrowInter, keys[1]!, [
+    { name: "keyUsage", critical: true, digitalSignature: true },
+    { name: "subjectAltName", altNames: [{ type: 2, value: "*.allowed.invalid" }] },
+    { name: "extKeyUsage", serverAuth: true },
+  ]);
+  assert.equal(
+    await verify(proc, {
+      hostname: "api.allowed.invalid",
+      errorCode: -202,
+      verificationResult: AUTHORITY_INVALID,
+      certificate: {
+        data: toPem(wildcardOutsidePermitted),
+        issuerCert: { data: toPem(narrowInter) },
+      },
+    }),
+    USE_CHROMIUM_DEFAULT_VERIFICATION,
+  );
+
+  // 反例 3：非法多级通配符或局部通配符（如 *.*.allowed.invalid、a*.allowed.invalid）一律拒绝。
+  for (const invalidWildcard of ["*.*.allowed.invalid", "a*.allowed.invalid"]) {
+    const invalidWildcardLeaf = signCert(
+      "api.allowed.invalid",
+      keys[2]!,
+      wildcardPermittedInter,
+      keys[1]!,
+      [
+        { name: "keyUsage", critical: true, digitalSignature: true },
+        {
+          name: "subjectAltName",
+          altNames: [
+            { type: 2, value: "api.allowed.invalid" },
+            { type: 2, value: invalidWildcard },
+          ],
+        },
+        { name: "extKeyUsage", serverAuth: true },
+      ],
+    );
+    assert.equal(
+      await verify(proc, {
+        hostname: "api.allowed.invalid",
+        errorCode: -202,
+        verificationResult: AUTHORITY_INVALID,
+        certificate: {
+          data: toPem(invalidWildcardLeaf),
+          issuerCert: { data: toPem(wildcardPermittedInter) },
+        },
+      }),
+      USE_CHROMIUM_DEFAULT_VERIFICATION,
+      invalidWildcard,
+    );
+  }
 });

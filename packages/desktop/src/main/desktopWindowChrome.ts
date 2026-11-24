@@ -4,6 +4,7 @@ import { app, BrowserWindow, Menu, nativeImage, nativeTheme, screen, shell } fro
 import { installEmbeddedBrowserBluetoothDeviceGuard } from "./embeddedBrowserBluetoothGuard.js";
 import { embeddedBrowserPopupSessionStorage } from "./embeddedBrowserPopupSessionStorage.js";
 import { getEmbeddedBrowserDevicePicker } from "./embeddedBrowserPermissionUiBridge.js";
+import { configureEmbeddedBrowserWebviewGuest } from "./embeddedBrowserWebviewPolicy.js";
 import { join } from "node:path";
 import type {
   ContextMenuParams,
@@ -538,53 +539,31 @@ export function createBrowserWindow(options: {
       pendingGuestKinds.push({ kind: "pluginSandbox", sandboxId: decision.sandboxId });
       return;
     }
-    webPreferences.preload = embeddedBrowserJavaScriptDialogPreloadPath;
-    webPreferences.contextIsolation = true;
-    webPreferences.nodeIntegration = false;
-    webPreferences.nodeIntegrationInSubFrames = true;
-    webPreferences.sandbox = true;
-
-    // webpreferences 在 guest 创建时送到 main；网页无法给自己追加可信 preload 参数。
-    // 只接受本宿主尚未绑定的标识，删除原始自定义字段，避免它成为不受控的 Electron 偏好。
-    const popupPreferences = webPreferences as typeof webPreferences & {
-      tcodepopupinheritance?: unknown;
-    };
-    const requestedTransferId = popupPreferences.tcodepopupinheritance;
-    delete popupPreferences.tcodepopupinheritance;
-    const popupSessionStorageTransferId =
-      typeof requestedTransferId === "string" &&
-      embeddedBrowserPopupSessionStorage.canAttach(requestedTransferId, hostWebContentsId)
-        ? requestedTransferId
-        : undefined;
-    const argumentPrefix = "--tcode-popup-session-storage=";
-    webPreferences.additionalArguments = (webPreferences.additionalArguments ?? []).filter(
-      (argument) => !argument.startsWith(argumentPrefix),
-    );
-    if (popupSessionStorageTransferId) {
-      webPreferences.additionalArguments.push(argumentPrefix + popupSessionStorageTransferId);
-    }
-
-    delete params.preload;
-    delete params.nodeintegration;
-    // nodeIntegrationInSubFrames 是 guest 创建期偏好；派生 WebPreferences 与原始 attach
-    // 参数都固定为 true，确保发生真实导航的子 frame 在网页脚本前加载同一 preload。
-    // 无 src 的继承型空 frame 不触发 preload，由 preload 内的同源 frame 观察器接管。
-    params.nodeintegrationinsubframes = "true";
-    delete params.disablewebsecurity;
-    delete params.allowpopups;
-
-    // webview 内 target=_blank/window.open 如果完全禁用 popup 会表现为点击无响应；
-    // 如果放任 Electron 默认处理，又会创建脱离 TCode 的 BrowserWindow。这里由宿主重新打开
-    // allowpopups，并在 did-attach-webview 中用 setWindowOpenHandler 统一 deny 默认窗口创建，
-    // 再把合法 URL 路由到内部 Browser tab 或系统浏览器。
-    params.allowpopups = "true";
-
-    if (!isAllowedEmbeddedBrowserUrl(targetUrl)) {
-      options.logger.warn(`[browser-pane] blocked unsupported webview url: ${targetUrl}`);
+    const decision = configureEmbeddedBrowserWebviewGuest({
+      webPreferences,
+      params,
+      preloadPath: embeddedBrowserJavaScriptDialogPreloadPath,
+      hostWebContentsId,
+      canAttachPopupSessionStorage: (transferId, ownerId) =>
+        embeddedBrowserPopupSessionStorage.canAttach(transferId, ownerId),
+      isAllowedUrl: isAllowedEmbeddedBrowserUrl,
+    });
+    if (!decision.ok) {
+      if (decision.reason === "unsupported-url") {
+        options.logger.warn(`[browser-pane] blocked unsupported webview url: ${targetUrl}`);
+      } else {
+        options.logger.warn("[browser-pane] blocked webview with unexpected partition", {
+          reason: decision.reason,
+          partition: params.partition ?? null,
+        });
+      }
       event.preventDefault();
       return;
     }
-    pendingGuestKinds.push({ kind: "browser", popupSessionStorageTransferId });
+    pendingGuestKinds.push({
+      kind: "browser",
+      popupSessionStorageTransferId: decision.popupSessionStorageTransferId,
+    });
   });
 
   win.webContents.on("did-attach-webview", (_event, guestWebContents) => {

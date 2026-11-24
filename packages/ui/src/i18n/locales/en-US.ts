@@ -150,7 +150,6 @@ const enUS: Record<string, string> = {
   "settings.pluginPageNetwork.saving": "Applying…",
   "settings.pluginPageNetwork.unavailable":
     "Interactive plugin pages are available in the desktop app. Configure their network access there.",
-  ...hubControlEn,
   "occupationOnboarding.stepMode": "UI mode",
   "occupationOnboarding.modeTitle": "Choose your UI mode",
   "occupationOnboarding.modeDescription": "How would you like TCode to show its work?",
@@ -252,7 +251,6 @@ const enUS: Record<string, string> = {
     "The preparation process exited or disconnected. Exit and reopen TCode to check the migration records again.",
   "startup.global.error.unsupported_runtime":
     "The configured Agent does not support storage preparation. Restore the bundled Agent, then reopen TCode.",
-
   "startup.database.checking": "Checking history",
   "startup.database.waiting_for_lock": "Waiting for another window to prepare data",
   "startup.database.migrating": "Upgrading history",
@@ -274,7 +272,6 @@ const enUS: Record<string, string> = {
   "bashOutput.error.unsupported": "This runtime does not support background output",
   "bashOutput.error.read_failed": "Could not read the output file",
   "bashOutput.error.query_failed": "Could not connect to the task runtime",
-
   "purchase.entry.loading": "Loading plans…",
   "purchase.entry.retry": "Could not load plans. Retry",
   "chat.selections.previewSideBlocked":
@@ -316,7 +313,6 @@ const enUS: Record<string, string> = {
   "settings.modelProvider.navigationUnavailable":
     "The requested provider is unavailable. Please choose another provider.",
   "workspace.context.lastActivity": "Last active {time}",
-  // Common
   "common.loading": "Loading...",
   "common.listSeparator": ", ",
   "common.generating": "Generating...",
@@ -691,8 +687,6 @@ const enUS: Record<string, string> = {
   "confirmDialog.projectRemoveTitle": "Remove this project?",
   "confirmDialog.projectRemoveDescription":
     "Project “{projectName}” will be removed from the sidebar, but files on disk will remain untouched.",
-
-  // Welcome / Login
   "welcome.title": "Welcome to TCode",
   "welcome.username": "Username",
   "welcome.password": "Password",
@@ -766,8 +760,6 @@ const enUS: Record<string, string> = {
   "settings.onboardingDescription":
     "Choose your role, interface mode, and preferences again. Use Migration settings to import data.",
   "settings.onboardingOpen": "Open onboarding",
-
-  // App header
   "app.currentTheme": "Current: {theme}",
   "app.login": "Connect",
   "app.logout": "Disconnect",
@@ -871,16 +863,15 @@ const enUS: Record<string, string> = {
   "chat.selections.askInSideChat": "Add in side chat",
   "chat.selections.sideBlocked":
     "Resolve the side conversation request before adding another selection.",
-  "chat.selections.count": "{count} conversation selections",
-  "chat.selections.remove": "Remove conversation selection",
+  "chat.selections.count": "{count} annotations",
+  "chat.selections.remove": "Delete annotation",
   "chat.selections.type.user": "User message",
   "chat.selections.type.assistant": "Assistant message",
   "chat.selections.type.reasoning": "Reasoning",
   "chat.selections.type.tool": "Tool result",
-  "chat.selections.limit.single": "A selection can contain at most 8,000 characters.",
-  "chat.selections.limit.count": "You can attach at most 8 conversation selections.",
-  "chat.selections.limit.total":
-    "Conversation selections can contain at most 16,000 characters in total.",
+  "chat.selections.limit.single": "An annotation can quote at most 8,000 characters.",
+  "chat.selections.limit.count": "You can add at most 8 annotations.",
+  "chat.selections.limit.total": "Annotations can quote at most 16,000 characters in total.",
   "sidePane.openTabDescription": "Choose a tab to open in the side pane.",
   "sidePane.openFile": "Open file",
   "sidePane.openFileDescription": "Open a file from the current workspace in the side panel.",
@@ -917,6 +908,7 @@ const enUS: Record<string, string> = {
   "chat.toolbar.model.notice.modelUnavailable":
     "The selected model is no longer available and may have been removed by an administrator. Please choose another model.",
   "chat.toolbar.model.notice.reselect": "Choose again",
+  "chat.toolbar.connection.switchFailed": "Could not switch model. Select again to retry.",
   "settings.subagents.modelLoadFailed": "The model list failed to load.",
   "root.modelSelection.loadFailed": "Model configuration failed to load.",
   "modelTrajectory.openSourceDirectory": "Open source folder",
@@ -1355,7 +1347,7 @@ const enUS: Record<string, string> = {
     "The presentation has changed. Slide {pageNumber} was opened, but its content may differ.",
   "chat.pptxElements.previewScopeUnavailable":
     "This presentation reference is not available in the current workspace.",
-  "chat.webElements.many": "{count} web elements",
+  "chat.webElements.many": "{count} selected",
   "chat.webElements.remove": "Remove web element context",
   "appHeader.openInFinder": "Open in Finder",
   "appHeader.openInFileExplorer": "Open in File Explorer",
@@ -1401,8 +1393,6 @@ const enUS: Record<string, string> = {
   "titleBar.menu.help.resourceManager": "Resource manager",
   "titleBar.menu.help.toggleTCodeStdioTap": "Capture agent stdio traffic",
   "titleBar.menu.help.clearAllData": "Clear all data",
-
-  // Directory browser
   "directoryBrowser.title": "Browse folder",
   "directoryBrowser.pathPlaceholder": "Enter path",
   "directoryBrowser.go": "Go",
@@ -1412,8 +1402,6 @@ const enUS: Record<string, string> = {
   "directoryBrowser.selectDir": "Select this directory",
   "directoryBrowser.errorSystem": "Failed to get system info",
   "directoryBrowser.errorReadDir": "Failed to read directory: {error}",
-
-  // Update ready button
   "updateReady.shortTitle": "Update",
   "updateReady.title": "Update v{version}",
   "updateReady.releaseNotesTitle": "v{version} Release Notes",
@@ -1461,7 +1449,6 @@ const enUS: Record<string, string> = {
   "desktopMenu.help.restartToUpdate": "Restart to update ({version})",
   "postUpdateReleaseNotes.title": "Release notes",
   "postUpdateReleaseNotes.acknowledge": "I know",
-
   "projectSelector.heroTitle": "Open fast. Stay focused.",
   "projectSelector.heroDescription": "Pick a workspace, jump back in, and keep the surface clean.",
   "appError.title": "The app ran into a problem",
@@ -1483,8 +1470,6 @@ const enUS: Record<string, string> = {
   "windowHost.exited.unknownExitCode": "unknown",
   "windowHost.exited.restart": "Restart local service",
   "windowHost.exited.dismiss": "Dismiss",
-
-  // Workspace
   "workspace.openWorkspace": "Open workspace",
   "workspace.addNewWorkspace": "Add new workspace",
   "workspace.startFromScratch": "Start from scratch",
@@ -1560,8 +1545,6 @@ const enUS: Record<string, string> = {
   "workspaceFileTree.openFailed": "Could not open this item",
   "workspaceFileTree.addToChat": "Add to chat",
   "workspaceFileTree.gitStatus.ignored": "Ignored",
-
-  // SSH dialog
   "ssh.trigger": "SSH Connection",
   "ssh.title": "SSH Remote connection",
   "ssh.host": "Host",
@@ -1688,15 +1671,9 @@ const enUS: Record<string, string> = {
   "docker.unavailable": "No running containers detected.",
   "docker.noContainers": "No running containers detected.",
   "docker.validation.required": "Container name or ID is required",
-
-  // Locale switch
   "locale.switchLanguage": "Switch language",
-
-  // File tree
   "fileTree.loading": "Loading...",
   "fileTree.error": "Failed to load",
-
-  // Terminal
   "terminal.exited": "[Process exited]",
   "terminal.title": "Terminal",
   "terminal.show": "Toggle terminal",
@@ -1713,7 +1690,6 @@ const enUS: Record<string, string> = {
     "An input submitted before the CLI restarted did not reach the conversation. Confirm whether to send it again.",
   "chat.pendingCommand.resend": "Send again",
   "chat.pendingCommand.dismiss": "Later",
-  // Soft gate: persistent banner when workspace hooks are pending review
   "chat.workspaceHookPending.message":
     "{count} workspace hook(s) pending review; disabled for this session",
   "chat.workspaceHookPending.review": "Review",
@@ -1723,8 +1699,6 @@ const enUS: Record<string, string> = {
     "{count} workspace MCP declarations await connection approval",
   "chat.workspaceMcpPending.review": "Review",
   "chat.workspaceMcpPending.dismiss": "Dismiss reminder",
-
-  // Task list
   "taskList.newTask": "New task",
   "taskList.newThread": "New task",
   "taskList.forkedUntitled": "New task",
@@ -1863,7 +1837,7 @@ const enUS: Record<string, string> = {
   "chat.edit.resetConversationAndFiles.reverted": "This turn's file changes are already undone",
   "chat.edit.resetConversationAndFiles.running": "Wait for the current work to stop",
   "chat.edit.resetConversationAndFiles.unavailable":
-    "File reset is unavailable while compacting or an interaction is pending",
+    "The session is running or has a pending request. You can undo after it finishes.",
   "chat.edit.workspaceConflict.title": "Files could not be safely reset",
   "chat.edit.workspaceConflict.description":
     "No conversation history was changed. Review the conflicting or ignored files, then reset only the conversation or cancel.",
@@ -1897,8 +1871,6 @@ const enUS: Record<string, string> = {
   "sidebar.exportLogs.pending": "Exporting logs...",
   "sidebar.exportLogs.error": "Failed to export logs: {error}",
   "sidebar.newTask": "New task",
-
-  // Settings
   "settings.title": "Settings",
   "settings.breadcrumbLabel": "Settings path",
   "settings.subtitle":
@@ -2011,7 +1983,7 @@ const enUS: Record<string, string> = {
   "settings.terminalFontFamilyPlaceholder": "Leave blank to inherit, e.g. MesloLGS NF, monospace",
   "settings.integratedTerminalShell": "Integrated terminal shell",
   "settings.integratedTerminalShellDescription":
-    "Applies to new sessions only. On Windows, Bash uses this shell; Auto tries Git Bash, then cmd.exe.",
+    "Used in new sessions and sessions restored after an app restart. Active sessions keep their current shell. On Windows, Bash uses this shell; Auto tries Git Bash, then cmd.exe.",
   "settings.integratedTerminalShell.auto": "Auto",
   "settings.nativeSearchEnhancements": "Enhanced Find and Grep",
   "settings.nativeSearchEnhancementsDescription":
@@ -2107,7 +2079,7 @@ const enUS: Record<string, string> = {
   "settings.memory.viewer.noSelection": "Select a memory file to preview it.",
   "settings.httpProxy": "HTTP Proxy",
   "settings.httpProxyDescription":
-    "Route model, MCP, command-tool, and app renderer egress traffic through this proxy; system environment variables are not read. Leave blank and that traffic connects directly, while the embedded browser follows your system proxy settings. Restart the app to take effect.",
+    'Route model, MCP, command-tool, extension, and app renderer egress traffic through this proxy; system environment variables are not read. Leave blank and that traffic connects directly, while the embedded browser follows your system proxy settings. Restart the app to take effect; for extensions you can also run "Reload extensions" from the command center.',
   "settings.httpProxyPlaceholder":
     "Blank means the embedded browser follows the system proxy, e.g. http://127.0.0.1:7890",
   "settings.httpProxyNoProxy": "No proxy",
@@ -2171,15 +2143,6 @@ const enUS: Record<string, string> = {
   "settings.composerTurnMetricsVisibleDescription":
     "Show this turn's first-token latency, decode speed, and output tokens in the composer toolbar.",
   "settings.composerTurnMetricsVisible.saveError": "Settings were not saved",
-  "settings.toolGroupingExplore": "Group exploration tools",
-  "settings.toolGroupingExploreDescription":
-    "Group consecutive reads and searches into an Explore section.",
-  "settings.toolGroupingTerminal": "Group terminal commands",
-  "settings.toolGroupingTerminalDescription":
-    "Group consecutive non-read-only shell commands into a Terminal section.",
-  "settings.toolGroupingChanges": "Group file changes",
-  "settings.toolGroupingChangesDescription":
-    "Group consecutive Write, Edit, and ApplyPatch calls into a Changes section.",
   "settings.tcodeInteractionBehavior": "Interaction behavior",
   "settings.tcodeInteractionBehaviorDescription":
     "While TCode is running, add follow-up actions to the queue or guide them to run after the next tool call.",
@@ -2449,18 +2412,18 @@ const enUS: Record<string, string> = {
     "Imported {cookies} cookies, but some LocalStorage data was not imported. Closing Chrome before retrying may improve the result.",
   "settings.browser.clearCache.title": "Clear built-in browser cache",
   "settings.browser.clearCache.description":
-    "Clear HTTP cache, Cache Storage, and service workers while keeping cookies and local site data.",
+    "Clear HTTP cache, Cache Storage, and service workers while keeping cookies, local site data, and recent visits.",
   "settings.browser.clearCache.action": "Clear cache",
   "settings.browser.clearCache.success": "Built-in browser cache cleared",
   "settings.browser.clearAll.title": "Clear all browser data",
   "settings.browser.clearAll.description":
-    "Delete cookies, site data, and cache from the built-in browser. This cannot be undone.",
+    "Delete cookies, site data, cache, and recent visits from the built-in browser. This cannot be undone.",
   "settings.browser.clearAll.action": "Clear all",
   "settings.browser.clearAll.success": "All built-in browser data cleared",
   "settings.browser.clear.failed": "Failed to clear built-in browser data.",
   "settings.browser.clearAll.confirmTitle": "Clear all built-in browser data?",
   "settings.browser.clearAll.confirmDescription":
-    "This signs you out of sites in the built-in browser and deletes cookies, site data, and cache. This cannot be undone.",
+    "This signs you out of sites in the built-in browser and deletes cookies, site data, cache, and recent visits. This cannot be undone.",
   "settings.browser.clearAll.confirmAction": "Clear data",
   "settings.lightTheme": "Light code theme",
   "settings.lightThemeDescription":
@@ -2554,6 +2517,9 @@ const enUS: Record<string, string> = {
   "settings.plugins.remoteSync.selectionCount": "{selected}/{total} selected",
   "settings.plugins.remoteSync.noSelection": "Select at least one missing plugin.",
   "settings.mcp.remoteContext": "Current remote workspace: {target}",
+  "settings.mcp.host.active": "Host built-in",
+  "settings.mcp.host.activeDescription":
+    "TCode provides this MCP server for the {pluginName} plugin. Its runtime identity is managed by the host.",
   "settings.mcp.plugin.active": "Built-in",
   "settings.mcp.plugin.activeDescription":
     "This MCP server is provided by an enabled plugin and is managed by that plugin.",
@@ -2565,9 +2531,6 @@ const enUS: Record<string, string> = {
   "settings.mcp.plugin.disconnected": "Disconnected",
   "settings.mcp.plugin.disconnectedDescription":
     "This plugin MCP server is loaded but not currently connected.",
-  "settings.mcp.host.active": "Host built-in",
-  "settings.mcp.host.activeDescription":
-    "TCode provides this MCP server for the {pluginName} plugin. Its runtime identity is managed by the host.",
   "settings.mcp.plugin.disabled": "Plugin disabled",
   "settings.mcp.plugin.disabledDescription":
     "This MCP server is built into a plugin. Enable the plugin to load it.",
@@ -3753,7 +3716,6 @@ const enUS: Record<string, string> = {
   "settings.commands.import.resultList": "Command results",
   "settings.commands.import.resultEmpty": "No command results were returned.",
   "settings.commands.import.finish": "Done",
-
   "settings.hooks.review.trust": "Trust",
   "settings.hooks.review.notice":
     "Hooks can run outside of the sandbox so we ask you to review any recently installed or modified hooks",
@@ -3969,8 +3931,6 @@ const enUS: Record<string, string> = {
   "onboarding.finish.summary.agentsFile": "AGENTS.md",
   "onboarding.finish.summary.settings.detail":
     "Imported {imported}, skipped {skipped}, failed {failed}.",
-
-  // Chat
   "chat.empty.title": "Start a Conversation",
   "chat.empty.description": "Start a new task in {workspace}",
   "chat.empty.description.beforeWorkspace": "Start a new task in",
@@ -4091,7 +4051,6 @@ const enUS: Record<string, string> = {
   "chat.history.duration.second": "s",
   "chat.stop": "Stop",
   "chat.stop.short": "Stop",
-  // Composer prompt-enhance entry; section strings live under settings.promptEnhance.*
   "chat.toolbar.promptEnhance.label": "Enhance prompt",
   "chat.toolbar.promptEnhance.running": "Enhancing {seconds}s",
   "chat.toolbar.promptEnhance.startTooltip":
@@ -4124,9 +4083,6 @@ const enUS: Record<string, string> = {
   "chat.queue.sendNow": "Steer",
   "chat.queue.runNow": "Run now",
   "chat.queue.edit": "Edit",
-  "chat.queue.editDraftConflict":
-    "Send or clear the current draft before editing a queued message.",
-  "chat.queue.editRestoreFailed": "Couldn't return the queued message to the composer. Try again.",
   "chat.queue.remove": "Remove queued message",
   "chat.queue.turnSteer.steering": "Steering conversation",
   "chat.queue.paused.stopped": "The queue was paused because you stopped the current response",
@@ -4194,6 +4150,7 @@ const enUS: Record<string, string> = {
   "settings.promptEnhance.reset": "Restore defaults",
   "settings.promptEnhance.saveError": "Settings were not saved",
   "chat.preparing": "Preparing...",
+  "chat.loading.working": "Working",
   "chat.remoteGenerating": "Another device is sending a message...",
   "chat.reasoning.thinking": "Thinking",
   "chat.reasoning.thought": "Thought",
@@ -4392,7 +4349,6 @@ const enUS: Record<string, string> = {
   "chat.toolbar.mode.fullAccessOnce.marker": "Next message only",
   "chat.toolbar.mode.fullAccessOnce.hint":
     'Applies to the next message only, then returns to "{mode}"',
-  // CUA composer entry button
   "chat.toolbar.computerUse.label": "Computer Use",
   "chat.toolbar.computerUse.tooltip.idle":
     "Computer Use is idle — it will start automatically on first use",
@@ -4446,6 +4402,8 @@ const enUS: Record<string, string> = {
   "chat.toolCall.toolCall": "Tool call",
   "chat.toolCall.kind.read": "Read",
   "chat.toolCall.kind.search": "Search",
+  "chat.toolCall.kind.webFetch": "Fetch",
+  "chat.toolCall.webFetch.fetching": "Fetching",
   "chat.toolCall.kind.write": "Write",
   "chat.toolCall.kind.edit": "Edit",
   "chat.toolCall.kind.delete": "Delete",
@@ -4476,18 +4434,8 @@ const enUS: Record<string, string> = {
   "chat.toolCall.execute.running": "Running",
   "chat.toolCall.execute.ran": "Ran",
   "chat.toolCall.execute.execute": "Execute",
-  "chat.toolCall.executeGroup.label": "Terminal",
-  "chat.toolCall.changesGroup.label": "Changes",
-  "chat.toolCall.changesGroup.file.one": "{count} file",
-  "chat.toolCall.changesGroup.file.other": "{count} files",
-  "chat.toolCall.changesGroup.tool.one": "{count} tool",
-  "chat.toolCall.changesGroup.tool.other": "{count} tools",
   "chat.toolCall.execute.terminal": "Terminal",
   "chat.toolCall.execute.noOutput": "No output.",
-  "chat.toolCall.executeGroup.command.one": "{count} command",
-  "chat.toolCall.executeGroup.command.other": "{count} commands",
-  "chat.toolCall.executeGroup.failed": "{count} failed",
-  "chat.toolCall.executeGroup.stopped": "{count} stopped",
   "chat.toolCall.nodeRepl.processing": "Working",
   "chat.toolCall.nodeRepl.completed": "Completed",
   "chat.toolCall.nodeRepl.finished": "Operation completed",
@@ -4612,9 +4560,8 @@ const enUS: Record<string, string> = {
     "{count} more subagents · list everyone in the run pane",
   "chat.toolCall.workflow.timeline.roster.door.list": "{count} more subagents · list them here",
   "chat.toolCall.workflow.timeline.roster.door.fold": "{count} more subagents · fold",
-  // 门后名单末尾的那一行：被淘汰的子代理没有行，差额在这里说明（本仓的轻量 intl 无 ICU 复数）。
-  "chat.toolCall.workflow.timeline.roster.unlisted.one": "1 more agent not listed",
-  "chat.toolCall.workflow.timeline.roster.unlisted.many": "{count} more agents not listed",
+  "chat.toolCall.workflow.timeline.roster.unlisted.one": "1 more subagent not listed",
+  "chat.toolCall.workflow.timeline.roster.unlisted.many": "{count} more subagents not listed",
   "chat.toolCall.workflow.timeline.ledge.earlier": "{count} earlier phase(s), scrolled out of view",
   "chat.toolCall.workflow.timeline.ledge.later": "{count} later phase(s), scrolled out of view",
   "chat.toolCall.workflow.timeline.scrollbar": "Timeline scroll position",
@@ -4628,10 +4575,10 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.card.steps": "{done}/{total} steps",
   "chat.toolCall.workflow.card.phase": "{count} phase",
   "chat.toolCall.workflow.card.phases": "{count} phases",
-  "chat.toolCall.workflow.card.agent": "{count} agent",
-  "chat.toolCall.workflow.card.agents": "{count} agents",
-  "chat.toolCall.workflow.card.agentWorking": "{count} agent working",
-  "chat.toolCall.workflow.card.agentsWorking": "{count} agents working",
+  "chat.toolCall.workflow.card.agent": "{count} subagent",
+  "chat.toolCall.workflow.card.agents": "{count} subagents",
+  "chat.toolCall.workflow.card.agentWorking": "{count} subagent working",
+  "chat.toolCall.workflow.card.agentsWorking": "{count} subagents working",
   "chat.toolCall.workflow.card.tokens": "{count} tokens",
   "chat.toolCall.workflow.card.round": "round {count}",
   "chat.toolCall.workflow.card.rounds": "{count} rounds",
@@ -4687,7 +4634,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.models.levelsNoDefault": "Thinking levels: {levels}",
   "chat.toolCall.workflow.models.noLevels": "No thinking levels",
   "chat.toolCall.workflow.models.truncated": "Not all models are shown",
-
   "automations.pageTab.ariaLabel": "Automations page",
   "automations.pageTab.automation": "Automations",
   "automations.pageTab.workflow": "Workflows",
@@ -4806,7 +4752,6 @@ const enUS: Record<string, string> = {
   "workflows.hub.reason.read_error": "File could not be read",
   "workflows.hub.time.duration.seconds": "{seconds}s",
   "workflows.hub.time.duration.minutes": "{minutes}m {seconds}s",
-  // ── Observation tool cards  ──
   "chat.toolCall.workflow.getRun.fetching": "Checking workflow status",
   "chat.toolCall.workflow.getRun.runningNodes": "{count} running nodes",
   "chat.toolCall.workflow.getRun.fetched": "Workflow status",
@@ -4893,7 +4838,6 @@ const enUS: Record<string, string> = {
   "chat.backgroundResult.workflow.completed": "Workflow completed",
   "chat.backgroundResult.workflow.errored": "Workflow errored",
   "chat.backgroundResult.workflow.stopped": "Workflow stopped",
-  // run 级停滞通知：run 还在跑，只是没有进展。
   "chat.backgroundResult.workflow.stall": "Workflow waiting on the model",
   "chat.backgroundResult.workflow.stall.body":
     "No model request in this run has succeeded for {minutes} min. It is still running and retrying with backoff; stop it from the run card if you no longer need it.",
@@ -4903,8 +4847,6 @@ const enUS: Record<string, string> = {
   "chat.backgroundResult.workflow.answered": "Subagent question answered",
   "chat.backgroundResult.workflow.asked": "Subagent asked a question",
   "chat.backgroundResult.workflow.artifacts.more": "+{count}",
-  // ── Escalation tool cards ──
-  // escalate：子代理把阻塞问题升级给主代理，停驻等答案。asking 相可能持续很久，措辞要平静。
   "chat.toolCall.workflow.escalate.asking": "Asking the main agent",
   "chat.toolCall.workflow.escalate.asked": "Asked the main agent",
   "chat.toolCall.workflow.escalate.question": "Question",
@@ -4923,7 +4865,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.run.status.completed": "Completed",
   "chat.toolCall.workflow.run.status.errored": "Errored",
   "chat.toolCall.workflow.run.status.stopped": "Stopped",
-  // stopped 的原因词，跟在状态词后。
   "chat.toolCall.workflow.run.stopReason.user": "by you",
   "chat.toolCall.workflow.run.stopReason.model": "by the agent",
   "chat.toolCall.workflow.run.stopReason.provider": "model error",
@@ -4938,8 +4879,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.run.usage.label": "Usage",
   "chat.toolCall.workflow.run.usage.tokens": "{tokens} tokens",
   "chat.toolCall.workflow.run.usage.value": "{tokens} tokens · {steps} steps",
-  // 实例表撞界后卡与详情页各有的那一句：停的是每一步的**详情**，不是 run，
-  // 它上面那些计数已经把表外的实例算进来了。
   "chat.toolCall.workflow.run.truncated": "Details shown for {shown} of {total} steps",
   "chat.toolCall.workflow.run.cancel": "Stop run",
   "chat.toolCall.workflow.run.cancelling": "Stopping…",
@@ -4993,7 +4932,6 @@ const enUS: Record<string, string> = {
     "Continues as a new run with these settings; finished steps are kept.",
   "chat.toolCall.workflow.run.settings.consequence.errored":
     "Retries as a new run with these settings; finished steps are kept.",
-  // 只改并发上限、而且运行正在跑：就地生效。
   "chat.toolCall.workflow.run.settings.consequence.concurrencyLive":
     "Applies to this run right away; no new run is started.",
   "chat.toolCall.workflow.run.settings.apply": "Apply",
@@ -5064,8 +5002,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.run.artifacts.preset.otherColumn": "Other",
   "chat.toolCall.workflow.run.artifacts.preset.empty": "No data yet",
   "chat.toolCall.workflow.run.artifacts.preset.items": "{count} items",
-  // 待答问题区（升级问答）：actor 停驻在自己那次 ask 里等
-  // 主代理回话。只读——应答者是主代理，不是用户，所以文案不能读起来像在请用户作答。
   "chat.toolCall.workflow.run.questions.title": "Waiting on an answer",
   "chat.toolCall.workflow.run.graph.unavailable":
     "The workflow graph is not in this conversation's visible history.",
@@ -5119,7 +5055,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.run.event.nodeSettledCached": "Settled · {outcome} (cached)",
   "chat.toolCall.workflow.run.event.usageUpdated": "Usage updated",
   "chat.toolCall.workflow.run.event.log": "Log",
-  // amend-resume: the first workspace write closed the predecessor cache; later steps run live.
   "chat.toolCall.workflow.run.event.importCacheClosed": "Cache closed by a workspace write",
   "chat.toolCall.workflow.run.event.report": "Reported",
   "chat.toolCall.workflow.run.event.phaseEntered": "Entered phase",
@@ -5132,7 +5067,6 @@ const enUS: Record<string, string> = {
     "Waiting for provider ({reason}) · retry in {seconds}s",
   "chat.toolCall.workflow.run.event.nodeExecuting": "Request sent",
   "chat.toolCall.workflow.run.event.concurrencyChanged": "Concurrency {previous} → {next}",
-  // 上一条是治理器在压共享桶；这一条是用户改了这次 run 自己的上限（就地生效，不另起一次运行）。
   "chat.toolCall.workflow.run.event.runCapsChanged": "Concurrency limit {previous} → {next}",
   "chat.toolCall.workflow.run.throttle.reason.rateLimited": "rate limited",
   "chat.toolCall.workflow.run.throttle.reason.overloaded": "overloaded",
@@ -5152,6 +5086,8 @@ const enUS: Record<string, string> = {
   "chat.toolCall.search.listIn": "List in {cwd}",
   "chat.toolCall.search.searching": "Searching",
   "chat.toolCall.search.searched": "Searched",
+  "chat.toolCall.search.tools": "Search tools",
+  "chat.toolCall.search.toolsWithQuery": "Search tools: {query}",
   "chat.toolCall.read.reading": "Reading",
   "chat.toolCall.read.read": "Read",
   "chat.toolCall.sessionContext.reading": "Reading context",
@@ -5161,13 +5097,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.sessionContext.result": "Result",
   "chat.toolCall.sessionContext.noResult": "No context returned.",
   "chat.toolCall.explore.label": "Explore",
-  "chat.toolCall.explore.bucket.search.one": "search",
-  "chat.toolCall.explore.bucket.search.other": "searches",
-  "chat.toolCall.explore.bucket.list.one": "list",
-  "chat.toolCall.explore.bucket.list.other": "lists",
-  "chat.toolCall.explore.bucket.file.one": "file",
-  "chat.toolCall.explore.bucket.file.other": "files",
-  "chat.toolCall.explore.bucket.items": "items",
   "chat.toolCall.explore.emptySummary": "0 files",
   "chat.toolCall.source.subAgent": "SubAgent",
   "chat.toolCall.agent.label": "SubAgent",
@@ -5322,7 +5251,6 @@ const enUS: Record<string, string> = {
   "chat.slash.builtin.init": "Create or update workspace AGENTS.md instructions.",
   "chat.slash.builtin.plan": "Switch to Plan mode and optionally send a task.",
   "chat.slash.builtin.workflow": "Design and launch a dynamic workflow for a task.",
-  // Errors
   "chat.error.connectionLost": "Connection to agent lost",
   "chat.error.processExited": "Agent process exited unexpectedly",
   "chat.error.dismiss": "Dismiss error",
@@ -5344,8 +5272,6 @@ const enUS: Record<string, string> = {
   "chat.error.sendFailed": "Failed to send. Try again later.",
   "chat.error.modelSettings": "Model settings",
   "chat.error.setModels": "Set",
-
-  // Start Plan per-bucket quota reminders
   "chat.quota.startPlan.bucketDailyLow":
     "{model} has {percent} of its daily quota remaining ({remaining} tokens).",
   "chat.quota.startPlan.bucketActivityLow":
@@ -5373,8 +5299,6 @@ const enUS: Record<string, string> = {
   "chat.quota.action.switchModel": "Switch model",
   "chat.quota.action.switchProvider": "Switch provider",
   "chat.quota.action.refresh": "Refresh quota",
-
-  // Permissions
   "chat.permission.title": "Permission required",
   "chat.permission.awaitingApproval": "Awaiting approval",
   "chat.permission.approve": "Allow",
@@ -5435,8 +5359,6 @@ const enUS: Record<string, string> = {
   "chat.cuaPermission.openScreenRecording": "Open Screen Recording",
   "chat.cuaPermission.opening": "Opening...",
   "chat.cuaPermission.openFailed": "Could not open CUA permissions: {error}",
-
-  // Elicitation
   "chat.elicitation.title": "Input required",
   "chat.elicitation.keyboardHint": "Use Tab / arrow keys to choose, then Enter or Space to select",
   "chat.elicitation.customAnswer": "Custom answer",
@@ -5479,8 +5401,6 @@ const enUS: Record<string, string> = {
   "chat.permission.fileChange.addMany": "Creates {count} files",
   "chat.permission.fileChange.updateMany": "Updates {count} files",
   "chat.permission.fileChange.mixedMany": "Update {count} files",
-
-  // Modes
   "mode.plan": "Plan",
   "mode.label.glm.build": "Ask first",
   "mode.label.glm.edit": "Approve for me",
@@ -5511,8 +5431,6 @@ const enUS: Record<string, string> = {
   "planTool.panel.syncing": "Syncing plan…",
   "planTool.guidance.enterMode": "Entered plan mode",
   "chat.permission.switchMode.placeholder": "Implementation plan",
-
-  // TCode Agent
   "tcode.unavailable": "AI agent not available",
   "tcode.initFailed": "Failed to start AI agent",
   "tcode.error.TASK_OWNED_BY_OTHER_HOST": "This task is already running in another connected view.",
@@ -5554,15 +5472,11 @@ const enUS: Record<string, string> = {
     "The upstream service is temporarily unavailable. Please try again later.",
   "tcode.error.providerBusiness.429":
     "You're sending requests too quickly. Please try again later.",
-
-  // Debug info bar
   "debugInfo.taskId": "Task ID",
   "debugInfo.traceId": "Trace ID",
   "debugInfo.sessionId": "Session ID",
   "debugInfo.provider": "Provider",
   "debugInfo.copied": "Copied",
-
-  // Resource manager
   "resourceManager.title": "Resource manager",
   "resourceManager.loading": "Reading resource usage...",
   "resourceManager.unavailable": "Resource manager bridge is unavailable",
@@ -5588,8 +5502,6 @@ const enUS: Record<string, string> = {
   "resourceManager.mcpSessions.rowUsage": "{processCount} processes · {memory}",
   "resourceManager.mcpSessions.policy":
     "Recycling: a session with no subscribers and no background tasks is recycled together with its MCP processes after {idleMinutes} minutes idle; when more than {highWater} sessions are resident, the least recently used are recycled down to {target}.",
-
-  // Feedback
   "feedback.center.title": "Feedback",
   "feedback.center.description": "Describe the issue and track progress after submitting.",
   "feedback.center.submitTitle": "Submit feedback",
@@ -5919,7 +5831,6 @@ const enUS: Record<string, string> = {
   "feedback.submission.logUploadPausedDetail":
     "Logs are required for investigation. Please continue the upload.",
   "feedback.submission.preparingUploadDetail": "Preparing upload",
-  // Forms
   "forms.labels.name": "Name",
   "forms.labels.description": "Description",
   "forms.labels.color": "Color",
@@ -5937,7 +5848,6 @@ const enUS: Record<string, string> = {
   "forms.validation.agentDescriptionHint": "Briefly describe the subagent's purpose",
   "forms.validation.agentSystemPromptHint": "Define the subagent's behavior and capabilities",
   "forms.validation.fileExists": "File {fileName} already exists",
-  // ---- Scheduled tasks / Automations ----
   "taskList.cronTaskLabel": "Scheduled task",
   "taskList.offPeakTaskLabel": "Idle-time task",
   "taskList.workflowRun.ariaLabel": "Workflow run {name}: {status}",
@@ -6173,7 +6083,7 @@ const enUS: Record<string, string> = {
   "automations.customRepeat.frequency": "Repetition frequency",
   "automations.customRepeat.ends": "Ends",
   "automations.customRepeat.neverEnds": "Never ends",
-  "automations.customRepeat.endsOption": "Ends",
+  "automations.customRepeat.endsOption": "On date",
   "automations.customRepeat.hours": "hours",
   "automations.customRepeat.days": "days",
   "automations.customRepeat.minutes": "min",
@@ -6229,18 +6139,12 @@ const enUS: Record<string, string> = {
   "automations.runs.delete": "Delete run",
   "automations.runs.prevPage": "Previous",
   "automations.runs.nextPage": "Next",
-  // CUA (Computer Use)
   "chat.cuaReadiness.toolsNotLoaded":
     "TCode Computer Use is still preparing — its tools aren't loaded yet ({count} loaded). Grant the permissions below; tools appear once the helper is ready.",
   "chat.cuaReadiness.toolsPreparing":
     "TCode Computer Use is still preparing — its tools aren't loaded yet. Grant the permissions below; tools appear once the helper is ready.",
   "chat.toolCall.cua.requestAccess": "Check Computer Use access",
   "chat.toolCall.cua.appName": "Computer Use",
-  "chat.toolCall.cua.group.completedLabel": "Computer Use",
-  "chat.toolCall.cua.group.event.one": "{count} event",
-  "chat.toolCall.cua.group.event.other": "{count} events",
-  "chat.toolCall.cua.group.message.one": "{count} message",
-  "chat.toolCall.cua.group.message.other": "{count} messages",
   "chat.toolCall.cua.listApps": "List running apps",
   "chat.toolCall.cua.getAppState": "Read app interface",
   "chat.toolCall.cua.listWindows": "List app windows",
@@ -6435,7 +6339,6 @@ const enUS: Record<string, string> = {
   "scheduledPreview.toast.running": "Running “{title}”…",
   "scheduledPreview.toast.view": "View",
   "scheduledPreview.addSchedule": "Add schedule",
-
   "startPlan.recommendation.subagentDescription":
     "Your Start Plan has quota available for {model}. Switch this subagent’s model to the Start Plan?",
   "startPlan.recommendation.preferenceSaveFailed":
@@ -6497,7 +6400,6 @@ const enUS: Record<string, string> = {
   "bots.group.confirmReceived": "Checked: received",
   "bots.group.confirmNotReceived": "Checked: not received",
   "bots.group.resend": "Resend result",
-
   "bots.group.provider.feishu": "Feishu",
   "manualClaimPlan.banner.aria": "Claimable trial plan",
   "manualClaimPlan.banner.tag": "Limited-time offer",
@@ -7764,7 +7666,6 @@ const enUS: Record<string, string> = {
   "chat.agentSwitch.failed": "Could not switch agent",
   "chat.toolCall.execute.expandCommand": "Show full command",
   "chat.toolCall.execute.collapseCommand": "Collapse",
-  // ── Holes (docs/dynamic-workflow/presentation.md "Holes on the timeline", transcript-and-notifications.md "The hole row's live state") ──
   "chat.toolCall.workflow.digest.hole": "{count} hole to fill",
   "chat.toolCall.workflow.digest.holes": "{count} holes to fill",
   "chat.toolCall.workflow.card.hole": "{count} hole",
@@ -7773,7 +7674,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.hole.head.title": "Hole “{name}” · filled by the agent · {time}",
   "chat.toolCall.workflow.hole.head.title.untimed": "Hole “{name}” · filled by the agent",
   "chat.toolCall.workflow.hole.open": "Open the fill of “{name}”",
-  // Kind words of the FillWorkflowHole row (same table as CreateWorkflow / AmendWorkflow).
   "chat.toolCall.workflow.hole.writing": "Filling hole",
   "chat.toolCall.workflow.hole.revising": "Revising hole fill",
   "chat.toolCall.workflow.hole.draft": "Hole draft",
@@ -7781,7 +7681,6 @@ const enUS: Record<string, string> = {
   "chat.toolCall.workflow.hole.ran": "Hole fill",
   "chat.toolCall.workflow.hole.filled": "Hole filled",
   "chat.toolCall.workflow.hole.phasesAdded": "{count} phases",
-  // The notification row's expanded body.
   "chat.toolCall.workflow.hole.stands.between":
     "The hole stands after “{before}” and before “{after}”;",
   "chat.toolCall.workflow.hole.stands.after": "The hole stands after “{before}”;",
@@ -7791,22 +7690,15 @@ const enUS: Record<string, string> = {
   "chat.backgroundResult.workflow.hole.waiting": "Workflow waiting for code",
   "chat.backgroundResult.workflow.hole.filled": "Hole filled",
   "chat.backgroundResult.workflow.hole.left": "Workflow left a hole",
-  // The run pane.
   "chat.toolCall.workflow.run.hole.waitingFor": "Waiting for the agent to fill it",
   "chat.toolCall.workflow.run.hole.filledAt": "Filled · {time}",
-  // The confirmation window.
   "chat.permission.workflow.hole.title": "Fill this hole?",
   "chat.permission.workflow.holes.label": "Holes",
   "chat.permission.workflow.holes.note": "The run pauses at a hole until the agent fills it.",
-  // The sidebar run line.
   "taskList.workflowRun.holeWaiting": "{name} · waiting",
   "chat.workflowLaunch.settings.defaultLimit": "default",
   "chat.workflowLaunch.settings.defaultLimitValue": "default {n}",
   "workflows.hub.openSettings": "Workflow settings",
-  // 「配置」弹层（docs/dynamic-workflow/presentation.md「The settings popover」）：改子代理模型与最大并发数，
-  // 应用即一次 GUI 修订（新 run 接着跑，旧 run 停下，已完成的步骤作缓存带过去）。
-  // 完成卡与 run 侧板上的「保存 / 再次运行」（docs/dynamic-workflow/transcript-and-notifications.md
-  // 「Saving the run, and running it again」）。两条路：交给 TCode 提炼，或按原样直接写下去。
   "chat.toolCall.workflow.saveRun.action": "Save",
   "chat.toolCall.workflow.saveRun.runAgain": "Run again",
   "chat.toolCall.workflow.saveRun.starting": "Starting…",
@@ -7857,11 +7749,7 @@ const enUS: Record<string, string> = {
   "chat.attachments.preview.openText": "Open text attachment",
   "chat.attachments.topicHistory": "Topic history · {count} messages",
   "chat.error.feedbackOpened": "Feedback opened with the error context attached",
-  // 脚本给某些子代理点名了模型时（docs/dynamic-workflow/launch.md「Models the script names」）：那些
-  // 名字不列（作者模型的选择），这一句只改口「默认」——它不再替每一个子代理说话。
   "chat.permission.workflow.subagentModelDefault": "By default, subagents run on {model}",
-  // 确认窗里可调的两句（docs/dynamic-workflow/presentation.md「The confirmation window」）：句中的值
-  // 就是控件，所以句子被拆成控件前后的两截；改过的那一行句尾多一截「· 原为 X ↺」。
   "chat.permission.workflow.settings.model.lead": "Subagents run on",
   "chat.permission.workflow.settings.model.noCatalog": "Subagents stay on the session model",
   "chat.permission.workflow.settings.model.noCatalogReason": "this agent has no model catalog",
@@ -7873,21 +7761,33 @@ const enUS: Record<string, string> = {
   "chat.permission.workflow.settings.limit.none": "no limit of its own",
   "chat.permission.workflow.settings.was": "was {value}",
   "chat.permission.workflow.settings.reset": "Back to the proposed value",
-  // 改过设置后前两个选项换描述（docs/dynamic-workflow/launch.md「The options」）：会话免确认只管
-  // 「以后不再问」，调整只随这一次应答走。
   "chat.permission.workflow.allowOnce.adjusted": "Run once with the adjusted settings",
   "chat.permission.workflow.allowForSession.adjusted":
     "This run with the adjusted settings; later runs are not asked and carry their own",
   "chat.interactionOrigin.subagent.named": "Subagent · {description}",
   "chat.interactionOrigin.subagent.titleNamed":
     "Request from subagent: {agentType} · {description}",
-
-  // Modes
   "mode.default": "Default",
   "mode.acceptEdits": "Accept edits",
   "mode.label.glm.default": "Default",
   "mode.label.glm.guarded": "Autonomous mode",
   "mode.description.glm.guarded": "Ask when there’s risk",
+  "mode.yoloConfirmation.title": "Enable full access?",
+  "mode.yoloConfirmation.description":
+    "Tasks can perform the following actions without asking for your approval each time.",
+  "mode.yoloConfirmation.files": "Files and folders",
+  "mode.yoloConfirmation.files.description": "Read, create, change, and delete accessible files.",
+  "mode.yoloConfirmation.commands": "Terminal commands",
+  "mode.yoloConfirmation.commands.description":
+    "Run commands, install software, or change system settings.",
+  "mode.yoloConfirmation.network": "Network and apps",
+  "mode.yoloConfirmation.network.description":
+    "Access the network, send data, and use connected apps.",
+  "mode.yoloConfirmation.risk":
+    "These actions may cause data loss or disclosure. Enable only for tasks you trust. You can switch to another permission mode at any time.",
+  "mode.yoloConfirmation.acknowledgement":
+    "I understand the risks and take responsibility for my data security.",
+  "mode.yoloConfirmation.confirm": "Confirm",
   "mode.description.glm.default": "Use default confirmations.",
   "tcode.error.CLAUDE_UNKNOWN_COMMAND":
     "Claude Code does not recognize {command}. Check the command name, or switch to an Agent/skill that supports it and try again.",
@@ -7909,7 +7809,6 @@ const enUS: Record<string, string> = {
   "resourceManager.network.noMatches": "No matching requests",
   "browser.permission.saveFailed":
     "Could not save site permission. This request was denied. Check disk space or folder permissions and try again.",
-
   "settings.outputStyles.title": "Response styles",
   "settings.outputStyles.description":
     "Manage the wording, explanations, and structure of replies. Sent and queued messages keep the style captured when submitted.",
@@ -7970,7 +7869,7 @@ const enUS: Record<string, string> = {
   "imageEditor.noComposer": "No chat input is available for this image",
   "imageEditor.textValue": "Annotation text",
   "imageEditor.applyText": "Add text",
-  "projectManagement.nav": "Projects",
+  "projectManagement.nav": "Project Management",
   "projectManagement.intro":
     "Removing a project takes it out of the sidebar and the project picker. Its sessions stay in Recent and search, and nothing on disk is touched.",
   "projectManagement.manage": "Manage projects…",
@@ -8231,6 +8130,661 @@ const enUS: Record<string, string> = {
   "remoteSync.column.remote": "Target",
   "chat.initialization.failed": "Session initialization failed. Please retry.",
   "chat.initialization.retry": "Retry initialization",
+  "archives.deleteAll": "Permanently delete all",
+  "archives.delete": "Permanently delete",
+  "archives.deleteTask": "Permanently delete “{title}”",
+  "archives.deleteTitle": "Permanently delete {count} archived sessions?",
+  "archives.deleteDescription":
+    "Session records will be permanently removed from this device or their remote host. You cannot restore them in the app. Review the scope below.",
+  "archives.result": "Succeeded: {succeeded}; failed: {failed}; skipped: {skipped}",
+  "plugin.discovery.installAndEnable": "Install and enable in this workspace",
+  "plugin.discovery.enableInWorkspace": "Enable in this workspace",
+  "plugin.discovery.workspaceInstall":
+    "Install the plugin and enable it in this workspace. Other workspace settings stay unchanged; configuration or authorization may still be required.",
+  "plugins.startupTimeout":
+    "Plugin loading timed out. Plugin skills, commands, MCP servers and hooks are unavailable for this run. Restart the app to try again.",
+  "imageEditor.addedToChat": "Added. You can remove it before sending.",
+  "imageEditor.unsavedTitle": "Your drawing has not been added",
+  "imageEditor.unsavedDescription": "Add the edited image to chat?",
+  "imageEditor.keepEditing": "Keep editing",
+  "imageEditor.discard": "Discard changes",
+  "preview.image.saveAndOpen": "Save and open",
+  "preview.image.saveAndChooseApp": "Save a copy and choose an app",
+  "preview.image.annotate": "Draw",
+  "preview.image.resetZoom": "Reset zoom",
+  "preview.image.actionFailed": "Could not complete the image action. Please try again.",
+  "conversationShare.manage.nav": "Shares",
+  "conversationShare.manage.loginTitle": "Sign in to manage your shares",
+  "conversationShare.manage.loginDescription":
+    "Sign in with the account you used to create the shares.",
+  "conversationShare.manage.login": "Sign in",
+  "conversationShare.manage.loading": "Loading…",
+  "conversationShare.manage.loadFailed": "Unable to load your shares.",
+  "conversationShare.manage.retry": "Retry",
+  "conversationShare.manage.emptyTitle": "No active shares",
+  "conversationShare.manage.emptyDescription":
+    "Conversations you share appear here. Expired shares are not shown.",
+  "conversationShare.manage.statusActive": "Active",
+  "conversationShare.manage.statusRevoked": "Stopped",
+  "conversationShare.manage.visibilityPrivate": "Only me",
+  "conversationShare.manage.visibilityLink": "Anyone with the link",
+  "conversationShare.manage.importReadonly": "View only",
+  "conversationShare.manage.importImportable": "Import & continue",
+  "conversationShare.manage.remainingDay": "1 day left",
+  "conversationShare.manage.remainingDays": "{count} days left",
+  "conversationShare.manage.remainingHour": "1 hour left",
+  "conversationShare.manage.remainingHours": "{count} hours left",
+  "conversationShare.manage.remainingLessThanHour": "Less than 1 hour left",
+  "conversationShare.manage.createdAt": "Created {time}",
+  "conversationShare.manage.expiresAt": "Expires {time}",
+  "conversationShare.manage.openConversation": "Go to conversation",
+  "conversationShare.manage.copyLink": "Copy link",
+  "conversationShare.manage.copied": "Copied",
+  "conversationShare.manage.open": "Open share page",
+  "conversationShare.manage.more": "More actions",
+  "conversationShare.manage.revoke": "Stop sharing",
+  "conversationShare.manage.restore": "Resume sharing",
+  "conversationShare.manage.remove": "Delete",
+  "conversationShare.manage.loadMore": "Load more",
+  "conversationShare.manage.loadingMore": "Loading…",
+  "conversationShare.manage.loadMoreFailed": "Unable to load more. Try again.",
+  "conversationShare.manage.cancel": "Cancel",
+  "conversationShare.manage.revokeTitle": "Stop this share?",
+  "conversationShare.manage.revokeDescription":
+    "The link stops working now. You can resume it later. Download links in pages that are already open expire shortly; imported copies are not affected.",
+  "conversationShare.manage.removeTitle": "Delete this share?",
+  "conversationShare.manage.removeDescription":
+    "The link stops working permanently and the shared content is removed. You cannot undo this.",
+  "conversationShare.manage.rowFailed": "The action failed. Try again.",
+  "conversationShare.manage.rowRateLimited": "Too many requests. Try again later.",
+  "conversationShare.manage.rowRemovedNotice":
+    "A share is no longer available and was removed from the list.",
+  "archives.checking": "Checking…",
+  "archives.checkingProgress": "Checking sessions: {completed}/{total}…",
+  "archives.checkingDescription":
+    "Nothing is deleted during this check. Cancel at any time to stop further checks.",
+  "archives.deleteCount": "Permanently delete {count} sessions",
+  "archives.willDelete": "Will be deleted",
+  "archives.willKeep": "Will be kept",
+  "archives.cannotDelete": "Cannot be deleted now",
+  "archives.none": "None",
+  "archives.deleteItem":
+    "“{title}”: conversation, {children} owned child sessions, input history and indexes, {files} private attachment or execution record files",
+  "archives.keepFork": "Independent fork: “{title}” (may contain original conversation content)",
+  "archives.keepAttachment": "Attachment {name}: referenced by {referrers}; file will be kept",
+  "archives.previousReference": "previously confirmed conversations",
+  "archives.keepShares": "Published share links and shared copies remain unchanged and accessible.",
+  "archives.keepExternal":
+    "Workspace files, Git/worktrees, directory-level memory and checkpoints, exports, backups and application logs are outside this deletion.",
+  "archives.resumeDeletion": "“{title}”: finish the previous permanent deletion",
+  "archives.incomplete":
+    "Deletion has not been confirmed complete. Retry; removed content cannot be restored.",
+  "archives.reason.running":
+    "Work or queued input is pending. Stop the task and resolve its queue first.",
+  "archives.reason.in-use": "Another process is using this session. Close it there and retry.",
+  "archives.reason.not-found": "Original session data was not found. Nothing was deleted.",
+  "archives.reason.not-archived": "The session is no longer archived. Nothing was deleted.",
+  "archives.reason.changed": "The deletion scope changed. Review and confirm again.",
+  "archives.reason.unavailable":
+    "Cannot safely inspect or delete: the host is unavailable, its version is unsupported, or reading failed. Resolve the issue and retry.",
+  "archives.deleteFiltered": "Permanently delete filtered results",
+  "archives.deletedResult": "“{title}” permanently deleted; {count} referenced attachments kept.",
+  "archives.localDevice": "This device",
+  "projectManagement.confirm.descriptionOne":
+    "It leaves the sidebar and the project picker. Its sessions ({sessions}) stay in Recent and search. The folder on disk is not touched.",
+  "project.worktrees": "Worktrees",
+  "git.managedWorktree.name": "{repo} · {bucket}",
+  "git.managedWorktree.error.not-repository": "The project folder isn't a Git repository",
+  "git.managedWorktree.error.invalid-start-ref": "The selected starting point doesn't exist",
+  "git.managedWorktree.error.start-ref-missing-subdir":
+    "The selected starting point doesn't contain the project folder",
+  "git.managedWorktree.error.bucket-exhausted": "Couldn't allocate a worktree folder",
+  "git.managedWorktree.error.worktree-dirty": "The worktree has uncommitted changes",
+  "git.managedWorktree.error.worktree-in-use": "A task is using this worktree",
+  "git.managedWorktree.error.not-managed": "This folder isn't a worktree managed by TCode",
+  "git.managedWorktree.error.local-only": "Worktrees are available only for local projects",
+  "git.managedWorktree.error.git-failed": "The Git operation failed",
+  "git.managedWorktree.error.task-immovable": "Worktree tasks can't be moved to another project",
+  "git.managedWorktree.error.generic": "The worktree operation failed",
+  "git.managedWorktree.toggle.label": "worktree",
+  "git.managedWorktree.toggle.tooltip":
+    "Run in a new worktree: an isolated copy that works in parallel with your local checkout",
+  "git.managedWorktree.ref.title": "Create the new worktree from",
+  "git.managedWorktree.ref.currentHead": "Current HEAD ({ref})",
+  "git.managedWorktree.ref.detached": "detached · {sha}",
+  "git.managedWorktree.ref.localBranches": "Local branches",
+  "git.managedWorktree.ref.remoteBranches": "Remote branches",
+  "git.managedWorktree.ref.note":
+    "The new worktree is created from the selected branch. Your local branch does not change. Uncommitted changes are not included.",
+  "git.managedWorktree.creation.creating": "Creating worktree",
+  "git.managedWorktree.creation.startingSession": "Starting task",
+  "git.managedWorktree.creation.failed": "Worktree setup failed",
+  "git.managedWorktree.creation.forkTitle": "Fork in a new worktree",
+  "git.managedWorktree.creation.retry": "Retry",
+  "git.managedWorktree.creation.continueLocal": "Don't use worktree",
+  "git.managedWorktree.creation.dismiss": "Dismiss",
+  "git.managedWorktree.creation.showOutput": "Show output",
+  "git.managedWorktree.creation.hideOutput": "Hide output",
+  "git.managedWorktree.creation.sidebarRow": "Creating worktree…",
+  "git.managedWorktree.created.title": "Worktree created",
+  "git.managedWorktree.error.slash-unsupported":
+    "The first message of a worktree task can't be a command",
+  "git.managedWorktree.error.copy-failed": "Couldn't copy files listed in .worktreeinclude",
+  "git.managedWorktree.error.session-failed":
+    "The worktree was created, but the task failed to start",
+  "git.managedWorktree.error.unsupported-agent": "This Agent version doesn't support worktrees",
+  "git.managedWorktree.error.carry-failed":
+    "Couldn't carry uncommitted changes into the new worktree",
+  "git.managedWorktree.error.session-close-failed":
+    "Couldn't unload the tasks using this worktree. The worktree was kept.",
+  "git.managedWorktree.error.command-unconfirmed":
+    "Couldn't confirm whether the task started. Nothing was deleted. Try again later.",
+  "git.managedWorktree.error.removing": "This worktree is being deleted. Try again later.",
+  "git.managedWorktree.dialog.title": "Worktrees",
+  "git.managedWorktree.dialog.description": "Worktrees that TCode manages for {project}",
+  "git.managedWorktree.dialog.loadFailed": "Couldn't load worktrees",
+  "git.managedWorktree.dialog.empty": "No worktrees yet",
+  "git.managedWorktree.dialog.detached": "detached · {sha}",
+  "git.managedWorktree.dialog.dirty": "Modified",
+  "git.managedWorktree.dialog.missing": "Directory missing",
+  "git.managedWorktree.dialog.noTasks": "No tasks",
+  "git.managedWorktree.dialog.openTask": "Open task",
+  "git.managedWorktree.dialog.untitledTask": "Untitled task",
+  "git.managedWorktree.dialog.archived": "Archived",
+  "git.managedWorktree.dialog.delete": "Delete worktree",
+  "git.managedWorktree.dialog.prune": "Remove record",
+  "git.managedWorktree.dialog.pruneFailed": "Couldn't remove the record",
+  "git.managedWorktree.dialog.openInEditorFailed": "Couldn't open in {editor}",
+  "git.managedWorktree.dialog.confirm.title": "Delete worktree {name}?",
+  "git.managedWorktree.dialog.confirm.directory": "The worktree directory will be deleted.",
+  "git.managedWorktree.dialog.confirm.ignored":
+    "Ignored files, such as dependencies and build output, are also deleted.",
+  "git.managedWorktree.dialog.confirm.tasks":
+    "Tasks that use it are kept, but they become read-only.",
+  "git.managedWorktree.dialog.error.dirty": "The worktree has uncommitted changes",
+  "git.managedWorktree.dialog.error.running": "A task is running",
+  "git.managedWorktree.dialog.error.terminal":
+    "Close the terminals running in this directory first",
+  "git.managedWorktree.dialog.confirm.discardChanges":
+    "This worktree has uncommitted changes. They will be discarded.",
+  "git.managedWorktree.dialog.error.creating": "This worktree is still being created",
+  "git.managedWorktree.dialog.error.generic": "Couldn't delete the worktree",
+  "git.managedWorktree.dialog.error.tasks": "A task is using this worktree",
+  "git.managedWorktree.dialog.error.removing": "This worktree is being deleted",
+  "git.managedWorktree.dialog.error.sessionClose":
+    "Couldn't unload the tasks using this worktree. The worktree was kept.",
+  "chat.message.fork.here": "Fork in the current folder",
+  "chat.message.fork.hereWorktree": "Fork in the current worktree",
+  "chat.message.fork.toWorktree": "Fork into a new worktree",
+  "chat.message.fork.toWorktreeHint": "Includes uncommitted changes",
+  "chat.message.fork.worktreeUnsupported": "Not supported by this Agent version",
+  "taskList.managedWorktreeLabel": "Worktree task",
+  "remote.error.sourceServerUpdateInProgress.reason":
+    "This connection was not started. Retry after the update finishes.",
+  "plugin.discovery.confirmTitle": "Official plugin recommendation",
+  "plugin.discovery.official": "TCode official marketplace",
+  "plugin.discovery.workspaceEnable": "Enable this plugin in the current workspace.",
+  "plugin.discovery.userInstall":
+    "Installed plugins are saved for this user. Configuration or authorization may still be required.",
+  "plugin.discovery.responseFailed": "Could not submit your choice. Please try again.",
+  "plugin.discovery.skip": "Skip",
+  "plugin.discovery.install": "Install",
+  "plugin.discovery.enable": "Enable",
+  "startup.global.exportLogs": "Export logs",
+  "startup.global.exportingLogs": "Exporting logs...",
+  "startup.global.exportedLogs": "Logs exported. Opened in the file manager.",
+  "startup.global.exportLogsFailed": "Failed to export logs. Please try again.",
+  "conversation.row.unreadable": "This message requires a newer version of TCode",
+  "conversationShare.ttlLabel": "Expires after",
+  "conversationShare.ttl.hour": "1 hour",
+  "conversationShare.ttl.hours": "{count} hours",
+  "conversationShare.ttl.day": "1 day",
+  "conversationShare.ttl.days": "{count} days",
+  "conversationShare.error.shareRevoked": "This share was revoked. Generate a new link.",
+  "conversationShare.import.revoked": "This share was revoked. Ask the author to share it again",
+  "quickPick.command.reloadExtensions": "Reload extensions",
+  "quickPick.command.openExtensionLogs": "Open extension logs",
+  "extensions.logs.title": "Extension logs",
+  "extensions.logs.launcherDescription": "View live logs from extensions and the extension host.",
+  "extensions.logs.sourceFilter": "Filter by source",
+  "extensions.logs.levelFilter": "Filter by level",
+  "extensions.logs.source.all": "All sources",
+  "extensions.logs.source.host": "Extension host",
+  "extensions.logs.level.all": "All levels",
+  "extensions.logs.level.warn": "Warnings and errors",
+  "extensions.logs.level.error": "Errors only",
+  "extensions.logs.autoScroll": "Auto-scroll to the end",
+  "extensions.logs.copy": "Copy logs",
+  "extensions.logs.copied": "Copied {count, plural, one {# log line} other {# log lines}}",
+  "extensions.logs.copyFailed": "Copy failed: {error}",
+  "extensions.logs.clear": "Clear view",
+  "extensions.logs.loading": "Loading logs…",
+  "extensions.logs.empty": "No logs yet",
+  "extensions.logs.noMatch": "No logs match the filters",
+  "extensions.launcher.title": "Extensions",
+  "extensions.launcher.stopped": "Extensions stopped",
+  "extensions.launcher.stoppedDescription": "Stopped restarting after repeated crashes or hangs.",
+  "extensions.launcher.reload": "Reload",
+  "extensions.nav.stopped": "Stopped",
+  "extensions.nav.badge.count": "{count} unread",
+  "extensions.nav.badge.dot": "New activity",
+  "extensions.notifications.title": "{plugin}: {title}",
+  "extensions.state.failed": "Activation failed",
+  "extensions.state.invalid": "Invalid manifest",
+  "extensions.state.incompatible": "Incompatible version",
+  "extensions.state.reasonWithPath": "{path}: {reason}",
+  "extensions.mention.denied": "The plugin tool call was denied",
+  "extensions.mention.failed": "Couldn't load suggestions",
+  "extensions.view.title": "Extension view",
+  "extensions.view.loading": "Loading the extension view…",
+  "extensions.view.hostNotRunning":
+    "Extensions are not running. The view reopens when they recover.",
+  "extensions.view.unavailable": "This extension view is not available right now.",
+  "extensions.view.unsupported": "Extension views are not supported here.",
+  "extensions.view.failed": "The extension view failed to load: {reason}",
+  "extensions.grants.needsConsent": "Needs permission",
+  "extensions.grants.grant": "Grant",
+  "extensions.grants.tier.sessions.read": "Read sessions",
+  "extensions.grants.tier.sessions.write": "Read and change sessions",
+  "extensions.grants.tier.sessions.fullAccess": "Read and change sessions, with full access",
+  "extensions.grants.tier.notifications": "Send system notifications",
+  "extensions.grants.dialog.titleRead": "Allow “{plugin}” to read sessions?",
+  "extensions.grants.dialog.titleWrite": "Allow “{plugin}” to read and change sessions?",
+  "extensions.grants.dialog.titleNotifications": "Allow “{plugin}” to send system notifications?",
+  "extensions.grants.dialog.notificationsBody":
+    "System notifications: the plugin can show system notifications while the window is in the background, with the plugin name before the title. At most 1 per minute and 20 per day. You can turn them off on the plugin details page; nothing is shown while system notifications are off in Settings.",
+  "extensions.grants.dialog.body":
+    "Extension code runs in the same process as other extensions, with no isolation between them. Any enabled extension can technically use the permissions granted here. Only enable plugins you trust.\n\nRead: the titles, status and full conversations of all sessions, including tool output. Write: create, fork, send messages to, interrupt, rename, open, archive and pin any session on this computer. If the target session runs in full access mode, a message from the plugin makes the Agent run tools directly.\n\nSessions in the plugin's project: the plugin can also approve or deny tool calls for you, answer the Agent's questions and switch the permission mode.\n\nActions started by a plugin show their source and are written to the audit log.",
+  "extensions.grants.dialog.fullAccessBody":
+    "Full access: the plugin can switch sessions in its project to full access, so the Agent reads and writes files, runs commands and uses the network without asking. Only grant this to plugins you trust.",
+  "extensions.grants.grantedToast": "Granted “{plugin}”",
+  "extensions.grants.revokedToast": "Revoked the permissions of “{plugin}”",
+  "extensions.grants.failedToast": "Couldn't update the extension permission",
+  "extensions.grants.holder": "“{plugin}” ({tiers})",
+  "extensions.grants.enable.title": "Enable “{plugin}”?",
+  "extensions.grants.enable.body":
+    "Extensions already hold session permissions: {holders}.\n\nExtension code runs in the same process as other extensions, with no isolation between them. Once “{plugin}” is enabled, its code can use these permissions too. Only enable plugins you trust.",
+  "extensions.grants.enable.bodyUnknown":
+    "The granted session permissions could not be checked.\n\nExtension code runs in the same process as other extensions, with no isolation between them. Once “{plugin}” is enabled, its code can use any permission granted to any extension. Only enable plugins you trust.",
+  "extensions.grants.enable.confirm": "Enable",
+  "extensions.activation.needsConfirmation": "Needs confirmation",
+  "extensions.activation.description": "Newly installed extension code, not running yet",
+  "extensions.activation.review": "Review",
+  "extensions.activation.dialog.title": "Activate the extension code of “{plugin}”?",
+  "extensions.activation.dialog.body":
+    "Extensions already hold session permissions: {holders}.\n\n“{plugin}” was just installed from the plugin store. It contains extension code, which is not running yet. Extension code runs in the same process as other extensions, with no isolation between them. Once activated, its code can use these permissions too. Only activate plugins you trust.\n\nIf you keep it inactive, the plugin's skills and MCP still work.",
+  "extensions.activation.dialog.bodyUnknown":
+    "The granted session permissions could not be checked.\n\n“{plugin}” was just installed from the plugin store. It contains extension code, which is not running yet. Extension code runs in the same process as other extensions, with no isolation between them. Once activated, its code can use any permission granted to any extension. Only activate plugins you trust.\n\nIf you keep it inactive, the plugin's skills and MCP still work.",
+  "extensions.activation.allow": "Activate",
+  "extensions.activation.decline": "Keep inactive",
+  "extensions.activation.allowedToast": "Activated “{plugin}”",
+  "extensions.activation.declinedToast":
+    "The extension code of “{plugin}” will not run. To activate it, disable and then enable the plugin in Settings.",
+  "extensions.activation.failedToast": "Could not update the extension",
+  "extensions.permissions.title": "Permissions",
+  "extensions.permissions.status.granted": "Granted",
+  "extensions.permissions.status.inactive": "Granted (plugin disabled)",
+  "extensions.permissions.revoke": "Revoke",
+  "extensions.permissions.note": "Any enabled extension can technically use these permissions.",
+  "extensions.permissions.recent": "Recent actions",
+  "extensions.permissions.recentEmpty": "No actions yet",
+  "extensions.permissions.recentLoading": "Loading actions…",
+  "extensions.permissions.action.grant": "Granted: {tiers}",
+  "extensions.permissions.action.revoke": "Revoked: {tiers}",
+  "extensions.permissions.action.notificationsOn": "Turned system notifications on",
+  "extensions.permissions.action.notificationsOff": "Turned system notifications off",
+  "extensions.permissions.notifications": "System notifications",
+  "extensions.permissions.notificationsNote":
+    "When system notifications are off in Settings, nothing is shown even if this is on.",
+  "extensions.permissions.action.other": "{capability}",
+  "extensions.permissions.action.createSession": "Created a session",
+  "extensions.permissions.action.forkSession": "Forked a session",
+  "extensions.permissions.action.sendToSession": "Sent a message",
+  "extensions.permissions.action.interruptSession": "Interrupted a session",
+  "extensions.permissions.action.renameSession": "Renamed a session",
+  "extensions.permissions.action.openSession": "Opened a session",
+  "extensions.permissions.action.setSessionArchived": "Changed session archiving",
+  "extensions.permissions.action.setSessionPinned": "Changed session pinning",
+  "extensions.permissions.action.resolveInteraction": "Answered an approval or a question",
+  "extensions.permissions.action.setPermissionMode": "Changed the permission mode",
+  "extensions.permissions.action.failed": "{action} (failed)",
+  "login.copyright": "© 2026 TCode All rights reserved.",
+  "login.agreement.prefix": "By signing in, you agree to our",
+  "login.agreement.conjunction": "and",
+  "login.agreement.terms": "Terms of Service",
+  "login.agreement.privacy": "Privacy Policy",
+  "login.singleLogin.browserButton": "Login with Browser",
+  "login.singleLogin.switchToGlobal": "Switch to Global",
+  "login.singleLogin.switchToDomestic": "切换到中国",
+  "login.singleLogin.waiting": "Waiting for browser authentication...",
+  "login.credentialStore.title": "Credential storage needs recovery",
+  "login.credentialStore.description":
+    "The credential file is damaged. You can back it up and create an empty credential store.",
+  "login.credentialStore.restore": "Back up and reset credentials",
+  "login.credentialStore.confirm":
+    "This resets all stored credentials. You will need to sign in again and reconfigure API keys, bots, MCP services and remote access. The original file will be preserved in a verified backup. Cancel to keep the original file unchanged.",
+  "login.credentialStore.done":
+    "The original file was backed up and the empty credential store is ready. Reload to sign in again.",
+  "login.credentialStore.changed":
+    "The credential file has changed. Nothing was reset. Reload to use its current state.",
+  "login.credentialStore.failed":
+    "Recovery could not be completed or confirmed. Check the connection, available disk space and file permissions, then try again.",
+  "login.credentialStore.reload": "Reload",
+  "browser.responsive.preset": "Device preset",
+  "browser.responsive.preset.phone": "Phone",
+  "browser.responsive.preset.tablet": "Tablet",
+  "browser.responsive.preset.desktop": "Desktop",
+  "browser.responsive.preset.slide": "Slide",
+  "browser.responsive.preset.custom": "Custom",
+  "browser.export.png": "Export as PNG",
+  "browser.export.pdf": "Export as PDF",
+  "browser.export.success": "Exported to {path}",
+  "browser.export.failed": "Export failed. Try again.",
+  "browser.design.pluginRequired.title": "Design plugin required",
+  "browser.design.pluginRequired.description":
+    "Selecting elements requires the Design plugin to be installed and enabled. Open its plugin page to set it up.",
+  "browser.design.pluginRequired.action": "Open plugin page",
+  "browser.design.pluginCheckFailed": "Could not load the Design plugin status. Please try again.",
+  "browser.design.toolbar": "Design tools",
+  "browser.design.contextUnavailable":
+    "No composer can receive this. Open an editable conversation first.",
+  "browser.design.panel": "Adjust panel",
+  "browser.design.variant": "Version",
+  "browser.design.variant.all": "All versions",
+  "browser.design.slidePrev": "Previous slide",
+  "browser.design.slideNext": "Next slide",
+  "browser.design.inspector.title": "Adjust panel",
+  "browser.design.inspector.layout": "Layout",
+  "browser.design.inspector.empty":
+    "Click an element on the page to inspect and edit it. Shift-click to select more.",
+  "browser.design.inspector.selectedCount": "{count} selected",
+  "browser.design.inspector.close": "Close adjust panel",
+  "browser.design.inspector.width": "W",
+  "browser.design.inspector.height": "H",
+  "browser.design.edit.typography": "Text",
+  "browser.design.edit.content": "Text",
+  "browser.design.edit.fontSize": "Font size",
+  "browser.design.edit.fontWeight": "Weight",
+  "browser.design.edit.weight.300": "Light",
+  "browser.design.edit.weight.400": "Regular",
+  "browser.design.edit.weight.500": "Medium",
+  "browser.design.edit.weight.600": "Semibold",
+  "browser.design.edit.weight.700": "Bold",
+  "browser.design.edit.weight.800": "Extra bold",
+  "browser.design.edit.textAlign": "Alignment",
+  "browser.design.edit.align.left": "Align left",
+  "browser.design.edit.align.center": "Center",
+  "browser.design.edit.align.right": "Align right",
+  "browser.design.edit.color": "Text color",
+  "browser.design.edit.appearance": "Appearance",
+  "browser.design.edit.borderRadius": "Corner radius",
+  "browser.design.edit.opacity": "Opacity",
+  "browser.design.edit.fill": "Fill",
+  "browser.design.edit.background": "Background",
+  "browser.design.edit.padding": "Padding",
+  "browser.design.edit.paddingTop": "Top",
+  "browser.design.edit.paddingRight": "Right",
+  "browser.design.edit.paddingBottom": "Bottom",
+  "browser.design.edit.paddingLeft": "Left",
+  "browser.design.edit.parent": "Select parent",
+  "browser.design.edit.kind.button": "Button",
+  "browser.design.edit.kind.heading": "Heading",
+  "browser.design.edit.kind.text": "Text",
+  "browser.design.edit.kind.link": "Link",
+  "browser.design.edit.kind.image": "Image",
+  "browser.design.edit.kind.container": "Box",
+  "browser.design.edit.pageColors": "Page colors",
+  "browser.design.edit.customColor": "Custom",
+  "browser.design.variables": "Variables",
+  "browser.design.variables.empty": "This page has no adjustable variables",
+  "browser.design.source.pageUnavailable":
+    "View only here. To change it, tell the agent in the composer.",
+  "browser.design.source.notMatched":
+    "This element is generated by the page, so it's view only here. To change it, tell the agent in the composer.",
+  "browser.design.source.notFound": "This element wasn't found in the source. Nothing was written.",
+  "browser.design.source.changed":
+    "The file was just changed by someone else. Nothing was written.",
+  "browser.design.source.undoUnavailable": "The file has changed since. Undo is unavailable.",
+  "browser.design.source.writeFailed":
+    "Couldn't read or write the source file. Nothing was written.",
+  "browser.design.source.unreadable":
+    "To keep this file safe, it's view only here. To change it, tell the agent in the composer.",
+  "browser.recentVisits.title": "Recently visited",
+  "browser.recentVisits.remove": "Remove from recent visits",
+  "chat.selections.comment": "Annotate",
+  "chat.selections.commentPlaceholder":
+    "Add a comment (optional); it's sent to the model with this text",
+  "chat.selections.commentHint": "Can be left empty · Shift + ↵ for new line",
+  "chat.selections.commentSave": "Add annotation",
+  "chat.selections.commentAddTitle": "Add annotation · comment optional",
+  "chat.selections.commentEditTitle": "Edit annotation",
+  "chat.selections.commentEditHint": "Leave empty to keep only the quoted text",
+  "chat.selections.commentEditSave": "Save",
+  "chat.selections.commentDelete": "Delete annotation",
+  "chat.selections.commentAdd": "Add comment",
+  "chat.selections.commentDeleted": "Annotation deleted",
+  "chat.selections.commentUndo": "Undo",
+  "chat.selections.listHeader": "{count} annotations will be sent with your next message",
+  "chat.selections.listHint": "Numbers match the reply",
+  "chat.selections.removeAll": "Remove all annotations",
+  "conversation.fromSession": "From session {name}",
+  "conversation.fromSession.open": "Open this session",
+  "updateDialog.backgroundDownload": "Download in background",
+  "remote.error.sourceServerUpdateInProgress": "The remote device is updating its remote service",
+  "chat.runtimeExit.outOfMemory":
+    "The background runtime exited unexpectedly because the system ran out of memory. Another program may be using a lot of memory. Running tasks and subagents were interrupted.",
+  "chat.runtimeExit.generic":
+    "The background runtime exited unexpectedly. Running tasks and subagents were interrupted.",
+  "chat.runtimeExit.dismiss": "Dismiss",
+  "taskList.archiveBlockedWhileRunning": "Stop the task before archiving it",
+  "chat.changeSummary.rewindLocked":
+    "The session is running or has a pending request. You can undo after it finishes.",
+  "settings.fontSmoothing": "Font smoothing",
+  "settings.fontSmoothingDescription":
+    "Use grayscale smoothing. Text may look thinner; results vary by display.",
+  "settings.agentBehavior.title": "Behavior and tools",
+  "settings.memory.viewer.remoteUnavailable":
+    "Memory details for remote devices are not available yet.",
+  "settings.mobilePush": "Mobile push notifications",
+  "settings.mobilePushDescription":
+    "When you are away from this desktop, completed, failed, or waiting tasks are pushed to the signed-in TCode App.",
+  "settings.pluginAutoRecommendation": "Automatic plugin recommendations",
+  "settings.pluginAutoRecommendationDescription":
+    "Let the agent find and recommend plugins in conversations. When off, you can still install plugins in Settings. Applies from your next message. Installation requires confirmation.",
+  "settings.pluginAutoRecommendationSaveError": "Could not save. Try again.",
+  "settings.browser.open.section": "Opening files",
+  "settings.browser.htmlClickOpensBrowser": "Open HTML files in the built-in browser on click",
+  "settings.browser.htmlClickOpensBrowserDescription":
+    "When on, clicking a local .html file in the file tree opens it in the built-in browser. When off, it opens the source preview. Open in the context menu always opens the source preview.",
+  "settings.browser.htmlClickOpensBrowserSaveError": "Couldn't save the setting. Try again.",
+  "codingPlan.quotaReset.dialog.back": "Back",
+  "codingPlan.quotaReset.dialog.confirmHint":
+    "This uses 1 reset (expires {date}) and can't be undone.",
+  "codingPlan.quotaReset.confirm": "Reset",
+  "codingPlan.quotaReset.confirmTitle": "Reset your 5-hour quota?",
+  "codingPlan.quotaReset.confirmTitleWeek": "Reset this week's quota?",
+  "codingPlan.quotaReset.confirmAria": "Confirm 5-hour quota reset",
+  "codingPlan.quotaReset.confirmAriaWeek": "Confirm weekly quota reset",
+  "settings.search.title": "Search settings",
+  "settings.search.description": "Find a setting and jump to it",
+  "settings.search.results": "Search results",
+  "settings.search.empty": "No matching settings",
+  "settings.search.section": "Settings section",
+  "settings.plugins.store.extension.requiresUpdate": "Requires newer TCode",
+  "settings.plugins.store.extension.incompatibleHint":
+    "This plugin needs a newer version of TCode. Update TCode, then install it.",
+  "settings.plugins.store.extension.title": "Includes resident code",
+  "settings.plugins.store.extension.description":
+    "When enabled, the plugin's extension code keeps running inside TCode.",
+  "settings.plugins.store.extension.grantsTitle": "Requested permissions",
+  "settings.plugins.store.extension.noGrants": "No permissions requested",
+  "settings.plugins.store.extension.consentNote":
+    "For information only. After you install, the plugin can use these permissions only after you grant them in the permission dialog.",
+  "chat.composerEdit.editingUserQuery": "Editing your last message",
+  "chat.composerEdit.editingQueueItem": "Editing a queued message",
+  "chat.composerEdit.invalid.notLatest":
+    "This is no longer the last message. Sending will create a new message.",
+  "chat.composerEdit.invalid.queueItemRemoved":
+    "The queued message is no longer in the queue. Sending will create a new message.",
+  "chat.composerEdit.invalid.editLockLost":
+    "Editing was released from another device. Sending will create a new message.",
+  "chat.composerEdit.inComposerHint": "Editing below",
+  "chat.composerEdit.busy": "Wait for the current send or upload to finish before editing.",
+  "chat.composerEdit.switchTitle": "Discard current edits?",
+  "chat.composerEdit.switchDescription":
+    "Switching to another message discards your current edits.",
+  "chat.composerEdit.switchConfirm": "Discard and switch",
+  "chat.composerEdit.lockFailed.reserved": "This message is being sent and can't be edited.",
+  "chat.composerEdit.lockFailed.locked":
+    "This message is being edited in another window or device.",
+  "chat.composerEdit.lockFailed.generic": "Couldn't edit this message. Try again.",
+  "chat.composerEdit.saveFailed": "Couldn't save the edit. Try again.",
+  "chat.composerEdit.applyQueue.title": "Apply to queued messages?",
+  "chat.composerEdit.applyQueue.modelAndMode":
+    "You changed the permission to {mode} and the model to {model}. Apply this to all queued messages too?",
+  "chat.composerEdit.applyQueue.model":
+    "You changed the model to {model}. Apply this to all queued messages too?",
+  "chat.composerEdit.applyQueue.mode":
+    "You changed the permission to {mode}. Apply this to all queued messages too?",
+  "chat.composerEdit.applyQueue.confirm": "Apply to queue",
+  "chat.composerEdit.applyQueue.cancel": "Only this message",
+  "chat.composerEdit.applyQueue.failed": "Could not apply to queued messages",
+  "chat.composerEdit.kindMismatch.goal": "A goal message must keep the /goal prefix.",
+  "chat.composerEdit.kindMismatch.text": "A regular message can't be changed into a /goal command.",
+  "chat.queue.editLockedByOther": "Being edited in another window or device",
+  "chat.queue.releaseEdit": "Release",
+  "chat.summaryGroup.explore.one": "Explore {count} item",
+  "chat.summaryGroup.explore.other": "Explore {count} items",
+  "chat.summaryGroup.run.one": "Run {count} command",
+  "chat.summaryGroup.run.other": "Run {count} commands",
+  "chat.summaryGroup.change.label": "Change",
+  "chat.summaryGroup.change.one": "Change {count} file",
+  "chat.summaryGroup.change.other": "Change {count} files",
+  "chat.summaryGroup.unresolved.one": "Change {count} time (path unknown)",
+  "chat.summaryGroup.unresolved.other": "Change {count} times (path unknown)",
+  "chat.summaryGroup.separator": ", ",
+  "chat.summaryGroup.reasoning": "Reasoning",
+  "chat.summaryGroup.explore.completed.one": "Explored {count} item",
+  "chat.summaryGroup.explore.completed.other": "Explored {count} items",
+  "chat.summaryGroup.run.completed.one": "Ran {count} command",
+  "chat.summaryGroup.run.completed.other": "Ran {count} commands",
+  "chat.summaryGroup.change.completed.label": "Changed",
+  "chat.summaryGroup.change.completed.one": "Changed {count} file",
+  "chat.summaryGroup.change.completed.other": "Changed {count} files",
+  "chat.summaryGroup.unresolved.completed.one": "Changed {count} time (path unknown)",
+  "chat.summaryGroup.unresolved.completed.other": "Changed {count} times (path unknown)",
+  "chat.summaryPanel.stopRunningSubagent": "Stop running agent",
+  "chat.summaryPanel.stopSubagentFailed": "Could not stop the agent. Try again.",
+  "chat.toolCall.session.ListSessions": "Find sessions",
+  "chat.toolCall.session.ReadSession": "Read session",
+  "chat.toolCall.session.SendToSession": "Send message",
+  "chat.toolCall.session.WaitSessions": "Wait for sessions",
+  "chat.toolCall.session.ListSessions.running": "Searching",
+  "chat.toolCall.session.ReadSession.running": "Reading",
+  "chat.toolCall.session.SendToSession.running": "Sending",
+  "chat.toolCall.session.WaitSessions.running": "Waiting",
+  "chat.toolCall.session.found": "Found {count, plural, one {# session} other {# sessions}}",
+  "chat.toolCall.session.count": "{count, plural, one {# session} other {# sessions}}",
+  "chat.toolCall.session.unknown": "Outcome unknown",
+  "chat.toolCall.session.idle": "Idle",
+  "chat.toolCall.session.running": "Running",
+  "chat.toolCall.session.attention": "Needs attention",
+  "chat.toolCall.session.accepted": "Accepted",
+  "chat.toolCall.session.queued": "Queued",
+  "chat.toolCall.session.completed": "Completed",
+  "chat.toolCall.session.stopped": "Stopped",
+  "chat.toolCall.session.failed": "Failed",
+  "chat.toolCall.session.rejected": "Rejected",
+  "chat.toolCall.session.pending": "Pending",
+  "chat.toolCall.session.waitEnded": "Wait ended",
+  "chat.toolCall.session.timedOut": "Wait timed out",
+  "chat.toolCall.session.cancelled": "Wait cancelled",
+  "chat.toolCall.session.message": "Message",
+  "chat.toolCall.session.messages": "Messages",
+  "chat.toolCall.session.target": "Target session",
+  "chat.toolCall.session.sessions": "Sessions",
+  "chat.toolCall.session.result": "Result",
+  "chat.toolCall.session.unknownSession": "Unknown session",
+  "chat.toolCall.session.empty": "No sessions found in the searched scope",
+  "chat.toolCall.session.scope": "Search scope",
+  "chat.toolCall.session.partial": "Search coverage is incomplete; some sources were not searched",
+  "chat.toolCall.session.more": "More results available",
+  "chat.toolCall.session.noMessages": "No messages",
+  "chat.toolCall.session.waitingResult": "Waiting for result",
+  "chat.toolCall.session.textResult": "Text result",
+  "chat.toolCall.session.noResult": "No result available",
+  "chat.toolCall.session.role.user": "User",
+  "chat.toolCall.session.role.assistant": "Assistant",
+  "chat.toolCall.session.role.system": "System",
+  "chat.toolCall.session.role.tool": "Tool",
+  "chat.toolCall.fallback.noParameters": "No parameters",
+  "chat.toolCall.fallback.waiting": "Waiting for result",
+  "chat.toolCall.fallback.noResult": "No result available",
+  "chat.toolCall.fallback.error": "Error",
+  "chat.toolCall.fallback.copyFailed": "Copy failed. Please try again.",
+  "chat.permission.switchAction": "Allow and switch to",
+  "chat.permission.retryCommittedMode":
+    "{mode} was already saved. Select the approval action again to finish in that mode.",
+  "chat.permission.allowAndSwitch": "Allow and switch to {mode}",
+  "chat.permission.switchProjectHint": "New sessions in this project will also use this mode.",
+  "resourceManager.category.task": "Task processes",
+  "remoteSync.progress.category": "Syncing {category}…",
+  "remoteSync.dialog.minimize": "Minimize; sync continues",
+  "remoteSync.minimized.pushing": "Syncing… Click to view",
+  "remoteSync.minimized.finished": "Sync finished. Click to view results",
+  "remoteSync.minimized.failed": "Sync needs attention. Click to view",
+  "remoteSync.minimized.restore": "Click to restore sync",
+  "remoteSync.subagents.builtInModel": "Built-in · Model {model}",
+  "remoteSync.subagents.builtInModelWithReasoning":
+    "Built-in · Model {model} · Reasoning effort {level}",
+  "remoteSync.subagents.targetModel": "Remote: {model}",
+  "remoteSync.subagents.targetModelWithReasoning": "Remote: {model} · Reasoning effort {level}",
+  "voiceInput.button.start": "Voice input",
+  "voiceInput.button.connecting": "Connecting to speech recognition…",
+  "voiceInput.button.stop": "Stop recording",
+  "voiceInput.button.recognizing": "Recognizing…",
+  "voiceInput.action.openPrivacySettings": "Open System Settings",
+  "voiceInput.action.openSoundSettings": "Open Sound Settings",
+  "voiceInput.permission.title": "Microphone access needed",
+  "voiceInput.permission.description.mac":
+    'Click "Request again", then choose "Allow" in the system dialog. You can also turn on TCode in System Settings › Privacy & Security › Microphone.',
+  "voiceInput.permission.reauthorize": "Request again",
+  "voiceInput.permission.restartTitle": "Restart TCode",
+  "voiceInput.permission.restartDescription":
+    'The microphone permission was reset. Restart TCode, click the microphone, then choose "Allow" in the system dialog.',
+  "voiceInput.permission.relaunch": "Restart TCode",
+  "voiceInput.permission.granted":
+    "Microphone access is on. Click the microphone to start voice input.",
+  "voiceInput.permission.description.windows":
+    'In Settings › Privacy & security › Microphone, turn on both "Microphone access" and "Let desktop apps access your microphone".',
+  "voiceInput.error.permissionDenied.linux":
+    "Cannot access the microphone. Check the system microphone permission and the PulseAudio / PipeWire input device.",
+  "voiceInput.error.silent":
+    "No sound came from the microphone. Usually the system microphone permission is off or the wrong input device is selected.",
+  "voiceInput.error.silent.linux":
+    "No sound came from the microphone. Check the PulseAudio / PipeWire input device and volume.",
+  "voiceInput.error.noDevice": "No microphone found. Connect a microphone and try again.",
+  "voiceInput.error.noDevice.linux":
+    "No microphone found. Connect a microphone and check the PulseAudio / PipeWire input device.",
+  "voiceInput.error.deviceBusy": "The microphone cannot be used. Another app may be using it.",
+  "voiceInput.error.deviceBusy.linux":
+    "The microphone cannot be used. Another app may be using it. Check the PulseAudio / PipeWire input device.",
+  "voiceInput.error.device_ended": "The microphone was disconnected. Voice input was cancelled.",
+  "voiceInput.error.too_quiet":
+    "No sound detected. Check that the microphone is not muted or too far away.",
+  "voiceInput.error.audio_too_short": "The recording is too short. Try again.",
+  "voiceInput.error.no_speech":
+    "No speech was recognized. Move closer to the microphone and try again.",
+  "voiceInput.error.network": "Cannot connect to speech recognition. Check your network.",
+  "voiceInput.error.proxy":
+    'Cannot connect to speech recognition through the HTTP proxy. Make sure the proxy supports WebSocket, or add the service address to "No proxy", then restart the app.',
+  "voiceInput.error.rate_limited": "Speech recognition is busy. Try again later.",
+  "voiceInput.error.unavailable": "Speech recognition is unavailable. Try again later.",
+  "voiceInput.error.upstream_timeout": "Speech recognition timed out. Try again.",
+  "voiceInput.error.audio_limit_exceeded":
+    "The recording reached the maximum length. The recognized text was kept.",
+  "voiceInput.error.failed": "Speech recognition failed. Try again.",
+  ...hubControlEn,
 };
 
 export default enUS;

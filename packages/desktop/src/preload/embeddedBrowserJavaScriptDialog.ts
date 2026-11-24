@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { PlatformChannels } from "@tcode/shared";
+import { installEmbeddedBrowserDesignBridge } from "./embeddedBrowserDesignBridge.js";
 import { installEmbeddedBrowserWheelForwarding } from "./embeddedBrowserWheel.js";
 import {
   inheritEmbeddedBrowserPopupSessionStorage,
@@ -13,6 +14,9 @@ const BRIDGE_KEY = "__tcodeEmbeddedBrowserJavaScriptDialog__";
 
 if (typeof window !== "undefined") {
   installEmbeddedBrowserWheelForwarding(window, (channel, payload) => {
+    ipcRenderer.sendToHost(channel, payload);
+  });
+  installEmbeddedBrowserDesignBridge(window, (channel, payload) => {
     ipcRenderer.sendToHost(channel, payload);
   });
 }

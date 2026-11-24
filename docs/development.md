@@ -10,16 +10,17 @@
 
 ### 1.1 工具链
 
-| 工具   | 版本                                                                                           | 来源                                                                 |
-| ------ | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Node   | 24.14.0（`engines` 要求 ≥ 24；本机 24.21.0 实测可用）                                          | `mise.toml`、`.nvmrc`                                                |
-| pnpm   | 10.33.2；全局 pnpm 版本不同时按 `packageManager` 自动切换                                      | 根 `package.json`（本机全局 12.3.4，进入仓库后实测自动切到 10.33.2） |
-| Git    | 任意较新版本                                                                                   | -                                                                    |
-| Docker | 只有打 Hub 镜像包时需要：Docker Engine / Docker Desktop，或 Windows 上 WSL2 里的 Docker Engine | 见第 6 节                                                            |
+| 工具               | 版本                                                                                           | 来源                                                                                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node               | 24.14.0（`engines` 要求 ≥ 24；本机 24.21.0 实测可用）                                          | `mise.toml`、`.nvmrc`                                                                                                                                    |
+| pnpm               | 10.33.2；全局 pnpm 版本不同时按 `packageManager` 自动切换                                      | 根 `package.json`（本机全局 12.3.4，进入仓库后实测自动切到 10.33.2）                                                                                     |
+| Git                | 任意较新版本                                                                                   | -                                                                                                                                                        |
+| Docker             | 只有打 Hub 镜像包时需要：Docker Engine / Docker Desktop，或 Windows 上 WSL2 里的 Docker Engine | 见第 6 节                                                                                                                                                |
+| Windows C++ 工具链 | 打包或准备 Windows 桌面 `runtime-host` 与安装辅助进程时需要（`0.0.22` 起）                     | CMake 3.31.6 + Ninja 1.12.1 + llvm-mingw `20241217`（clang 19.1.6，登记于 `.agent-runtime/toolchain/manifest.json`），或 VS 2022 C++ Build Tools + CMake |
 
 `mise` 可选：`mise install` 一次装好固定版本的 Node 与 pnpm，并设置 `ELECTRON_MIRROR`。
 
-非 Windows 桌面机还需 Python 3 与原生 C/C++ 工具链，macOS 使用 Xcode Command Line Tools：桌面 `postinstall` 的 `node-pty-rebuild.mjs` 会调用 `electron-rebuild`。Windows 命中随依赖提供的 `node-pty` 预编译文件时跳过本机编译；`ssh2` 的可选 crypto 加速编译失败会使用库自带回退，不能把它与安装命令的最终退出状态混淆。仅重建 Computer Use Windows 插件时还需系统 .NET Framework 4.x / UI Automation，见对应发布手册。系统工具和下载缓存不属于必须加入 Git 的产品资源。
+非 Windows 桌面机还需 Python 3 与原生 C/C++ 工具链，macOS 使用 Xcode Command Line Tools：桌面 `postinstall` 的 `node-pty-rebuild.mjs` 会调用 `electron-rebuild`。Windows 命中随依赖提供的 `node-pty` 预编译文件时跳过本机编译，`0.0.22` 起执行 `pnpm --filter @tcode/desktop run prepare:windows-runtime-host` 与 Windows 生产打包会从 `scripts/windows-runtime-host/` 编译 `tcode-runtime-host.exe` 与 `tcode-installer-process-helper.exe`（需要 CMake + Ninja + llvm-mingw 或 VS 2022 MSVC）；`ssh2` 的可选 crypto 加速编译失败会使用库自带回退，不能把它与安装命令的最终退出状态混淆。仅重建 Computer Use Windows 插件时还需系统 .NET Framework 4.x / UI Automation，见对应发布手册。系统工具和下载缓存不属于必须加入 Git 的产品资源。
 
 四办公查看器的MCP和UI由正式bundle自包含，生产技能调用的Python、docx/pptxgenjs等npm库、LibreOffice和字体不随四包安装。开发构建成功不等于用户端具备生产依赖；准确逐路径前置、内网离线准备及缺项检查见 [离线插件手册](./offline-plugins.md#内置办公插件的生产依赖)。正式源码还原和安装包验收不能从QA的Python、NODE_PATH、LibreOffice提取目录取得隐含依赖。
 
@@ -114,6 +115,7 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
   （0.0.19：第一次尝试 150 秒失败，第二次 706 秒完成）。0.0.20 一次通过（663 秒）；0.0.21 前两次尝试分别在 293.9 秒与 151.2 秒时失败，
   第三次用 678.3 秒完成，失败后没有遗留 `.npm-stage-*` 目录。成因没有查明，怀疑是实时扫描占用了刚复制的文件，这只是推测。
   处理：确认报错确实是这一条后重跑，其他失败不要自动重试。
+- **Windows `runtime-host` 编译与构建会话 `PATH` 清洗**：若打包或检查会话继承了过长或带残留工具目录的 `PATH`（例如 `.dotnet\tools`、`tcode-environment-checks`、`.work\`、`tcode-runtime-`），建议先剔除无关目录并将 `.agent-runtime/toolchain` 下的 `cmake\bin`、`ninja`、`llvm-mingw\bin` 置于 `PATH` 最前，再运行 `pnpm bundle:desktop -- --os win --arch x64` 或 `prepare:windows-runtime-host`。
 
 ## 2. 仓库结构
 
@@ -784,6 +786,15 @@ Bash 场景的写入器各向输出文件写了约 1.1 GiB（两个文件分别�
 - 没有触碰生产 Hub；Hub 默认地址 `192.168.9.164:51234` 只在 NetLog 里作为被拦截的更新检查目标出现。
 - 既有现象，本次没有修改：每次启动，产品日志里都有一条 warn「Windows bundled runtime missing providers: glm」。启动自检按原生二进制 `tcode-agent.exe` 查找 `resources/glm`，而随包 Agent 是 `resources/glm/tcode.cjs`（由 Electron 内置的 Node 运行），所以自检恒报缺失。
   同一个包里的 Agent 在上面的面板交接与 Bash 场景里能正常启动并执行命令，这条 warn 是误报；这段自检代码在 0.0.18 的源码里就已存在。
+
+### 9.10 桌面 0.0.22 与 Hub 0.3.2 发版及 3.18.2 同步验证记录（2026-11-24）
+
+本次同步 ZCode `v3.17.2..v3.18.2`（`fec97590`），并完成 Stage 2 全域深度补漏与四路只读交叉审计（0 P0 / 0 P1 / 0 P2）及 Stage 3 完整重打包、E2E 与零外联终验，完整证据与实机截图见 [upstream-sync-3.18.2.validation.md](./upstream-sync-3.18.2.validation.md)。本轮关键记录如下：
+
+- **构建与 `afterPack`**：Desktop `0.0.22` 使用 `TCODE_ENV=production`、`TCODE_SKIP_REMOTE_ASSETS=1` 及 `.agent-runtime/toolchain`（CMake `3.31.6`、Ninja `1.12.1`、llvm-mingw `20241217` / Clang `19.1.6`）产出 `TCode-0.0.22-win-x64.exe`（`201,669,004` bytes）；`win-unpacked` 经核对包含 `tcode-runtime-host.exe`、`tcode-installer-process-helper.exe`、`resources/glm/tcode.cjs`（`tcode 0.16.9`）、`pkijs`、`pend`、单平台 `win32-x64` `@napi-rs/keyring` `.node`、`koffi`、`design-plugin 0.7.2` 与离线库。Hub `0.3.2` 单测 `473/473`（93 suites）通过，`linux/amd64` 镜像包运行时冒烟 `15/15` 通过（`arm64` 镜像包仅完成静态自检）。
+- **隔离真实客户端 E2E**：Playwright `_electron.launch` 驱动 Stage 3 重打产物 `win-unpacked/TCode.exe` 对接本地 `hub.mjs` 与回环模拟模型服务，全部 **`33/33`** 场景通过（含 28 项全量核心场景 + Stage 2 设置页代理/证书同步、Worktree 任务文件树 `cwd`、`<webview>` 分区锁、`uploadArtifact` 已撤销 `410/3218` 与 Web `/share` 顶栏高度，以及随包 `tcode.cjs` 归档永久删除预检与执行）。
+- **四路零外联**：`15/15` 步骤与两项正向对照（`192.0.2.1:80` 连接采样与 `latest.yml` NetLog `~NOTFOUND`）均命中，`egress-report.json` 录得 **`allPassed: true`**；所有 TCode 与随包 Agent 进程保持 `0` 违规外联且内置终端确认 `POWERSHELL_UPDATECHECK=Off` 与 `POWERSHELL_TELEMETRY_OPTOUT=1`（另记录 Windows 系统在冷 `CryptnetUrlCache` 下启动 `pwsh.exe` 时 `cryptnet.dll` 可能独立发起 CTL HTTP `:80` 证书检查的机制）。
+- **未覆盖边界**：未执行 Windows NSIS 真实安装/升级/卸载与资源管理器右键开关（按隔离规范仅只读核对 `HKCU\Software\Classes`），未在 `arm64` 物理机运行 Hub `arm64` 镜像，未测 macOS/Linux 桌面包，未执行网卡抓包。
 
 <!-- upstream-sync-aac475 -->
 

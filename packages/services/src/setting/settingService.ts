@@ -12,6 +12,9 @@ import {
   appSettingsSchema,
   formatLogPrefix,
   formatZodError,
+  hasDisabledPersistedLocale,
+  hasLegacyIncompatiblePersistedLocale,
+  toPersistedSettingsLocaleFields,
   USER_INSTRUCTIONS_MAX_BYTES,
   USER_INSTRUCTIONS_TOO_LARGE_ERROR_CODE,
 } from "@tcode/shared";
@@ -113,6 +116,11 @@ function shouldPersistSettingsMigrations(rawValue: unknown): boolean {
   if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) return false;
   const raw = rawValue as Record<string, unknown>;
   return (
+    // 原因：历史版本把多语种（如 ja-JP）写进旧字段 locale/localePreference，旧客户端会重置整份设置；
+    // 读到后立即按新格式（旧字段保留中英兼容 + uiLocale/uiLocalePreference 存真实选择）迁移落盘。
+    // 同时若磁盘遗留已屏蔽语言，也在首次读取时安全收敛并写回。
+    hasLegacyIncompatiblePersistedLocale(raw) ||
+    hasDisabledPersistedLocale(raw) ||
     (needsLegacyAccountConnectionMigration(rawValue) &&
       readIncompleteLegacyTeamConnections(rawValue).length === 0) ||
     raw.closeToTrayOnWindowsMigrationInitialized !== true ||
@@ -217,7 +225,13 @@ async function writeSettings(
   maybeThrowInjectedFsFault({ operation: "writeFile", path: settingsFile });
   const raw = await readLegacyAccountConnectionSettingsFile(settingsFile);
   const rollbackFields = retainLegacyAccountConnectionFields(raw);
-  const persisted = { ...rollbackFields, ...settings };
+  // 界面语言统一经 toPersistedSettingsLocaleFields 落盘：旧字段 locale/localePreference 只写中英，
+  // 真实选择写 uiLocale/uiLocalePreference，避免旧版本读到多语种值时重置整份设置。
+  const persisted = {
+    ...rollbackFields,
+    ...settings,
+    ...toPersistedSettingsLocaleFields(settings),
+  };
   // 旧 Team 尚待 OAuth 补组织时，schema 的默认 {} 不是用户的新选择。
   // 普通偏好保存必须保留新字段缺席；只有迁移提交或用户显式选连接才结束旧导入。
   if (!commitAccountSelection && readIncompleteLegacyTeamConnections(raw).length > 0) {
@@ -244,8 +258,16 @@ export function createSettingService(): ISettingService {
   return createSettingServiceWithMigrations().service;
 }
 
-/** Host 私有迁移入口，不加入 Setting RPC；普通 get/update 从不等待 OAuth 查询。 */
-export function createSettingServiceWithMigrations(): {
+export interface SettingServiceDependencies {
+  /**
+   * Desktop Host 注入：数据目录复制后请求 Main 把系统密钥登记到目标数据根。
+   * 失败时切换中止、路径不变。Server/Web 不注入：托管密钥与路径无关，或随目录复制。
+   */
+  shareCredentialKeyWithDataRoot?: (targetBaseDir: string) => Promise<void>;
+}
+
+/** Host 私有迁移入口，不加入 Setting RPC；普通 get/update 从不等待远端查询。 */
+export function createSettingServiceWithMigrations(dependencies: SettingServiceDependencies = {}): {
   service: ISettingService;
   prepareLegacyAccountConnections: (
     resolveOrganization: (connection: LegacyTeamConnection) => Promise<string | null>,
@@ -418,6 +440,9 @@ export function createSettingServiceWithMigrations(): {
       if (currentBaseDir !== targetBaseDir) {
         log("copying data directory from", currentBaseDir, "to", targetBaseDir);
         await copyDataDirectory(currentBaseDir, targetBaseDir);
+        // 凭据密钥存于系统凭据库并按凭据文件路径分条目，仅复制 credentials.json 时新数据根没有对应密钥；
+        // 必须在保存新路径之前登记，失败则直接抛出并保持原路径不变。
+        await dependencies.shareCredentialKeyWithDataRoot?.(targetBaseDir);
         log("data directory copy done");
       }
 

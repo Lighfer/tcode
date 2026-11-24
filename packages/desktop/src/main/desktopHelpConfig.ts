@@ -10,6 +10,8 @@ export function createDesktopHelpConfigReader(options: {
   resolveEndpointOrigin: () => Promise<string>;
   appVersion: string;
   deviceMid: string;
+  /** 当前界面语言，随 X-Client-Language 透传。 */
+  getClientLanguage?: () => string;
 }) {
   const read = createHelpAppConfigReader({
     fetchImpl: (input, init) => net.fetch(input instanceof URL ? input.toString() : input, init),
@@ -25,6 +27,7 @@ export function createDesktopHelpConfigReader(options: {
       buildTCodeSourceHeadersFromContext({
         endpointOrigin,
         appVersion: options.appVersion,
+        clientLanguage: options.getClientLanguage?.(),
         deviceMid: options.deviceMid,
         platform: process.platform,
         arch: process.arch,

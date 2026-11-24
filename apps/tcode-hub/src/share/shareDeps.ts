@@ -1,6 +1,11 @@
 import type { z } from "zod";
 import type { ShareLimits } from "../config.js";
-import type { ShareRecord, ShareStore } from "../store/shares.js";
+import type {
+  ShareManagedSummary,
+  ShareRecord,
+  ShareStore,
+  ShareSummaryFields,
+} from "../store/shares.js";
 import type { ArtifactUrlSigner } from "./artifactUrlSigner.js";
 import { shareErrors } from "./shareErrors.js";
 import type { ShareFiles } from "./shareFiles.js";
@@ -15,7 +20,7 @@ export interface ShareDeps {
 }
 
 /** 落地页按中文站路径签发，客户端会按界面语言改写前缀。 */
-function shareUrlOf(origin: string, code: string): string {
+export function shareUrlOf(origin: string, code: string): string {
   return `${origin}/cn/share/${code}`;
 }
 
@@ -25,6 +30,26 @@ export function shareRecordData(share: ShareRecord, origin: string) {
     share_url: shareUrlOf(origin, share.code),
     access_mode: share.accessMode,
     expires_at: share.expiresAt,
+  };
+}
+
+/**
+ * 组装设备自助管理视图（`/api/v1/shares/mine*`）。
+ * 绝不返回 publisherIp；source_session_id 为空时省略该键，不返回 null。
+ */
+export function managedShareData(share: ShareManagedSummary | ShareSummaryFields, origin: string) {
+  const createdAt =
+    "createdAt" in share ? (share.confirmedAt ?? share.createdAt) : share.confirmedAt;
+  return {
+    share_id: share.id,
+    share_code: share.code,
+    share_url: shareUrlOf(origin, share.code),
+    title: share.title,
+    access_mode: share.accessMode,
+    status: share.revokedAt !== null ? ("revoked" as const) : ("active" as const),
+    created_at: createdAt,
+    expires_at: share.expiresAt,
+    ...(share.sourceSessionId !== null ? { source_session_id: share.sourceSessionId } : {}),
   };
 }
 

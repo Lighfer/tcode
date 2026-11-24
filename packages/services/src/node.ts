@@ -2,11 +2,48 @@ import { projectRemoteTaskIndex } from "./session/remoteTaskIndexProjection.js";
 export { createRemoteWorkspaceIdentityAccess } from "./remoteWorkspaceIdentityAccess.js";
 import { createProjectService, createProjectDataPort, IProjectService } from "./project/index.js";
 import {
+  createManagedWorktreeService,
+  createWorktreeRemovalGate,
+  IManagedWorktreeService,
+} from "#src/managed-worktree-tasks/index.js";
+import { createAppControlService } from "#src/app-control/index.js";
+import {
+  createAppControlDiscoveryDirectory,
+  type AppControlDiscoveryConnection,
+} from "#src/app-control/discovery-directory.js";
+import type {
+  AppControlNavigationPort,
+  AppControlService,
+  AppControlServiceHandle,
+} from "#src/app-control/contract.js";
+export type {
+  AppControlNavigationPort,
+  AppControlBinding,
+  AppControlServiceHandle,
+} from "#src/app-control/contract.js";
+import { createGitWorktreeRepo } from "#src/git/managed-worktree/index.js";
+import { createGitCommandProvider } from "#src/git/providers/gitCommandProvider.js";
+import { HOST_WORKTREE_COMMAND } from "#src/tcode-agent/tcodeAgent.js";
+import {
+  createSystemCredentialCipher,
+  createServerCredentialCipher,
+  type CredentialCipher,
+} from "@tcode/shared/credential-security";
+export { createServerCredentialCipher };
+export type { CredentialCipher };
+import { Emitter } from "@tcode/rpc";
+import {
   getWorkspaceCheckpointDirectory,
   withWorkspaceCheckpointLock,
 } from "./git/repo/gitCheckpointStore.js";
 import { createProjectStorage } from "./project-storage/index.js";
-import { createDynamicWorkflowClientConfig, normalizeDynamicWorkflowMode } from "@tcode/shared";
+import {
+  createDynamicWorkflowClientConfig,
+  normalizeDynamicWorkflowMode,
+  resolveWorkspaceKey,
+  TCODE_CLIENT_LANGUAGE_ENV,
+} from "@tcode/shared";
+import { deriveSessionCreationId } from "@tcode/shared/node";
 export { localRuntimeNetworkCapture } from "./tcode-agent/localRuntimeNetworkCapture.js";
 import { IGenUiService } from "./gen-ui/contract.js";
 import { createGenUiService } from "./gen-ui/node.js";
@@ -22,7 +59,7 @@ import type { PluginSandboxHandle, PluginSandboxRegisterInput } from "@tcode/sha
 import { createPluginUiAccountBindings } from "./plugin-ui-bridge/instanceAccounts.js";
 /* eslint-disable max-lines -- host process 服务注册和启动装配需要集中维护，拆散后会更难追踪依赖注入顺序 */
 // Node.js service implementations — NOT safe to import in browser code
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createOutputStyleService } from "./output-style/outputStyleService.js";
 import { IOutputStyleService } from "./output-style/outputStyle.js";
 export { createOutputStyleService } from "./output-style/outputStyleService.js";
@@ -43,7 +80,11 @@ import {
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
   HUB_MANAGED_PROVIDER_CONFIG_FILE_NAME,
 } from "@tcode/provider-node";
-import { getAppConfigDir as resolveAppConfigDir, getTCodeDataRootDir } from "./paths.js";
+import {
+  getAppConfigDir as resolveAppConfigDir,
+  getDataBaseDir,
+  getTCodeDataRootDir,
+} from "./paths.js";
 export {
   HubClientControlSupervisor,
   type HubClientControlOptions,
@@ -121,6 +162,11 @@ export {
 export { createCredentialService } from "./credential/credentialService.js";
 export { createBroadcastService } from "./broadcast/broadcastService.js";
 export { createTCodeAgentService } from "./tcode-agent/tcodeAgentService.js";
+export type {
+  PluginUserOptionsReader,
+  TCodeAgentPluginUserOptionsResult,
+  TCodeAgentReadPluginUserOptionsParams,
+} from "./tcode-agent/pluginHostQueriesClient.js";
 export { createTCodeTaskServiceAdapter } from "./tcode-agent/tcodeTaskServiceAdapter.js";
 export { createTCodeSessionService } from "./tcode-session/tcodeSessionService.js";
 export {
@@ -333,7 +379,12 @@ import { createOnboardingRecordService } from "./onboarding/onboardingRecordServ
 import { createObservableSettingService } from "./setting/observableSettingService.js";
 import { createCredentialService } from "./credential/credentialService.js";
 import { createBroadcastService } from "./broadcast/broadcastService.js";
-import { createTCodeAgentService } from "./tcode-agent/tcodeAgentService.js";
+import {
+  createTCodeAgentService,
+  getInProcessPluginUserOptionsReader,
+} from "./tcode-agent/tcodeAgentService.js";
+import type { PluginUserOptionsReader } from "./tcode-agent/pluginHostQueriesClient.js";
+export { createWindowHostExtensions, type WindowHostExtensions } from "./extensions/node.js";
 import type { TCodeAgentCommandResolver } from "./tcode-agent/tcodeAgentProcessManager.js";
 import { buildAgentTelemetrySpawnEnv } from "./tcode-agent/agentTelemetryEnv.js";
 import { resolveTCodeAgentPresentationSurface } from "./tcode-agent/tcodeAgentPresentationSurface.js";
@@ -606,6 +657,18 @@ export function getProviderProvisioningSource(
   services: ServiceCollection,
 ): ProviderProvisioningSource | undefined {
   return providerProvisioningSources.get(services);
+}
+
+const pluginUserOptionsReaders = new WeakMap<ServiceCollection, PluginUserOptionsReader>();
+
+/**
+ * Local Host 进程内：扩展 settings 能力读本插件 user 层有效值（含敏感值，docs/plugins/extension-host.md
+ * §16.7）。不登记为服务、不挂在任何服务对象上，所以不会随 ServiceCollection 暴露到任何 RPC 频道。
+ */
+export function getPluginUserOptionsReader(
+  services: ServiceCollection,
+): PluginUserOptionsReader | undefined {
+  return pluginUserOptionsReaders.get(services);
 }
 
 const managedHostApiNetworkTransports = new WeakMap<ServiceCollection, HostApiNetworkTransport>();
@@ -1251,6 +1314,8 @@ function cuaHelperStartErrorDetail(error: unknown): string {
  *        用于 BroadcastService 跨窗口中转。传 null 则广播为空操作。
  */
 export function createLocalServices(options: {
+  /** Desktop 注入 Main 的私有加解密桥；系统主密钥不进入 Host/CLI。 */
+  credentialCipherProvider?: CredentialCipher;
   parentPort?: Parameters<typeof createBroadcastService>[0];
   /** Host 装配层注入的设置权威；与网络 transport 必须来自同一 Window Host 生命周期。 */
   settingService?: ISettingService;
@@ -1262,8 +1327,19 @@ export function createLocalServices(options: {
   hostApiNetworkTransport?: HostApiNetworkTransport;
   /** Desktop Host 请求 Main 登记 Agent 已授权的精确本地视频路径。 */
   authorizeLocalMediaPreviewPath?: (path: string) => Promise<string>;
+  /**
+   * 插件管理变更成功返回（Window Host 侧信号），桌面 Host 用它重推扩展进程的插件清单，
+   * 配置与重置还通知该插件的扩展设置订阅者（docs/plugins/extension-host.md §16.7）。
+   */
+  onPluginManagementMutated?: (
+    event: import("./plugins/pluginManagementService.js").PluginMutationSucceededEvent,
+  ) => void;
   processLifecycleReporter?: RuntimeProcessLifecycleReporter;
   taskRuntimeReporter?: RuntimeTaskReporter;
+  /** 阻止退出的事项变化（docs/git/worktree.md §6.4）；桌面 Host 转发给 main 汇总确认。 */
+  quitBlockerReporter?: {
+    onQuitBlockersChanged(blockers: import("@tcode/shared").HostQuitBlocker[]): void;
+  };
   /** workspace 文件搜索默认使用内置过滤器；后续规则来源只需在 Host 装配时注入最终实现。 */
   workspaceFileSearchFilter?: WorkspaceFileSearchFilter;
   forwardSessionMessageSendRequested?: (
@@ -1309,6 +1385,18 @@ export function createLocalServices(options: {
   cuaOperationStateReporter?: CuaOperationStateReporter;
   /** Desktop Host 请求 Main 登记已校验的插件 UI HTML，换取沙箱句柄。 */
   registerPluginSandbox?: (input: PluginSandboxRegisterInput) => Promise<PluginSandboxHandle>;
+  projectStorageHostId?: string;
+  /** 只取已在线来源的原始项目快照，不触发 identity 迁移、连接或 Agent 启动。 */
+  resolveAppControlDiscoverySource?: (hostId: string) => Promise<AppControlDiscoveryConnection>;
+  /** 窄 App 导航端口，由实际窗口/手机导航 owner 注入；缺席返回 unavailable。 */
+  appControlNavigation?: AppControlNavigationPort;
+  /**
+   * 把本 Host 的 AppControlService 交给进程内的可信组件（扩展网关的会话能力，
+   * docs/plugins/extension-host.md §17.2）。它不注册进 ServiceCollection，也不在任何 RPC 频道上。
+   */
+  onAppControlServiceCreated?: (handle: AppControlServiceHandle) => void;
+  /** 仅本地 Host 注入界面语言；远端 Host 保持远端自身 Intl。 */
+  resolveClientLanguage?: () => string | undefined;
 }): ServiceCollection {
   const isDesktopAttachedRemote = options?.serviceAuthorityMode === "desktop-attached-remote";
   // host / remote server 以前直接沿用当前进程环境启动后续服务。
@@ -1343,7 +1431,12 @@ export function createLocalServices(options: {
     resolveRuntimeTCodeEndpointOrigin(process.env, {
       overrideOrigin: (await settingService.get()).tcodeEndpointOrigin,
     });
-  const credentialService = createCredentialService();
+  const credentialCipherProvider =
+    options.credentialCipherProvider ??
+    createSystemCredentialCipher({ filePath: join(resolveAppConfigDir(), "credentials.json") });
+  const credentialService = createCredentialService({
+    cipherProvider: credentialCipherProvider,
+  });
   const broadcastService = createBroadcastService(options?.parentPort ?? null);
   const gitCheckpointService = createGitCheckpointService();
   const hostApiNetworkTransport =
@@ -1396,12 +1489,14 @@ export function createLocalServices(options: {
     personalRepository: providerConfigRuntime.personalRepository,
   });
   const providerProvisioningSource = createProviderProvisioningSource({
+    cipherProvider: credentialCipherProvider,
     personalRepository: providerConfigRuntime.personalRepository,
     settingService,
     credentialFilePath: resolveCredentialFilePath(resolveAppConfigDir()),
     personalConfigFilePath: join(resolveAppConfigDir(), PERSONAL_PROVIDER_CONFIG_FILE_NAME),
   });
   const providerProvisioningDisposers = [
+    () => worktreeProjectChangeEmitter.dispose(),
     providerConfigRuntime.configService.onDidChange((reason) => {
       // 每个 Window Host 都会轮询同一文件；只把本进程成功提交的 updated
       // 作为同步触发，避免其它 Host 的 poll-changed 把一次保存重复计入多个代际。
@@ -1936,25 +2031,61 @@ export function createLocalServices(options: {
       }
     },
   };
+  let appControlService: AppControlService | undefined;
+  // 受管 worktree 的删除租约：worktree 服务取得，Agent 服务与终端服务据此拒绝新操作（§8.3）。
+  const worktreeRemovalGate = createWorktreeRemovalGate();
+  const worktreeProjectChangeEmitter = new Emitter<void>();
   const tcodeAgentService = createTCodeAgentService({
+    credentialCipherProvider,
+    runSessionOperation: (target, operation) =>
+      worktreeRemovalGate.runSessionOperation(
+        target.sessionId,
+        async () => {
+          // 只有本地任务可能运行在受管 worktree 中；cwd 只经 project-storage 同一行得到（§2.1）。
+          // 没有任务行时返回 null（未知），由闸门在删除期间拒绝，不回退为 workspace 目录。
+          if (target.workspaceIdentity?.trim()) return target.workspacePath;
+          return (await projectStorage.repository()).readTaskCwd({
+            workspacePath: target.workspacePath,
+            taskId: target.sessionId,
+          });
+        },
+        operation,
+      ),
+    resolveAppControlService: () => appControlService,
+    appControlSourceServerId: options?.projectStorageHostId ?? "local",
     legacyRemoteTaskIdentity: isDesktopAttachedRemote,
+    prepareForkCreation: async (target) => {
+      (await projectStorage.repository()).reserveCreatedTask({
+        task: { ...target, taskId: target.sessionId },
+        parentTaskId: target.parentSessionId,
+      });
+    },
     // 仅组织预留经过此回调；CLI 持久任务事实仍由原同步器落库。
     prepareSessionCreation: async (target) => {
       const repository = await projectStorage.repository();
+      const taskId =
+        target.sessionId ??
+        (target.creationCommand
+          ? deriveSessionCreationId(
+              resolveWorkspaceKey(target),
+              target.creationCommand.clientId,
+              target.creationCommand.commandId,
+            )
+          : `session_${randomUUID()}`);
       const task = {
         workspacePath: target.workspacePath,
         workspaceIdentity: target.workspaceIdentity,
-        taskId: target.sessionId,
+        taskId,
       };
       const existing = repository.resolveSessionDirectories(task);
       // 首发预留是原请求的事实；任务移动或项目删除后，重复接纳仍复用原执行快照。
       if (existing.creationProjectId !== undefined) {
         if (existing.creationProjectId !== target.projectId)
           throw new Error("同一新建请求不能改选所属项目");
-        return existing.additionalDirectories;
+        return { sessionId: taskId, additionalDirectories: existing.additionalDirectories };
       }
       if (target.projectId && existing.projectId === target.projectId)
-        return existing.additionalDirectories;
+        return { sessionId: taskId, additionalDirectories: existing.additionalDirectories };
       // 首次创建以所属 Host 的当前主目录为准，不能只靠 Renderer 点击时的存在性检查。
       // 已预留的重试复用原配置，项目软删除或后续编辑不能改变同一 command 的结果。
       const prepared = target.projectId
@@ -1962,11 +2093,16 @@ export function createLocalServices(options: {
         : null;
       if (prepared && prepared.workspacePath !== target.workspacePath)
         throw new Error("项目主目录已变化，请重新进入新任务");
-      return repository.reserveCreatedTask({
+      const reservation = repository.reserveCreatedTask({
         task,
         projectId: target.projectId,
+        creationCommand: target.creationCommand,
         additionalDirectories: prepared?.additionalDirectories ?? target.additionalDirectories,
-      }).additionalDirectories;
+      });
+      return {
+        sessionId: reservation.taskId,
+        additionalDirectories: reservation.additionalDirectories,
+      };
     },
     resolveSessionDirectories: async (target) =>
       (await projectStorage.repository()).resolveSessionDirectories({
@@ -2174,6 +2310,8 @@ export function createLocalServices(options: {
         // 把 host 解析出的权威 origin（含 settings 覆盖）下发给 agent，否则 agent 侧只按
         // env 推导，test env + 自定义端点时两侧信任判定的输入分叉、官方 MCP 整体 fail closed。
         ...buildAgentEndpointOriginEnv(await resolveCurrentTCodeEndpointOrigin()),
+        // Agent 模型请求的 X-Client-Language 默认取 Agent 进程 Intl，切换界面语言后下一次启动生效。
+        ...buildAgentClientLanguageEnv(options?.resolveClientLanguage?.()),
         // broker 凭据（socket/token）注入 agent spawn env，让内置 tcode-cua plugin 的
         // computer-use MCP server 经 __tcode-plugin-host 恢复 token 后连上 broker。
         // 上面 cuaProductHelperEnv 已完成代际校验与 unavailable 兜底，取代 staging 侧
@@ -2392,8 +2530,88 @@ export function createLocalServices(options: {
     repository: projectStorage.repository,
     workspaceDirectory: join(getTCodeDataRootDir(), "workspace"),
     remoteSingleRoot: isDesktopAttachedRemote,
-    onDidChangeTasks: taskIndexRepo.onDidChange,
+    onDidChangeTasks: (listener) => {
+      const taskDisposable = taskIndexRepo.onDidChange(listener);
+      const worktreeDisposable = worktreeProjectChangeEmitter.event(listener);
+      return {
+        dispose() {
+          taskDisposable.dispose();
+          worktreeDisposable.dispose();
+        },
+      };
+    },
     directories: { home: async () => homedir(), read: (params) => fileService.readdir(params) },
+  });
+  // 终端实例需要同时注册给 renderer 与供 worktree 删除前的占用检查使用，必须是同一个实例。
+  const terminalService = createTerminalService({
+    settingService,
+    isCwdBlocked: (cwd) => worktreeRemovalGate.isRemoving(cwd),
+  });
+  const isLocalProjectHost =
+    !options?.projectStorageHostId || options.projectStorageHostId === "local";
+  const managedWorktreeService = createManagedWorktreeService({
+    isLocalHost: isLocalProjectHost,
+    repository: projectStorage.repository,
+    git: createGitWorktreeRepo({
+      commandProvider: createGitCommandProvider(),
+      dataBaseDir: getDataBaseDir,
+    }),
+    removalGate: worktreeRemovalGate,
+    runtime: {
+      hasTerminalsUnder: async (path) =>
+        (await terminalService.listTerminalIdsUnderPath({ path })).length > 0,
+      releaseSessionsUnder: async (target) => {
+        if (!tcodeAgentService.releaseSessionsUnderDirectory)
+          throw new Error("worktree.release-unsupported");
+        return await tcodeAgentService.releaseSessionsUnderDirectory(target);
+      },
+    },
+    agent: {
+      supportsWorktreeCwd: async (target) =>
+        (await tcodeAgentService.supportsWorktreeCwd?.(target)) ?? false,
+      // HOST_WORKTREE_COMMAND 只有本服务能设置，渲染进程经 RPC 无法携带（§5.1）。
+      sendCommand: (command) =>
+        tcodeAgentService.sendConversationCommandV4({ ...command, [HOST_WORKTREE_COMMAND]: true }),
+      queryCommandResult: async (target) => {
+        if (!tcodeAgentService.queryCommandResult) throw new Error("worktree.query-unsupported");
+        return await tcodeAgentService.queryCommandResult(target);
+      },
+    },
+    reportCreatingCount: (count) =>
+      options?.quitBlockerReporter?.onQuitBlockersChanged(
+        count > 0 ? [{ kind: "worktree-creating", count }] : [],
+      ),
+    afterChange: async () => {
+      worktreeProjectChangeEmitter.fire();
+    },
+  });
+  appControlService = createAppControlService({
+    sourceServerId: options?.projectStorageHostId ?? "local",
+    projects: projectService,
+    discovery: createAppControlDiscoveryDirectory({
+      sourceServerId: options?.projectStorageHostId ?? "local",
+      projects: projectService,
+      resolveSource: options?.resolveAppControlDiscoverySource,
+    }),
+    tasks: tcodeTaskService,
+    agent: tcodeAgentService,
+    models: providerRuntime.modelSelection,
+    navigation: options?.appControlNavigation,
+    prepareCreation: ({ projectId }) => projectService.prepareSession({ projectId }),
+    findCreationReceipts: async (creationCommand) =>
+      (await projectStorage.repository()).findCreationReceipts({ creationCommand }),
+    reserveFork: async (target) => {
+      // 分叉正文由 CLI 创建；产品归属仍经 Host 的既有原子预留 owner。
+      (await projectStorage.repository()).reserveCreatedTask({
+        task: target,
+        projectId: target.projectId,
+        forkedFromTaskId: target.forkedFromTaskId,
+      });
+    },
+  });
+  options?.onAppControlServiceCreated?.({
+    service: appControlService,
+    sourceServerId: options?.projectStorageHostId ?? "local",
   });
   const mediaPreviewService = createMediaPreviewService({
     fileService,
@@ -2425,9 +2643,10 @@ export function createLocalServices(options: {
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)
     .register(IGitService, gitService)
+    .register(IManagedWorktreeService, managedWorktreeService)
     .register(IGitCheckpointService, gitCheckpointService)
     .register(ISystemService, systemService)
-    .register(ITerminalService, createTerminalService({ settingService }))
+    .register(ITerminalService, terminalService)
     .register(ISettingService, settingService)
     .register(IOnboardingRecordService, onboardingRecordService)
     .register(ICredentialService, credentialService)
@@ -2481,6 +2700,7 @@ export function createLocalServices(options: {
       IPluginManagementService,
       createPluginManagementService({
         tcodeAgentService,
+        onMutationSucceeded: options?.onPluginManagementMutated,
         beforeRuntimeChanged: async (context) => {
           if (
             (context.pluginId && context.pluginId !== "computer-use@tcode-hub") ||
@@ -2612,6 +2832,8 @@ export function createLocalServices(options: {
     },
   );
 
+  const pluginUserOptionsReader = getInProcessPluginUserOptionsReader(tcodeAgentService);
+  if (pluginUserOptionsReader) pluginUserOptionsReaders.set(services, pluginUserOptionsReader);
   // 见 sharedSqliteRepos 声明处注释：登记全部 tasks-index sqlite 句柄，dispose 链统一关闭
   sqliteReposToClose.push(taskIndexRepo);
   sharedSqliteRepos.set(services, sqliteReposToClose);
@@ -2643,10 +2865,11 @@ export function disposeServiceResources(services: ServiceCollection): void {
   // host process 退出前以前没有统一遍历本地服务做资源回收，
   // terminal/task wrapper 这类会拉起子进程的服务只能等宿主进程自己结束，时序上可能留下短暂残留。
   // 这里集中调用各服务的本地 disposeAll 钩子，把“退出 app = 回收所有托管资源”落成机械动作。
+  // CLI 的 EOF 宽限不能被终端清理消耗；先关闭 Agent admission 并完成进程回收。
   const disposableServices = [
+    services.getOptional(ITCodeAgentService),
     services.getOptional(ITerminalService),
     services.getOptional(ITCodeTaskService),
-    services.getOptional(ITCodeAgentService),
     services.getOptional(ITCodeSessionService),
     services.getOptional(IFileWatcherService),
   ].filter((service) => service !== undefined);
@@ -2677,10 +2900,11 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
   hubServerControls.delete(services);
   // app 关闭时 host 需要等 agent 进程树完成 graceful + force 清理。
   // 旧的同步 dispose 会在 host 退出时丢掉强杀 timer，导致 tcode-cli/app-server 变成孤儿进程。
+  // CLI 的 EOF 宽限不能被终端清理消耗；先关闭 Agent admission 并完成进程回收。
   const disposableServices = [
+    services.getOptional(ITCodeAgentService),
     services.getOptional(ITerminalService),
     services.getOptional(ITCodeTaskService),
-    services.getOptional(ITCodeAgentService),
     services.getOptional(ITCodeSessionService),
     services.getOptional(IFileWatcherService),
   ].filter((service) => service !== undefined);
@@ -2714,3 +2938,9 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
 import { IUserConfigSyncService, IDeviceSyncStateService } from "./data-sync/contract.js";
 import { createUserConfigSyncService, createDeviceSyncStateService } from "./data-sync/node.js";
 export { createUserConfigSyncService, createDeviceSyncStateService } from "./data-sync/node.js";
+
+/** 只下发可打印 ASCII 的界面语言；缺失时不写该键，Agent 回落自身 Intl。 */
+function buildAgentClientLanguageEnv(locale: string | undefined): Record<string, string> {
+  const value = locale?.trim();
+  return value && /^[\x20-\x7e]+$/.test(value) ? { [TCODE_CLIENT_LANGUAGE_ENV]: value } : {};
+}

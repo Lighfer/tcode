@@ -577,17 +577,11 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
 
     activateTabByPath: (path: string, options) => {
       const stateBefore = get();
-      const tab = stateBefore.tabs.find((currentTab): currentTab is WorkspaceTabState => {
-        if (!isWorkspaceTab(currentTab) || currentTab.workspacePath !== path) {
-          return false;
-        }
-
-        if (options?.workspaceIdentity) {
-          return currentTab.workspaceIdentity === options.workspaceIdentity;
-        }
-
-        return true;
-      });
+      // 未传 identity 时按 addTab 同规则只命中本地 tab，避免同名远程 tab 在前时误切到远程。
+      const tab = stateBefore.tabs.find(
+        (currentTab): currentTab is WorkspaceTabState =>
+          isWorkspaceTab(currentTab) && isSameWorkspaceTab(currentTab, path, options),
+      );
       if (!tab) {
         return false;
       }

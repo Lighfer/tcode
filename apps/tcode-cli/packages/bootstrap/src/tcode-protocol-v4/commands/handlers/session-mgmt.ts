@@ -41,6 +41,12 @@ async function createSession(
   if (!host.createSessionRecord) {
     throw new Error("v4 createSession requires host.createSessionRecord capability");
   }
+  if (payload.worktreeCreation && !payload.cwd) {
+    throw new V4InputAdmissionRejectedError(
+      "proto.invalidPayload",
+      "worktreeCreation requires cwd",
+    );
+  }
   // 完全空的 firstInput 必须在创建 record 前拒绝，避免失败请求遗留无效 deferred session。
   if (
     payload.firstInput &&
@@ -55,6 +61,7 @@ async function createSession(
       ? { additionalDirectories: payload.additionalDirectories }
       : {}),
     workspaceId: payload.workspaceId,
+    ...(payload.cwd ? { cwd: payload.cwd } : {}),
     persistence: payload.persistence,
     parentSessionId: payload.parentSessionId,
     toolAllowlist: payload.toolAllowlist,
@@ -63,7 +70,15 @@ async function createSession(
     mcpServers: payload.mcpServers,
     offPeakToolEnabled: payload.offPeakToolEnabled,
     dynamicWorkflowEnabled: payload.dynamicWorkflowEnabled,
+    ...(payload.dynamicWorkflowMode !== undefined
+      ? { dynamicWorkflowMode: payload.dynamicWorkflowMode }
+      : {}),
   });
+  if (payload.worktreeCreation) {
+    requireRecord(host, sessionId).app.runtime.recordPendingWorktreeCreation(
+      payload.worktreeCreation,
+    );
+  }
   // 所属项目名随创建命令到达，必须在首条输入（会立刻发起模型请求）之前写入记录；
   // 执行器此时还没有这条记录，无法替 createSession 写入。
   applyCommandContextToRecord(requireRecord(host, sessionId), envelope.context);
@@ -105,6 +120,7 @@ async function createSession(
         requestedDelivery: "startNow",
         attachmentRefs: payload.firstInput.attachments,
         ...resolveSubmittedExecutionState(record, payload.firstInput),
+        ...(payload.firstInput.source ? { source: payload.firstInput.source } : {}),
       });
       const started = await startPromptTurn(host, record, {
         content: payload.firstInput.text,

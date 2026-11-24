@@ -109,6 +109,8 @@ export interface ShareEntry {
   uploadedArtifacts: number;
   createdAt: number;
   expiresAt: number;
+  /** 设备端软撤销时间戳（毫秒）；未撤销为 null。 */
+  revokedAt: number | null;
   ownerPrefix: string;
   /** 创建分享时记录的发布者连接 IP；升级前的分享为 null。 */
   publisherIp: string | null;
