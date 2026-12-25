@@ -1,4 +1,14 @@
 /** 开发与生产暂存共用内容清单，确保商店条目、技能正文、脚本和许可证一起发布。 */
+const officeInvocationPaths = [
+  "scripts/tcode_libreoffice.py",
+  "scripts/libreoffice-profile/user/registrymodifications.xcu",
+  "scripts/libreoffice-profile/user/basic/script.xlc",
+  "scripts/libreoffice-profile/user/basic/dialog.xlc",
+  "scripts/libreoffice-profile/user/basic/Standard/script.xlb",
+  "scripts/libreoffice-profile/user/basic/Standard/dialog.xlb",
+  "scripts/libreoffice-profile/user/basic/Standard/TCode.xba",
+];
+
 export const OFFICIAL_CONTENT_PLUGIN_ASSETS = [
   {
     relativePath: "apps/tcode-cli/packages/tcode-guide-plugin",
@@ -44,6 +54,7 @@ export const OFFICIAL_CONTENT_PLUGIN_ASSETS = [
       "references/upstream-source.json",
       "references/LICENSE-APACHE-2.0",
       `skills/${name === "android-emulator" ? "android-dev" : "ios-dev"}/SKILL.md`,
+      ...(name === "android-emulator" ? ["skills/android-dev/INSTALL_ENVIRONMENT.md"] : []),
       `commands/${name === "android-emulator" ? "android-dev" : "ios-dev"}.md`,
     ],
     requiredRuntimePaths: ["dist/mcp/server.js"],
@@ -111,9 +122,11 @@ export const OFFICIAL_CONTENT_PLUGIN_ASSETS = [
       "package.json",
       `skills/${skill}/SKILL.md`,
       `skills/${skill}/LICENSE.txt`,
-      "agents/visual-judge.md",
+      `skills/${skill}-viewer/SKILL.md`,
+      `skills/${skill}/env_setup/setup.md`,
       "scripts/check-offline-env.mjs",
       "references/upstream-source.json",
+      ...officeInvocationPaths,
     ],
     requiredRuntimePaths: [
       "dist/server.mjs",
@@ -134,7 +147,7 @@ export const OFFICIAL_CONTENT_PLUGIN_ASSETS = [
   },
   {
     // design（内容型插件，defaultEnabled: false）：Electron 生产包靠这里 stage 的目录做首启 seed，漏掉它
-    // 生产桌面包就没有设计技能；15 项必选 seed 与双清单同时校验，test/ 由白名单自动排除。
+    // 生产桌面包就没有设计技能；必选 seed 与双清单同时校验，test/ 由白名单自动排除。
     packageName: "@tcode/design-plugin",
     relativePath: "apps/tcode-cli/packages/design-plugin",
     stagedPath: "packages/design-plugin",
@@ -142,17 +155,23 @@ export const OFFICIAL_CONTENT_PLUGIN_ASSETS = [
       ".tcode-plugin/plugin.json",
       ".claude-plugin/plugin.json",
       "skills/design/SKILL.md",
+      "skills/design/references/app.md",
       "skills/design/references/catalog.md",
       "skills/design/references/check.md",
       "skills/design/references/create.md",
+      "skills/design/references/deck.md",
       "skills/design/references/design-system.md",
       "skills/design/references/interact.md",
-      "skills/design/references/output.md",
+      "skills/design/references/motion.md",
+      "skills/design/references/page.md",
       "skills/design/references/redesign.md",
       "skills/design/scripts/adapt-canvas.mjs",
+      "skills/design/scripts/audit-page.js",
+      "skills/design/scripts/audit.mjs",
       "skills/design/scripts/design-lint.mjs",
       "skills/design/scripts/design-tokens.mjs",
       "skills/design/scripts/import-design-system.mjs",
+      "skills/design/scripts/probe.js",
       "hooks/hooks.json",
       "hooks/run-hook.cmd",
       "hooks/design-rules",

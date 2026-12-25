@@ -270,6 +270,7 @@ export function App({
     handleOpenWorkflowActorSession,
     handleOpenWorkflowWorkspace,
     handleOpenWorkflowArtifact,
+    handleOpenAttachmentPreview,
     handleToggleTerminal,
     handleToggleSidebar,
     handleToggleSidePaneCollapse,
@@ -1294,6 +1295,7 @@ export function App({
             handleOpenWorkflowActorSession={handleOpenWorkflowActorSession}
             handleOpenWorkflowWorkspace={handleOpenWorkflowWorkspace}
             handleOpenWorkflowArtifact={handleOpenWorkflowArtifact}
+            handleOpenAttachmentPreview={handleOpenAttachmentPreview}
             handleCloseCodeViewer={handleCloseCodeViewer}
             handleCloseGit={handleCloseGit}
             handleActivateSidePaneTab={handleActivateSidePaneTab}

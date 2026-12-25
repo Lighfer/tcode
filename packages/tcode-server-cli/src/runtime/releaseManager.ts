@@ -159,18 +159,31 @@ export class ReleaseManager {
     await rm(this.layout.currentFile, { force: true });
   }
 
+  /**
+   * 读取制品对当前凭据格式的声明；读不到单独返回 unreadable，调用方按各自的安全方向处理。
+   */
+  public async readCredentialFormatDeclaration(
+    manifest: ReleaseManifest,
+  ): Promise<"declared" | "undeclared" | "unreadable"> {
+    const metadata = await readFile(join(manifest.releaseDir, "runtime", "package.json"), "utf8")
+      .then((value) => JSON.parse(value) as unknown)
+      .catch(() => null);
+    if (typeof metadata !== "object" || metadata === null) return "unreadable";
+    return (metadata as { tcodeCredentialFormat?: unknown }).tcodeCredentialFormat ===
+      SERVER_CREDENTIAL_FORMAT
+      ? "declared"
+      : "undeclared";
+  }
+
   private async assertCredentialCompatibility(manifest: ReleaseManifest): Promise<void> {
-    const filePath = join(this.layout.dataBaseDir, ".tcode", "v2", "credentials.json");
+    const filePath = this.layout.sharedCredentialsFile;
     await withFileLock(filePath, async () => {
       const raw = await readFile(filePath, "utf8").catch((error) => {
         if ((error as { code?: string }).code === "ENOENT") return "";
         throw error;
       });
       if (!raw.includes("enc:v2:")) return;
-      const metadata = await readFile(join(manifest.releaseDir, "runtime", "package.json"), "utf8")
-        .then((value) => JSON.parse(value) as { tcodeCredentialFormat?: unknown })
-        .catch(() => null);
-      if (metadata?.tcodeCredentialFormat === SERVER_CREDENTIAL_FORMAT) return;
+      if ((await this.readCredentialFormatDeclaration(manifest)) === "declared") return;
       // 旧版把未知密文当成 token，会在 401 后清掉账号或凭据；宁可保留现场并拒绝降级。
       throw Object.assign(
         new Error(

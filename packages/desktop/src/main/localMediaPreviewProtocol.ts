@@ -1,5 +1,5 @@
-import { realpath as fsRealpath } from "node:fs/promises";
-import { realpathSync as fsRealpathSync, statSync as fsStatSync } from "node:fs";
+import { lstat as fsLstat, realpath as fsRealpath } from "node:fs/promises";
+import { lstatSync as fsLstatSync, realpathSync as fsRealpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { LOCAL_MEDIA_PREVIEW_SCHEME, buildLocalMediaPreviewUrl } from "@tcode/shared";
 
@@ -37,8 +37,76 @@ export interface LocalMediaPreviewPathRegistry {
   clear(): void;
 }
 
+interface LocalMediaPreviewFileStats {
+  isFile(): boolean;
+  isSymbolicLink(): boolean;
+  dev?: bigint | number;
+  ino?: bigint | number;
+  size?: bigint | number;
+  mtimeNs?: bigint | number;
+  birthtimeNs?: bigint | number;
+}
+
 const LOCAL_MEDIA_AUTHORIZATION_TTL_MS = 30 * 60 * 1000;
 const LOCAL_MEDIA_AUTHORIZATION_MAX_ENTRIES = 256;
+
+export interface LocalMediaPreviewFileIdentity {
+  dev?: bigint | number;
+  ino?: bigint | number;
+  size?: bigint | number;
+  mtimeNs?: bigint | number;
+  birthtimeNs?: bigint | number;
+}
+
+/**
+ * 复核同一路径前后的文件身份。存在稳定 inode 时只比较 dev/ino；文件系统不提供
+ * inode 时改为比较大小、修改时间和可用的创建时间，信息仍不足以确认时按不一致处理。
+ */
+export function hasSameLocalFileIdentity(
+  left: LocalMediaPreviewFileIdentity,
+  right: LocalMediaPreviewFileIdentity,
+): boolean {
+  const leftIno = toFileIdentity(left.ino) ?? 0n;
+  const rightIno = toFileIdentity(right.ino) ?? 0n;
+  const leftHasStableInode = leftIno !== 0n;
+  const rightHasStableInode = rightIno !== 0n;
+  if (leftHasStableInode || rightHasStableInode) {
+    return (
+      leftHasStableInode &&
+      rightHasStableInode &&
+      leftIno === rightIno &&
+      (left.dev === undefined ||
+        right.dev === undefined ||
+        toFileIdentity(left.dev) === toFileIdentity(right.dev))
+    );
+  }
+
+  if (
+    left.size === undefined ||
+    right.size === undefined ||
+    left.mtimeNs === undefined ||
+    right.mtimeNs === undefined
+  ) {
+    return false;
+  }
+  if (BigInt(left.size) !== BigInt(right.size)) return false;
+  if (BigInt(left.mtimeNs) !== BigInt(right.mtimeNs)) return false;
+  if (
+    left.dev !== undefined &&
+    right.dev !== undefined &&
+    toFileIdentity(left.dev) !== toFileIdentity(right.dev)
+  ) {
+    return false;
+  }
+  if (
+    left.birthtimeNs !== undefined &&
+    right.birthtimeNs !== undefined &&
+    BigInt(left.birthtimeNs) !== BigInt(right.birthtimeNs)
+  ) {
+    return false;
+  }
+  return true;
+}
 
 /**
  * Main 只登记 Host 已经通过 workspace/session/message/attachment 校验的精确文件。
@@ -49,7 +117,9 @@ export function createLocalMediaPreviewPathRegistry(
     isAbsolutePath?: (path: string) => boolean;
     realpath?: (path: string) => Promise<string>;
     realpathSync?: (path: string) => string;
-    isRegularFileSync?: (path: string) => boolean;
+    lstat?: (path: string) => Promise<LocalMediaPreviewFileStats>;
+    lstatSync?: (path: string) => LocalMediaPreviewFileStats;
+    logger?: { warn?: (message: string, fields?: Record<string, unknown>) => void };
     now?: () => number;
     ttlMs?: number;
     maxEntries?: number;
@@ -57,17 +127,28 @@ export function createLocalMediaPreviewPathRegistry(
 ): LocalMediaPreviewPathRegistry {
   const authorizedPaths = new Map<
     string,
-    { canonicalPath: string; expiresAt: number; lastUsedAt: number }
+    {
+      canonicalPath: string;
+      expiresAt: number;
+      lastUsedAt: number;
+      dev?: bigint;
+      ino?: bigint;
+      size?: bigint;
+      mtimeNs?: bigint;
+      birthtimeNs?: bigint;
+    }
   >();
   // 永久 Set 会无界增长，且路径被替换为 symlink 后仍继续获得 file loader 权限。
   const isAbsolutePath = dependencies.isAbsolutePath ?? isAbsolute;
   const realpath = dependencies.realpath ?? fsRealpath;
   const realpathSync = dependencies.realpathSync ?? fsRealpathSync;
-  const isRegularFileSync =
-    dependencies.isRegularFileSync ?? ((path: string) => fsStatSync(path).isFile());
+  const lstat = dependencies.lstat ?? ((path: string) => fsLstat(path, { bigint: true }));
+  const lstatSync =
+    dependencies.lstatSync ?? ((path: string) => fsLstatSync(path, { bigint: true }));
   const now = dependencies.now ?? Date.now;
   const ttlMs = dependencies.ttlMs ?? LOCAL_MEDIA_AUTHORIZATION_TTL_MS;
   const maxEntries = dependencies.maxEntries ?? LOCAL_MEDIA_AUTHORIZATION_MAX_ENTRIES;
+  let loggedIdentityFallback = false;
 
   const pruneExpired = (observedAt: number) => {
     for (const [path, entry] of authorizedPaths) {
@@ -95,13 +176,30 @@ export function createLocalMediaPreviewPathRegistry(
       if (!isAbsolutePath(path)) {
         throw new Error("Local media preview path must be absolute");
       }
+      const info = await lstat(path);
+      if (info.isSymbolicLink() || !info.isFile()) {
+        throw new Error("Local media preview path must be a regular file");
+      }
       const canonicalPath = await realpath(path);
       const observedAt = now();
       pruneExpired(observedAt);
+      const dev = toFileIdentity(info.dev);
+      const ino = toFileIdentity(info.ino);
+      if (ino === undefined && !loggedIdentityFallback) {
+        loggedIdentityFallback = true;
+        dependencies.logger?.warn?.(
+          "[local-preview] 文件系统未提供 inode，本地预览改用大小与修改时间复核身份",
+        );
+      }
       authorizedPaths.set(canonicalPath, {
         canonicalPath,
         expiresAt: observedAt + ttlMs,
         lastUsedAt: observedAt,
+        ...(dev !== undefined ? { dev } : {}),
+        ...(ino !== undefined ? { ino } : {}),
+        ...(info.size !== undefined ? { size: BigInt(info.size) } : {}),
+        ...(info.mtimeNs !== undefined ? { mtimeNs: BigInt(info.mtimeNs) } : {}),
+        ...(info.birthtimeNs !== undefined ? { birthtimeNs: BigInt(info.birthtimeNs) } : {}),
       });
       evictLeastRecentlyUsed();
       return canonicalPath;
@@ -112,7 +210,24 @@ export function createLocalMediaPreviewPathRegistry(
       const entry = authorizedPaths.get(path);
       if (!entry) return false;
       try {
-        if (realpathSync(path) !== entry.canonicalPath || !isRegularFileSync(path)) {
+        const info = lstatSync(path);
+        if (realpathSync(path) !== entry.canonicalPath || !info.isFile() || info.isSymbolicLink()) {
+          authorizedPaths.delete(path);
+          return false;
+        }
+        // 授权时记录的文件身份在读取前复核：同路径被替换为另一个普通文件时也必须失效。
+        if (entry.ino !== undefined) {
+          const currentIno = toFileIdentity(info.ino);
+          const currentDev = toFileIdentity(info.dev);
+          if (
+            currentIno === undefined ||
+            currentIno !== entry.ino ||
+            (entry.dev !== undefined && currentDev !== entry.dev)
+          ) {
+            authorizedPaths.delete(path);
+            return false;
+          }
+        } else if (!hasSameLocalFileIdentity(entry, info)) {
           authorizedPaths.delete(path);
           return false;
         }
@@ -127,6 +242,12 @@ export function createLocalMediaPreviewPathRegistry(
       authorizedPaths.clear();
     },
   };
+}
+
+function toFileIdentity(value: bigint | number | undefined): bigint | undefined {
+  if (value === undefined) return undefined;
+  const identity = typeof value === "bigint" ? value : BigInt(value);
+  return identity === 0n ? undefined : identity;
 }
 
 /**

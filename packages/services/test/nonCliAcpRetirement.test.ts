@@ -32,8 +32,8 @@ const meta = {
   provider: "glm" as const,
 };
 
-test("current Project Memory catalog and files remain readable", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "tcode-current-memory-"));
+test("changed data directory keeps reading the CLI Project Memory catalog and files", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tcode-current-memory-data-"));
   setDataBaseDir(dir);
   try {
     const workspaceId = "example-0123456789abcdef";

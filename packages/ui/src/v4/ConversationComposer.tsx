@@ -103,6 +103,7 @@ import { ChatPromptEditor } from "@/prompt-editor/ChatPromptEditor.js";
 import { usePromptEditorDragState } from "@/prompt-editor/usePromptEditorDragState.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { advanceComposerDraftRevision } from "@/v4/composer/composerDraftRevision.js";
+import { resolveComposerDraftRestoreDecision } from "@/v4/composer/composerDraftRestore.js";
 import type { AppSlashCommand } from "@/slashCommandHelpers.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
@@ -111,11 +112,16 @@ import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
 import type { ComposerMentionPrefill } from "@/store/tcodeSessionStoreTypes.js";
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@/lib/fileDisplay.js";
 import {
+  formatAttachmentSourceLabel,
+  formatClipboardTextDescription,
+  resolveAttachmentPreviewKind,
+  type AttachmentPreviewKind,
+} from "@/lib/chatAttachmentMetadata.js";
+import {
   isImageChatComposerAttachment,
   isPdfChatComposerAttachment,
   isMediaChatComposerAttachment,
   isVideoChatComposerAttachment,
-  type ChatComposerAttachment,
 } from "@/lib/chatAttachments.js";
 import { resolveChatPlaceholderKey } from "@/lib/chatPlaceholder.js";
 import {
@@ -152,6 +158,7 @@ import {
 import { isAppleKeyboardPlatform } from "@/lib/keyboardShortcuts.js";
 import { usePrimaryFollowupModifier } from "@/v4/composer/usePrimaryFollowupModifier.js";
 import { consumeV4ComposerDraftWorkspaceTransferRequest } from "@/v4/composer/composerDraftWorkspaceTransfer.js";
+import type { OpenAttachmentPreviewSideTabRequest } from "@/lib/workspaceSidePane.js";
 import {
   buildScopeKey as buildComposerAttachmentScopeKey,
   useComposerAttachments,
@@ -461,6 +468,8 @@ interface ConversationComposerProps {
   /** 无可用模型横幅的恢复动作；由 SessionPane 注入壳层导航，组件不直接操作 tab。 */
   onOpenModelSettings?: () => void;
   onOpenCodeViewer?: (source: CodeViewerSource) => void;
+  /** 有右侧面板时，文本、PDF、视频和 Office 附件打开预览 tab；缺席时保留原弹窗。 */
+  onOpenAttachmentPreview?: (request: OpenAttachmentPreviewSideTabRequest) => void;
   /**
    * 是否监听全局「加入对话」事件（workspace file tree / 画板按钮）。
    * 分屏时仅 primary pane 监听，避免一次点击插入两份。
@@ -496,11 +505,6 @@ interface ConversationComposerProps {
   appSlashCommands?: readonly AppSlashCommand[];
   /** 把 composer 的 drop 路由暴露给整个对话 pane / 桌面草稿标题栏。 */
   onDropTargetControllerChange?: RegisterConversationDropTarget;
-}
-
-function formatAttachmentLineCount(attachment: ChatComposerAttachment, locale: string): string {
-  const formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
-  return formatter.format(typeof attachment.lineCount === "number" ? attachment.lineCount : 0);
 }
 
 const WEB_ELEMENT_CONTEXT_IMAGE_OPTIONS: ContextImageAttachmentsOptions<WebElementContextComposerAttachment> =
@@ -556,6 +560,7 @@ function ConversationComposerImpl({
   onRetryInitialization,
   onOpenModelSettings,
   onOpenCodeViewer,
+  onOpenAttachmentPreview,
   listenAddToChatEvents = true,
   externalTextInsertRequest = null,
   onExternalTextInsertApplied,
@@ -779,9 +784,10 @@ function ConversationComposerImpl({
   );
   const [attachmentPreviewIndex, setAttachmentPreviewIndex] = useState(0);
   const [attachmentPreviewOpen, setAttachmentPreviewOpen] = useState(false);
-  const [pdfAttachmentPreview, setPdfAttachmentPreview] =
+  // 无右侧面板时 PDF 与文本附件共用的预览弹窗。
+  const [fileAttachmentPreview, setFileAttachmentPreview] =
     useState<ChatMediaAttachmentPreviewTarget | null>(null);
-  const [pdfAttachmentPreviewOpen, setPdfAttachmentPreviewOpen] = useState(false);
+  const [fileAttachmentPreviewOpen, setFileAttachmentPreviewOpen] = useState(false);
   const attachmentPreviewTitle = intl.formatMessage({
     id: "chat.attachments.preview.open",
   });
@@ -887,6 +893,7 @@ function ConversationComposerImpl({
   });
   const draftPersistTimerRef = useRef<number | null>(null);
   const suppressDraftPersistRef = useRef(false);
+  const draftRestoreTokenRef = useRef(0);
 
   const snapshotDraftOfEditor = useCallback((): {
     text: string;
@@ -1086,22 +1093,35 @@ function ConversationComposerImpl({
         }),
       );
     };
+    const scheduledRevision = contentRevisionRef.current;
+    const restoreScopeToken = ++draftRestoreTokenRef.current;
     const applyDraft = () => {
+      const restoreDecision = resolveComposerDraftRestoreDecision({
+        scheduled: { contentRevision: scheduledRevision, scopeToken: restoreScopeToken },
+        current: {
+          contentRevision: contentRevisionRef.current,
+          scopeToken: draftRestoreTokenRef.current,
+        },
+      });
+      if (restoreDecision === "stale") return;
       const api = inputApiRef.current;
-      if (api) restoreDraftInto(api);
+      if (api && restoreDecision === "apply") restoreDraftInto(api);
       // 与草稿正文同一帧显示编辑态顶部内容（见 editPresentationReady）；输入框未就绪时
       // 没有正文可等，也必须放行，否则编辑态状态条（含「取消」）不会出现。
       if (isComposerEditScopeId(draftScopeId)) {
         flushSync(() => setAppliedDraftScopeId(draftScopeId));
       }
-      if (!api) return;
+      if (!api || restoreDecision !== "apply") return;
       // 草稿恢复后把光标交还输入框（切会话/切草稿/挂载）；连接中会话待可编辑后兑现。
       requestComposerFocus();
     };
     // Lexical root 可能晚一帧就绪；draft 恢复排到下一帧（与旧 initialValue 回填同款时序）。
     if (typeof requestAnimationFrame === "function") {
       const frame = requestAnimationFrame(applyDraft);
-      return () => cancelAnimationFrame(frame);
+      return () => {
+        cancelAnimationFrame(frame);
+        draftRestoreTokenRef.current += 1;
+      };
     }
     applyDraft();
     return undefined;
@@ -1909,7 +1929,10 @@ function ConversationComposerImpl({
   const composerMediaPreviewItems = useMemo(
     () =>
       composerAttachments.flatMap((attachment) =>
-        attachment.objectUrl && isMediaChatComposerAttachment(attachment)
+        attachment.objectUrl &&
+        (onOpenAttachmentPreview
+          ? isImageChatComposerAttachment(attachment)
+          : isMediaChatComposerAttachment(attachment))
           ? [
               {
                 alt: attachment.filename,
@@ -1920,7 +1943,52 @@ function ConversationComposerImpl({
             ]
           : [],
       ),
-    [composerAttachments],
+    [composerAttachments, onOpenAttachmentPreview],
+  );
+  // 右侧文件预览能显示的附件在桌面端打开附件预览 tab，并把 Blob 交给 tab，
+  // 避免发送或删除输入框附件时 revoke 正在读取的 objectUrl。
+  const openComposerAttachmentPreview = useCallback(
+    async (attachment: (typeof composerAttachments)[number], kind: AttachmentPreviewKind) => {
+      try {
+        const objectUrl = attachment.objectUrl ?? "";
+        if (onOpenAttachmentPreview) {
+          onOpenAttachmentPreview({
+            filename: attachment.filename,
+            mediaType: attachment.mimeType,
+            ...(attachment.localPath ? { localPath: attachment.localPath } : {}),
+            source: attachment.localPath
+              ? {
+                  kind: "composer",
+                  attachmentId: attachment.id,
+                  localPath: attachment.localPath,
+                }
+              : attachment.file || objectUrl.startsWith("blob:")
+                ? {
+                    kind: "composer",
+                    attachmentId: attachment.id,
+                    blob: attachment.file ?? (await (await fetch(objectUrl)).blob()),
+                  }
+                : {
+                    kind: "composer",
+                    attachmentId: attachment.id,
+                    url: objectUrl,
+                  },
+          });
+          return;
+        }
+        // 没有右侧面板的移动壳继续沿用原弹窗，不显示不可用的空入口。
+        if (kind !== "text" || !attachment.file) return;
+        setFileAttachmentPreview({
+          filename: attachment.filename,
+          mediaType: "text/plain",
+          textContent: await attachment.file.text(),
+        });
+        setFileAttachmentPreviewOpen(true);
+      } catch (error) {
+        logger.warn("[v4-composer] 读取输入框附件预览失败", error);
+      }
+    },
+    [onOpenAttachmentPreview],
   );
   // 隐藏的元素截图不进 DOM 附件行；在输入框根节点上留「文件名:上传状态」，便于测试判断截图是否就绪
   const hiddenElementScreenshotsMarker = useMemo(
@@ -1957,6 +2025,7 @@ function ConversationComposerImpl({
           >
             {orderedComposerAttachments.map((attachment) => {
               const isClipboardTextAttachment = attachment.sourceKind === "clipboard-text";
+              const sourceLabel = formatAttachmentSourceLabel(attachment, intl);
               const isMediaAttachment = isMediaChatComposerAttachment(attachment);
               const isVideoAttachment = isVideoChatComposerAttachment(attachment);
               const isPdfAttachment = isPdfChatComposerAttachment(attachment);
@@ -1969,6 +2038,19 @@ function ConversationComposerImpl({
                 Boolean(attachment.objectUrl) && isImageChatComposerAttachment(attachment);
               const canPreviewVideoAttachment = Boolean(attachment.objectUrl) && isVideoAttachment;
               const canPreviewPdfAttachment = Boolean(attachment.objectUrl) && isPdfAttachment;
+              const previewKind = isClipboardTextAttachment
+                ? null
+                : resolveAttachmentPreviewKind({
+                    filename: attachment.filename,
+                    mimeType: attachment.mimeType,
+                  });
+              const opensInSidePane = Boolean(
+                onOpenAttachmentPreview &&
+                previewKind &&
+                (attachment.file || attachment.objectUrl || attachment.localPath),
+              );
+              const canPreviewTextAttachment =
+                !onOpenAttachmentPreview && previewKind === "text" && Boolean(attachment.file);
               const fileDisplayDescriptor = resolveFileDisplayDescriptor(
                 attachment.localPath ?? attachment.filename,
               );
@@ -2018,57 +2100,64 @@ function ConversationComposerImpl({
                     filename: attachment.filename,
                     ...(isClipboardTextAttachment
                       ? {
-                          description: intl.formatMessage(
-                            {
-                              id: "chat.attachments.clipboardText.description",
-                            },
-                            {
-                              lineCount: formatAttachmentLineCount(attachment, locale),
-                            },
+                          description: formatClipboardTextDescription(
+                            attachment.lineCount,
+                            locale,
+                            intl,
                           ),
-                          displayName: intl.formatMessage({
-                            id: "chat.attachments.clipboardText",
-                          }),
+                          displayName: sourceLabel,
                           sourceKind: "clipboard-text" as const,
                         }
                       : {}),
                     mediaType,
                     url: attachment.objectUrl ?? "",
                   }}
-                  onRemove={() => attachmentsApi.removeAttachment(attachment.id)}
+                  onRemove={
+                    pending ? undefined : () => attachmentsApi.removeAttachment(attachment.id)
+                  }
                   // 附件支持非图片格式，PDF 走独立 PdfViewer，
                   // 其他文件展示类型图标和文件名，避免 doc 等普通文件被当成图片渲染失败。
                   // 图片与视频统一按添加顺序进入发送前 gallery，
                   // 保证同一组媒体可以连续导航。
                   onOpen={
-                    canPreviewImageAttachment || canPreviewVideoAttachment
+                    opensInSidePane
                       ? () => {
-                          const previewIndex = composerMediaPreviewItems.findIndex(
-                            (item) => item.src === attachment.objectUrl,
-                          );
-                          if (previewIndex < 0) return;
-                          setAttachmentPreviewIndex(previewIndex);
-                          setAttachmentPreviewOpen(true);
+                          void openComposerAttachmentPreview(attachment, previewKind!);
                         }
-                      : canPreviewPdfAttachment
+                      : canPreviewImageAttachment || canPreviewVideoAttachment
                         ? () => {
-                            setPdfAttachmentPreview({
-                              filename: attachment.filename,
-                              mediaType: "application/pdf",
-                              url: attachment.objectUrl,
-                            });
-                            setPdfAttachmentPreviewOpen(true);
+                            const previewIndex = composerMediaPreviewItems.findIndex(
+                              (item) => item.src === attachment.objectUrl,
+                            );
+                            if (previewIndex < 0) return;
+                            setAttachmentPreviewIndex(previewIndex);
+                            setAttachmentPreviewOpen(true);
                           }
-                        : undefined
+                        : canPreviewPdfAttachment
+                          ? () => {
+                              setFileAttachmentPreview({
+                                filename: attachment.filename,
+                                mediaType: "application/pdf",
+                                url: attachment.objectUrl,
+                              });
+                              setFileAttachmentPreviewOpen(true);
+                            }
+                          : canPreviewTextAttachment
+                            ? () => void openComposerAttachmentPreview(attachment, "text")
+                            : undefined
                   }
                   openLabel={
-                    canPreviewVideoAttachment
+                    canPreviewVideoAttachment || (opensInSidePane && previewKind === "video")
                       ? videoAttachmentPreviewTitle
                       : canPreviewImageAttachment
                         ? attachmentPreviewTitle
-                        : canPreviewPdfAttachment
+                        : canPreviewPdfAttachment || (opensInSidePane && previewKind === "pdf")
                           ? intl.formatMessage({ id: "chat.attachments.preview.openPdf" })
-                          : undefined
+                          : opensInSidePane && previewKind === "office"
+                            ? intl.formatMessage({ id: "chat.attachments.preview.openFile" })
+                            : opensInSidePane || canPreviewTextAttachment
+                              ? intl.formatMessage({ id: "chat.attachments.preview.openText" })
+                              : undefined
                   }
                 >
                   <div
@@ -2147,7 +2236,7 @@ function ConversationComposerImpl({
                           className="block truncate text-ui-base font-medium text-foreground"
                           title={attachment.filename}
                         >
-                          {attachment.filename}
+                          {sourceLabel ?? attachment.filename}
                         </span>
                         <span className="block truncate text-ui-sm font-normal text-foreground-subtle">
                           {getComposerAttachmentTypeLabel(attachment.filename, attachment.mimeType)}
@@ -2192,6 +2281,7 @@ function ConversationComposerImpl({
                     type="button"
                     variant="ghost"
                     size="icon-xs"
+                    disabled={pending}
                     data-composer-attachment-remove={attachment.id}
                     aria-label={intl.formatMessage({
                       id: "chat.attachments.remove",
@@ -2201,6 +2291,7 @@ function ConversationComposerImpl({
                     onClick={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
+                      if (pending) return;
                       attachmentsApi.removeAttachment(attachment.id);
                     }}
                   >
@@ -2272,6 +2363,8 @@ function ConversationComposerImpl({
   }, [
     attachmentPreviewTitle,
     attachmentsApi,
+    openComposerAttachmentPreview,
+    onOpenAttachmentPreview,
     clearCodeCommentContexts,
     clearConversationSelectionReferences,
     clearWebElementContextsByUser,
@@ -2728,11 +2821,11 @@ function ConversationComposerImpl({
         open={attachmentPreviewOpen}
       />
       <ChatMediaAttachmentPreviewDialog
-        attachment={pdfAttachmentPreview}
-        open={pdfAttachmentPreviewOpen}
+        attachment={fileAttachmentPreview}
+        open={fileAttachmentPreviewOpen}
         onOpenChange={(open) => {
-          setPdfAttachmentPreviewOpen(open);
-          if (!open) setPdfAttachmentPreview(null);
+          setFileAttachmentPreviewOpen(open);
+          if (!open) setFileAttachmentPreview(null);
         }}
       />
       <Dialog

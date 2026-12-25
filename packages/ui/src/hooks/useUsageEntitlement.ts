@@ -141,6 +141,8 @@ export interface UseUsageEntitlementOptions {
   requirePreferredProvider?: boolean;
   allowEnvApiKey?: boolean;
   cacheKey?: string;
+  /** 仅内存请求身份；不会创建或更改持久缓存。 */
+  requestScopeKey?: string;
   refreshOnMount?: boolean;
   mountRefreshReason?: "initial" | "access";
 }
@@ -278,9 +280,9 @@ export function useUsageEntitlementWithService(
       }
       logger.debug("[useUsageEntitlement] 开始读取权益信息", {
         reason,
-        includeSubscription,
-        preferredProviderId,
-        accountAccess,
+        includeSubscription: requestOptions.includeSubscription,
+        preferredProviderId: requestOptions.preferredProviderId,
+        accountAccess: requestOptions.accountAccess,
         cacheKey,
         freshnessKey,
       });
@@ -335,7 +337,7 @@ export function useUsageEntitlementWithService(
         });
         const message = getErrorMessage(error);
         logger.warn("[useUsageEntitlement] 读取权益信息失败", {
-          includeSubscription,
+          includeSubscription: requestOptions.includeSubscription,
           error: message,
         });
         if (

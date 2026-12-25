@@ -45,7 +45,10 @@ export function useConnectRemote() {
     async (options: RemoteTarget, requestId?: string) => {
       const result = await platform.connectRemote(options, requestId);
       if (!result.success) {
-        throw new Error(result.error || "Connection failed");
+        throw Object.assign(new Error(result.error || "Connection failed"), {
+          ...(result.errorCode ? { code: result.errorCode } : {}),
+          ...(result.phase ? { phase: result.phase } : {}),
+        });
       }
     },
     [platform],

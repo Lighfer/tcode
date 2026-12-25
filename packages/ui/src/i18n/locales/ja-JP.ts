@@ -1,4 +1,4 @@
-/** Japanese translations（缺失 key 由 IntlProvider 回退到 en-US） */
+/** Japanese translations */
 const jaJP: Record<string, string> = {
   "plugin.discovery.installAndEnable": "インストールしてこのワークスペースで有効にする",
   "plugin.discovery.enableInWorkspace": "このワークスペースで有効にする",
@@ -853,7 +853,7 @@ const jaJP: Record<string, string> = {
   "conversationShare.copySucceeded": "共有リンクをコピーしました",
   "conversationShare.publishSucceeded": "共有リンクを作成しました",
   "conversationShare.publishSucceededWithSkips":
-    "共有リンクを作成しました。{count} 個のファイルはスキップされました",
+    "共有リンクを作成しました。一部の内容は完全には含まれていません",
   "conversationShare.copyFailed": "共有リンクをコピーできませんでした",
   "conversationShare.error.serviceUnavailable":
     "共有サービスは一時的に利用できません。しばらくしてからもう一度お試しください。",
@@ -898,7 +898,7 @@ const jaJP: Record<string, string> = {
   "conversationShare.error.invalidSelection":
     "選択した会話が変更されました。共有パネルを開き直して、もう一度選択してください。",
   "conversationShare.error.invalidConversation":
-    "選択した会話は公開できません。具体的な問題を確認して再試行してください。",
+    "選択した会話は公開できません。最近選択したターンの選択を解除して再試行してください。解決しない場合は、エラー詳細のリクエスト ID をコピーして報告してください。",
   "conversationShare.error.runningTurn":
     "選択したターンがまだ実行中です。選択を外すか、完了するまで待ってから共有してください。",
   "conversationShare.error.streamingRow":
@@ -1024,7 +1024,7 @@ const jaJP: Record<string, string> = {
   "conversationShare.partial.panelLabel": "共有する会話を選択",
   "conversationShare.partial.empty": "共有できる完了済みの会話はありません",
   "conversationShare.preflight.reviewIssues": "共有の問題を確認",
-  "conversationShare.preflight.reviewSkipped": "スキップされるファイルあり · 詳細",
+  "conversationShare.preflight.reviewSkipped": "一部の内容が不完全になります · 詳細",
   "conversationShare.preflight.reviewDeferred": "確認が必要なファイルあり · 詳細",
   "conversationShare.partial.preflightChecking": "共有する内容をチェック中…",
   "conversationShare.partial.preflightUnavailable":
@@ -2307,7 +2307,7 @@ const jaJP: Record<string, string> = {
   "codeViewer.pptx.exportPdfFailed": "PDF をエクスポートできませんでした",
   "codeViewer.empty": "ファイルは空です",
   "codeViewer.fileTooLarge":
-    "このファイルはプレビューの上限 256 KB を超えています。内容をすべて表示するには別のエディターで開いてください。",
+    "このファイルはプレビューの上限 512 KB を超えています。内容をすべて表示するには別のエディターで開いてください。",
   "codeViewer.viewCode": "コードを表示",
   "codeViewer.viewDiff": "差分を表示",
   "codeViewer.openSourcePreview": "ソースプレビュー",
@@ -3363,8 +3363,8 @@ const jaJP: Record<string, string> = {
   "chat.changeSummary.rewindDialog.reason.fileReadFailed": "現在のファイルを読み取れません",
   "chat.changeSummary.rewindDialog.reason.unsupportedCheckpoint":
     "古いチェックポイントは安全に復元できません",
-  "chat.edit.resetConversationAndFiles": "チャットとファイルをリセット",
-  "chat.edit.resetConversationAndFiles.tooltip": "ファイルごとリセット",
+  "chat.edit.resetConversationAndFiles": "ファイルもリセット",
+  "chat.edit.resetConversationAndFiles.tooltip": "送信時にこのターンのファイル変更も元に戻します",
   "chat.edit.resetConversationAndFiles.available":
     "このターンのファイルを復元し、会話をリセットして送信します",
   "chat.edit.resetConversationAndFiles.noFiles": "このターンには元に戻せるファイル変更がありません",
@@ -3861,9 +3861,9 @@ const jaJP: Record<string, string> = {
   "resourceManager.storage.confirmDescription.backups":
     "これらのコピーは、アップグレードや移行で問題が起きた場合の復旧に使用されます。削除すると元に戻せません。",
   "settings.browser.title": "Browser Use",
-  "settings.browser.control.title": "内蔵ブラウザの操作を有効にする",
+  "settings.browser.control.title": "ブラウザ操作を有効にする",
   "settings.browser.control.description":
-    "公式の Browser Use プラグインを有効にし、新しいセッションが内蔵ブラウザで Web ページにアクセス・操作できるようにします。",
+    "公式の Browser Use プラグインを有効にし、新しいセッションがブラウザで Web ページにアクセス・操作できるようにします。",
   "settings.browser.control.enabledToast": "内蔵ブラウザの操作を有効にしました",
   "settings.browser.control.disabledToast": "内蔵ブラウザの操作を無効にしました",
   "settings.browser.open.section": "開き方",
@@ -5393,7 +5393,8 @@ const jaJP: Record<string, string> = {
   "settings.subagents.form.systemPrompt.placeholder":
     "このサブエージェントの役割とルールを記述してください...",
   "settings.subagents.form.validation.nameLength": "長さは {min} 〜 {max}の範囲で指定してください",
-  "settings.subagents.form.validation.nameCharacters": "使用できるのは英字、数字、ハイフンのみです",
+  "settings.subagents.form.validation.nameCharacters":
+    "使用できるのは半角英字、数字、ハイフン（-）のみです。日本語、スペース、アンダースコアなどは使えません",
   "settings.subagents.form.validation.descriptionRequired": "説明は必須です",
   "settings.subagents.form.validation.promptRequired": "システムプロンプトは必須です",
   "settings.subagents.form.validation.modelUnavailable":
@@ -6102,7 +6103,8 @@ const jaJP: Record<string, string> = {
   "chat.message.forking": "フォーク中...",
   "chat.message.fork.unavailable": "タスク完了後にフォークできます",
   "chat.message.fork.unsupported": "現在のエージェントはまだフォークをサポートしていません",
-  "chat.message.fork.failed": "セッションをフォークできませんでした: {error}",
+  "chat.message.fork.failed":
+    "セッションをフォークできませんでした。しばらくしてから再試行してください。",
   "chat.message.fork.derivedFrom": "会話からフォーク",
   "chat.message.fork.derivedFromMissing": "以前の会話からフォーク（追跡情報は失われました）",
   "chat.message.fork.parentMissing": "元の会話は存在しません",
@@ -6305,8 +6307,8 @@ const jaJP: Record<string, string> = {
   "chat.target.status.paused": "一時停止中",
   "chat.target.status.budget_limited": "予算上限",
   "chat.target.status.complete": "完了",
-  "chat.target.pause": "ゴールを一時停止",
-  "chat.target.resume": "ゴールを再開",
+  "chat.target.pause": "一時停止",
+  "chat.target.resume": "再開",
   "chat.target.clear": "ゴールをクリア",
   "chat.summaryPanel.title": "ステータス",
   "chat.summaryPanel.duration.hours": "時間",
@@ -8076,7 +8078,7 @@ const jaJP: Record<string, string> = {
   "forms.validation.namePattern": "名前に使用できるのは英字、数字、ハイフンのみです",
   "forms.validation.descriptionRequired": "説明は必須です",
   "forms.validation.systemPromptRequired": "システムプロンプトは必須です",
-  "forms.validation.agentNameHint": "英字、数字、ハイフンのみ、3〜50 文字",
+  "forms.validation.agentNameHint": "半角英字、数字、ハイフン（-）のみ、3〜50 文字",
   "forms.validation.agentDescriptionHint": "サブエージェントの目的を簡潔に記述してください",
   "forms.validation.agentSystemPromptHint": "サブエージェントの動作と機能を定義してください",
   "forms.validation.fileExists": "ファイル {fileName}はすでに存在します",
@@ -8730,6 +8732,1611 @@ const jaJP: Record<string, string> = {
   "remoteSync.providers.error.sessionUnavailable": "リモート接続は利用できなくなりました",
   "remoteSync.providers.error.hostExecutionFailed": "このデバイスで同期を実行できませんでした",
   "remoteSync.providers.error.unknown": "不明なエラー",
+  "newTab.unavailable": "この環境では利用できません",
+  "newTab.open": "開く",
+  "newTab.recent": "最近開いたサイト",
+  "newTab.searchPlaceholder": "ファイルを検索、または URL を入力",
+  "newTab.filesPlaceholder": "ファイルを検索",
+  "newTab.openWebsite": "サイトを開く",
+  "newTab.results": "検索結果",
+  "newTab.loading": "ファイルを検索中…",
+  "newTab.searchError": "ファイルを検索できませんでした",
+  "newTab.retry": "再試行",
+  "newTab.noResults": "結果がありません",
+  "newTab.noRecent": "最近開いたサイトはありません",
+  "newTab.remove": "履歴から削除",
+  "newTab.showMore": "さらに表示",
+  "newTab.showLess": "折りたたむ",
+  "chat.capsule.todo.running": "進行中",
+  "chat.capsule.todo.completed": "完了",
+  "chat.capsule.todo.pending": "待機中",
+  "chat.capsule.files.one": "{count} ファイルを変更",
+  "chat.capsule.files": "{count} ファイルを変更",
+  "chat.capsule.activity.completed": "完了",
+  "chat.capsule.activity.stopped": "停止",
+  "chat.capsule.activity.failed": "失敗",
+  "chat.capsule.activity.running": "実行中",
+  "chat.capsule.activity.finished": "終了",
+  "chat.capsule.activity.history": "アクティビティ履歴",
+  "chat.capsule.activityLabel": "アクティビティ",
+  "chat.capsule.staged": "ステージ済み",
+  "chat.capsule.unstaged": "未ステージ",
+  "chat.capsule.fileChanged": "変更あり",
+  "chat.capsule.goal.failed": "失敗",
+  "chat.capsule.goal.verified": "完了",
+  "chat.capsule.goal.verifying": "検証中",
+  "chat.capsule.goal.paused": "一時停止中",
+  "chat.capsule.goal.notSatisfied": "未達成",
+  "remote.error.sourceServerReleaseDnsFailed":
+    "リモートサービスのダウンロード先を名前解決できません",
+  "remote.error.sourceServerReleaseDnsFailed.reason":
+    "この端末のネットワークまたは TCode のプロキシ設定を確認してください。",
+  "conversationShare.warning.banner": "一部の内容は共有に完全には含まれていません",
+  "conversationShare.warning.details": "詳細を表示",
+  "conversationShare.warning.popoverTitle": "完全には含まれていない内容",
+  "conversationShare.warning.groupFiles": "アップロードされなかったファイル",
+  "conversationShare.warning.groupDegraded": "簡略表示",
+  "conversationShare.warning.toolPresentationUnavailable":
+    "ターン {turnOrdinal}: {actual} 件のツール結果（ファイル差分、ターミナル出力など）は共有ページでテキストのみ表示されます。",
+  "conversationShare.warning.toolPresentationLimit":
+    "{actual} 件のツール結果が共有の表示上限（コンテンツブロック {limit} 個）を超えたため、共有ページではテキストのみ表示されます。",
+  "sidePane.attachmentPreview": "添付ファイル",
+  "subagentDirectory.status.parked": "バックグラウンド作業を待機中",
+  "chat.selections.sentTitle": "メッセージと一緒に送信済み",
+  "sidePane.agentReview": "エージェントの変更",
+  "sidePane.repositoryReview": "Git の変更",
+  "git.branchComparison.truncated":
+    "変更されたファイルが多すぎるため、{shown} 件のみ表示しています。",
+  "git.branchComparison.truncatedHelp.title": "一部のファイルのみ表示される理由",
+  "git.branchComparison.truncatedHelp.body":
+    "現在のブランチとアップストリームの間で変更されたファイルが多すぎます。パネルの応答性を保つため、Git の出力が {limit} を超えると読み取りを止め、残りのファイルは表示しません。",
+  "git.branchComparison.truncatedHelp.hint":
+    "アップストリームが正しくない場合は、追跡ブランチを変更して更新してください。ターミナルで git diff --stat を実行すると、すべての変更を確認できます。",
+  "git.branchComparison.help.shownLabel": "表示",
+  "git.branchComparison.help.shownOfTotal": "{shown} / {total} 件のファイル",
+  "git.branchComparison.help.shownOnly": "{shown} 件のファイル",
+  "git.branchComparison.help.compareLabel": "比較",
+  "git.branchComparison.noCommonHistory.title": "アップストリームブランチと比較できません",
+  "git.branchComparison.noCommonHistory.description":
+    "現在のブランチと {upstream} には共通のコミット履歴がありません。",
+  "git.branchComparison.noCommonHistory.helpTitle": "比較できない理由",
+  "git.branchComparison.noCommonHistory.helpBody":
+    "「ブランチのすべての変更」には、現在のブランチとアップストリームの共通コミットが必要です。{branch} が追跡する {upstream} は {branch} と共通の履歴がありません。主な原因：",
+  "git.branchComparison.noCommonHistory.reasonWrongUpstream":
+    "誤ったアップストリームを追跡している",
+  "git.branchComparison.noCommonHistory.reasonForcePush":
+    "アップストリームが force push で別の履歴になった",
+  "git.branchComparison.noCommonHistory.reasonShallow":
+    "シャロークローン（--depth）に共通コミットがない",
+  "git.branchComparison.noCommonHistory.helpHint":
+    "追跡ブランチを変更して更新してください。ステージされていない変更とステージ済みの変更には影響しません。",
+  "git.help.open": "詳細を表示",
+  "git.branchComparison.truncatedShort": "差分が大きすぎます",
+  "codeViewer.partialPreview": "先頭 512 KB のみ表示",
+  "codeViewer.partialPreviewHint":
+    "ファイルが大きいため、先頭 512 KB のみ表示しています。すべての内容を見るには「開く」を使用してください。",
+  "codeViewer.partialPreviewBanner":
+    "ファイルがプレビューの上限を超えています。他のツールで開いてください。",
+  "appHeader.editorName.explorer": "エクスプローラー",
+  "updateDialog.verifyingInstaller": "インストーラーを検証中…",
+  "updateDialog.installerVerificationUnavailable": "現在、インストーラーを検証できません。",
+  "updateDialog.installerSignatureInvalid":
+    "インストーラーのデジタル署名が無効です。インストールを中止しました。",
+  "updateDialog.retryVerification": "検証を再試行",
+  "updateDialog.keepCurrentVersion": "現在のバージョンを使い続ける",
+  "appError.restart": "アプリを再起動",
+  "appError.restartHint":
+    "再起動するとすべてのアプリウィンドウが閉じ、未保存の内容が失われる場合があります。",
+  "settings.totalTokensReminder": "トークン予算リマインダー",
+  "settings.totalTokensReminderDescription":
+    "新しいセッションとアプリ再起動後に復元されたセッションで、固定のトークン予算とターンごとの残量をモデルに伝えます。通知のみで、実際の使用量は制限しません。実行中のセッションは現在の設定を維持します。",
+  "settings.agentAlwaysBackground": "サブエージェントを常にバックグラウンドで実行",
+  "settings.agentAlwaysBackgroundDescription":
+    "サブエージェントは常にバックグラウンドで起動し、結果は後のターンで届きます。実行中も他の作業を続けられます。オフにするとモデルが選択し、要求しない限りフォアグラウンドで実行します。新しいセッションとアプリ再起動後に復元されたセッションで有効です。実行中のセッションは現在の設定を維持します。",
+  "settings.replyLanguage": "応答言語",
+  "settings.replyLanguageDescription":
+    "エージェントはこの言語で応答します。空欄の場合は会話の言語に合わせます。",
+  "settings.replyLanguagePlaceholder": "例：日本語、English、简体中文",
+  "settings.replyLanguageSaveError": "応答言語を保存できませんでした",
+  "settings.replyLanguageLocalOnly":
+    "応答言語はローカルのデスクトップでのみ設定できます。デスクトップアプリで 設定 → 動作とツール を開いてください。",
+  "settings.browser.otherBrowser.defaultBrowser": "既定のブラウザ",
+  "settings.browser.otherBrowser.defaultBrowserDescription":
+    "内蔵ブラウザか、Google Chrome などの外部ブラウザを選択します。",
+  "settings.browser.otherBrowser.option.iab": "内蔵ブラウザ",
+  "settings.browser.otherBrowser.option.chrome": "Google Chrome",
+  "settings.browser.otherBrowser.option.edge": "Microsoft Edge",
+  "settings.browser.otherBrowser.saveError": "既定のブラウザ設定を保存できませんでした。",
+  "settings.browser.otherBrowser.control.chrome": "自分の Google Chrome を操作",
+  "settings.browser.otherBrowser.control.edge": "自分の Microsoft Edge を操作",
+  "settings.browser.otherBrowser.connected": "接続済み",
+  "settings.browser.otherBrowser.notInstalled":
+    "拡張機能が見つかりません。{browser} に「TCode Browser Bridge」拡張機能をインストールしてください。",
+  "settings.browser.otherBrowser.steps.chrome":
+    "インストール方法：ブラウザで {url} を開き、右上の「デベロッパー モード」をオンにしてから、左上に表示される「パッケージ化されていない拡張機能を読み込む」をクリックし、下のフォルダを選択します。",
+  "settings.browser.otherBrowser.steps.edge":
+    "インストール方法：ブラウザで {url} を開き、左側のサイドバー下部にある「開発者モード」をオンにします。次に、ページ上部の「開発者向けオプション」にある「展開して読み込み」をクリックし、下のフォルダを選択します。",
+  "settings.browser.otherBrowser.extensionsPageCopied":
+    "コピーしました。ブラウザに貼り付けて開いてください。",
+  "settings.browser.otherBrowser.extensionsPageFailed":
+    "拡張機能ページを開けませんでした。ブラウザのアドレスバーに {url} と入力してください。",
+  "settings.browser.otherBrowser.openFolder": "拡張機能フォルダを開く",
+  "settings.browser.otherBrowser.openFailed": "拡張機能フォルダを開けませんでした。",
+  "settings.browser.otherBrowser.unavailable":
+    "接続ポートが使用中です。余分な TCode を終了してから TCode を再起動してください。",
+  "settings.mcp.form.jsonMultipleServers":
+    "JSON モードでは一度に 1 つの MCP サーバーしか編集できません",
+  "settings.mcp.form.jsonInvalidServerConfig":
+    "JSON の内容が有効な MCP サーバー設定オブジェクトではありません",
+  "settings.mcp.form.jsonMissingServerName": "JSON モードではサーバー名が必要です",
+  "settings.mcp.form.jsonSyntaxError": "JSON 形式エラー：{message}",
+  "settings.mcp.form.jsonMultipleServersCount":
+    "JSON タブでは一度に 1 つの MCP サーバーしか保存できません。現在 {count} 個あります。1 つだけ残して保存し、残りは別途追加してください",
+  "settings.mcp.form.jsonMissingStdioCommand":
+    "サーバー {name} に command（起動コマンド）がありません",
+  "settings.mcp.form.jsonMissingServerUrl":
+    "サーバー {name} に url（サーバーアドレス）がありません",
+  "settings.mcp.form.shareProcess": "同じプロジェクトのセッション間でプロセスを共有",
+  "settings.mcp.form.shareProcessHint":
+    "状態を持つサーバーはセッション間で状態を共有する場合があります",
+  "settings.modelProvider.apiFormat.title.googleInteractions": "Google Interactions",
+  "settings.modelProvider.apiFormat.title.googleGenerateContent": "Google generateContent",
+  "settings.subagents.model.defaultBuiltIn": "デフォルト",
+  "settings.subagents.model.defaultBuiltIn.tooltip":
+    "セッションがコーディングプランの GLM-5.4 / GLM-5.3 の場合は GLM-5.3-Flash、それ以外はメインモデルに従う",
+  "settings.subagents.model.followMain": "メインモデルに従う",
+  "settings.plugins.store.ui.disabledInWorkspace":
+    "このプラグインは現在のプロジェクトで無効です。プラグイン管理で現在のプロジェクト向けに有効にしてから開いてください。",
+  "settings.plugins.workspaceTrust.pending": "信頼待ち",
+  "settings.plugins.workspaceTrust.pendingHint":
+    "このプラグインはプロジェクト設定から来ており、信頼するまで読み込まれません。信頼すると、新しいセッションでフック、MCP、スキル、コマンド、エージェントが実行されます。",
+  "settings.plugins.workspaceTrust.trust": "信頼する",
+  "settings.plugins.workspaceTrust.trusted":
+    "{plugin} を信頼しました。新しいセッションで有効になります。",
+  "settings.plugins.workspaceTrust.changed":
+    "{plugin} の宣言が変更されました。確認してから再度信頼してください。",
+  "settings.plugins.workspaceTrust.failed": "{plugin} を信頼できませんでした",
+  "settings.hooks.review.worktreeNotice":
+    "信頼はソースリポジトリ {path} とその worktree の両方に適用されます",
+  "settings.hooks.review.scriptUnavailable": "スクリプトがないか読み取れません",
+  "settings.hooks.review.scriptUnbound":
+    "信頼の対象はこのコマンドだけで、呼び出すスクリプトは確認しません。スクリプトが変更されても再度の信頼は求められません。内容を紐付けるには、ワークスペースのスクリプトを相対パスで直接呼び出してください（Windows では process 形式を使用）。",
+  "chat.target.elapsed": "経過 {duration}",
+  "chat.changeSummary.latest": "直近のファイル変更",
+  "chat.changeSummary.retry": "変更を読み込めません。再試行",
+  "chat.changeSummary.separateEdits": "個別の変更",
+  "chat.statusPanel.viewAllChanges": "すべての変更を表示",
+  "chat.goal.emptyObjective": "/goal の後にゴールを入力してください。",
+  "chat.goal.unsupportedCommand":
+    "ここではこのゴールコマンドを使用できません。/goal <目標> または /goal resume を使用してください。",
+  "chat.slash.app.plan.label": "プランモード",
+  "chat.attachments.unreadable.missingContent":
+    "添付ファイル {filename} に読み取れる内容がありません。もう一度追加してください。",
+  "chat.attachments.unreadable.malformedData":
+    "添付ファイル {filename} のデータ形式が正しくありません。もう一度追加してください。",
+  "chat.attachments.unreadable.readFailed":
+    "添付ファイル {filename} を読み込めませんでした。もう一度追加してください。",
+  "chat.attachments.clipboardText.unsupported":
+    "このプラットフォームでは、貼り付けたテキストを添付ファイルにできません",
+  "chat.attachments.preview.openFile": "ファイルのプレビューを開く",
+  "chat.attachments.preview.attachmentUnavailable":
+    "この添付ファイルはプレビューできなくなりました。",
+  "chat.error.runtimeRecycledReconnectFailed":
+    "TCode エージェントのランタイムが回収され、再接続に失敗しました",
+  "feedback.submit.screenshotReadFailed":
+    "スクリーンショット {filename} を読み込めませんでした。もう一度追加してください。",
+  "automations.runNowHostMismatch":
+    "このタスクは別のデバイスに属しているため、ここでは実行できません",
+  "remoteSync.subagents.builtInModelFollowMain": "組み込み · メインモデルに従う",
+  "remoteSync.subagents.targetModelFollowMain": "リモート: メインモデルに従う",
+  "project.currentDirectoryUnclassified": "現在のディレクトリ（プロジェクトなし）",
+  "project.defaultName": "空の場合はディレクトリ名を使用",
+  "project.directories": "プロジェクトディレクトリ",
+  "project.directoryHint":
+    "新しいタスクにはプライマリディレクトリが使用されます。既存のタスクは作業ディレクトリを保持します。",
+  "project.remoteDirectoryHint":
+    "このリモートプロジェクトは既存の接続を通じて 1 つのディレクトリを使用します。",
+  "project.emptyDirectories":
+    "空のプロジェクトを作成できます。最初のタスクでデフォルトのディレクトリが準備されます。",
+  "project.removeDirectory": "ディレクトリを削除",
+  "project.addDirectory": "ディレクトリを追加",
+  "project.saveFailed":
+    "プロジェクトを保存できませんでした。ディレクトリにアクセスできることを確認して、再試行してください。",
+  "project.actionFailed": "プロジェクト操作に失敗しました。更新して再試行してください。",
+  "project.taskActionFailed": "タスク操作に失敗しました。再試行してください。",
+  "project.crossHostMove": "タスクは同じデバイス上のプロジェクト間でのみ移動できます。",
+  "project.addMovedDirectoryTitle": "タスクのディレクトリを追加しますか？",
+  "project.addMovedDirectoryDescription":
+    "移動先のプロジェクトには {path} が含まれていません。追加して、作業ディレクトリを保持したままタスクを移動することを確認してください。",
+  "project.move": "追加して移動",
+  "project.unread": "未読タスク",
+  "project.primaryMissing":
+    "プライマリディレクトリを利用できません。タスクを作成する前にプロジェクトのディレクトリを確認してください。",
+  "project.moveUp": "プロジェクトを上へ移動",
+  "project.moveDown": "プロジェクトを下へ移動",
+  "project.deleteTitle": "プロジェクトを削除しますか？",
+  "project.deleteDescription":
+    "ディレクトリとタスク履歴を保持したまま、プロジェクトのコンテナを削除します。アーカイブ済みのタスクは引き続き利用できます。",
+  "project.deleted": "削除済みプロジェクト",
+  "project.unclassified": "未分類タスク",
+  "project.loadFailed": "プロジェクトを読み込めませんでした。",
+  "conversationShare.readonly.history": "推論",
+  "conversationShare.readonly.markerCompact": "コンテキストを圧縮しました",
+  "conversationShare.readonly.markerModelChange": "モデルを切り替えました",
+  "conversationShare.preflight.reviewUnavailable": "現在共有可能性を確認できません。理由を表示",
+  "conversationShare.readonly.toolImage": "ツール結果の画像",
+  "preview.image.zoom": "プレビューのズーム",
+  "preview.image.zoomOut": "ズームアウト",
+  "preview.image.zoomIn": "ズームイン",
+  "preview.image.reset": "ビューに合わせてリセット",
+  "preview.html.open": "ビジュアルプレビュー",
+  "preview.html.unavailable.desktop":
+    "ビジュアルプレビューにはデスクトップ版の内蔵ブラウザが必要です",
+  "preview.html.unavailable.remote":
+    "リモートファイルはまだローカルブラウザでプレビューできません。代わりにソースを表示してください",
+  "preview.html.unavailable.path":
+    "ビジュアルプレビューを開く前に、ローカルの HTML ファイルを保存してください",
+  "conversationShare.permission.privateHint": "自分用のメモに",
+  "conversationShare.permission.linkViewerHint": "インポートして続行できません",
+  "conversationShare.permission.linkEditorHint": "TCode にインポート",
+  "conversationShare.result.description": "リンクをコピーするか、ブラウザで表示できます。",
+  "conversationShare.issue.serviceUnreachable":
+    "共有サービスに接続できませんでした。ネットワークを確認するか、管理者に TCode Hub サービスが稼働していることを確認してもらい、もう一度お試しください。",
+  "conversationShare.selection.reopen": "選択パネルを再度開く",
+  "conversationShare.partial.selectionStageHint":
+    "共有する完了済みの会話を選択してから、次のステップに進んでください。",
+  "conversationShare.partial.continueWithSkips": "続行（{count} 個のファイルをスキップ）",
+  "conversationShare.partial.selectionHint":
+    "タイトル、アクセス範囲、機密情報の確認に目を通してから、リンクを作成してください。",
+  "conversationShare.partial.confirmationTitle": "共有内容の確認",
+  "conversationShare.partial.deselectAll": "すべて選択解除",
+  "conversationShare.partial.selectedSummary": "{selected} / {total} 件を選択",
+  "conversationShare.partial.next": "次へ",
+  "conversationShare.partial.back": "戻る",
+  "conversationShare.publicWarning":
+    "会話、ツールの入力と出力、アーティファクトに機密情報がないか確認してください。",
+  "preview.image.saveAndOpen": "保存して開く",
+  "preview.image.saveAndChooseApp": "コピーを保存してアプリを選択",
+  "preview.image.annotate": "描画",
+  "preview.image.resetZoom": "ズームをリセット",
+  "preview.image.actionFailed": "画像操作を完了できませんでした。もう一度お試しください。",
+  "conversationShare.manage.nav": "共有",
+  "conversationShare.manage.loginTitle": "共有を管理するにはサインインしてください",
+  "conversationShare.manage.loginDescription":
+    "共有の作成に使用したアカウントでサインインしてください。",
+  "conversationShare.manage.login": "サインイン",
+  "conversationShare.manage.loading": "読み込み中…",
+  "conversationShare.manage.loadFailed": "共有を読み込めませんでした。",
+  "conversationShare.manage.retry": "再試行",
+  "conversationShare.manage.emptyTitle": "有効な共有はありません",
+  "conversationShare.manage.emptyDescription":
+    "共有した会話がここに表示されます。期限切れの共有は表示されません。",
+  "conversationShare.manage.statusActive": "有効",
+  "conversationShare.manage.statusRevoked": "停止済み",
+  "conversationShare.manage.visibilityPrivate": "自分のみ",
+  "conversationShare.manage.visibilityLink": "リンクを知っている全員",
+  "conversationShare.manage.importReadonly": "閲覧のみ",
+  "conversationShare.manage.importImportable": "インポートして続行",
+  "conversationShare.manage.remainingDay": "残り 1 日",
+  "conversationShare.manage.remainingDays": "残り {count} 日",
+  "conversationShare.manage.remainingHour": "残り 1 時間",
+  "conversationShare.manage.remainingHours": "残り {count} 時間",
+  "conversationShare.manage.remainingLessThanHour": "残り 1 時間未満",
+  "conversationShare.manage.createdAt": "作成: {time}",
+  "conversationShare.manage.expiresAt": "有効期限: {time}",
+  "conversationShare.manage.openConversation": "会話へ移動",
+  "conversationShare.manage.copyLink": "リンクをコピー",
+  "conversationShare.manage.copied": "コピーしました",
+  "conversationShare.manage.open": "共有ページを開く",
+  "conversationShare.manage.more": "その他の操作",
+  "conversationShare.manage.revoke": "共有を停止",
+  "conversationShare.manage.restore": "共有を再開",
+  "conversationShare.manage.remove": "削除",
+  "conversationShare.manage.loadMore": "さらに読み込む",
+  "conversationShare.manage.loadingMore": "読み込み中…",
+  "conversationShare.manage.loadMoreFailed":
+    "追加の読み込みに失敗しました。もう一度お試しください。",
+  "conversationShare.manage.cancel": "キャンセル",
+  "conversationShare.manage.revokeTitle": "この共有を停止しますか？",
+  "conversationShare.manage.revokeDescription":
+    "リンクはすぐに無効になります。後から再開できます。すでに開いているページのダウンロードリンクはまもなく期限切れになりますが、インポート済みのコピーには影響しません。",
+  "conversationShare.manage.removeTitle": "この共有を削除しますか？",
+  "conversationShare.manage.removeDescription":
+    "リンクは永久に無効になり、共有内容が削除されます。この操作は元に戻せません。",
+  "conversationShare.manage.rowFailed": "操作に失敗しました。もう一度お試しください。",
+  "conversationShare.manage.rowRateLimited":
+    "リクエストが多すぎます。しばらく経ってからもう一度お試しください。",
+  "conversationShare.manage.rowRemovedNotice": "利用できなくなった共有がリストから削除されました。",
+  "project.worktrees": "ワークツリー",
+  "conversationShare.ttlLabel": "有効期限",
+  "conversationShare.ttl.hour": "1 時間",
+  "conversationShare.ttl.hours": "{count} 時間",
+  "conversationShare.ttl.day": "1 日",
+  "conversationShare.ttl.days": "{count} 日",
+  "conversationShare.error.shareRevoked":
+    "この共有は取り消されました。新しいリンクを生成してください。",
+  "conversationShare.import.revoked":
+    "この共有は取り消されました。作成者に再度共有を依頼してください",
+  "conversationShare.manage.revokeDescriptionNoArtifactAccess":
+    "リンクはすぐに無効になります。後から再開できます。インポート済みのコピーには影響しません。",
+  "conversationShare.manage.revokeDescriptionWithArtifactTtl":
+    "リンクはすぐに無効になります。後から再開できます。この共有をすでに開いたユーザーは、最大 {minutes} 分間は添付ファイルをダウンロードできます。インポート済みのコピーには影響しません。",
+  "conversationShare.manage.removeDescriptionWithArtifactTtl":
+    "リンクは永久に無効になり、共有内容が削除されます。この操作は元に戻せません。この共有をすでに開いたユーザーは、最大 {minutes} 分間は添付ファイルをダウンロードできます。",
+  "conversationShare.error.rateLimitedWait":
+    "共有の試行回数が多すぎます。{seconds} 秒後にもう一度お試しください。",
+  "conversationShare.issue.unsupportedContent":
+    "ターン {turnOrdinal} の一部のコンテンツは、共有サービスがサポートしていない形式です。TCode を更新するか、そのターンの選択を解除して再度共有してください。",
+  "conversationShare.issue.artifactTypeRejected":
+    "ターン {turnOrdinal} の {artifactDisplayName}（{artifactType}）は共有できません。そのターンの選択を解除して、もう一度お試しください。",
+  "conversationShare.issue.artifactFormatMismatch":
+    "ターン {turnOrdinal} の {artifactDisplayName} の拡張子が実際の形式と一致しません。拡張子を修正するかファイルを再エクスポートするか、そのターンの選択を解除してください。",
+  "conversationShare.issue.artifactDimensionsExceeded":
+    "ターン {turnOrdinal} の {artifactDisplayName} は大きすぎます（各辺の最大値は 8192 ピクセル）。サイズを変更して再試行するか、そのターンの選択を解除してください。",
+  "conversationShare.issue.artifactCorrupted":
+    "ターン {turnOrdinal} の {artifactDisplayName} は破損または不完全です。再エクスポートして再試行するか、そのターンの選択を解除してください。",
+  "conversationShare.issue.artifactEncodingInvalid":
+    "ターン {turnOrdinal} の {artifactDisplayName} は UTF-8 でエンコードされていません。変換して再試行するか、そのターンの選択を解除してください。",
+  "conversationShare.issue.artifactUploadRejected":
+    "ターン {turnOrdinal} の {artifactDisplayName} をアップロードできません。そのターンの選択を解除して、もう一度お試しください。それでも失敗する場合は、エラー詳細からリクエスト ID をコピーして報告してください。",
+  "conversationShare.issue.artifactUploadMissing":
+    "{artifactDisplayName} は完全にアップロードされませんでした。もう一度お試しください。",
+  "conversationShare.issue.artifactUploadMissingAny":
+    "一部のファイルは完全にアップロードされませんでした。もう一度お試しください。",
+  "conversationShare.issue.contentBlocksLimit":
+    "選択内容には {actual} 個のコンテンツブロックが含まれており、上限の {limit} 個を超えています。選択するターンを減らしてください。",
+  "conversationShare.issue.preparationStale":
+    "この共有の試行は無効になりました。リンクを再生成してください。",
+  "conversationShare.issue.conversationSafetyRejected":
+    "会話テキストが安全チェックに合格しませんでした。選択するターンを減らすか選択内容を調整して、もう一度お試しください。",
+  "conversationShare.issue.artifactSafetyRejected":
+    "ターン {turnOrdinal} の {artifactDisplayName} が安全チェックに合格しませんでした。そのターンの選択を解除するかファイルを削除して、もう一度お試しください。",
+  "conversationShare.publish.failedFooterNeedsChange":
+    "問題があるターンの選択を解除するか選択内容を変更して、リンクを再生成してください。",
+  "chat.placeholder.followUpGuide": "入力を続けると現在のタスクを誘導できます",
+  "chat.followup.fallback.attachments":
+    "添付ファイルを含む入力は、現在のタスクが完了するまでキューに追加されます。",
+  "chat.followup.fallback.compacting":
+    "コンテキストを圧縮しています。フォローアップの入力はキューに追加されます。",
+  "chat.followup.fallback.verifying":
+    "タスクの結果を検証しています。フォローアップの入力はキューに追加されます。",
+  "chat.followup.fallback.interrupted":
+    "現在のタスクが中断されました。この入力はキューに追加されており、失われていません。",
+  "chat.followup.fallback.boundary":
+    "現在のタスクに安全な誘導ステップがありません。この入力はキューに追加されます。",
+  "chat.toolbar.model.notice.reasoningLevelChanged":
+    "このモデルの推論レベルが変更されました。もう一度レベルを選択してください。",
+  "chat.toolbar.model.notice.modelUnavailable":
+    "選択したモデルは利用できなくなり、管理者によって削除された可能性があります。別のモデルを選択してください。",
+  "chat.toolbar.model.notice.reselect": "再選択",
+  "chat.toolbar.promptEnhance.label": "プロンプトを強化",
+  "chat.toolbar.promptEnhance.running": "強化中（{seconds} 秒）",
+  "chat.toolbar.promptEnhance.startTooltip":
+    "この下書きをモデルで書き直し、送信せずにコンポーザーに戻します",
+  "chat.toolbar.promptEnhance.cancelTooltip": "もう一度クリックすると、この強化をキャンセルします",
+  "chat.toolbar.promptEnhance.restoreLabel": "復元",
+  "chat.toolbar.promptEnhance.restoreTooltip": "強化前のテキストに戻る",
+  "chat.toolbar.promptEnhance.settingsLabel": "プロンプト強化の設定",
+  "chat.toolbar.promptEnhance.settingsTooltip": "プロンプト強化の設定を開く",
+  "chat.toolbar.promptEnhance.empty": "強化する前にプロンプトを入力してください",
+  "chat.toolbar.promptEnhance.inlineReferenceBlocked":
+    "この下書き内のインライン参照（@references / $skills / /commands）は、書き換え後にプレーンテキストになります。設定で許可できます。",
+  "chat.toolbar.promptEnhance.noModel":
+    "利用できる強化モデルがありません。先に設定でモデルチャネルを選択してください。",
+  "chat.toolbar.promptEnhance.cancelled": "このプロンプト強化をキャンセルしました",
+  "chat.toolbar.promptEnhance.success": "強化済み（{seconds} 秒 · {model}）",
+  "chat.toolbar.promptEnhance.emptyResult":
+    "モデルがテキストを返さなかったため、下書きは変更されていません",
+  "chat.toolbar.promptEnhance.fillFailed":
+    "コンポーザーに書き込めませんでした。下書きは変更されていません",
+  "chat.toolbar.promptEnhance.draftChanged":
+    "強化中に下書きが変更されたため、この結果は適用されませんでした",
+  "chat.toolbar.promptEnhance.failed": "プロンプトの強化に失敗しました: {error}",
+  "chat.toolbar.promptEnhance.restored": "強化前のテキストを復元しました",
+  "chat.toolbar.promptEnhance.restoreRejected": "下書きが編集されたため、復元できません",
+  "chat.toolbar.promptEnhance.restoreFailed":
+    "復元が適用されませんでした。下書きは変更されていません。もう一度お試しください",
+  "chat.modelFallback.switched": "モデルを {model} に切り替えました",
+  "chat.turnMetrics.firstToken": "最初のトークン",
+  "chat.turnMetrics.tokensPerSecond": "{value} トークン/秒",
+  "chat.turnMetrics.outputTokens": "出力",
+  "chat.apiRetryStatus.withReason": "再接続中… {attempt}/{maxRetries} · {reason}",
+  "chat.apiRetryReason.connection_refused": "接続拒否",
+  "chat.apiRetryReason.dns_failed": "アドレスを解決できません",
+  "chat.apiRetryReason.timeout": "接続がタイムアウトしました",
+  "chat.apiRetryReason.tls": "証明書の確認に失敗しました",
+  "chat.apiRetryReason.proxy": "プロキシ接続に失敗しました",
+  "chat.apiRetryReason.network": "ネットワーク接続に失敗しました",
+  "chat.apiRetryReason.rate_limited": "リクエストが多すぎます",
+  "chat.apiRetryReason.server_error": "サーバーエラー",
+  "chat.apiRetryReason.invalid_response": "認識できない応答",
+  "chat.error.modelFailure.connection_refused":
+    "モデルサービスが接続を拒否しました。モデルのアドレスとポートを確認し、サービスが実行中であることを確かめてください。",
+  "chat.error.modelFailure.dns_failed":
+    "モデルサービスのアドレスを解決できませんでした。モデルのアドレスが正しいことを確認してください。",
+  "chat.error.modelFailure.timeout":
+    "モデルサービスへの接続がタイムアウトしました。モデルのアドレス、ネットワーク、またはプロキシ設定を確認してください。",
+  "chat.error.modelFailure.tls":
+    "モデルサービスの証明書確認に失敗しました。証明書と接続設定を確認してください。",
+  "chat.error.modelFailure.proxy":
+    "プロキシ経由でモデルサービスに接続できませんでした。プロキシ設定を確認してください。",
+  "chat.error.modelFailure.network":
+    "モデルサービスに接続できませんでした。モデルのアドレス、ネットワーク、またはプロキシ設定を確認してください。",
+  "chat.error.modelFailure.rate_limited":
+    "モデルサービスへのリクエストが多すぎます。しばらくしてからもう一度お試しください。",
+  "chat.error.modelFailure.server_error":
+    "モデルサービスがサーバーエラーを返しました。しばらくしてからもう一度お試しください。",
+  "chat.error.modelFailure.invalid_response":
+    "モデルサービスから認識できない内容が返されました。現在の API 形式と互換性があることを確認してください。",
+  "chat.plan.attachmentsBlocked":
+    "現在、/plan ショートカットはテキストのみに対応しています。添付ファイルまたはコンテキストを削除して再試行してください。",
+  "chat.toolbar.mode.approvalTitle": "TCode の操作をどのように承認しますか？",
+  "chat.toolbar.mode.fullAccessOnce.marker": "次のメッセージのみ",
+  "chat.toolbar.mode.fullAccessOnce.hint":
+    "次のメッセージにのみ適用され、その後「{mode}」に戻ります",
+  "chat.workflowLaunch.settings.machineLimit": "このマシンの上限",
+  "chat.workflowLaunch.settings.machineLimitValue": "{n}（このマシンの上限）",
+  "chat.toolCall.workflow.run.settings.limit.ceiling": "このマシンでは最大 {n} まで許可",
+  "chat.toolCall.workflow.run.settings.limit.atCeiling": "= このマシンの上限",
+  "chat.toolCall.workflow.settingsChange.limitCeiling": "上限をこのマシンのデフォルトに戻す",
+  "chat.attachments.imageCountLimit":
+    "画像を {count} 件選択しました。このモデルで使用できるのは最大 {max} 件です。送信する前に画像を削除してください。",
+  "chat.attachments.imageInputUnsupported":
+    "現在のモデルは画像入力に対応していないため、添付された {count} 件の画像は送信されません。画像入力に対応したモデルに切り替えるか、画像を削除してください。",
+  "chat.attachments.truncated.marker": "省略",
+  "chat.attachments.truncated.tooltip":
+    "この添付ファイルは長すぎるため、先頭部分のみがコンテキストに含まれています（ファイルは全 {totalLines} 行）。",
+  "chat.attachments.truncated.tooltipNoTotal":
+    "この添付ファイルは長すぎるため、先頭部分のみがコンテキストに含まれています。",
+  "chat.slash.builtin.compact": "任意の指示を付けて現在の会話を圧縮します。",
+  "chat.slash.builtin.goal": "現在のセッションのゴールを表示または設定します。",
+  "chat.slash.builtin.init": "ワークスペースの AGENTS.md 指示を作成または更新します。",
+  "chat.slash.builtin.plan": "プランモードに切り替え、必要に応じてタスクを送信します。",
+  "chat.slash.builtin.workflow": "タスク用の動的ワークフローを設計して起動します。",
+  "chat.permission.workflow.save.globalTitle":
+    "このワークフローをグローバルワークフローとして保存しますか？",
+  "chat.permission.inputTruncated":
+    "長いコンテンツのため、先頭部分のみ表示しています（全 {count} 文字）",
+  "chat.message.fork.here": "現在のフォルダでフォーク",
+  "chat.message.fork.hereWorktree": "現在のワークツリーでフォーク",
+  "chat.message.fork.toWorktree": "新しいワークツリーにフォーク",
+  "chat.message.fork.toWorktreeHint": "未コミットの変更を含む",
+  "chat.message.fork.worktreeUnsupported": "この Agent バージョンではサポートされていません",
+  "chat.summaryGroup.explore.one": "アイテム {count} 件を探索",
+  "chat.summaryGroup.explore.other": "アイテム {count} 件を探索",
+  "chat.summaryGroup.run.one": "コマンドを {count} 件実行",
+  "chat.summaryGroup.run.other": "コマンドを {count} 件実行",
+  "chat.summaryGroup.change.label": "変更",
+  "chat.summaryGroup.change.one": "ファイルを {count} 個変更",
+  "chat.summaryGroup.change.other": "ファイルを {count} 個変更",
+  "chat.summaryGroup.unresolved.one": "変更を {count} 回（パス不明）",
+  "chat.summaryGroup.unresolved.other": "変更を {count} 回（パス不明）",
+  "chat.summaryGroup.separator": "、",
+  "chat.summaryGroup.reasoning": "推論",
+  "chat.summaryGroup.explore.completed.one": "アイテム {count} 件を探索しました",
+  "chat.summaryGroup.explore.completed.other": "アイテム {count} 件を探索しました",
+  "chat.summaryGroup.run.completed.one": "コマンドを {count} 件実行しました",
+  "chat.summaryGroup.run.completed.other": "コマンドを {count} 件実行しました",
+  "chat.summaryGroup.change.completed.label": "変更済み",
+  "chat.summaryGroup.change.completed.one": "ファイルを {count} 個変更しました",
+  "chat.summaryGroup.change.completed.other": "ファイルを {count} 個変更しました",
+  "chat.summaryGroup.unresolved.completed.one": "変更を {count} 回行いました（パス不明）",
+  "chat.summaryGroup.unresolved.completed.other": "変更を {count} 回行いました（パス不明）",
+  "chat.toolCall.session.ListSessions": "セッションを検索",
+  "chat.toolCall.session.ReadSession": "セッションを読み取り",
+  "chat.toolCall.session.SendToSession": "メッセージを送信",
+  "chat.toolCall.session.WaitSessions": "セッションを待機",
+  "chat.toolCall.session.ListSessions.running": "検索中",
+  "chat.toolCall.session.ReadSession.running": "読み取り中",
+  "chat.toolCall.session.SendToSession.running": "送信中",
+  "chat.toolCall.session.WaitSessions.running": "待機中",
+  "chat.toolCall.session.found": "見つかったセッション: {count}",
+  "chat.toolCall.session.count": "セッション: {count}",
+  "chat.toolCall.session.unknown": "結果不明",
+  "chat.toolCall.session.idle": "アイドル",
+  "chat.toolCall.session.running": "実行中",
+  "chat.toolCall.session.attention": "要確認",
+  "chat.toolCall.session.accepted": "受付済み",
+  "chat.toolCall.session.queued": "キュー待ち",
+  "chat.toolCall.session.completed": "完了",
+  "chat.toolCall.session.stopped": "停止",
+  "chat.toolCall.session.failed": "失敗",
+  "chat.toolCall.session.rejected": "拒否",
+  "chat.toolCall.session.pending": "保留中",
+  "chat.toolCall.session.waitEnded": "待機終了",
+  "chat.toolCall.session.timedOut": "待機タイムアウト",
+  "chat.toolCall.session.cancelled": "待機キャンセル",
+  "chat.toolCall.session.message": "メッセージ",
+  "chat.toolCall.session.messages": "メッセージ",
+  "chat.toolCall.session.target": "対象セッション",
+  "chat.toolCall.session.sessions": "セッション",
+  "chat.toolCall.session.result": "結果",
+  "chat.toolCall.session.unknownSession": "不明なセッション",
+  "chat.toolCall.session.empty": "検索範囲にセッションが見つかりません",
+  "chat.toolCall.session.scope": "検索範囲",
+  "chat.toolCall.session.partial": "検索範囲が不完全です。一部のソースは検索されませんでした",
+  "chat.toolCall.session.more": "さらに結果があります",
+  "chat.toolCall.session.noMessages": "メッセージなし",
+  "chat.toolCall.session.waitingResult": "結果を待機中",
+  "chat.toolCall.session.textResult": "テキスト結果",
+  "chat.toolCall.session.noResult": "利用できる結果はありません",
+  "chat.toolCall.session.role.user": "ユーザー",
+  "chat.toolCall.session.role.assistant": "アシスタント",
+  "chat.toolCall.session.role.system": "システム",
+  "chat.toolCall.session.role.tool": "ツール",
+  "chat.toolCall.fallback.noParameters": "パラメーターなし",
+  "chat.toolCall.fallback.waiting": "結果を待機中",
+  "chat.toolCall.fallback.noResult": "利用できる結果はありません",
+  "chat.toolCall.fallback.error": "エラー",
+  "chat.toolCall.fallback.copyFailed": "コピーに失敗しました。もう一度お試しください。",
+  "chat.toolbar.model.clearSearch": "検索をクリア",
+  "settings.pluginPageNetwork.title": "プラグインページの追加ネットワーク",
+  "settings.pluginPageNetwork.description":
+    "デフォルトではオフです。リクエストは、アプリのプロキシ設定を使用し、許可されたオリジンとプラグインページの CSP の両方に一致する必要があります。",
+  "settings.pluginPageNetwork.domains": "許可されたオリジン",
+  "settings.pluginPageNetwork.help":
+    "1 行に 1 つの HTTP、HTTPS、WS、WSS オリジンを、スキーム、ホスト、省略可能なポートを含めて入力します（例: http://mcp.intranet.example:8080）。WS/WSS は対応する HTTP/HTTPS のオリジン許可を共有するため、プラグインもそのオリジンを宣言する必要があります。変更を適用すると、開いているページが再読み込みされます。",
+  "settings.pluginPageNetwork.invalid":
+    "有効なオリジンを入力してください。ネットワーク接続には少なくとも 1 つのオリジンが必要です。パス、認証情報、クエリ、ワイルドカードは使用できません。",
+  "settings.pluginPageNetwork.save": "保存して適用",
+  "settings.pluginPageNetwork.saving": "適用中…",
+  "settings.pluginPageNetwork.unavailable":
+    "対話型プラグインページはデスクトップアプリで利用できます。ネットワークアクセスはそこで設定してください。",
+  "settings.computerUse.notInstalledToast":
+    "Computer Use プラグインはまだインストールされていません。先にプラグインストアから「Computer Use」をインストールしてから有効にしてください。",
+  "settings.webFetch": "Web 取得（WebFetch）",
+  "settings.webFetchDescription":
+    "エージェントが指定された URL の内容を読み取れるようにします。取得した内容は、処理用のプロンプトとともにモデルへ送信される場合があります。セキュリティのため、デフォルトではパブリックアドレスにのみアクセスでき、localhost とイントラネットのアドレスは次の設定で許可しない限り拒否されます。デフォルトではオフです。新しいセッションとアプリ再起動後に復元されたセッションに適用され、実行中のセッションは現在の設定を維持します。すでに開いている新しいタスクの下書きも以前の設定を維持します。新しいタスクを再度クリックして変更を適用してください。",
+  "settings.webFetchPrivateNetwork": "WebFetch によるこのマシンとイントラネットへのアクセスを許可",
+  "settings.webFetchPrivateNetworkDescription":
+    "WebFetch が localhost、*.local、ループバック、プライベートアドレス（127.0.0.1、10.x、172.16～31.x、192.168.x など）にアクセスできるようにします。イントラネットページの内容もモデルへ送信される場合があります。リンクローカルアドレス（169.254.x のクラウドメタデータアドレスを含む）と 0.0.0.0 などの予約アドレスはブロックされたままです。Web 取得が有効である必要があります。デフォルトではオフです。新しいセッションとアプリ再起動後に復元されたセッションに適用され、実行中のセッションは現在の設定を維持します。すでに開いている新しいタスクの下書きも以前の設定を維持します。新しいタスクを再度クリックして変更を適用してください。",
+  "settings.webSearch": "Web 検索（WebSearch）",
+  "settings.webSearchDescription":
+    "エージェントが、ネイティブ検索に対応するモデルプロバイダーを通じて Web を検索できるようにします。検索クエリはそのプロバイダーへ送信されます。この設定は、モデル設定で使用中のモデルがネイティブ Web 検索に対応していると指定されている場合にのみ有効になり、それ以外の場合オンにしても効果はありません。デフォルトではオフです。新しいセッションとアプリ再起動後に復元されたセッションに適用され、実行中のセッションは現在の設定を維持します。すでに開いている新しいタスクの下書きも以前の設定を維持します。新しいタスクを再度クリックして変更を適用してください。",
+  "settings.webTools.saveError": "設定は保存されませんでした",
+  "settings.managedSystemRole": "カスタムシステムロール",
+  "settings.managedSystemRoleDescription":
+    "有効にすると、このシステムロールを編集してプレビューできます。オフにしてもファイルは保持され、注入のみ停止します。保存してから新しい会話を開始してください。",
+  "settings.managedSystemRole.edit": "編集",
+  "settings.managedSystemRole.preview": "プレビュー",
+  "settings.managedSystemRole.save": "保存",
+  "settings.managedSystemRole.restore": "デフォルトに戻す",
+  "settings.managedSystemRole.editorLabel": "カスタムシステムロールのテキスト",
+  "settings.managedSystemRole.editorHint":
+    "~/.tcode/system-role.md を編集します。プレビューには現在の下書きが表示され、新しい会話では保存済みのテキストが使用されます。長いテキストはボックス内でスクロールします。",
+  "settings.managedSystemRole.preset.label": "プリセット",
+  "settings.managedSystemRole.preset.default": "デフォルト",
+  "settings.managedSystemRole.preset.unrestricted": "無制限",
+  "settings.managedSystemRole.preset.add": "プリセットを追加",
+  "settings.managedSystemRole.preset.saveNew": "プリセットとして保存",
+  "settings.managedSystemRole.preset.namePlaceholder": "プリセット名",
+  "settings.managedSystemRole.preset.delete": "プリセットを削除",
+  "settings.managedSystemRole.preset.added":
+    "プリセットを追加しました。保存すると、新しい会話でこのテキストを使用できます。",
+  "settings.managedSystemRole.preset.addFailed": "プリセットを追加できませんでした。",
+  "settings.managedSystemRole.preset.deleteFailed": "プリセットを削除できませんでした。",
+  "settings.managedSystemRole.preset.update": "プリセットを更新",
+  "settings.managedSystemRole.preset.updated":
+    "プリセットを更新しました。保存すると、新しい会話でこのテキストを使用できます。",
+  "settings.managedSystemRole.preset.updateFailed": "プリセットを更新できませんでした。",
+  "settings.managedSystemRole.discard.title": "未保存の変更を破棄しますか？",
+  "settings.managedSystemRole.discard.description":
+    "プリセットを切り替えるかデフォルトに戻すと、エディター内の未保存のテキストが失われます。",
+  "settings.managedSystemRole.discard.confirm": "破棄して続行",
+  "settings.managedSystemRole.discard.cancel": "編集を続ける",
+  "settings.managedSystemRole.dirtyHint": "未保存の変更",
+  "settings.managedSystemRole.previewEmpty": "空のテキストは注入されません。",
+  "settings.managedSystemRole.savedHint": "保存しました。新しい会話で反映されます。",
+  "settings.managedSystemRole.loadFailed": "カスタムシステムロールを読み込めませんでした。",
+  "settings.managedSystemRole.saveFailed": "カスタムシステムロールを保存できませんでした。",
+  "settings.windowsExplorerContextMenu": "エクスプローラーのコンテキストメニュー",
+  "settings.windowsExplorerContextMenuDescription":
+    "フォルダーとドライブの右クリックメニューに「TCode で開く」を追加します。一致するプロジェクトを開き、プロジェクトがない場合はフォルダー名のプロジェクトを作成します。Windows のみ対応で、オフにするとメニューが削除されます。",
+  "settings.windowsExplorerContextMenuEnableFailed":
+    "エクスプローラーのコンテキストメニューを有効にできませんでした: {reason}",
+  "settings.windowsExplorerContextMenuDisableFailed":
+    "エクスプローラーのコンテキストメニューを無効にできませんでした: {reason}",
+  "settings.windowsExplorerContextMenuUnsupported":
+    "この環境ではエクスプローラーのコンテキストメニューはサポートされていません",
+  "settings.composerTurnMetricsVisible": "生成指標を表示",
+  "settings.composerTurnMetricsVisibleDescription":
+    "このターンの最初のトークン遅延、デコード速度、出力トークン数をコンポーザーツールバーに表示します。",
+  "settings.composerTurnMetricsVisible.saveError": "設定は保存されませんでした",
+  "settings.configBackup.title": "設定のバックアップ",
+  "settings.configBackup.description":
+    "ポータブル設定とプロバイダーの API キーをパスフレーズで暗号化したアーカイブにまとめます。セッション、ワークスペースファイル、マシンのパスは含まれません。",
+  "settings.configBackup.passphrase": "パスフレーズ",
+  "settings.configBackup.passphraseDescription":
+    "同じパスフレーズでアーカイブを暗号化・復号します。{min} 文字以上で入力してください。",
+  "settings.configBackup.passphrasePlaceholder": "パスフレーズを入力",
+  "settings.configBackup.passphraseTooShort": "{min} 文字以上のパスフレーズを入力してください",
+  "settings.configBackup.error.decrypt":
+    "パスフレーズが正しくないか、バックアップファイルが破損しているため復号できません",
+  "settings.configBackup.error.invalidPackage":
+    "バックアップファイルの形式が無効か、サポートされていないバージョンのものです",
+  "settings.configBackup.local": "ローカルファイル",
+  "settings.configBackup.localDescription":
+    "暗号化されたアーカイブをファイルにエクスポートするか、インポートしてこのマシンのポータブル設定を上書きします。",
+  "settings.configBackup.export": "エクスポート",
+  "settings.configBackup.import": "インポート",
+  "settings.configBackup.exportDone": "暗号化されたバックアップをエクスポートしました",
+  "settings.configBackup.exportFailed": "エクスポートに失敗しました",
+  "settings.configBackup.importDone": "設定とプロバイダーを復元しました",
+  "settings.configBackup.importFailed": "インポートに失敗しました",
+  "settings.configBackup.importConfirmTitle": "インポートするとローカル設定が上書きされます",
+  "settings.configBackup.importConfirmDescription":
+    "アーカイブ内のポータブル設定と API キーが、このマシンの対応するフィールドを置き換えます。セッションとワークスペースのパスは変更されません。",
+  "settings.configBackup.unavailable": "このホストでは設定のバックアップを利用できません",
+  "settings.configBackup.webdavUrl": "WebDAV URL",
+  "settings.configBackup.webdavDescription":
+    "プライベートな NAS やクラウドの WebDAV フォルダー。アップロードされるファイルは同じ暗号化アーカイブです。",
+  "settings.configBackup.webdavUsername": "ユーザー名",
+  "settings.configBackup.webdavPassword": "パスワード",
+  "settings.configBackup.webdavPasswordDescription":
+    "パスワードはローカルの認証情報ストアに保存されます。バックアップアーカイブには書き込まれません。",
+  "settings.configBackup.webdavRemotePath": "リモートファイル名",
+  "settings.configBackup.webdavActions": "WebDAV",
+  "settings.configBackup.webdavSave": "接続を保存",
+  "settings.configBackup.webdavUpload": "アップロード",
+  "settings.configBackup.webdavDownload": "ダウンロードしてインポート",
+  "settings.configBackup.webdavSaved": "WebDAV 接続を保存しました",
+  "settings.configBackup.webdavSaveFailed": "WebDAV 接続を保存できませんでした",
+  "settings.configBackup.webdavUploadDone": "暗号化されたバックアップをアップロードしました",
+  "settings.configBackup.webdavUploadFailed": "WebDAV のアップロードに失敗しました",
+  "settings.configBackup.webdavDownloadFailed": "WebDAV のダウンロードに失敗しました",
+  "settings.configBackup.webdavOverwriteTitle": "リモートバックアップはすでに存在します",
+  "settings.configBackup.webdavOverwriteDescription": "サーバー上のファイルを上書きしますか？",
+  "settings.configBackup.webdavOverwrite": "上書き",
+  "settings.remoteSync.open": "同期",
+  "settings.remoteSync.preflighting": "リモートの書き込みアクセスを確認中…",
+  "settings.remoteSync.preflightTimeout":
+    "リモート書き込みの確認が {seconds} 秒後にタイムアウトしました。リモート接続を確認して再試行してください。",
+  "settings.remoteSync.preflightFailed": "リモートのターゲットに書き込めません: {path}。{error}",
+  "settings.mcp.remoteSync.title": "MCP サーバーをリモートターゲットに同期",
+  "settings.mcp.remoteSync.warningTitle": "MCP データと環境の利用可否",
+  "settings.mcp.remoteSync.warningDescription":
+    "同期では、ローカルのユーザー MCP サーバー設定がリモートホストにコピーされます。HTTP MCP の URL はコピーされ、ファイルシステム MCP のパスは選択したリモートワークスペース向けに書き換えられますが、依存データやシステム環境の機能をすべて保証することはできません。MCP サーバーがリモート環境、権限、不足している依存関係により利用できない場合は、リモートサーバーにインストールするか依存関係を追加してください。",
+  "settings.mcp.remoteSync.target": "ターゲット: {target}",
+  "settings.mcp.remoteSync.loading": "ローカル MCP サーバーを読み込み中…",
+  "settings.mcp.remoteSync.empty": "ローカルのユーザー MCP サーバーが見つかりません。",
+  "settings.mcp.remoteSync.filteredEmpty":
+    "ローカルのユーザー MCP サーバーはすべてリモートホストにすでに存在します。",
+  "settings.mcp.remoteSync.showExisting": "既存のリモート MCP サーバーを表示",
+  "settings.mcp.remoteSync.selectAll": "すべて選択",
+  "settings.mcp.remoteSync.start": "選択項目を同期",
+  "settings.mcp.remoteSync.syncing": "MCP サーバーを同期中…",
+  "settings.mcp.remoteSync.existing": "リモートに既存",
+  "settings.mcp.remoteSync.synced": "同期済み",
+  "settings.mcp.remoteSync.skipped": "スキップ",
+  "settings.mcp.remoteSync.failed": "失敗",
+  "settings.mcp.remoteSync.resultEmpty": "MCP の同期結果が返されませんでした。",
+  "settings.mcp.remoteSync.selectionCount": "{selected}/{total} 件選択",
+  "settings.mcp.remoteSync.noSelection":
+    "少なくとも 1 つの不足している MCP サーバーを選択してください。",
+  "settings.plugins.remoteSync.title": "プラグインをリモートターゲットに同期",
+  "settings.plugins.remoteSync.warningTitle": "リモート実行に関する注意",
+  "settings.plugins.remoteSync.warningDescription":
+    "同期したプラグインは、リモート環境でスキル、コマンド、フック、MCP サーバーを読み込んだり実行したりできます。マーケットプレイスのプラグインはリモートターゲットに再インストールされ、そのマーケットプレイスのソースへのリモートアクセスが必要です。",
+  "settings.plugins.remoteSync.target": "ターゲット: {target}",
+  "settings.plugins.remoteSync.loading": "ローカルプラグインを読み込み中…",
+  "settings.plugins.remoteSync.empty": "リモート同期に利用できるローカルプラグインはありません。",
+  "settings.plugins.remoteSync.filteredEmpty":
+    "ローカルプラグインはすべてリモートホストにすでに存在します。",
+  "settings.plugins.remoteSync.showExisting": "既存のリモートプラグインを表示",
+  "settings.plugins.remoteSync.selectAll": "すべて選択",
+  "settings.plugins.remoteSync.start": "選択項目を同期",
+  "settings.plugins.remoteSync.syncing": "プラグインを同期中…",
+  "settings.plugins.remoteSync.queued": "キュー待ち",
+  "settings.plugins.remoteSync.existing": "リモートに既存",
+  "settings.plugins.remoteSync.synced": "同期済み",
+  "settings.plugins.remoteSync.skipped": "スキップ",
+  "settings.plugins.remoteSync.failed": "失敗",
+  "settings.plugins.remoteSync.stopped": "停止",
+  "settings.plugins.remoteSync.stop": "同期を停止",
+  "settings.plugins.remoteSync.logTooltip": "同期ログ",
+  "settings.plugins.remoteSync.optionsSummary":
+    "オプション: {syncable} は同期を試行します。{manual} はリモートでの手動設定が必要です",
+  "settings.plugins.remoteSync.resultEmpty": "プラグインの同期結果が返されませんでした。",
+  "settings.plugins.remoteSync.selectionCount": "{selected}/{total} 件選択",
+  "settings.plugins.remoteSync.noSelection":
+    "少なくとも 1 つの不足しているプラグインを選択してください。",
+  "settings.mcp.appliesToNewTasks.title": "MCP の変更は新しいタスクにのみ適用されます",
+  "settings.mcp.appliesToNewTasks.description":
+    "既存のタスクは現在のツールを維持します。変更を使用するには新しいタスクを開始してください。",
+  "settings.mcp.toolDefinition.stat": "{toolCount} 個のツール · 約 {tokens} トークン",
+  "settings.mcp.toolBudget.summary":
+    "MCP ツール定義は約 {tokens} トークンを使用します（{serverCount} 個のサーバーから {toolCount} 個のツール）",
+  "settings.mcp.toolBudget.ratio":
+    "現在の会話モデルのコンテキストの約 {percent}%（{window} トークン）",
+  "settings.mcp.toolBudget.unmeasured":
+    "さらに {count} 個のサーバーは未計測です（未接続、またはツール一覧が取得されていません）",
+  "settings.mcp.toolBudget.warning":
+    "ツール定義がコンテキストの大部分を使用しています。今必要でない MCP サーバーやプラグインをオフにして、会話用の余裕を確保してください。",
+  "settings.mcp.toolBudget.threshold": "警告する割合",
+  "settings.mcp.toolBudget.thresholdAria": "ツール定義の占有率の警告しきい値（パーセント）",
+  "settings.plugins.store.ui.select": "プラグイン UI を選択",
+  "settings.mcp.trust.approved": "現在のワークスペース宣言は承認済み",
+  "settings.mcp.trust.review": "接続を確認",
+  "settings.mcp.trust.approve": "接続を承認",
+  "settings.mcp.trust.confirmTitle": "ワークスペースの MCP 接続を確認",
+  "settings.mcp.trust.reviewDescription":
+    "下の宣言とそのソースを確認してください。承認は現在のワークスペースにあるこの MCP 宣言にのみ適用され、フックは承認しません。",
+  "settings.mcp.trust.declarationChanged":
+    "MCP 宣言が変更されました。リストを更新して再度確認してください。",
+  "settings.mcp.trust.unavailable":
+    "このランタイムではワークスペース MCP の信頼確認を利用できません。",
+  "settings.mcp.failure.authentication_required":
+    "MCP サーバーは認証を要求しています（HTTP 401）。このサーバーのリクエストヘッダーにあるトークンが有効か確認してください。",
+  "settings.mcp.failure.access_denied":
+    "MCP サーバーがアクセスを拒否しました（HTTP 403）。現在のトークンに必要な権限があることを確認してください。",
+  "settings.plugins.scope.inheritedUser": "ユーザーデフォルトを継承",
+  "settings.plugins.scope.userDefault": "ユーザーデフォルト",
+  "settings.plugins.scope.workspaceOverride": "ワークスペースで上書き",
+  "settings.plugins.toggle.pending": "{plugin} を更新中…",
+  "settings.modelProvider.fetchModels": "モデルを取得",
+  "settings.modelProvider.fetchingModels": "モデルを取得中",
+  "settings.modelProvider.fetchModelsListed":
+    "リモートモデルが {count} 個見つかりました。追加するモデルを選択してください。",
+  "settings.modelProvider.fetchModelsDialogTitle": "追加するモデルを選択",
+  "settings.modelProvider.fetchModelsDialogDescription":
+    "リモートモデルが {total} 個見つかりました。{added} 個はすでにこのリストにあります。新しいモデルはデフォルトで未選択です。",
+  "settings.modelProvider.fetchModelsSearchPlaceholder": "モデル ID を検索",
+  "settings.modelProvider.fetchModelsSearchEmpty": "一致するモデルはありません",
+  "settings.modelProvider.fetchModelsSelectedCount": "新しいモデルを {count} 個選択済み",
+  "settings.modelProvider.fetchModelsSelectVisible": "表示項目を選択",
+  "settings.modelProvider.fetchModelsDeselectVisible": "表示項目の選択を解除",
+  "settings.modelProvider.fetchModelsAlreadyAdded": "追加済み",
+  "settings.modelProvider.fetchModelsConfirm": "{count} 個のモデルを追加",
+  "settings.modelProvider.fetchModelsSuccess": "{added} 個のモデルを追加しました",
+  "settings.modelProvider.fetchModelsEmpty": "追加する新しいモデルはありません",
+  "settings.modelProvider.fetchModelsFailure": "モデルの取得に失敗しました: {error}",
+  "settings.modelProvider.clearModels": "クリア",
+  "settings.modelProvider.clearModelsConfirmTitle": "すべてのモデルをクリアしますか？",
+  "settings.modelProvider.clearModelsConfirmDescription":
+    "このプロバイダーからすべてのモデルが削除されます。Base URL と API キーは保持されます。",
+  "settings.modelProvider.clearModelsConfirmAction": "クリア",
+  "settings.modelProvider.clearModelsSuccess": "モデル一覧をクリアしました",
+  "settings.modelProvider.reasoningLevelPreset.switch": "オン/オフ",
+  "settings.modelProvider.reasoningLevelPreset.three": "3 段階",
+  "settings.modelProvider.reasoningLevelPreset.intensity": "強度",
+  "settings.modelProvider.reasoningLevelPreset.full": "全範囲",
+  "settings.modelProvider.reasoningLevelPresetGroup": "一般的な組み合わせ",
+  "settings.modelProvider.reasoningLevelCustom": "カスタム",
+  "settings.modelProvider.reasoningMapWillWrite": "{fields} を書き込みます",
+  "settings.modelProvider.reasoningMapWillWriteAfterSelect":
+    "レベルを選択すると {fields} を書き込みます",
+  "settings.modelProvider.reasoningMapRecommended": "推奨マッピングを使用中",
+  "settings.modelProvider.reasoningMapCustom": "カスタムマッピングを使用中",
+  "settings.modelProvider.reasoningMapCustomize": "カスタムマッピング",
+  "settings.modelProvider.refreshed":
+    "モデル設定を再読み込みしました（Hub のモデル設定は自動的に同期されます）",
+  "settings.modelProvider.refreshFailed":
+    "モデル設定を再読み込みできませんでした。しばらくしてからもう一度お試しください",
+  "settings.modelProvider.testModel.error.endpoint": "エンドポイントに到達できませんでした",
+  "settings.skills.remoteSync.title": "スキルをリモートターゲットに同期",
+  "settings.skills.remoteSync.warningTitle": "スキルデータと環境の利用可否",
+  "settings.skills.remoteSync.warningDescription":
+    "同期ではローカルのユーザーレベルスキルをリモートホストへ移行しますが、依存データやシステム環境の機能をすべて保証することはできません。スキルがリモート環境、権限、不足している依存関係により利用できない場合は、リモートサーバーにインストールするか依存関係を追加してください。",
+  "settings.skills.remoteSync.target": "ターゲット: {target}",
+  "settings.skills.remoteSync.loading": "ローカルスキルを読み込み中…",
+  "settings.skills.remoteSync.empty": "ローカルのユーザースキルが見つかりません。",
+  "settings.skills.remoteSync.filteredEmpty":
+    "リモートにすでに存在するスキルのみ利用できます。「既存のリモートスキルを表示」を有効にすると確認できます。",
+  "settings.skills.remoteSync.showExisting": "既存のリモートスキルを表示",
+  "settings.skills.remoteSync.selectAll": "すべて選択",
+  "settings.skills.remoteSync.clearAll": "すべてクリア",
+  "settings.skills.remoteSync.start": "選択項目を同期",
+  "settings.skills.remoteSync.syncing": "スキルを同期中…",
+  "settings.skills.remoteSync.existing": "リモートに既存",
+  "settings.skills.remoteSync.expandDescription": "さらに表示",
+  "settings.skills.remoteSync.collapseDescription": "表示を減らす",
+  "settings.skills.remoteSync.synced": "同期済み",
+  "settings.skills.remoteSync.skipped": "スキップ",
+  "settings.skills.remoteSync.failed": "失敗",
+  "settings.skills.remoteSync.complete": "スキルの同期が完了しました。",
+  "settings.skills.remoteSync.selectionCount": "{selected}/{total} 件選択",
+  "settings.skills.remoteSync.noSelection":
+    "少なくとも 1 つの不足しているスキルを選択してください。",
+  "settings.skills.remoteSync.sizeLimit.selectedContent":
+    "同期に失敗しました: 選択したスキルには約 {actualSize} のコンテンツが含まれ、1 回の同期上限 {maxSize} を超えています。スキルをいくつか選択解除して再試行してください。リモートホストには何も書き込まれていません。",
+  "settings.skills.remoteSync.sizeLimit.archive":
+    "同期に失敗しました: 生成された同期アーカイブは約 {actualSize} で、1 回の同期上限 {maxSize} を超えています。スキルをいくつか選択解除して再試行してください。リモートホストには何も書き込まれていません。",
+  "settings.skills.remoteSync.sizeLimit.extractedContent":
+    "同期に失敗しました: 展開されたスキルコンテンツは約 {actualSize} で、リモートの上限 {maxSize} を超えています。スキルをいくつか選択解除して再試行してください。",
+  "settings.subagents.form.validation.nameReserved":
+    "この名前は組み込みサブエージェントで予約されています。別の名前を選択してください",
+  "settings.plugin.plugins.browse": "プラグインを参照",
+  "settings.plugins.store.subtitle":
+    "プラグインのスキル、コマンド、MCP サーバーで TCode を拡張します",
+  "settings.plugins.marketplace.installingElapsed": "インストール中… {seconds} 秒",
+  "settings.plugins.marketplace.installingHint":
+    "インストールするとプラグイン内のすべてのファイルがコピーされ検証されます。ファイルが多い場合は 1 分以上かかることがあります。再度クリックしないでください。",
+  "settings.modelFallback.title": "バックアップモデル",
+  "settings.modelFallback.description":
+    "現在のモデルがタイムアウト、レート制限、またはサーバーエラーを返した場合、この順序で同じターンを続行します。認証エラーとコンテンツ拒否は現在のモデルのままです。",
+  "settings.modelFallback.scope":
+    "プロジェクト「{project}」にのみ適用されます。プロジェクトごとに独自のリストがあります。",
+  "settings.modelFallback.empty": "バックアップモデルなし",
+  "settings.modelFallback.add": "バックアップモデルを追加",
+  "settings.modelFallback.remove": "削除",
+  "settings.modelFallback.moveUp": "上へ移動",
+  "settings.modelFallback.moveDown": "下へ移動",
+  "settings.modelFallback.saveError": "バックアップモデルを保存できませんでした",
+  "settings.modelFallback.workspaceMissing":
+    "バックアップモデルを選択する前にワークスペースを開いてください。",
+  "settings.promptEnhance.title": "プロンプト強化",
+  "settings.promptEnhance.enabled.label": "プロンプト強化を有効にする",
+  "settings.promptEnhance.enabled.description":
+    "オフにすると、コンポーザーに強化の入口が表示されなくなります",
+  "settings.promptEnhance.mode.label": "書き換えモード",
+  "settings.promptEnhance.mode.basic": "基本",
+  "settings.promptEnhance.mode.coding": "コーディングタスク",
+  "settings.promptEnhance.mode.creative": "クリエイティブ",
+  "settings.promptEnhance.context.label": "会話コンテキストを使用",
+  "settings.promptEnhance.context.rounds": "ラウンド",
+  "settings.promptEnhance.allowInlineReference.label": "下書き内のインライン参照の書き換えを許可",
+  "settings.promptEnhance.allowInlineReference.note": "インライン参照はプレーンテキストになります",
+  "settings.promptEnhance.channel.label": "モデルチャネル",
+  "settings.promptEnhance.channel.auto": "自動",
+  "settings.promptEnhance.channel.custom": "専用",
+  "settings.promptEnhance.channel.provider": "プロバイダー",
+  "settings.promptEnhance.channel.providerPlaceholder": "プロバイダーを選択",
+  "settings.promptEnhance.channel.model": "モデル",
+  "settings.promptEnhance.channel.modelPlaceholder": "モデルを選択",
+  "settings.promptEnhance.reasoning.label": "推論の強度",
+  "settings.promptEnhance.reasoning.note": "専用チャネルにのみ適用されます",
+  "settings.promptEnhance.reasoning.default": "デフォルト",
+  "settings.promptEnhance.reasoning.low": "低",
+  "settings.promptEnhance.reasoning.medium": "中",
+  "settings.promptEnhance.reasoning.high": "高",
+  "settings.promptEnhance.effective.label": "有効なチャネル",
+  "settings.promptEnhance.effective.followSelection": "選択したモデルと推論レベルに従います",
+  "settings.promptEnhance.effective.unresolved": "準備未完了",
+  "settings.promptEnhance.prompt.label": "現在のモードのプロンプト本文",
+  "settings.promptEnhance.prompt.show": "表示",
+  "settings.promptEnhance.prompt.hide": "非表示",
+  "settings.promptEnhance.reset": "デフォルトに戻す",
+  "settings.promptEnhance.saveError": "設定は保存されませんでした",
+  "settings.modelProvider.maxImages": "最大画像数",
+  "settings.modelProvider.maxImagesFixedHint":
+    "固定構成の場合、数をクリアするか無制限を選択すると上限が解除されます。各モデルリクエストには最大で指定した数の画像を含められます。",
+  "settings.modelProvider.maxImagesPreset": "画像の上限を選択",
+  "settings.modelProvider.maxImagesInherit": "デフォルトの上限を継承",
+  "settings.modelProvider.maxImagesUnlimited": "画像を無制限",
+  "settings.modelProvider.maxImagesCustom": "カスタム数",
+  "settings.modelProvider.maxImagesHint":
+    "デフォルトの上限を継承するには空欄のままにし、上限を解除するには無制限を選択してください。各モデルリクエストでまとめて送信する画像を制限します。",
+  "settings.computerUse.windowsToggleDescription":
+    "Computer Use、その MCP サーバーとスキルを有効にします。現在、Windows Helper は接続プロセスの ID チェックを省略しているため、他のローカルプロセスがこのコンピューターを操作できる可能性があります。組織のポリシーに従い、信頼できるマシンでのみ有効にしてください。",
+  "settings.computerUse.runtime.title": "現在、Computer Use を実行できません",
+  "settings.computerUse.runtime.recheck": "再確認",
+  "settings.computerUse.runtime.rechecking": "確認中…",
+  "settings.computerUse.runtime.reason.platform_unsupported":
+    "Computer Use プラグインは Windows x64 のみに対応しています。",
+  "settings.computerUse.runtime.reason.package_unavailable":
+    "プラグインのインストール済みファイルが欠落しているか読み取れません。「プラグイン」で Computer Use プラグインを再インストールしてください。",
+  "settings.computerUse.runtime.reason.package_invalid":
+    "プラグインのパッケージ構造が無効です。「プラグイン」で Computer Use プラグインを再インストールしてください。",
+  "settings.computerUse.runtime.reason.manifest_incompatible":
+    "プラグインのランタイムマニフェストがこのバージョンの TCode と互換性がありません。Computer Use プラグインを更新してください。",
+  "settings.computerUse.runtime.reason.client_version_unsupported":
+    "Computer Use プラグイン {pluginVersion} には TCode {minimumClientVersion} 以降が必要です。TCode を更新してください。",
+  "settings.computerUse.runtime.reason.electron_incompatible":
+    "Computer Use プラグイン {pluginVersion} は Electron {requiredElectronVersion} を対象としており、この TCode のデスクトップランタイムと互換性がありません。TCode またはプラグインを更新してください。",
+  "settings.computerUse.runtime.reason.integrity_failed":
+    "プラグインファイルが整合性チェックに失敗しました。破損または改変されている可能性があります。「プラグイン」で Computer Use プラグインを再インストールしてください。",
+  "settings.computerUse.runtime.reason.version_mismatch":
+    "登録されているプラグインバージョンがインストール済みパッケージと一致しません。「プラグイン」で Computer Use プラグインを再インストールしてください。",
+  "settings.computerUse.runtime.reason.unknown":
+    "プラグインのランタイムチェックに失敗しました。詳細はアプリケーションログを確認してください。",
+  "settings.outputStyles.title": "応答スタイル",
+  "settings.outputStyles.description":
+    "返信の表現、説明、構造を管理します。送信済みおよびキュー内のメッセージには、送信時に記録されたスタイルが適用されます。",
+  "settings.outputStyles.create": "スタイルを作成",
+  "settings.outputStyles.import": "Markdown をインポート",
+  "settings.outputStyles.default": "デフォルトスタイル",
+  "settings.outputStyles.defaultDescription":
+    "追加のスタイルプロンプトなしでデフォルトの応答動作を使用します。",
+  "settings.outputStyles.active": "現在のスタイル",
+  "settings.outputStyles.select": "このスタイルを使用",
+  "settings.outputStyles.edit": "スタイルを編集",
+  "settings.outputStyles.delete": "スタイルを削除",
+  "settings.outputStyles.deleteDescription":
+    "新しいメッセージはデフォルトスタイルに戻ります。送信済みおよびキュー内のメッセージには、記録済みの内容が適用されます。",
+  "settings.outputStyles.name": "名前",
+  "settings.outputStyles.summary": "説明",
+  "settings.outputStyles.content": "スタイルプロンプト",
+  "settings.outputStyles.cancel": "キャンセル",
+  "settings.outputStyles.save": "保存",
+  "settings.outputStyles.loading": "応答スタイルを読み込み中…",
+  "settings.outputStyles.failed":
+    "応答スタイルの操作を完了できませんでした。再試行するか、エラー詳細を確認してください。",
+  "settings.outputStyles.errorDetails": "エラー詳細",
+  "settings.outputStyles.retry": "スタイルを再読み込み",
+  "settings.pluginAutoRecommendation": "プラグインの自動推奨",
+  "settings.pluginAutoRecommendationDescription":
+    "エージェントが会話内でプラグインを探して推奨できるようにします。オフにしても、設定でプラグインをインストールできます。次のメッセージから適用されます。インストールには確認が必要です。",
+  "settings.pluginAutoRecommendationSaveError": "保存できませんでした。もう一度お試しください。",
+  "settings.plugins.store.extension.requiresUpdate": "より新しい TCode が必要です",
+  "settings.plugins.store.extension.incompatibleHint":
+    "このプラグインにはより新しいバージョンの TCode が必要です。TCode を更新してからインストールしてください。",
+  "settings.plugins.store.extension.title": "常駐コードを含む",
+  "settings.plugins.store.extension.description":
+    "有効にすると、プラグインの拡張コードが TCode 内で実行され続けます。",
+  "settings.plugins.store.extension.grantsTitle": "要求される権限",
+  "settings.plugins.store.extension.noGrants": "要求された権限はありません",
+  "settings.plugins.store.extension.consentNote":
+    "情報提供のみです。インストール後、権限ダイアログで許可した場合にのみ、プラグインはこれらの権限を使用できます。",
+  "settings.dataBaseDirMigrationCorrupt":
+    "データベースの整合性チェックに失敗しました。パスと元のファイルは変更されていません。",
+  "settings.dataBaseDirMigrationSymlink":
+    "ソースデータディレクトリにシンボリックリンクが含まれています。パスは変更されていません。移行するリンクを実際のファイルまたはフォルダーに置き換えてから、再試行してください。",
+  "settings.dataBaseDirMigrationUnverified":
+    "移行を検証できませんでした。パスは変更されていません。元のファイルを保持し、確認してから再試行するか、別のフォルダーを選択してください。",
+  "serviceFailure.pluginNotFound":
+    "プラグイン {pluginId} が見つかりません。先にプラグインストアからインストールしてから有効にしてください。",
+  "serviceFailure.unreachable":
+    "サービスに接続できませんでした。ネットワークを確認するか、管理者に TCode Hub サービスが稼働していることを確認してもらい、もう一度お試しください。",
+  "confirmDialog.taskArchiveTitle": "このタスクをアーカイブしますか？",
+  "confirmDialog.taskArchiveDescription":
+    "タスク「{taskTitle}」はアーカイブ一覧に移動しますが、後から復元できます。",
+  "confirmDialog.projectRemoveTitle": "このプロジェクトを削除しますか？",
+  "confirmDialog.projectRemoveDescription":
+    "プロジェクト「{projectName}」はサイドバーから削除されますが、ディスク上のファイルは変更されません。",
+  "login.apiKey.testing": "接続をテスト中",
+  "login.apiKey.error.auth": "API キーが無効か許可されていません。キーを確認してください。",
+  "login.apiKey.error.endpoint":
+    "エンドポイントに到達できませんでした。ネットワークまたはプロキシを確認するか、別のプロバイダーを選択してください。",
+  "login.apiKey.error.model":
+    "プロバイダーは応答しましたが、デフォルトモデルを利用できません。今はスキップし、設定でモデルを変更してください。",
+  "login.apiKey.error.other": "接続に失敗しました: {reason}",
+  "login.apiKey.error.unknown": "接続に失敗しました",
+  "login.custom.option": "カスタム（OpenAI 互換）",
+  "login.custom.baseUrlPlaceholder": "エンドポイント URL（例: http://192.168.1.10:8000/v1）",
+  "login.custom.apiKeyPlaceholder": "API キー（任意、認証なしの場合は空欄）",
+  "login.custom.modelPlaceholder": "モデル ID（例: Qwen3-32B）",
+  "login.custom.fetchModels": "モデル一覧を取得",
+  "login.custom.fetchingModels": "モデル一覧を取得中",
+  "login.custom.modelPickerPlaceholder": "エンドポイントが返したモデルから選択",
+  "login.custom.fetchEmpty":
+    "エンドポイントからモデルが返されませんでした。モデル ID を手動で入力してください。",
+  "login.custom.fetchError":
+    "モデル一覧の取得に失敗しました: {reason}。続行するにはモデル ID を手動で入力してください。",
+  "login.custom.error.emptyBaseUrl": "エンドポイント URL を入力してください。",
+  "login.custom.error.invalidBaseUrl":
+    "エンドポイント URL は http:// または https:// で始まる必要があります。",
+  "login.custom.error.emptyModel": "モデル ID を入力してください。",
+  "login.hubPresets.checking": "Hub から推奨モデル設定を読み込み中…",
+  "login.hubPresets.provisioning": "推奨設定からプロバイダーを作成し、接続をテスト中…",
+  "login.hubPresets.fallback": "Hub の推奨設定は使用されませんでした。手動で設定してください。",
+  "login.hubPresets.reason.timeout": "Hub への接続がタイムアウトしました。",
+  "login.hubPresets.reason.network":
+    "Hub に接続できませんでした。イントラネットのアドレスとネットワークを確認してください。",
+  "login.hubPresets.reason.httpError": "Hub がエラーを返しました（{detail}）。",
+  "login.hubPresets.reason.invalidResponse": "Hub が返した推奨設定の形式が不正です。",
+  "login.hubPresets.reason.provision": "プロバイダーの作成に失敗しました: {detail}",
+  "login.hubPresets.reason.auth":
+    "Hub が提供した API キーが無効か許可されていません。管理者に確認を依頼してください。",
+  "login.hubPresets.reason.endpoint":
+    "Hub に登録されたモデルエンドポイントに到達できませんでした。ネットワークを確認するか、管理者に問い合わせてください。",
+  "login.hubPresets.reason.model":
+    "モデルサービスは応答しましたが、Hub に登録されたデフォルトモデルを利用できません。管理者にモデル ID の確認を依頼してください。",
+  "login.hubPresets.reason.other": "接続に失敗しました: {reason}",
+  "login.hubPresets.reason.unknown": "接続に失敗しました。",
+  "browser.stopLoading": "読み込みを停止",
+  "sidePane.openTabDescription": "サイドペインで開くタブを選択してください。",
+  "browser.permission.mediaGrantScope":
+    "アクセスを許可すると、このサイトにカメラとマイクの両方の使用権限が付与されます。",
+  "browser.permission.midiSysex": "MIDI システムエクスクルーシブメッセージ",
+  "browser.permission.topLevelStorageAccess": "トップレベルサイトのストレージアクセス",
+  "browser.permission.saveFailed":
+    "サイト権限を保存できませんでした。このリクエストは拒否されました。ディスクの空き容量またはフォルダーの権限を確認して再試行してください。",
+  "login.copyright": "© 2026 TCode 無断転載を禁じます。",
+  "login.agreement.prefix": "サインインすると、以下に同意したものとみなされます:",
+  "login.agreement.conjunction": "および",
+  "login.agreement.terms": "利用規約",
+  "login.agreement.privacy": "プライバシーポリシー",
+  "login.singleLogin.browserButton": "ブラウザーでログイン",
+  "login.singleLogin.switchToGlobal": "グローバル版に切り替え",
+  "login.singleLogin.switchToDomestic": "中国版に切り替え",
+  "login.singleLogin.waiting": "ブラウザー認証を待機中…",
+  "login.credentialStore.title": "認証情報ストレージの復旧が必要です",
+  "login.credentialStore.description":
+    "認証情報ファイルが破損しています。バックアップして空の認証情報ストレージを作成できます。",
+  "login.credentialStore.restore": "認証情報をバックアップしてリセット",
+  "login.credentialStore.confirm":
+    "これにより、保存されているすべての認証情報がリセットされます。再度サインインし、API キー、ボット、MCP サービス、リモートアクセスを再設定する必要があります。元のファイルは検証済みのバックアップに保存されます。キャンセルすると元のファイルは変更されません。",
+  "login.credentialStore.done":
+    "元のファイルをバックアップし、空の認証情報ストレージを準備しました。再度サインインするには再読み込みしてください。",
+  "login.credentialStore.changed":
+    "認証情報ファイルが変更されました。何もリセットされていません。現在の状態を使用するには再読み込みしてください。",
+  "login.credentialStore.failed":
+    "復旧を完了または確認できませんでした。接続、利用可能なディスク容量、ファイルの権限を確認してから、再試行してください。",
+  "login.credentialStore.reload": "再読み込み",
+  "browser.recentVisits.title": "最近の閲覧履歴",
+  "browser.recentVisits.remove": "最近の閲覧履歴から削除",
+  "git.empty.noUpstreamTitle": "比較対象のアップストリームブランチがありません",
+  "git.empty.noUpstreamDescription":
+    "「ブランチのすべての変更」は現在のブランチとそのアップストリームブランチ（リモート）を比較します。アップストリームブランチが設定されていないため、表示する内容がありません。プッシュしてアップストリームを設定すると差分を確認できます。または別のソースに切り替えてください。",
+  "git.managedWorktree.name": "{repo} · {bucket}",
+  "git.managedWorktree.error.not-repository":
+    "プロジェクトフォルダーは Git リポジトリではありません",
+  "git.managedWorktree.error.invalid-start-ref": "選択した開始点が存在しません",
+  "git.managedWorktree.error.start-ref-missing-subdir":
+    "選択した開始点にプロジェクトフォルダーが含まれていません",
+  "git.managedWorktree.error.bucket-exhausted": "ワークツリーフォルダーを割り当てられませんでした",
+  "git.managedWorktree.error.worktree-dirty": "ワークツリーに未コミットの変更があります",
+  "git.managedWorktree.error.worktree-in-use": "タスクがこのワークツリーを使用しています",
+  "git.managedWorktree.error.not-managed":
+    "このフォルダーは TCode が管理するワークツリーではありません",
+  "git.managedWorktree.error.local-only": "ワークツリーはローカルプロジェクトでのみ利用できます",
+  "git.managedWorktree.error.git-failed": "Git 操作に失敗しました",
+  "git.managedWorktree.error.task-immovable":
+    "ワークツリーのタスクを別のプロジェクトへ移動できません",
+  "git.managedWorktree.error.generic": "ワークツリー操作に失敗しました",
+  "git.managedWorktree.toggle.label": "ワークツリー",
+  "git.managedWorktree.toggle.tooltip":
+    "新しいワークツリーで実行: ローカルのチェックアウトと並行して作業できる分離されたコピー",
+  "git.managedWorktree.ref.title": "新しいワークツリーの作成元",
+  "git.managedWorktree.ref.currentHead": "現在の HEAD（{ref}）",
+  "git.managedWorktree.ref.detached": "デタッチ · {sha}",
+  "git.managedWorktree.ref.localBranches": "ローカルブランチ",
+  "git.managedWorktree.ref.remoteBranches": "リモートブランチ",
+  "git.managedWorktree.ref.note":
+    "新しいワークツリーは選択したブランチから作成されます。ローカルブランチは変更されません。未コミットの変更は含まれません。",
+  "git.managedWorktree.creation.creating": "ワークツリーを作成中",
+  "git.managedWorktree.creation.startingSession": "タスクを開始中",
+  "git.managedWorktree.creation.failed": "ワークツリーのセットアップに失敗しました",
+  "git.managedWorktree.creation.forkTitle": "新しいワークツリーでフォーク",
+  "git.managedWorktree.creation.retry": "再試行",
+  "git.managedWorktree.creation.continueLocal": "ワークツリーを使用しない",
+  "git.managedWorktree.creation.dismiss": "閉じる",
+  "git.managedWorktree.creation.showOutput": "出力を表示",
+  "git.managedWorktree.creation.hideOutput": "出力を非表示",
+  "git.managedWorktree.creation.sidebarRow": "ワークツリーを作成中…",
+  "git.managedWorktree.created.title": "ワークツリーを作成しました",
+  "git.managedWorktree.error.slash-unsupported":
+    "ワークツリータスクの最初のメッセージにコマンドは使用できません",
+  "git.managedWorktree.error.copy-failed":
+    ".worktreeinclude に記載されたファイルをコピーできませんでした",
+  "git.managedWorktree.error.session-failed":
+    "ワークツリーは作成されましたが、タスクを開始できませんでした",
+  "git.managedWorktree.error.unsupported-agent":
+    "この Agent バージョンはワークツリーに対応していません",
+  "git.managedWorktree.error.carry-failed":
+    "未コミットの変更を新しいワークツリーへ引き継げませんでした",
+  "git.managedWorktree.error.session-close-failed":
+    "このワークツリーを使用するタスクをアンロードできませんでした。ワークツリーは保持されました。",
+  "git.managedWorktree.error.command-unconfirmed":
+    "タスクが開始したか確認できませんでした。何も削除されていません。しばらくしてから再試行してください。",
+  "git.managedWorktree.error.removing":
+    "このワークツリーは削除中です。しばらくしてから再試行してください。",
+  "git.managedWorktree.dialog.title": "ワークツリー",
+  "git.managedWorktree.dialog.description": "{project} 用に TCode が管理するワークツリー",
+  "git.managedWorktree.dialog.loadFailed": "ワークツリーを読み込めませんでした",
+  "git.managedWorktree.dialog.empty": "ワークツリーはまだありません",
+  "git.managedWorktree.dialog.detached": "デタッチ · {sha}",
+  "git.managedWorktree.dialog.dirty": "変更あり",
+  "git.managedWorktree.dialog.missing": "ディレクトリが見つかりません",
+  "git.managedWorktree.dialog.noTasks": "タスクなし",
+  "git.managedWorktree.dialog.openTask": "タスクを開く",
+  "git.managedWorktree.dialog.untitledTask": "無題のタスク",
+  "git.managedWorktree.dialog.archived": "アーカイブ済み",
+  "git.managedWorktree.dialog.delete": "ワークツリーを削除",
+  "git.managedWorktree.dialog.prune": "記録を削除",
+  "git.managedWorktree.dialog.pruneFailed": "記録を削除できませんでした",
+  "git.managedWorktree.dialog.openInEditorFailed": "{editor} で開けませんでした",
+  "git.managedWorktree.dialog.confirm.title": "ワークツリー {name} を削除しますか？",
+  "git.managedWorktree.dialog.confirm.directory": "ワークツリーディレクトリが削除されます。",
+  "git.managedWorktree.dialog.confirm.ignored":
+    "依存関係やビルド出力などの無視されたファイルも削除されます。",
+  "git.managedWorktree.dialog.confirm.tasks":
+    "使用するタスクは保持されますが、読み取り専用になります。",
+  "git.managedWorktree.dialog.error.dirty": "ワークツリーに未コミットの変更があります",
+  "git.managedWorktree.dialog.error.running": "タスクが実行中です",
+  "git.managedWorktree.dialog.error.terminal":
+    "先にこのディレクトリで実行中のターミナルを閉じてください",
+  "git.managedWorktree.dialog.confirm.discardChanges":
+    "このワークツリーには未コミットの変更があります。変更は破棄されます。",
+  "git.managedWorktree.dialog.error.creating": "このワークツリーはまだ作成中です",
+  "git.managedWorktree.dialog.error.generic": "ワークツリーを削除できませんでした",
+  "git.managedWorktree.dialog.error.tasks": "タスクがこのワークツリーを使用しています",
+  "git.managedWorktree.dialog.error.removing": "このワークツリーは削除中です",
+  "git.managedWorktree.dialog.error.sessionClose":
+    "このワークツリーを使用するタスクをアンロードできませんでした。ワークツリーは保持されました。",
+  "git.managedWorktree.error.unborn-head":
+    "このリポジトリにはコミットがありません。続行するには空の初回コミットを作成してください。ステージ済みのファイルはコミットされません。",
+  "git.managedWorktree.creation.initialize": "空のコミットを作成して続行",
+  "git.managedWorktree.error.source-offline":
+    "このプロジェクトをホストするデバイスが接続されていません。接続して再試行してください。",
+  "git.managedWorktree.manage.unsupportedDevice":
+    "このデバイスの TCode バージョンではワークツリーを管理できません。先にリモートサービスを更新してください。",
+  "git.managedWorktree.manage.summary.one": "{count} 個のワークツリー · 約 {size}",
+  "git.managedWorktree.manage.summaryCount.one": "{count} 個のワークツリー",
+  "git.managedWorktree.manage.nav": "ワークツリー",
+  "git.managedWorktree.manage.summary": "{count} 個のワークツリー · 約 {size}",
+  "git.managedWorktree.manage.summaryCount": "{count} 個のワークツリー",
+  "git.managedWorktree.manage.allProjects": "すべてのプロジェクト",
+  "git.managedWorktree.manage.projectFilter": "プロジェクトで絞り込み",
+  "git.managedWorktree.manage.unassigned": "プロジェクトなし",
+  "git.managedWorktree.manage.refresh": "更新",
+  "git.managedWorktree.manage.loadFailed": "ワークツリーを読み込めませんでした",
+  "git.managedWorktree.manage.empty": "ワークツリーはまだありません",
+  "git.managedWorktree.manage.emptyFiltered": "このプロジェクトにはワークツリーがありません",
+  "git.managedWorktree.manage.detached": "デタッチ @ {sha}",
+  "git.managedWorktree.manage.created": "作成: {time}",
+  "git.managedWorktree.manage.modified": "変更: {time}",
+  "git.managedWorktree.manage.measuring": "計算中…",
+  "git.managedWorktree.manage.sizeEstimate":
+    "ファイルサイズからの推定です。ハードリンクとコピーオンライトのファイルは二重に数えられる場合があります。",
+  "git.managedWorktree.manage.status.dirty": "変更あり",
+  "git.managedWorktree.manage.status.missing": "ディレクトリが見つかりません",
+  "git.managedWorktree.manage.status.sourceMissing": "ソースリポジトリが見つかりません",
+  "git.managedWorktree.manage.status.removalLeftover": "削除が完了していません",
+  "git.managedWorktree.manage.status.noTasks": "タスクなし",
+  "git.managedWorktree.manage.status.creating": "作成中",
+  "git.managedWorktree.manage.status.removing": "削除中",
+  "git.managedWorktree.manage.status.removeFailed": "削除に失敗しました",
+  "git.managedWorktree.manage.openTask": "タスクを開く",
+  "git.managedWorktree.manage.untitledTask": "無題のタスク",
+  "git.managedWorktree.manage.archived": "アーカイブ済み",
+  "git.managedWorktree.manage.more": "その他の操作",
+  "git.managedWorktree.manage.delete": "削除",
+  "git.managedWorktree.manage.prune": "記録を削除",
+  "git.managedWorktree.manage.pruneFailed": "記録を削除できませんでした",
+  "git.managedWorktree.manage.openInEditorFailed": "{editor} で開けませんでした",
+  "git.managedWorktree.manage.confirm.title": "ワークツリー {name} を削除しますか？",
+  "git.managedWorktree.manage.confirm.directory": "ワークツリーディレクトリが削除されます。",
+  "git.managedWorktree.manage.confirm.ignored":
+    "依存関係やビルド出力などの無視されたファイルも削除されます。",
+  "git.managedWorktree.manage.confirm.tasks":
+    "使用するタスクは保持されますが、読み取り専用になります。",
+  "git.managedWorktree.manage.confirm.discardChanges":
+    "未コミットの変更と未追跡ファイルは完全に削除されます。TCode では復元できません。",
+  "git.managedWorktree.manage.confirm.sourceMissing":
+    "ソースリポジトリが存在しないため、未コミットの変更を確認できません。この操作は元に戻せません。",
+  "git.managedWorktree.manage.confirm.removalLeftover":
+    "前回の削除が完了しませんでした。残っているフォルダーが削除されます。",
+  "git.managedWorktree.manage.confirm.background":
+    "削除はバックグラウンドで実行されます。作業を続けられます。",
+  "git.managedWorktree.manage.error.dirty": "ワークツリーに未コミットの変更があります",
+  "git.managedWorktree.manage.error.running": "タスクが実行中です",
+  "git.managedWorktree.manage.error.terminal":
+    "先にこのディレクトリで実行中のターミナルを閉じてください",
+  "git.managedWorktree.manage.error.creating": "このワークツリーはまだ作成中です",
+  "git.managedWorktree.manage.error.generic": "ワークツリーを削除できませんでした",
+  "git.managedWorktree.manage.error.tasks": "タスクがこのワークツリーを使用しています",
+  "git.managedWorktree.manage.error.removing": "このワークツリーは削除中です",
+  "git.managedWorktree.manage.error.sessionClose":
+    "このワークツリーを使用するタスクをアンロードできませんでした。ワークツリーは保持されました。",
+  "codeViewer.refreshFileMissing":
+    "更新に失敗しました: ファイルが存在しません。更新前の内容を表示しています。",
+  "codeViewer.refreshFailed": "更新に失敗しました。更新前の内容を表示しています: {reason}",
+  "windowHost.exited.title": "ローカルサービスが停止しました",
+  "windowHost.exited.description":
+    "このウィンドウのローカルサービスが予期せず終了しました（終了コード {exitCode}）。このウィンドウで実行中のタスクは続行できず、新しいタスクも開始できません。再起動するとこのウィンドウが再読み込みされ、未送信の入力が失われる場合があります。",
+  "windowHost.exited.unknownExitCode": "不明",
+  "windowHost.exited.restart": "ローカルサービスを再起動",
+  "windowHost.exited.dismiss": "閉じる",
+  "workspace.addNewWorkspace": "新しいワークスペースを追加",
+  "workspace.startFromScratch": "最初から開始",
+  "workspace.noActiveForNewTask":
+    "利用できるワークスペースがまだありません。先にワークスペースを開いてください。",
+  "workspaceSidebar.noConversations": "タスクはまだありません",
+  "workspaceSidebar.noProjects": "開いているプロジェクトはありません",
+  "workspaceSidebar.viewByWorkspace": "プロジェクト別",
+  "workspaceSidebar.organizeChronologicalList": "タイムライン",
+  "workspaceSidebar.expandAllGroups": "すべて展開",
+  "workspaceSidebar.collapseAllGroups": "すべて折りたたむ",
+  "workspaceSidebar.searchTasks": "タスクを検索",
+  "workspaceSidebar.searchTasksPlaceholder": "タスクを検索...",
+  "workspaceSidebar.searchArchivedTasksPlaceholder": "アーカイブ済みタスクを検索...",
+  "workspaceSidebar.closeTaskSearch": "タスク検索を閉じる",
+  "workspaceSidebar.remove": "削除",
+  "workspaceSidebar.removeRunningWorkspace.title": "実行中のプロジェクトを削除しますか？",
+  "workspaceSidebar.removeRunningWorkspace.description":
+    "このプロジェクトには実行中のチャットまたは Agent がまだあります。削除すると関連するランタイム状態が停止・解放されますが、タスク履歴は削除されません。",
+  "workspaceSidebar.removeRunningWorkspace.confirm": "削除して停止",
+  "workspaceSidebar.windowsReservedNameRisk":
+    "プロジェクトは削除されましたが、{count} 個の Windows 予約名に該当するファイルを検出しました。後でフォルダーを削除または名前変更する際に影響する可能性があります: {path}",
+  "workspaceSidebar.empty":
+    "ワークスペースはまだありません。開始するにはワークスペースを開いてください。",
+  "workspaceSidebar.showSidebar": "サイドバーを切り替え",
+  "workspaceSidebar.hideSidebar": "サイドバーを切り替え",
+  "workspaceSidebar.toggleArchivedTasks": "アーカイブ済み",
+  "workspaceSidebar.sshConnectionTitle": "SSH 接続",
+  "workspaceSidebar.sshConnectionAlias": "エイリアス",
+  "workspaceSidebar.sshConnectionHost": "ホスト",
+  "workspaceSidebar.sshConnectionPath": "パス",
+  "ssh.validation.required": "ホストとユーザー名は必須です",
+  "remote.step.kind": "方法を選択",
+  "remote.step.settings": "設定を入力",
+  "remote.step.connecting": "接続中",
+  "remote.kindStepTitle": "方法を選択",
+  "remote.kindStepDescription":
+    "このワークスペースへのアクセス方法を選択し、対応する接続設定に進んでください。",
+  "remote.settingsStepDescription":
+    "{method} 接続に必要な詳細を入力して、リモートセッションを準備します。",
+  "remote.history.search": "ホスト、ユーザー、コンテナー、フォルダーを検索",
+  "remote.history.open": "開く",
+  "remote.history.reconnect": "再接続",
+  "remote.title": "リモート環境に接続",
+  "remote.description":
+    "SSH、サーバー、WSL、Docker 経由でリモートワークスペースに接続し、現在のウィンドウでディレクトリを選択します。",
+  "remote.step.connect": "接続",
+  "remote.step.selectDirectory": "ディレクトリを選択",
+  "remote.kind.ssh.wizardDescription": "リモートホスト",
+  "remote.kind.wsl.wizardDescription": "Linux 用 Windows サブシステム",
+  "remote.kind.docker.wizardDescription": "ローカルコンテナー",
+  "remote.success": "接続しました。続行するディレクトリを選択してください。",
+  "wsl.description":
+    "デフォルトのディストリビューションに接続するか、このデバイスにインストールされた特定のディストリビューションを選択します。",
+  "docker.description": "docker exec と docker cp を使用してローカルコンテナーに接続します。",
+  "remote.kind.server.wizardDescription": "実行中の TCode サービス",
+  "remote.error.sourceServerUpdateInProgress.reason":
+    "この接続は開始されませんでした。更新の完了後に再試行してください。",
+  "remote.error.sourceServerUpdateInProgress": "リモートデバイスはリモートサービスを更新中です",
+  "remote.error.verifyFailed": "リモートファイルの検証に失敗しました",
+  "remote.error.extractFailed": "リモートでの展開に失敗しました",
+  "remote.error.restartFailed": "リモートサービスの再起動に失敗しました",
+  "remote.runningTask.worktreeCreating": "新しいワークツリーでタスクを開始中",
+  "remote.runningTask.worktreeRemoving": "ワークツリーを削除中",
+  "workspace.context.pendingSyncChanges": "同期待ち",
+  "workspace.context.noUpstream": "アップストリームブランチなし",
+  "workspace.context.commitPush": "コミットしてプッシュ",
+  "taskList.newTask": "新しいタスク",
+  "taskList.syncingRemoteWorkspaces": "リモートタスクを読み込み中…",
+  "taskList.recentSection": "最近",
+  "taskList.delete": "タスクを削除",
+  "taskList.archiveLocal": "ローカルタスクをアーカイブ",
+  "taskList.archiveRemote": "リモートタスクをアーカイブ",
+  "taskList.openInSplitPane": "分割ビューで開く",
+  "v4Pane.splitRight": "右に分割",
+  "v4Pane.splitRightTitle": "右に新しいペインを分割（新しいセッション）",
+  "v4Pane.splitDown": "下に分割",
+  "v4Pane.splitDownTitle": "下に新しいペインを分割（新しいセッション）",
+  "taskList.resume": "再開",
+  "taskList.status.streaming": "実行中",
+  "taskList.status.restoring": "復元中",
+  "taskList.status.ready": "準備完了",
+  "taskList.status.completed": "完了",
+  "taskList.status.failed": "失敗",
+  "taskList.status.notReady": "未準備",
+  "onboarding.dialog.title": "TCode へようこそ",
+  "onboarding.dialog.description": "最初のセッションの開始方法を選択してください。",
+  "onboarding.welcome.eyebrow": "初回セットアップ",
+  "onboarding.welcome.title": "TCode へようこそ",
+  "onboarding.welcome.start": "TCode を開始",
+  "onboarding.welcome.migrate": "移行ガイド",
+  "onboarding.welcome.helper":
+    "既存のツール設定を今すぐインポートするか、スキップして後から設定で続行できます。",
+  "tcode.error.IMAGE_COUNT_LIMIT_EXCEEDED":
+    "画像数がこのモデルの現在の上限を超えています。画像をいくつか削除して再試行してください。下書きと会話は保持されます。",
+  "feedback.channelTip": "Tongxun のフィードバックチャネルからご意見をお送りください",
+  "tcode.error.providerBusiness.3007":
+    "リクエストがゲートウェイの安全チェックで拒否されました。しばらくしてから再試行するか、サポートに問い合わせてください。",
+  "tcode.error.modelSuspiciousEmpty":
+    "モデルから内容が返されませんでした（トークン切れやプランの問題が原因の場合が多いです）。再度送信してください。",
+  "resourceManager.mcpSessions.title": "セッション別の MCP 使用状況",
+  "resourceManager.mcpSessions.summary":
+    "{sessionCount} 個のセッションが {processCount} 個の MCP プロセスを保持、合計 {memory}",
+  "resourceManager.mcpSessions.session": "セッション {id}",
+  "resourceManager.mcpSessions.shared": "{count} 個のセッションで共有",
+  "resourceManager.mcpSessions.unowned": "どのセッションにも保持されていません",
+  "resourceManager.mcpSessions.rowUsage": "{processCount} 個のプロセス · {memory}",
+  "resourceManager.mcpSessions.policy":
+    "リサイクル: サブスクライバーもバックグラウンドタスクもないセッションは、{idleMinutes} 分間アイドル状態が続くと MCP プロセスとともにリサイクルされます。常駐セッション数が {highWater} を超えると、最も長く使われていないセッションから {target} までリサイクルされます。",
+  "webRemoteControl.mobileHome.title": "TCode リモートコントロール",
+  "webRemoteControl.mobileHome.connected": "このデスクトップウィンドウに接続中",
+  "webRemoteControl.mobileHome.notice":
+    "この接続では、このデバイスで現在開いているプロジェクト、タスク、セッションを表示できます。QR コードの有効期限が切れた場合は、デスクトップに戻って再度接続してください。",
+  "webRemoteControl.mobileHome.sectionTitle": "このデバイスのワークスペースとタスク",
+  "webRemoteControl.mobileHome.summary":
+    "{workspaceCount} 個のワークスペース · {taskCount} 個のタスク",
+  "webRemoteControl.mobileHome.collapseAll": "すべてのワークスペースを折りたたむ",
+  "webRemoteControl.mobileHome.organize": "タスクを整理",
+  "webRemoteControl.mobileHome.organizeByWorkspace": "ワークスペース別",
+  "webRemoteControl.mobileHome.organizeByTimeline": "タイムライン",
+  "webRemoteControl.mobileHome.sortBy": "並び替え",
+  "webRemoteControl.mobileHome.sortByCreated": "作成日時",
+  "webRemoteControl.mobileHome.sortByUpdated": "更新日時",
+  "webRemoteControl.mobileHome.refresh": "ワークスペースとタスクを更新",
+  "webRemoteControl.mobileHome.workspaceKind.local": "ローカル",
+  "webRemoteControl.mobileHome.workspaceKind.conversation": "会話",
+  "webRemoteControl.mobileHome.workspaceKind.remote": "リモート",
+  "webRemoteControl.mobileHome.disconnected": "切断済み",
+  "webRemoteControl.mobileHome.reconnect": "再接続",
+  "webRemoteControl.mobileHome.reconnecting": "再接続中",
+  "webRemoteControl.mobileHome.updatedAt": "更新: {time}",
+  "webRemoteControl.mobileHome.taskCount": "{count} 個のタスク",
+  "webRemoteControl.mobileHome.workspaceEmpty": "このワークスペースにはタスクがありません",
+  "taskList.newTask.claude": "Claude CLI",
+  "taskList.newTask.opencode": "OpenCode CLI",
+  "taskList.newTask.gemini": "Gemini CLI",
+  "taskList.newTask.codex": "Codex CLI",
+  "taskList.selectProvider": "エージェントを選択",
+  "imageEditor.eraser": "消しゴム",
+  "projectManagement.data.operationRunning":
+    "別の操作がこのデータを使用しています。しばらくしてから再試行してください。",
+  "projectManagement.data.memoryRunning":
+    "このディレクトリ内のセッションが実行中です。データは保持されました。終了後に再試行してください。",
+  "projectManagement.data.sessionRunning":
+    "実行中のセッションは保持されました。終了後に再試行してください。",
+  "projectManagement.data.sessionReferenced":
+    "他のセッションから参照されているデータは保持されました。",
+  "projectManagement.data.unavailable":
+    "プロジェクトデータを利用できません。再試行し、所有デバイスのバージョンを確認してください。",
+  "projectManagement.data.deleteFailed":
+    "一部のデータを削除できませんでした。再試行用の記録は保持されました。",
+  "remoteSync.direction.toRemote": "ローカル → リモート",
+  "remoteSync.direction.toLocal": "リモート → ローカル",
+  "remoteSync.targets.empty":
+    "リモート接続はまだありません。先に SSH、WSL、Docker のワークスペースを接続してください。",
+  "remoteSync.targets.loadFailed": "同期記録を読み込めませんでした。",
+  "remoteSync.targets.offline": "オフライン",
+  "remoteSync.result.success": "前回の同期は成功しました",
+  "remoteSync.result.partial": "前回の同期は一部成功しました",
+  "remoteSync.result.failed": "前回の同期に失敗しました",
+  "remoteSync.providers.unavailable": "このクライアントはモデル同期の状態を読み取れません。",
+  "remoteSync.column.local": "ソース",
+  "remoteSync.column.remote": "ターゲット",
+  "imageEditor.addedToChat": "追加しました。送信前に削除できます。",
+  "imageEditor.unsavedTitle": "描画はまだ追加されていません",
+  "imageEditor.unsavedDescription": "編集した画像をチャットに追加しますか？",
+  "imageEditor.keepEditing": "編集を続ける",
+  "imageEditor.discard": "変更を破棄",
+  "taskList.managedWorktreeLabel": "ワークツリータスク",
+  "archives.checking": "確認中…",
+  "archives.checkingProgress": "セッションを確認中: {completed}/{total}…",
+  "archives.checkingDescription":
+    "この確認中は何も削除されません。いつでもキャンセルして以降の確認を停止できます。",
+  "archives.deleteCount": "{count} 個のセッションを完全に削除",
+  "archives.willDelete": "削除対象",
+  "archives.willKeep": "保持対象",
+  "archives.cannotDelete": "現在削除できません",
+  "archives.none": "なし",
+  "archives.deleteItem":
+    "「{title}」: 会話、所有する子セッション {children} 個、入力履歴とインデックス、非公開の添付ファイルまたは実行記録ファイル {files} 個",
+  "archives.keepFork": "独立したフォーク: 「{title}」（元の会話内容を含む場合があります）",
+  "archives.keepAttachment":
+    "添付ファイル {name}: {referrers} から参照されているため、ファイルは保持されます",
+  "archives.previousReference": "以前に確認された会話",
+  "archives.keepShares": "公開済みの共有リンクと共有コピーは変更されず、引き続きアクセスできます。",
+  "archives.keepExternal":
+    "ワークスペースファイル、Git/ワークツリー、ディレクトリレベルのメモリとチェックポイント、エクスポート、バックアップ、アプリケーションログはこの削除の対象外です。",
+  "archives.resumeDeletion": "「{title}」: 前回の完全削除を完了",
+  "archives.incomplete":
+    "削除が完了したことを確認できませんでした。再試行してください。削除された内容は復元できません。",
+  "archives.reason.running":
+    "処理またはキュー内の入力が保留中です。先にタスクを停止し、キューを解決してください。",
+  "archives.reason.in-use":
+    "別のプロセスがこのセッションを使用しています。そのプロセスで閉じてから再試行してください。",
+  "archives.reason.not-found":
+    "元のセッションデータが見つかりませんでした。何も削除されていません。",
+  "archives.reason.not-archived":
+    "このセッションはアーカイブされていません。何も削除されていません。",
+  "archives.reason.changed": "削除範囲が変更されました。もう一度確認して確定してください。",
+  "archives.reason.unavailable":
+    "安全に検査または削除できません。ホストが利用できない、バージョンが非対応、または読み取りに失敗しました。問題を解決して再試行してください。",
+  "archives.deleteFiltered": "絞り込み結果を完全に削除",
+  "archives.deletedResult":
+    "「{title}」を完全に削除しました。参照されていた添付ファイル {count} 個は保持しました。",
+  "archives.localDevice": "このデバイス",
+  "plugin.discovery.confirmTitle": "公式プラグインの推奨",
+  "plugin.discovery.official": "TCode 公式マーケットプレイス",
+  "plugin.discovery.workspaceEnable": "このプラグインを現在のワークスペースで有効にします。",
+  "plugin.discovery.userInstall":
+    "インストールされたプラグインはこのユーザー用に保存されます。設定や認証が追加で必要な場合があります。",
+  "plugin.discovery.responseFailed": "選択内容を送信できませんでした。もう一度お試しください。",
+  "plugin.discovery.skip": "スキップ",
+  "plugin.discovery.install": "インストール",
+  "plugin.discovery.enable": "有効にする",
+  "quickPick.command.reloadExtensions": "拡張機能を再読み込み",
+  "quickPick.command.openExtensionLogs": "拡張機能のログを開く",
+  "conversation.fromSession": "セッション {name} から",
+  "conversation.fromSession.open": "このセッションを開く",
+  "updateDialog.backgroundDownload": "バックグラウンドでダウンロード",
+  "archives.reason.identity-mismatch":
+    "このセッションがこのデバイスとプロジェクトに属することを確認できませんでした。履歴は削除されていません。",
+  "extensions.logs.title": "拡張機能のログ",
+  "extensions.logs.launcherDescription": "拡張機能と拡張機能ホストのリアルタイムログを表示します。",
+  "extensions.logs.sourceFilter": "ソースで絞り込み",
+  "extensions.logs.levelFilter": "レベルで絞り込み",
+  "extensions.logs.source.all": "すべてのソース",
+  "extensions.logs.source.host": "拡張機能ホスト",
+  "extensions.logs.level.all": "すべてのレベル",
+  "extensions.logs.level.warn": "警告とエラー",
+  "extensions.logs.level.error": "エラーのみ",
+  "extensions.logs.autoScroll": "末尾まで自動スクロール",
+  "extensions.logs.copy": "ログをコピー",
+  "extensions.logs.copied": "ログ行をコピーしました: {count}",
+  "extensions.logs.copyFailed": "コピーに失敗しました: {error}",
+  "extensions.logs.clear": "表示をクリア",
+  "extensions.logs.loading": "ログを読み込み中…",
+  "extensions.logs.empty": "ログはまだありません",
+  "extensions.logs.noMatch": "フィルターに一致するログはありません",
+  "extensions.launcher.title": "拡張機能",
+  "extensions.launcher.stopped": "拡張機能が停止しました",
+  "extensions.launcher.stoppedDescription":
+    "クラッシュやハングが繰り返されたため、再起動を停止しました。",
+  "extensions.launcher.reload": "再読み込み",
+  "extensions.nav.stopped": "停止",
+  "extensions.nav.badge.count": "{count} 件未読",
+  "extensions.nav.badge.dot": "新しいアクティビティ",
+  "extensions.notifications.title": "{plugin}: {title}",
+  "extensions.state.failed": "有効化に失敗しました",
+  "extensions.state.invalid": "無効なマニフェスト",
+  "extensions.state.incompatible": "互換性のないバージョン",
+  "extensions.state.reasonWithPath": "{path}: {reason}",
+  "extensions.mention.denied": "プラグインのツール呼び出しは拒否されました",
+  "extensions.mention.failed": "候補を読み込めませんでした",
+  "extensions.view.title": "拡張機能ビュー",
+  "extensions.view.loading": "拡張機能ビューを読み込み中…",
+  "extensions.view.hostNotRunning":
+    "拡張機能は実行されていません。復旧するとビューが再び開きます。",
+  "extensions.view.unavailable": "この拡張機能ビューは現在利用できません。",
+  "extensions.view.unsupported": "ここでは拡張機能ビューはサポートされていません。",
+  "extensions.view.failed": "拡張機能ビューの読み込みに失敗しました: {reason}",
+  "extensions.grants.needsConsent": "権限が必要です",
+  "extensions.grants.grant": "許可",
+  "extensions.grants.tier.sessions.read": "セッションを読み取る",
+  "extensions.grants.tier.sessions.write": "セッションを読み取り、変更する",
+  "extensions.grants.tier.sessions.fullAccess": "セッションを読み取り、変更する（フルアクセス）",
+  "extensions.grants.tier.notifications": "システム通知を送信",
+  "extensions.grants.dialog.titleRead": "「{plugin}」にセッションの読み取りを許可しますか？",
+  "extensions.grants.dialog.titleWrite": "「{plugin}」にセッションの読み取りと変更を許可しますか？",
+  "extensions.grants.dialog.titleNotifications": "「{plugin}」にシステム通知の送信を許可しますか？",
+  "extensions.grants.dialog.notificationsBody":
+    "システム通知: プラグインは、ウィンドウがバックグラウンドにあるときに、タイトルの前にプラグイン名を付けてシステム通知を表示できます。最大で 1 分に 1 回、1 日 20 回までです。プラグイン詳細ページでオフにできます。設定でシステム通知がオフの場合、何も表示されません。",
+  "extensions.grants.dialog.body":
+    "拡張機能コードは他の拡張機能と同じプロセスで実行され、相互に分離されていません。有効な拡張機能は技術的にはここで許可された権限を使用できます。信頼できるプラグインのみを有効にしてください。\n\n読み取り: ツール出力を含むすべてのセッションのタイトル、状態、会話全体。書き込み: このコンピューター上の任意のセッションの作成、フォーク、メッセージ送信、中断、名前変更、オープン、アーカイブ、ピン留め。対象セッションがフルアクセスモードで実行されている場合、プラグインからのメッセージにより Agent が直接ツールを実行します。\n\nプラグインのプロジェクト内のセッション: プラグインはツール呼び出しの承認または拒否、Agent の質問への回答、権限モードの切り替えも行えます。\n\nプラグインが開始した操作にはソースが表示され、監査ログに書き込まれます。",
+  "extensions.grants.dialog.fullAccessBody":
+    "フルアクセス: プラグインはそのプロジェクト内のセッションをフルアクセスに切り替えられるため、Agent は確認なしでファイルの読み書き、コマンド実行、ネットワーク利用を行えます。信頼できるプラグインにのみ許可してください。",
+  "extensions.grants.grantedToast": "「{plugin}」を許可しました",
+  "extensions.grants.revokedToast": "「{plugin}」の権限を取り消しました",
+  "extensions.grants.failedToast": "拡張機能の権限を更新できませんでした",
+  "extensions.grants.holder": "「{plugin}」（{tiers}）",
+  "extensions.grants.enable.title": "「{plugin}」を有効にしますか？",
+  "extensions.grants.enable.body":
+    "拡張機能はすでにセッション権限を保持しています: {holders}。\n\n拡張機能コードは他の拡張機能と同じプロセスで実行され、相互に分離されていません。「{plugin}」を有効にすると、そのコードもこれらの権限を使用できます。信頼できるプラグインのみを有効にしてください。",
+  "extensions.grants.enable.bodyUnknown":
+    "許可されたセッション権限を確認できませんでした。\n\n拡張機能コードは他の拡張機能と同じプロセスで実行され、相互に分離されていません。「{plugin}」を有効にすると、そのコードは任意の拡張機能に許可されたあらゆる権限を使用できます。信頼できるプラグインのみを有効にしてください。",
+  "extensions.grants.enable.confirm": "有効にする",
+  "extensions.activation.needsConfirmation": "確認が必要です",
+  "extensions.activation.description":
+    "新しくインストールされた拡張機能コードはまだ実行されていません",
+  "extensions.activation.review": "確認",
+  "extensions.activation.dialog.title": "「{plugin}」の拡張機能コードを有効化しますか？",
+  "extensions.activation.dialog.body":
+    "拡張機能はすでにセッション権限を保持しています: {holders}。\n\n「{plugin}」はプラグインストアからインストールされたばかりです。拡張機能コードが含まれていますが、まだ実行されていません。拡張機能コードは他の拡張機能と同じプロセスで実行され、相互に分離されていません。有効化すると、そのコードもこれらの権限を使用できます。信頼できるプラグインのみを有効化してください。\n\n無効のままにすると、プラグインのスキルと MCP は引き続き利用できます。",
+  "extensions.activation.dialog.bodyUnknown":
+    "許可されたセッション権限を確認できませんでした。\n\n「{plugin}」はプラグインストアからインストールされたばかりです。拡張機能コードが含まれていますが、まだ実行されていません。拡張機能コードは他の拡張機能と同じプロセスで実行され、相互に分離されていません。有効化すると、そのコードは任意の拡張機能に許可されたあらゆる権限を使用できます。信頼できるプラグインのみを有効化してください。\n\n無効のままにすると、プラグインのスキルと MCP は引き続き利用できます。",
+  "extensions.activation.allow": "有効化",
+  "extensions.activation.decline": "無効のままにする",
+  "extensions.activation.allowedToast": "「{plugin}」を有効化しました",
+  "extensions.activation.declinedToast":
+    "「{plugin}」の拡張機能コードは実行されません。有効化するには、設定でプラグインを無効にしてから再度有効にしてください。",
+  "extensions.activation.failedToast": "拡張機能を更新できませんでした",
+  "extensions.permissions.title": "権限",
+  "extensions.permissions.status.granted": "許可済み",
+  "extensions.permissions.status.inactive": "許可済み（プラグイン無効）",
+  "extensions.permissions.revoke": "取り消す",
+  "extensions.permissions.note": "有効な拡張機能は技術的にはこれらの権限を使用できます。",
+  "extensions.permissions.recent": "最近の操作",
+  "extensions.permissions.recentEmpty": "操作はまだありません",
+  "extensions.permissions.recentLoading": "操作を読み込み中…",
+  "extensions.permissions.action.grant": "許可: {tiers}",
+  "extensions.permissions.action.revoke": "取り消し: {tiers}",
+  "extensions.permissions.action.notificationsOn": "システム通知をオンにしました",
+  "extensions.permissions.action.notificationsOff": "システム通知をオフにしました",
+  "extensions.permissions.notifications": "システム通知",
+  "extensions.permissions.notificationsNote":
+    "設定でシステム通知がオフの場合、ここがオンでも何も表示されません。",
+  "extensions.permissions.action.other": "{capability}",
+  "extensions.permissions.action.createSession": "セッションを作成しました",
+  "extensions.permissions.action.forkSession": "セッションをフォークしました",
+  "extensions.permissions.action.sendToSession": "メッセージを送信しました",
+  "extensions.permissions.action.interruptSession": "セッションを中断しました",
+  "extensions.permissions.action.renameSession": "セッションの名前を変更しました",
+  "extensions.permissions.action.openSession": "セッションを開きました",
+  "extensions.permissions.action.setSessionArchived": "セッションのアーカイブ状態を変更しました",
+  "extensions.permissions.action.setSessionPinned": "セッションのピン留め状態を変更しました",
+  "extensions.permissions.action.resolveInteraction": "承認または質問に回答しました",
+  "extensions.permissions.action.setPermissionMode": "権限モードを変更しました",
+  "extensions.permissions.action.failed": "{action}（失敗）",
+  "voiceInput.button.start": "音声入力",
+  "voiceInput.button.connecting": "音声認識に接続中…",
+  "voiceInput.button.stop": "録音を停止",
+  "voiceInput.button.recognizing": "認識中…",
+  "voiceInput.action.openPrivacySettings": "システム設定を開く",
+  "voiceInput.action.openSoundSettings": "サウンド設定を開く",
+  "voiceInput.permission.title": "マイクへのアクセスが必要です",
+  "voiceInput.permission.description.mac":
+    "「再度リクエスト」をクリックし、システムのダイアログで「許可」を選択してください。システム設定 › プライバシーとセキュリティ › マイクで TCode をオンにすることもできます。",
+  "voiceInput.permission.reauthorize": "再度リクエスト",
+  "voiceInput.permission.restartTitle": "TCode を再起動",
+  "voiceInput.permission.restartDescription":
+    "マイク権限がリセットされました。TCode を再起動し、マイクをクリックして、システムのダイアログで「許可」を選択してください。",
+  "voiceInput.permission.relaunch": "TCode を再起動",
+  "voiceInput.permission.granted":
+    "マイクへのアクセスが有効です。マイクをクリックして音声入力を開始してください。",
+  "voiceInput.permission.description.windows":
+    "設定 › プライバシーとセキュリティ › マイクで、「マイクへのアクセス」と「デスクトップ アプリがマイクにアクセスできるようにする」の両方をオンにしてください。",
+  "voiceInput.error.permissionDenied.linux":
+    "マイクにアクセスできません。システムのマイク権限と PulseAudio / PipeWire の入力デバイスを確認してください。",
+  "voiceInput.error.silent":
+    "マイクから音声が入力されませんでした。通常はシステムのマイク権限がオフ、または誤った入力デバイスが選択されています。",
+  "voiceInput.error.silent.linux":
+    "マイクから音声が入力されませんでした。PulseAudio / PipeWire の入力デバイスと音量を確認してください。",
+  "voiceInput.error.noDevice": "マイクが見つかりません。マイクを接続して再試行してください。",
+  "voiceInput.error.noDevice.linux":
+    "マイクが見つかりません。マイクを接続し、PulseAudio / PipeWire の入力デバイスを確認してください。",
+  "voiceInput.error.deviceBusy":
+    "マイクを使用できません。別のアプリが使用している可能性があります。",
+  "voiceInput.error.deviceBusy.linux":
+    "マイクを使用できません。別のアプリが使用している可能性があります。PulseAudio / PipeWire の入力デバイスを確認してください。",
+  "voiceInput.error.device_ended": "マイクの接続が切れました。音声入力をキャンセルしました。",
+  "voiceInput.error.too_quiet":
+    "音声が検出されませんでした。マイクがミュートになっていないか、離れすぎていないか確認してください。",
+  "voiceInput.error.audio_too_short": "録音が短すぎます。もう一度お試しください。",
+  "voiceInput.error.no_speech":
+    "音声を認識できませんでした。マイクに近づいてもう一度お試しください。",
+  "voiceInput.error.network": "音声認識に接続できません。ネットワークを確認してください。",
+  "voiceInput.error.proxy":
+    "HTTP プロキシ経由で音声認識に接続できません。プロキシが WebSocket に対応しているか確認するか、サービスアドレスを「プロキシを使用しない」に追加してからアプリを再起動してください。",
+  "voiceInput.error.rate_limited":
+    "音声認識が混雑しています。しばらくしてからもう一度お試しください。",
+  "voiceInput.error.unavailable":
+    "音声認識を利用できません。しばらくしてからもう一度お試しください。",
+  "voiceInput.error.upstream_timeout": "音声認識がタイムアウトしました。もう一度お試しください。",
+  "voiceInput.error.audio_limit_exceeded":
+    "録音が最大長に達しました。認識されたテキストは保持されました。",
+  "voiceInput.error.failed": "音声認識に失敗しました。もう一度お試しください。",
+  "hub.key.personal": "個人アクセスキーを使用中",
+  "hub.key.shared": "Hub が提供するアクセスキーを使用中",
+  "hub.key.missing":
+    "Hub にはこのモデルのアクセスキーがありません。リクエストにはプレースホルダー値が付与されます。サービスが認証を必要とする場合は個人キーを入力してください",
+  "hub.key.label": "個人アクセスキー",
+  "hub.key.placeholder": "キーを入力してください（このコンピューターにのみ保存されます）",
+  "hub.key.save": "個人キーを保存",
+  "hub.key.reset": "Hub キーを使用",
+  "hub.key.readFailed": "個人キーの状態を読み取れませんでした",
+  "hub.key.saveFailed": "個人キーを保存できませんでした。再試行してください。",
+  "hub.skills.open": "Hub からスキルをインストール",
+  "hub.skills.title": "Hub スキルマーケット",
+  "hub.skills.description":
+    "スキルと依存関係はイントラネットの Hub から取得されます。元のスキルファイルは変更されません。",
+  "hub.skills.search": "Hub のスキルを検索",
+  "hub.skills.placeholder": "スキル名または用途で検索",
+  "hub.skills.refresh": "更新",
+  "hub.skills.busy": "スキルをダウンロード、検証、準備中…",
+  "hub.skills.loading": "読み込み中…",
+  "hub.skills.empty": "一致するスキルはありません。管理者に公開を依頼してください。",
+  "hub.skills.unsupported": "サポートされていないプラットフォーム",
+  "hub.skills.installed": "インストール済み",
+  "hub.skills.update": "スキルを更新",
+  "hub.skills.install": "スキルをインストール",
+  "hub.skills.remove": "アンインストール",
+  "hub.skills.none": "追加の依存関係はありません",
+  "hub.skills.offline": "Hub を利用できません。インストール済みのスキルは引き続き管理できます。",
+  "hub.skills.readFailed":
+    "Hub スキルマーケットを読み込めませんでした。接続を確認して再試行してください。",
+  "hub.skills.operationFailed": "スキル操作に失敗しました。再試行してください。",
+  "hub.skills.local": "ローカルにインストール済み",
+  "hub.skills.unpublished": "未公開",
+  "hub.model.managed": "Hub 管理モデル",
+  "hub.model.description":
+    "Hub が接続、モデル、パラメーターを管理します。このコンピューター用に個人アクセスキーを設定できます。",
+  "hub.model.readonly": "パラメーターは Hub が管理",
+  "hub.model.keyProtected": "キーは Hub が管理しており、このクライアントでは非表示です",
+  "hub.inbox.title": "Hub メッセージ",
+  "hub.inbox.description":
+    "管理者からの通知を表示します。メッセージはプレーンテキストで表示されます。",
+  "hub.inbox.open": "Hub メッセージを表示",
+  "hub.inbox.unread": "未読",
+  "hub.inbox.expired": "期限切れ",
+  "hub.inbox.empty": "メッセージはありません",
+  "hub.inbox.choose": "メッセージを選択して内容を表示",
 };
 
 export default jaJP;

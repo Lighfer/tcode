@@ -54,6 +54,7 @@ import {
   IProjectService,
   IWindowControllerService,
   IConversationShareService,
+  IManagedWorktreeService,
   ITCodeAgentService,
   ITCodeTaskService,
   ITCodeSessionService,
@@ -73,6 +74,9 @@ import {
   createWindowHostExtensions,
   getPluginUserOptionsReader,
   type AppControlServiceHandle,
+  createManagedWorktreeRouter,
+  managedWorktreeDeviceKeyForTarget,
+  type ManagedWorktreeRouter,
   type WindowHostExtensions,
   getAppConfigDir,
   type HostApiNetworkTransport,
@@ -80,6 +84,10 @@ import {
 import { createHostResourceUsageResponder } from "./hostResourceUsage.js";
 import {
   CREDENTIAL_KEY_SHARE_UNAVAILABLE_ERROR_CODE,
+  DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE,
+  getDataBaseDirMigrationErrorCode,
+  dataBaseDirRecoveryReplySchema,
+  isDataBaseDirForbiddenWindowsInstallDirError,
   HostMessageTypes,
   HostResponseTypes,
   TCODE_VERSION,
@@ -92,8 +100,8 @@ import {
   isRemoteWorkspaceIdentity,
   resolveWorkspaceKey,
   formatModelPickerValue,
-  normalizeUnknownError,
-  isRemoteConnectionErrorCode,
+  normalizeRemoteConnectionError,
+  normalizeDynamicWorkflowMode,
   type Locale,
   type TCodePromptAttachment,
   type TCodeStreamEvent,
@@ -122,7 +130,7 @@ import type {
   RemoteAssetNetworkPort,
   RemoteConnection,
 } from "@tcode/server/remote";
-import type { RemoteTarget } from "@tcode/shared";
+import type { BrowserBackendDescriptor, RemoteTarget } from "@tcode/shared";
 import { wrapElectronPort } from "./electronPort.js";
 import { createTaskRealtimeBridgeForHostInit } from "./taskRealtimeBridge.js";
 import { resolveRpcLogLevel } from "./rpcLogLevel.js";
@@ -158,6 +166,10 @@ import {
   type WindowRemoteConnectionCloseEvent,
   type WindowRemoteConnectionHandle,
 } from "./windowRemoteConnectionRegistry.js";
+import {
+  createRemoteDynamicWorkflowUserModeSync,
+  type RemoteDynamicWorkflowConnection,
+} from "./remoteDynamicWorkflowUserMode.js";
 import { createWindowHostControllerRuntime } from "./windowHostControllerService.js";
 import { resolveAutomationSubmissionModelSelection } from "./automationModelSelection.js";
 import { createRemoteConnectionProgressContext } from "@tcode/server/remote/remoteConnectionProgressContext.js";
@@ -167,6 +179,10 @@ type RemoteBackendHostConnection = RemoteConnection & {
 };
 type HostRemoteConnection = RemoteBackendHostConnection;
 interface HostRemoteConnectionCapabilities {
+  /** 与物理连接同寿命，仅桌面远端端口需要区分设备设置和应用全局设置。 */
+  deviceSettingService: ISettingService;
+  managedWorktrees?: boolean;
+  managedWorktreeService?: IManagedWorktreeService;
   browserRecordingUploader?: Pick<IRemoteBackend, "upload">;
   remoteMediaPreviewFactory?: (
     scope: Extract<WindowHostAttachmentScope, { kind: "remote" }>,
@@ -289,8 +305,13 @@ const appControlNavigation = createAppControlNavigationBridge({
 });
 
 let browserBackendIdentity: { id: string; generation: number } | undefined;
+// Chrome 扩展 backend 的最新快照；Main 是唯一事实源，这里只缓存 init 与变更消息带来的值。
+let browserExtensionBackends: BrowserBackendDescriptor[] = [];
 const browserControlMainBridge = createBrowserControlMainBridge({
   getBackendIdentity: () => browserBackendIdentity,
+  getExtensionBackends: () => browserExtensionBackends,
+  getDefaultBrowser: async () =>
+    (await activeServices?.get(ISettingService).get())?.browserUseDefaultBrowser,
   postToMain: (message) => {
     if (!parentPort) {
       throw new Error("parentPort unavailable");
@@ -344,7 +365,7 @@ const rawConsole = {
 };
 
 const remoteConnectionProgressContext = createRemoteConnectionProgressContext({
-  emit: ({ requestId, level, args }) => {
+  emit: ({ requestId, phase, level, args }) => {
     if (!parentPort) {
       return;
     }
@@ -352,6 +373,7 @@ const remoteConnectionProgressContext = createRemoteConnectionProgressContext({
       parentPort.postMessage({
         type: HostResponseTypes.RemoteWorkspaceConnectionLog,
         requestId,
+        ...(phase ? { phase } : {}),
         level,
         message: args.map((arg) => stringifyHostLogArg(arg)).join(" "),
       });
@@ -785,24 +807,28 @@ const runtimeProcessLifecycleReporter = {
   },
 } satisfies NonNullable<Parameters<typeof createLocalServices>[0]>["processLifecycleReporter"];
 
+let activeV4SessionCount = 0;
+let legacyRuntimeTaskCount = 0;
 const runtimeTaskReporter = {
+  onActiveSessionCountChanged(event: { runningTaskCount: number }) {
+    activeV4SessionCount = event.runningTaskCount;
+    reportHostRunningTaskCount();
+  },
   onRunningTaskCountChanged(event) {
-    if (!parentPort) {
-      return;
-    }
-
-    parentPort.postMessage({
-      type: HostResponseTypes.AgentRunningTaskCountChanged,
-      runningTaskCount: event.runningTaskCount,
-    });
+    legacyRuntimeTaskCount = event.runningTaskCount;
+    reportHostRunningTaskCount();
   },
 } satisfies NonNullable<Parameters<typeof createLocalServices>[0]>["taskRuntimeReporter"];
 
-const quitBlockerReporter = {
-  onQuitBlockersChanged(blockers) {
+/** 本机正在进行的 worktree 操作按类型计数为阻止退出事项（docs/git/worktree.md §6.4）。 */
+const worktreeActivityReporter = {
+  onDidChangeWorktreeActivities(activities) {
+    const blockers = (["worktree-creating", "worktree-removing"] as const)
+      .map((kind) => ({ kind, count: activities.filter((item) => item.kind === kind).length }))
+      .filter((blocker) => blocker.count > 0);
     parentPort?.postMessage({ type: HostResponseTypes.QuitBlockersChanged, blockers });
   },
-} satisfies NonNullable<Parameters<typeof createLocalServices>[0]>["quitBlockerReporter"];
+} satisfies NonNullable<Parameters<typeof createLocalServices>[0]>["worktreeActivityReporter"];
 
 const cuaOperationStateReporter = {
   onStateChanged(event) {
@@ -818,8 +844,14 @@ const cuaOperationStateReporter = {
 
 let untrackedPromptRpcCount = 0;
 function reportHostRunningTaskCount(): void {
-  runtimeTaskReporter.onRunningTaskCountChanged({
-    runningTaskCount: workspaceTaskTracker.getTotalRunningTaskCount() + untrackedPromptRpcCount,
+  // v4 会话与旧代理分别报告，统一出口避免旧 ready 归零覆盖仍在执行的后台工作。
+  parentPort?.postMessage({
+    type: HostResponseTypes.AgentRunningTaskCountChanged,
+    runningTaskCount:
+      activeV4SessionCount +
+      legacyRuntimeTaskCount +
+      workspaceTaskTracker.getTotalRunningTaskCount() +
+      untrackedPromptRpcCount,
   });
 }
 
@@ -1288,12 +1320,26 @@ console.error = (...args: unknown[]) => {
 let databaseStartup: ReturnType<typeof createHostDatabaseStartup> | undefined;
 const pendingStartupAttachments = new Map<string, () => void>();
 let activeServices: ServiceCollection | null = null;
-// 扩展门面：InitLocal 建立服务后创建，Host 退出时断开扩展进程端口。
+let remoteDynamicWorkflowUserModeSync:
+  | ReturnType<typeof createRemoteDynamicWorkflowUserModeSync>
+  | undefined;
+/** base attachment 上的 worktree router：本机服务与各在线且声明能力的远端设备。 */
+let managedWorktreeRouter: ManagedWorktreeRouter | null = null;
+// 只供 Main 的私有 parentPort 调用，不注册到 renderer/远控可访问的服务集合。
+let desktopDataBaseDirMigration:
+  | ReturnType<typeof createSettingServiceWithMigrations>["migrateDesktopDataBaseDir"]
+  | undefined;
+// 扩展门面（docs/plugins/extension-host.md）：InitLocal 建立服务后创建，Host 退出时断开扩展进程端口。
 let windowHostExtensions: WindowHostExtensions | null = null;
 let persistedApplicationLocale: Locale | undefined;
 function resolveHostClientLanguage(): Locale | undefined {
   return persistedApplicationLocale;
 }
+/**
+ * Agent 回复语言（null 为未设置），应答 CLI 的 session/readReplyLanguage。
+ * 值由 Main 持有；这里只认 InitLocal 初值与 reply-language-changed，不读 setting.json。
+ */
+let replyLanguage: string | null = null;
 let activeHostApiNetworkTransport: HostApiNetworkTransport | null = null;
 /** 本地 host services 的资源遥测订阅；远端连接的订阅由各自的 connection handle 持有。 */
 let activeLocalResourceTelemetry: IDisposable | null = null;
@@ -1440,15 +1486,21 @@ async function createWindowRemoteConnectionHandle(params: {
           scope,
           requestLimiter: hostRemoteMediaRequestLimiter,
         });
+  const managedWorktrees = connection.capabilities?.managedWorktrees === true;
+  const managedWorktreeService = managedWorktrees
+    ? connection.services.managedWorktreeService
+    : undefined;
   return {
     services,
-    capabilities:
-      "backend" in connection
-        ? {
-            browserRecordingUploader: connection.backend,
-            ...(remoteMediaPreviewFactory ? { remoteMediaPreviewFactory } : {}),
-          }
-        : {},
+    // 仅透传本次握手后实际装配的同步能力。旧远端没有频道，不能按客户端版本推断。
+    ...(connection.services.userConfigSyncService ? { userConfigSync: true as const } : {}),
+    capabilities: {
+      deviceSettingService: connection.services.settingService,
+      browserRecordingUploader: connection.backend,
+      ...(remoteMediaPreviewFactory ? { remoteMediaPreviewFactory } : {}),
+      managedWorktrees,
+      ...(managedWorktreeService ? { managedWorktreeService } : {}),
+    },
     onDidClose(listener) {
       closeListeners.add(listener);
       return { dispose: () => closeListeners.delete(listener) };
@@ -1488,6 +1540,18 @@ const windowRemoteConnectionRegistry = createWindowRemoteConnectionRegistry<
       error,
     );
   },
+  onConnectionReady: () => syncRemoteDynamicWorkflowConnections(),
+  onConnectionsChanged: () => {
+    void syncRemoteDynamicWorkflowConnections();
+    if (!managedWorktreeRouter) {
+      return;
+    }
+    try {
+      managedWorktreeRouter.syncSources();
+    } catch (error) {
+      logger.warn("failed to sync managed worktree sources", error);
+    }
+  },
   onSessionClosed: (event) => {
     // logical session 已离线时 attachment 仍持有旧 services/订阅；后续 sessionId
     // 换代只释放 transport，无法按旧 ID 找回这些端口。Host 在失效源头统一关闭所有 clientMode。
@@ -1512,6 +1576,51 @@ const windowRemoteConnectionRegistry = createWindowRemoteConnectionRegistry<
     logWindowHostTopology("remote-connection-closed");
   },
 });
+
+async function syncRemoteDynamicWorkflowConnections(): Promise<void> {
+  const sync = remoteDynamicWorkflowUserModeSync;
+  if (!sync) {
+    return;
+  }
+  try {
+    const connections: RemoteDynamicWorkflowConnection[] = [];
+    for (const connection of windowRemoteConnectionRegistry.listOnlineConnections()) {
+      const tcodeAgentService = connection.services.getOptional(ITCodeAgentService);
+      if (!tcodeAgentService) {
+        logger.warn(
+          `remote dynamic workflow user mode skipped: Agent service unavailable, target=${formatRemoteTargetForLog(connection.target)}`,
+        );
+        continue;
+      }
+      connections.push({
+        target: connection.target,
+        tcodeAgentService,
+      });
+    }
+    await sync.syncConnections(connections);
+  } catch (error) {
+    // 设置读取或本地协调异常不能把已建立的远程连接判为失败，错误仍需保留到 Host 日志。
+    logger.warn("failed to sync remote dynamic workflow user mode", error);
+  }
+}
+
+function listManagedWorktreeSources(): Map<string, IManagedWorktreeService> {
+  const sources = new Map<string, IManagedWorktreeService>();
+  for (const connection of windowRemoteConnectionRegistry.listOnlineConnections()) {
+    if (connection.capabilities?.managedWorktrees !== true) {
+      continue;
+    }
+    const service = connection.capabilities.managedWorktreeService;
+    if (!service) {
+      continue;
+    }
+    const device = managedWorktreeDeviceKeyForTarget(connection.target);
+    if (!sources.has(device)) {
+      sources.set(device, service);
+    }
+  }
+  return sources;
+}
 
 const windowHostControllerRuntime = createWindowHostControllerRuntime({
   createId: randomUUID,
@@ -1768,6 +1877,10 @@ function exposeServicesOnMessagePort(
   if (remoteMediaPreviewProxy) {
     overrides.set(IMediaPreviewService.channelName, remoteMediaPreviewProxy.service);
   }
+  // 记忆页需要使用所选设备的设置。手机直接消费原服务集合，保留其既有全局设置语义。
+  if (attachmentScope.kind === "remote" && clientMode === "desktop-continuous" && capabilities) {
+    overrides.set(ISettingService.channelName, capabilities.deviceSettingService);
+  }
   const taskService = services.getOptional(ITCodeTaskService);
   if (taskService) {
     overrides.set(
@@ -1878,6 +1991,19 @@ function disposeAttachedServicePorts(): void {
   windowHostAttachmentRegistry.dispose();
 }
 
+function disposeManagedWorktreeRouter(): void {
+  const router = managedWorktreeRouter;
+  managedWorktreeRouter = null;
+  if (!router) {
+    return;
+  }
+  try {
+    router.dispose();
+  } catch (error) {
+    logger.warn("failed to dispose managed worktree router", error);
+  }
+}
+
 async function disposeHostResources(reason: string): Promise<HostShutdownResult> {
   databaseStartup?.dispose();
   pendingStartupAttachments.clear();
@@ -1895,6 +2021,7 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
   disposeHostResourcesInFlight = (async () => {
     logger.info(`disposing host resources, reason=${reason}`);
 
+    disposeManagedWorktreeRouter();
     stopHostNetworkTelemetry();
     hostSelfResourceTelemetry.stop();
     disposeLocalResourceTelemetry();
@@ -1909,7 +2036,6 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
       activeSessionRealtimePort.dispose();
       activeSessionRealtimePort = null;
     }
-
     const servicesToDispose = activeServices;
     activeServices = null;
     // Registry 是全部远端 connection 的唯一 owner；释放失败不能阻塞本地服务继续收口。
@@ -1977,6 +2103,7 @@ function disposeHostResourcesBestEffort(reason: string): void {
   hasDisposedHostResources = true;
 
   logger.info(`disposing host resources, reason=${reason}`);
+  disposeManagedWorktreeRouter();
   pluginSandboxRegistrationBridge.dispose();
   windowHostExtensions?.dispose();
   windowHostExtensions = null;
@@ -2095,11 +2222,87 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
   }
 
   const msg = result.data;
+  if (msg.type === HostMessageTypes.InitLocal) {
+    if (msg.locale) persistedApplicationLocale = msg.locale;
+    replyLanguage = msg.replyLanguage ?? null;
+  }
+  if (msg.type === HostMessageTypes.ReplyLanguageChanged) {
+    replyLanguage = msg.replyLanguage;
+    return;
+  }
+  if (msg.type === HostMessageTypes.ApplicationLocaleChanged) {
+    persistedApplicationLocale = msg.locale;
+    return;
+  }
   if (
     msg.type === HostMessageTypes.HubMessageInboxResult ||
     msg.type === HostMessageTypes.HubMessageInboxChanged
   ) {
     hubMessageMainBridge.handle(msg);
+    return;
+  }
+  if (msg.type === HostMessageTypes.UpdateDataBaseDir) {
+    const response = {
+      type: HostResponseTypes.DataBaseDirUpdateResult,
+      requestId: msg.requestId,
+    } as const;
+    const confirmationPort = e.ports[0];
+    const services = activeServices;
+    if (!services || !desktopDataBaseDirMigration || disposeHostResourcesInFlight) {
+      confirmationPort?.close();
+      parentPort.postMessage({ ...response, ok: false });
+      return;
+    }
+    let confirmationClosed = false;
+    confirmationPort?.once("close", () => {
+      confirmationClosed = true;
+    });
+    try {
+      await desktopDataBaseDirMigration(
+        msg.dataBaseDir,
+        confirmationPort &&
+          (() => {
+            const isCurrent = () =>
+              !confirmationClosed && activeServices === services && !disposeHostResourcesInFlight;
+            if (!isCurrent()) return Promise.resolve(false);
+            return new Promise<boolean>((resolve) => {
+              confirmationPort.once("close", () => resolve(false));
+              confirmationPort.once("message", ({ data }) => {
+                const reply = dataBaseDirRecoveryReplySchema.safeParse(data);
+                resolve(
+                  isCurrent() &&
+                    reply.success &&
+                    reply.data.confirmed &&
+                    reply.data.requestId === msg.requestId &&
+                    reply.data.dataBaseDir === msg.dataBaseDir,
+                );
+              });
+              confirmationPort.start();
+              try {
+                confirmationPort.postMessage({
+                  requestId: msg.requestId,
+                  dataBaseDir: msg.dataBaseDir,
+                });
+              } catch {
+                resolve(false);
+              }
+            });
+          }),
+      );
+    } catch (error) {
+      logger.warn(`[data-directory-migration] failed (${msg.requestId})`, error);
+      parentPort.postMessage({
+        ...response,
+        ok: false,
+        errorCode: isDataBaseDirForbiddenWindowsInstallDirError(error)
+          ? DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE
+          : getDataBaseDirMigrationErrorCode(error),
+      });
+      return;
+    } finally {
+      confirmationPort?.close();
+    }
+    parentPort.postMessage({ ...response, ok: true });
     return;
   }
   const port = e.ports[0];
@@ -2213,6 +2416,11 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
       error: "闲时任务功能已移除",
       failureKind: "permanent",
     });
+    return;
+  }
+
+  if (msg.type === HostMessageTypes.BrowserExtensionBackendsChanged) {
+    browserExtensionBackends = msg.browsers;
     return;
   }
 
@@ -2425,15 +2633,14 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
         logWindowHostTopology("remote-connected");
       })
       .catch((error) => {
-        const code = normalizeUnknownError(error).code;
+        const failure = normalizeRemoteConnectionError(error);
+        const message = sanitizeRemoteConnectionLog(failure.message, connectionLogSecrets);
         parentPort.postMessage({
           type: HostResponseTypes.RemoteWorkspaceConnectFailed,
           requestId: msg.requestId,
-          ...(isRemoteConnectionErrorCode(code) ? { errorCode: code } : {}),
-          error: sanitizeRemoteConnectionLog(
-            error instanceof Error ? error.message : String(error),
-            connectionLogSecrets,
-          ),
+          errorCode: failure.code,
+          ...(failure.phase ? { phase: failure.phase } : {}),
+          error: message || "Remote connection failed",
         });
       });
     return;
@@ -2571,6 +2778,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
 
   if (msg.type === HostMessageTypes.InitLocal) {
     browserBackendIdentity = msg.browserBackendIdentity;
+    browserExtensionBackends = msg.browserExtensionBackends ?? [];
     if (!port) {
       logger.error("init-local message missing MessagePort");
       return;
@@ -2614,8 +2822,25 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
         activeSessionRealtimePort = createTaskRealtimeBridgeForHostInit(msg, parentPort);
         // 旧 Team 补组织必须与网络代理读取共用同一个 Setting 实例及写队列。
         // 只注入 service 会跳过默认装配分支，导致缺组织的升级用户永远无法恢复连接。
-        const { service: settingService, prepareLegacyAccountConnections } =
-          createSettingServiceWithMigrations({ shareCredentialKeyWithDataRoot });
+        const {
+          service: settingService,
+          prepareLegacyAccountConnections,
+          migrateDesktopDataBaseDir,
+        } = createSettingServiceWithMigrations({
+          desktopDataDirectoryManaged: true,
+          shareCredentialKeyWithDataRoot,
+        });
+        const remoteDynamicWorkflowModeSync = createRemoteDynamicWorkflowUserModeSync({
+          readCurrentMode: async () =>
+            normalizeDynamicWorkflowMode((await settingService.get()).dynamicWorkflowMode),
+          onError: (error, connection) => {
+            logger.warn(
+              `failed to push remote dynamic workflow user mode, target=${formatRemoteTargetForLog(connection.target)}`,
+              error,
+            );
+          },
+        });
+        remoteDynamicWorkflowUserModeSync = remoteDynamicWorkflowModeSync;
         // 不阻塞启动：读到持久化语言后作为 X-Client-Language 的兜底。
         void settingService.get().then(
           (settings) => {
@@ -2647,13 +2872,15 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
                 getSourceServerConnectionManager: () => undefined,
               }),
               credentialCipherProvider: credentialCipherBridge.cipher,
-              resolveClientLanguage: resolveHostClientLanguage,
               parentPort,
               registerPluginSandbox: pluginSandboxRegistrationBridge.register,
               hubMessageInboxPort: hubMessageMainBridge,
               settingService,
               prepareLegacyAccountConnections,
+              forwardDynamicWorkflowUserMode: (mode) => remoteDynamicWorkflowModeSync.forward(mode),
               hostApiNetworkTransport,
+              resolveClientLanguage: resolveHostClientLanguage,
+              resolveReplyLanguage: () => replyLanguage,
               authorizeLocalMediaPreviewPath,
               runtimeProcessEnvPatch: msg.runtimeProcessEnvPatch,
               agentRuntimeContext: {
@@ -2665,7 +2892,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
               tcodeBuiltinProviderConfigFilePath: msg.tcodeBuiltinProviderConfigFilePath,
               processLifecycleReporter: runtimeProcessLifecycleReporter,
               taskRuntimeReporter: runtimeTaskReporter,
-              quitBlockerReporter,
+              worktreeActivityReporter,
               forwardSessionMessageSendRequested: (request) => {
                 parentPort?.postMessage({
                   type: HostResponseTypes.SessionMessageSendRequested,
@@ -2688,6 +2915,7 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
                 process.platform === "win32" ? cuaOperationStateReporter : undefined,
             });
             activeServices = initializedServices;
+            desktopDataBaseDirMigration = migrateDesktopDataBaseDir;
             activeHostApiNetworkTransport = hostApiNetworkTransport;
             return initializedServices;
           },
@@ -2701,6 +2929,19 @@ parentPort.on("message", async (e: Electron.MessageEvent) => {
             },
           );
           services.register(ITCodeTaskService, reportingTCodeTaskService);
+        }
+        // base attachment 的 managed-worktrees 换成 router：本地与远程项目走同一频道，
+        // router 按 workspaceIdentity 选设备；必须在暴露本地服务前完成注册。
+        disposeManagedWorktreeRouter();
+        const localManagedWorktrees = services.getOptional(IManagedWorktreeService);
+        if (localManagedWorktrees) {
+          const router = createManagedWorktreeRouter({
+            local: localManagedWorktrees,
+            sources: listManagedWorktreeSources,
+          });
+          managedWorktreeRouter = router;
+          services.register(IManagedWorktreeService, router);
+          router.syncSources();
         }
         // 扩展门面只在桌面本机 Host 注册，不进远程 workspace 合同。
         windowHostExtensions?.dispose();
@@ -2776,6 +3017,7 @@ async function setupRemoteConnection(
   // 延迟加载 remote backend，避免 local 模式下因 ssh2 依赖链进入 asar 后崩溃
   const { createRemoteBackend, connectRemote, pickRemoteRuntimeEnv } =
     await import("@tcode/server/remote");
+  remoteConnectionProgressContext.setPhase("preflight");
   const backend = await createRemoteBackend(target);
   const connection = await connectRemote(backend, {
     identityTarget: target,
@@ -2792,6 +3034,7 @@ async function setupRemoteConnection(
     assetInstallMode: target.kind === "ssh" ? target.assetInstallMode : undefined,
     // SSH 由窗口级 registry 串行复用，其余 transport 仍保留远端 connector 自身锁。
     deployLockMode,
+    onDeployPhase: (phase) => remoteConnectionProgressContext.setPhase(phase),
     onDidRemoteClose: ({ code }) => {
       onDidRemoteClose(code);
     },

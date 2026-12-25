@@ -18,6 +18,10 @@ import {
   DEFAULT_EMBEDDED_BROWSER_VIEWPORT_PREFERENCE,
   embeddedBrowserViewportPreferenceSchema,
 } from "./browser-use/command-metadata.js";
+import {
+  DEFAULT_BROWSER_USE_DEFAULT_BROWSER,
+  browserUseDefaultBrowserSchema,
+} from "./browser-use/backend.js";
 import { providerFamilyConnectionSelectionSettingsSchema } from "./provider-family-connection-selection.js";
 import { promptEnhanceSettingsPatchSchema, promptEnhanceSettingsSchema } from "./prompt-enhance.js";
 
@@ -56,6 +60,10 @@ const activeLocaleSchema = localeSchema.transform((locale) => sanitizeLocale(loc
 const activeLocalePreferenceSchema = localePreferenceSchema.transform((preference) =>
   sanitizeLocalePreference(preference),
 );
+
+/** Agent 回复语言：用户自由输入的语言名，见 docs/i18n/agent-reply-language.md。 */
+export const REPLY_LANGUAGE_MAX_LENGTH = 256;
+export const replyLanguageSchema = z.string().trim().min(1).max(REPLY_LANGUAGE_MAX_LENGTH);
 const tcodeInteractionBehaviorSchema = z.enum(["queue", "guide"]);
 // launch.md「The user's choice」：读文件时未知取值（降级后读到新版本写的值）按「跟随」处理，
 // 不能让一个偏好字段把整份设置读坏。
@@ -478,6 +486,10 @@ const appSettingsObjectSchema = z.object({
   httpProxyCaCertPath: nonEmptyStringSchema.optional(),
   embeddedBrowserAllowInsecureCertificates: z.boolean().default(false),
   fileTreeHtmlClickOpensBrowser: z.boolean().default(false),
+  // 无法识别的取值（如回滚后读到更新版本新增的浏览器）按默认处理，不让整份设置校验失败回到默认值。
+  browserUseDefaultBrowser: browserUseDefaultBrowserSchema.catch(
+    DEFAULT_BROWSER_USE_DEFAULT_BROWSER,
+  ),
   embeddedBrowserViewportPreference: embeddedBrowserViewportPreferenceSchema.default(
     DEFAULT_EMBEDDED_BROWSER_VIEWPORT_PREFERENCE,
   ),
@@ -518,6 +530,8 @@ const appSettingsObjectSchema = z.object({
   /** 允许 WebFetch 访问本机和内网地址；默认关闭，只在 webFetchEnabled 开启时有意义。 */
   webFetchPrivateNetworkEnabled: z.boolean().default(false),
   webSearchEnabled: z.boolean().default(false),
+  totalTokensReminderEnabled: z.boolean().default(false),
+  agentAlwaysBackgroundEnabled: z.boolean().default(true),
   onboardingOccupation: appSettingsOccupationSchema.nullish(),
   proactiveSuggestionsEnabled: z.boolean().optional(),
   /** 输入框草稿改写（增强）通道与力度；整对象带默认值，写回时必须整体提交。 */
@@ -541,6 +555,8 @@ const appSettingsObjectSchema = z.object({
     .max(100)
     .default([]),
   managedSystemRoleEnabled: z.boolean().default(false),
+  // 手改出的非法值（空串、超长）按未设置处理，不能让这一项把整份设置读坏。
+  replyLanguage: replyLanguageSchema.optional().catch(undefined),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).default([]),
   lastActiveTabIndex: z.number().int().nonnegative().default(0),
   lastActiveTaskByWorkspace: z.record(z.string(), z.string()).optional(),
@@ -586,6 +602,7 @@ export const appSettingsPatchSchema = z.object({
   httpProxyCaCertPath: nonEmptyStringSchema.optional(),
   embeddedBrowserAllowInsecureCertificates: z.boolean().optional(),
   fileTreeHtmlClickOpensBrowser: z.boolean().optional(),
+  browserUseDefaultBrowser: browserUseDefaultBrowserSchema.optional(),
   embeddedBrowserViewportPreference: embeddedBrowserViewportPreferenceSchema.optional(),
   computerUseComposerEntryHidden: z.boolean().optional(),
   taskAutoArchiveEnabled: z.boolean().optional(),
@@ -623,6 +640,8 @@ export const appSettingsPatchSchema = z.object({
   webFetchEnabled: z.boolean().optional(),
   webFetchPrivateNetworkEnabled: z.boolean().optional(),
   webSearchEnabled: z.boolean().optional(),
+  totalTokensReminderEnabled: z.boolean().optional(),
+  agentAlwaysBackgroundEnabled: z.boolean().optional(),
   onboardingOccupation: z
     .enum([
       "office",
@@ -660,6 +679,7 @@ export const appSettingsPatchSchema = z.object({
     )
     .max(100)
     .optional(),
+  replyLanguage: replyLanguageSchema.optional(),
   managedSystemRoleEnabled: z.boolean().optional(),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).optional(),
   lastActiveTabIndex: z.number().int().nonnegative().optional(),

@@ -341,6 +341,7 @@ function GroupedTaskRowComponent({
         }
       }}
       data-grouped-task-key={groupedTaskDomKey}
+      data-task-item-key={groupedTaskDomKey}
       data-mobile-active-task={isMobileActive ? "true" : undefined}
       className={cn(
         "group/task-row",

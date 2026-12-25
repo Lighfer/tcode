@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Clock,
   Ellipsis,
@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip.js";
 import { cn } from "@/components/lib/utils.js";
-import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { useRelativeTime, useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   formatCountMessage,
   type ProjectManagementRow,
@@ -33,27 +33,6 @@ import type { RemoteProjectHost, VirtualProject } from "@/project-sidebar/contra
 export const PROJECT_MANAGEMENT_GRID = "md:grid-cols-[1rem_minmax(0,1fr)_8rem_4.75rem_7rem_1.5rem]";
 const TAG =
   "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-ui-xs";
-
-const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["minute", 60_000],
-  ["hour", 3_600_000],
-  ["day", 86_400_000],
-  ["month", 30 * 86_400_000],
-  ["year", 365 * 86_400_000],
-];
-/** 「2 分钟前 / 昨天 / 6 个月前」：按最大可用单位取整，跟随当前语言。 */
-export function useRelativeTime() {
-  const { locale } = useTCodeIntl();
-  return useMemo(() => {
-    const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
-    return (timestamp: number, now = Date.now()) => {
-      const diff = Math.max(0, now - timestamp);
-      let unit = UNITS[0]!;
-      for (const candidate of UNITS) if (diff >= candidate[1]) unit = candidate;
-      return format.format(-Math.floor(diff / unit[1]), unit[0]);
-    };
-  }, [locale]);
-}
 
 export function DeviceTag({ host, label }: { host?: RemoteProjectHost; label?: string }) {
   const { intl } = useTCodeIntl();

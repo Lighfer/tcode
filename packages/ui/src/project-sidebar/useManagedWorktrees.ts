@@ -1,16 +1,27 @@
 // 受管 worktree 管理弹窗的数据 hook（docs/git/worktree.md §3.6）。
-// 唯一事实源是 Host 的 listWorktrees；这里只保存最近一次读取结果的展示投影，不缓存、不合并。
+// 唯一事实源是 Host 的设备级 inventory 列表；这里按项目过滤并只保存展示投影，不缓存、不合并。
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { IManagedWorktreeService, ManagedWorktreeGroup } from "@/project-sidebar/contract.js";
+import type { IServiceAccessor } from "@tcode/services";
+import type {
+  IManagedWorktreeInventoryService,
+  ManagedWorktreeEntry,
+  ManagedWorktreeGroup,
+  ManagedWorktreeInventoryEntry,
+} from "@/project-sidebar/contract.js";
 import { useOptionalBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { logger } from "@/logger.js";
+
+type ServicesWithWorktreeInventory = IServiceAccessor & {
+  readonly managedWorktreeInventoryService?: IManagedWorktreeInventoryService;
+};
 
 /**
  * worktree 只存在于本机 Host：当前 tab 是远端时 useServices() 指向远端，
  * 所以固定从 base services 读取；手机与旧 Host 缺省时返回 undefined，入口不显示。
  */
-export function useManagedWorktreeService(): IManagedWorktreeService | undefined {
-  return useOptionalBaseWorkspaceServices()?.managedWorktreeService;
+export function useManagedWorktreeService(): IManagedWorktreeInventoryService | undefined {
+  const services = useOptionalBaseWorkspaceServices() as ServicesWithWorktreeInventory | null;
+  return services?.managedWorktreeInventoryService;
 }
 
 export interface ManagedWorktreeListState {
@@ -21,7 +32,24 @@ export interface ManagedWorktreeListState {
   error: string | null;
 }
 
-export function useManagedWorktreeList(service: IManagedWorktreeService, projectId: string) {
+function toManagedWorktreeEntry(entry: ManagedWorktreeInventoryEntry): ManagedWorktreeEntry | null {
+  if (!entry.sourceRoot) return null;
+  return {
+    ...entry,
+    sourceRoot: entry.sourceRoot,
+    tasks: entry.tasks.map((task) => ({
+      taskId: task.taskId,
+      workspacePath: task.workspacePath,
+      title: task.title,
+      archived: task.archived,
+    })),
+  };
+}
+
+export function useManagedWorktreeList(
+  service: IManagedWorktreeInventoryService,
+  projectId: string,
+) {
   const [state, setState] = useState<ManagedWorktreeListState>({
     groups: null,
     loading: true,
@@ -33,9 +61,18 @@ export function useManagedWorktreeList(service: IManagedWorktreeService, project
     const current = ++sequence.current;
     setState((previous) => ({ ...previous, loading: true, error: null }));
     try {
-      const { groups } = await service.listWorktrees({ projectId });
+      const entries = await service.listWorktrees();
       if (current !== sequence.current) return;
-      setState({ groups, loading: false, error: null });
+      const groups = new Map<string, ManagedWorktreeGroup>();
+      for (const entry of entries) {
+        if (entry.project?.id !== projectId) continue;
+        const worktree = toManagedWorktreeEntry(entry);
+        if (!worktree || !entry.sourceRoot) continue;
+        const group = groups.get(entry.sourceRoot);
+        if (group) group.worktrees.push(worktree);
+        else groups.set(entry.sourceRoot, { sourceRoot: entry.sourceRoot, worktrees: [worktree] });
+      }
+      setState({ groups: [...groups.values()], loading: false, error: null });
     } catch (cause) {
       if (current !== sequence.current) return;
       const message = cause instanceof Error ? cause.message : String(cause);
@@ -46,11 +83,15 @@ export function useManagedWorktreeList(service: IManagedWorktreeService, project
 
   useEffect(() => {
     void reload();
+    const subscription = service.onDidChangeWorktrees(() => {
+      void reload();
+    });
     return () => {
       // 弹窗关闭后不再写入已卸载组件的状态。
       sequence.current += 1;
+      subscription.dispose();
     };
-  }, [reload]);
+  }, [reload, service]);
 
   return { ...state, reload };
 }

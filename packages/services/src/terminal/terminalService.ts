@@ -426,11 +426,16 @@ export function createTerminalService(dependencies: {
     },
 
     async write(params: { id: string; data: string }): Promise<void> {
-      getTerminal(params.id).pty.write(params.data);
+      const terminal = terminals.get(params.id);
+      // shell 退出与 xterm 最后一次输入/ResizeObserver 回调存在竞态，已退出终端不能再抛错。
+      if (!terminal) return;
+      terminal.pty.write(params.data);
     },
 
     async resize(params: { id: string; cols: number; rows: number }): Promise<void> {
-      getTerminal(params.id).pty.resize(params.cols, params.rows);
+      const terminal = terminals.get(params.id);
+      if (!terminal) return;
+      terminal.pty.resize(params.cols, params.rows);
     },
 
     async dispose(params: { id: string }): Promise<void> {

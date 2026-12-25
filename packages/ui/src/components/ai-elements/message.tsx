@@ -21,6 +21,7 @@ import {
   CopyIcon,
   ExternalLinkIcon,
   FolderOpenIcon,
+  PanelRightIcon,
 } from "lucide-react";
 import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import type {
@@ -77,8 +78,8 @@ import {
 } from "@/components/ai-elements/markdown-image.js";
 import { STREAMDOWN_CONTROLS } from "@/components/ai-elements/streamdown-controls.js";
 import { resolveMessageLinkOpenTarget } from "@/embeddedBrowserHelpers.js";
-import type { CodeViewerSource } from "@/lib/codeViewer.js";
-import { persistLastSelectedEditorId, readLastSelectedEditorId } from "@/lib/editorPreference.js";
+import { buildFileLinkLineFocus, type CodeViewerSource } from "@/lib/codeViewer.js";
+import { persistLastSelectedEditorId } from "@/lib/editorPreference.js";
 import {
   FileDisplayIcon,
   FOLDER_FILE_ICON_SRC,
@@ -89,8 +90,10 @@ import {
   parseMarkdownFileLinkTarget,
   rebaseMarkdownRelativeTarget,
   resolveMarkdownFileLink,
+  type MarkdownFileLinkLineRange,
 } from "@/lib/markdownFileLink.js";
 import { stripBalancedAssistantPathQuotes } from "@/lib/assistantPathQuotes.js";
+import { normalizeMarkdownCjkBareUrls } from "@/lib/markdownCjkBareUrl.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { getWorkspaceFileRelativePath } from "@/workspace-file-tree/model.js";
 import { resolveWorkspaceEditorSelection } from "@/lib/workspaceEditorSelection.js";
@@ -103,12 +106,16 @@ import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
 import { useTCodeStore } from "@/store/StoreProvider.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useOptionalPlatform, usePlatform } from "@/hooks/usePlatform.js";
+import { FileApplicationChoices, FileSaveAsMenuItem } from "@/file-menu/index.js";
+import { useFileApplications } from "@/file-menu/index.js";
+import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useFileContextActions } from "@/hooks/useFileContextActions.js";
 import { useWorkspaceOpenInEditorTarget } from "@/hooks/useWorkspaceOpenInEditorTarget.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import type { Theme } from "@/useTheme.js";
+import { useResolvedTheme } from "@/useTheme.js";
 import { createTCodeFileCitationRemarkPlugin } from "@/lib/tcodeFileCitationRemarkPlugin.js";
 import { windowsFileLinkEscapeRemarkPlugin } from "@/lib/windowsFileLinkEscapeRemarkPlugin.js";
 import { projectTCodeFileCitations } from "@/lib/tcodeFileCitation.js";
@@ -410,6 +417,11 @@ export interface MessageFileLinkTarget {
   workspacePath?: string;
   workspaceIdentity?: string;
   workspaceRemoteSessionId?: string;
+  /**
+   * 链接里的行号段（`a.ts:42`、`a.ts#L30-L35`、`a.ts:30-35,40-42`）；打开预览时定位并高亮。
+   * 原样保留解析结果，校验与截断在打开预览时做（docs/ui/preview-pane.md「带行号的文件链接」）。
+   */
+  lineRanges?: readonly MarkdownFileLinkLineRange[];
 }
 
 // @streamdown/math 默认不解析 `$...$` 行内公式，导致客户消息里块级 `$$...$$`
@@ -780,15 +792,24 @@ function formatMarkdownFileLinkTargetHref(href: string): string {
           /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(parsedTarget.path)
         ? parsedTarget.path
         : `./${parsedTarget.path}`;
-  if (parsedTarget.lineNumber === null) {
+  if (parsedTarget.lineRanges.length === 0) {
     return path;
   }
 
-  if (parsedTarget.columnNumber === null) {
-    return `${path}:${parsedTarget.lineNumber}`;
+  if (parsedTarget.columnNumber !== null) {
+    return `${path}:${parsedTarget.lineNumber}:${parsedTarget.columnNumber}`;
   }
 
-  return `${path}:${parsedTarget.lineNumber}:${parsedTarget.columnNumber}`;
+  // 区间与多段统一改写成冒号写法（`#L30-L35` → `:30-35`）；只写起始行会在这里丢掉结束行和其余段。
+  return `${path}:${formatMarkdownFileLinkLineRanges(parsedTarget.lineRanges)}`;
+}
+
+function formatMarkdownFileLinkLineRanges(lineRanges: readonly MarkdownFileLinkLineRange[]) {
+  return lineRanges
+    .map(({ startLine, endLine }) =>
+      startLine === endLine ? `${startLine}` : `${startLine}-${endLine}`,
+    )
+    .join(",");
 }
 
 function shouldRewriteMarkdownFileLinkHref(href: string): boolean {
@@ -1245,24 +1266,28 @@ const messageDefaultRemarkPlugins: PluggableList = Object.entries(defaultRemarkP
   },
 );
 
-function resolveMessageCodeTheme(
-  theme: Theme,
-  codePreviewSettings: { lightTheme: BundledTheme; darkTheme: BundledTheme },
-): BundledTheme {
-  if (theme === "system" && typeof window !== "undefined") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? codePreviewSettings.darkTheme
-      : codePreviewSettings.lightTheme;
-  }
+/**
+ * 消息代码块的生效配色。
+ *
+ * 问题：配色原先只存在于 code renderer 闭包里，只能靠更换整棵 Streamdown 的 key 让已挂载代码块
+ * 拿到新主题；换 key 会销毁其中的 CodeBlock，用户单独切换的换行、已打开的 Mermaid 大图都会被重置。
+ * 跟随系统换肤后这条重建路径还会在用户没操作应用时触发。
+ * 修法：配色经 context 下发，已挂载的 CodeBlock 原地读取新值重新高亮，不再为配色变化重挂载消息子树；
+ * reader、session 等身份变化仍由 streamdownRenderKey 负责重挂载。
+ */
+const MessageCodeThemeContext = createContext<{ codeBlockTheme?: BundledTheme; appTheme: Theme }>({
+  appTheme: "system",
+});
 
-  return theme === "dark" || theme === "zai-dark"
-    ? codePreviewSettings.darkTheme
-    : codePreviewSettings.lightTheme;
+function MessageMarkdownCodeBlock(
+  props: Omit<ComponentProps<typeof CodeBlock>, "theme" | "appTheme">,
+) {
+  const { codeBlockTheme, appTheme } = useContext(MessageCodeThemeContext);
+  return <CodeBlock {...props} theme={codeBlockTheme} appTheme={appTheme} />;
 }
 
 export function buildMessageStreamdownRenderKey(params: {
   attachmentReaderEpoch?: number;
-  codeBlockTheme: BundledTheme;
   fontSizePx: number;
   relativeLinkBaseDirectory?: string;
   renderTCodeFileCitations?: boolean;
@@ -1278,7 +1303,6 @@ export function buildMessageStreamdownRenderKey(params: {
   return [
     params.sessionId ?? "",
     params.attachmentReaderEpoch ?? 0,
-    params.codeBlockTheme,
     params.fontSizePx,
     params.wrapLongLines ? "wrap" : "scroll",
     params.renderTCodeFileCitations ? "citations" : "plain",
@@ -1346,6 +1370,7 @@ export function buildMessageFileLinkTarget(input: {
   href: string;
   label: string;
   path: string;
+  lineRanges?: readonly MarkdownFileLinkLineRange[];
   workspacePath?: string;
   workspaceIdentity?: string;
   workspaceRemoteSessionId?: string;
@@ -1365,6 +1390,9 @@ export function buildMessageFileLinkTarget(input: {
     workspacePath: input.workspacePath,
     workspaceIdentity: input.workspaceIdentity,
     workspaceRemoteSessionId: input.workspaceRemoteSessionId,
+    // Bugfix：resolveMarkdownFileLink 已解析出行号，但这里曾只保留 path，
+    // 打开预览时行号丢失、总停在第 1 行。保留全部行号段交给打开预览的入口去定位。
+    lineRanges: input.lineRanges?.length ? input.lineRanges : undefined,
   };
 }
 
@@ -1526,71 +1554,118 @@ interface MessageFileLinkProps {
 }
 
 function MessageFileLink({ className, fileIconSrc, fileLink, onOpen }: MessageFileLinkProps) {
+  const services = useOptionalServices();
+  if (!services)
+    return (
+      <MessageFileLinkButton {...{ className, fileIconSrc, fileLink, onOpen }}>
+        {fileLink.label}
+      </MessageFileLinkButton>
+    );
+  return <ScopedMessageFileLink {...{ className, fileIconSrc, fileLink, onOpen }} />;
+}
+
+function ScopedMessageFileLink({ className, fileIconSrc, fileLink, onOpen }: MessageFileLinkProps) {
   const { intl } = useTCodeIntl();
   const platform = usePlatform();
-  const services = useOptionalServices();
+  const services = useWorkspaceServices(
+    fileLink.workspacePath,
+    fileLink.workspaceRemoteSessionId,
+    fileLink.workspaceIdentity,
+  );
+  const [pathKind, setPathKind] = useState<"file" | "directory" | null>(null);
   const openInEditorContext = useWorkspaceOpenInEditorTarget({
     workspacePath: fileLink.workspacePath,
     workspaceIdentity: fileLink.workspaceIdentity,
     workspaceRemoteSessionId: fileLink.workspaceRemoteSessionId,
   });
+  const isRemote = Boolean(
+    fileLink.workspaceIdentity ||
+    fileLink.workspaceRemoteSessionId ||
+    openInEditorContext.isRemoteWorkspace,
+  );
   const fileActions = useFileContextActions({
     canOpenLocalFileManager: Boolean(platform.canOpenLocalFiles),
-    isRemoteWorkspace: openInEditorContext.isRemoteWorkspace,
+    isRemoteWorkspace: isRemote,
     remoteTarget: openInEditorContext.remoteTarget,
     workspaceIdentity: fileLink.workspaceIdentity,
   });
-  const revealTarget = useMemo(
-    () => ({
-      path: fileLink.path,
-      kind: (fileLink.pathKind === "directory" ? "directory" : "file") as "file" | "directory",
-    }),
-    [fileLink.path, fileLink.pathKind],
+  const canReveal = fileActions.canRevealInFileManager({ path: fileLink.path });
+  const fileApplications = useFileApplications(
+    { path: fileLink.path, pathKind: "file", workspaceIdentity: fileLink.workspaceIdentity },
+    isRemote,
   );
-  const canReveal = fileActions.canRevealInFileManager(revealTarget);
-  const fileManagerLabel = getFileManagerLabel(intl);
   const [editors, setEditors] = useState<EditorInfo[]>([]);
-  const [editorsLoaded, setEditorsLoaded] = useState(false);
   const [loadingEditors, setLoadingEditors] = useState(false);
-  const sortedEditors = useMemo(
+  const sortedEditors: Array<EditorInfo & { isDefault?: boolean }> = useMemo(
     () =>
-      openInEditorContext.isRemoteWorkspace && !openInEditorContext.remoteTarget
-        ? []
-        : resolveWorkspaceEditorSelection({
-            installedEditors: editors,
-            selectedEditorId: null,
-            remoteTarget: openInEditorContext.remoteTarget,
-          }).availableEditors,
-    [editors, openInEditorContext],
+      pathKind === "file" && !isRemote
+        ? fileApplications.apps.map((app) => ({ ...app, iconDataUrl: app.iconDataUrl ?? "" }))
+        : isRemote && !openInEditorContext.remoteTarget
+          ? []
+          : resolveWorkspaceEditorSelection({
+              installedEditors: editors,
+              selectedEditorId: null,
+              remoteTarget: openInEditorContext.remoteTarget,
+            }).availableEditors,
+    [editors, openInEditorContext, pathKind, isRemote, fileApplications.apps],
   );
-  const selectedEditor = useMemo(() => {
-    const selectedEditorId = readLastSelectedEditorId();
-    return (
-      sortedEditors.find((editor) => editor.id === selectedEditorId) ?? sortedEditors[0] ?? null
-    );
-  }, [sortedEditors]);
+  const query = useRef(0);
+  const queryKey = `${fileLink.path}\u0000${fileLink.workspaceIdentity ?? ""}\u0000${fileLink.workspaceRemoteSessionId ?? ""}`;
+  const currentQueryKey = useRef(queryKey);
+  currentQueryKey.current = queryKey;
+  useEffect(() => {
+    setPathKind(null);
+    setEditors([]);
+    setLoadingEditors(false);
+    query.current += 1;
+    return () => {
+      query.current += 1;
+    };
+  }, [queryKey]);
 
   const loadEditors = useCallback(async () => {
-    if (editorsLoaded || loadingEditors) {
-      return;
-    }
-
+    if (loadingEditors) return;
+    const request = ++query.current;
     setLoadingEditors(true);
     try {
+      const stat = await services.fileService.stat({ path: fileLink.path });
+      if (request !== query.current || currentQueryKey.current !== queryKey) return;
+      setPathKind(stat.type);
+      if (stat.type === "file" && !isRemote) {
+        await fileApplications.load();
+        return;
+      }
       const installedEditors = await platform.getInstalledEditors();
-      setEditors(installedEditors);
-      setEditorsLoaded(true);
+      if (request === query.current && currentQueryKey.current === queryKey)
+        setEditors(installedEditors);
     } catch (error) {
       logger.warn("[MessageResponse] 获取 markdown 链接打开方式失败", {
         path: fileLink.path,
         error: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      setLoadingEditors(false);
+      if (request === query.current) setLoadingEditors(false);
     }
-  }, [editorsLoaded, fileLink.path, loadingEditors, platform]);
+  }, [
+    fileLink.path,
+    loadingEditors,
+    platform,
+    services,
+    isRemote,
+    fileApplications.load,
+    queryKey,
+  ]);
+
+  const hasDefaultShortcut =
+    pathKind === "file" &&
+    !isRemote &&
+    Boolean(platform.canOpenLocalFiles && platform.openExternalFile);
 
   const handleOpenInEditor = (editor: EditorInfo) => {
+    if (pathKind === "file" && !isRemote) {
+      void fileApplications.open({ ...editor, isDefault: false });
+      return;
+    }
     if (!services) {
       logger.warn("[MessageResponse] 无法确认 markdown 链接文件类型", {
         editorId: editor.id,
@@ -1642,28 +1717,49 @@ function MessageFileLink({ className, fileIconSrc, fileLink, onOpen }: MessageFi
       </ContextMenuTrigger>
       <ContextMenuContent className="w-52">
         <ContextMenuItem onSelect={onOpen}>
+          <PanelRightIcon aria-hidden="true" className="size-4" />
           {intl.formatMessage({ id: "common.open" })}
         </ContextMenuItem>
-        {canReveal ? (
-          <ContextMenuItem onSelect={() => void fileActions.revealFileInFileManager(revealTarget)}>
-            <FolderOpenIcon className="size-4" />
-            {fileManagerLabel}
-          </ContextMenuItem>
-        ) : null}
+        {platform.canOpenLocalFiles && (!isRemote || openInEditorContext.remoteTarget) && (
+          <FileApplicationChoices
+            variant="context"
+            applications={sortedEditors}
+            loading={loadingEditors}
+            // stat 返回前按链接提示猜文件；目录链接、远端编辑器列表不预测，只占一行。
+            predictedCount={
+              !isRemote && (pathKind ?? fileLink.pathKind ?? "file") === "file"
+                ? fileApplications.predictedCount
+                : undefined
+            }
+            onOpenDefault={
+              hasDefaultShortcut ? () => void fileApplications.openDefault() : undefined
+            }
+            onSelect={handleOpenInEditor}
+          />
+        )}
         <ContextMenuSeparator />
-        {selectedEditor ? (
-          sortedEditors.map((editor) => (
-            <ContextMenuItem key={editor.id} onSelect={() => handleOpenInEditor(editor)}>
-              <img src={editor.iconDataUrl} alt={editor.name} className="size-4 shrink-0" />
-              <span>{editor.name}</span>
-            </ContextMenuItem>
-          ))
-        ) : (
-          <ContextMenuItem disabled>
-            {intl.formatMessage({
-              id: loadingEditors ? "common.loading" : "chat.previewCards.noOpenApps",
-            })}
+        {canReveal && (
+          <ContextMenuItem
+            onSelect={() =>
+              // 文件：打开所在目录并选中；目录：直接打开该目录。stat 未返回前按链接提示判断。
+              void fileActions.revealFileInFileManager({
+                path: fileLink.path,
+                kind: (pathKind ?? fileLink.pathKind) === "directory" ? "directory" : "file",
+              })
+            }
+          >
+            <FolderOpenIcon className="size-4" />
+            {getFileManagerLabel(intl)}
           </ContextMenuItem>
+        )}
+        {pathKind === "file" && (
+          <FileSaveAsMenuItem
+            variant="context"
+            path={fileLink.path}
+            workspacePath={fileLink.workspacePath}
+            workspaceIdentity={fileLink.workspaceIdentity}
+            workspaceRemoteSessionId={fileLink.workspaceRemoteSessionId}
+          />
         )}
         <ContextMenuSeparator />
         <ContextMenuItem
@@ -1777,7 +1873,9 @@ export const MessageResponse = memo(
       () =>
         rewriteMarkdownArtifactImageSources(
           normalizeMessageSingleDollarMath(
-            normalizeConsecutiveMarkdownImageBlocks(projectedCitationMarkdown),
+            normalizeMarkdownCjkBareUrls(
+              normalizeConsecutiveMarkdownImageBlocks(projectedCitationMarkdown),
+            ),
           ),
         ),
       [projectedCitationMarkdown],
@@ -1830,9 +1928,15 @@ export const MessageResponse = memo(
       }),
       [renderStreaming, streamdownMode, targetMarkdown.length],
     );
-    const codeBlockTheme = useMemo(
-      () => resolveMessageCodeTheme(theme, codePreviewSettings),
-      [codePreviewSettings, theme],
+    // 跟随系统时 theme 一直是 "system"，原先在渲染期读一次 matchMedia，而本组件被 memo，
+    // 系统切深浅色后 props 不变不会重渲染，已显示的代码块停在旧 shiki 主题（深底浅色 token）。
+    // 改为订阅系统外观的已解析明暗，切换时经 MessageCodeThemeContext 让已挂载代码块原地换色。
+    const resolvedTheme = useResolvedTheme(theme);
+    const codeBlockTheme =
+      resolvedTheme === "dark" ? codePreviewSettings.darkTheme : codePreviewSettings.lightTheme;
+    const codeThemeContextValue = useMemo(
+      () => ({ codeBlockTheme, appTheme: theme }),
+      [codeBlockTheme, theme],
     );
     const shikiTheme = useMemo(
       () =>
@@ -1854,7 +1958,6 @@ export const MessageResponse = memo(
       return (
         buildMessageStreamdownRenderKey({
           attachmentReaderEpoch: getAttachmentReaderEpoch(readAttachment),
-          codeBlockTheme,
           fontSizePx: codePreviewSettings.fontSizePx,
           relativeLinkBaseDirectory,
           renderTCodeFileCitations,
@@ -1867,7 +1970,6 @@ export const MessageResponse = memo(
         }) + (forceCodeWrap ? ":wrap-locked" : "")
       );
     }, [
-      codeBlockTheme,
       codePreviewSettings.fontSizePx,
       wrapLongLines,
       forceCodeWrap,
@@ -1901,6 +2003,7 @@ export const MessageResponse = memo(
             const fileLinkTarget = buildMessageFileLinkTarget({
               href: resolvedHref,
               path: fileLink.path,
+              lineRanges: fileLink.lineRanges,
               label: labelText,
               workspacePath,
               workspaceIdentity,
@@ -1924,6 +2027,7 @@ export const MessageResponse = memo(
                     type: "file",
                     title: getPathLeaf(fileLink.path),
                     path: fileLink.path,
+                    ...buildFileLinkLineFocus(fileLink.lineRanges),
                     workspacePath,
                     workspaceIdentity,
                     workspaceRemoteSessionId,
@@ -2015,7 +2119,7 @@ export const MessageResponse = memo(
           const language = getCodeLanguage(codeClassName);
 
           return (
-            <CodeBlock
+            <MessageMarkdownCodeBlock
               className="my-4 border border-border bg-card"
               code={codeText}
               // 流式消息里的代码围栏会被 Streamdown 反复拆分/重挂载。
@@ -2024,8 +2128,6 @@ export const MessageResponse = memo(
               fontSizePx={codePreviewSettings.fontSizePx}
               language={language}
               renderMermaid={!renderStreaming}
-              theme={codeBlockTheme}
-              appTheme={theme}
               wrapLongLines={wrapLongLines}
             >
               <CodeBlockHeader
@@ -2033,7 +2135,7 @@ export const MessageResponse = memo(
                 language={language}
                 showWrapButton={!forceCodeWrap}
               />
-            </CodeBlock>
+            </MessageMarkdownCodeBlock>
           );
         },
         blockquote: MarkdownBlockquote,
@@ -2048,7 +2150,6 @@ export const MessageResponse = memo(
         ul: MarkdownUnorderedList,
       }),
       [
-        codeBlockTheme,
         codePreviewSettings.fontSizePx,
         wrapLongLines,
         forceCodeWrap,
@@ -2058,7 +2159,6 @@ export const MessageResponse = memo(
         readAttachment,
         renderStreaming,
         sessionId,
-        theme,
         workspaceHomePath,
         workspacePath,
         workspaceIdentity,
@@ -2073,41 +2173,44 @@ export const MessageResponse = memo(
         resetKey={boundaryResetKey}
         scope={boundaryScope}
       >
-        <Streamdown
-          key={streamdownRenderKey}
-          className={responseClassName}
-          // Streamdown 自身是 memo，比较函数不看 components。app light/dark 切换时
-          // codeBlockTheme 只存在于自定义 code renderer 闭包里，若不改 key，当前 task 已挂载的
-          // markdown 代码块不会重新执行 renderer；切换 task 触发重建后才会恢复正确主题。
-          // Artifact reader/session 同样只存在于 img renderer 闭包里。权限上下文变化时必须重挂载
-          // markdown 子树，释放旧 blob URL，并确保后续读取只使用当前会话的 reader。
-          // 已结束消息之前也一直走 streaming mode，会触发 remend 对正文做“未闭合 markdown 补全”。
-          // 遇到 `./src/**/*` 这类代码片段时，remend 会误判成未闭合粗体并在末尾补出 `**`。
-          // 性能优化曾让长历史消息也启用 block streaming 模式复用分块缓存；虚拟滚动/懒渲染会
-          // 频繁重挂载历史消息，生产上遇到部分 markdown 会在 Streamdown 内部触发 React #185。
-          // 这里重新收敛为：只有真实流式输出走 streaming 解析，完成态一律 static。
-          mode={streamdownMode}
-          components={messageComponents}
-          parseIncompleteMarkdown={streaming}
-          // Streamdown 内置 code renderer 的 highlighted-body 会在代码高亮结果和 raw fallback
-          // 之间反复 setState，部分历史消息恢复时会触发 React #185。这里保留 markdown 解析能力，
-          // 但代码块改走本项目自己的稳定 CodeBlock 渲染器。
-          // 说明：这里继续关掉 Streamdown 默认链接行为，统一改由上面的自定义 a 渲染器接管。
-          // 这样工作区文件链接和 http/https 外链都能走我们自己的安全分流，其它协议仍保持不可点击。
-          linkSafety={messageLinkSafety}
-          plugins={streamdownPlugins}
-          controls={STREAMDOWN_CONTROLS}
-          // Streamdown 的 harden 插件会在自定义 a renderer 之前把 file:// 标成 [blocked]。
-          // 这里先把 file URI 规整成本地路径 href，让后续 resolveMarkdownFileLink 统一走预览/文件树打开逻辑。
-          rehypePlugins={messageRehypePluginsWithReveal}
-          remarkPlugins={messageRemarkPlugins}
-          shikiTheme={shikiTheme}
-          // 这里保留 streaming 解析模式，但关闭 Streamdown 内置动画，由上面的 revealPlugin 负责逐词渐显。
-          animated={false}
-          isAnimating={false}
-        >
-          {targetMarkdown}
-        </Streamdown>
+        <MessageCodeThemeContext.Provider value={codeThemeContextValue}>
+          <Streamdown
+            key={streamdownRenderKey}
+            className={responseClassName}
+            // Streamdown 自身是 memo，比较函数不看 components。代码块配色走 MessageCodeThemeContext，
+            // 换肤时已挂载代码块原地更新，不再改 key（改 key 会重置换行和 Mermaid 大图状态）。
+            // Artifact reader/session 只存在于 img renderer 闭包里。权限上下文变化时必须重挂载
+            // markdown 子树，释放旧 blob URL，并确保后续读取只使用当前会话的 reader。
+            // 已结束消息之前也一直走 streaming mode，会触发 remend 对正文做“未闭合 markdown 补全”。
+            // 遇到 `./src/**/*` 这类代码片段时，remend 会误判成未闭合粗体并在末尾补出 `**`。
+            // 性能优化曾让长历史消息也启用 block streaming 模式复用分块缓存；虚拟滚动/懒渲染会
+            // 频繁重挂载历史消息，生产上遇到部分 markdown 会在 Streamdown 内部触发 React #185。
+            // 这里重新收敛为：只有真实流式输出走 streaming 解析，完成态一律 static。
+            mode={streamdownMode}
+            components={messageComponents}
+            parseIncompleteMarkdown={streaming}
+            // Streamdown 内置 code renderer 的 highlighted-body 会在代码高亮结果和 raw fallback
+            // 之间反复 setState，部分历史消息恢复时会触发 React #185。这里保留 markdown 解析能力，
+            // 但代码块改走本项目自己的稳定 CodeBlock 渲染器。
+            // 说明：这里继续关掉 Streamdown 默认链接行为，统一改由上面的自定义 a 渲染器接管。
+            // 这样工作区文件链接和 http/https 外链都能走我们自己的安全分流，其它协议仍保持不可点击。
+            linkSafety={messageLinkSafety}
+            plugins={streamdownPlugins}
+            controls={STREAMDOWN_CONTROLS}
+            // Streamdown 的 harden 插件会在自定义 a renderer 之前把 file:// 标成 [blocked]。
+            // 这里先把 file URI 规整成本地路径 href，让后续 resolveMarkdownFileLink 统一走预览/文件树打开逻辑。
+            rehypePlugins={messageRehypePluginsWithReveal}
+            remarkPlugins={messageRemarkPlugins}
+            shikiTheme={shikiTheme}
+            // markdown 正文流式淡入会在重渲染时让历史文本整段重新闪烁。
+            // 这里保留 streaming 解析模式，但关闭 Streamdown 内置动画（它的样式表从未引入，且无封顶、
+            // 不能自适应调速）。正文逐词浮现由上面的 messageRehypePluginsWithReveal 负责。
+            animated={false}
+            isAnimating={false}
+          >
+            {targetMarkdown}
+          </Streamdown>
+        </MessageCodeThemeContext.Provider>
       </MessageResponseMarkdownBoundary>
     );
   },

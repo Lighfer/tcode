@@ -30,6 +30,8 @@ export interface FormState {
   timeoutMs: string;
   oauth?: string;
   protocolVersion: string;
+  // 空串 = 未设置（等价 session，每个会话独立进程）；"workspace" = 同项目会话共用进程。
+  isolation: "" | "workspace";
 }
 
 export const EMPTY_FORM: FormState = {
@@ -45,6 +47,7 @@ export const EMPTY_FORM: FormState = {
   timeoutMs: "",
   oauth: "",
   protocolVersion: "",
+  isolation: "",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -78,6 +81,8 @@ export function serverToForm(server: TCodeMcpServer): FormState {
     // 非法枚举值归一为未设置（等价 auto），与 shared DTO 的 isMcpProtocolVersion
     // 静默丢弃行为对齐；否则 config 里的手滑值会让协议版本下拉显示空白。
     protocolVersion: isMcpProtocolVersion(cfg.protocolVersion) ? cfg.protocolVersion : "",
+    // 只把 workspace 视为开启；session、缺失值与非法值都归一为默认会话隔离。
+    isolation: cfg.isolation === "workspace" ? "workspace" : "",
   };
 }
 
@@ -102,6 +107,7 @@ export function formToConfig(form: FormState): McpServerConfig {
       ...(form.protocolVersion
         ? { protocolVersion: form.protocolVersion as McpServerConfig["protocolVersion"] }
         : {}),
+      ...(form.isolation ? { isolation: form.isolation } : {}),
     };
   }
 
@@ -132,6 +138,7 @@ export function formToConfig(form: FormState): McpServerConfig {
     ...(form.protocolVersion
       ? { protocolVersion: form.protocolVersion as McpServerConfig["protocolVersion"] }
       : {}),
+    ...(form.isolation ? { isolation: form.isolation } : {}),
   };
 }
 
@@ -147,7 +154,131 @@ export function formToJsonDraft(form: FormState): string {
   return JSON.stringify({ [fallbackName]: formToConfig(form) }, null, 2);
 }
 
-type McpJsonDraftResult = { form: FormState; error: null } | { form: null; error: string };
+/** 表单编辑状态快照；JSON 模式下草稿是用户输入的事实来源。 */
+export interface McpFormDraftState {
+  editorMode: McpEditorMode;
+  form: FormState;
+  jsonDraft: string;
+}
+
+/**
+ * 合并一次表单字段修改并决定是否重建 JSON 草稿。
+ *
+ * JSON 模式下切换作用域只改变保存目标，不能以尚未包含草稿编辑内容的旧表单重写草稿，
+ * 否则用户刚输入的 JSON 会被静默覆盖。
+ */
+export function applyMcpFormPatch(
+  state: McpFormDraftState,
+  patch: Partial<FormState>,
+): McpFormDraftState {
+  const form = { ...state.form, ...patch };
+  const patchKeys = Object.keys(patch);
+  const scopeOnly = patchKeys.length === 1 && patchKeys[0] === "storageLevel";
+  if (state.editorMode !== "json" || scopeOnly) {
+    return { ...state, form };
+  }
+  return { ...state, form, jsonDraft: formToJsonDraft(form) };
+}
+
+/** JSON 草稿结构不合法的原因；文案由显示层按当前 locale 选择。 */
+export type McpJsonDraftErrorReason =
+  | "multipleServers"
+  | "invalidServerConfig"
+  | "missingServerName";
+
+/**
+ * JSON 草稿结构不合法时抛出，只携带结构化原因与可选数量。
+ *
+ * Bug 原因：这里原来直接抛中文 Error，英文等界面在切换页签或保存失败时仍看到中文提示；
+ * 显示层需要按 reason 选择当前语言包的文案。
+ */
+export class McpJsonDraftError extends Error {
+  readonly reason: McpJsonDraftErrorReason;
+  readonly count?: number;
+
+  constructor(reason: McpJsonDraftErrorReason, count?: number) {
+    super(`mcp-json-draft:${reason}`);
+    this.name = "McpJsonDraftError";
+    this.reason = reason;
+    if (count !== undefined) this.count = count;
+  }
+}
+
+/** 实时草稿校验的结构化失败原因，由表单换算成当前语言包的提示。 */
+export type McpJsonDraftIssue =
+  | { code: "syntax"; detail: string }
+  | { code: "parseFailed" }
+  | { code: "multipleServers"; count: number }
+  | { code: "invalidServerConfig" }
+  | { code: "missingServerName" }
+  | { code: "missingStdioCommand"; name: string }
+  | { code: "missingServerUrl"; name: string };
+
+type McpJsonDraftResult =
+  | { form: FormState; error: null }
+  | { form: null; error: McpJsonDraftIssue };
+
+type DraftMessageIntl = {
+  formatMessage: (descriptor: { id: string }, values?: Record<string, string | number>) => string;
+};
+
+export function formatMcpJsonDraftError(intl: DraftMessageIntl, error: unknown): string {
+  if (error instanceof McpJsonDraftError) {
+    switch (error.reason) {
+      case "multipleServers":
+        return error.count === undefined
+          ? intl.formatMessage({ id: "settings.mcp.form.jsonMultipleServers" })
+          : intl.formatMessage(
+              { id: "settings.mcp.form.jsonMultipleServersCount" },
+              { count: error.count },
+            );
+      case "invalidServerConfig":
+        return intl.formatMessage({ id: "settings.mcp.form.jsonInvalidServerConfig" });
+      case "missingServerName":
+        return intl.formatMessage({ id: "settings.mcp.form.jsonMissingServerName" });
+    }
+  }
+  if (error instanceof SyntaxError) {
+    return intl.formatMessage(
+      { id: "settings.mcp.form.jsonSyntaxError" },
+      { message: error.message },
+    );
+  }
+  return error instanceof Error
+    ? error.message
+    : intl.formatMessage({ id: "settings.mcp.form.jsonParseError" });
+}
+
+export function formatMcpJsonDraftIssue(intl: DraftMessageIntl, issue: McpJsonDraftIssue): string {
+  switch (issue.code) {
+    case "syntax":
+      return intl.formatMessage(
+        { id: "settings.mcp.form.jsonSyntaxError" },
+        { message: issue.detail },
+      );
+    case "parseFailed":
+      return intl.formatMessage({ id: "settings.mcp.form.jsonParseError" });
+    case "multipleServers":
+      return intl.formatMessage(
+        { id: "settings.mcp.form.jsonMultipleServersCount" },
+        { count: issue.count },
+      );
+    case "invalidServerConfig":
+      return intl.formatMessage({ id: "settings.mcp.form.jsonInvalidServerConfig" });
+    case "missingServerName":
+      return intl.formatMessage({ id: "settings.mcp.form.jsonMissingServerName" });
+    case "missingStdioCommand":
+      return intl.formatMessage(
+        { id: "settings.mcp.form.jsonMissingStdioCommand" },
+        { name: issue.name },
+      );
+    case "missingServerUrl":
+      return intl.formatMessage(
+        { id: "settings.mcp.form.jsonMissingServerUrl" },
+        { name: issue.name },
+      );
+  }
+}
 
 /**
  * 解析并校验 JSON 页签的草稿。
@@ -161,17 +292,25 @@ export function parseMcpJsonDraft(jsonText: string, fallback: FormState): McpJso
     form = jsonDraftToForm(jsonText, fallback);
   } catch (error) {
     if (error instanceof SyntaxError) {
-      return { form: null, error: `JSON 格式错误：${error.message}` };
+      return { form: null, error: { code: "syntax", detail: error.message } };
     }
-    return {
-      form: null,
-      error: error instanceof Error ? error.message : "JSON 内容无法解析",
-    };
+    if (error instanceof McpJsonDraftError) {
+      return {
+        form: null,
+        error:
+          error.reason === "multipleServers"
+            ? { code: "multipleServers", count: error.count ?? 0 }
+            : { code: error.reason },
+      };
+    }
+    return { form: null, error: { code: "parseFailed" } };
   }
 
-  if (form.type === "stdio" ? !form.command.trim() : !form.url.trim()) {
-    const missingField = form.type === "stdio" ? "command（启动命令）" : "url（服务地址）";
-    return { form: null, error: `服务器 ${form.name} 缺少 ${missingField}` };
+  if (form.type === "stdio" && !form.command.trim()) {
+    return { form: null, error: { code: "missingStdioCommand", name: form.name } };
+  }
+  if (form.type !== "stdio" && !form.url.trim()) {
+    return { form: null, error: { code: "missingServerUrl", name: form.name } };
   }
 
   return { form, error: null };
@@ -186,7 +325,7 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
   if (isRecord(parsed) && isRecord(parsed.mcpServers)) {
     const entries = Object.entries(parsed.mcpServers).filter(([, value]) => isRecord(value));
     if (entries.length !== 1) {
-      throw new Error(buildMultipleServersMessage(entries.length));
+      throw new McpJsonDraftError("multipleServers", entries.length);
     }
     const [singleName, singleConfig] = entries[0]!;
     serverName = singleName;
@@ -204,17 +343,17 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
       // 只统计带 type、command 或 url 的条目，单个配置里的 env、headers 等对象字段不算服务器。
       const serverEntries = entries.filter(([, value]) => looksLikeServerConfig(value));
       if (serverEntries.length > 1) {
-        throw new Error(buildMultipleServersMessage(serverEntries.length));
+        throw new McpJsonDraftError("multipleServers", serverEntries.length);
       }
     }
   }
 
   if (!isRecord(serverConfig)) {
-    throw new Error("JSON 内容不是有效的 MCP server 配置对象");
+    throw new McpJsonDraftError("invalidServerConfig");
   }
 
   if (!serverName) {
-    throw new Error("JSON 模式需要提供 server 名称");
+    throw new McpJsonDraftError("missingServerName");
   }
 
   const normalizedConfig = serverConfig as McpServerConfig;
@@ -255,11 +394,9 @@ export function jsonDraftToForm(jsonText: string, fallback: FormState): FormStat
     protocolVersion: isMcpProtocolVersion(normalizedConfig.protocolVersion)
       ? normalizedConfig.protocolVersion
       : "",
+    // JSON 模式同样先转成 FormState 再保存；保留共用进程开关，默认仍为会话隔离。
+    isolation: normalizedConfig.isolation === "workspace" ? "workspace" : "",
   };
-}
-
-function buildMultipleServersMessage(count: number): string {
-  return `JSON 页签一次只能保存一个 MCP 服务器，当前配置包含 ${count} 个，请只保留一个后保存，其余分次添加`;
 }
 
 function looksLikeServerConfig(value: unknown): boolean {

@@ -1,7 +1,6 @@
-import { join } from "node:path";
 import {
   createLocalServices,
-  getAppConfigDir,
+  getCredentialsFilePath,
   type TCodeAgentCommandResolver,
 } from "@tcode/services/node";
 import {
@@ -41,7 +40,7 @@ export async function createStdioServices(options: CreateStdioServicesOptions) {
   const remoteAgentNetwork = resolveRemoteAgentNetworkFromEnv(env);
   // 远端 stdio 入口必须在发布 ready 前验证凭据存储，不能等到同步时才暴露系统依赖缺失。
   const credentialCipherProvider = await createServerCredentialCipher({
-    filePath: join(getAppConfigDir(), "credentials.json"),
+    filePath: getCredentialsFilePath(),
     env,
   });
   // 远程 Desktop 的呈现能力必须从 stdio 入口收到的 authority mode 进入 Services 推导链。

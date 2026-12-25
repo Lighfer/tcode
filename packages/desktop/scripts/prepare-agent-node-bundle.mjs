@@ -3,19 +3,10 @@ import { OFFICIAL_RUNTIME_PLUGIN_ASSETS } from "./official-runtime-plugin-assets
 import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "./official-content-plugin-assets.mjs";
 import { BUNDLED_NPM_VERSION, stageBundledNpm } from "./bundled-npm-assets.mjs";
 
-// 桌面打包态的 agent 运行时资产：把 agent 的 JS bundle（tcode.cjs）放进 bundled-agents/<platform>/glm，
-// 由 app 内置的 Electron Node runtime（ELECTRON_RUN_AS_NODE）执行，替代以前随包内置的独立 Node 二进制。
-//
-// 为什么这么做：
-// - agent 没有任何原生 NAPI 插件（ripgrep 是 WASM，其余纯 JS），可直接跑在 Electron 的 Node 上；
-// - Electron 41 内置 Node 24.x，与 tcode-cli 的目标运行时一致；
-// - 单平台体积从 ~180MB 降到 ~16MB，且同一份 JS 跨平台通用；
-// - app-server 命令路径不会加载 @tcode/tui，所以这里天然不打包 TUI。
-//
-// 远端（SSH/WSL/Docker）没有 Electron，仍走 prepare:remote-assets 的原生二进制，互不影响。
+// 桌面用 Electron 的 Node 运行 CLI，并按目标平台暂存原生模块、插件和内置技能。
+// 远端使用独立 Node，复用相同的 CLI 和技能资源。
 
 import { cpSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
-import { access, cp, mkdir } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -81,19 +72,6 @@ const officialPluginPackages = [
     requiresRuntime: plugin.requiresRuntime === true,
   })),
 ];
-// 随 CLI 内置的技能包（不是插件）：bootstrap 的 resolveBundledSkillRoots 沿官方插件同款候选目录
-// 在 tcode.cjs 旁找 packages/bundled-skills 并原地读取。漏 stage 它，桌面包的 /workflow 会展开成
-// 「先加载 dynamic-workflows 技能」而技能文件不存在，因此必须随 Agent 一起打包。
-const bundledSkillPack = {
-  relativePath: "apps/tcode-cli/packages/bundled-skills",
-  requiredPaths: [
-    "skills/dynamic-workflows/SKILL.md",
-    "skills/dynamic-workflows/patterns.md",
-    "skills/dynamic-workflows/examples.md",
-  ],
-  stagedPath: "packages/bundled-skills",
-  topLevelPaths: ["skills"],
-};
 const includedOfficialPluginTopLevelPaths = new Set([
   ".claude-plugin",
   ".mcp.json",
@@ -188,12 +166,6 @@ function assertOfficialPluginRuntime(plugin) {
   }
 }
 
-function stageBundle() {
-  // 实现已抽到 stage-agent-bundle.mjs：dev 链（scripts/build-desktop-agent-cli.mjs）
-  // 必须用同一份，否则 dev 会继续跑上一次打包留下的陈旧 agent。
-  stageAgentBundle({ repoRoot, platformKey });
-}
-
 function stageOfficialPlugins() {
   for (const plugin of officialPluginPackages) {
     const sourceRoot = resolve(repoRoot, plugin.relativePath);
@@ -229,24 +201,6 @@ function stageOfficialPlugins() {
   }
 }
 
-async function stageBundledSkillPack() {
-  const sourceRoot = resolve(repoRoot, bundledSkillPack.relativePath);
-  const targetRoot = resolve(glmDir, bundledSkillPack.stagedPath);
-  await mkdir(targetRoot, { recursive: true });
-  for (const entryName of bundledSkillPack.topLevelPaths) {
-    const sourcePath = resolve(sourceRoot, entryName);
-    await cp(sourcePath, resolve(targetRoot, entryName), {
-      recursive: true,
-      filter: shouldCopyOfficialPluginAsset,
-    });
-  }
-  for (const relativePath of bundledSkillPack.requiredPaths) {
-    const stagedAssetPath = resolve(targetRoot, ...relativePath.split("/"));
-    await access(stagedAssetPath);
-  }
-  console.log(`[prepare:agent-bundle] staged bundled skill pack ${bundledSkillPack.stagedPath}`);
-}
-
 // Electron 生产包只带 resources/glm/tcode.cjs 时，app-server 进程的
 // __dirname 附近没有官方插件目录，启动时 seed 找不到 source，用户侧不会自动得到内置插件。
 // 这里把官方插件按 bootstrap 的 rootCandidates 期望放到 glm/packages/*-plugin，
@@ -255,8 +209,7 @@ async function stageBundledSkillPack() {
 // 必须先构建 CLI 依赖，再构建官方插件；开发机残留的 dist 曾掩盖这个顺序问题。
 buildCliBundle();
 buildOfficialPluginRuntimes();
-stageBundle();
+await stageAgentBundle({ repoRoot, platformKey });
 stageOfficialPlugins();
-await stageBundledSkillPack();
 const npmRoot = await stageBundledNpm({ glmDir, repoRoot });
 console.log(`[prepare:agent-bundle] staged npm@${BUNDLED_NPM_VERSION} into ${npmRoot}`);

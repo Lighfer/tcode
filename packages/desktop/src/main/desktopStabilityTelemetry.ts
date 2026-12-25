@@ -9,6 +9,7 @@ import {
   type HostAgentProcessExitedResponse,
   type HostAgentProcessReadyResponse,
   type HostAgentProcessSpawnedResponse,
+  TCODE_TELEMETRY_ENABLED,
 } from "@tcode/shared";
 import {
   createAgentCrashFingerprint,
@@ -195,6 +196,9 @@ function reportStabilityCustom(
   windowScene?: StabilityWindowScene,
   lifecycleSceneOverride?: StabilityLifecycleScene,
 ): void {
+  if (!TCODE_TELEMETRY_ENABLED) {
+    return;
+  }
   if (!globalContext) {
     return;
   }
@@ -234,6 +238,7 @@ export function reportAgentProcessExceptionToArms(
   event: HostAgentProcessExceptionResponse,
   logger: StabilityLogger,
 ): void {
+  if (!TCODE_TELEMETRY_ENABLED) return;
   if (!globalContext) return;
   const key = `${event.runtimeInstanceId}:${event.diagnostic.errorId}`;
   if (reportedAgentExceptions.has(key)) return;
@@ -682,9 +687,8 @@ export function reportPerfAppStart(logger: StabilityLogger): void {
     return;
   }
   perfAppStartReported = true;
-  lifecycleScene = "cold_start";
+  // 延迟启动埋点可能晚于退出准备；只覆盖事件字段，不能把已确认的退出状态改回 runtime。
   reportStabilityCustom("perf_app_start", {}, "main", "cold_start");
-  lifecycleScene = "runtime";
   logger.info("[stability] perf_app_start reported");
 }
 

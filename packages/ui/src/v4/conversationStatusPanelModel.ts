@@ -1,9 +1,12 @@
+/* oxlint-disable eslint(max-lines) -- 状态面板模型集中维护活动边界、完成计数与各分区的同一份派生口径，拆分会复制 dismissed 语义。 */
 import type { GitRepositorySummary } from "@tcode/shared";
 import type {
   BackgroundWorkSummary,
+  ConversationSnapshot,
   GoalState,
   PlanState,
   RunningSubagentSummary,
+  SubagentProjectionState,
   ToolCallRow,
   WorkflowRunState,
 } from "@tcode/shared/tcode-protocol-v4";
@@ -125,6 +128,26 @@ export interface ConversationStatusPanelModel {
   runningBashWorks: BackgroundWorkSummary[];
   runningSubagentWorks: ConversationStatusPanelRunningSubagent[];
   runningWorkflowRuns: ConversationStatusPanelWorkflowRun[];
+  endedBashWorks: BackgroundWorkSummary[];
+  endedSubagents: NonNullable<SubagentProjectionState["ended"]>;
+  endedWorkflowRuns: WorkflowRunState[];
+  failedCount: number;
+  stoppedCount: number;
+  completedActivityCount: number | null;
+  finishedCount: number | null;
+  hasCompletedResult: boolean;
+  hasFinishedResult: boolean;
+  activityResult: "completed" | "stopped" | "failed";
+  activityStatuses: ConversationStatusPanelActivityStatus[];
+  activitySummaryState: "running" | "completed" | "failed" | null;
+  activityPhase: "running" | "finished" | "history";
+  hasDismissedSubagents: boolean;
+  hasDismissedWorkflowRuns: boolean;
+}
+
+export interface ConversationStatusPanelActivityStatus {
+  status: "running" | "completed" | "failed";
+  count: number | null;
 }
 
 export interface BuildConversationStatusPanelModelInput {
@@ -139,6 +162,10 @@ export interface BuildConversationStatusPanelModelInput {
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly ConversationStatusPanelRunningSubagent[];
   workflowRuns?: readonly WorkflowRunState[];
+  endedSubagents?: NonNullable<SubagentProjectionState["ended"]>;
+  activitySummaryDismissed?: ConversationSnapshot["activitySummaryDismissed"];
+  activityAvatarDismissed?: ConversationSnapshot["activityAvatarDismissed"];
+  completedActivityCount?: number | null;
 }
 
 function buildGitModel({
@@ -344,6 +371,13 @@ export function buildConversationStatusPanelModel(
   const goal = input.goal ?? null;
   const sessionPlans = buildSessionPlansModel(input.sessionPlans, input.workspacePath);
   const plan = buildPlanModel(input.plan);
+  const workflowRuns = input.workflowRuns ?? [];
+  // actor.sessionId 是协议中的归属事实；同一 child 已在 workflow 行内展示，不重复算作独立子代理。
+  const workflowChildren = new Set(
+    workflowRuns.flatMap((run) =>
+      run.actors.flatMap((actor) => (actor.sessionId ? [actor.sessionId] : [])),
+    ),
+  );
   const runningBashWorks: BackgroundWorkSummary[] = [];
   const workflowWorkByWorkId = new Map<string, BackgroundWorkSummary>();
   for (const work of input.backgroundWorks ?? []) {
@@ -365,9 +399,90 @@ export function buildConversationStatusPanelModel(
   }
   // 子智能体的 Stop 资格由 running 投影显式给出；旧 backgroundWorks 可能滞后或缺行，
   // 用 childSessionId 联接会把另一条任务的控制柄误挂到目录行上。
-  const runningSubagentWorks = [...(input.runningSubagents ?? [])];
+  const runningSubagentWorks = (input.runningSubagents ?? []).filter(
+    (agent) => !workflowChildren.has(agent.childSessionId),
+  );
 
-  const runningWorkflowRuns = buildRunningWorkflowRuns(input.workflowRuns, workflowWorkByWorkId);
+  const runningWorkflowRuns = buildRunningWorkflowRuns(workflowRuns, workflowWorkByWorkId);
+  const summaryDismissed = input.activitySummaryDismissed;
+  const avatarDismissed = input.activityAvatarDismissed;
+  const endedSubagents = (input.endedSubagents ?? []).filter(
+    (agent) =>
+      !workflowChildren.has(agent.childSessionId) &&
+      (!summaryDismissed?.subagentIds.includes(agent.childSessionId) ||
+        (agent.endedAt ?? 0) > summaryDismissed.at),
+  );
+  const endedWorkflowRuns = workflowRuns.filter(
+    (run) =>
+      run.status !== "pending" &&
+      run.status !== "running" &&
+      !summaryDismissed?.workflowRunIds.includes(run.runId),
+  );
+  const endedBashWorks = (input.backgroundWorks ?? []).filter(
+    (work) =>
+      work.kind === "bash" &&
+      work.status !== "running" &&
+      !summaryDismissed?.workIds.includes(work.workId),
+  );
+  const countedAgents = (input.endedSubagents ?? []).filter(
+    (agent) =>
+      !workflowChildren.has(agent.childSessionId) &&
+      (!avatarDismissed?.subagentIds.includes(agent.childSessionId) ||
+        (agent.endedAt ?? 0) > avatarDismissed.at),
+  );
+  const countedRuns = workflowRuns.filter(
+    (run) => !avatarDismissed?.workflowRunIds.includes(run.runId),
+  );
+  const countedWorks = (input.backgroundWorks ?? []).filter(
+    (work) => work.kind === "bash" && !avatarDismissed?.workIds.includes(work.workId),
+  );
+  const failedCount =
+    countedAgents.filter((agent) => agent.status === "failed").length +
+    countedRuns.filter((run) => run.status === "errored").length +
+    countedWorks.filter((work) => work.status === "failed").length;
+  const stoppedCount =
+    endedSubagents.filter((agent) => agent.status === "cancelled").length +
+    endedWorkflowRuns.filter((run) => run.status === "stopped").length +
+    endedBashWorks.filter((work) => work.status === "cancelled").length;
+  const completedBashCount = countedWorks.filter((work) => work.status === "resultPending").length;
+  const previewCompletedCount =
+    countedRuns.filter((run) => run.status === "completed").length +
+    countedAgents.filter((agent) => agent.status === "success").length;
+  // null 只表示完整数量未知，不能抹掉已观察到的成功状态；undefined 兼容旧 CLI。
+  const completedActivityCount =
+    input.completedActivityCount === null
+      ? null
+      : completedBashCount + (input.completedActivityCount ?? previewCompletedCount);
+  const hasCompletedResult =
+    (completedActivityCount ?? 0) > 0 || completedBashCount + previewCompletedCount > 0;
+  const finishedCount =
+    completedActivityCount === null ? null : completedActivityCount + failedCount;
+  const hasFinishedResult = hasCompletedResult || failedCount > 0;
+  const activityResult: ConversationStatusPanelModel["activityResult"] = failedCount
+    ? "failed"
+    : !hasCompletedResult && stoppedCount > 0
+      ? "stopped"
+      : "completed";
+  const runningActivityCount =
+    runningBashWorks.length + runningWorkflowRuns.length + runningSubagentWorks.length;
+  const activityStatuses: ConversationStatusPanelActivityStatus[] = [];
+  if (runningActivityCount > 0) {
+    activityStatuses.push({ status: "running", count: runningActivityCount });
+  }
+  if (runningActivityCount === 0 && hasFinishedResult) {
+    activityStatuses.push({ status: "completed", count: finishedCount });
+  }
+  if (failedCount > 0) activityStatuses.push({ status: "failed", count: failedCount });
+  const endedActivityCount =
+    endedBashWorks.length + endedSubagents.length + endedWorkflowRuns.length;
+  const activityPhase: ConversationStatusPanelModel["activityPhase"] =
+    activityStatuses.length > 0 || endedActivityCount > 0
+      ? runningActivityCount > 0
+        ? "running"
+        : "finished"
+      : "history";
+  const hasDismissedSubagents = Boolean(summaryDismissed?.subagentIds.length);
+  const hasDismissedWorkflowRuns = Boolean(summaryDismissed?.workflowRunIds.length);
 
   return {
     git,
@@ -377,6 +492,21 @@ export function buildConversationStatusPanelModel(
     runningBashWorks,
     runningSubagentWorks,
     runningWorkflowRuns,
+    endedBashWorks,
+    endedSubagents,
+    endedWorkflowRuns,
+    failedCount,
+    stoppedCount,
+    completedActivityCount,
+    finishedCount,
+    hasCompletedResult,
+    hasFinishedResult,
+    activityResult,
+    activityStatuses,
+    activitySummaryState: activityStatuses[0]?.status ?? null,
+    activityPhase,
+    hasDismissedSubagents,
+    hasDismissedWorkflowRuns,
     hasContent: Boolean(
       git ||
       goal ||
@@ -384,7 +514,9 @@ export function buildConversationStatusPanelModel(
       plan ||
       runningBashWorks.length > 0 ||
       runningSubagentWorks.length > 0 ||
-      runningWorkflowRuns.length > 0,
+      runningWorkflowRuns.length > 0 ||
+      endedActivityCount > 0 ||
+      hasFinishedResult,
     ),
   };
 }

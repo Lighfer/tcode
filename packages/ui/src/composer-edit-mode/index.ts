@@ -1,6 +1,7 @@
 export type {
   ComposerEditInvalidReason,
   ComposerEditSession,
+  ComposerEditSubmissionOutcome,
   ComposerEditTarget,
   ComposerEditWorkspaceRewind,
 } from "./contract.js";

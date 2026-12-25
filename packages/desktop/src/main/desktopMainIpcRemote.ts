@@ -7,12 +7,15 @@ import {
   buildRemoteWorkspaceConnectResultTelemetry,
   classifyRemoteUsageError,
   formatZodError,
+  normalizeRemoteConnectionError,
   normalizeUnknownError,
   InternalChannels,
   PlatformChannels,
+  TCODE_TELEMETRY_ENABLED,
   remoteTargetSchema,
   rendererTelemetryEventPayloadSchema,
   type ArmsRumEnv,
+  type RemoteConnectionOperation,
   type RemoteTarget,
   type TelemetryEventPayload,
   type ProviderProvisioningLaneStatus,
@@ -29,6 +32,8 @@ import {
   type RemoteConnectionStats,
 } from "./desktopRemoteUsageArmsTelemetry.js";
 import { openFileUrlInDefaultApp, openPathInDefaultApp } from "./desktopMainIpcHelpers.js";
+import type { ConfirmExecutableFileOpen } from "./file-open-apps/index.js";
+import { getStabilityLifecycleScene } from "./desktopStabilityTelemetry.js";
 
 function isAllowedExternalOpenUrl(value: string): boolean {
   try {
@@ -67,6 +72,8 @@ export function registerRemoteIpcHandlers(options: {
     warn: (...args: unknown[]) => void;
     error: (...args: unknown[]) => void;
   };
+  /** 系统默认打开可执行类文件前的用户确认（见 file-open-apps/executableOpenGuard）。 */
+  confirmExecutableFileOpen: ConfirmExecutableFileOpen;
   appTelemetryRuntime: {
     onRendererReady(payload: { rendererId: number }): void;
     syncRendererContext(payload: { rendererId: number; context: unknown }): void;
@@ -119,6 +126,10 @@ export function registerRemoteIpcHandlers(options: {
     webContentsId: number,
     payload: { sessionId: string; attachmentId: string },
   ) => void;
+  getRemoteConnectionOperation: (
+    webContentsId: number,
+    request: { target?: RemoteTarget; requestId?: string; latest?: boolean },
+  ) => Promise<RemoteConnectionOperation | null>;
   isDockerDaemonAvailable: () => Promise<boolean>;
   listAvailableWSLDistros: () => Promise<unknown[]>;
   listAvailableDockerContainers: () => Promise<unknown[]>;
@@ -127,6 +138,14 @@ export function registerRemoteIpcHandlers(options: {
   const provisioningRequest = z
     .object({ remoteSessionId: z.string().trim().min(1), waitForIdle: z.boolean().optional() })
     .strict();
+  const remoteConnectionOperationLookupSchema = z
+    .object({
+      target: remoteTargetSchema.optional(),
+      requestId: z.string().trim().min(1).max(256).optional(),
+      latest: z.literal(true).optional(),
+    })
+    .strict()
+    .refine((request) => Boolean(request.target || request.requestId || request.latest));
   ipcMain.handle(
     PlatformChannels.GetRemoteProviderProvisioningStatus,
     (event, payload: unknown) => {
@@ -161,8 +180,10 @@ export function registerRemoteIpcHandlers(options: {
   configureRemoteUsageArmsTelemetry({
     armsCustomContext: options.armsCustomContext,
     getRemoteConnectionStats: options.getRemoteConnectionStats,
-    sendCustom: (payload) =>
-      armsRum.sendCustom(payload as Parameters<typeof armsRum.sendCustom>[0]),
+    sendCustom: (payload) => {
+      if (!TCODE_TELEMETRY_ENABLED) return;
+      armsRum.sendCustom(payload as Parameters<typeof armsRum.sendCustom>[0]);
+    },
     e2eController: finalArmsCustomEventE2E,
     logger: options.logger,
   });
@@ -215,7 +236,9 @@ export function registerRemoteIpcHandlers(options: {
       return;
     }
     if (new URL(url).protocol === "file:") {
-      void openFileUrlInDefaultApp(url, options.logger);
+      void openFileUrlInDefaultApp(url, options.logger, {
+        confirmExecutableOpen: options.confirmExecutableFileOpen,
+      });
       return;
     }
     void Promise.resolve(shell.openExternal(url)).catch((error: unknown) => {
@@ -227,7 +250,9 @@ export function registerRemoteIpcHandlers(options: {
   });
 
   ipcMain.handle(PlatformChannels.OpenExternalFile, async (_event, rawPath: string) =>
-    openPathInDefaultApp(rawPath, options.logger),
+    openPathInDefaultApp(rawPath, options.logger, {
+      confirmExecutableOpen: options.confirmExecutableFileOpen,
+    }),
   );
 
   ipcMain.on(PlatformChannels.RendererReady, (event) => {
@@ -267,6 +292,18 @@ export function registerRemoteIpcHandlers(options: {
       return;
     }
 
+    // 正常退出清理会取消在途握手；只在 Main 已确认 app_quit 后排除这条曝光，避免吞掉运行期故障。
+    if (
+      options.armsCustomContext.platform === "win32" &&
+      getStabilityLifecycleScene() === "app_quit" &&
+      result.data.name === "chat_error_banner" &&
+      result.data.group === "ui_error" &&
+      result.data.properties?.surface === "session_subscription_error" &&
+      result.data.properties.error_message === "Windows runtime start was cancelled"
+    ) {
+      return;
+    }
+
     try {
       dispatchFinalArmsCustomEvent({
         payload: result.data,
@@ -277,8 +314,10 @@ export function registerRemoteIpcHandlers(options: {
         e2eController: finalArmsCustomEventE2E,
         // FinalArmsCustomEventPayload 是 SDK RumCustomEvent 的收窄子集；SDK 额外要求
         // BaseObject 索引签名，但这里不会动态追加未声明字段。
-        sendCustom: (payload) =>
-          armsRum.sendCustom(payload as Parameters<typeof armsRum.sendCustom>[0]),
+        sendCustom: (payload) => {
+          if (!TCODE_TELEMETRY_ENABLED) return;
+          armsRum.sendCustom(payload as Parameters<typeof armsRum.sendCustom>[0]);
+        },
       });
     } catch (error) {
       options.logger.warn(
@@ -380,6 +419,7 @@ export function registerRemoteIpcHandlers(options: {
       });
       return { success: true, sessionId };
     } catch (error) {
+      const failure = normalizeRemoteConnectionError(error);
       const normalizedError = normalizeUnknownError(error);
       const errorCategory = classifyRemoteUsageError(error);
       // 这里之前直接把 Error 对象交给 logger，落盘时会被 JSON.stringify 压成 `{}`。
@@ -387,6 +427,7 @@ export function registerRemoteIpcHandlers(options: {
       options.logger.error("[connect-remote] caught error:", {
         message: normalizedError.message,
         code: normalizedError.code,
+        phase: failure.phase,
         stack: error instanceof Error ? error.stack : undefined,
       });
       reportRemoteUsageEvent(
@@ -405,9 +446,26 @@ export function registerRemoteIpcHandlers(options: {
         connectTrigger,
         errorCategory,
       });
-      return { success: false, error: normalizedError.message };
+      return {
+        success: false,
+        error: failure.message,
+        errorCode: failure.code,
+        ...(failure.phase ? { phase: failure.phase } : {}),
+      };
     }
   });
+
+  ipcMain.handle(
+    PlatformChannels.GetRemoteConnectionOperation,
+    async (event, rawPayload: unknown): Promise<RemoteConnectionOperation | null> => {
+      const parsed = remoteConnectionOperationLookupSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        options.logger.warn("[get-remote-connection-operation] invalid lookup payload");
+        return null;
+      }
+      return options.getRemoteConnectionOperation(event.sender.id, parsed.data);
+    },
+  );
 
   ipcMain.handle(
     PlatformChannels.CancelPendingRemoteConnection,

@@ -9,7 +9,11 @@ import {
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { localizeConversationShareUrl, type ConversationShareManagedItem } from "@tcode/shared";
+import {
+  conversationShareArtifactUrlMaxMinutes,
+  localizeConversationShareUrl,
+  type ConversationShareManagedItem,
+} from "@tcode/shared";
 import { Button } from "@/components/ui/button.js";
 import {
   DropdownMenu,
@@ -30,6 +34,23 @@ export type ShareManageConfirmAction = {
   kind: "revoke" | "delete";
   item: ConversationShareManagedItem;
 };
+
+/**
+ * 停止或删除分享前的确认文案：用服务端下发的真实签名 TTL 提示附件访问剩余分钟数；
+ * 旧 Hub 缺少字段时回退通用文案，0 表示没有仍有效的附件地址。
+ */
+export function resolveShareManageConfirmDescription(action: ShareManageConfirmAction): {
+  id: string;
+  values?: { minutes: number };
+} {
+  const base = action.kind === "delete" ? "removeDescription" : "revokeDescription";
+  const minutes = conversationShareArtifactUrlMaxMinutes(action.item);
+  if (minutes === undefined) return { id: base };
+  if (minutes === 0) {
+    return { id: action.kind === "delete" ? base : "revokeDescriptionNoArtifactAccess" };
+  }
+  return { id: `${base}WithArtifactTtl`, values: { minutes } };
+}
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;

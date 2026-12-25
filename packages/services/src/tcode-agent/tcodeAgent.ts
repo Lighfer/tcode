@@ -8,6 +8,8 @@ import type {
   V4SessionDeletionExecuteParams,
   V4SessionDeletionParams,
   V4SessionDeletionPreview,
+  V4SessionDeletionPreviewBatchParams,
+  V4SessionDeletionPreviewBatchResult,
   V4SessionDeletionResult,
 } from "@tcode/shared/tcode-protocol-v4";
 import type { AgentProcessExitCause } from "@tcode/shared/agent-crash-diagnostic";
@@ -76,6 +78,7 @@ import type {
   TCodePluginsDescribeResult,
   TCodePluginsValidateResult,
   TCodePluginsSetEnabledResult,
+  TCodePluginsWorkspaceTrustResult,
   TCodePluginsCancelOperationResult,
   TCodePluginOperationProgressNotification,
   TCodeProviderRuntimeHeadersRequestParams,
@@ -175,6 +178,7 @@ import type {
   TCodeAgentRemovePluginMarketplaceParams,
   TCodeAgentRestoreBuiltinPluginParams,
   TCodeAgentSetPluginEnabledParams,
+  TCodeAgentSetWorkspacePluginTrustParams,
   TCodeAgentSetAutomationEnabledParams,
   TCodeAgentUninstallPluginParams,
   TCodeAgentUpdatePluginMarketplaceParams,
@@ -716,6 +720,10 @@ export interface ITCodeAgentService {
   ): Promise<TCodeSessionSubagentsResult>;
   getAppUsageStats(params: TCodeAgentAppUsageParams): Promise<AppUsageSnapshot>;
   previewSessionDeletion?(params: V4SessionDeletionParams): Promise<V4SessionDeletionPreview>;
+  /** 批量预检：按实际 CLI 同源合并，组内按协议上限分片，结果按 items 顺序逐项返回。 */
+  previewSessionDeletions?(
+    params: V4SessionDeletionPreviewBatchParams,
+  ): Promise<V4SessionDeletionPreviewBatchResult>;
   executeSessionDeletion?(params: V4SessionDeletionExecuteParams): Promise<V4SessionDeletionResult>;
   /** 只读测量本机会话文件，复用现有进程或管理面，不拉起项目 Agent。 */
   measureSessionData?(params: V4SessionDataParams): Promise<V4SessionDataMeasureResult>;
@@ -881,6 +889,9 @@ export interface ITCodeAgentService {
   validatePlugin(params: TCodeAgentValidatePluginParams): Promise<TCodePluginsValidateResult>;
   describePlugin(params: TCodeAgentDescribePluginParams): Promise<TCodePluginsDescribeResult>;
   setPluginEnabled(params: TCodeAgentSetPluginEnabledParams): Promise<TCodePluginsSetEnabledResult>;
+  setWorkspacePluginTrust(
+    params: TCodeAgentSetWorkspacePluginTrustParams,
+  ): Promise<TCodePluginsWorkspaceTrustResult>;
   // ---- 定时任务(automation)管理 ----
   listAutomations(params: TCodeAgentWorkspaceTarget): Promise<TCodeAutomation[]>;
   listAllAutomations(): Promise<TCodeAutomation[]>;
@@ -916,10 +927,10 @@ export interface ITCodeAgentService {
   closeSession(
     params: TCodeAgentSessionTarget & { expectedPersistence?: "deferred" | "immediate" },
   ): Promise<boolean>;
-  /** 卸载 cwd 位于 directory 内的全部驻留会话；只使用已存在的进程。 */
-  releaseSessionsUnderDirectory?(
-    params: TCodeAgentWorkspaceTarget & { directory: string },
-  ): Promise<{ released: string[]; busy: string[] }>;
+  /** 请求全部存活的 CLI 进程卸载 cwd 位于 directory 内的驻留会话；只使用已存在的进程。 */
+  releaseSessionsUnderDirectory?(params: {
+    directory: string;
+  }): Promise<{ released: string[]; busy: string[] }>;
   /** 按 commandId 查询 CLI 对一条命令的裁决；CLI 没有记录时返回 "unknown"。 */
   queryCommandResult?(
     params: TCodeAgentWorkspaceTarget & { key: CommandKey },

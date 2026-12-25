@@ -208,8 +208,10 @@ export interface TCodePromptFileAttachment {
   filename: string;
   mimeType: string;
   sizeBytes: number;
-  /** 附件来源；clipboard-text 表示由长文本粘贴落盘生成，agent 只应按临时文件引用处理。 */
-  sourceKind?: "clipboard-text";
+  /** 附件来源；文本材料只按临时文件引用处理，不自动内联正文。 */
+  sourceKind?: "clipboard-text" | "topic-history";
+  /** 主题历史附件包含的消息数量。 */
+  messageCount?: number;
   /** 旧版/无路径环境的兼容回退；新桌面 GUI 不再为普通文件发送 base64。 */
   dataBase64?: string;
   /** 无本地路径时的小文本回退；有 localPath 时由 agent 自行读取。 */
@@ -610,6 +612,8 @@ export interface TCodeToolCallUpdate {
   input?: unknown;
   content?: unknown;
   error?: string;
+  /** 工具终态的错误码（CLI ErrorPayload.code ?? type）；只用于 telemetry 归一，不展示。 */
+  errorCode?: string;
   /** agent ToolCallUpdate 原始 payload，调试协议字段时以此为准 */
   raw: unknown;
   /** Skill resolved metadata；只用于 telemetry attribution。 */

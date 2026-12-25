@@ -1,4 +1,6 @@
+/* eslint-disable max-lines -- 数据体积扫描调度、状态持久化与 ARMS 出口集中维护 */
 import armsRum from "@arms/rum-electron";
+import { TCODE_TELEMETRY_ENABLED } from "@tcode/shared";
 import type { ArmsRumEnv, FinalArmsCustomEventPayload } from "@tcode/shared";
 
 import type { TCodeDataSizeScanResult } from "./tcodeDataSizeScanner.js";
@@ -410,6 +412,9 @@ export function registerDesktopTCodeDataSizeTelemetry(options: {
     logger: options.logger,
     readState: () => readTCodeDataSizeTelemetryState(options.stateFile),
     report: (result) => {
+      if (!TCODE_TELEMETRY_ENABLED) {
+        return;
+      }
       const payload = buildTCodeDataSizeArmsPayload({ context: options.context, result });
       armsRum.sendCustom({
         group: payload.group,

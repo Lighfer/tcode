@@ -1,6 +1,13 @@
+import { completeNewModelSelection } from "@tcode/provider";
+import type { ModelSelection } from "@tcode/shared/model-selection";
 import type { ModelSelectionView } from "@tcode/services";
 import { resolveProjectDraftScope } from "@/lib/composerScope.js";
-import { readComposerRecent, resolveDraftInitialModelSelection } from "@/lib/composerRecent.js";
+import {
+  isSelectionInView,
+  readComposerRecent,
+  resolveDraftInitialModelSelection,
+} from "@/lib/composerRecent.js";
+import { logger } from "@/logger.js";
 import {
   persistV4ComposerDraft,
   readV4ComposerDraft,
@@ -8,7 +15,37 @@ import {
   type V4ComposerDraft,
 } from "@/v4/composer/composerDraftStore.js";
 
-/** 普通新任务与首次分享导入共用初始化；保留 Recent 原意图，由公共 View 解析有效选择。 */
+function isBlankNewTaskDraft(draft: V4ComposerDraft): boolean {
+  return !draft.text.trim() && !draft.editorStateJson && !draft.mention;
+}
+
+/**
+ * 仅在空白新任务初始化时补齐同模型的最高可用档位；不改 Recent、不换模型。
+ * 模型或 Provider 已不在目录时保留原选择身份，让公共 View 给出明确空态。
+ */
+function completeRecentReasoningLevel(
+  view: ModelSelectionView,
+  recent: ModelSelection,
+): ModelSelection {
+  if (isSelectionInView(view, recent)) return recent;
+  const completed = completeNewModelSelection(view, {
+    providerId: recent.providerId,
+    modelId: recent.modelId,
+  });
+  if (!completed) return recent;
+  logger.debug("[new-task-draft] Recent 思考档位失效，补同模型最高档", {
+    providerId: recent.providerId,
+    modelId: recent.modelId,
+    from: recent.options?.reasoningLevel ?? null,
+    to: completed.options?.reasoningLevel ?? null,
+  });
+  return completed;
+}
+
+/**
+ * 普通新任务与首次分享导入共用初始化；保留 Recent 原意图，由公共 View 解析有效选择。
+ * 空白新任务可把失效档位补成同模型最高可用档；已有文字/结构化草稿沿用原选择。
+ */
 export function initializeNewTaskDraft(
   draft: V4ComposerDraft,
   workspacePath: string,
@@ -17,13 +54,18 @@ export function initializeNewTaskDraft(
   projectId?: string | null,
 ): V4ComposerDraft {
   const recent = readComposerRecent(workspacePath, workspaceIdentity, undefined, projectId);
+  const recentSelection = recent?.modelSelection;
   return {
     ...draft,
     initializeFromNewTask: undefined,
     mode: recent?.mode === "plan" ? "build" : (recent?.mode ?? "build"),
     planEnabled: false,
     modelSelection:
-      recent?.modelSelection ??
+      (recentSelection
+        ? isBlankNewTaskDraft(draft)
+          ? completeRecentReasoningLevel(view, recentSelection)
+          : recentSelection
+        : undefined) ??
       resolveDraftInitialModelSelection(view, null).selection ??
       undefined,
   };

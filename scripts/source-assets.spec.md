@@ -9,7 +9,7 @@
 - Visualize / Gen UI 的四个离线库、四份许可证及固定版本清单保存在已有 `assets/vendor` 中。它们是源码资源，不是下载缓存；按清单校验固定字节，不做格式改写。带 sourceMappingURL 的上游分发文件只复用既有打包策略移除映射注释，并在清单记录原始哈希与适配说明，避免 afterPack 再改文件而使随包完整性失效；库 API 与许可证不变。
 - Gen UI 沙箱的 `genUiTweakRuntime.js`、配套 `.d.ts` 及无状态 `genUiTweakHelpers.js` 是 JavaScript 源码和类型边界，不是 TypeScript 生成物。三个文件精确例外纳入 Git；仅将值校验、目标快照与有界载荷序列化提取为无状态辅助函数以满足既有文件规模门禁，panels、preview、队列仍由原运行时唯一持有。既有 `genUi.ts` 调用及注册／预览／销毁事件顺序保持不变，并用原实现做等价回归。
 - `assets/runtime-manifest.json` 只记录当前实际复制的 CSS、inner kit 与 calendar。Tweak 实现由沙箱入口编入 `gen-ui.js`，不再将不存在的旧 `tweak.js` 当作静态资源；inner kit 的校验值对应当前离线资源改写后的原文件。
-- Computer Use 是 Hub 独立分发的 Windows x64 插件，不新增桌面首装捆绑或自动发布。原版组件最小构建输入与完整分发基线（原字节 0.6.5，以及实际构建的 0.6.6、0.6.7）分别保存在 `apps/tcode-cli/dependencies/computer-use`。前者用于重建插件，后者用于跨平台的真实包安装／升级契约；两者职责不同，不用虚假原生文件替代。
+- Computer Use 是 Hub 独立分发的 Windows x64 插件，不新增桌面首装捆绑或自动发布。原版组件最小构建输入与完整分发基线（原字节 0.6.5，以及实际构建的 0.6.6、0.6.7、0.6.8）分别保存在 `apps/tcode-cli/dependencies/computer-use`。前者用于重建插件，后者用于跨平台的真实包安装／升级契约；两者职责不同，不用虚假原生文件替代。
 - 原版输入仅收录 `package-plugin.mjs` 使用的 SDK、清单、技能、文档、共享运行时、helper 与实际依赖，以及来源清单。当前原版输入为 ZCode 3.17.2；完整分发夹具分别保留原字节 0.6.5、实际构建的 0.6.6 与修复版 0.6.7，以验证真实旧包逐级升级，禁止只改旧包版本元数据；已入库版本的字节不再改变，新的修复使用新版本号并在清单中新增条目。原安装器、参考截图、提取工具和无关应用组件不入库。原版 `ax_native.node` 保持不变，来源与许可证一并保留。
 
 ## 所有者与流程
@@ -34,7 +34,7 @@ Git 固定资源 → source-assets 校验 → bootstrap / desktop runtime 构建
 
 1. 仅用 Git 文件生成隔离源码副本，不复制旧的生成物；删除或没有历史运行目录不影响固定资源检查。
 2. 离线库清单中的全部资源和许可证通过原有完整性校验；缺失或改动时失败。
-3. Computer Use 原版输入和三个真实分发归档（0.6.5、0.6.6、0.6.7）通过版本、长度和 SHA-256 校验，来源输入能生成完整插件；原有显式来源入口仍可用。
+3. Computer Use 原版输入和四个真实分发归档（0.6.5、0.6.6、0.6.7、0.6.8）通过版本、长度和 SHA-256 校验，来源输入能生成完整插件；原有显式来源入口仍可用。
 4. Hub 完整包发布／下载／安装／重装／升级（0.6.5 → 0.6.6 → 0.6.7 逐级）／篡改回滚契约及 `tcode-cua` 的完整性检查实际执行，默认不需要测试输入环境变量。
 5. 隔离源码按锁文件安装依赖，执行 bootstrap、类型、Lint、架构检查和 Windows x64 生产打包；检查真实包中的 Agent、内置插件、Gen UI 离线资源。其他系统由对应设备复验，不以 Windows 结果代替。
 6. 文档给出新设备命令、网络和系统工具边界，区分 npm / Electron 构建缓存与必须由 Git 提供的产品资源。
@@ -61,6 +61,8 @@ Git 固定资源 → source-assets 校验 → bootstrap / desktop runtime 构建
 proof声明必须由实际运行结果产生，不能把上游manifest的offlineVerified当测量。本次原字节与对应官方ZIP/Git blob逐项相等，运行时对照固定官方Node/Python发布文件；隔离QA使用包内Node执行十示例validate/deliver/check三门、包内Python执行十二领域/三栈/设计系统检索，并核原文件未变。未运行browser-check、技能安装维护或GUI的范围仍明确保留，不用这份proof宣称全部客户端验收完成。
 
 ## MCP 随包 npm 固定输入
+
+在目标目录同卷的临时目录解包并核验固定 npm 后，直接以核验过的 `package/` 替换 `npm/`。Windows 文件句柄暂时占用时，仅对目录重命名的 `EPERM`、`EBUSY` 做有限重试。其它错误或重试耗尽时恢复之前的完整目录并使构建失败；恢复也失败时保留原目录并报告位置。新旧版本不能在一个目录里混合。
 
 `apps/tcode-cli/dependencies/node-runtime/manifest.json` 声明完整 npm 11.9.0 官方 tarball。它是产品离线运行输入，不是开发 Node/pnpm 工具链缓存；普通开发 Node 仍按 mise 和文档准备。`source-assets.mjs` 唯一验证来源地址、版本、长度、SHA-256/SHA-512 与许可证，桌面准备从这份固定输入完整 stage 到 `glm/node-runtime/npm`，不登记会向 hoisted bin 写入 npm/npx 的开发依赖。新设备不需要复制本机 QA Node/npm。测试验证完整依赖与许可证、两条 CLI 入口、Node 24.14 与 Electron 44 的离线执行、缺失/篡改门禁；用户未显式配置联网工具时不自动联网安装包。
 

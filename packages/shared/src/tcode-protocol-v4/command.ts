@@ -15,7 +15,11 @@ import {
 import { attachmentRefSchema } from "./attachment-ref.js";
 import { modelFallbackChainSchema, modelSelectionSchema } from "../model-selection.js";
 import { modelExecutionSchema } from "../model-execution.js";
-import { submissionModeSchema, permissionModeSelectionSchema } from "./submission.js";
+import {
+  replacementInputKindSchema,
+  submissionModeSchema,
+  permissionModeSelectionSchema,
+} from "./submission.js";
 import { amendWorkflowRunSettingsPayloadSchema } from "./workflow-run-settings-command.js";
 import {
   workspaceHookReviewCommandTargetSchema,
@@ -30,6 +34,7 @@ import {
 } from "../tcode-protocol/index.js";
 import { sharedContextRefSchema } from "./shared-context-ref.js";
 import { commandContextSchema } from "./command-context.js";
+import { genUiModelContextSchema } from "../gen-ui/contract.js";
 export type { SharedContextRef } from "./shared-context-ref.js";
 
 /**
@@ -161,6 +166,7 @@ export const commandPayloadSchemas = {
       // Desktop Cmd/Ctrl+Enter 只覆盖本次 busy input，不改 session followupMode。
       // startNow 由 CLI 原子抢占当前 turn，不经过 queue admission。
       requestedDelivery: z.enum(["startNow", "queue", "guide"]).optional(),
+      genUiContext: genUiModelContextSchema.optional(),
       browserAmbientContext: tcodeBrowserAmbientContextSchema.optional(),
       // Share handover 只允许当前 session 的一个已导入上下文；完整正文由 runtime 从
       // 持久化 provenance 解析，不能随 command 从 renderer 传入。
@@ -243,6 +249,11 @@ export const commandPayloadSchemas = {
     .object({
       target: conversationRowTargetSchema,
       newText: z.string(),
+      replacementKind: replacementInputKindSchema.optional(),
+      contextAttachmentCount: z.number().int().nonnegative().optional(),
+      genUiContext: genUiModelContextSchema.optional(),
+      context_refs: z.array(sharedContextRefSchema).max(1).optional(),
+      source: conversationInputSourceSchema.optional(),
       conversationQuotes: conversationQuotesSchema.optional(),
       attachments: z.array(attachmentRefSchema).optional(),
       // 编辑重发按新的主动发送处理：只接受本次重新 prepare 得到的执行材料，

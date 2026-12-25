@@ -27,7 +27,7 @@ export const TCODE_AGENT_RUNTIME: TCodeAgentRuntimeDescriptor = {
   binaryKind: "native-binary",
   binaryEnvVar: "GLM_BINARY_PATH",
   bundledResourceDir: "glm",
-  version: "0.13.3",
+  version: "0.16.10",
   spawnArgs: ["app-server", "--stdio"],
   nativeConfigDir: ".tcode/cli",
   nativeConfigFileName: "config.json",

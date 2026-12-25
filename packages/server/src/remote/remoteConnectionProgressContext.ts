@@ -1,10 +1,16 @@
-import { sanitizeRemoteConnectionLog } from "@tcode/shared";
+import {
+  getRemoteTransferProgressKey,
+  normalizeRemoteConnectionLogMessage,
+  sanitizeRemoteConnectionLog,
+  type RemoteDeployPhase,
+} from "@tcode/shared";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 export type RemoteConnectionProgressLevel = "info" | "warn" | "error";
 
 export interface RemoteConnectionProgressEvent {
   requestId: string;
+  phase?: RemoteDeployPhase;
   level: RemoteConnectionProgressLevel;
   args: unknown[];
 }
@@ -13,6 +19,8 @@ interface RemoteConnectionProgressStore {
   requestId: string;
   active: boolean;
   secrets: readonly string[];
+  phase?: RemoteDeployPhase;
+  lastTransferProgress?: { key: string; message: string };
 }
 
 /**
@@ -41,6 +49,13 @@ export function createRemoteConnectionProgressContext(options: {
 
   return {
     redact,
+    /** 更新当前异步连接上下文的部署阶段；后续进度日志携带该阶段。 */
+    setPhase(phase: RemoteDeployPhase): void {
+      const store = storage.getStore();
+      if (store?.active) {
+        store.phase = phase;
+      }
+    },
     async run<T>(
       requestId: string,
       task: () => Promise<T>,
@@ -63,12 +78,28 @@ export function createRemoteConnectionProgressContext(options: {
         return;
       }
       // 不序列化配置对象；只有流水线主动上报的可读文本允许越过用户日志边界。
-      const message = redact(args)
+      const rawMessage = redact(args)
         .filter((arg): arg is string => typeof arg === "string")
         .map((arg) => sanitizeRemoteConnectionLog(arg))
         .filter(Boolean)
         .join(" ");
-      if (message) options.emit({ requestId: store.requestId, level, args: [message] });
+      const message = normalizeRemoteConnectionLogMessage(rawMessage);
+      if (!message) return;
+      const progressKey = getRemoteTransferProgressKey(message);
+      if (progressKey) {
+        // 同一传输完全相同的进度行不重复上报；失败日志 key 为 null，仍按顺序上报。
+        const previousProgress = store.lastTransferProgress;
+        if (previousProgress?.key === progressKey && previousProgress.message === message) {
+          return;
+        }
+        store.lastTransferProgress = { key: progressKey, message };
+      }
+      options.emit({
+        requestId: store.requestId,
+        ...(store.phase ? { phase: store.phase } : {}),
+        level,
+        args: [message],
+      });
     },
   };
 }

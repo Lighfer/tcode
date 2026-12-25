@@ -16,7 +16,12 @@
       "brand": "OpenCode",
       "file": "model-provider-opencode-light.svg",
       "darkFile": "model-provider-opencode-dark.svg",
-      "providerIds": ["opencode-zen-responses", "opencode-zen-messages", "opencode-zen-chat"],
+      "providerIds": [
+        "opencode-zen-responses",
+        "opencode-zen-messages",
+        "opencode-zen-chat",
+        "opencode-zen-google"
+      ],
       "sourceUrl": "https://opencode.ai/brand",
       "sourceOwner": "OpenCode",
       "normalization": "Official 300x300 square SVG downloads, unchanged. Decoded logoLightSquareSvg / logoDarkSquareSvg from brand page asset index-CmefrukV.js. Retrieved 2026-09-07."

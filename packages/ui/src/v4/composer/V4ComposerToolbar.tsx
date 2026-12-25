@@ -486,6 +486,9 @@ function V4ComposerModelControlsImpl({
             providerLabel: intl.formatMessage({ id: "chat.toolbar.combined.provider" }),
             modelsLabel: intl.formatMessage({ id: "chat.toolbar.combined.models" }),
             effortLabel: intl.formatMessage({ id: "chat.toolbar.combined.effort" }),
+            effortPlaceholderLabel: intl.formatMessage({
+              id: "chat.toolbar.thoughtLevel.placeholder",
+            }),
             effortShortcutLabel: thoughtShortcutLabel,
             selectModelLabel: intl.formatMessage({ id: "chat.toolbar.combined.selectModel" }),
             levels:

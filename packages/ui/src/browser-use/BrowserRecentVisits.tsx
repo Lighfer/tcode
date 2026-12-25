@@ -1,10 +1,11 @@
 import { useMemo } from "react";
-import { Globe, X } from "lucide-react";
+import { X } from "lucide-react";
 import { TID_BROWSER_RECENT_VISITS } from "@tcode/shared";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import type { BrowserVisitRecord } from "@/store/browserRecentVisitsStore.js";
+import { RecentVisitPreview } from "@/new-tab-launcher/RecentVisitPreview.js";
 
 /** 内置浏览器空标签页展示当前会话最近访问记录列表。 */
 export function BrowserRecentVisits({
@@ -46,18 +47,12 @@ export function BrowserRecentVisits({
                 onClick={() => onOpen(visit.url)}
                 className="flex min-w-0 flex-1 items-center gap-3 px-2 py-3 text-left hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand"
               >
-                {visit.faviconUrl ? (
-                  <img
-                    alt=""
-                    src={visit.faviconUrl}
-                    className="size-5 shrink-0 rounded-sm object-contain"
-                    onError={(event) => {
-                      event.currentTarget.hidden = true;
-                    }}
+                <span className="flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface">
+                  <RecentVisitPreview
+                    preview={visit.previewDataUrl}
+                    favicon={visit.faviconUrl ?? null}
                   />
-                ) : (
-                  <Globe aria-hidden="true" className="size-5 shrink-0 text-foreground-subtle" />
-                )}
+                </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center justify-between gap-3">
                     <span className="truncate text-ui-base font-medium text-foreground">

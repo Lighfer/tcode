@@ -20,6 +20,7 @@ import type {
   TCodePluginsReferenceCatalogResult,
   TCodePluginsRestoreBuiltinResult,
   TCodePluginsSetEnabledResult,
+  TCodePluginsWorkspaceTrustResult,
   TCodePluginsUninstallResult,
   TCodePluginsValidateResult,
 } from "@tcode/shared";
@@ -38,6 +39,7 @@ import type {
   TCodeAgentRemovePluginMarketplaceParams,
   TCodeAgentRestoreBuiltinPluginParams,
   TCodeAgentSetPluginEnabledParams,
+  TCodeAgentSetWorkspacePluginTrustParams,
   TCodeAgentUninstallPluginParams,
   TCodeAgentUpdatePluginMarketplaceParams,
   TCodeAgentUpdatePluginParams,
@@ -86,6 +88,10 @@ export interface IPluginManagementService {
   validatePlugin(params: TCodeAgentValidatePluginParams): Promise<TCodePluginsValidateResult>;
   describePlugin(params: TCodeAgentDescribePluginParams): Promise<TCodePluginsDescribeResult>;
   setPluginEnabled(params: TCodeAgentSetPluginEnabledParams): Promise<TCodePluginsSetEnabledResult>;
+  /** 信任项目目录插件：只写目标 Host 的用户域记录，对之后新建的会话生效。 */
+  setWorkspacePluginTrust(
+    params: TCodeAgentSetWorkspacePluginTrustParams,
+  ): Promise<TCodePluginsWorkspaceTrustResult>;
 }
 
 export const IPluginManagementService = createServiceDescriptor<IPluginManagementService>(

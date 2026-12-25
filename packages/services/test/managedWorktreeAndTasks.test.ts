@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveWorkspaceKey } from "@tcode/shared";
-import { deriveSessionCreationId } from "@tcode/shared/node";
 import { parseWorktreeListPorcelain } from "../src/git/managed-worktree/index.js";
 import type { GitWorktreeRepo } from "../src/git/managed-worktree/contract.js";
 import {
-  createManagedWorktreeService,
+  createManagedWorktreeServices,
   createWorktreeRemovalGate,
   WORKTREE_REMOVING_ERROR,
 } from "../src/managed-worktree-tasks/index.js";
@@ -60,15 +58,15 @@ test("WorktreeRemovalGate 在租约持有期间拒绝命中目录的会话操作
   assert.equal(ok, "ok");
 });
 
-test("createManagedWorktreeService 非本地 Host 拒绝创建，删除按终端/脏工作区/CLI忙闲门禁依次拦截与放行", async () => {
+test("createManagedWorktreeServices 删除按终端/脏工作区/CLI忙闲门禁依次拦截与放行", async () => {
   let hasTerminals = true;
-  let dirty = true;
+  let dirty: boolean | null = true;
   let busySessions: string[] = ["s-busy"];
   let removedPath: string | null = null;
 
   const git: GitWorktreeRepo = {
-    async list() {
-      return { sourceRoot: "/repo", worktrees: [] };
+    async scan() {
+      return [];
     },
     async create() {
       throw new Error("not used");
@@ -87,78 +85,71 @@ test("createManagedWorktreeService 非本地 Host 拒绝创建，删除按终端
     async resolveManagedWorktree(target) {
       return { worktreeRoot: target, sourceRoot: "/repo" };
     },
+    async resolveOrphanWorktree() {
+      return null;
+    },
   };
 
-  const makeService = (isLocalHost: boolean) =>
-    createManagedWorktreeService({
-      isLocalHost,
-      git,
-      removalGate: createWorktreeRemovalGate(),
-      async repository() {
-        return {
-          readTree: () => ({
-            projects: [{ id: "p-1", deleted: false, roots: [{ rootPath: "/repo" }] }],
-          }),
-          listTasksByWorktree: () => [{ workspacePath: "/repo", workspaceIdentity: "local:/repo" }],
-        } as unknown as Awaited<ReturnType<ManagedWorktreeServicePorts["repository"]>>;
+  const { inventory } = createManagedWorktreeServices({
+    git,
+    removalGate: createWorktreeRemovalGate(),
+    async repository() {
+      return {
+        readTree: () => ({
+          projects: [{ id: "p-1", deleted: false, roots: [{ rootPath: "/repo" }] }],
+        }),
+        listTasksByWorktree: () => [{ workspacePath: "/repo", workspaceIdentity: "local:/repo" }],
+      } as unknown as Awaited<ReturnType<ManagedWorktreeServicePorts["repository"]>>;
+    },
+    runtime: {
+      hasTerminalsUnder: async () => hasTerminals,
+      releaseSessionsUnder: async (directory) => {
+        assert.equal(directory, "/wt/item-1");
+        return { released: [], busy: busySessions };
       },
-      runtime: {
-        hasTerminalsUnder: async () => hasTerminals,
-        releaseSessionsUnder: async (target) => {
-          assert.equal(target.workspaceIdentity, "local:/repo");
-          return { released: [], busy: busySessions };
-        },
-      },
-      agent: {
-        supportsWorktreeCwd: async () => true,
-        sendCommand: async () =>
-          ({ status: "accepted", commandId: "cmd-1", sessionId: "s-new" }) as never,
-        queryCommandResult: async () => "unknown",
-      },
-    });
+      measureDirectory: async () => ({ bytes: 0, lastModifiedAt: null }),
+    },
+    agent: {
+      supportsWorktreeCwd: async () => true,
+      sendCommand: async () =>
+        ({ status: "accepted", commandId: "cmd-1", sessionId: "s-new" }) as never,
+      queryCommandResult: async () => "unknown",
+    },
+  });
 
-  await assert.rejects(
-    makeService(false).startNewTask({
-      workspacePath: "/repo",
-      projectId: "p-1",
-      ref: null,
-      envelope: SAMPLE_ENVELOPE,
-    }),
-    /worktree\.local-only/,
-  );
-
-  const local = makeService(true);
-  const blockedTerminal = await local.removeWorktree({ projectId: "p-1", path: "/wt/item-1" });
+  const blockedTerminal = await inventory.removeWorktree({ path: "/wt/item-1" });
   assert.deepEqual(blockedTerminal, {
     ok: false,
     error: { code: "worktree-in-use", detail: "terminal" },
   });
 
   hasTerminals = false;
-  const blockedDirty = await local.removeWorktree({ projectId: "p-1", path: "/wt/item-1" });
+  const blockedDirty = await inventory.removeWorktree({ path: "/wt/item-1" });
   assert.deepEqual(blockedDirty, { ok: false, error: { code: "worktree-dirty" } });
 
   dirty = false;
-  const blockedBusy = await local.removeWorktree({ projectId: "p-1", path: "/wt/item-1" });
+  const blockedBusy = await inventory.removeWorktree({ path: "/wt/item-1" });
   assert.deepEqual(blockedBusy, {
     ok: false,
     error: { code: "worktree-in-use", detail: "running" },
   });
 
   busySessions = [];
-  const removed = await local.removeWorktree({ projectId: "p-1", path: "/wt/item-1" });
+  const removed = await inventory.removeWorktree({ path: "/wt/item-1" });
   assert.deepEqual(removed, { ok: true });
+  for (let attempt = 0; attempt < 20 && removedPath === null; attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(removedPath, "/wt/item-1");
 });
 
-test("startNewTask / retryCreation / continueWithoutWorktree 派生与 CLI createSession 一致的 sessionId，fork 保留 childSessionId", async () => {
+test("startNewTask / retryCreation / continueWithoutWorktree 每次重试换发 sessionId 与 commandId，fork 保留 childSessionId", async () => {
   const reservedTasks: string[] = [];
   const sentEnvelopes: CommandEnvelope[] = [];
   let rejectNextSend = true;
 
   const git: GitWorktreeRepo = {
-    async list() {
-      return { sourceRoot: "/repo", worktrees: [] };
+    async scan() {
+      return [];
     },
     async create() {
       return {
@@ -185,10 +176,12 @@ test("startNewTask / retryCreation / continueWithoutWorktree 派生与 CLI creat
     async resolveManagedWorktree(target) {
       return { worktreeRoot: target, sourceRoot: "/repo" };
     },
+    async resolveOrphanWorktree() {
+      return null;
+    },
   };
 
-  const service = createManagedWorktreeService({
-    isLocalHost: true,
+  const { worktrees: service } = createManagedWorktreeServices({
     git,
     removalGate: createWorktreeRemovalGate(),
     async repository() {
@@ -222,6 +215,7 @@ test("startNewTask / retryCreation / continueWithoutWorktree 派生与 CLI creat
     runtime: {
       hasTerminalsUnder: async () => false,
       releaseSessionsUnder: async () => ({ released: [], busy: [] }),
+      measureDirectory: async () => ({ bytes: 0, lastModifiedAt: null }),
     },
     agent: {
       supportsWorktreeCwd: async () => true,
@@ -265,43 +259,28 @@ test("startNewTask / retryCreation / continueWithoutWorktree 派生与 CLI creat
   await new Promise((resolve) => setTimeout(resolve, 25));
   assert.equal(sentEnvelopes.length, 1);
   const firstPayload = sentEnvelopes[0]!.payload as { sessionId?: string };
-  const expectedFirstSessionId = deriveSessionCreationId(
-    resolveWorkspaceKey({ workspacePath: "/repo" }),
-    SAMPLE_ENVELOPE.clientId,
-    SAMPLE_ENVELOPE.commandId,
-  );
-  assert.equal(firstPayload.sessionId, expectedFirstSessionId);
-  assert.equal(reservedTasks[0], expectedFirstSessionId);
+  assert.match(firstPayload.sessionId ?? "", /^sess_/u);
+  assert.equal(reservedTasks[0], firstPayload.sessionId);
 
-  // 失败后重试：必须换发新 commandId，并按新 commandId 派生 sessionId（且先由 reserveCreatedTask 使用）。
+  // 失败后重试：必须换发新 commandId 与 sessionId（且先由 reserveCreatedTask 使用）。
   await service.retryCreation({ creationId: started.creationId });
   assert.equal(sentEnvelopes.length, 2);
   const retryEnv = sentEnvelopes[1]!;
   assert.notEqual(retryEnv.commandId, SAMPLE_ENVELOPE.commandId);
   const retryPayload = retryEnv.payload as { sessionId?: string };
-  const expectedRetrySessionId = deriveSessionCreationId(
-    resolveWorkspaceKey({ workspacePath: "/repo" }),
-    SAMPLE_ENVELOPE.clientId,
-    retryEnv.commandId,
-  );
-  assert.equal(retryPayload.sessionId, expectedRetrySessionId);
-  assert.equal(reservedTasks[1], expectedRetrySessionId);
+  assert.match(retryPayload.sessionId ?? "", /^sess_/u);
+  assert.notEqual(retryPayload.sessionId, firstPayload.sessionId);
+  assert.equal(reservedTasks[1], retryPayload.sessionId);
 
-  // 失败后取消 worktree 在主目录继续：同样按新 commandId 派生一致的 sessionId。
+  // 失败后取消 worktree 在主目录继续：同样换发新 commandId 与 sessionId。
   rejectNextSend = false;
   await service.continueWithoutWorktree({ creationId: started.creationId });
   assert.equal(sentEnvelopes.length, 3);
   const localEnv = sentEnvelopes[2]!;
   assert.notEqual(localEnv.commandId, retryEnv.commandId);
   const localPayload = localEnv.payload as { sessionId?: string };
-  assert.equal(
-    localPayload.sessionId,
-    deriveSessionCreationId(
-      resolveWorkspaceKey({ workspacePath: "/repo" }),
-      SAMPLE_ENVELOPE.clientId,
-      localEnv.commandId,
-    ),
-  );
+  assert.match(localPayload.sessionId ?? "", /^sess_/u);
+  assert.notEqual(localPayload.sessionId, retryPayload.sessionId);
 
   // forkToWorktree：走 forkStableConversation，保留 sess_ childSessionId。
   const forkStarted = await service.forkToWorktree({

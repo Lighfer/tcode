@@ -7,7 +7,7 @@ import {
   createSystemCredentialCipher,
   executeCredentialCipherRequest,
 } from "@tcode/shared/credential-security";
-import { getAppConfigDir } from "@tcode/services/node";
+import { getCredentialsFilePath } from "@tcode/services/node";
 import { bindAppControlNavigationHost } from "#src/app-control-navigation/main.js";
 import { ingestToolExecResource } from "./desktopResourceTelemetry.js";
 import { ingestMcpResourceSamples } from "./processResourceMcpTelemetrySource.js";
@@ -23,6 +23,7 @@ import {
 } from "electron";
 import type { MessagePortMain, UtilityProcess as ElectronUtilityProcess } from "electron";
 import {
+  type BrowserBackendDescriptor,
   type HostAgentProcessErrorResponse,
   type HostAgentProcessExceptionResponse,
   type HostAgentProcessExitedResponse,
@@ -32,6 +33,9 @@ import {
   type HostMcpTelemetryResponse,
   type HostQuitBlocker,
   type HostSessionCreateTelemetryResponse,
+  type HostDataBaseDirUpdateResult,
+  type ProviderProvisioningLaneStatus,
+  type RemoteTarget,
   type TaskRealtimeHostDeliveryKind,
   CREDENTIAL_KEY_SHARE_UNAVAILABLE_ERROR_CODE,
   formatTCodeHostProcessName,
@@ -46,6 +50,7 @@ import {
   TCODE_DESKTOP_CONTEXT_PROMPT_ENABLED_ENV,
 } from "@tcode/shared";
 import { getMainLaunchPartialMarks } from "./desktopLaunchMarks.js";
+import type { RemoteAssetDirs } from "./desktopRuntimeEnv.js";
 import { BroadcastHub } from "./broadcastHub.js";
 import type { TaskRealtimeBus } from "./taskRealtimeBus.js";
 import { createHostLogRelay } from "./hostLogRelay.js";
@@ -84,6 +89,7 @@ export interface WindowBootstrapOptions {
 }
 
 export interface HostInitMessage {
+  browserExtensionBackends?: BrowserBackendDescriptor[];
   type: typeof HostMessageTypes.InitLocal;
   hostId?: string;
   databaseStartupId?: string;
@@ -98,8 +104,13 @@ export interface HostInitMessage {
     workspaceIdentity?: string;
   }>;
   agentSpawnFallbackCwd?: string;
+  remoteAssets?: RemoteAssetDirs;
+  locale?: string;
+  /** Main 持有的 Agent 回复语言（null 为未设置）；后续变化由 reply-language-changed 推送。 */
+  replyLanguage: string | null;
   /** Main 解析后的 TCode Built-in Provider Config 路径；Host/Services 不感知 Electron 安装布局。 */
   tcodeBuiltinProviderConfigFilePath?: string;
+  /** 构建固定目标，不包含安装状态；本机 Host 用共享纯函数解析记录地址。 */
   /** Main 提前异步采集并过滤的本机 runtime 环境；只允许传给 InitLocal。 */
   runtimeProcessEnvPatch?: Record<string, string>;
 }
@@ -185,6 +196,10 @@ export function spawnHostProcess(
     hostRunningTaskCountMap: Map<ElectronUtilityProcess, number>;
     /** 每个 Host 当前阻止退出的事项；空集合时删除条目。 */
     hostQuitBlockersMap: Map<ElectronUtilityProcess, HostQuitBlocker[]>;
+    onDataBaseDirUpdateResult?: (
+      child: ElectronUtilityProcess,
+      result: HostDataBaseDirUpdateResult,
+    ) => void;
     onWorkspaceRunningTaskCountChanged?: (
       child: ElectronUtilityProcess,
       event: {
@@ -254,10 +269,9 @@ export function spawnHostProcess(
   options?: SpawnHostProcessOptions,
 ): ElectronUtilityProcess {
   const hostId = randomUUID();
-  // 系统密钥库仅由 Main 访问；凭据路径在 fork 时绑定，Host 不能指定其他凭据目录。
-  const credentialCipher = createSystemCredentialCipher({
-    filePath: join(getAppConfigDir(), "credentials.json"),
-  });
+  // 系统库只由 Main 访问；路径在 fork 时绑定，Host 不能指定其他凭据目录。
+  // 与 Host 凭据服务共用同一路径解析入口，保证 Main 绑定的 cipher 与 Host 读写的文件一致。
+  const credentialCipher = createSystemCredentialCipher({ filePath: getCredentialsFilePath() });
   const glmBinaryPath = resolveBundledGlmBinaryPath();
   const execArgv = [
     ...(RUNTIME_TCODE_DEBUG ? [`--inspect-brk=${RUNTIME_TCODE_DEBUG}`] : []),
@@ -326,6 +340,11 @@ export function spawnHostProcess(
   child.on("message", (message: unknown) => {
     const result = hostResponseMessageSchema.safeParse(message);
     if (!result.success) {
+      return;
+    }
+
+    if (result.data.type === HostResponseTypes.DataBaseDirUpdateResult) {
+      dependencies.onDataBaseDirUpdateResult?.(child, result.data);
       return;
     }
 

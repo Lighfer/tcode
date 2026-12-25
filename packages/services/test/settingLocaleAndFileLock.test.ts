@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { DEFAULT_LOCALE, toPersistedSettingsLocaleFields } from "@tcode/shared";
+import {
+  DATA_BASE_DIR_MIGRATION_UNVERIFIED_ERROR_CODE,
+  DEFAULT_LOCALE,
+  toPersistedSettingsLocaleFields,
+} from "@tcode/shared";
 import { createGrantsStore } from "../src/extensions/grantsStore.js";
 import { createFileService } from "../src/file/fileService.js";
 import { setDataBaseDir } from "../src/paths.js";
@@ -110,8 +114,20 @@ test("settingService 保持 DEFAULT_LOCALE=zh-CN、语言兼容落盘及数据�
   assert.equal(diskAfterMigration.uiLocalePreference, "en-US");
   assert.deepEqual(diskAfterMigration.recentProjects, ["/tmp/kept-project"]);
 
-  await assert.rejects(service.updateDataBaseDir(baseB), /keyring share failed/);
-  assert.equal((await service.get()).dataBaseDir, undefined);
+  // 活动数据根必须与 bootstrap 指针一致，才允许发起下一次数据迁移。
+  const settingsFilePath = join(homeRoot, ".tcode/v2/setting.json");
+  await writeFile(
+    settingsFilePath,
+    JSON.stringify({ ...diskAfterMigration, dataBaseDir: baseA }),
+    "utf8",
+  );
+  await assert.rejects(service.updateDataBaseDir(baseB), (error: unknown) => {
+    const migrationError = error as Error & { code?: string; cause?: unknown };
+    assert.equal(migrationError.code, DATA_BASE_DIR_MIGRATION_UNVERIFIED_ERROR_CODE);
+    assert.match(String(migrationError.cause), /keyring share failed/);
+    return true;
+  });
+  assert.equal((await service.get()).dataBaseDir, baseA);
 
   failShare = false;
   await service.updateDataBaseDir(baseC);

@@ -1,5 +1,13 @@
 import { join } from "node:path";
 import { access } from "node:fs/promises";
+import {
+  REMOTE_DEPLOY_PHASE_ERROR_CODES,
+  isRemoteConnectionErrorCode,
+  isRemoteDeployPhase,
+  normalizeUnknownError,
+  type RemoteConnectionErrorCode,
+  type RemoteDeployPhase,
+} from "@tcode/shared";
 import type { StdioStream } from "@tcode/server/remote/backend.js";
 import { quotePosixPathArg } from "@tcode/server/remote/posixShell.js";
 import type { RemoteAssetNetworkPort } from "@tcode/server/remote/remoteAssetNetwork.js";
@@ -25,6 +33,111 @@ export interface RemoteAssetDeployOptions {
 export interface DeployLoggers {
   log: (...args: unknown[]) => void;
   logWarn: (...args: unknown[]) => void;
+  /** 当前部署阶段；由部署入口注入结构化日志回调时提供。 */
+  getPhase?: () => RemoteDeployPhase;
+  setPhase?: (phase: RemoteDeployPhase) => void;
+}
+
+/** 远端部署失败：保留公开错误码、发生阶段与底层原因，供 Host/Main 透传与日志展示。 */
+export class RemoteDeployError extends Error {
+  readonly code: RemoteConnectionErrorCode;
+  readonly phase: RemoteDeployPhase;
+
+  constructor(
+    message: string,
+    options: {
+      phase: RemoteDeployPhase;
+      code?: RemoteConnectionErrorCode;
+      cause?: unknown;
+    },
+  ) {
+    super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = "RemoteDeployError";
+    this.phase = options.phase;
+    this.code = options.code ?? REMOTE_DEPLOY_PHASE_ERROR_CODES[options.phase];
+  }
+}
+
+/** 为一次部署创建共享阶段日志器；阶段变化通过 onPhase 同步给结构化日志上下文。 */
+export function createDeployLoggers(params: {
+  log: (...args: unknown[]) => void;
+  logWarn: (...args: unknown[]) => void;
+  onPhase?: (phase: RemoteDeployPhase) => void;
+}): DeployLoggers {
+  let currentPhase: RemoteDeployPhase = "preflight";
+  return {
+    log: params.log,
+    logWarn: params.logWarn,
+    getPhase: () => currentPhase,
+    setPhase: (phase) => {
+      if (currentPhase === phase) {
+        return;
+      }
+      currentPhase = phase;
+      params.onPhase?.(phase);
+    },
+  };
+}
+
+function getErrorRecordPhase(error: unknown): RemoteDeployPhase | undefined {
+  if (!error || typeof error !== "object") {
+    return undefined;
+  }
+  const record = error as { phase?: unknown; cause?: unknown };
+  if (isRemoteDeployPhase(record.phase)) {
+    return record.phase;
+  }
+  return record.cause !== undefined ? getErrorRecordPhase(record.cause) : undefined;
+}
+
+function getErrorRecordCode(error: unknown): RemoteConnectionErrorCode | undefined {
+  if (!error || typeof error !== "object") {
+    return undefined;
+  }
+  const record = error as { code?: unknown; cause?: unknown };
+  if (isRemoteConnectionErrorCode(record.code)) {
+    return record.code;
+  }
+  return record.cause !== undefined ? getErrorRecordCode(record.cause) : undefined;
+}
+
+/**
+ * 把未分类失败归入当前阶段；已带阶段的内层错误原样保留。
+ * 底层错误通过 cause 保留，消息不清空，便于共享归一化继续识别更具体的传输原因。
+ */
+export function wrapRemoteDeployError(error: unknown, phase: RemoteDeployPhase): unknown {
+  if (getErrorRecordPhase(error)) {
+    return error;
+  }
+  const code = getErrorRecordCode(error);
+  const normalized = normalizeUnknownError(error);
+  const message = normalized.message.trim() || `远端部署在 ${phase} 阶段失败`;
+  return new RemoteDeployError(message, {
+    phase,
+    code: code ?? REMOTE_DEPLOY_PHASE_ERROR_CODES[phase],
+    cause: error,
+  });
+}
+
+/**
+ * 在指定部署阶段执行任务：成功恢复原阶段，失败保留最具体的内层阶段并包装为 RemoteDeployError。
+ */
+export async function withRemoteDeployPhase<T>(
+  loggers: DeployLoggers | undefined,
+  phase: RemoteDeployPhase,
+  task: () => Promise<T>,
+): Promise<T> {
+  const previousPhase = loggers?.getPhase?.();
+  loggers?.setPhase?.(phase);
+  try {
+    const result = await task();
+    if (previousPhase && loggers?.setPhase) {
+      loggers.setPhase(previousPhase);
+    }
+    return result;
+  } catch (error) {
+    throw wrapRemoteDeployError(error, phase);
+  }
 }
 
 export async function fileExists(...pathParts: string[]): Promise<boolean> {
@@ -104,16 +217,28 @@ export function waitForClose(stream: StdioStream): Promise<void> {
       // 这会导致部署链路把失败写成“已完成”（甚至继续写 version），形成假成功状态。
       if (code !== 0) {
         const stderrSummary = stderrText.trim();
-        reject(
-          new Error(
-            stderrSummary.length > 0
-              ? `[deploy] remote command failed with exit code ${code}: ${stderrSummary}`
-              : `[deploy] remote command failed with exit code ${code}`,
-          ),
-        );
+        const error = new Error(
+          stderrSummary.length > 0
+            ? `[deploy] remote command failed with exit code ${code}: ${stderrSummary}`
+            : `[deploy] remote command failed with exit code ${code}`,
+        ) as Error & { exitCode?: number };
+        error.exitCode = code;
+        reject(error);
         return;
       }
       resolve();
     });
   });
+}
+
+export function getRemoteCommandExitCode(error: unknown): number | undefined {
+  if (error && typeof error === "object") {
+    const exitCode = (error as { exitCode?: unknown }).exitCode;
+    if (typeof exitCode === "number" && Number.isInteger(exitCode)) {
+      return exitCode;
+    }
+  }
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const matched = /failed with exit code (-?\d+)/iu.exec(message);
+  return matched ? Number(matched[1]) : undefined;
 }

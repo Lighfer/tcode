@@ -32,6 +32,7 @@ test("中文确认框写明包内含对话原文，并默认选中继续导出�
   assert.equal(options.message, "导出的日志包含对话内容");
   assert.match(options.detail ?? "", /完整模型请求与回复原文/);
   assert.match(options.detail ?? "", /你发送的消息和系统提示词/);
+  assert.match(options.detail ?? "", /数据库、崩溃转储等非文本文件不会包含/);
   assert.match(options.detail ?? "", /凭据字段已替换为占位符，但对话文本不会被改写/);
   assert.match(options.detail ?? "", /自行检查/);
 });
@@ -44,6 +45,10 @@ test("英文确认框与中文按钮顺序一致，同样说明包内含对话�
   assert.equal(options.cancelId, 0);
   assert.match(options.detail ?? "", /full model requests and responses/);
   assert.match(options.detail ?? "", /system prompts/);
+  assert.match(
+    options.detail ?? "",
+    /Non-text files such as databases and crash dumps are excluded/,
+  );
   assert.match(options.detail ?? "", /conversation text is not rewritten/);
 });
 

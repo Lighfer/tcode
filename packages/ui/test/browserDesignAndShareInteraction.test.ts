@@ -25,6 +25,10 @@ import { TCodeIntlProvider } from "../src/i18n/IntlProvider.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+const noopWebviewEvents = {
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
 
 test("内置浏览器设计模式识别本地页面、颜色透明度拆分与导出 PNG/PDF 流程", async () => {
   assert.equal(isLocalDesignPage("http://localhost:5173/demo"), true);
@@ -68,6 +72,7 @@ test("内置浏览器设计模式识别本地页面、颜色透明度拆分与�
   const savedResult = await exportBrowserPage({
     kind: "png",
     webview: {
+      ...noopWebviewEvents,
       getWebContentsId: () => 42,
       getTitle: () => "Design Review",
       printToPDF: async () => new Uint8Array([1, 2, 3]),
@@ -86,6 +91,7 @@ test("内置浏览器设计模式识别本地页面、颜色透明度拆分与�
   const canceledPdf = await exportBrowserPage({
     kind: "pdf",
     webview: {
+      ...noopWebviewEvents,
       getWebContentsId: () => 42,
       getTitle: () => "Deck",
       printToPDF: async () => new Uint8Array([9, 8]),

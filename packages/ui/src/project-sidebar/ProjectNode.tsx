@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { ChevronDown, ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus } from "lucide-react";
 import { buildRemoteWorkspaceIdentity } from "@tcode/shared";
 import type { VirtualProject } from "@tcode/services";
@@ -18,6 +18,7 @@ import { parseWorkbenchSessionDragPayload } from "@/v4/workbenchDragDrop.js";
 import { ManagedWorktreeCreatingRows } from "@/managed-worktrees/index.js";
 import { ProjectTaskList } from "./ProjectTaskList.js";
 import { useProjectDirectory } from "./ProjectDirectoryProvider.js";
+import { matchesRevealTask, useTaskRevealTarget } from "./task-reveal.js";
 import type { LogicalProjectsProps, ProjectSourceSnapshot } from "./contract.js";
 import { PROJECT_NODE_INITIAL_TASK_COUNT } from "./projectTaskVisibility.js";
 
@@ -40,6 +41,7 @@ export function ProjectNode({
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [draggingOver, setDraggingOver] = useState(false);
+  const revealTarget = useTaskRevealTarget();
   const source = snapshot.source;
   const writable = snapshot.online && !snapshot.error && !busy;
   const unavailable =
@@ -50,6 +52,16 @@ export function ProjectNode({
   const unread = snapshot.tree.tasks.some(
     (task) => task.projectId === project.id && !task.archived && task.unreadAt,
   );
+  useLayoutEffect(() => {
+    if (!revealTarget) return;
+    if (
+      snapshot.tree.tasks.some(
+        (task) => task.projectId === project.id && matchesRevealTask(task, revealTarget),
+      )
+    ) {
+      setOpen(true);
+    }
+  }, [project.id, revealTarget, snapshot.tree.tasks]);
   const run = async (action: () => Promise<unknown>) => {
     if (!writable) return;
     setBusy(true);
@@ -163,6 +175,7 @@ export function ProjectNode({
           variant="ghost"
           size="icon-sm"
           className="shrink-0"
+          data-project-reveal-toggle=""
           aria-expanded={open}
           aria-label={project.name}
           onClick={() => setOpen((current) => !current)}
@@ -326,7 +339,19 @@ export function ProjectNode({
       ) : null}
       {open ? (
         <>
-          {source.key === "local" ? <ManagedWorktreeCreatingRows projectId={project.id} /> : null}
+          {source.key === "local" ? (
+            <ManagedWorktreeCreatingRows
+              projectId={project.id}
+              onOpenProjectDraft={(onReady) => {
+                void directory
+                  .openProjectDraft(source.key, project.id, (request) => {
+                    props.onCreateTask(request);
+                    onReady();
+                  })
+                  .catch(() => toast(msg("project.actionFailed")));
+              }}
+            />
+          ) : null}
           <ProjectTaskList
             {...props}
             snapshot={snapshot}

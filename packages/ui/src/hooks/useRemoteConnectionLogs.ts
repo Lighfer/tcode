@@ -1,37 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import type { RemoteConnectionRuntimeLog } from "@tcode/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  getRemoteTransferProgressKey,
+  normalizeRemoteConnectionLogMessage,
+  type RemoteConnectionOperation,
+  type RemoteConnectionRuntimeLog,
+  type RemoteOperationPhase,
+} from "@tcode/shared";
 import { usePlatform } from "@/hooks/usePlatform.js";
+
+export { normalizeRemoteConnectionLogMessage };
 
 export interface RemoteConnectionLogEntry {
   id: string;
   level: "info" | "success" | "warn" | "error";
+  phase?: RemoteOperationPhase;
   message: string;
   timestamp: string;
-}
-
-export function normalizeRemoteConnectionLogMessage(message: string): string {
-  return message
-    .replace(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\]\s*/u, "")
-    .replace(/^\[pid:\d+\]\s*/u, "")
-    .replace(/^(?:\[[^\]]+\]\s*)+/u, "")
-    .trim();
-}
-
-function isRemoteDownloadProgressLog(message: string): boolean {
-  return /^download progress:/iu.test(message);
-}
-
-function getRemoteTransferProgressKey(message: string): string | null {
-  if (isRemoteDownloadProgressLog(message)) {
-    return "download";
-  }
-
-  const uploadMatch = /^upload progress(?: \[([^\]]+)\])?(?: \((.+)\))?:/iu.exec(message);
-  if (!uploadMatch) {
-    return null;
-  }
-
-  return `upload:${uploadMatch[1]?.trim() ?? ""}:${uploadMatch[2]?.trim() ?? ""}`;
 }
 
 export function appendRemoteConnectionRuntimeLog(
@@ -39,6 +23,7 @@ export function appendRemoteConnectionRuntimeLog(
   incoming: {
     id: string;
     level: RemoteConnectionLogEntry["level"];
+    phase?: RemoteOperationPhase;
     message: string;
     timestamp: string;
   },
@@ -66,6 +51,7 @@ export function appendRemoteConnectionRuntimeLog(
           {
             ...matchingLog,
             level: incoming.level,
+            phase: incoming.phase ?? matchingLog.phase,
             message: incoming.message,
             timestamp: incoming.timestamp,
           },
@@ -79,10 +65,90 @@ export function appendRemoteConnectionRuntimeLog(
     {
       id: incoming.id,
       level: incoming.level,
+      ...(incoming.phase ? { phase: incoming.phase } : {}),
       message: incoming.message,
       timestamp: incoming.timestamp,
     },
   ];
+}
+
+export function remoteOperationLogsToConnectionLogEntries(
+  operation: Pick<RemoteConnectionOperation, "logs">,
+): RemoteConnectionLogEntry[] {
+  return operation.logs.flatMap((entry, index) => {
+    const message = normalizeRemoteConnectionLogMessage(entry.message);
+    if (!message) {
+      return [];
+    }
+    return [
+      {
+        id: `restored-${index}-${entry.timestamp}`,
+        level: entry.level,
+        phase: entry.phase,
+        message,
+        timestamp: new Date(entry.timestamp).toLocaleTimeString(undefined, {
+          hour12: false,
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      },
+    ];
+  });
+}
+
+export function getRecoverableRemoteConnectionFailure(
+  operation: RemoteConnectionOperation | null | undefined,
+): { errorMessage: string; errorCode?: string; logs: RemoteConnectionLogEntry[] } | null {
+  if (!operation || operation.status !== "failed") {
+    return null;
+  }
+  const logs = remoteOperationLogsToConnectionLogEntries(operation);
+  let errorMessage = operation.errorMessage?.trim() ?? "";
+  if (!errorMessage) {
+    for (let index = logs.length - 1; index >= 0; index -= 1) {
+      const entry = logs[index];
+      if (entry?.level === "error") {
+        errorMessage = entry.message;
+        break;
+      }
+    }
+  }
+  return {
+    errorMessage,
+    ...(operation.errorCode ? { errorCode: operation.errorCode } : {}),
+    logs,
+  };
+}
+
+/**
+ * 重开向导时读取 Host 记录的上次失败操作；仅当异步返回仍属于当前打开代际时回填
+ * 错误与日志。读取失败只通知调用方记录诊断，不向外抛出。
+ */
+export async function restoreRemoteConnectionFailureOperation<TLookup>(input: {
+  lookup: TLookup;
+  getOperation?: (lookup: TLookup) => Promise<RemoteConnectionOperation | null>;
+  isCurrentGeneration: () => boolean;
+  onRestored: (failure: {
+    errorMessage: string;
+    errorCode?: string;
+    logs: RemoteConnectionLogEntry[];
+  }) => void;
+  onError?: (error: unknown) => void;
+}): Promise<boolean> {
+  if (!input.getOperation) return false;
+  try {
+    const operation = await input.getOperation(input.lookup);
+    if (!input.isCurrentGeneration()) return false;
+    const failure = getRecoverableRemoteConnectionFailure(operation);
+    if (!failure) return false;
+    input.onRestored(failure);
+    return true;
+  } catch (error) {
+    if (!input.isCurrentGeneration()) return false;
+    input.onError?.(error);
+    return false;
+  }
 }
 
 function shouldAcceptRemoteConnectionRuntimeLog(
@@ -121,6 +187,7 @@ export function useRemoteConnectionLogs(activeRequestId?: string | null) {
         appendRemoteConnectionRuntimeLog(currentLogs, {
           id: `${entry.label}-${entry.timestamp}-${currentLogs.length}`,
           level: entry.level,
+          ...(entry.phase ? { phase: entry.phase } : {}),
           message: normalizedMessage,
           timestamp: entry.timestamp,
         }),
@@ -130,9 +197,13 @@ export function useRemoteConnectionLogs(activeRequestId?: string | null) {
     return unsubscribe;
   }, [platform]);
 
-  const resetConnectionLogs = () => {
+  const resetConnectionLogs = useCallback(() => {
     setConnectionLogs([]);
-  };
+  }, []);
+
+  const replaceConnectionLogs = useCallback((logs: RemoteConnectionLogEntry[]) => {
+    setConnectionLogs(logs);
+  }, []);
 
   const appendConnectionLog = (level: RemoteConnectionLogEntry["level"], message: string) => {
     setConnectionLogs((currentLogs) => [
@@ -154,6 +225,7 @@ export function useRemoteConnectionLogs(activeRequestId?: string | null) {
   return {
     connectionLogs,
     resetConnectionLogs,
+    replaceConnectionLogs,
     appendConnectionLog,
   };
 }

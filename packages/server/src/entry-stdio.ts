@@ -1,5 +1,8 @@
-import { join } from "node:path";
-import { disposeServiceResourcesAndWait, getAppConfigDir } from "@tcode/services/node";
+import {
+  disposeServiceResourcesAndWait,
+  getAppConfigDir,
+  getCredentialsFilePath,
+} from "@tcode/services/node";
 import {
   TCODE_VERSION,
   SERVICE_AUTHORITY_MODE_ENV,
@@ -46,6 +49,7 @@ async function main() {
     platform: process.platform,
     arch: process.arch,
     pid: process.pid,
+    capabilities: { managedWorktrees: true, userConfigSync: true },
   };
   process.stdout.write(JSON.stringify(hello) + "\n");
 
@@ -58,7 +62,7 @@ async function main() {
   // 生命周期所有者，必须在 services 创建前确保 deviceMid 存在（详见 stdioDeviceMid.ts）。
   await ensureRemoteServerDeviceMid({ log });
   if (process.argv.includes("--prepare-credentials")) {
-    await prepareServerCredentialStorage({ filePath: join(getAppConfigDir(), "credentials.json") });
+    await prepareServerCredentialStorage({ filePath: getCredentialsFilePath() });
   }
 
   // Phase 3: Initialize services and start stdio RPC server

@@ -20,6 +20,8 @@ export type ComposerEditTarget =
 
 export type ComposerEditInvalidReason = "notLatest" | "queueItemRemoved" | "editLockLost";
 
+export type ComposerEditSubmissionOutcome = "sent" | "blocked" | "confirmationRequired";
+
 export interface ComposerEditWorkspaceRewind {
   enabled: boolean;
   reason: string;
@@ -34,6 +36,8 @@ export interface ComposerEditSession {
   loadedText: string;
   /** 投影已显示本编辑器的锁；之前锁缺失只是 delta 未到，不能判为被解除。 */
   lockConfirmed: boolean;
+  /** 当前 edit scope 是否等待提交结算；由编辑态所有者同步置位，成功结算或失败回滚后释放。 */
+  submitting: boolean;
   /** 目标 user 行上报的「对话 + 文件重置」可用性；状态条按它渲染。 */
   workspaceRewind?: ComposerEditWorkspaceRewind;
   /** 「对话 + 文件重置」遇到文件冲突时的预览，状态条打开冲突对话框。 */

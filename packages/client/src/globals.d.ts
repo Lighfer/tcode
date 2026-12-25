@@ -30,13 +30,20 @@ import type {
   BrowserViewRestoreTabsRequest,
   BrowserViewportSize,
   ChromeBrowserDataImportResult,
+  ChromeExtensionBridgeStatus,
+  ChromeExtensionDirectoryOpenResult,
+  BrowserExtensionsPageOpenResult,
+  BrowserUseExtensionBrowser,
   DockerContainerInfo,
   EmbeddedBrowserOpenUrlRequest,
   EditorInfo,
+  FileApplicationInfo,
+  FileApplicationTarget,
   ApplicationIconInfo,
   ApplicationIconRequest,
   Locale,
   PostUpdateReleaseNotesPayload,
+  RemoteConnectionOperation,
   RemoteConnectionRuntimeLog,
   RemoteSessionClosedEvent,
   RemoteTarget,
@@ -71,6 +78,9 @@ declare global {
       createTempTextAttachment: NonNullable<
         import("@tcode/shared").IPlatformService["createTempTextAttachment"]
       >;
+      removeTempTextAttachment: NonNullable<
+        import("@tcode/shared").IPlatformService["removeTempTextAttachment"]
+      >;
       loadMcpFromUserDirectory: NonNullable<
         import("@tcode/shared").IPlatformService["loadMcpFromUserDirectory"]
       >;
@@ -104,7 +114,7 @@ declare global {
           workspaceIdentity?: string;
           connectTrigger?: import("@tcode/shared").RemoteWorkspaceConnectTrigger;
         },
-      ): Promise<{ success: boolean; error?: string; sessionId?: string }>;
+      ): ReturnType<import("@tcode/shared").IPlatformService["connectRemote"]>;
       /** 取消当前窗口尚未建立完成的远程连接 */
       cancelPendingRemoteConnection?(requestId?: string): Promise<void>;
       /** 绑定远程 logical session 的 canonical workspace context */
@@ -127,6 +137,8 @@ declare global {
       log(level: "info" | "warn" | "error", args: unknown[]): void;
       /** 打开系统目录选择框，返回选中路径或 null */
       selectDirectory(): Promise<string | null>;
+      /** Desktop Main 负责准入，交由发起窗口的 Host 迁移数据目录 */
+      updateDataBaseDir(dataBaseDir: string | undefined): Promise<void>;
       /** 打开系统文件选择框，返回选中文件路径或 null */
       selectFile(): Promise<string | null>;
       /** 打开系统多文件选择框，返回选中文件路径；取消时返回空数组 */
@@ -145,6 +157,12 @@ declare global {
       getPathForFile?(file: File): string | null;
       /** 订阅当前窗口内远程连接过程日志，返回 disposer */
       onRemoteConnectionLog(handler: (entry: RemoteConnectionRuntimeLog) => void): () => void;
+      /** 读取 Main 持久化的最近一次远程连接/升级操作与结构化日志 */
+      getRemoteConnectionOperation?(request: {
+        target?: RemoteTarget;
+        requestId?: string;
+        latest?: boolean;
+      }): Promise<RemoteConnectionOperation | null>;
       /** 订阅远程 workspace session 关闭事件，返回 disposer */
       onRemoteSessionClosed(handler: (event: RemoteSessionClosedEvent) => void): () => void;
       /** 订阅窗口本地服务意外退出事件，返回 disposer */
@@ -211,6 +229,8 @@ declare global {
       onOpenWorkspace?(handler: () => void): () => void;
       /** 注册 main 进程通过 deep link 直接打开本地工作区目录的回调，返回 disposer */
       onOpenWorkspacePath?(handler: (path: string) => void): () => void;
+      /** 注册系统「用 TCode 打开」文件的回调，返回 disposer */
+      onOpenAttachmentPaths?(handler: (paths: string[]) => void): () => void;
       /** 注册窗口全屏状态变化回调，返回 disposer */
       onWindowFullscreenChanged(handler: (isFullscreen: boolean) => void): () => void;
       /** 读取窗口最大化状态与系统原生圆角能力 */
@@ -275,6 +295,8 @@ declare global {
       }>;
       /** 截取当前窗口，用于错误反馈携带现场画面 */
       captureWindowScreenshot?(): Promise<WindowScreenshotResult | null>;
+      /** main 验签后把本地预览地址还原为源 HTML 的 file URL；不可信或非 HTML 为 null */
+      resolveBrowserPreviewSource?(url: string): Promise<string | null>;
       browserViewAttachGuest?(payload: {
         key: string;
         webContentsId: number;
@@ -305,6 +327,18 @@ declare global {
       ): Promise<ChromeBrowserDataImportResult>;
       /** 清理内置浏览器缓存或全部站点数据。 */
       clearEmbeddedBrowserData?(mode: "cache" | "all"): Promise<EmbeddedBrowserDataClearResult>;
+      /** 读取 Chrome 扩展连接器状态。 */
+      getChromeExtensionBridgeStatus?(): Promise<ChromeExtensionBridgeStatus>;
+      /** Chrome 扩展连接或断开时回调最新状态，返回 disposer。 */
+      onChromeExtensionBridgeStatusChanged?(
+        callback: (status: ChromeExtensionBridgeStatus) => void,
+      ): () => void;
+      /** 同步并打开 Chrome 扩展目录。 */
+      openChromeExtensionDirectory?(): Promise<ChromeExtensionDirectoryOpenResult>;
+      /** 打开所选浏览器的扩展页；macOS 直接打开，其他平台复制地址。 */
+      openBrowserExtensionsPage?(
+        browser: BrowserUseExtensionBrowser,
+      ): Promise<BrowserExtensionsPageOpenResult>;
       /** 注册新版本已下载完毕的回调，返回 disposer */
       onUpdateReady(callback: (version: string) => void): () => void;
       /** 注册"手动检查更新"结果的回调，返回 disposer */
@@ -348,7 +382,14 @@ declare global {
       /** 用户确认重启安装更新 */
       quitAndInstallUpdate(): Promise<void>;
       /** 获取已安装的编辑器/终端列表（含图标） */
-      getInstalledEditors(): Promise<EditorInfo[]>;
+      getInstalledEditors(filePath?: string): Promise<EditorInfo[]>;
+      /** 本机文件的系统关联应用；Web/远端/目录不提供本机应用。 */
+      getFileApplications?(target: FileApplicationTarget): Promise<FileApplicationInfo[]>;
+      /** 重新确认系统关联后，使用该应用打开本机文件。 */
+      openFileWithApplication?(
+        applicationId: string,
+        target: FileApplicationTarget,
+      ): Promise<{ success: boolean; error?: string }>;
       /** 按兼容 bundle id 或结构化 locator 获取系统应用图标 */
       getApplicationIcon?(
         request: string | ApplicationIconRequest,
@@ -363,8 +404,12 @@ declare global {
       executeDesktopCommand(command: DesktopCommandId): Promise<void>;
       /** 同步应用菜单语言 */
       setApplicationLocale(locale: Locale): Promise<void>;
+      /** 保存 Agent 回复语言（空串清除） */
+      setReplyLanguage(language: string): Promise<void>;
       /** 读取宿主系统语言 */
       getSystemLocale?(): Promise<Locale>;
+      /** 读取操作系统首选语言的原始标签 */
+      getSystemLanguageTag?(): Promise<string | null>;
       /** 同步标题栏亮暗色 */
       setTitleBarTheme(theme: DesktopTitleBarTheme): Promise<void>;
       /** 注册内置浏览器网页权限/源选择/设备选择弹窗请求，返回 disposer */

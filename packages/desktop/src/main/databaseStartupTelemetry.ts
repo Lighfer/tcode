@@ -1,6 +1,7 @@
 import armsRum from "@arms/rum-electron";
 import {
   TCODE_VERSION,
+  TCODE_TELEMETRY_ENABLED,
   type DatabaseStartupState,
   type ArmsCustomEventPayload,
 } from "@tcode/shared";
@@ -18,6 +19,7 @@ function send(
   value: number,
   properties: ArmsCustomEventPayload["properties"] = {},
 ) {
+  if (!TCODE_TELEMETRY_ENABLED) return;
   const eventId = `${state.attemptId}:${name}:${properties?.scope_id ?? properties?.database_id ?? state.sequence}`;
   try {
     const payload = buildFinalArmsCustomEventPayload({

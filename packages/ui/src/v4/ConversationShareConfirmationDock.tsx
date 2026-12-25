@@ -27,8 +27,8 @@ import {
   type ConversationShareProgressPhase,
 } from "@/store/conversationShareSelectionStore.js";
 import {
-  formatConversationShareAllowedArtifacts,
-  formatConversationShareArtifactType,
+  conversationShareErrorRequiresChange,
+  formatConversationShareIssueValues,
   resolveConversationShareIssueMessageId,
   resolveConversationShareWarningMessageId,
 } from "@/lib/conversationShareError.js";
@@ -175,8 +175,12 @@ function ConversationShareConfirmationDockImpl({
       : accessMode === "public_importable"
         ? "conversationShare.permission.linkEditorSummary"
         : "conversationShare.permission.privateSummary";
+  // 服务端已确定拒绝这份内容时，原样重试必然再次失败：先取消问题轮次、调整选择或关闭提示。
+  const retryRequiresChange = conversationShareErrorRequiresChange(error?.code, error?.rejection);
   const footerMetaMessageId = error
-    ? "conversationShare.publish.failedFooter"
+    ? retryRequiresChange
+      ? "conversationShare.publish.failedFooterNeedsChange"
+      : "conversationShare.publish.failedFooter"
     : pending
       ? "conversationShare.publish.footerMeta"
       : "conversationShare.partial.selectionCount";
@@ -187,15 +191,6 @@ function ConversationShareConfirmationDockImpl({
           access: intl.formatMessage({ id: accessSummaryMessageId }),
         }
       : { selected: selectedCount, total: totalCount };
-  const formatValue = (value: number | undefined, code: string): string => {
-    if (value === undefined) return "—";
-    if (code.includes("size") || code === "payload_size_limit") {
-      if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-      if (value >= 1024) return `${Math.round(value / 1024)} KB`;
-      return `${value} B`;
-    }
-    return String(value);
-  };
 
   return (
     // 分享 dock 曾在同一输入区额外叠加 popover ring、阴影和固定宽度，
@@ -642,7 +637,10 @@ function ConversationShareConfirmationDockImpl({
               >
                 <span className="min-w-0 flex-1">
                   {error.messageId
-                    ? intl.formatMessage({ id: error.messageId }, { status: error.status ?? "—" })
+                    ? intl.formatMessage(
+                        { id: error.messageId },
+                        { status: error.status ?? "—", seconds: error.retryAfterSeconds ?? "—" },
+                      )
                     : intl.formatMessage(
                         { id: "conversationShare.error.summary" },
                         { count: error.issueCount },
@@ -777,17 +775,7 @@ function ConversationShareConfirmationDockImpl({
               <ul className="grid gap-1.5">
                 {error.issues.map((issue, index) => {
                   const messageId = resolveConversationShareIssueMessageId(issue);
-                  const values = {
-                    turnOrdinal: issue.turnOrdinal ?? "—",
-                    artifactDisplayName: issue.artifactDisplayName ?? "—",
-                    artifactType: formatConversationShareArtifactType(issue, locale),
-                    extension: issue.extension ?? "—",
-                    mimeType: issue.mimeType ?? "—",
-                    allowedFormats: formatConversationShareAllowedArtifacts(issue, locale),
-                    actual: formatValue(issue.actual, issue.code),
-                    limit: formatValue(issue.limit, issue.code),
-                    phase: issue.phase ?? "—",
-                  };
+                  const values = formatConversationShareIssueValues(issue, locale);
                   return (
                     <li
                       key={`${issue.code}-${issue.rowId ?? "global"}-${index}`}
@@ -797,6 +785,7 @@ function ConversationShareConfirmationDockImpl({
                       {issue.productTurnId !== undefined && onDeselectTurn ? (
                         <button
                           type="button"
+                          data-testid="conversation-share-issue-deselect"
                           className="w-fit text-ui-sm font-medium text-foreground underline underline-offset-2"
                           onClick={() => onDeselectTurn?.(issue.productTurnId!)}
                         >
@@ -849,17 +838,7 @@ function ConversationShareConfirmationDockImpl({
                 <li key={`${issue.code}-${issue.rowId ?? "global"}-${index}`} className="leading-5">
                   {intl.formatMessage(
                     { id: resolveConversationShareWarningMessageId(issue) },
-                    {
-                      turnOrdinal: issue.turnOrdinal ?? "—",
-                      artifactDisplayName: issue.artifactDisplayName ?? "—",
-                      artifactType: formatConversationShareArtifactType(issue, locale),
-                      extension: issue.extension ?? "—",
-                      mimeType: issue.mimeType ?? "—",
-                      allowedFormats: formatConversationShareAllowedArtifacts(issue, locale),
-                      actual: formatValue(issue.actual, issue.code),
-                      limit: formatValue(issue.limit, issue.code),
-                      phase: issue.phase ?? "—",
-                    },
+                    formatConversationShareIssueValues(issue, locale),
                   )}
                 </li>
               ))}
@@ -902,6 +881,7 @@ function ConversationShareConfirmationDockImpl({
                 pending ||
                 selectionEditing ||
                 publishDisabled ||
+                retryRequiresChange ||
                 selectedCount === 0 ||
                 !title.trim()
               }

@@ -215,6 +215,8 @@ const tcodePromptAttachmentSchema = z.discriminatedUnion("kind", [
       filename: z.string(),
       mimeType: z.string(),
       sizeBytes: z.number().int().nonnegative(),
+      sourceKind: z.enum(["clipboard-text", "topic-history"]).optional(),
+      messageCount: z.number().int().nonnegative().optional(),
       dataBase64: z.string().optional(),
       textContent: z.string().optional(),
       localPath: z.string().optional(),

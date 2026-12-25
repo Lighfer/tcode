@@ -4,6 +4,11 @@ import type {
   SaveFileRequest,
   SaveFileResult,
 } from "@tcode/shared";
+import {
+  captureBrowserFrame,
+  withBrowserDocument,
+  type BrowserCaptureWebview,
+} from "@/browser-use/browserElementScreenshot.js";
 import { isDefaultBrowserOpenableUrl } from "@/embeddedBrowserHelpers.js";
 
 // 内置浏览器人类用户「导出 PNG / PDF」。
@@ -16,7 +21,7 @@ export type BrowserPageExportResult =
   | { status: "canceled" }
   | { status: "failed"; error: string };
 
-export interface BrowserPageExportWebview {
+export interface BrowserPageExportWebview extends BrowserCaptureWebview {
   /** guest webContents id；dom-ready 后有效，main 据此取帧 */
   getWebContentsId(): number;
   printToPDF(options: {
@@ -53,7 +58,9 @@ async function readExportBytes({
   captureGuestPage,
   kind,
   webview,
+  isCurrent,
 }: {
+  isCurrent: () => boolean;
   captureGuestPage: (
     request: CaptureBrowserGuestPageRequest,
   ) => Promise<CaptureBrowserGuestPageResult>;
@@ -67,7 +74,7 @@ async function readExportBytes({
   }
   const webContentsId = webview.getWebContentsId();
   if (!(webContentsId > 0)) throw new Error("guest_not_ready");
-  const captured = await captureGuestPage({ webContentsId });
+  const captured = await captureBrowserFrame(captureGuestPage, { webContentsId }, isCurrent);
   if (!captured.success || !captured.data) throw new Error(captured.error ?? "capture_failed");
   return captured.data;
 }
@@ -86,15 +93,22 @@ export async function exportBrowserPage({
   webview: BrowserPageExportWebview;
 }): Promise<BrowserPageExportResult> {
   try {
-    const data = await readExportBytes({ captureGuestPage, kind, webview });
-    const saved = await saveFile({
-      data,
-      suggestedName: browserExportFileName(webview.getTitle(), kind),
-    });
-    if (saved.canceled) return { status: "canceled" };
-    if (!saved.success || !saved.path)
-      return { status: "failed", error: saved.error ?? "save_failed" };
-    return { status: "saved", path: saved.path };
+    return await withBrowserDocument(
+      webview,
+      async (isCurrent): Promise<BrowserPageExportResult> => {
+        const title = webview.getTitle();
+        const data = await readExportBytes({ captureGuestPage, kind, webview, isCurrent });
+        if (!isCurrent()) return { status: "canceled" };
+        const saved = await saveFile({
+          data,
+          suggestedName: browserExportFileName(title, kind),
+        });
+        if (saved.canceled) return { status: "canceled" };
+        if (!saved.success || !saved.path)
+          return { status: "failed", error: saved.error ?? "save_failed" };
+        return { status: "saved", path: saved.path };
+      },
+    );
   } catch (error) {
     return {
       status: "failed",

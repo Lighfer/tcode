@@ -37,6 +37,7 @@
     "./managed-worktree": "./src/managed-worktree/index.ts",
     "./sqlite-migrations": "./src/sqlite-migrations/index.ts",
     "./conversation-share-content": "./src/conversation-share-content.ts",
+    "./conversation-telemetry": "./src/conversation-telemetry/index.ts",
     "./credential-security": "./src/credential-security/module.ts"
   },
   "scripts": {

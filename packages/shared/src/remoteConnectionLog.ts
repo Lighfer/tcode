@@ -59,3 +59,54 @@ export function sanitizeRemoteConnectionLog(
       .trim()
   );
 }
+
+/**
+ * 连接日志展示前的统一前缀归一化：去掉时间戳、pid 与普通日志标签，
+ * 但保留 `[source-server:<phase>]`——它是阶段状态，不是普通前缀。
+ */
+export function normalizeRemoteConnectionLogMessage(message: string): string {
+  let rest = message
+    .replace(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\]\s*/u, "")
+    .replace(/^\[pid:\d+\]\s*/u, "")
+    .trim();
+  let preservedPhasePrefix = "";
+  // 阶段前缀保留，但夹带的普通组件标签仍要剥离，否则进度行无法按传输键归并。
+  for (;;) {
+    const match = /^\[([^\]]+)\]\s*/u.exec(rest);
+    if (!match) return `${preservedPhasePrefix}${rest}`.trim();
+    if (match[1]!.startsWith("source-server:")) preservedPhasePrefix += match[0];
+    rest = rest.slice(match[0].length);
+  }
+}
+
+const TRANSFER_PROGRESS_VALUE = String.raw`(?:\d+(?:\.\d+)?\s*%|\d+(?:\.\d+)?\s*MB\b)`;
+const PROGRESS_FAILURE_PATTERN =
+  /\b(?:fail(?:ed|ing|ure)?|error|abort(?:ed)?|cancel(?:ed|led)?|denied|timeout|timed\s*out|refused|reset|interrupted)\b|失败|错误|取消|超时|中断/iu;
+const DOWNLOAD_PROGRESS_PATTERN = new RegExp(
+  String.raw`^download progress:\s*(?:\[([^\]]+)\]\s*)?(${TRANSFER_PROGRESS_VALUE})(.*)$`,
+  "iu",
+);
+const UPLOAD_PROGRESS_PATTERN = new RegExp(
+  String.raw`^upload progress(?: \[([^\]]+)\])?(?: \((.+)\))?:\s*(${TRANSFER_PROGRESS_VALUE})(.*)$`,
+  "iu",
+);
+
+/**
+ * 上传/下载进度的传输键（传输类型 + 资源标识）；不是进度消息时返回 null。
+ * 同一键只保留最新一行：Host 与 UI 共用同一规则。消息可带 `[source-server:<phase>]` 前缀；
+ * 失败或普通文本即使包含 “download progress:” 字样也不生成键，避免与进度行误合并。
+ */
+export function getRemoteTransferProgressKey(message: string): string | null {
+  const normalized = normalizeRemoteConnectionLogMessage(message);
+  const progressMessage = normalized.replace(/^(?:\[source-server:[^\]]+\]\s*)+/u, "").trim();
+  const downloadMatch = DOWNLOAD_PROGRESS_PATTERN.exec(progressMessage);
+  if (downloadMatch) {
+    // 带失败原因的日志即使以进度数值开头也不能并进进度行，否则最新错误会被后续进度覆盖。
+    if (PROGRESS_FAILURE_PATTERN.test(downloadMatch[3] ?? "")) return null;
+    return `download:${downloadMatch[1]?.trim() ?? ""}`;
+  }
+  const uploadMatch = UPLOAD_PROGRESS_PATTERN.exec(progressMessage);
+  if (!uploadMatch) return null;
+  if (PROGRESS_FAILURE_PATTERN.test(uploadMatch[4] ?? "")) return null;
+  return `upload:${uploadMatch[1]?.trim() ?? ""}:${uploadMatch[2]?.trim() ?? ""}`;
+}

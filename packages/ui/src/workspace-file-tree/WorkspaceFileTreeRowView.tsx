@@ -1,22 +1,33 @@
 /* eslint-disable max-lines -- 文件树行集中维护拖拽、打开方式、Git 状态与上下文菜单交互。 */
 import type { EditorInfo, OpenInEditorRemoteTarget } from "@tcode/shared";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
-import { AlertCircle, ChevronRight, LoaderCircle } from "lucide-react";
-import { TID_WORKSPACE_FILE_TREE_ROW, testId } from "@tcode/shared";
+import {
+  AlertCircle,
+  ChevronRight,
+  CopyIcon,
+  FolderOpenIcon,
+  GlobeIcon,
+  LoaderCircle,
+  MessageSquarePlusIcon,
+  PanelRightIcon,
+} from "lucide-react";
+import { TID_WORKSPACE_FILE_TREE_ROW, testId } from "@tcode/shared/test-ids";
 import { cn } from "@/components/lib/utils.js";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu.js";
 import { toast } from "@/components/ui/toast.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { useFileContextActions } from "@/hooks/useFileContextActions.js";
+import {
+  FileApplicationChoices,
+  FileSaveAsMenuItem,
+  useFileApplications,
+} from "@/file-menu/index.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@/lib/fileDisplay.js";
 import { logger } from "@/logger.js";
@@ -68,6 +79,7 @@ export function WorkspaceFileTreeRowView({
   htmlClickOpensBrowser = false,
   workspacePath,
   workspaceIdentity,
+  workspaceRemoteSessionId,
   style,
   onSelect,
   onToggleDirectory,
@@ -89,6 +101,7 @@ export function WorkspaceFileTreeRowView({
   htmlClickOpensBrowser?: boolean;
   workspacePath: string;
   workspaceIdentity?: string;
+  workspaceRemoteSessionId?: string;
   style: CSSProperties;
   onSelect: (path: string) => void;
   onToggleDirectory: (row: WorkspaceFileTreeRow) => void;
@@ -97,6 +110,12 @@ export function WorkspaceFileTreeRowView({
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>, row: WorkspaceFileTreeRow) => void;
 }) {
   const platform = usePlatform();
+  const fileApplications = useFileApplications(
+    row.type === "file" ? { path: row.path, pathKind: "file", workspaceIdentity } : null,
+    isRemoteWorkspaceFileTree,
+  );
+  const openApps =
+    row.type === "file" && !isRemoteWorkspaceFileTree ? fileApplications.apps : installedEditors;
   const { isDragging, setIsDragging } = useWorkspaceFileTreeRowDragState();
   const fileActions = useFileContextActions({
     canOpenLocalFileManager,
@@ -150,18 +169,13 @@ export function WorkspaceFileTreeRowView({
       return;
     }
     if (isDeletedFile) {
-      // 修复：Git deleted 行是从状态里补出来的虚拟文件，真实文件已不存在。
-      // 点击时只保留选中能力，避免继续打开预览导致文件读取失败。
+      // Git deleted 行是从状态里补出来的虚拟文件，真实文件已不存在；点击只保留选中能力。
       return;
     }
-    // 用户开了「单击 HTML 在内置浏览器打开」时，本地 .html 单击进浏览器；
-    // 条件与右键「在浏览器中打开」相同（远端 workspace 的文件不在本机磁盘，仍走源码预览）。
     if (htmlClickOpensBrowser && canOpenInBrowser) {
       handleOpenInBrowser();
       return;
     }
-    // 文件树单击文件之前只更新选中态，必须双击才打开预览。
-    // 这里让文件和目录都保持“单击执行主要动作”：目录展开，文件预览。
     onOpenPreview(row);
   };
   const handleCopyAbsolutePath = async () => {
@@ -184,8 +198,7 @@ export function WorkspaceFileTreeRowView({
     if (isDeletedFile) {
       return;
     }
-    // 远程文件树以前整项禁用第三方打开，且调用只传 Linux path；
-    // 这里把已脱敏 remoteTarget 与文件/目录类型交给 main，由唯一平台边界生成正确 URI。
+    // 已脱敏 remoteTarget 与文件/目录类型交给 main，由唯一平台边界生成正确 URI。
     const result = await platform.openInEditor(editor.id, row.path, {
       pathKind: isDirectory ? "directory" : "file",
       remoteTarget,
@@ -241,7 +254,6 @@ export function WorkspaceFileTreeRowView({
       onContextMenu={() => onSelect(row.path)}
       onKeyDown={(event) => {
         if (isDeletedFile && event.key === "Enter") {
-          // 修复：键盘 Enter 和鼠标点击走的是两条路径；deleted 虚拟文件同样不能打开预览。
           event.preventDefault();
           onSelect(row.path);
           return;
@@ -357,46 +369,80 @@ export function WorkspaceFileTreeRowView({
       className={cn(layout === "absolute" ? "absolute left-0 top-0 w-full px-1" : "w-full")}
       style={rowStyle}
     >
-      <ContextMenu>
+      <ContextMenu
+        onOpenChange={(open) => {
+          if (open && !isDeletedFile) void fileApplications.load();
+        }}
+      >
         <ContextMenuTrigger asChild>{rowElement}</ContextMenuTrigger>
-        <ContextMenuContent className="w-52">
+        <ContextMenuContent className="w-64 max-w-[calc(100vw-1rem)]">
           <ContextMenuItem disabled={!canOpenPrimary} onSelect={handleOpenPrimary}>
-            {/* 修复：第一项之前复用了默认外部应用文案，Finder/Explorer 置顶后会显示成“在 Finder 中打开”。
-                这里改为复用行主动作：文件打开预览，目录走当前行的展开/收起逻辑。 */}
+            {isDirectory ? (
+              <FolderOpenIcon aria-hidden="true" className="size-4" />
+            ) : (
+              <PanelRightIcon aria-hidden="true" className="size-4" />
+            )}
             {contextMenuLabels.open}
           </ContextMenuItem>
-          <ContextMenuSub>
-            <ContextMenuSubTrigger disabled={isDeletedFile || installedEditors.length === 0}>
-              {contextMenuLabels.openWith}
-            </ContextMenuSubTrigger>
-            <ContextMenuSubContent className="w-44">
-              {installedEditors.map((editor) => (
-                <ContextMenuItem key={editor.id} onSelect={() => void handleOpenInEditor(editor)}>
-                  {editor.name}
-                </ContextMenuItem>
-              ))}
-            </ContextMenuSubContent>
-          </ContextMenuSub>
+          <FileApplicationChoices
+            variant="context"
+            applications={[...openApps]}
+            loading={fileApplications.loading}
+            predictedCount={fileApplications.predictedCount}
+            disabled={isDeletedFile}
+            onOpenDefault={
+              !isDirectory &&
+              !isRemoteWorkspaceFileTree &&
+              platform.canOpenLocalFiles &&
+              platform.openExternalFile
+                ? () => void fileApplications.openDefault()
+                : undefined
+            }
+            onSelect={(editor) => {
+              if (isDirectory || isRemoteWorkspaceFileTree)
+                void handleOpenInEditor({ ...editor, iconDataUrl: editor.iconDataUrl ?? "" });
+              else
+                void fileApplications.open({
+                  ...editor,
+                  isDefault: "isDefault" in editor && Boolean(editor.isDefault),
+                });
+            }}
+          />
           {canOpenInBrowser ? (
             <ContextMenuItem onSelect={handleOpenInBrowser}>
+              <GlobeIcon aria-hidden="true" className="size-4" />
               {contextMenuLabels.openInBrowser}
             </ContextMenuItem>
           ) : null}
+          {!isDirectory && (
+            <FileSaveAsMenuItem
+              variant="context"
+              disabled={isDeletedFile}
+              path={row.path}
+              workspacePath={workspacePath}
+              workspaceIdentity={workspaceIdentity}
+              workspaceRemoteSessionId={workspaceRemoteSessionId}
+            />
+          )}
           <ContextMenuSeparator />
           <ContextMenuItem
             disabled={!canRevealInFileManager}
             onSelect={() => void handleRevealInFileManager()}
           >
+            <FolderOpenIcon aria-hidden="true" className="size-4" />
             {contextMenuLabels.reveal}
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => void handleCopyAbsolutePath()}>
+            <CopyIcon aria-hidden="true" className="size-4" />
             {contextMenuLabels.copyAbsolutePath}
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => void handleCopyRelativePath()}>
+            <CopyIcon aria-hidden="true" className="size-4" />
             {contextMenuLabels.copyRelativePath}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem onSelect={() => dispatchWorkspaceFileAddToChat(workspaceFilePayload)}>
+            <MessageSquarePlusIcon aria-hidden="true" className="size-4" />
             {contextMenuLabels.addToChat}
           </ContextMenuItem>
         </ContextMenuContent>

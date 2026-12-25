@@ -33,7 +33,7 @@
 
 ### 打开行为与卸载
 
-菜单触发的冷启动、已运行实例的二次启动和跨窗口激活，打开目录后建立或复用项目的规则见 `packages/services/src/project/project.spec.md`。Windows 卸载（非覆盖更新）由 `build/installer.nsh` 无条件删除上述两个键，见 `packages/desktop/desktop-release.spec.md`。
+菜单触发的冷启动、已运行实例的二次启动和跨窗口激活，打开目录后建立或复用项目的规则见 `packages/services/src/project/project.spec.md`。Windows 普通卸载在受管文件清理成功后由 `build/installer.nsh` 删除上述两个键。清单校验失败与覆盖更新均保留菜单，见 `packages/desktop/desktop-release.spec.md`。
 
 ## 所有者及接口
 

@@ -9,13 +9,16 @@ export {
   type ForkDestinationValue,
 } from "./managedWorktreeContexts.js";
 export { formatManagedWorktreeError } from "./managedWorktreeErrors.js";
-export { formatWorktreeLabel } from "./worktreeLabel.js";
+export { formatWorktreeLabel, getWorktreeId } from "./worktreeLabel.js";
 export { useWorktreeSupport, type WorktreeSupport } from "./useWorktreeSupport.js";
 export {
   useManagedWorktreeCreations,
   useManagedWorktreeSettlements,
 } from "./useManagedWorktreeCreations.js";
 export { ManagedWorktreeCreatingRows } from "./ManagedWorktreeCreatingRows.js";
+export { WorktreesSettingsSection } from "./WorktreesSettingsSection.js";
+export type { WorktreesSettingsSectionProps } from "./WorktreesSettingsSection.js";
+export type { WorktreeTaskTarget } from "./worktreeInventoryRowModel.js";
 export {
   useTaskWorktreePlacement,
   type TaskWorktreePlacement,

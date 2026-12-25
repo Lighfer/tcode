@@ -2,6 +2,13 @@
 *.mjs text eol=lf
 *.sh  text eol=lf
 
+# schema baseline 与运行时 dump 逐字节比对；Windows autocrlf 检出成 CRLF 会误报差异。
+*.baseline.sql text eol=lf
+
+# E2E PDF fixture 含规范 xref 尾空格，按二进制处理；文档查看器测试 PDF 也按字节解析 xref。
+packages/desktop/test/e2e/fixtures/fs/**/*.pdf binary
+apps/tcode-cli/packages/office-runtime/fixtures/*.pdf binary
+
 # 上游许可原文与生成的声明按字节保存，不能自动转换换行或裁剪空白。
 # 原文中的 License / ======= 是 Markdown 标题，不是合并冲突。
 THIRD-PARTY-NOTICES.md -text -whitespace conflict-marker-size=32 linguist-generated=true
@@ -18,6 +25,10 @@ apps/tcode-cli/packages/visualize-plugin/skills/visualize/assets/calendar.js -te
 apps/tcode-cli/dependencies/offline-plugins/*.zip -text
 apps/tcode-cli/dependencies/offline-plugins/*.whl -text
 apps/tcode-cli/dependencies/offline-plugins/*.tgz -text
+# Hub 随包技能固定输入与许可证按清单校验原始字节，Python 许可原文含 CRLF，
+# 不得在检出、合并或提交时转换换行。
+apps/tcode-cli/dependencies/hub-skills/*.tcode-skill -text
+apps/tcode-cli/dependencies/hub-skills/*.txt -text -whitespace
 
 # design 内置插件：第三方设计资源保持上游原字节（许可登记按原文哈希校验）；
 # SessionStart hook 是 sh/cmd 双写法脚本，CRLF 会让 sh 解析失败，固定 LF。

@@ -3,7 +3,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
-import type { RemoteAssetInstallMode } from "@tcode/shared";
+import {
+  isRemoteDeployPhase,
+  normalizeRemoteConnectionError,
+  type RemoteAssetInstallMode,
+} from "@tcode/shared";
 import type { IRemoteBackend, StdioStream } from "@tcode/server/remote/backend.js";
 import {
   REMOTE_BASE,
@@ -11,6 +15,8 @@ import {
   buildRemoteMoveCommand,
   createRemoteAssetPlaceholderError,
   fileExists,
+  withRemoteDeployPhase,
+  wrapRemoteDeployError,
   type DeployLoggers,
   type RemoteAssetDeployOptions,
   waitForClose,
@@ -81,6 +87,28 @@ function throwIfRemoteAssetInstallAborted(signal: AbortSignal | undefined): void
   const error = new Error("Remote asset installation canceled");
   error.name = "AbortError";
   throw error;
+}
+
+async function waitForPhasedRemoteCommand(
+  stream: StdioStream,
+  fallbackPhase: "download" | "verify" | "extract" | "install",
+): Promise<void> {
+  let stderrTail = "";
+  stream.stderr.on("data", (chunk: Buffer | string) => {
+    stderrTail = `${stderrTail}${chunk.toString()}`.slice(-2048);
+  });
+  try {
+    await waitForClose(stream);
+  } catch (error) {
+    const marker = /\[tcode-remote-phase:([a-z-]+)\]/u.exec(stderrTail)?.[1];
+    const message = error instanceof Error ? error.message : String(error);
+    const phase = /sha256 mismatch/iu.test(`${message}\n${stderrTail}`)
+      ? "verify"
+      : isRemoteDeployPhase(marker)
+        ? marker
+        : fallbackPhase;
+    throw wrapRemoteDeployError(error, phase);
+  }
 }
 
 function buildStaleRemoteStagingCleanupCommand(parentDir: string, patterns: string[]): string {
@@ -360,11 +388,13 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
     forceRefresh?: boolean;
   }): Promise<void> {
     throwIfRemoteAssetInstallAborted(this.options.signal);
-    const localPath = await this.resolveLocalPath(
-      [params.componentId],
-      params.sourceRelativePath,
-      undefined,
-      Boolean(params.forceRefresh),
+    const localPath = await withRemoteDeployPhase(this.loggers, "download", () =>
+      this.resolveLocalPath(
+        [params.componentId],
+        params.sourceRelativePath,
+        undefined,
+        Boolean(params.forceRefresh),
+      ),
     );
     // 共享本地 cache 可以在取消后完成，但不得让迟到 continuation 再写远端 staging。
     throwIfRemoteAssetInstallAborted(this.options.signal);
@@ -397,18 +427,24 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
           : []),
         `mkdir -p ${quotePosixPathArg(remoteParentDir)}`,
       ];
-      const mkdirStream = await this.backend.exec(prepareCommands.join("\n"));
-      await waitForClose(mkdirStream);
-      await this.backend.upload(localPath, tempRemotePath, {
-        signal: this.options.signal,
+      await withRemoteDeployPhase(this.loggers, "install", async () => {
+        const mkdirStream = await this.backend.exec(prepareCommands.join("\n"));
+        await waitForClose(mkdirStream);
       });
-      throwIfRemoteAssetInstallAborted(this.options.signal);
-      const stream = await this.backend.exec(
-        params.executable
-          ? buildRemoteExecutableReplaceCommand(tempRemotePath, params.remotePath)
-          : buildRemoteMoveCommand(tempRemotePath, params.remotePath),
+      await withRemoteDeployPhase(this.loggers, "upload", () =>
+        this.backend.upload(localPath, tempRemotePath, {
+          signal: this.options.signal,
+        }),
       );
-      await waitForClose(stream);
+      throwIfRemoteAssetInstallAborted(this.options.signal);
+      await withRemoteDeployPhase(this.loggers, "install", async () => {
+        const stream = await this.backend.exec(
+          params.executable
+            ? buildRemoteExecutableReplaceCommand(tempRemotePath, params.remotePath)
+            : buildRemoteMoveCommand(tempRemotePath, params.remotePath),
+        );
+        await waitForClose(stream);
+      });
     } catch (error) {
       // 文件替换失败时必须清理当前 owner 的 `.new-*` 文件，否则
       // Docker 非 root 场景会把 chmod 失败的宿主 owner 文件长期留在远端。
@@ -433,11 +469,15 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
     let localPath: string;
     if (params.optionalSource) {
       // 此目录复用已解析的同一组件；不经吞掉网络异常的旧兼容fallback判断缺包。
-      const releaseDir =
-        this.options.releaseDir ??
-        (await this.options.resolveReleaseDir?.([params.componentId], {
-          forceRefresh: Boolean(params.forceRefresh),
-        }));
+      const releaseDir = await withRemoteDeployPhase(
+        this.loggers,
+        "download",
+        async () =>
+          this.options.releaseDir ??
+          (await this.options.resolveReleaseDir?.([params.componentId], {
+            forceRefresh: Boolean(params.forceRefresh),
+          })),
+      );
       if (!releaseDir)
         throw createRemoteAssetPlaceholderError(
           this.options.platformArch ?? "<unknown>",
@@ -448,20 +488,24 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
       if (!(await validateOptionalLocalDirectory(localPath, params.requiredRelativePaths ?? [])))
         return;
     } else {
-      localPath = await this.resolveLocalPath(
-        [params.componentId],
-        params.sourceRelativePath,
-        buildRequiredReleasePaths(params.sourceRelativePath, params.requiredRelativePaths),
-        Boolean(params.forceRefresh),
+      localPath = await withRemoteDeployPhase(this.loggers, "download", () =>
+        this.resolveLocalPath(
+          [params.componentId],
+          params.sourceRelativePath,
+          buildRequiredReleasePaths(params.sourceRelativePath, params.requiredRelativePaths),
+          Boolean(params.forceRefresh),
+        ),
       );
     }
     const localTarPath = join(
       tmpdir(),
       `tcode-remote-${params.componentId}-${Date.now()}-${randomUUID()}.tar.gz`,
     );
-    await createTarGzArchive(localTarPath, [
-      { sourcePath: localPath, archivePath: basename(localPath) },
-    ]);
+    await withRemoteDeployPhase(this.loggers, "upload", () =>
+      createTarGzArchive(localTarPath, [
+        { sourcePath: localPath, archivePath: basename(localPath) },
+      ]),
+    );
 
     const ownerSuffix = `${Date.now()}-${randomUUID()}`;
     // 目录上传曾复用 `<remoteDir>.tar.gz`，并发部署会互相覆盖压缩包，
@@ -501,28 +545,38 @@ export class LocalUploadAssetInstaller implements RemoteAssetInstaller {
           : []),
         `mkdir -p ${quotePosixPathArg(remoteParentDir)}`,
       ];
-      const mkdirStream = await this.backend.exec(prepareCommands.join("\n"));
-      await waitForClose(mkdirStream);
-      await this.backend.upload(localTarPath, remoteTarPath, {
-        signal: this.options.signal,
+      await withRemoteDeployPhase(this.loggers, "install", async () => {
+        const mkdirStream = await this.backend.exec(prepareCommands.join("\n"));
+        await waitForClose(mkdirStream);
       });
-      throwIfRemoteAssetInstallAborted(this.options.signal);
-      const stream = await this.backend.exec(
-        [
-          "set -eu",
-          `cleanup_staging() { rm -f ${quotePosixPathArg(remoteTarPath)}; rm -rf ${quotePosixPathArg(remoteExtractDir)}; }`,
-          "trap cleanup_staging EXIT HUP INT TERM",
-          `rm -rf ${quotePosixPathArg(remoteExtractDir)}`,
-          `mkdir -p ${quotePosixPathArg(remoteExtractDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
-          `tar -xzf ${quotePosixPathArg(remoteTarPath)} -C ${quotePosixPathArg(remoteExtractDir)}`,
-          `test -d ${quotePosixPathArg(extractedSourceDir)}`,
-          `rm -rf ${quotePosixPathArg(params.remoteDir)}`,
-          buildRemoteMoveCommand(extractedSourceDir, params.remoteDir),
-          "cleanup_staging",
-          "trap - EXIT HUP INT TERM",
-        ].join("\n"),
+      await withRemoteDeployPhase(this.loggers, "upload", () =>
+        this.backend.upload(localTarPath, remoteTarPath, {
+          signal: this.options.signal,
+        }),
       );
-      await waitForClose(stream);
+      throwIfRemoteAssetInstallAborted(this.options.signal);
+      await withRemoteDeployPhase(this.loggers, "extract", async () => {
+        const stream = await this.backend.exec(
+          [
+            "set -eu",
+            "tcode_phase=preflight",
+            `cleanup_staging() { status=$?; if [ "$status" -ne 0 ]; then printf "[tcode-remote-phase:%s]\\n" "$tcode_phase" >&2; fi; rm -f ${quotePosixPathArg(remoteTarPath)}; rm -rf ${quotePosixPathArg(remoteExtractDir)}; return "$status"; }`,
+            "trap cleanup_staging EXIT HUP INT TERM",
+            "tcode_phase=install",
+            `rm -rf ${quotePosixPathArg(remoteExtractDir)}`,
+            `mkdir -p ${quotePosixPathArg(remoteExtractDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
+            "tcode_phase=extract",
+            `tar -xzf ${quotePosixPathArg(remoteTarPath)} -C ${quotePosixPathArg(remoteExtractDir)}`,
+            `test -d ${quotePosixPathArg(extractedSourceDir)}`,
+            "tcode_phase=install",
+            `rm -rf ${quotePosixPathArg(params.remoteDir)}`,
+            buildRemoteMoveCommand(extractedSourceDir, params.remoteDir),
+            "cleanup_staging",
+            "trap - EXIT HUP INT TERM",
+          ].join("\n"),
+        );
+        await waitForPhasedRemoteCommand(stream, "extract");
+      });
     } catch (error) {
       // 连接取消监听会先释放 SSH backend；若随后仍用同一 backend 清理 staging，
       // SSH 实现可能以旧凭据重新连接。取消路径只保留唯一 owner staging，不再触碰正式目录。
@@ -674,16 +728,18 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     throwIfRemoteAssetInstallAborted(this.options.signal);
     const sourcePath = buildRemoteComponentSourcePath(componentRef, params.sourceRelativePath);
     const tempPath = `${params.remotePath}.new-${Date.now()}-${randomUUID()}`;
-    const stream = await this.backend.exec(
-      [
-        `mkdir -p ${quotePosixPathArg(posix.dirname(params.remotePath))}`,
-        `cp -f ${quotePosixPathArg(sourcePath)} ${quotePosixPathArg(tempPath)}`,
-        params.executable
-          ? buildRemoteExecutableReplaceCommand(tempPath, params.remotePath)
-          : buildRemoteMoveCommand(tempPath, params.remotePath),
-      ].join(" && "),
-    );
-    await waitForClose(stream);
+    await withRemoteDeployPhase(this.loggers, "install", async () => {
+      const stream = await this.backend.exec(
+        [
+          `mkdir -p ${quotePosixPathArg(posix.dirname(params.remotePath))}`,
+          `cp -f ${quotePosixPathArg(sourcePath)} ${quotePosixPathArg(tempPath)}`,
+          params.executable
+            ? buildRemoteExecutableReplaceCommand(tempPath, params.remotePath)
+            : buildRemoteMoveCommand(tempPath, params.remotePath),
+        ].join(" && "),
+      );
+      await waitForClose(stream);
+    });
   }
 
   /** 在同一已校SHA组件中安装目录；optionalSource依赖已部署Node，旧调用缺省不受影响。 */
@@ -703,16 +759,17 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     );
     throwIfRemoteAssetInstallAborted(this.options.signal);
     const sourcePath = buildRemoteComponentSourcePath(componentRef, params.sourceRelativePath);
-    if (
-      params.optionalSource &&
-      !(await validateOptionalRemoteDirectory(
-        this.backend,
-        sourcePath,
-        params.requiredRelativePaths ?? [],
-        this.options.signal,
-      ))
-    )
-      return;
+    if (params.optionalSource) {
+      const present = await withRemoteDeployPhase(this.loggers, "install", () =>
+        validateOptionalRemoteDirectory(
+          this.backend,
+          sourcePath,
+          params.requiredRelativePaths ?? [],
+          this.options.signal,
+        ),
+      );
+      if (!present) return;
+    }
     const stagingDir = `${params.remoteDir}.new-${Date.now()}-${randomUUID()}`;
     // 最终目录的 remove + move 由 deployServer 的 install-root transaction lock 串行化；
     // 这里的 UUID staging 负责隔离 owner，并让异常清理保持局部。
@@ -720,24 +777,26 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
       (relativePath) =>
         `test -e ${quotePosixPathArg(`${params.remoteDir}/${relativePath.replace(/^\/+/u, "")}`)}`,
     );
-    const stream = await this.backend.exec(
-      [
-        "set -eu",
-        // 复制或最终替换失败时，原实现会永久遗留 `.new-*` 目录。
-        // trap 仅删除本次 owner staging，不触碰其他并发部署者。
-        `cleanup_staging() { rm -rf ${quotePosixPathArg(stagingDir)}; }`,
-        "trap cleanup_staging EXIT HUP INT TERM",
-        `rm -rf ${quotePosixPathArg(stagingDir)}`,
-        `mkdir -p ${quotePosixPathArg(stagingDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
-        `cp -R ${quotePosixPathArg(`${sourcePath}/.`)} ${quotePosixPathArg(stagingDir)}`,
-        `rm -rf ${quotePosixPathArg(params.remoteDir)}`,
-        buildRemoteMoveCommand(stagingDir, params.remoteDir),
-        ...requiredPathChecks,
-        "cleanup_staging",
-        "trap - EXIT HUP INT TERM",
-      ].join("\n"),
-    );
-    await waitForClose(stream);
+    await withRemoteDeployPhase(this.loggers, "install", async () => {
+      const stream = await this.backend.exec(
+        [
+          "set -eu",
+          // 复制或最终替换失败时，原实现会永久遗留 `.new-*` 目录。
+          // trap 仅删除本次 owner staging，不触碰其他并发部署者。
+          `cleanup_staging() { rm -rf ${quotePosixPathArg(stagingDir)}; }`,
+          "trap cleanup_staging EXIT HUP INT TERM",
+          `rm -rf ${quotePosixPathArg(stagingDir)}`,
+          `mkdir -p ${quotePosixPathArg(stagingDir)} ${quotePosixPathArg(posix.dirname(params.remoteDir))}`,
+          `cp -R ${quotePosixPathArg(`${sourcePath}/.`)} ${quotePosixPathArg(stagingDir)}`,
+          `rm -rf ${quotePosixPathArg(params.remoteDir)}`,
+          buildRemoteMoveCommand(stagingDir, params.remoteDir),
+          ...requiredPathChecks,
+          "cleanup_staging",
+          "trap - EXIT HUP INT TERM",
+        ].join("\n"),
+      );
+      await waitForClose(stream);
+    });
   }
 
   async resolveComponentVersion(componentId: string): Promise<string | null> {
@@ -892,6 +951,7 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     const lockDir = `${componentDir}.lock`;
     const quotedLockDir = quotePosixPathArg(lockDir);
     const cleanupCommand = `if [ -n "\${lock_heartbeat_pid:-}" ]; then kill "$lock_heartbeat_pid" >/dev/null 2>&1 || true; wait "$lock_heartbeat_pid" 2>/dev/null || true; fi; rm -rf ${quotedLockDir} ${quotePosixPathArg(stagingDir)} ${quotePosixPathArg(componentNewDir)}`;
+    const cleanupWithPhaseTrap = `status=$?; if [ "$status" -ne 0 ]; then printf "[tcode-remote-phase:%s]\\n" "$tcode_phase" >&2; fi; ${cleanupCommand}`;
     const downloadCommand = buildRemoteArtifactDownloadCommand({
       tool: this.tools.download,
       urls: artifactUrls,
@@ -908,20 +968,26 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     const checksumMismatchMessage = `[remote-assets] sha256 mismatch for ${component.id}@${component.version}`;
     const command = [
       "set -eu",
+      "tcode_phase=preflight",
+      `trap ${quotePosixShellArg(cleanupWithPhaseTrap)} EXIT`,
+      "tcode_phase=install",
       `rm -rf ${quotePosixPathArg(stagingDir)}`,
       `mkdir -p ${quotePosixPathArg(stagingDir)} ${quotePosixPathArg(posix.dirname(componentDir))}`,
       // 远端下载中断可能留下 .lock 目录。持锁进程定期刷新 mtime，等待方只清理超过 10 分钟没有心跳的锁，
       // 避免用户断开后再次选择远端下载时一直等待，同时不误伤仍在慢速下载的正常进程。
       `while ! mkdir ${quotedLockDir} 2>/dev/null; do if [ -e ${quotePosixPathArg(readyPath)} ]; then rm -rf ${quotePosixPathArg(stagingDir)}; exit 0; fi; lock_mtime=$({ stat -c %Y ${quotedLockDir} || stat -f %m ${quotedLockDir}; } 2>/dev/null || printf 0); lock_now=$(date +%s); if [ "$lock_mtime" -gt 0 ] && [ $((lock_now - lock_mtime)) -ge 600 ]; then echo ${quotePosixShellArg(`[remote-assets] stale lock for ${component.id}@${component.version}, retrying`)} >&2; rm -rf ${quotedLockDir}; continue; fi; sleep 1; done`,
       `lock_heartbeat_pid=; (while :; do touch ${quotedLockDir} 2>/dev/null || exit 0; sleep 30; done) & lock_heartbeat_pid=$!`,
-      `trap ${quotePosixShellArg(cleanupCommand)} EXIT`,
       `if [ -e ${quotePosixPathArg(readyPath)} ]; then exit 0; fi`,
+      "tcode_phase=download",
       downloadCommand,
+      "tcode_phase=verify",
       `actual_sha=$(${checksumCommand})`,
       `if [ "$actual_sha" != ${quotePosixShellArg(component.sha256)} ]; then echo ${quotePosixShellArg(checksumMismatchMessage)} >&2; exit 1; fi`,
+      "tcode_phase=extract",
       `mkdir -p ${quotePosixPathArg(extractDir)}`,
       `${this.tools.tar} -xzf ${quotePosixPathArg(archivePath)} -C ${quotePosixPathArg(extractDir)}`,
       `test "$(find ${quotePosixPathArg(extractDir)} -mindepth 1 -maxdepth 1 | head -n 1)"`,
+      "tcode_phase=install",
       `printf ready > ${quotePosixPathArg(`${extractDir}/.ready`)}`,
       `rm -rf ${quotePosixPathArg(componentNewDir)}`,
       buildRemoteMoveCommand(extractDir, componentNewDir),
@@ -932,9 +998,11 @@ export class RemoteDownloadAssetInstaller implements RemoteAssetInstaller {
     ].join(" && ");
 
     this.loggers.log(`[remote-assets] remote downloading ${component.id}@${component.version}`);
-    const stream = await this.backend.exec(command);
-    forwardRemoteDownloadProgressLogs(stream, this.loggers);
-    await waitForClose(stream);
+    await withRemoteDeployPhase(this.loggers, "download", async () => {
+      const stream = await this.backend.exec(command);
+      forwardRemoteDownloadProgressLogs(stream, this.loggers);
+      await waitForPhasedRemoteCommand(stream, "download");
+    });
     return { component, componentDir, fromCache: false };
   }
 }
@@ -959,7 +1027,9 @@ export async function fetchRemoteDownloadManifest(
   }
 
   let task: Promise<RemoteManifestRef>;
-  task = fetchRemoteDownloadManifestInternal(options, remoteCdnBaseUrls, loggers).finally(() => {
+  task = withRemoteDeployPhase(loggers, "download", () =>
+    fetchRemoteDownloadManifestInternal(options, remoteCdnBaseUrls, loggers),
+  ).finally(() => {
     if (remoteDownloadManifestLocks.get(lockKey) === task) {
       remoteDownloadManifestLocks.delete(lockKey);
     }
@@ -979,6 +1049,8 @@ async function fetchRemoteDownloadManifestInternal(
     buildRemoteAssetManifestFileCandidates(options.platformArch),
   );
   const candidateErrors: string[] = [];
+  let lastFailure: unknown;
+  let sawDnsFailure = false;
 
   for (const url of manifestUrls) {
     loggers.log(`[remote-assets] downloading manifest ${url}`);
@@ -989,11 +1061,16 @@ async function fetchRemoteDownloadManifestInternal(
         signal,
       });
     } catch (error) {
+      lastFailure = error;
+      if (normalizeRemoteConnectionError(error).code === "remote-host-not-found") {
+        sawDnsFailure = true;
+      }
       candidateErrors.push(`${url} -> ${String(error)}`);
       loggers.logWarn(`[remote-assets] manifest candidate failed ${url}: ${String(error)}`);
       continue;
     }
     if (!response.ok) {
+      lastFailure = new Error(`HTTP ${response.status}`);
       if (response.status !== 404) {
         candidateErrors.push(`${url} -> HTTP ${response.status}`);
       }
@@ -1002,15 +1079,16 @@ async function fetchRemoteDownloadManifestInternal(
 
     let manifest: RemoteAssetManifest;
     try {
-      manifest = await parseRemoteAssetManifestFromResponse(
-        response,
-        url,
-        options.version,
-        options.platformArch,
+      manifest = await withRemoteDeployPhase(loggers, "verify", () =>
+        parseRemoteAssetManifestFromResponse(response, url, options.version, options.platformArch),
       );
     } catch (error) {
       if (!signal.aborted) {
         throw error;
+      }
+      lastFailure = error;
+      if (normalizeRemoteConnectionError(error).code === "remote-host-not-found") {
+        sawDnsFailure = true;
       }
       // manifest 响应头成功不代表响应体会结束；body 超时后必须
       // 取消当前请求并尝试下一个 CDN，避免 remote-download 初始化永久挂起。
@@ -1033,9 +1111,16 @@ async function fetchRemoteDownloadManifestInternal(
   if (candidateErrors.length > 0) {
     // remote-download 过去丢弃每个 CDN 候选的 timeout/HTTP 诊断，
     // 最终只报 manifest not found，无法区分资源未发布与响应体半开。
-    throw new Error(
+    const error = new Error(
       `[remote-assets] failed to fetch manifest for ${options.platformArch}: ${candidateErrors.join("; ")}`,
     );
+    if (
+      sawDnsFailure ||
+      normalizeRemoteConnectionError(lastFailure).code === "remote-host-not-found"
+    ) {
+      throw Object.assign(error, { code: "source-server-release-dns-failed" });
+    }
+    throw error;
   }
   throw new Error(`[remote-assets] manifest not found for ${options.platformArch}`);
 }

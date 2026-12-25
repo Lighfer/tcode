@@ -1,5 +1,5 @@
 import armsRum from "@arms/rum-electron";
-import type { TCodeMcpTelemetryEvent } from "@tcode/shared";
+import { TCODE_TELEMETRY_ENABLED, type TCodeMcpTelemetryEvent } from "@tcode/shared";
 
 interface DesktopMcpTelemetryContext {
   appVersion: string;
@@ -17,6 +17,7 @@ export function reportMcpTelemetryToArms(
   event: TCodeMcpTelemetryEvent,
   runtimeSurface: "local" | "remote",
 ): void {
+  if (!TCODE_TELEMETRY_ENABLED) return;
   // 旧 CLI 的内存通知仍允许协议解析，但不能再生成已废弃的 ARMS 事件。
   if (!context || event.kind === "memory") return;
   const mapped = mapMcpTelemetryEvent(event);

@@ -15,6 +15,7 @@ import {
   composerEditSessionKey,
   type ComposerEditInvalidReason,
   type ComposerEditSession,
+  type ComposerEditSubmissionOutcome,
 } from "./contract.js";
 import { ensureEditorIdentity, useEditorIdentity } from "./editorIdentity.js";
 import { getComposerEditSession, useComposerEditStore } from "./store.js";
@@ -38,12 +39,24 @@ export interface ComposerEditMode {
   invalidReason: ComposerEditInvalidReason | null;
   editorId: string;
   pendingLockQueueItemId: string | null;
+  /** 当前编辑会话是否正在等待提交结果；状态条据此禁用取消与回退。 */
+  submitting: boolean;
   beginUserQueryEdit: (target: ConversationRowTarget) => Promise<void>;
   beginQueueItemEdit: (queueItemId: string) => Promise<void>;
   /** 取消：释放队列锁并切回原 scope；原草稿随 scope 恢复。 */
   cancelEdit: () => void;
   /** 编辑提交成功：锁已由 editQueueItem 释放，只结束编辑态。 */
   finishEdit: () => void;
+  /** 提交或草稿处理进行中时阻止离开编辑态；返回 true 表示本次操作已拦截并提示。 */
+  guardBusy: () => boolean;
+  /**
+   * 在同步提交占用下执行一次编辑提交，调用回调前即写入当前 scope 的 submitting。
+   * 重复提交返回 blocked；sent 保持占用到 onSubmissionSettled 结束编辑态，其他结果或异常立即释放。
+   */
+  runSubmission: <T extends ComposerEditSubmissionOutcome>(
+    scopeId: string,
+    submit: () => Promise<T>,
+  ) => Promise<T | "blocked">;
   releaseQueueItemEditLock: (queueItemId: string) => void;
   requestEditFocus: () => void;
 }
@@ -159,10 +172,11 @@ export function useComposerEditMode(params: {
   }, [releaseLock, sessionId, sessionKey]);
 
   const busyGuard = useCallback((): boolean => {
-    if (!composerDraftStateRef.current?.busy) return false;
+    const current = sessionKey ? getComposerEditSession(sessionKey) : undefined;
+    if (!current?.submitting && !composerDraftStateRef.current?.busy) return false;
     toast(intl.formatMessage({ id: "chat.composerEdit.busy" }));
     return true;
-  }, [composerDraftStateRef, intl]);
+  }, [composerDraftStateRef, intl, sessionKey]);
 
   const beginUserQueryEdit = useCallback(
     async (target: ConversationRowTarget) => {
@@ -294,8 +308,48 @@ export function useComposerEditMode(params: {
     },
     [releaseLock, sessionId, sessionKey],
   );
+  const beginSubmission = useCallback(
+    (scopeId: string): boolean => {
+      if (!sessionKey) return false;
+      const current = getComposerEditSession(sessionKey);
+      if (!current || current.scopeId !== scopeId || current.submitting) return false;
+      useComposerEditStore.getState().update(sessionKey, { submitting: true });
+      return true;
+    },
+    [sessionKey],
+  );
+  const finishSubmission = useCallback(
+    (scopeId: string) => {
+      if (!sessionKey) return;
+      const current = getComposerEditSession(sessionKey);
+      if (!current || current.scopeId !== scopeId || !current.submitting) return;
+      useComposerEditStore.getState().update(sessionKey, { submitting: false });
+    },
+    [sessionKey],
+  );
+  const runSubmission = useCallback(
+    async <T extends ComposerEditSubmissionOutcome>(
+      scopeId: string,
+      submit: () => Promise<T>,
+    ): Promise<T | "blocked"> => {
+      if (!beginSubmission(scopeId)) return "blocked";
+      let keepBusy = false;
+      try {
+        const result = await submit();
+        keepBusy = result === "sent";
+        return result;
+      } finally {
+        if (!keepBusy) finishSubmission(scopeId);
+      }
+    },
+    [beginSubmission, finishSubmission],
+  );
   // 取消不提交：composer 离开 edit scope 时按未发送规则清理其中的附件，原草稿附件不受影响。
-  const cancelEdit = useCallback(() => endEdit(true), [endEdit]);
+  // 发送等待 ACK 期间不得离开 scope，否则会提前删除已提交的临时文本附件。
+  const cancelEdit = useCallback(() => {
+    if (busyGuard()) return;
+    endEdit(true);
+  }, [busyGuard, endEdit]);
   const finishEdit = useCallback(() => endEdit(false), [endEdit]);
 
   const invalidReason = useComposerEditProjection({
@@ -325,10 +379,13 @@ export function useComposerEditMode(params: {
     invalidReason,
     editorId,
     pendingLockQueueItemId,
+    submitting: editSession?.submitting === true,
     beginUserQueryEdit,
     beginQueueItemEdit,
     cancelEdit,
     finishEdit,
+    guardBusy: busyGuard,
+    runSubmission,
     releaseQueueItemEditLock,
     requestEditFocus,
   };

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-disable max-lines */
 
-import { access, cp, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import {
   chmodSync,
   copyFileSync,
@@ -40,9 +40,14 @@ import { runCommand } from "./spawn-command.mjs";
 import { resolveIntranetDepsBaseUrl } from "./intranetDefaults.mjs";
 import { OFFICIAL_RUNTIME_PLUGIN_ASSETS } from "../packages/desktop/scripts/official-runtime-plugin-assets.mjs";
 import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "../packages/desktop/scripts/official-content-plugin-assets.mjs";
-import { stageOfficialContentPlugins } from "../packages/desktop/scripts/stage-agent-bundle.mjs";
+import {
+  BUNDLED_SKILL_PATHS,
+  stageBundledSkills,
+  stageOfficialContentPlugins,
+} from "../packages/desktop/scripts/stage-agent-bundle.mjs";
 import { stageBundledNpm } from "../packages/desktop/scripts/bundled-npm-assets.mjs";
 import { stageBuiltinProviderConfig } from "./builtin-provider-config.mjs";
+import { keyringPlatformPackage, stageCredentialKeyring } from "./stage-credential-keyring.mjs";
 import { resolveRemoteNodeDistributions, assertRemoteNodeBytes } from "./source-assets.mjs";
 
 export { computeComponentSourceSha256, packComponentSourceAsArchive };
@@ -96,29 +101,6 @@ const remoteOfficialPluginRequiredPaths = remoteOfficialPluginPackages.flatMap((
     (path) => `${plugin.stagedPath}/${path}`,
   ),
 );
-// 随 CLI 内置的技能包（不是插件）：远端 agent 的 bootstrap 沿官方插件同款候选目录在 tcode.cjs 旁
-// 找 packages/bundled-skills 并原地读取；与 packages/desktop/scripts/prepare-agent-node-bundle.mjs 同一份清单。
-const remoteBundledSkillPack = {
-  relativePath: "apps/tcode-cli/packages/bundled-skills",
-  requiredPaths: [
-    "skills/dynamic-workflows/SKILL.md",
-    "skills/dynamic-workflows/patterns.md",
-    "skills/dynamic-workflows/examples.md",
-  ],
-  stagedPath: "packages/bundled-skills",
-  topLevelPaths: ["skills"],
-};
-const excludedOfficialPluginAssetNames = new Set([
-  ".DS_Store",
-  ".venv",
-  "__pycache__",
-  "node_modules",
-]);
-
-function shouldCopyOfficialPluginAsset(sourcePath) {
-  const name = basename(sourcePath);
-  return !excludedOfficialPluginAssetNames.has(name) && !name.endsWith(".pyc");
-}
 
 function readTCodeAgentRuntimeVersion() {
   const runtimeSourcePath = join(rootDir, "packages/shared/src/tcode-agent-runtime.ts");
@@ -318,13 +300,25 @@ function runBootstrapServerRemoteBuild() {
   );
 }
 
-function copyServerBundle() {
+/** 单文件入口保留给旧开发环境。新制品按平台附带 Server 启动时实际加载的系统凭据库。 */
+async function copyServerBundle() {
   const serverDir = join(releaseDir, "server");
   mkdirSync(serverDir, { recursive: true });
   copyFileSync(
     join(rootDir, "packages/server/dist/remote/tcode-server.cjs"),
     join(serverDir, "tcode-server.cjs"),
   );
+  for (const platformKey of remotePlatforms) {
+    const targetRoot = join(releaseDir, "platforms", platformKey, "server");
+    await mkdir(targetRoot, { recursive: true });
+    copyFileSync(join(serverDir, "tcode-server.cjs"), join(targetRoot, "tcode-server.cjs"));
+    await stageCredentialKeyring({
+      sourceRoot: join(rootDir, "packages/shared"),
+      targetRoot,
+      platformKey,
+    });
+    await stageThirdPartyNotices(targetRoot, rootDir);
+  }
   console.log("  [ok] mock-cdn server/tcode-server.cjs");
 }
 
@@ -446,24 +440,6 @@ async function stageRemoteOfficialPlugins(glmDir) {
   await stageBuiltinProviderConfig({ directory: join(glmDir, "provider"), root: rootDir });
 }
 
-async function stageRemoteBundledSkillPack(glmDir) {
-  const sourceRoot = join(rootDir, remoteBundledSkillPack.relativePath);
-  const targetRoot = join(glmDir, ...remoteBundledSkillPack.stagedPath.split("/"));
-  await mkdir(targetRoot, { recursive: true });
-  for (const entryName of remoteBundledSkillPack.topLevelPaths) {
-    const sourcePath = join(sourceRoot, entryName);
-    await cp(sourcePath, join(targetRoot, entryName), {
-      recursive: true,
-      filter: shouldCopyOfficialPluginAsset,
-    });
-  }
-  for (const relativePath of remoteBundledSkillPack.requiredPaths) {
-    const stagedAssetPath = join(targetRoot, ...relativePath.split("/"));
-    await access(stagedAssetPath);
-  }
-  console.log(`  [ok] mock-cdn glm bundled skill pack ${remoteBundledSkillPack.stagedPath}`);
-}
-
 // 远端 agent 现在跑编译出来的 tcode.cjs（而不是各平台独立的原生二进制）：
 // 远端部署时已经有一份独立 node（跑 tcode-server.cjs），agent 复用它执行 tcode.cjs 即可，
 // 不必再为每个平台准备一份内嵌 node 的 SEA 二进制。tcode.cjs 跨平台同一份，逐平台只是放进各自的
@@ -491,7 +467,7 @@ async function stageRemoteAgentBundles() {
     mkdirSync(glmDir, { recursive: true });
     copyFileSync(cliBundlePath, join(glmDir, "tcode.cjs"));
     await stageRemoteOfficialPlugins(glmDir);
-    await stageRemoteBundledSkillPack(glmDir);
+    await stageBundledSkills({ glmDir, repoRoot: rootDir });
     console.log(`  [ok] mock-cdn glm/${platformKey}/tcode.cjs`);
   }
 }
@@ -761,13 +737,22 @@ function buildReusableComponentRequiredPaths(componentId, platformKey) {
 }
 
 export function buildRemoteComponentDefinitions(platformKey) {
+  const keyring = keyringPlatformPackage(platformKey);
+  const abi = keyring.slice("@napi-rs/keyring-".length);
   const baseComponents = [
     {
       id: "server-bundle",
       semanticPrefix: version,
       mount: "server",
-      sourcePath: join(releaseDir, "server"),
-      requiredPaths: ["tcode-server.cjs", noticesFileName],
+      sourcePath: join(releaseDir, "platforms", platformKey, "server"),
+      requiredPaths: [
+        "tcode-server.cjs",
+        noticesFileName,
+        "node_modules/@napi-rs/keyring/package.json",
+        "node_modules/@napi-rs/keyring/index.js",
+        `node_modules/${keyring}/package.json`,
+        `node_modules/${keyring}/keyring.${abi}.node`,
+      ],
     },
     {
       id: "node-runtime",
@@ -804,9 +789,7 @@ export function buildRemoteComponentDefinitions(platformKey) {
         ...["package.json", "bin/npm-cli.js", "bin/npx-cli.js", "LICENSE"].map(
           (path) => `node-runtime/npm/${path}`,
         ),
-        ...remoteBundledSkillPack.requiredPaths.map(
-          (path) => `${remoteBundledSkillPack.stagedPath}/${path}`,
-        ),
+        ...BUNDLED_SKILL_PATHS,
       ],
     },
   ];
@@ -1014,7 +997,7 @@ async function main() {
 
   await prepareNodeBinaries();
   buildServerBundle();
-  copyServerBundle();
+  await copyServerBundle();
   copyNodePtyPrebuilds();
   await stageRemoteAgentBundles();
   await prepareRemoteNativeSearchTools();

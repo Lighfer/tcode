@@ -16,6 +16,7 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { formatAttachmentSourceLabel } from "@/lib/chatAttachmentMetadata.js";
 import { parsePromptConversationSelections } from "@/lib/conversationSelectionReference.js";
 import { runUserAction } from "@/lib/userActionTelemetry.js";
 import { ConversationSelectionReferenceChip } from "@/v4/composer/ConversationSelectionReferenceChip.js";
@@ -60,13 +61,8 @@ export const QueueRow = memo(function QueueRow({
     ...parsePromptConversationSelections(item.text),
     ...(item.conversationQuotes ? { references: item.conversationQuotes } : {}),
   };
-  const attachmentNames = item.attachments.map((attachment) =>
-    attachment.sourceKind === "topic-history"
-      ? intl.formatMessage(
-          { id: "chat.attachments.topicHistory" },
-          { count: attachment.messageCount ?? 0 },
-        )
-      : attachment.fileName,
+  const attachmentNames = item.attachments.map(
+    (attachment) => formatAttachmentSourceLabel(attachment, intl) ?? attachment.fileName,
   );
   const {
     attributes,

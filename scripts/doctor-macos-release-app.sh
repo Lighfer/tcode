@@ -2,6 +2,7 @@
 
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_PATH="${1:-${TCODE_MACOS_RELEASE_APP_PATH:-/Applications/TCode.app}}"
 # 安装包身份与后端环境分轴：TCODE_PREVIEW_IDENTITY=1 让生产后端的构建仍是 TCode Preview。
 # 只认 "1"，与 CI workflow / release 门的精确比较同一套语义（其它拼写一律视为未开启）。
@@ -97,8 +98,8 @@ validate_release_bundle() {
     # xcrun 只用于 macOS staple 验收，等目标 bundle 存在且基础签名校验通过后再检查，
     # 避免缺少 xcrun 的报错掩盖 bundle 缺失或签名错误。
     require_command xcrun
-    # 仅检查 spctl 可能依赖联网取票或缓存，仍需验证目标 bundle 的本地 staple。
-    run_quiet_validation "${label} notarization staple" xcrun stapler validate "$bundle_path"
+    # 仅检查 spctl 会被联网取票或缓存掩盖，必须验证最终 Helper 的本地 staple。
+    run_quiet_validation "${label} notarization staple" bash "$SCRIPT_DIR/run-macos-stapler.sh" validate "$bundle_path"
   fi
 }
 

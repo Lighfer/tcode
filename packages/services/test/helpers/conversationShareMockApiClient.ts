@@ -67,6 +67,7 @@ interface StoredPreparation {
 /** 仅测试：预置分享的 owner 匹配任意已鉴权设备令牌。 */
 const ANY_OWNER_TOKEN = "*";
 const MANAGE_DEFAULT_LIMIT = 20;
+const MOCK_ARTIFACT_URL_TTL_MS = 10 * 60 * 1000;
 
 interface StoredShare {
   shareId: string;
@@ -577,6 +578,13 @@ export class ConversationShareMockApiClient implements ApiClient {
       created_at: share.createdAt,
       expires_at: share.expiresAt,
       ...(share.sourceSessionId ? { source_session_id: share.sourceSessionId } : {}),
+      artifact_url_max_ttl_seconds:
+        share.artifacts.length === 0
+          ? 0
+          : Math.max(
+              0,
+              Math.ceil(Math.min(MOCK_ARTIFACT_URL_TTL_MS, share.expiresAt - this.now()) / 1000),
+            ),
     };
   }
 

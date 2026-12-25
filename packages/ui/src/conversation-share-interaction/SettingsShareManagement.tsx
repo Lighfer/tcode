@@ -19,6 +19,7 @@ import { getConversationShareErrorDetails } from "@/lib/conversationShareError.j
 import { logger } from "@/logger.js";
 import {
   ManagedShareRow,
+  resolveShareManageConfirmDescription,
   useShareManageMessage,
   type SettingsShareTaskTarget,
   type ShareManageConfirmAction,
@@ -249,6 +250,7 @@ export function SettingsShareManagement({
       });
     }
   };
+  const confirmDescription = confirm ? resolveShareManageConfirmDescription(confirm) : undefined;
 
   if (state === "login_required") {
     return (
@@ -353,7 +355,9 @@ export function SettingsShareManagement({
               {msg(confirm?.kind === "delete" ? "removeTitle" : "revokeTitle")}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {msg(confirm?.kind === "delete" ? "removeDescription" : "revokeDescription")}
+              {confirmDescription
+                ? msg(confirmDescription.id, confirmDescription.values)
+                : undefined}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

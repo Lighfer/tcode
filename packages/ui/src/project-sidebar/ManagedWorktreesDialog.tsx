@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EditorInfo } from "@tcode/shared";
 import type {
-  IManagedWorktreeService,
+  IManagedWorktreeInventoryService,
   LogicalProjectsProps,
   ManagedWorktreeEntry,
   ManagedWorktreeTask,
@@ -67,7 +67,7 @@ export function ManagedWorktreesDialog({
   onOpenTask,
 }: {
   project: VirtualProject;
-  service: IManagedWorktreeService;
+  service: IManagedWorktreeInventoryService;
   onClose(): void;
   onOpenTask: LogicalProjectsProps["onSelectTask"];
 }) {
@@ -105,12 +105,11 @@ export function ManagedWorktreesDialog({
       // 只有没有任务使用的残留 worktree 才允许丢弃改动（§3.11）；Host 会再次校验。
       const force = target.dirty === true && target.tasks.length === 0;
       const result = await service.removeWorktree({
-        projectId: project.id,
         path: target.path,
         ...(force ? { force: true } : {}),
       });
       if (result.ok) {
-        logger.info("[managed-worktree] 已删除 worktree", { path: target.path });
+        logger.info("[managed-worktree] 已发起 worktree 删除", { path: target.path });
         await reload();
       } else {
         logger.warn("[managed-worktree] 删除 worktree 被拒绝", {
@@ -131,19 +130,20 @@ export function ManagedWorktreesDialog({
   };
 
   const prune = async (worktree: ManagedWorktreeEntry) => {
-    if (busy) return;
-    setPruningRoot(worktree.sourceRoot);
+    if (busy || !worktree.sourceRoot) return;
+    const sourceRoot = worktree.sourceRoot;
+    setPruningRoot(sourceRoot);
     setRowError(worktree.path, null);
     try {
-      await service.pruneWorktrees({ projectId: project.id, sourceRoot: worktree.sourceRoot });
+      await service.pruneWorktrees({ sourceRoot });
       logger.info("[managed-worktree] 已清理缺失 worktree 记录", {
-        sourceRoot: worktree.sourceRoot,
+        sourceRoot,
       });
       await reload();
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : String(cause);
       logger.warn("[managed-worktree] 清理 worktree 记录失败", {
-        sourceRoot: worktree.sourceRoot,
+        sourceRoot,
         error: detail,
       });
       setRowError(worktree.path, { message: msg("pruneFailed"), detail });

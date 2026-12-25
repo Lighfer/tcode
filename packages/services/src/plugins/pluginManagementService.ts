@@ -48,6 +48,7 @@ interface PluginManagementServiceDependencies {
     | "validatePlugin"
     | "describePlugin"
     | "setPluginEnabled"
+    | "setWorkspacePluginTrust"
   >;
 }
 
@@ -134,5 +135,6 @@ export function createPluginManagementService(
       observe(params.enabled ? "enable" : "disable", params, (clean) =>
         mutate(clean, () => agent.setPluginEnabled(clean)),
       ),
+    setWorkspacePluginTrust: (params) => agent.setWorkspacePluginTrust(params),
   };
 }

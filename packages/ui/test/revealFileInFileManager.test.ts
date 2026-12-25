@@ -112,7 +112,11 @@ test("message.tsx 与 OpenSplitButton.tsx 均接入 revealFileInFileManager 且�
   const messageSource = readFileSync("packages/ui/src/components/ai-elements/message.tsx", "utf8");
   const splitButtonSource = readFileSync("packages/ui/src/OpenSplitButton.tsx", "utf8");
 
-  assert.match(messageSource, /fileActions\.revealFileInFileManager\(revealTarget\)/u);
+  assert.match(messageSource, /fileActions\.revealFileInFileManager\(\{\s*path:\s*fileLink\.path/u);
+  assert.match(
+    messageSource,
+    /kind:\s*\(pathKind \?\? fileLink\.pathKind\) === "directory" \? "directory" : "file"/u,
+  );
   assert.match(
     splitButtonSource,
     /fileActions\.revealFileInFileManager\(\{\s*path:\s*revealPath,\s*kind:\s*"file"\s*\}\)/u,

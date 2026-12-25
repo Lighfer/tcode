@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- Electron Builder config keeps related packaging hooks together so build order stays explicit. */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { readdir, realpath, writeFile } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -18,6 +18,10 @@ import { cleanupPackagedSourcemaps } from "./scripts/packaged-sourcemap-cleanup.
 import { pruneIncompatiblePlatformPackages } from "./scripts/packaged-platform-dependency-prune.mjs";
 import { getTargetPlatform } from "./scripts/target-platform.mjs";
 import {
+  buildAttachmentFileAssociations,
+  buildWindowsAttachmentFileAssociationNsis,
+} from "./scripts/attachment-file-associations.mjs";
+import {
   agentBundleExtraResources,
   verifyStagedCredentialKeyring,
 } from "./scripts/agent-bundle-resources.mjs";
@@ -27,6 +31,7 @@ import {
   resolveDesktopProductIdentity,
 } from "./scripts/desktop-product-identity.mjs";
 import { buildElectronBuilderPublish } from "./scripts/update-feed.mjs";
+import { writeWindowsInstallManifest as writeWindowsInstallManifestFile } from "./scripts/windows-install-manifest.mjs";
 const clientReleaseNotes = createRequire(import.meta.url)("./src/main/clientReleaseNotes.json");
 const ELECTRON_BUILDER_ARCH = {
   1: "x64",
@@ -181,28 +186,9 @@ const PACMAN_RUNTIME_DEPENDENCIES = [
   "xdg-utils",
 ];
 
-const WINDOWS_INSTALL_MANIFEST_NAME = ".tcode-install-manifest";
-
 async function writeWindowsInstallManifest(context) {
   if (context.electronPlatformName !== "win32") return;
-
-  const root = context.appOutDir;
-  const files = [];
-  const visit = async (directory, relativeDirectory = "") => {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
-      const absolutePath = join(directory, entry.name);
-      if (entry.isDirectory()) {
-        await visit(absolutePath, relativePath);
-      } else if (entry.isFile() || entry.isSymbolicLink()) {
-        files.push(relativePath.replaceAll("/", "\\"));
-      }
-    }
-  };
-
-  await visit(root);
-  files.sort();
-  await writeFile(join(root, WINDOWS_INSTALL_MANIFEST_NAME), `${files.join("\r\n")}\r\n`, "utf8");
+  await writeWindowsInstallManifestFile(context.appOutDir);
 }
 
 function resolveElectronDownloadMirror(env = process.env) {
@@ -263,6 +249,15 @@ async function writeInstallerProcessHelperDefine(context, archName) {
   await writeFile(
     join(desktopPackageRoot, "build", "generated", `tcode-process-helper-${archName}.nsh`),
     installerProcessHelperDefineLine(context.appOutDir),
+    "utf8",
+  );
+}
+
+async function writeWindowsFileAssociationsInclude() {
+  mkdirSync(join(desktopPackageRoot, "build", "generated"), { recursive: true });
+  await writeFile(
+    join(desktopPackageRoot, "build", "generated", "tcode-file-associations.nsh"),
+    buildWindowsAttachmentFileAssociationNsis(desktopProductIdentity.productName),
     "utf8",
   );
 }
@@ -574,6 +569,12 @@ export default {
     mirror: resolveElectronDownloadMirror(),
   },
   productName: desktopProductIdentity.productName,
+  // Windows 由 installer.nsh 只登记备选打开程序，避免 electron-builder 的 APP_ASSOCIATE 抢默认关联；
+  // macOS 等平台继续使用标准 fileAssociations 声明。
+  fileAssociations:
+    targetPlatform.os === "win32"
+      ? []
+      : buildAttachmentFileAssociations(desktopProductIdentity.productName),
   directories: {
     // macOS arm64/x64 CI 可能共享同一个 checkout 并行打包。
     // 输出根目录允许按架构隔离，避免一个 job 清理 dist 时删除另一个 job 正在签名的 .app。
@@ -694,6 +695,7 @@ export default {
         context,
         actualWindowsTarget?.arch ?? targetPlatform.arch,
       );
+      await writeWindowsFileAssociationsInclude();
     }
   },
   afterAllArtifactBuild: () => {
@@ -752,6 +754,12 @@ export default {
           },
         ]
       : []),
+    {
+      // 浏览器连接器（Chrome 扩展）作为同步源随包分发；未启用扩展时 Main 不启动监听。
+      from: "resources/chrome-extension",
+      to: "chrome-extension",
+      filter: ["**/*"],
+    },
     {
       // Windows 独立图标：开发态和打包态都统一走同一套任务栏/窗口图标资源。
       from: "build/icon_windows.png",

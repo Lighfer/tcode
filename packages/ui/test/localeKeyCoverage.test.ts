@@ -4,9 +4,14 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import enUS from "../src/i18n/locales/en-US.js";
+import esES from "../src/i18n/locales/es-ES.js";
+import hiIN from "../src/i18n/locales/hi-IN.js";
+import idID from "../src/i18n/locales/id-ID.js";
 import jaJP from "../src/i18n/locales/ja-JP.js";
 import koKR from "../src/i18n/locales/ko-KR.js";
+import ptBR from "../src/i18n/locales/pt-BR.js";
 import ruRU from "../src/i18n/locales/ru-RU.js";
+import trTR from "../src/i18n/locales/tr-TR.js";
 import zhCN from "../src/i18n/locales/zh-CN.js";
 
 const SOURCE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../src");
@@ -84,12 +89,17 @@ function extractIcuVariables(message: string): string[] {
   return [...names].sort();
 }
 
-test("5 种界面语言包补齐宿主内置 MCP 文案且共享键 ICU 占位符完全一致", () => {
+test("界面语言包补齐宿主内置 MCP 文案且共享键 ICU 占位符完全一致", () => {
   const dicts = {
     "zh-CN": zhCN,
     "ja-JP": jaJP,
     "ko-KR": koKR,
     "ru-RU": ruRU,
+    "es-ES": esES,
+    "pt-BR": ptBR,
+    "id-ID": idID,
+    "hi-IN": hiIN,
+    "tr-TR": trTR,
   } as const;
 
   for (const [locale, dict] of [
@@ -112,10 +122,20 @@ test("5 种界面语言包补齐宿主内置 MCP 文案且共享键 ICU 占位�
   }
 
   const mismatches: string[] = [];
+  const missingByLocale: string[] = [];
+  for (const [locale, dict] of Object.entries(dicts)) {
+    const missingKeys = Object.keys(enUS).filter((key) => !(key in dict));
+    if (missingKeys.length > 0) {
+      missingByLocale.push(
+        `${locale} 缺少 ${missingKeys.length} 个键，例如 ${missingKeys.slice(0, 5).join(", ")}`,
+      );
+    }
+  }
+  assert.deepEqual(missingByLocale, [], "界面语言包必须覆盖 en-US 的全部消息键");
+
   for (const [key, expectedTemplate] of Object.entries(enUS)) {
     const expectedVars = extractIcuVariables(expectedTemplate);
     for (const [locale, dict] of Object.entries(dicts)) {
-      if (!(key in dict)) continue;
       const actualVars = extractIcuVariables(dict[key]!);
       if (expectedVars.join(",") !== actualVars.join(",")) {
         mismatches.push(

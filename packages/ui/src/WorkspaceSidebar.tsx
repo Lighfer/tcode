@@ -145,6 +145,12 @@ import {
   type SidebarTaskGroupTogglePresentation,
 } from "@/WorkspaceSidebar/taskGroupTogglePresentation.js";
 import { WorkspacePurposeSection } from "@/WorkspaceSidebar/WorkspacePurposeSection.js";
+import {
+  TaskRevealContext,
+  resolveActiveTaskRevealTarget,
+  useTaskRevealDirectory,
+  useRevealTaskInViewport,
+} from "@/project-sidebar/task-reveal.js";
 import { cn } from "@/components/lib/utils.js";
 import {
   resolveWorkspaceDragGlobalIndices,
@@ -531,6 +537,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   const [isFileTreeOpen, setIsFileTreeOpen] = useState(false);
   const [fileTreeTarget, setFileTreeTarget] = useState<SidebarFileTreeTarget | null>(null);
   const [groupedStickyHeader, setGroupedStickyHeader] = useState<ReactNode | null>(null);
+  const sidebarRootRef = useRef<HTMLElement | null>(null);
   const [taskOrganizeBy, setTaskOrganizeBy] = useState<TaskOrganizeBy>(
     () => readSidebarTaskPreferences().organizeBy,
   );
@@ -1051,6 +1058,50 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     setWorkspaceTaskOrganizeBy(value);
     setTaskOrganizeBy(value);
   }, []);
+
+  const taskRevealDirectory = useTaskRevealDirectory();
+  const syncSidebarView = taskRevealDirectory?.syncView;
+  useLayoutEffect(() => {
+    syncSidebarView?.(taskViewMode);
+  }, [syncSidebarView, taskViewMode]);
+  const revealRequest = taskRevealDirectory?.request ?? null;
+  const revealTarget = resolveActiveTaskRevealTarget({
+    request: revealRequest,
+    activeTaskId,
+    workspacePath,
+    workspaceIdentity,
+    viewMode: taskViewMode,
+  });
+  const finishReveal = taskRevealDirectory?.finishReveal;
+  const handleRevealFinished = useCallback(() => {
+    if (revealRequest && finishReveal) finishReveal(revealRequest);
+  }, [finishReveal, revealRequest]);
+  useLayoutEffect(() => {
+    if (!revealTarget) return;
+    const found = projectDirectoryState?.findTask(
+      revealTarget.workspacePath,
+      revealTarget.workspaceIdentity,
+      revealTarget.taskId,
+    );
+    if (!found || found.task.pinned) return;
+    if (found.task.projectId === null) {
+      handleConversationSectionOpenChange(true);
+    } else {
+      handleProjectSectionOpenChange(true);
+    }
+  }, [
+    handleConversationSectionOpenChange,
+    handleProjectSectionOpenChange,
+    projectDirectoryState,
+    revealTarget,
+  ]);
+  useRevealTaskInViewport(
+    sidebarRootRef,
+    workspaceScrollRef,
+    revealTarget,
+    Boolean(revealRequest),
+    handleRevealFinished,
+  );
   const handleToggleAllTaskGroups = useCallback(() => {
     if (!canToggleAllTaskGroups) {
       return;
@@ -1397,56 +1448,58 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
 
   return (
     <aside
+      ref={sidebarRootRef}
       data-testid={TID_SIDEBAR}
       // 这里用设计系统的结构面 token 固定侧栏层级，避免不同合成器把左侧容器混成异常灰块。
       className="flex h-full flex-col overflow-hidden"
     >
-      <div className="h-12 [app-region:drag]"></div>
-      <div className="relative flex-1 min-h-0 overflow-hidden">
-        <div
-          className={cn(
-            "absolute inset-0 flex min-h-0 flex-col transition-transform duration-200 ease-out",
-            isFileTreeOpen && "-translate-x-full pointer-events-none",
-          )}
-          aria-hidden={isFileTreeOpen}
-        >
-          <div className={cn("flex flex-col gap-1 px-2", isWindowsDesktop ? "py-2" : "py-3")}>
-            <WorkspaceNewTaskTooltip disabledReason={workspaceReadOnlyReason}>
-              <NewTaskButtonGroup
-                disabled={workspaceReadOnly}
-                onCreateTask={() => {
-                  if (workspaceReadOnly) {
-                    return;
-                  }
-                  if (taskViewMode === "grouped") {
-                    if (createGroupedTaskDraftAction) {
-                      createGroupedTaskDraftAction();
+      <TaskRevealContext.Provider value={revealTarget}>
+        <div className="h-12 [app-region:drag]"></div>
+        <div className="relative flex-1 min-h-0 overflow-hidden">
+          <div
+            className={cn(
+              "absolute inset-0 flex min-h-0 flex-col transition-transform duration-200 ease-out",
+              isFileTreeOpen && "-translate-x-full pointer-events-none",
+            )}
+            aria-hidden={isFileTreeOpen}
+          >
+            <div className={cn("flex flex-col gap-1 px-2", isWindowsDesktop ? "py-2" : "py-3")}>
+              <WorkspaceNewTaskTooltip disabledReason={workspaceReadOnlyReason}>
+                <NewTaskButtonGroup
+                  disabled={workspaceReadOnly}
+                  onCreateTask={() => {
+                    if (workspaceReadOnly) {
                       return;
                     }
-                    onCreateTask({ groupedDraftPlacement: { type: "top" } });
-                    return;
-                  }
-                  onCreateTask({ createSource: "project" });
-                }}
-              />
-            </WorkspaceNewTaskTooltip>
-            <Button
-              variant="ghost"
-              onClick={onOpenCommandCenter}
-              data-icon="inline-start"
-              size="lg"
-              className="w-full justify-start gap-2 text-foreground hover:bg-surface-hover hover:text-foreground"
-            >
-              <Search className="size-4" />
-              <span className="min-w-0 flex-1 truncate text-left">
-                {intl.formatMessage({ id: "commandCenter.open" })}
-              </span>
-              <span className="ml-auto shrink-0 text-ui-xs font-normal text-foreground-subtlest">
-                {commandCenterShortcutLabel}
-              </span>
-            </Button>
-            {/* 远程入口展示策略统一走 useRemoteConnectionEntryVisibility，避免与其他入口出现分叉。*/}
-            {/* {showRemoteConnectionEntry ? (
+                    if (taskViewMode === "grouped") {
+                      if (createGroupedTaskDraftAction) {
+                        createGroupedTaskDraftAction();
+                        return;
+                      }
+                      onCreateTask({ groupedDraftPlacement: { type: "top" } });
+                      return;
+                    }
+                    onCreateTask({ createSource: "project" });
+                  }}
+                />
+              </WorkspaceNewTaskTooltip>
+              <Button
+                variant="ghost"
+                onClick={onOpenCommandCenter}
+                data-icon="inline-start"
+                size="lg"
+                className="w-full justify-start gap-2 text-foreground hover:bg-surface-hover hover:text-foreground"
+              >
+                <Search className="size-4" />
+                <span className="min-w-0 flex-1 truncate text-left">
+                  {intl.formatMessage({ id: "commandCenter.open" })}
+                </span>
+                <span className="ml-auto shrink-0 text-ui-xs font-normal text-foreground-subtlest">
+                  {commandCenterShortcutLabel}
+                </span>
+              </Button>
+              {/* 远程入口展示策略统一走 useRemoteConnectionEntryVisibility，避免与其他入口出现分叉。*/}
+              {/* {showRemoteConnectionEntry ? (
               <SSHDialog
                 onConnect={onConnectRemote}
                 onSelectProject={onSelectRemoteProject}
@@ -1463,82 +1516,132 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 }
               />
             ) : null} */}
-            <Button
-              variant="ghost"
-              onClick={handleOpenAutomationsMain}
-              data-icon="inline-start"
-              data-testid={TID_AUTOMATIONS_OPEN}
-              size="lg"
-              aria-pressed={automationsActive}
-              className={cn(
-                "w-full justify-start gap-2 text-foreground hover:bg-surface-hover hover:text-foreground",
-                automationsActive && "bg-selected text-foreground",
-              )}
-            >
-              <CalendarClock className="size-4" />
-              {intl.formatMessage({ id: "workspace.openScheduledSettings" })}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={handleOpenPluginStoreMain}
-              data-icon="inline-start"
-              data-testid="plugin-store-sidebar-open"
-              size="lg"
-              aria-pressed={pluginStoreActive}
-              className={cn(
-                "w-full justify-start gap-2 text-foreground hover:bg-surface-hover hover:text-foreground",
-                pluginStoreActive && "bg-selected text-foreground",
-              )}
-            >
-              <Blocks className="size-4" />
-              {intl.formatMessage({ id: "workspace.openPluginsSettings" })}
-            </Button>
-            {navPrimarySlot}
-          </div>
+              <Button
+                variant="ghost"
+                onClick={handleOpenAutomationsMain}
+                data-icon="inline-start"
+                data-testid={TID_AUTOMATIONS_OPEN}
+                size="lg"
+                aria-pressed={automationsActive}
+                className={cn(
+                  "w-full justify-start gap-2 text-foreground hover:bg-surface-hover hover:text-foreground",
+                  automationsActive && "bg-selected text-foreground",
+                )}
+              >
+                <CalendarClock className="size-4" />
+                {intl.formatMessage({ id: "workspace.openScheduledSettings" })}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={handleOpenPluginStoreMain}
+                data-icon="inline-start"
+                data-testid="plugin-store-sidebar-open"
+                size="lg"
+                aria-pressed={pluginStoreActive}
+                className={cn(
+                  "w-full justify-start gap-2 text-foreground hover:bg-surface-hover hover:text-foreground",
+                  pluginStoreActive && "bg-selected text-foreground",
+                )}
+              >
+                <Blocks className="size-4" />
+                {intl.formatMessage({ id: "workspace.openPluginsSettings" })}
+              </Button>
+              {navPrimarySlot}
+            </div>
 
-          <div className="relative flex min-h-0 flex-1 flex-col">
-            <StickyGroupHeaderSlot header={groupedStickyHeader} />
-            <div
-              ref={workspaceScrollRef}
-              className={
-                // grouped task 拖拽预览会改变列表高度，禁用 scroll anchoring 避免浏览器自动锚定把 dnd-kit 测量放大成抖动。
-                "flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto"
-              }
-              style={workspaceScrollMaskStyle}
-            >
-              {workspaceTaskToolbar()}
-              {shouldShowPinnedTasks ? (
-                // 归档切换主任务区时不应隐藏 pinned。
-                // pinned 是全局置顶区，归档态保持置顶区可见。
-                logicalDirectory ? (
-                  <ProjectGlobalTaskSection
-                    kind="pinned"
-                    retainedTabs={workspaceTabs}
-                    activeWorkspacePath={workspacePath}
-                    activeWorkspaceIdentity={workspaceIdentity}
-                    activeTaskId={activeTaskId}
-                    sortBy={taskSortBy}
-                    onSelectTask={handleTaskRowSelect}
-                    onOpenFileTree={handleOpenWorkspaceFileTree}
-                  />
-                ) : (
-                  <WorkspacePinnedTasksSection
-                    workspaceTabs={workspaceTabs}
-                    activeWorkspacePath={workspacePath}
-                    activeWorkspaceIdentity={workspaceIdentity}
-                    activeTaskId={activeTaskId}
-                    taskSortBy={taskSortBy}
-                    onSelectTask={handleTaskRowSelect}
-                    onOpenFileTree={handleOpenWorkspaceFileTree}
-                  />
-                )
-              ) : null}
-              <div className="flex min-h-0 flex-col gap-3 px-2">
-                {taskViewMode === "archived" ? (
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <StickyGroupHeaderSlot header={groupedStickyHeader} />
+              <div
+                ref={workspaceScrollRef}
+                className={
+                  // grouped task 拖拽预览会改变列表高度，禁用 scroll anchoring 避免浏览器自动锚定把 dnd-kit 测量放大成抖动。
+                  "flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto"
+                }
+                style={workspaceScrollMaskStyle}
+              >
+                {workspaceTaskToolbar()}
+                {shouldShowPinnedTasks ? (
+                  // 归档切换主任务区时不应隐藏 pinned。
+                  // pinned 是全局置顶区，归档态保持置顶区可见。
                   logicalDirectory ? (
-                    <>
-                      <ProjectArchivedTasksSection
+                    <ProjectGlobalTaskSection
+                      kind="pinned"
+                      retainedTabs={workspaceTabs}
+                      activeWorkspacePath={workspacePath}
+                      activeWorkspaceIdentity={workspaceIdentity}
+                      activeTaskId={activeTaskId}
+                      sortBy={taskSortBy}
+                      onSelectTask={handleTaskRowSelect}
+                      onOpenFileTree={handleOpenWorkspaceFileTree}
+                    />
+                  ) : (
+                    <WorkspacePinnedTasksSection
+                      workspaceTabs={workspaceTabs}
+                      activeWorkspacePath={workspacePath}
+                      activeWorkspaceIdentity={workspaceIdentity}
+                      activeTaskId={activeTaskId}
+                      taskSortBy={taskSortBy}
+                      onSelectTask={handleTaskRowSelect}
+                      onOpenFileTree={handleOpenWorkspaceFileTree}
+                    />
+                  )
+                ) : null}
+                <div className="flex min-h-0 flex-col gap-3 px-2">
+                  {taskViewMode === "archived" ? (
+                    logicalDirectory ? (
+                      <>
+                        <ProjectArchivedTasksSection
+                          actionsContainer={archivedActionsContainer}
+                          activeWorkspacePath={workspacePath}
+                          activeWorkspaceIdentity={workspaceIdentity}
+                          activeTaskId={activeTaskId}
+                          sortBy={taskSortBy}
+                          onSelectTask={handleTaskRowSelect}
+                        />
+                        {legacyArchiveTabs.length ? (
+                          <WorkspaceArchivedTasksFlatSection
+                            workspaceTabs={legacyArchiveTabs}
+                            activeWorkspacePath={workspacePath}
+                            activeWorkspaceIdentity={workspaceIdentity}
+                            activeTaskId={activeTaskId}
+                            sortBy={taskSortBy}
+                            onSelectTask={onSelectTask}
+                            readOnlyReason={intl.formatMessage({ id: "project.loadFailed" })}
+                          />
+                        ) : null}
+                      </>
+                    ) : (
+                      <WorkspaceArchivedTasksFlatSection
                         actionsContainer={archivedActionsContainer}
+                        workspaceTabs={workspaceTabs}
+                        activeWorkspacePath={workspacePath}
+                        activeWorkspaceIdentity={workspaceIdentity}
+                        activeTaskId={activeTaskId}
+                        sortBy={taskSortBy}
+                        onSelectTask={onSelectTask}
+                      />
+                    )
+                  ) : taskViewMode === "grouped" ? (
+                    <WorkspaceGroupedTasksSection
+                      workspaceTabs={workspaceTabs}
+                      activeWorkspacePath={workspacePath}
+                      activeWorkspaceIdentity={workspaceIdentity}
+                      activeTaskId={activeTaskId}
+                      onSelectTask={onSelectTask}
+                      onCreateTask={onCreateTask}
+                      onOpenFileTree={handleOpenWorkspaceFileTree}
+                      onCreateGroupActionChange={handleCreateGroupActionChange}
+                      onCreateDraftTaskActionChange={handleCreateDraftTaskActionChange}
+                      collapsedGroupIds={collapsedGroupedTaskGroupIds}
+                      onGroupedTaskGroupIdsChange={handleGroupedTaskGroupIdsChange}
+                      onCollapsedGroupIdsChange={handleCollapsedGroupedTaskGroupIdsChange}
+                      onStickyGroupHeaderChange={setGroupedStickyHeader}
+                      onOpenAutomations={handleOpenAutomationsMain}
+                    />
+                  ) : taskViewMode === "unread" ? (
+                    <>
+                      <ProjectUnreadTasksSection
+                        showEmptyState={legacyArchiveTabs.length === 0}
                         activeWorkspacePath={workspacePath}
                         activeWorkspaceIdentity={workspaceIdentity}
                         activeTaskId={activeTaskId}
@@ -1546,451 +1649,413 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                         onSelectTask={handleTaskRowSelect}
                       />
                       {legacyArchiveTabs.length ? (
-                        <WorkspaceArchivedTasksFlatSection
-                          workspaceTabs={legacyArchiveTabs}
-                          activeWorkspacePath={workspacePath}
-                          activeWorkspaceIdentity={workspaceIdentity}
-                          activeTaskId={activeTaskId}
-                          sortBy={taskSortBy}
-                          onSelectTask={onSelectTask}
-                          readOnlyReason={intl.formatMessage({ id: "project.loadFailed" })}
-                        />
+                        <>
+                          <WorkspacePinnedTasksSection
+                            unreadOnly
+                            workspaceTabs={legacyArchiveTabs}
+                            activeWorkspacePath={workspacePath}
+                            activeWorkspaceIdentity={workspaceIdentity}
+                            activeTaskId={activeTaskId}
+                            taskSortBy={taskSortBy}
+                            onSelectTask={handleTaskRowSelect}
+                          />
+                          <WorkspaceTimelineTasksSection
+                            unreadOnly
+                            workspaceTabs={legacyArchiveTabs}
+                            activeWorkspacePath={workspacePath}
+                            activeWorkspaceIdentity={workspaceIdentity}
+                            activeTaskId={activeTaskId}
+                            taskSortBy={taskSortBy}
+                            emptyMessage={intl.formatMessage({ id: "taskList.noUnreadTasks" })}
+                            onSelectTask={handleTaskRowSelect}
+                          />
+                        </>
                       ) : null}
                     </>
+                  ) : taskViewMode === "timeline" ? (
+                    logicalDirectory ? (
+                      <ProjectGlobalTaskSection
+                        kind="timeline"
+                        retainedTabs={workspaceTabs}
+                        activeWorkspacePath={workspacePath}
+                        activeWorkspaceIdentity={workspaceIdentity}
+                        activeTaskId={activeTaskId}
+                        sortBy={taskSortBy}
+                        onSelectTask={handleTaskRowSelect}
+                      />
+                    ) : (
+                      <WorkspaceTimelineTasksSection
+                        workspaceTabs={workspaceTabs}
+                        activeWorkspacePath={workspacePath}
+                        activeWorkspaceIdentity={workspaceIdentity}
+                        activeTaskId={activeTaskId}
+                        taskSortBy={taskSortBy}
+                        onSelectTask={handleTaskRowSelect}
+                      />
+                    )
                   ) : (
-                    <WorkspaceArchivedTasksFlatSection
-                      actionsContainer={archivedActionsContainer}
-                      workspaceTabs={workspaceTabs}
-                      activeWorkspacePath={workspacePath}
-                      activeWorkspaceIdentity={workspaceIdentity}
-                      activeTaskId={activeTaskId}
-                      sortBy={taskSortBy}
-                      onSelectTask={onSelectTask}
-                    />
-                  )
-                ) : taskViewMode === "grouped" ? (
-                  <WorkspaceGroupedTasksSection
-                    workspaceTabs={workspaceTabs}
-                    activeWorkspacePath={workspacePath}
-                    activeWorkspaceIdentity={workspaceIdentity}
-                    activeTaskId={activeTaskId}
-                    onSelectTask={onSelectTask}
-                    onCreateTask={onCreateTask}
-                    onOpenFileTree={handleOpenWorkspaceFileTree}
-                    onCreateGroupActionChange={handleCreateGroupActionChange}
-                    onCreateDraftTaskActionChange={handleCreateDraftTaskActionChange}
-                    collapsedGroupIds={collapsedGroupedTaskGroupIds}
-                    onGroupedTaskGroupIdsChange={handleGroupedTaskGroupIdsChange}
-                    onCollapsedGroupIdsChange={handleCollapsedGroupedTaskGroupIdsChange}
-                    onStickyGroupHeaderChange={setGroupedStickyHeader}
-                    onOpenAutomations={handleOpenAutomationsMain}
-                  />
-                ) : taskViewMode === "unread" ? (
-                  <>
-                    <ProjectUnreadTasksSection
-                      showEmptyState={legacyArchiveTabs.length === 0}
-                      activeWorkspacePath={workspacePath}
-                      activeWorkspaceIdentity={workspaceIdentity}
-                      activeTaskId={activeTaskId}
-                      sortBy={taskSortBy}
-                      onSelectTask={handleTaskRowSelect}
-                    />
-                    {legacyArchiveTabs.length ? (
-                      <>
-                        <WorkspacePinnedTasksSection
-                          unreadOnly
-                          workspaceTabs={legacyArchiveTabs}
-                          activeWorkspacePath={workspacePath}
-                          activeWorkspaceIdentity={workspaceIdentity}
-                          activeTaskId={activeTaskId}
-                          taskSortBy={taskSortBy}
-                          onSelectTask={handleTaskRowSelect}
-                        />
-                        <WorkspaceTimelineTasksSection
-                          unreadOnly
-                          workspaceTabs={legacyArchiveTabs}
-                          activeWorkspacePath={workspacePath}
-                          activeWorkspaceIdentity={workspaceIdentity}
-                          activeTaskId={activeTaskId}
-                          taskSortBy={taskSortBy}
-                          emptyMessage={intl.formatMessage({ id: "taskList.noUnreadTasks" })}
-                          onSelectTask={handleTaskRowSelect}
-                        />
-                      </>
-                    ) : null}
-                  </>
-                ) : taskViewMode === "timeline" ? (
-                  logicalDirectory ? (
-                    <ProjectGlobalTaskSection
-                      kind="timeline"
-                      retainedTabs={workspaceTabs}
-                      activeWorkspacePath={workspacePath}
-                      activeWorkspaceIdentity={workspaceIdentity}
-                      activeTaskId={activeTaskId}
-                      sortBy={taskSortBy}
-                      onSelectTask={handleTaskRowSelect}
-                    />
-                  ) : (
-                    <WorkspaceTimelineTasksSection
-                      workspaceTabs={workspaceTabs}
-                      activeWorkspacePath={workspacePath}
-                      activeWorkspaceIdentity={workspaceIdentity}
-                      activeTaskId={activeTaskId}
-                      taskSortBy={taskSortBy}
-                      onSelectTask={handleTaskRowSelect}
-                    />
-                  )
-                ) : (
-                  <DndContext
-                    sensors={purposeSectionSensors}
-                    collisionDetection={closestCenter}
-                    modifiers={[restrictVerticalDragWithinContainer]}
-                    onDragEnd={handlePurposeSectionDragEnd}
-                  >
-                    <SortableContext
-                      items={purposeSectionPreferences.sectionOrder}
-                      strategy={verticalListSortingStrategy}
+                    <DndContext
+                      sensors={purposeSectionSensors}
+                      collisionDetection={closestCenter}
+                      modifiers={[restrictVerticalDragWithinContainer]}
+                      onDragEnd={handlePurposeSectionDragEnd}
                     >
-                      <div data-purpose-section-list="true">
-                        {purposeSectionPreferences.sectionOrder.map((sectionId) =>
-                          sectionId === "projects" ? (
-                            <WorkspacePurposeSection
-                              key={sectionId}
-                              sortableId={sectionId}
-                              dragHandleLabel={intl.formatMessage(
-                                { id: "workspaceSidebar.reorderSection" },
-                                {
-                                  section: intl.formatMessage({
-                                    id: "workspaceSidebar.projectsSection",
-                                  }),
-                                },
-                              )}
-                              title={intl.formatMessage({
-                                id: "workspaceSidebar.projectsSection",
-                              })}
-                              open={purposeSectionPreferences.projectsExpanded}
-                              onOpenChange={handleProjectSectionOpenChange}
-                              testId={TID_PROJECT_SECTION}
-                              action={
-                                <DropdownMenu>
+                      <SortableContext
+                        items={purposeSectionPreferences.sectionOrder}
+                        strategy={verticalListSortingStrategy}
+                      >
+                        <div data-purpose-section-list="true">
+                          {purposeSectionPreferences.sectionOrder.map((sectionId) =>
+                            sectionId === "projects" ? (
+                              <WorkspacePurposeSection
+                                key={sectionId}
+                                sortableId={sectionId}
+                                dragHandleLabel={intl.formatMessage(
+                                  { id: "workspaceSidebar.reorderSection" },
+                                  {
+                                    section: intl.formatMessage({
+                                      id: "workspaceSidebar.projectsSection",
+                                    }),
+                                  },
+                                )}
+                                title={intl.formatMessage({
+                                  id: "workspaceSidebar.projectsSection",
+                                })}
+                                open={purposeSectionPreferences.projectsExpanded}
+                                onOpenChange={handleProjectSectionOpenChange}
+                                testId={TID_PROJECT_SECTION}
+                                action={
+                                  <DropdownMenu>
+                                    <ControlHintTooltip
+                                      title={intl.formatMessage({
+                                        id: "workspaceSidebar.addProject",
+                                      })}
+                                    >
+                                      <DropdownMenuTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          className="text-foreground-subtle hover:text-foreground data-[state=open]:text-foreground"
+                                          aria-label={intl.formatMessage({
+                                            id: "workspaceSidebar.addProject",
+                                          })}
+                                          data-testid={TID_PROJECT_ADD}
+                                        >
+                                          <Plus className="size-3.5" />
+                                        </Button>
+                                      </DropdownMenuTrigger>
+                                    </ControlHintTooltip>
+                                    <DropdownMenuContent
+                                      align="end"
+                                      className="min-w-44 [app-region:no-drag]"
+                                    >
+                                      {logicalDirectory ? (
+                                        <DropdownMenuItem
+                                          disabled={
+                                            !resolveProjectCreationSource(
+                                              logicalDirectory.snapshots,
+                                              workspaceIdentity,
+                                            )
+                                          }
+                                          onSelect={() => {
+                                            const source = resolveProjectCreationSource(
+                                              logicalDirectory.snapshots,
+                                              workspaceIdentity,
+                                            );
+                                            if (source)
+                                              logicalDirectory.editProject(source.source.key);
+                                          }}
+                                        >
+                                          <Plus className="size-4" />
+                                          {intl.formatMessage({ id: "project.create" })}
+                                        </DropdownMenuItem>
+                                      ) : null}
+                                      <DropdownMenuItem onSelect={onOpenFolderFromWorkspaceMenu}>
+                                        <FolderOpen className="size-4" />
+                                        {intl.formatMessage({
+                                          id: "workspace.openFolder",
+                                        })}
+                                      </DropdownMenuItem>
+                                      {onOpenRemoteWorkspace ? (
+                                        <DropdownMenuItem onSelect={onOpenRemoteWorkspace}>
+                                          <Cloud className="size-4" />
+                                          {intl.formatMessage({
+                                            id: "remote.trigger",
+                                          })}
+                                        </DropdownMenuItem>
+                                      ) : null}
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                }
+                              >
+                                {logicalDirectory ? (
+                                  <LogicalProjects
+                                    activeWorkspacePath={workspacePath}
+                                    activeWorkspaceIdentity={workspaceIdentity}
+                                    activeTaskId={activeTaskId}
+                                    sortBy={taskSortBy}
+                                    isDesktop={isDesktop}
+                                    onCreateTask={onCreateTask}
+                                    onSelectTask={handleTaskRowSelect}
+                                    onOpenFiles={(path, identity) =>
+                                      handleOpenWorkspaceFileTree({
+                                        workspacePath: path,
+                                        workspaceIdentity: identity,
+                                        workspaceName:
+                                          path
+                                            .replace(/\\/g, "/")
+                                            .split("/")
+                                            .filter(Boolean)
+                                            .at(-1) || path,
+                                      })
+                                    }
+                                  />
+                                ) : null}
+                                {legacyProjectWorkspaceTabs.length === 0 ? (
+                                  !logicalDirectory ? (
+                                    <div className="px-3 py-2 text-ui-base text-foreground-subtle">
+                                      {intl.formatMessage({
+                                        id: "workspaceSidebar.noProjects",
+                                      })}
+                                    </div>
+                                  ) : null
+                                ) : (
+                                  <DndContext
+                                    sensors={workspaceSensors}
+                                    collisionDetection={closestCenter}
+                                    modifiers={[restrictVerticalDragWithinContainer]}
+                                    onDragStart={handleWorkspaceDragStart}
+                                    onDragEnd={handleWorkspaceDragEnd}
+                                    onDragCancel={handleWorkspaceDragCancel}
+                                  >
+                                    <SortableContext
+                                      items={legacyProjectWorkspaceTabs.map((tab) => tab.id)}
+                                      strategy={workspaceVerticalListSortingStrategy}
+                                    >
+                                      <ul
+                                        data-testid={TID_WORKSPACE_LIST}
+                                        className="space-y-2 pb-4"
+                                      >
+                                        {legacyProjectWorkspaceTabs.map((tab) => {
+                                          const workspaceKey = buildTaskWorkspaceKey(
+                                            tab.workspacePath,
+                                            tab.workspaceIdentity,
+                                          );
+                                          const taskGroup =
+                                            workspaceTaskGroupByKey.get(workspaceKey);
+                                          const taskLoading =
+                                            workspaceTaskLists.loadingByWorkspaceKey[
+                                              workspaceKey
+                                            ] ?? false;
+
+                                          return (
+                                            <SortableWorkspaceSidebarItem
+                                              key={tab.id}
+                                              tab={tab}
+                                              isActiveWorkspace={
+                                                tab.workspacePath === workspacePath
+                                              }
+                                              isExpanded={resolveWorkspaceDragExpanded({
+                                                activeDragId: activeWorkspaceDragId,
+                                                expanded: expandedWorkspacePaths.has(
+                                                  tab.workspacePath,
+                                                ),
+                                                tabId: tab.id,
+                                              })}
+                                              activateTab={activateTab}
+                                              closeTab={closeTab}
+                                              toggleWorkspaceExpanded={toggleWorkspaceExpanded}
+                                              onSelectTask={onSelectTask}
+                                              onStartDraftInWorkspace={onStartDraftInWorkspace}
+                                              taskItems={
+                                                taskGroup?.items ?? EMPTY_WORKSPACE_TASK_ITEMS
+                                              }
+                                              taskListLoading={taskLoading}
+                                              taskListHasMore={taskGroup?.hasMore ?? false}
+                                              taskListHasUnread={taskGroup?.hasUnread ?? false}
+                                              taskListLiveWorkflowCount={
+                                                taskGroup?.liveWorkflowCount ?? 0
+                                              }
+                                              workspaceKey={workspaceKey}
+                                              onShowMoreWorkspaceTasks={
+                                                handleShowMoreWorkspaceTasks
+                                              }
+                                              reconnectingRemoteWorkspaceKeys={
+                                                reconnectingRemoteWorkspaceKeys
+                                              }
+                                              remoteWorkspaceErrorByWorkspaceKey={
+                                                remoteWorkspaceErrorByWorkspaceKey
+                                              }
+                                              reconnectingRemoteWorkspaceLogsByWorkspaceKey={
+                                                reconnectingRemoteWorkspaceLogsByWorkspaceKey
+                                              }
+                                              onReconnectRemoteWorkspace={
+                                                onReconnectRemoteWorkspace
+                                              }
+                                              onOpenFileTree={handleOpenWorkspaceFileTree}
+                                            />
+                                          );
+                                        })}
+                                      </ul>
+                                    </SortableContext>
+                                    {typeof document === "undefined"
+                                      ? null
+                                      : createPortal(
+                                          <DragOverlay>
+                                            {activeWorkspaceDragTab ? (
+                                              <WorkspaceDragOverlay
+                                                tab={activeWorkspaceDragTab}
+                                                width={activeWorkspaceDragWidth}
+                                              />
+                                            ) : null}
+                                          </DragOverlay>,
+                                          document.body,
+                                        )}
+                                  </DndContext>
+                                )}
+                              </WorkspacePurposeSection>
+                            ) : (
+                              <WorkspacePurposeSection
+                                key={sectionId}
+                                sortableId={sectionId}
+                                dragHandleLabel={intl.formatMessage(
+                                  { id: "workspaceSidebar.reorderSection" },
+                                  {
+                                    section: intl.formatMessage({
+                                      id: "workspaceSidebar.conversationsSection",
+                                    }),
+                                  },
+                                )}
+                                title={intl.formatMessage({
+                                  id: "workspaceSidebar.conversationsSection",
+                                })}
+                                open={purposeSectionPreferences.conversationsExpanded}
+                                onOpenChange={handleConversationSectionOpenChange}
+                                testId={TID_CONVERSATION_SECTION}
+                                action={
                                   <ControlHintTooltip
                                     title={intl.formatMessage({
-                                      id: "workspaceSidebar.addProject",
-                                    })}
-                                  >
-                                    <DropdownMenuTrigger asChild>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        className="text-foreground-subtle hover:text-foreground data-[state=open]:text-foreground"
-                                        aria-label={intl.formatMessage({
-                                          id: "workspaceSidebar.addProject",
-                                        })}
-                                        data-testid={TID_PROJECT_ADD}
-                                      >
-                                        <Plus className="size-3.5" />
-                                      </Button>
-                                    </DropdownMenuTrigger>
-                                  </ControlHintTooltip>
-                                  <DropdownMenuContent
-                                    align="end"
-                                    className="min-w-44 [app-region:no-drag]"
-                                  >
-                                    {logicalDirectory ? (
-                                      <DropdownMenuItem
-                                        disabled={
-                                          !resolveProjectCreationSource(
-                                            logicalDirectory.snapshots,
-                                            workspaceIdentity,
-                                          )
-                                        }
-                                        onSelect={() => {
-                                          const source = resolveProjectCreationSource(
-                                            logicalDirectory.snapshots,
-                                            workspaceIdentity,
-                                          );
-                                          if (source)
-                                            logicalDirectory.editProject(source.source.key);
-                                        }}
-                                      >
-                                        <Plus className="size-4" />
-                                        {intl.formatMessage({ id: "project.create" })}
-                                      </DropdownMenuItem>
-                                    ) : null}
-                                    <DropdownMenuItem onSelect={onOpenFolderFromWorkspaceMenu}>
-                                      <FolderOpen className="size-4" />
-                                      {intl.formatMessage({
-                                        id: "workspace.openFolder",
-                                      })}
-                                    </DropdownMenuItem>
-                                    {onOpenRemoteWorkspace ? (
-                                      <DropdownMenuItem onSelect={onOpenRemoteWorkspace}>
-                                        <Cloud className="size-4" />
-                                        {intl.formatMessage({
-                                          id: "remote.trigger",
-                                        })}
-                                      </DropdownMenuItem>
-                                    ) : null}
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              }
-                            >
-                              {logicalDirectory ? (
-                                <LogicalProjects
-                                  activeWorkspacePath={workspacePath}
-                                  activeWorkspaceIdentity={workspaceIdentity}
-                                  activeTaskId={activeTaskId}
-                                  sortBy={taskSortBy}
-                                  isDesktop={isDesktop}
-                                  onCreateTask={onCreateTask}
-                                  onSelectTask={handleTaskRowSelect}
-                                  onOpenFiles={(path, identity) =>
-                                    handleOpenWorkspaceFileTree({
-                                      workspacePath: path,
-                                      workspaceIdentity: identity,
-                                      workspaceName:
-                                        path
-                                          .replace(/\\/g, "/")
-                                          .split("/")
-                                          .filter(Boolean)
-                                          .at(-1) || path,
-                                    })
-                                  }
-                                />
-                              ) : null}
-                              {legacyProjectWorkspaceTabs.length === 0 ? (
-                                !logicalDirectory ? (
-                                  <div className="px-3 py-2 text-ui-base text-foreground-subtle">
-                                    {intl.formatMessage({
-                                      id: "workspaceSidebar.noProjects",
-                                    })}
-                                  </div>
-                                ) : null
-                              ) : (
-                                <DndContext
-                                  sensors={workspaceSensors}
-                                  collisionDetection={closestCenter}
-                                  modifiers={[restrictVerticalDragWithinContainer]}
-                                  onDragStart={handleWorkspaceDragStart}
-                                  onDragEnd={handleWorkspaceDragEnd}
-                                  onDragCancel={handleWorkspaceDragCancel}
-                                >
-                                  <SortableContext
-                                    items={legacyProjectWorkspaceTabs.map((tab) => tab.id)}
-                                    strategy={workspaceVerticalListSortingStrategy}
-                                  >
-                                    <ul data-testid={TID_WORKSPACE_LIST} className="space-y-2 pb-4">
-                                      {legacyProjectWorkspaceTabs.map((tab) => {
-                                        const workspaceKey = buildTaskWorkspaceKey(
-                                          tab.workspacePath,
-                                          tab.workspaceIdentity,
-                                        );
-                                        const taskGroup = workspaceTaskGroupByKey.get(workspaceKey);
-                                        const taskLoading =
-                                          workspaceTaskLists.loadingByWorkspaceKey[workspaceKey] ??
-                                          false;
-
-                                        return (
-                                          <SortableWorkspaceSidebarItem
-                                            key={tab.id}
-                                            tab={tab}
-                                            isActiveWorkspace={tab.workspacePath === workspacePath}
-                                            isExpanded={resolveWorkspaceDragExpanded({
-                                              activeDragId: activeWorkspaceDragId,
-                                              expanded: expandedWorkspacePaths.has(
-                                                tab.workspacePath,
-                                              ),
-                                              tabId: tab.id,
-                                            })}
-                                            activateTab={activateTab}
-                                            closeTab={closeTab}
-                                            toggleWorkspaceExpanded={toggleWorkspaceExpanded}
-                                            onSelectTask={onSelectTask}
-                                            onStartDraftInWorkspace={onStartDraftInWorkspace}
-                                            taskItems={
-                                              taskGroup?.items ?? EMPTY_WORKSPACE_TASK_ITEMS
-                                            }
-                                            taskListLoading={taskLoading}
-                                            taskListHasMore={taskGroup?.hasMore ?? false}
-                                            taskListHasUnread={taskGroup?.hasUnread ?? false}
-                                            taskListLiveWorkflowCount={
-                                              taskGroup?.liveWorkflowCount ?? 0
-                                            }
-                                            workspaceKey={workspaceKey}
-                                            onShowMoreWorkspaceTasks={handleShowMoreWorkspaceTasks}
-                                            reconnectingRemoteWorkspaceKeys={
-                                              reconnectingRemoteWorkspaceKeys
-                                            }
-                                            remoteWorkspaceErrorByWorkspaceKey={
-                                              remoteWorkspaceErrorByWorkspaceKey
-                                            }
-                                            reconnectingRemoteWorkspaceLogsByWorkspaceKey={
-                                              reconnectingRemoteWorkspaceLogsByWorkspaceKey
-                                            }
-                                            onReconnectRemoteWorkspace={onReconnectRemoteWorkspace}
-                                            onOpenFileTree={handleOpenWorkspaceFileTree}
-                                          />
-                                        );
-                                      })}
-                                    </ul>
-                                  </SortableContext>
-                                  {typeof document === "undefined"
-                                    ? null
-                                    : createPortal(
-                                        <DragOverlay>
-                                          {activeWorkspaceDragTab ? (
-                                            <WorkspaceDragOverlay
-                                              tab={activeWorkspaceDragTab}
-                                              width={activeWorkspaceDragWidth}
-                                            />
-                                          ) : null}
-                                        </DragOverlay>,
-                                        document.body,
-                                      )}
-                                </DndContext>
-                              )}
-                            </WorkspacePurposeSection>
-                          ) : (
-                            <WorkspacePurposeSection
-                              key={sectionId}
-                              sortableId={sectionId}
-                              dragHandleLabel={intl.formatMessage(
-                                { id: "workspaceSidebar.reorderSection" },
-                                {
-                                  section: intl.formatMessage({
-                                    id: "workspaceSidebar.conversationsSection",
-                                  }),
-                                },
-                              )}
-                              title={intl.formatMessage({
-                                id: "workspaceSidebar.conversationsSection",
-                              })}
-                              open={purposeSectionPreferences.conversationsExpanded}
-                              onOpenChange={handleConversationSectionOpenChange}
-                              testId={TID_CONVERSATION_SECTION}
-                              action={
-                                <ControlHintTooltip
-                                  title={intl.formatMessage({
-                                    id: "workspaceSidebar.newConversation",
-                                  })}
-                                >
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    className="text-foreground-subtle hover:text-foreground"
-                                    aria-label={intl.formatMessage({
                                       id: "workspaceSidebar.newConversation",
                                     })}
-                                    data-testid={TID_CONVERSATION_NEW_TASK}
-                                    onClick={onCreateConversationTask}
                                   >
-                                    <MessageCirclePlus className="size-3.5" />
-                                  </Button>
-                                </ControlHintTooltip>
-                              }
-                            >
-                              {logicalDirectory ? (
-                                <ProjectUnclassifiedTasksSection
-                                  activeWorkspacePath={workspacePath}
-                                  activeWorkspaceIdentity={workspaceIdentity}
-                                  activeTaskId={activeTaskId}
-                                  sortBy={taskSortBy}
-                                  onCreateTask={onCreateTask}
-                                  onSelectTask={handleTaskRowSelect}
-                                  onOpenFiles={(path, identity) =>
-                                    handleOpenWorkspaceFileTree({
-                                      workspacePath: path,
-                                      workspaceIdentity: identity,
-                                      workspaceName: path,
-                                    })
-                                  }
-                                  emptyMessage={
-                                    legacyConversationWorkspaceTabs.length === 0
-                                      ? intl.formatMessage({
-                                          id: "workspaceSidebar.noConversations",
-                                        })
-                                      : undefined
-                                  }
-                                />
-                              ) : null}
-                              {legacyConversationWorkspaceTabs.length > 0 || !logicalDirectory ? (
-                                <WorkspaceTimelineTasksSection
-                                  workspaceTabs={legacyConversationWorkspaceTabs}
-                                  activeWorkspacePath={workspacePath}
-                                  activeWorkspaceIdentity={workspaceIdentity}
-                                  activeTaskId={activeTaskId}
-                                  taskSortBy={taskSortBy}
-                                  groupByDate={false}
-                                  // conversation backing workspace 只是内部执行路径；用户文案改成“任务”不改变 purpose 语义。
-                                  taskRowVariant="default"
-                                  emptyMessage={intl.formatMessage({
-                                    id: "workspaceSidebar.noConversations",
-                                  })}
-                                  onSelectTask={handleTaskRowSelect}
-                                />
-                              ) : null}
-                            </WorkspacePurposeSection>
-                          ),
-                        )}
-                      </div>
-                    </SortableContext>
-                  </DndContext>
-                )}
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      className="text-foreground-subtle hover:text-foreground"
+                                      aria-label={intl.formatMessage({
+                                        id: "workspaceSidebar.newConversation",
+                                      })}
+                                      data-testid={TID_CONVERSATION_NEW_TASK}
+                                      onClick={onCreateConversationTask}
+                                    >
+                                      <MessageCirclePlus className="size-3.5" />
+                                    </Button>
+                                  </ControlHintTooltip>
+                                }
+                              >
+                                {logicalDirectory ? (
+                                  <ProjectUnclassifiedTasksSection
+                                    activeWorkspacePath={workspacePath}
+                                    activeWorkspaceIdentity={workspaceIdentity}
+                                    activeTaskId={activeTaskId}
+                                    sortBy={taskSortBy}
+                                    onCreateTask={onCreateTask}
+                                    onSelectTask={handleTaskRowSelect}
+                                    onOpenFiles={(path, identity) =>
+                                      handleOpenWorkspaceFileTree({
+                                        workspacePath: path,
+                                        workspaceIdentity: identity,
+                                        workspaceName: path,
+                                      })
+                                    }
+                                    emptyMessage={
+                                      legacyConversationWorkspaceTabs.length === 0
+                                        ? intl.formatMessage({
+                                            id: "workspaceSidebar.noConversations",
+                                          })
+                                        : undefined
+                                    }
+                                  />
+                                ) : null}
+                                {legacyConversationWorkspaceTabs.length > 0 || !logicalDirectory ? (
+                                  <WorkspaceTimelineTasksSection
+                                    workspaceTabs={legacyConversationWorkspaceTabs}
+                                    activeWorkspacePath={workspacePath}
+                                    activeWorkspaceIdentity={workspaceIdentity}
+                                    activeTaskId={activeTaskId}
+                                    taskSortBy={taskSortBy}
+                                    groupByDate={false}
+                                    // conversation backing workspace 只是内部执行路径；用户文案改成“任务”不改变 purpose 语义。
+                                    taskRowVariant="default"
+                                    emptyMessage={intl.formatMessage({
+                                      id: "workspaceSidebar.noConversations",
+                                    })}
+                                    onSelectTask={handleTaskRowSelect}
+                                  />
+                                ) : null}
+                              </WorkspacePurposeSection>
+                            ),
+                          )}
+                        </div>
+                      </SortableContext>
+                    </DndContext>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          <WorkspaceSidebarFooter
-            className="pr-3"
-            theme={theme}
-            localeMenuValue={localeMenuValue}
-            onLocaleChange={handleLocaleChange}
-            onThemeChange={handleThemeChange}
-            onSettingsButtonClick={openSettingsTab}
-            onUsageClick={openSettingsTab}
-            onLogout={onLogout}
-            user={user}
-            workspaceRemoteSessionId={workspaceRemoteSessionId}
-            activeTaskId={activeTaskId}
-            isDesktop={isDesktop}
-          />
-        </div>
-        <div
-          className={cn(
-            "absolute inset-0 transition-transform duration-200 ease-out",
-            isFileTreeOpen ? "translate-x-0" : "translate-x-full pointer-events-none",
-          )}
-          aria-hidden={!isFileTreeOpen}
-        >
-          {fileTreeTarget ? (
-            <WorkspaceFileTree
-              workspacePath={fileTreeTarget.workspacePath}
-              workspaceName={fileTreeTarget.workspaceName}
-              workspaceIdentity={fileTreeTarget.workspaceIdentity}
-              workspaceRemoteSessionId={fileTreeTarget.workspaceRemoteSessionId}
-              revealPath={fileTreeTarget.revealPath}
-              temporaryExternalDirectory={fileTreeTarget.temporaryExternalDirectory}
-              canOpenLocalFileManager={isDesktop}
-              activePreviewPath={activePreviewPath}
-              onClose={() => setIsFileTreeOpen(false)}
-              onOpenBrowserUrl={isDesktop ? onOpenBrowserUrl : undefined}
-              onOpenPreview={(source) => {
-                // 文件树可以查看非当前 workspace 的文件。
-                // 预览 source 携带 workspace 作用域，PreviewPane 才能用正确 host 读取远程文件；
-                // 同时不切换当前 workspace，避免"Add to chat"丢给错误的 composer。
-                onOpenCodeViewer?.({
-                  ...source,
-                  workspacePath: fileTreeTarget.workspacePath,
-                  workspaceIdentity: fileTreeTarget.workspaceIdentity,
-                  workspaceRemoteSessionId: fileTreeTarget.workspaceRemoteSessionId,
-                });
-              }}
+            <WorkspaceSidebarFooter
+              className="pr-3"
+              theme={theme}
+              localeMenuValue={localeMenuValue}
+              onLocaleChange={handleLocaleChange}
+              onThemeChange={handleThemeChange}
+              onSettingsButtonClick={openSettingsTab}
+              onUsageClick={openSettingsTab}
+              onLogout={onLogout}
+              user={user}
+              workspaceRemoteSessionId={workspaceRemoteSessionId}
+              activeTaskId={activeTaskId}
+              isDesktop={isDesktop}
             />
-          ) : null}
+          </div>
+          <div
+            className={cn(
+              "absolute inset-0 transition-transform duration-200 ease-out",
+              isFileTreeOpen ? "translate-x-0" : "translate-x-full pointer-events-none",
+            )}
+            aria-hidden={!isFileTreeOpen}
+          >
+            {fileTreeTarget ? (
+              <WorkspaceFileTree
+                workspacePath={fileTreeTarget.workspacePath}
+                workspaceName={fileTreeTarget.workspaceName}
+                workspaceIdentity={fileTreeTarget.workspaceIdentity}
+                workspaceRemoteSessionId={fileTreeTarget.workspaceRemoteSessionId}
+                revealPath={fileTreeTarget.revealPath}
+                temporaryExternalDirectory={fileTreeTarget.temporaryExternalDirectory}
+                canOpenLocalFileManager={isDesktop}
+                activePreviewPath={activePreviewPath}
+                onClose={() => setIsFileTreeOpen(false)}
+                onOpenBrowserUrl={isDesktop ? onOpenBrowserUrl : undefined}
+                onOpenPreview={(source) => {
+                  // 文件树可以查看非当前 workspace 的文件。
+                  // 预览 source 携带 workspace 作用域，PreviewPane 才能用正确 host 读取远程文件；
+                  // 同时不切换当前 workspace，避免"Add to chat"丢给错误的 composer。
+                  onOpenCodeViewer?.({
+                    ...source,
+                    workspacePath: fileTreeTarget.workspacePath,
+                    workspaceIdentity: fileTreeTarget.workspaceIdentity,
+                    workspaceRemoteSessionId: fileTreeTarget.workspaceRemoteSessionId,
+                  });
+                }}
+              />
+            ) : null}
+          </div>
         </div>
-      </div>
+      </TaskRevealContext.Provider>
     </aside>
   );
 });

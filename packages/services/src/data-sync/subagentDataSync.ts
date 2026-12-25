@@ -3,12 +3,12 @@ import { lstat, mkdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
   createAgentStateId,
+  parseBuiltInModelInheritParent,
   type DataSyncImportItem,
   type DataSyncItemDependencies,
   type DataSyncImportResultItem,
   type DataSyncListItem,
   type DataSyncModelOverrideSummary,
-  type ModelSelection,
   type SubagentDataSyncPayload,
 } from "@tcode/shared";
 import { migrateSubagentStateFile, migrateUserSubagentMarkdown } from "@tcode/shared/node";
@@ -80,7 +80,10 @@ function toUserAgentStateId(key: string): string {
   return createAgentStateId({ name: key, scope: "user", source: "user" });
 }
 
-function toModelOverrideSummary(selection: ModelSelection): DataSyncModelOverrideSummary {
+/** 跟随主模型只需传递选择方式，不传主模型或供应商配置。 */
+function toModelOverrideSummary(override: ResolvedBuiltInOverride): DataSyncModelOverrideSummary {
+  const selection = override.modelSelection;
+  if (!selection) return { modelId: "", inheritParentModel: true };
   const reasoningLevel = selection.options?.reasoningLevel;
   return { modelId: selection.modelId, ...(reasoningLevel ? { reasoningLevel } : {}) };
 }
@@ -135,6 +138,7 @@ async function readSubagentState(): Promise<{
     const parsed = JSON.parse(await readFile(stateFile, "utf-8")) as {
       disabledAgentIds?: unknown;
       builtInModelSelectionOverrides?: unknown;
+      builtInModelInheritParent?: unknown;
     };
     return {
       disabled: new Set(
@@ -144,6 +148,7 @@ async function readSubagentState(): Promise<{
       ),
       builtInOverrides: resolveBuiltInOverrides(
         normalizeBuiltInSelectionOverrides(parsed.builtInModelSelectionOverrides),
+        parseBuiltInModelInheritParent(parsed.builtInModelInheritParent),
       ),
     };
   } catch {
@@ -219,7 +224,7 @@ export function createSubagentDataSyncMethods(): IDataSyncCategoryService<Subage
         name: override.name,
         contentHash: override.hash,
         enabled: true,
-        builtInModelOverride: toModelOverrideSummary(override.modelSelection),
+        builtInModelOverride: toModelOverrideSummary(override),
       }));
       return { items: [...userItems, ...overrideItems], homeDir: resolveUserHomeDir() };
     },
@@ -257,7 +262,8 @@ export function createSubagentDataSyncMethods(): IDataSyncCategoryService<Subage
           .map((key) => {
             const override = builtInOverrides.get(key);
             if (!override) throw new Error(`subagent sync item not found: ${key}`);
-            return { key, name: override.name, modelSelection: override.modelSelection };
+            const { hash: _hash, ...payload } = override;
+            return payload;
           }),
         items: params.keys
           .filter((key) => !BUILT_IN_OVERRIDE_KEYS.has(key))

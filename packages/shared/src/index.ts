@@ -78,7 +78,7 @@ export type {
   PersistedSettingsLocaleFields,
 } from "./locale.js";
 export { TCODE_VERSION, TCODE_COMMIT, TCODE_BUILD_TIME } from "./version.js";
-export type { HelloMessage, HelloAckMessage } from "./handshake.js";
+export type { HelloCapabilities, HelloMessage, HelloAckMessage } from "./handshake.js";
 export type { ArmsRumEnv, TCodeEnv, TCodeProductFlavor } from "./env.js";
 export {
   TCODE_HOST_ELECTRON_VERSION_ENV,
@@ -244,9 +244,13 @@ export type {
   ChromeBrowserDataImportError,
   ChromeBrowserDataImportOptions,
   ChromeBrowserDataImportResult,
+  ChromeExtensionBridgeStatus,
+  ChromeExtensionDirectoryOpenResult,
+  BrowserExtensionsPageOpenResult,
   ConnectRemoteRequest,
   CreateTempTextAttachmentRequest,
   CreateTempTextAttachmentResult,
+  RemoveTempTextAttachmentRequest,
   SaveFileRequest,
   SaveFileResult,
   PrintPageToPdfResult,
@@ -260,6 +264,8 @@ export type {
   DesktopTitleBarTheme,
   DockerContainerInfo,
   EditorInfo,
+  FileApplicationInfo,
+  FileApplicationTarget,
   ApplicationIconInfo,
   ApplicationIconLocator,
   ApplicationIconRequest,
@@ -372,6 +378,13 @@ export * from "./pluginStoreOrdering.js";
 export * from "./session-debug.js";
 export * from "./hub-message.js";
 export * from "./hub-usage.js";
+export {
+  isTokenCountKeyName,
+  redactDiagnosticLogText,
+  redactFeedbackText,
+  sanitizeSensitiveLogChunk,
+  scanPrivateKeyBlockOpenState,
+} from "./feedback-privacy/index.js";
 
 export * from "./memory.js";
 
@@ -385,7 +398,12 @@ export * from "./conversationSelection.js";
 
 export * from "./networkCapture.js";
 
-export { sanitizeRemoteConnectionLog } from "./remoteConnectionLog.js";
+export {
+  getRemoteTransferProgressKey,
+  normalizeRemoteConnectionLogMessage,
+  sanitizeRemoteConnectionLog,
+} from "./remoteConnectionLog.js";
+export * from "./remoteOperationLog.js";
 
 export * from "./conversation-share-content.js";
 export * from "./conversation-share-tool-presentation.js";

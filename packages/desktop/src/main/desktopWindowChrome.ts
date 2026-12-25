@@ -6,6 +6,7 @@ import { embeddedBrowserPopupSessionStorage } from "./embeddedBrowserPopupSessio
 import { getEmbeddedBrowserDevicePicker } from "./embeddedBrowserPermissionUiBridge.js";
 import { configureEmbeddedBrowserWebviewGuest } from "./embeddedBrowserWebviewPolicy.js";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type {
   ContextMenuParams,
   DownloadItem,
@@ -36,7 +37,7 @@ import {
   resolveDesktopZoomFactorForLevel,
   resolveDesktopZoomLevelFromFactor,
 } from "./desktopZoom.js";
-import { resolveDesktopWindowChromeState } from "./desktopWindowChromeState.js";
+import { attachDesktopWindowChromeStateSync } from "./desktopWindowChromeStateSync.js";
 import {
   MIN_DESKTOP_WINDOW_HEIGHT,
   MIN_DESKTOP_WINDOW_WIDTH,
@@ -121,15 +122,6 @@ function syncWindowFullscreenState(targetWindow: BrowserWindow) {
   targetWindow.webContents.send(
     PlatformChannels.WindowFullscreenChanged,
     targetWindow.isFullScreen(),
-  );
-}
-
-function syncDesktopWindowChromeState(targetWindow: BrowserWindow) {
-  if (targetWindow.isDestroyed()) return;
-
-  targetWindow.webContents.send(
-    PlatformChannels.DesktopWindowChromeStateChanged,
-    resolveDesktopWindowChromeState(targetWindow.isMaximized()),
   );
 }
 
@@ -482,8 +474,9 @@ export function createBrowserWindow(options: {
   win.on("leave-full-screen", () => {
     syncWindowFullscreenState(win);
   });
-  win.on("maximize", () => syncDesktopWindowChromeState(win));
-  win.on("unmaximize", () => syncDesktopWindowChromeState(win));
+  // 最大化/取消最大化同步加上 Linux：拖动 / 缩放期间外壳临时加 clip-path 兜底圆角
+  // （见 desktopWindowTransform.ts 与 desktopWindowChromeStateSync.ts）。
+  attachDesktopWindowChromeStateSync(win);
   attachWindowsWindowRepaint(win);
 
   const pendingGuestKinds: Array<
@@ -624,10 +617,41 @@ export function createBrowserWindow(options: {
     Menu.buildFromTemplate(template).popup({ window: win });
   });
 
+  // 挂载了 window.tcode preload 的窗口，顶层导航只能停留在应用自身的渲染入口。
+  // Mermaid SVG 的 <a xlink:href> 不经过应用链接组件，点击即在窗口内顶层导航，因此在这里统一拦截。
+  guardWindowNavigation(win.webContents, options.logger);
+
   void Promise.resolve(loadWindow(win, "index", options.bootstrap)).catch((error: unknown) => {
     // loadFile/loadURL 返回的导航 Promise 过去被丢弃，长跑中的导航失败
     // 只会表现为 chrome-error 页面，主进程日志没有原始异常可供追踪。
     options.logger.warn("[desktop-window] renderer navigation rejected", error);
   });
   return win;
+}
+
+export function guardWindowNavigation(
+  webContents: WebContents,
+  logger: { warn: (...args: unknown[]) => void },
+): void {
+  webContents.on("will-navigate", (event, url) => {
+    if (isAppOriginMainWindowUrl(url)) return;
+    event.preventDefault();
+    logger.warn("[desktop-window] blocked window top-level navigation");
+  });
+}
+
+// 主窗口顶层导航只能停留在应用自身的渲染入口。判定条件与 desktopHostProcess 的 loadWindow 保持一致：
+// 生产包忽略继承的 ELECTRON_RENDERER_URL，避免开发地址被当作可信来源。
+function isAppOriginMainWindowUrl(url: string): boolean {
+  try {
+    const target = new URL(url);
+    if (!app.isPackaged && process.env["ELECTRON_RENDERER_URL"]) {
+      return target.origin === new URL(process.env["ELECTRON_RENDERER_URL"]).origin;
+    }
+    // 目录前缀带尾部 "/"，避免同名前缀的兄弟目录被误判为应用目录。
+    const rendererPrefix = `${pathToFileURL(join(import.meta.dirname, "../renderer")).href}/`;
+    return target.href.startsWith(rendererPrefix);
+  } catch {
+    return false;
+  }
 }

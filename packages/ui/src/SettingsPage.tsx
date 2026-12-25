@@ -37,16 +37,21 @@ import { logger } from "@/logger.js";
 import {
   addPendingSettingsSectionListener,
   clearPendingSettingsPluginOrigin,
+  clearPendingSettingsHookWorkspacePath,
+  clearPendingSettingsWorktreesTarget,
   clearPendingSettingsPluginScopeKey,
   consumeInitialSettingsSection,
   consumePendingSettingsPluginOrigin,
+  consumePendingSettingsHookWorkspacePath,
   consumePendingSettingsPluginScopeKey,
   consumePendingSettingsPluginTab,
   consumePendingSettingsModelProviderTarget,
   consumePendingSettingsUsageTab,
+  consumePendingSettingsWorktreesTarget,
   resolveSettingsSection,
   writeLastSettingsSectionPreference,
   type SettingsModelProviderTarget,
+  type SettingsWorktreesTarget,
 } from "@/lib/settingsNavigation.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
 import { UsageStatsSection } from "@/settings/UsageStatsSection.js";
@@ -75,7 +80,12 @@ import { resolveComputerUseAvailability } from "@/settings/computerUseAvailabili
 import { DataSyncSection } from "@/data-sync/ui/DataSyncSection.js";
 import { ConfigBackupSection } from "@/settings/ConfigBackupSection.js";
 import { MigrationSection } from "@/settings/MigrationSection.js";
-import { SETTINGS_FRAME_CONTENT_CLASSNAME } from "@/settings/SettingsPageParts.js";
+import {
+  SETTINGS_FRAME_CONTENT_CLASSNAME,
+  SettingsGroupCard,
+} from "@/settings/SettingsPageParts.js";
+import { ReplyLanguageSetting } from "@/settings/ReplyLanguageSetting.js";
+import { WorktreesSettingsSection } from "@/managed-worktrees/index.js";
 import {
   SettingsBreadcrumbProvider,
   SettingsHeaderBreadcrumb,
@@ -255,6 +265,8 @@ export function SettingsPage({
     // Marketplace 只返回 User 已安装视图；Workspace 仍通过设置页自身的配置层切换进入。
     clearPendingSettingsPluginOrigin();
     clearPendingSettingsPluginScopeKey();
+    clearPendingSettingsHookWorkspacePath();
+    clearPendingSettingsWorktreesTarget();
   }, []);
   const [settingsBreadcrumbItems, setSettingsBreadcrumbItems] = useState<
     readonly SettingsBreadcrumbItem[]
@@ -280,6 +292,9 @@ export function SettingsPage({
   const [pendingModelProviderTarget, setPendingModelProviderTarget] = useState<
     SettingsModelProviderTarget | undefined
   >(() => initialModelProviderTarget);
+  const [worktreesTarget, setWorktreesTarget] = useState<SettingsWorktreesTarget | undefined>(() =>
+    consumePendingSettingsWorktreesTarget(),
+  );
   const setActiveSettingsSection = useCallback(
     (section: SettingsSectionId, fallbackSection: SettingsSectionId = activeSection) => {
       const resolvedSection = resolveSettingsSection(section, fallbackSection);
@@ -291,6 +306,7 @@ export function SettingsPage({
   );
   const navigateToSettingsSection = (section: SettingsSectionId, setting?: SettingsSearchId) => {
     setPluginNavigationOrigin(undefined);
+    setWorktreesTarget(undefined);
     setSettingsSectionNavigationVersion((version) => version + 1);
     setActiveSettingsSection(section);
     if (setting) setSearchTarget({ id: setting });
@@ -371,6 +387,8 @@ export function SettingsPage({
     return [...names];
   }, [sharedSettings?.recentProjects, workspaceTabs]);
   const nativeSearchEnhancementsEnabled = sharedSettings?.nativeSearchEnhancementsEnabled !== false;
+  const totalTokensReminderEnabled = sharedSettings?.totalTokensReminderEnabled === true;
+  const agentAlwaysBackgroundEnabled = sharedSettings?.agentAlwaysBackgroundEnabled !== false;
   const askUserQuestionAutoResolutionEnabled =
     sharedSettings?.askUserQuestionAutoResolutionEnabled !== false;
   const modelIoFullRetentionEnabled = sharedSettings?.modelIoFullRetentionEnabled === true;
@@ -420,6 +438,7 @@ export function SettingsPage({
         } else if (resolveSettingsSection(section) !== "plugin") {
           setPluginNavigationOrigin(undefined);
         }
+        setWorktreesTarget(section === "worktrees" ? detail?.worktreesTarget : undefined);
         if (section === "modelProvider" && detail?.modelProviderId) {
           setPendingModelProviderTarget({
             providerId: detail.modelProviderId,
@@ -549,6 +568,36 @@ export function SettingsPage({
     },
     [updateSharedSettings],
   );
+  const handleTotalTokensReminderEnabledChange = useCallback(
+    async (enabled: boolean) => {
+      await runSettingsActionAsync({
+        featureId: "settings.conversation",
+        action: "toggle_total_tokens_reminder",
+        trigger: "switch",
+        operation: () => updateSharedSettings({ totalTokensReminderEnabled: enabled }),
+        completed: {
+          resultSource: "shared_settings",
+          stateAfter: enabled ? "enabled" : "disabled",
+        },
+      });
+    },
+    [updateSharedSettings],
+  );
+  const handleAgentAlwaysBackgroundEnabledChange = useCallback(
+    async (enabled: boolean) => {
+      await runSettingsActionAsync({
+        featureId: "settings.conversation",
+        action: "toggle_agent_always_background",
+        trigger: "switch",
+        operation: () => updateSharedSettings({ agentAlwaysBackgroundEnabled: enabled }),
+        completed: {
+          resultSource: "shared_settings",
+          stateAfter: enabled ? "enabled" : "disabled",
+        },
+      });
+    },
+    [updateSharedSettings],
+  );
   const handleAskUserQuestionAutoResolutionEnabledChange = useCallback(
     async (enabled: boolean) => {
       await runSettingsActionAsync({
@@ -654,14 +703,17 @@ export function SettingsPage({
         featureId: "settings.storage",
         action: "change_data_directory",
         trigger: "button",
-        operation: () => services.settingService.updateDataBaseDir(dir || undefined),
+        operation: () =>
+          platform.updateDataBaseDir
+            ? platform.updateDataBaseDir(dir || undefined)
+            : services.settingService.updateDataBaseDir(dir || undefined),
         completed: { resultSource: "setting_service", requiresRestart: true },
         failureStage: "data_directory_update",
       });
       // Bugfix: 迁移失败时不能先把本地状态改成失败路径，否则设置页会误显示为已切换。
       setDataBaseDir(dir);
     },
-    [services.settingService],
+    [platform, services.settingService],
   );
   const handleTaskAutoArchiveEnabledChange = useCallback(
     async (enabled: boolean) => {
@@ -1278,120 +1330,131 @@ export function SettingsPage({
                               workspaceIdentity={activeWorkspaceIdentity}
                               workspacePath={activeWorkspacePath}
                             />
-                            <GeneralSectionContent
-                              localePreference={localePreference}
-                              interfaceMode={interfaceMode}
-                              setInterfaceMode={setInterfaceMode}
-                              isDesktop={isDesktop}
-                              isWindowsDesktop={isWindowsDesktop}
-                              platform={platform}
-                              notificationEnabled={notificationEnabled}
-                              notificationSoundEnabled={notificationSoundEnabled}
-                              closeToTrayOnWindows={closeToTrayOnWindows}
-                              windowsExplorerContextMenuEnabled={
-                                sharedSettings?.windowsExplorerContextMenuEnabled ?? false
-                              }
-                              windowsExplorerContextMenuPending={windowsExplorerContextMenuPending}
-                              keepAwakeWhileRunning={sharedSettings?.keepAwakeWhileRunning ?? false}
-                              desktopChromiumHardwareAccelerationEnabled={
-                                desktopChromiumHardwareAccelerationEnabled
-                              }
-                              receivePreviewUpdates={receivePreviewUpdates}
-                              autoDownloadAndInstallUpdates={autoDownloadAndInstallUpdates}
-                              dataBaseDir={dataBaseDir}
-                              terminalInheritSystemProfile={terminalInheritSystemProfile}
-                              terminalFontFamily={terminalFontFamily}
-                              integratedTerminalShell={integratedTerminalShell}
-                              integratedTerminalShellOptions={integratedTerminalShellOptions}
-                              nativeSearchEnhancementsEnabled={nativeSearchEnhancementsEnabled}
-                              httpProxy={httpProxy}
-                              httpProxyNoProxy={httpProxyNoProxy}
-                              httpProxyCaCertPath={httpProxyCaCertPath}
-                              defaultHomeDir={defaultHomeDir}
-                              showIntegratedTerminalShell={hostPlatform === "win32"}
-                              setLocalePreference={handleFooterLocaleChange}
-                              setNotificationEnabled={(enabled) =>
-                                runUserAction({
-                                  input: {
-                                    featureId: "settings.notification",
-                                    action: "toggle_notification",
-                                    trigger: "switch",
-                                  },
-                                  operation: () => setNotificationEnabled(enabled),
-                                  completed: {
-                                    resultSource: "local_commit",
-                                    stateAfter: enabled ? "enabled" : "disabled",
-                                  },
-                                  failureStage: "local_commit",
-                                })
-                              }
-                              setNotificationSoundEnabled={(enabled) =>
-                                runUserAction({
-                                  input: {
-                                    featureId: "settings.notification",
-                                    action: "toggle_notification_sound",
-                                    trigger: "switch",
-                                  },
-                                  operation: () => setNotificationSoundEnabled(enabled),
-                                  completed: {
-                                    resultSource: "local_commit",
-                                    stateAfter: enabled ? "enabled" : "disabled",
-                                  },
-                                  failureStage: "local_commit",
-                                })
-                              }
-                              taskAutoArchiveEnabled={taskAutoArchiveEnabled}
-                              taskAutoArchiveOlderThanDays={taskAutoArchiveOlderThanDays}
-                              messageStreamShowReasoning={messageStreamShowReasoning}
-                              messageStreamShowTodos={messageStreamShowTodos}
-                              tcodeInteractionBehavior={tcodeInteractionBehavior}
-                              askUserQuestionAutoResolutionEnabled={
-                                askUserQuestionAutoResolutionEnabled
-                              }
-                              modelIoFullRetentionEnabled={modelIoFullRetentionEnabled}
-                              onDataBaseDirChange={handleDataBaseDirChange}
-                              onSelectDataBaseDir={selectDirectory}
-                              onTerminalInheritSystemProfileChange={
-                                handleTerminalInheritSystemProfileChange
-                              }
-                              onTerminalFontFamilyChange={handleTerminalFontFamilyChange}
-                              onIntegratedTerminalShellChange={handleIntegratedTerminalShellChange}
-                              onNativeSearchEnhancementsEnabledChange={
-                                handleNativeSearchEnhancementsEnabledChange
-                              }
-                              onModelIoFullRetentionEnabledChange={
-                                handleModelIoFullRetentionEnabledChange
-                              }
-                              onHttpProxyChange={handleHttpProxyChange}
-                              onHttpProxyNoProxyChange={handleHttpProxyNoProxyChange}
-                              onHttpProxyCaCertPathChange={handleHttpProxyCaCertPathChange}
-                              onTaskAutoArchiveEnabledChange={handleTaskAutoArchiveEnabledChange}
-                              onTaskAutoArchiveOlderThanDaysChange={
-                                handleTaskAutoArchiveOlderThanDaysChange
-                              }
-                              onCloseToTrayOnWindowsChange={handleCloseToTrayOnWindowsChange}
-                              onWindowsExplorerContextMenuChange={
-                                handleWindowsExplorerContextMenuChange
-                              }
-                              onKeepAwakeWhileRunningChange={handleKeepAwakeWhileRunningChange}
-                              onDesktopChromiumHardwareAccelerationChange={
-                                handleDesktopChromiumHardwareAccelerationChange
-                              }
-                              onReceivePreviewUpdatesChange={handleReceivePreviewUpdatesChange}
-                              onAutoDownloadAndInstallUpdatesChange={
-                                handleAutoDownloadAndInstallUpdatesChange
-                              }
-                              onMessageStreamShowReasoningChange={
-                                handleMessageStreamShowReasoningChange
-                              }
-                              onMessageStreamShowTodosChange={handleMessageStreamShowTodosChange}
-                              onTCodeInteractionBehaviorChange={
-                                handleTCodeInteractionBehaviorChange
-                              }
-                              onAskUserQuestionAutoResolutionEnabledChange={
-                                handleAskUserQuestionAutoResolutionEnabledChange
-                              }
-                            />
+                            <div className="space-y-4">
+                              <SettingsGroupCard>
+                                <ReplyLanguageSetting value={sharedSettings?.replyLanguage} />
+                              </SettingsGroupCard>
+                              <GeneralSectionContent
+                                localePreference={localePreference}
+                                interfaceMode={interfaceMode}
+                                setInterfaceMode={setInterfaceMode}
+                                isDesktop={isDesktop}
+                                isWindowsDesktop={isWindowsDesktop}
+                                platform={platform}
+                                notificationEnabled={notificationEnabled}
+                                notificationSoundEnabled={notificationSoundEnabled}
+                                closeToTrayOnWindows={closeToTrayOnWindows}
+                                windowsExplorerContextMenuEnabled={
+                                  sharedSettings?.windowsExplorerContextMenuEnabled ?? false
+                                }
+                                windowsExplorerContextMenuPending={
+                                  windowsExplorerContextMenuPending
+                                }
+                                keepAwakeWhileRunning={
+                                  sharedSettings?.keepAwakeWhileRunning ?? false
+                                }
+                                desktopChromiumHardwareAccelerationEnabled={
+                                  desktopChromiumHardwareAccelerationEnabled
+                                }
+                                receivePreviewUpdates={receivePreviewUpdates}
+                                autoDownloadAndInstallUpdates={autoDownloadAndInstallUpdates}
+                                dataBaseDir={dataBaseDir}
+                                terminalInheritSystemProfile={terminalInheritSystemProfile}
+                                terminalFontFamily={terminalFontFamily}
+                                integratedTerminalShell={integratedTerminalShell}
+                                integratedTerminalShellOptions={integratedTerminalShellOptions}
+                                nativeSearchEnhancementsEnabled={nativeSearchEnhancementsEnabled}
+                                httpProxy={httpProxy}
+                                httpProxyNoProxy={httpProxyNoProxy}
+                                httpProxyCaCertPath={httpProxyCaCertPath}
+                                defaultHomeDir={defaultHomeDir}
+                                showIntegratedTerminalShell={hostPlatform === "win32"}
+                                setLocalePreference={handleFooterLocaleChange}
+                                setNotificationEnabled={(enabled) =>
+                                  runUserAction({
+                                    input: {
+                                      featureId: "settings.notification",
+                                      action: "toggle_notification",
+                                      trigger: "switch",
+                                    },
+                                    operation: () => setNotificationEnabled(enabled),
+                                    completed: {
+                                      resultSource: "local_commit",
+                                      stateAfter: enabled ? "enabled" : "disabled",
+                                    },
+                                    failureStage: "local_commit",
+                                  })
+                                }
+                                setNotificationSoundEnabled={(enabled) =>
+                                  runUserAction({
+                                    input: {
+                                      featureId: "settings.notification",
+                                      action: "toggle_notification_sound",
+                                      trigger: "switch",
+                                    },
+                                    operation: () => setNotificationSoundEnabled(enabled),
+                                    completed: {
+                                      resultSource: "local_commit",
+                                      stateAfter: enabled ? "enabled" : "disabled",
+                                    },
+                                    failureStage: "local_commit",
+                                  })
+                                }
+                                taskAutoArchiveEnabled={taskAutoArchiveEnabled}
+                                taskAutoArchiveOlderThanDays={taskAutoArchiveOlderThanDays}
+                                messageStreamShowReasoning={messageStreamShowReasoning}
+                                messageStreamShowTodos={messageStreamShowTodos}
+                                tcodeInteractionBehavior={tcodeInteractionBehavior}
+                                askUserQuestionAutoResolutionEnabled={
+                                  askUserQuestionAutoResolutionEnabled
+                                }
+                                modelIoFullRetentionEnabled={modelIoFullRetentionEnabled}
+                                onDataBaseDirChange={handleDataBaseDirChange}
+                                onSelectDataBaseDir={selectDirectory}
+                                onTerminalInheritSystemProfileChange={
+                                  handleTerminalInheritSystemProfileChange
+                                }
+                                onTerminalFontFamilyChange={handleTerminalFontFamilyChange}
+                                onIntegratedTerminalShellChange={
+                                  handleIntegratedTerminalShellChange
+                                }
+                                onNativeSearchEnhancementsEnabledChange={
+                                  handleNativeSearchEnhancementsEnabledChange
+                                }
+                                onModelIoFullRetentionEnabledChange={
+                                  handleModelIoFullRetentionEnabledChange
+                                }
+                                onHttpProxyChange={handleHttpProxyChange}
+                                onHttpProxyNoProxyChange={handleHttpProxyNoProxyChange}
+                                onHttpProxyCaCertPathChange={handleHttpProxyCaCertPathChange}
+                                onTaskAutoArchiveEnabledChange={handleTaskAutoArchiveEnabledChange}
+                                onTaskAutoArchiveOlderThanDaysChange={
+                                  handleTaskAutoArchiveOlderThanDaysChange
+                                }
+                                onCloseToTrayOnWindowsChange={handleCloseToTrayOnWindowsChange}
+                                onWindowsExplorerContextMenuChange={
+                                  handleWindowsExplorerContextMenuChange
+                                }
+                                onKeepAwakeWhileRunningChange={handleKeepAwakeWhileRunningChange}
+                                onDesktopChromiumHardwareAccelerationChange={
+                                  handleDesktopChromiumHardwareAccelerationChange
+                                }
+                                onReceivePreviewUpdatesChange={handleReceivePreviewUpdatesChange}
+                                onAutoDownloadAndInstallUpdatesChange={
+                                  handleAutoDownloadAndInstallUpdatesChange
+                                }
+                                onMessageStreamShowReasoningChange={
+                                  handleMessageStreamShowReasoningChange
+                                }
+                                onMessageStreamShowTodosChange={handleMessageStreamShowTodosChange}
+                                onTCodeInteractionBehaviorChange={
+                                  handleTCodeInteractionBehaviorChange
+                                }
+                                onAskUserQuestionAutoResolutionEnabledChange={
+                                  handleAskUserQuestionAutoResolutionEnabledChange
+                                }
+                              />
+                            </div>
                           </>
                         ) : activeSection === "appearance" ? (
                           <AppearanceSectionContent
@@ -1552,6 +1615,14 @@ export function SettingsPage({
                           <HooksSection
                             workspacePath={activeWorkspacePath}
                             workspaceIdentity={activeWorkspaceIdentity}
+                          />
+                        ) : activeSection === "worktrees" && isDesktop ? (
+                          <WorktreesSettingsSection
+                            key={`worktrees:${settingsSectionNavigationVersion}`}
+                            workspacePath={activeWorkspacePath}
+                            workspaceIdentity={activeWorkspaceIdentity}
+                            {...(worktreesTarget ? { initialTarget: worktreesTarget } : {})}
+                            {...(onOpenTask ? { onOpenTask } : {})}
                           />
                         ) : activeSection === "workspaceFileSearch" ? (
                           <WorkspaceFileSearchSection

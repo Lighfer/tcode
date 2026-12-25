@@ -1,6 +1,6 @@
 import { MessagePortProtocol, ChannelClient } from "@tcode/rpc";
 import type { IServiceAccessor } from "@tcode/services";
-import { RemoteServiceAccess } from "./remoteServiceAccess.js";
+import { RemoteServiceAccess, type RemoteServiceAccessOptions } from "./remoteServiceAccess.js";
 import { isRendererProductionBuild } from "./rendererLoggingEnv.js";
 
 function logMessagePortDebug(message: string): void {
@@ -24,10 +24,7 @@ export interface MessagePortServiceConnection {
  */
 export function createMessagePortServiceConnection(
   port: MessagePort,
-  options: {
-    extensionsService?: boolean;
-    managedWorktreeService?: boolean;
-  } = {},
+  options: RemoteServiceAccessOptions = {},
 ): MessagePortServiceConnection {
   logMessagePortDebug("[messageport] creating protocol and client...");
   const protocol = new MessagePortProtocol(port);
@@ -60,10 +57,7 @@ export function createMessagePortServiceConnection(
  */
 export function connectViaMessagePort(
   port: MessagePort,
-  options: {
-    extensionsService?: boolean;
-    managedWorktreeService?: boolean;
-  } = {},
+  options: RemoteServiceAccessOptions = {},
 ): IServiceAccessor {
   return createMessagePortServiceConnection(port, options).services;
 }

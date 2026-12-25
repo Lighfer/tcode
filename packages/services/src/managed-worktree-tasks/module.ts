@@ -9,5 +9,4 @@ export const moduleDefinition = {
     "rpc",
   ],
   provides: ["managed-worktree-service"],
-  publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

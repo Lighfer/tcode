@@ -1,5 +1,8 @@
 import type { IProjectService } from "./project/contract.js";
-import type { IManagedWorktreeService } from "./managed-worktree-tasks/contract.js";
+import type {
+  IManagedWorktreeInventoryService,
+  IManagedWorktreeService,
+} from "./managed-worktree-tasks/contract.js";
 import type { IUserConfigSyncService, IDeviceSyncStateService } from "./data-sync/index.js";
 import type { IFileService } from "./file/file.js";
 import type { IMediaPreviewService } from "./media-preview/mediaPreview.js";
@@ -56,6 +59,8 @@ export interface IServiceAccessor {
   readonly projectService?: IProjectService;
   /** 受管 worktree 管理；仅本地桌面 Host 提供，手机与旧 Host 缺省。 */
   readonly managedWorktreeService?: IManagedWorktreeService;
+  /** 设备级受管 worktree 管理；本地 base 与声明了能力的远端附件提供，旧 Host 返回明确不支持。 */
+  readonly managedWorktreeInventoryService?: IManagedWorktreeInventoryService;
   readonly fileService: IFileService;
   readonly mediaPreviewService?: IMediaPreviewService;
   readonly gitService: IGitService;
@@ -63,6 +68,8 @@ export interface IServiceAccessor {
   readonly systemService: ISystemService;
   readonly terminalService: ITerminalService;
   readonly settingService: ISettingService;
+  /** 桌面远端会话专用的设备设置。普通应用偏好继续使用本机 settingService。 */
+  readonly deviceSettingService?: ISettingService;
   /** Onboarding 完成记录（本地持久化）；旧测试 double / 不支持的 host 可不提供。 */
   readonly onboardingRecordService?: IOnboardingRecordService;
   readonly credentialService: ICredentialService;

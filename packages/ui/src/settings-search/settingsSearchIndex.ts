@@ -31,6 +31,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "all",
   },
   {
+    id: "settings.replyLanguage",
+    section: "general",
+    description: "settings.replyLanguageDescription",
+    visibility: "all",
+  },
+  {
     id: "settings.interfaceMode",
     section: "general",
     description: "settings.interfaceMode.description",
@@ -221,6 +227,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     section: "browser",
     description: "settings.browser.control.description",
     visibility: "all",
+  },
+  {
+    id: "settings.browser.otherBrowser.defaultBrowser",
+    section: "browser",
+    description: "settings.browser.otherBrowser.defaultBrowserDescription",
+    visibility: "desktop",
   },
   {
     id: "settings.browser.import.title",

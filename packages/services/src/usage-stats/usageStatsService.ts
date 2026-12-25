@@ -32,6 +32,7 @@ export function createUsageStatsService(
   dependencies: UsageStatsServiceDependencies,
 ): IUsageStatsService {
   return {
+    getCodingPlanCredits: (_request) => unsupportedCodingPlan(),
     async getAppUsageSnapshot(request: AppUsageRequest): Promise<AppUsageSnapshot> {
       return dependencies.tcodeAgentService.getAppUsageStats({
         range: request.range,

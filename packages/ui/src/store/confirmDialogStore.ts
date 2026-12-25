@@ -12,7 +12,11 @@ export interface ConfirmDialogRequest {
   /** 稳定业务语义，仅用于界面定位，不代表授权。 */
   intent?: string;
   /** 特定业务弹框的稳定视觉规范；默认确认框不受影响。 */
-  presentation?: "automation-confirmation" | "yolo-confirmation";
+  presentation?:
+    | "automation-confirmation"
+    | "source-server-boundary"
+    | "yolo-confirmation"
+    | "update-confirmation";
   confirmLabel?: string;
   confirmDisabled?: boolean;
   /** 弹窗挂载后开始只读检查；更新仅属于本次请求，关闭即取消。 */

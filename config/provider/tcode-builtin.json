@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 33,
+  "revision": 53,
   "config": {
     "providerConfigRules": {
       "templateRules": [
@@ -51,6 +51,7 @@
               "baseUrl": "https://api.minimaxi.com/anthropic"
             },
             "builtinModelIds": [
+              "MiniMax-M4",
               "MiniMax-M3.1-Flash",
               "MiniMax-M3",
               "MiniMax-M2.7",
@@ -285,6 +286,7 @@
               "baseUrl": "https://openrouter.ai/api"
             },
             "builtinModelIds": [
+              "minimax/minimax-m4",
               "minimax/minimax-m3.1-flash",
               "moonshotai/kimi-k3.1-pro",
               "anthropic/claude-fable-5.1",
@@ -354,7 +356,11 @@
               "minimax/minimax-m2.5",
               "xiaomi/mimo-v2.5",
               "x-ai/grok-build-0.1",
-              "x-ai/grok-4.3"
+              "x-ai/grok-4.3",
+              "google/gemini-4-carbon",
+              "google/gemini-4-neon",
+              "google/gemini-4-hydrogen",
+              "google/gemini-4-argon"
             ],
             "logo": {
               "type": "builtin",
@@ -420,6 +426,8 @@
               "baseUrl": "https://opencode.ai/zen/go/v1"
             },
             "builtinModelIds": [
+              "minimax-m4",
+              "minimax-m3.1-flash",
               "minimax-m3",
               "qwen3.8-max",
               "qwen3.8-flash",
@@ -672,7 +680,7 @@
               "type": "anthropic-messages",
               "baseUrl": "https://api.minimax.cn/anthropic"
             },
-            "builtinModelIds": ["MiniMax-M3.1-Flash", "MiniMax-M3.1-Flash-Preview"],
+            "builtinModelIds": ["MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3.1-Flash-Preview"],
             "logo": {
               "type": "builtin",
               "key": "minimax"
@@ -738,7 +746,23 @@
               "type": "openai-chat-completions",
               "baseUrl": "https://tokenhub.tencentmaas.com/v1"
             },
-            "builtinModelIds": ["hy3", "hy4-preview"],
+            "builtinModelIds": [
+              "hy3",
+              "minimax-m4",
+              "minimax-m3.1-flash",
+              "glm-5.4",
+              "glm-5.3",
+              "glm-5.3-flash",
+              "glm-5.3-flashx",
+              "kimi-k3.1-pro",
+              "kimi-k3.1-pro-highspeed",
+              "kimi-k3",
+              "deepseek-v4.1-flash",
+              "deepseek-v4-pro",
+              "mimo-v2.6-pro",
+              "mimo-v2.6-flash",
+              "step-5"
+            ],
             "logo": {
               "type": "builtin",
               "key": "tencent-cloud"
@@ -760,7 +784,22 @@
               "type": "openai-chat-completions",
               "baseUrl": "https://tokenhub-intl.tencentmaas.com/v1"
             },
-            "builtinModelIds": ["hy3", "hy4-preview"],
+            "builtinModelIds": [
+              "hy3",
+              "minimax-m3.1-flash",
+              "glm-5.4",
+              "glm-5.3",
+              "glm-5.3-flash",
+              "glm-5.3-flashx",
+              "kimi-k3.1-pro",
+              "kimi-k3.1-pro-highspeed",
+              "kimi-k3",
+              "deepseek-v4.1-flash",
+              "deepseek-v4-pro",
+              "mimo-v2.6-pro",
+              "mimo-v2.6-flash",
+              "step-5-preview"
+            ],
             "logo": {
               "type": "builtin",
               "key": "tencent-cloud"
@@ -905,6 +944,60 @@
             "logo": {
               "type": "builtin",
               "key": "siliconflow"
+            }
+          }
+        },
+        {
+          "templateId": "google",
+          "templateNameMap": {
+            "zh-CN": "Google Gemini",
+            "en-US": "Google Gemini"
+          },
+          "config": {
+            "access": {
+              "type": "api-key",
+              "apiKeyManagementUrl": "https://aistudio.google.com/apikey"
+            },
+            "api": {
+              "type": "google-interactions",
+              "baseUrl": "https://generativelanguage.googleapis.com/v1beta"
+            },
+            "builtinModelIds": [
+              "gemini-4-carbon",
+              "gemini-4-neon",
+              "gemini-4-hydrogen",
+              "gemini-4-argon"
+            ],
+            "logo": {
+              "type": "builtin",
+              "key": "google"
+            }
+          }
+        },
+        {
+          "templateId": "opencode-zen-google",
+          "templateNameMap": {
+            "zh-CN": "OpenCode Zen (Google)",
+            "en-US": "OpenCode Zen (Google)"
+          },
+          "config": {
+            "access": {
+              "type": "api-key",
+              "apiKeyManagementUrl": "https://opencode.ai/auth"
+            },
+            "api": {
+              "type": "google-generative-ai",
+              "baseUrl": "https://opencode.ai/inference/google/v1beta"
+            },
+            "builtinModelIds": [
+              "gemini-4-carbon",
+              "gemini-4-neon",
+              "gemini-4-hydrogen",
+              "gemini-4-argon"
+            ],
+            "logo": {
+              "type": "builtin",
+              "key": "opencode"
             }
           }
         }
@@ -2547,6 +2640,97 @@
               }
             }
           }
+        },
+        {
+          "modelMatch": "(?:.*/)?glm[^/]*",
+          "config": {
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsPdf": true
+              }
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"]
+              },
+              "maxOutputTokens": {
+                "max": 128000
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": "(?:.*/)?glm-5(?:-[0-9]{6,8})?",
+          "config": {
+            "properties": {
+              "contextWindow": 200000,
+              "inputFormat": {
+                "supportsImage": false,
+                "supportsVideo": false,
+                "supportsPdf": false
+              }
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "enabled"]
+              },
+              "maxOutputTokens": {
+                "max": 64000
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*glm-5\\.3",
+          "config": {
+            "properties": {
+              "contextWindow": 500000
+            }
+          }
+        },
+        {
+          "modelMatch": ".*glm-5\\.4.*",
+          "config": {
+            "properties": {
+              "contextWindow": 500000
+            }
+          }
+        },
+        {
+          "modelMatch": ".*gemini-4-(?:carbon|neon|hydrogen|argon).*",
+          "config": {
+            "properties": {
+              "contextWindow": 1048576,
+              "inputFormat": {
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": true,
+                "supportsPdf": true
+              },
+              "supportsJsonSchemaOutput": true
+            },
+            "optionSpecs": {
+              "maxOutputTokens": {
+                "max": 65536
+              },
+              "reasoningLevel": {
+                "values": ["low", "medium", "high"]
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*gemini-4-(?:neon|hydrogen).*",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high", "xhigh"]
+              }
+            }
+          }
         }
       ],
       "modelApiRules": [
@@ -3361,6 +3545,67 @@
               }
             }
           }
+        },
+        {
+          "modelMatch": ".*",
+          "apiTypeMatch": "google-interactions",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{}"
+              },
+              "maxOutputTokens": {
+                "map": "{'generation_config': {'max_output_tokens': maxOutputTokens}}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*",
+          "apiTypeMatch": "google-generative-ai",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{}"
+              },
+              "maxOutputTokens": {
+                "map": "{'generationConfig': {'maxOutputTokens': maxOutputTokens}}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": "(?:.*/)?glm-5(?:-[0-9]{6,8})?",
+          "apiTypeMatch": "anthropic-messages",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"thinking\": {\n    \"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*gemini-4-(?:carbon|neon|hydrogen|argon).*",
+          "apiTypeMatch": "google-interactions",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"generation_config\": {\n    \"thinking_level\": reasoningLevel,\n    \"thinking_summaries\": \"auto\"\n  }\n}"
+              }
+            }
+          }
+        },
+        {
+          "modelMatch": ".*gemini-4-(?:carbon|neon|hydrogen|argon).*",
+          "apiTypeMatch": "google-generative-ai",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"generationConfig\": {\n    \"thinkingConfig\": {\n      \"thinkingLevel\": reasoningLevel\n    }\n  }\n}"
+              }
+            }
+          }
         }
       ],
       "providerSiteRules": [
@@ -3399,7 +3644,7 @@
           "baseUrlMatch": "https://opencode\\.ai/zen/go/v1/?",
           "config": {
             "properties": {
-              "contextWindow": 1000000,
+              "contextWindow": 500000,
               "inputFormat": {
                 "supportsText": true,
                 "supportsImage": false,
@@ -4424,6 +4669,18 @@
               "supportsJsonSchemaOutput": false
             }
           }
+        },
+        {
+          "modelMatch": ".*gemini-4-(?:carbon|neon|hydrogen|argon)(?:[.\\-:/\\[].*)?",
+          "apiTypeMatch": "anthropic-messages",
+          "baseUrlMatch": "https://openrouter\\.ai/api(?:/v1)?/?",
+          "config": {
+            "optionSpecs": {
+              "reasoningLevel": {
+                "map": "{\n  \"output_config\": {\n    \"effort\": reasoningLevel\n  }\n}"
+              }
+            }
+          }
         }
       ],
       "templateModelRules": [
@@ -4534,9 +4791,69 @@
         },
         {
           "templateId": "opencode-go-messages",
+          "modelId": "minimax-m4",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high", "xhigh", "max"],
+                "map": "{\n  \"thinking\": {\n    \"type\": \"adaptive\"\n  },\n  \"output_config\": {\n    \"effort\": reasoningLevel\n  }\n}"
+              },
+              "maxOutputTokens": {
+                "max": 262144,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "opencode-go-messages",
+          "modelId": "minimax-m3.1-flash",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high", "xhigh", "max"],
+                "map": "{\n  \"thinking\": {\n    \"type\": \"adaptive\"\n  },\n  \"output_config\": {\n    \"effort\": reasoningLevel\n  }\n}"
+              },
+              "maxOutputTokens": {
+                "max": 524288,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "opencode-go-messages",
           "modelId": "minimax-m3",
           "config": {
-            "enabled": true
+            "enabled": false
           }
         },
         {
@@ -4655,7 +4972,7 @@
           "modelId": "MiniMax-M3",
           "templateId": "minimax",
           "config": {
-            "enabled": true
+            "enabled": false
           }
         },
         {
@@ -4787,6 +5104,48 @@
         {
           "modelId": "qwen3-vl-plus",
           "templateId": "qwen-alibaba-model-studio-intl",
+          "config": {
+            "enabled": false
+          }
+        },
+        {
+          "modelId": "mimo-v2.6-pro",
+          "templateId": "xiaomi-mimo",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.6-flash",
+          "templateId": "xiaomi-mimo",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.6-pro",
+          "templateId": "xiaomi-mimo-token-plan",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.6-flash",
+          "templateId": "xiaomi-mimo-token-plan",
+          "config": {
+            "enabled": true
+          }
+        },
+        {
+          "modelId": "mimo-v2.5-pro",
+          "templateId": "xiaomi-mimo",
+          "config": {
+            "enabled": false
+          }
+        },
+        {
+          "modelId": "mimo-v2.5",
+          "templateId": "xiaomi-mimo",
           "config": {
             "enabled": false
           }
@@ -4991,7 +5350,7 @@
           "templateId": "openrouter",
           "modelId": "minimax/minimax-m3",
           "config": {
-            "enabled": true
+            "enabled": false
           }
         },
         {
@@ -5723,48 +6082,6 @@
           }
         },
         {
-          "modelId": "mimo-v2.6-pro",
-          "templateId": "xiaomi-mimo",
-          "config": {
-            "enabled": true
-          }
-        },
-        {
-          "modelId": "mimo-v2.6-flash",
-          "templateId": "xiaomi-mimo",
-          "config": {
-            "enabled": true
-          }
-        },
-        {
-          "modelId": "mimo-v2.6-pro",
-          "templateId": "xiaomi-mimo-token-plan",
-          "config": {
-            "enabled": true
-          }
-        },
-        {
-          "modelId": "mimo-v2.6-flash",
-          "templateId": "xiaomi-mimo-token-plan",
-          "config": {
-            "enabled": true
-          }
-        },
-        {
-          "modelId": "mimo-v2.5-pro",
-          "templateId": "xiaomi-mimo",
-          "config": {
-            "enabled": false
-          }
-        },
-        {
-          "modelId": "mimo-v2.5",
-          "templateId": "xiaomi-mimo",
-          "config": {
-            "enabled": false
-          }
-        },
-        {
           "templateId": "openai",
           "modelId": "gpt-6.1-sol",
           "config": {
@@ -5784,6 +6101,31 @@
               },
               "maxOutputTokens": {
                 "map": "{\"max_output_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "openai",
+          "modelId": "gpt-6.1-terra",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1050000,
+              "inputFormat": {
+                "supportsImage": true,
+                "supportsPdf": true
+              },
+              "supportsJsonSchemaOutput": true
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["none", "low", "medium", "high", "xhigh", "max"],
+                "map": "{\n  \"reasoning\": {\n    \"effort\": reasoningLevel\n  }\n}"
+              },
+              "maxOutputTokens": {
+                "map": "{\"max_output_tokens\": maxOutputTokens}",
+                "max": 128000
               }
             }
           }
@@ -6314,15 +6656,413 @@
         },
         {
           "templateId": "tencent-tokenhub-cn",
-          "modelId": "hy4-preview",
+          "modelId": "minimax-m4",
           "config": {
             "enabled": true,
             "properties": {
-              "contextWindow": 1024000
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
             },
             "optionSpecs": {
               "reasoningLevel": {
-                "values": ["none", "high"],
+                "values": ["low", "medium", "high", "xhigh", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel, \"reasoning_split\": true}"
+              },
+              "maxOutputTokens": {
+                "max": 262144,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "minimax-m3.1-flash",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high", "xhigh", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel, \"reasoning_split\": true}"
+              },
+              "maxOutputTokens": {
+                "max": 524288,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "glm-5.4",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 128000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "glm-5.3",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": false,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 128000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "glm-5.3-flash",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 128000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "glm-5.3-flashx",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 128000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "kimi-k3.1-pro",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "kimi-k3.1-pro-highspeed",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "kimi-k3",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "deepseek-v4.1-flash",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "low", "high", "max"],
+                "map": "reasoningLevel == \"disabled\" ? {\"thinking\": {\"type\": \"disabled\"}} : {\"thinking\": {\"type\": \"enabled\"}, \"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 384000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "deepseek-v4-pro",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": false,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "low", "high", "max"],
+                "map": "reasoningLevel == \"disabled\" ? {\"thinking\": {\"type\": \"disabled\"}} : {\"thinking\": {\"type\": \"enabled\"}, \"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 384000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "mimo-v2.6-pro",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "enabled"],
+                "map": "{\"thinking\": {\"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"}}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "mimo-v2.6-flash",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "enabled"],
+                "map": "{\"thinking\": {\"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"}}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-cn",
+          "modelId": "step-5",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high"],
                 "map": "{\"reasoning_effort\": reasoningLevel}"
               },
               "maxOutputTokens": {
@@ -6353,15 +7093,383 @@
         },
         {
           "templateId": "tencent-tokenhub-intl",
-          "modelId": "hy4-preview",
+          "modelId": "minimax-m3.1-flash",
           "config": {
             "enabled": true,
             "properties": {
-              "contextWindow": 1024000
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
             },
             "optionSpecs": {
               "reasoningLevel": {
-                "values": ["none", "high"],
+                "values": ["low", "medium", "high", "xhigh", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel, \"reasoning_split\": true}"
+              },
+              "maxOutputTokens": {
+                "max": 524288,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "glm-5.4",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 128000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "glm-5.3",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": false,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 128000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "glm-5.3-flash",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 128000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "glm-5.3-flashx",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 128000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "kimi-k3.1-pro",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "kimi-k3.1-pro-highspeed",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "kimi-k3",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": false,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "high", "max"],
+                "map": "{\"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "deepseek-v4.1-flash",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "low", "high", "max"],
+                "map": "reasoningLevel == \"disabled\" ? {\"thinking\": {\"type\": \"disabled\"}} : {\"thinking\": {\"type\": \"enabled\"}, \"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 384000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "deepseek-v4-pro",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": false,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "low", "high", "max"],
+                "map": "reasoningLevel == \"disabled\" ? {\"thinking\": {\"type\": \"disabled\"}} : {\"thinking\": {\"type\": \"enabled\"}, \"reasoning_effort\": reasoningLevel}"
+              },
+              "maxOutputTokens": {
+                "max": 384000,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "mimo-v2.6-pro",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "enabled"],
+                "map": "{\"thinking\": {\"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"}}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "mimo-v2.6-flash",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["disabled", "enabled"],
+                "map": "{\"thinking\": {\"type\": reasoningLevel == \"enabled\" ? \"enabled\" : \"disabled\"}}"
+              },
+              "maxOutputTokens": {
+                "max": 131072,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "tencent-tokenhub-intl",
+          "modelId": "step-5-preview",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": false,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high"],
                 "map": "{\"reasoning_effort\": reasoningLevel}"
               },
               "maxOutputTokens": {
@@ -6737,7 +7845,7 @@
           "config": {
             "enabled": true,
             "properties": {
-              "contextWindow": 1048576,
+              "contextWindow": 500000,
               "inputFormat": {
                 "supportsText": true,
                 "supportsImage": false,
@@ -7423,6 +8531,36 @@
         },
         {
           "templateId": "minimax",
+          "modelId": "MiniMax-M4",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high", "xhigh", "max"],
+                "map": "{\n  \"thinking\": {\n    \"type\": \"adaptive\"\n  },\n  \"output_config\": {\n    \"effort\": reasoningLevel\n  }\n}"
+              },
+              "maxOutputTokens": {
+                "max": 262144,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "minimax",
           "modelId": "MiniMax-M3.1-Flash",
           "config": {
             "enabled": true,
@@ -7453,6 +8591,36 @@
         },
         {
           "templateId": "minimax-m-plan-cn",
+          "modelId": "MiniMax-M4",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": false,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high", "xhigh", "max"],
+                "map": "{\n  \"thinking\": {\n    \"type\": \"adaptive\"\n  },\n  \"output_config\": {\n    \"effort\": reasoningLevel\n  }\n}"
+              },
+              "maxOutputTokens": {
+                "max": 262144,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "minimax-m-plan-cn",
           "modelId": "MiniMax-M3.1-Flash",
           "config": {
             "enabled": true,
@@ -7476,6 +8644,36 @@
               },
               "maxOutputTokens": {
                 "max": 524288,
+                "map": "{\"max_tokens\": maxOutputTokens}"
+              }
+            }
+          }
+        },
+        {
+          "templateId": "openrouter",
+          "modelId": "minimax/minimax-m4",
+          "config": {
+            "enabled": true,
+            "properties": {
+              "contextWindow": 1000000,
+              "inputFormat": {
+                "supportsText": true,
+                "supportsImage": true,
+                "supportsVideo": true,
+                "supportsAudio": false,
+                "supportsPdf": false
+              },
+              "supportsToolCall": true,
+              "supportsJsonSchemaOutput": true,
+              "supportsNativeWebSearch": false
+            },
+            "optionSpecs": {
+              "reasoningLevel": {
+                "values": ["low", "medium", "high", "xhigh", "max"],
+                "map": "{\n  \"output_config\": {\n    \"effort\": reasoningLevel\n  }\n}"
+              },
+              "maxOutputTokens": {
+                "max": 262144,
                 "map": "{\"max_tokens\": maxOutputTokens}"
               }
             }
@@ -7515,7 +8713,7 @@
           "templateId": "opencode-go-chat",
           "modelId": "minimax-m3.1-flash",
           "config": {
-            "enabled": true,
+            "enabled": false,
             "properties": {
               "contextWindow": 1000000,
               "inputFormat": {

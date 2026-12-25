@@ -1,5 +1,5 @@
 import { createRemoteWorkspaceIdentityAccess } from "@tcode/services/node";
-import type { RemoteTarget } from "@tcode/shared";
+import type { RemoteDeployPhase, RemoteTarget } from "@tcode/shared";
 import { SocketProtocol, ChannelClient } from "@tcode/rpc";
 import type { IServiceAccessor } from "@tcode/services";
 import { RemoteServiceAccess } from "@tcode/client";
@@ -23,6 +23,7 @@ import type { DeployOptions } from "./deploy.js";
 import { assertSupportedRemoteEnvironment } from "@tcode/server/remote/remotePlatformSupport.js";
 import { quotePosixShellArg } from "./posixShell.js";
 import { formatWslProxyForLog } from "./wslProxy.js";
+import { wrapRemoteDeployError } from "./deployShared.js";
 
 const BACKEND_DISCONNECT_EXIT_CODE = -1;
 
@@ -55,6 +56,8 @@ export interface RemoteRuntimeNetworkOptions {
 export interface RemoteConnection {
   services: IServiceAccessor;
   client: ChannelClient;
+  /** 握手声明的受管 worktree 能力；旧 Host 缺省为 false。 */
+  capabilities: { managedWorktrees: boolean };
   dispose(): void;
   disposeAndWait(options?: { timeoutMs?: number }): Promise<void>;
 }
@@ -166,6 +169,15 @@ async function connectRemoteUnchecked(
   options?: ConnectOptions,
 ): Promise<RemoteConnection> {
   const clientId = options?.clientId ?? `desktop-${Date.now()}`;
+  const reportPhase = (phase: RemoteDeployPhase) => options?.onDeployPhase?.(phase);
+  const runPhase = async <T>(phase: RemoteDeployPhase, task: () => Promise<T>): Promise<T> => {
+    reportPhase(phase);
+    try {
+      return await task();
+    } catch (error) {
+      throw wrapRemoteDeployError(error, phase);
+    }
+  };
 
   // 不转储探测环境或配置对象；文本也在进入宿主控制台之前经过同一过滤边界。
   const log = (...args: unknown[]) =>
@@ -180,10 +192,14 @@ async function connectRemoteUnchecked(
 
   // 1. Detect remote environment
   log("detecting remote env...");
-  const env = await backend.detect();
+  const env = await runPhase("preflight", () => backend.detect());
   throwIfRemoteConnectAborted(options?.signal);
   log("detected:", env);
-  assertSupportedRemoteEnvironment(env);
+  try {
+    assertSupportedRemoteEnvironment(env);
+  } catch (error) {
+    throw wrapRemoteDeployError(error, "preflight");
+  }
 
   const remoteRuntimeNetwork = await resolveRemoteRuntimeNetwork(
     backend,
@@ -194,14 +210,24 @@ async function connectRemoteUnchecked(
   // 2. Deploy server if needed
   if (!options?.skipDeploy) {
     log("deploying server...");
-    await deployServer(backend, env, options);
+    try {
+      await deployServer(backend, env, options);
+    } catch (error) {
+      throw wrapRemoteDeployError(error, "install");
+    }
     throwIfRemoteConnectAborted(options?.signal);
     log("deploy complete");
   }
 
   // 3. Launch server
   log("launching remote server...");
-  const stream = await backend.exec(buildRemoteServerCommand(options, remoteRuntimeNetwork));
+  reportPhase("restart");
+  let stream: Awaited<ReturnType<IRemoteBackend["exec"]>>;
+  try {
+    stream = await backend.exec(buildRemoteServerCommand(options, remoteRuntimeNetwork));
+  } catch (error) {
+    throw wrapRemoteDeployError(error, "restart");
+  }
   throwIfRemoteConnectAborted(options?.signal);
   log("remote server exec started");
 
@@ -214,7 +240,9 @@ async function connectRemoteUnchecked(
 
   // 4. Handshake
   log("performing handshake...");
-  const { hello, remaining } = await performHandshake(stream, clientId, options?.handshakeTimeout);
+  const { hello, remaining } = await runPhase("restart", () =>
+    performHandshake(stream, clientId, options?.handshakeTimeout),
+  );
   throwIfRemoteConnectAborted(options?.signal);
   log("handshake done, server version:", hello.version);
 
@@ -228,7 +256,13 @@ async function connectRemoteUnchecked(
   const socket = wrapStdioStream(stream);
   const protocol = new SocketProtocol(socket);
   const client = new ChannelClient(protocol);
-  const rawServices = new RemoteServiceAccess(client);
+  const managedWorktrees = hello.capabilities?.managedWorktrees === true;
+  const rawServices = new RemoteServiceAccess(client, {
+    managedWorktreeService: managedWorktrees,
+    managedWorktreeInventoryService: managedWorktrees,
+    // 新旧远端都能握手。仅在本次连接明确支持时请求统一同步频道。
+    userConfigSyncService: hello.capabilities?.userConfigSync === true,
+  });
   const services = options?.identityTarget
     ? createRemoteWorkspaceIdentityAccess(rawServices, options.identityTarget)
     : rawServices;
@@ -301,6 +335,7 @@ async function connectRemoteUnchecked(
   return {
     services,
     client,
+    capabilities: { managedWorktrees },
     dispose() {
       beginDisposal();
       disposeBackend();

@@ -1,7 +1,8 @@
 /* oxlint-disable eslint(max-lines) -- 发布、远端 staging、安全轮询和原子导入共享同一 attempt 生命周期，拆分会让清理与进度状态失去单一 owner。 */
+import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import type { Dirent } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import type { Dirent, Stats } from "node:fs";
+import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import { z } from "zod";
@@ -15,9 +16,9 @@ import type {
   Locale,
 } from "@tcode/shared";
 import {
-  projectShareToolDisplay,
   decodeConversationShareRows,
   supportsConversationShareContent,
+  SHARE_CONTENT_LIMITS,
   buildConversationPreviewArtifactCandidates,
   CONVERSATION_PREVIEW_CARD_VISIBLE_LIMIT,
   extractConversationPreviewFileReferences,
@@ -37,7 +38,7 @@ import {
   TCODE_ATTACHMENT_FAULT_CODES,
   readTCodeAttachmentFaultCode,
 } from "@tcode/shared/tcode-protocol-v4";
-import { Emitter } from "@tcode/rpc";
+import { Emitter, type Event } from "@tcode/rpc";
 
 import type { ITCodeAgentService } from "../tcode-agent/tcodeAgent.js";
 import type { ITCodeSessionService } from "#src/tcode-session/tcodeSession.js";
@@ -51,6 +52,7 @@ import {
   type ConversationSharePublishProgress,
   type ConversationShareImportProgress,
   type ConversationShareFailureIssue,
+  type ConversationShareFailureIssueCode,
   type ConversationSharePreflightInput,
   type ConversationSharePreflightResult,
   type ConversationShareAllowedArtifact,
@@ -73,7 +75,10 @@ import {
   sha256ConversationShareJson,
 } from "./conversationShareIntegrity.js";
 import { materializeConversationShareInlineImages } from "./conversationShareInlineImages.js";
-import { buildConversationSharePublicProjection } from "./conversationSharePublicProjection.js";
+import {
+  buildConversationSharePublicProjection,
+  collectLegacyToolPresentationWarnings,
+} from "./conversationSharePublicProjection.js";
 import { ensureShareRootGitIgnore } from "./conversationShareRootIgnore.js";
 import type { ConversationShareArtifactSource } from "./conversationShareArtifactSource.js";
 import { formatSharedContextV1 } from "./sharedContextFormatter.js";
@@ -164,20 +169,191 @@ function sanitizeFileSegment(value: string): string {
     .join("");
 }
 
+const WINDOWS_RESERVED_DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/iu;
+
+/** 清洗导入文件名主名：去路径、非法字符与首尾点/空格，并避开 Windows 设备保留名。 */
+function sanitizeImportedArtifactStem(displayName: string): string {
+  const baseName = basename(displayName.replace(/\\/gu, "/"));
+  const sanitized = sanitizeFileSegment(baseName)
+    .replace(/^[. ]+|[. ]+$/gu, "")
+    .slice(0, 180);
+  if (!sanitized || sanitized === "." || sanitized === "..") return "";
+  const firstDot = sanitized.indexOf(".");
+  const devicePart = (firstDot >= 0 ? sanitized.slice(0, firstDot) : sanitized).replace(
+    /[. ]+$/gu,
+    "",
+  );
+  return WINDOWS_RESERVED_DEVICE_NAME.test(devicePart) ? `_${sanitized}` : sanitized;
+}
+
+function sanitizePathSegment(value: string, fallback: string): string {
+  return sanitizeImportedArtifactStem(value) || fallback;
+}
+
+/**
+ * 导入落盘白名单：声明类型、扩展名与 MIME 必须同时命中同一项，扩展名只取这里的白名单值。
+ * Hub 支持的类型在此对齐；未知、可执行、脚本和 SVG 一律不在白名单内。
+ */
+const IMPORTABLE_ARTIFACT_FORMATS: Readonly<
+  Record<string, { extensions: readonly string[]; mimeTypes: readonly string[] }>
+> = {
+  pdf: { extensions: ["pdf"], mimeTypes: ["application/pdf"] },
+  pptx: {
+    extensions: ["pptx"],
+    mimeTypes: ["application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  },
+  docx: {
+    extensions: ["docx"],
+    mimeTypes: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  },
+  xlsx: {
+    extensions: ["xlsx"],
+    mimeTypes: ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  },
+  image: {
+    extensions: ["png", "jpg", "jpeg", "gif", "webp"],
+    mimeTypes: ["image/png", "image/jpeg", "image/gif", "image/webp"],
+  },
+  html: { extensions: ["html", "htm"], mimeTypes: ["text/html"] },
+  md: { extensions: ["md"], mimeTypes: ["text/markdown"] },
+  text: { extensions: ["txt"], mimeTypes: ["text/plain"] },
+};
+
+const IMAGE_MIME_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+
+export function resolveImportableArtifactFormat(artifact: {
+  artifact_type: string;
+  extension: string;
+  mime_type: string;
+}): { artifactType: string; extension: string; mimeType: string } | undefined {
+  const format = IMPORTABLE_ARTIFACT_FORMATS[artifact.artifact_type];
+  const extension = artifact.extension.trim().replace(/^\./u, "").toLowerCase();
+  const mimeType = artifact.mime_type.split(";", 1)[0]!.trim().toLowerCase();
+  if (artifact.artifact_type === "image" && IMAGE_MIME_TYPE_BY_EXTENSION[extension] !== mimeType) {
+    return undefined;
+  }
+  return format?.extensions.includes(extension) && format.mimeTypes.includes(mimeType)
+    ? { artifactType: artifact.artifact_type, extension, mimeType }
+    : undefined;
+}
+
+function startsWithBytes(bytes: Uint8Array, signature: readonly number[], offset = 0): boolean {
+  return signature.every((value, index) => bytes[offset + index] === value);
+}
+
+const ASCII_BYTES = (value: string) => [...value].map((character) => character.charCodeAt(0));
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
+/** 按声明类型复核内容签名：Office 为 ZIP 容器，文本类必须是合法 UTF-8。 */
+export function importedArtifactContentMatches(
+  artifactType: string,
+  extension: string,
+  bytes: Uint8Array,
+): boolean {
+  switch (artifactType) {
+    case "pdf":
+      return startsWithBytes(bytes, ASCII_BYTES("%PDF-"));
+    case "pptx":
+    case "docx":
+    case "xlsx":
+      return startsWithBytes(bytes, [0x50, 0x4b, 0x03, 0x04]);
+    case "image":
+      if (extension === "png") {
+        return startsWithBytes(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      }
+      if (extension === "jpg" || extension === "jpeg") {
+        return startsWithBytes(bytes, [0xff, 0xd8, 0xff]);
+      }
+      if (extension === "gif") {
+        return (
+          startsWithBytes(bytes, ASCII_BYTES("GIF87a")) ||
+          startsWithBytes(bytes, ASCII_BYTES("GIF89a"))
+        );
+      }
+      return (
+        startsWithBytes(bytes, ASCII_BYTES("RIFF")) &&
+        startsWithBytes(bytes, ASCII_BYTES("WEBP"), 8)
+      );
+    case "html":
+    case "md":
+    case "text":
+      try {
+        utf8Decoder.decode(bytes);
+        return true;
+      } catch {
+        return false;
+      }
+    default:
+      return false;
+  }
+}
+
+function execFileAsync(file: string, args: string[]): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    execFile(file, args, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+/**
+ * 为导入文件写入系统下载来源标记：Windows 写 Zone.Identifier（Mark of the Web），
+ * macOS 写 com.apple.quarantine，Linux 无通用机制。调用方决定失败是否阻断导入。
+ */
+export async function markImportedArtifactFromInternet(
+  path: string,
+  options: {
+    platform?: NodeJS.Platform;
+    now?: () => number;
+    writeZoneIdentifier?: (path: string, content: string) => Promise<void>;
+    writeQuarantine?: (path: string, value: string) => Promise<void>;
+  } = {},
+): Promise<void> {
+  const platform = options.platform ?? process.platform;
+  if (platform === "darwin") {
+    // 格式：flags;hex 时间戳;代理名;事件 UUID。0081 = 已下载、尚未被用户放行。
+    const timestamp = Math.floor((options.now ?? Date.now)() / 1000).toString(16);
+    const value = `0081;${timestamp};TCode;${randomUUID().toUpperCase()}`;
+    const writeQuarantine =
+      options.writeQuarantine ??
+      ((filePath: string, quarantine: string) =>
+        execFileAsync("/usr/bin/xattr", ["-w", "com.apple.quarantine", quarantine, filePath]));
+    await writeQuarantine(path, value);
+    return;
+  }
+  if (platform === "win32") {
+    const writeZoneIdentifier =
+      options.writeZoneIdentifier ??
+      ((filePath: string, content: string) =>
+        writeFile(`${filePath}:Zone.Identifier`, content, "utf8"));
+    await writeZoneIdentifier(path, "[ZoneTransfer]\r\nZoneId=3\r\n");
+  }
+}
+
 function uniqueImportedFileName(
   displayName: string,
+  extension: string,
   artifactId: string,
   usedNames: Set<string>,
 ): string {
-  const base =
-    sanitizeFileSegment(basename(displayName.replace(/\\/gu, "/")))
-      .replace(/^[. ]+|[. ]+$/gu, "")
-      .slice(0, 180) || "artifact";
+  const suffix = `.${extension}`;
+  const stem = sanitizeImportedArtifactStem(displayName);
+  const normalizedStem = stem.toLowerCase().endsWith(suffix)
+    ? stem.slice(0, -suffix.length).replace(/[. ]+$/gu, "")
+    : stem;
+  const base = `${normalizedStem || "artifact"}${suffix}`;
   let candidate = base;
   if (usedNames.has(candidate.toLowerCase())) {
     const dot = base.lastIndexOf(".");
-    const suffix = artifactId.replace(/[^A-Za-z0-9]/gu, "").slice(-8) || "artifact";
-    candidate = dot > 0 ? `${base.slice(0, dot)}-${suffix}${base.slice(dot)}` : `${base}-${suffix}`;
+    const dedupeSuffix = artifactId.replace(/[^A-Za-z0-9]/gu, "").slice(-8) || "artifact";
+    candidate =
+      dot > 0
+        ? `${base.slice(0, dot)}-${dedupeSuffix}${base.slice(dot)}`
+        : `${base}-${dedupeSuffix}`;
   }
   usedNames.add(candidate.toLowerCase());
   return candidate;
@@ -198,6 +374,9 @@ export interface ConversationShareServiceOptions {
   conversationWorkspaceRoot?: string;
   /** 只由 Desktop Host 注入的 canonical share 页面根地址。 */
   shareWebUrl?: string;
+  /** 下载来源标记使用的平台与写入器；缺省按当前平台写系统标记，测试可注入。 */
+  platform?: NodeJS.Platform;
+  markImportedArtifact?: (path: string, platform: NodeJS.Platform) => Promise<void>;
   logger?: ServiceLogger;
 }
 
@@ -615,11 +794,239 @@ function removeIndependentArtifactRows(
   return rows.filter((row) => row.kind !== "artifact");
 }
 
+/**
+ * 服务端 rule → 客户端 issue code。同一类用户动作合并到同一个 issue，
+ * rule 词表以 Hub `sharePublisher`/`shareContentValidation` 的固定 schema 为准。
+ */
+const ISSUE_CODE_BY_RULE: Readonly<Record<string, ConversationShareFailureIssueCode>> = {
+  base64_key: "unsafe_url",
+  nonshare_artifact_uri: "unsafe_url",
+  nonshare_artifact_reference: "unsafe_url",
+  node_repl_images_display: "inline_tool_image",
+  unknown_row_key: "unsupported_content",
+  unknown_object_key: "unsupported_content",
+  unknown_row_kind: "unsupported_content",
+  unknown_marker_type: "unsupported_content",
+  unknown_display_kind: "unsupported_content",
+  field_type: "unsupported_content",
+  unsupported_schema_version: "unsupported_content",
+  row_turn_not_selected: "stale_conversation",
+  turn_header_count_mismatch: "stale_conversation",
+  row_id_not_increasing: "stale_conversation",
+  integrity_mismatch: "stale_conversation",
+  artifact_row_descriptor_mismatch: "stale_conversation",
+  payload_mismatch: "stale_conversation",
+  field_invalid: "invalid_conversation",
+  explicit_null: "invalid_conversation",
+  duplicate: "invalid_conversation",
+  row_decode_failed: "invalid_conversation",
+  integrity_compute_failed: "invalid_conversation",
+  non_visible_row: "invalid_conversation",
+  invalid_entity_id: "invalid_conversation",
+  artifact_ref_mismatch: "invalid_conversation",
+  invalid_ttl: "invalid_conversation",
+  artifact_type_not_allowed: "artifact_type_rejected",
+  image_format_mismatch: "artifact_format_mismatch",
+  image_dimensions_exceeded: "artifact_dimensions_exceeded",
+  image_corrupted: "artifact_corrupted",
+  office_structure_invalid: "artifact_corrupted",
+  pdf_structure_invalid: "artifact_corrupted",
+  text_encoding_invalid: "artifact_encoding_invalid",
+  artifact_size_limit: "artifact_size_limit",
+  artifact_count_limit: "artifact_count_limit",
+  artifact_total_size_limit: "artifact_total_size_limit",
+  payload_size_limit: "payload_size_limit",
+  rows_limit: "rows_limit",
+  content_blocks_limit: "content_blocks_limit",
+  artifact_size_mismatch: "artifact_changed",
+  artifact_sha256_mismatch: "artifact_changed",
+  artifact_descriptor_conflict: "artifact_changed",
+  artifact_manifest: "artifact_manifest",
+  preparation_state_invalid: "preparation_stale",
+  artifact_upload_missing: "artifact_upload_missing",
+  disclosure_required: "disclosure_required",
+  safety_rejected_conversation: "conversation_safety_rejected",
+  safety_rejected_artifact: "artifact_safety_rejected",
+};
+
+/** rule 缺失或本端不认识时，仅能定位到文件/轮次才按错误类型回退。 */
+const ARTIFACT_FALLBACK_BY_KIND: Readonly<Record<string, ConversationShareFailureIssueCode>> = {
+  invalid_conversation: "artifact_upload_rejected",
+  unsafe_structure: "artifact_upload_rejected",
+  artifact_not_allowed: "artifact_type_rejected",
+  limit_exceeded: "artifact_size_limit",
+  upload_incomplete: "artifact_upload_missing",
+  safety_check_rejected: "artifact_safety_rejected",
+};
+
+const ROW_FALLBACK_BY_KIND: Readonly<Record<string, ConversationShareFailureIssueCode>> = {
+  invalid_conversation: "invalid_conversation",
+  unsafe_structure: "invalid_conversation",
+};
+
+const ISSUE_CODES_REQUIRING_ARTIFACT: ReadonlySet<ConversationShareFailureIssueCode> = new Set([
+  "artifact_type_rejected",
+  "artifact_format_mismatch",
+  "artifact_dimensions_exceeded",
+  "artifact_corrupted",
+  "artifact_encoding_invalid",
+  "artifact_upload_rejected",
+  "artifact_safety_rejected",
+  "artifact_size_limit",
+  "artifact_changed",
+]);
+
+const ISSUE_CODES_REQUIRING_TURN: ReadonlySet<ConversationShareFailureIssueCode> = new Set([
+  "unsafe_url",
+  "inline_tool_image",
+  "unsupported_content",
+]);
+
+interface ConversationShareRejectionContext {
+  artifacts: readonly ConversationShareArtifactDescriptor[];
+  rows?: readonly { productTurnId?: string }[];
+  localProductTurnIdByPublicId: ReadonlyMap<string, string>;
+  turnOrdinalByProductTurnId: ReadonlyMap<string, number>;
+  phase: "collecting" | "uploading" | "checking";
+  uploadingArtifactId?: string;
+}
+
+/**
+ * 把 Hub 业务拒绝补上本端已知的文件名与轮次，转成带 issue 的服务错误。
+ * 传输类错误（网络、5xx、限流、鉴权）及旧 Hub 没有结构化拒绝时保持原错误。
+ */
+function attachServerRejectionContext(
+  error: unknown,
+  context: ConversationShareRejectionContext,
+): unknown {
+  if (!(error instanceof ConversationShareClientError) || error.code === undefined) return error;
+  const rejection = error.details?.rejection;
+  const ruleCode =
+    rejection && Object.hasOwn(ISSUE_CODE_BY_RULE, rejection.rule)
+      ? ISSUE_CODE_BY_RULE[rejection.rule]
+      : undefined;
+  const uploadingFallback =
+    ruleCode === undefined || ISSUE_CODES_REQUIRING_ARTIFACT.has(ruleCode)
+      ? context.uploadingArtifactId
+      : undefined;
+  const artifactId = rejection?.artifact_id ?? uploadingFallback;
+  const artifact =
+    artifactId === undefined
+      ? undefined
+      : context.artifacts.find((descriptor) => descriptor.artifact_id === artifactId);
+  const row = rejection?.row_index === undefined ? undefined : context.rows?.[rejection.row_index];
+  const code =
+    ruleCode ??
+    (artifact
+      ? ARTIFACT_FALLBACK_BY_KIND[error.kind]
+      : row
+        ? ROW_FALLBACK_BY_KIND[error.kind]
+        : undefined);
+  if (code === undefined) return error;
+  const publicProductTurnId =
+    artifact?.producer_product_turn_id ?? rejection?.product_turn_id ?? row?.productTurnId;
+  const productTurnId =
+    publicProductTurnId === undefined
+      ? undefined
+      : context.localProductTurnIdByPublicId.get(publicProductTurnId);
+  const turnOrdinal =
+    productTurnId === undefined ? undefined : context.turnOrdinalByProductTurnId.get(productTurnId);
+  if (ISSUE_CODES_REQUIRING_ARTIFACT.has(code) && (!artifact || turnOrdinal === undefined)) {
+    return error;
+  }
+  if (ISSUE_CODES_REQUIRING_TURN.has(code) && turnOrdinal === undefined) return error;
+  const issue: ConversationShareFailureIssue = {
+    code,
+    scope: artifact ? "artifact" : productTurnId ? "turn" : "conversation",
+    phase: context.phase,
+    ...(productTurnId === undefined ? {} : { productTurnId }),
+    ...(turnOrdinal === undefined ? {} : { turnOrdinal }),
+    ...(artifact
+      ? {
+          artifactDisplayName: artifact.display_name,
+          artifactType: artifact.artifact_type,
+          extension: artifact.extension,
+          mimeType: artifact.mime_type,
+        }
+      : {}),
+    ...(rejection?.actual !== undefined
+      ? { actual: rejection.actual }
+      : code === "artifact_size_limit" && artifact
+        ? { actual: artifact.size_bytes }
+        : {}),
+    ...(rejection?.limit === undefined ? {} : { limit: rejection.limit }),
+  };
+  return new ConversationShareServiceError(error.kind, error.message, {
+    ...(error.requestId === undefined ? {} : { requestId: error.requestId }),
+    ...(error.details?.clientRequestId === undefined
+      ? {}
+      : { clientRequestId: error.details.clientRequestId }),
+    ...(error.status === undefined ? {} : { status: error.status }),
+    code: error.code,
+    ...(rejection === undefined ? {} : { rejection }),
+    issues: [issue],
+    cause: error,
+  });
+}
+
 function throwServiceError(
   kind: ConstructorParameters<typeof ConversationShareServiceError>[0],
   message: string,
 ): never {
   throw new ConversationShareServiceError(kind, message);
+}
+
+async function ensureShareRootDirectory(shareRoot: string): Promise<void> {
+  let existing;
+  try {
+    existing = await lstat(shareRoot);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  if (existing) {
+    if (!existing.isDirectory() || existing.isSymbolicLink()) {
+      throwServiceError("unknown", "Conversation share directory is not a regular directory");
+    }
+    return;
+  }
+  await mkdir(shareRoot, { recursive: true });
+  const created = await lstat(shareRoot);
+  if (!created.isDirectory() || created.isSymbolicLink()) {
+    throwServiceError("unknown", "Conversation share directory is not a regular directory");
+  }
+}
+
+/**
+ * 在已校验的 `.tcode-share` 根目录下为本次导入预留独占目录。
+ *
+ * 首选分享目录创建返回 `EEXIST` 时不删除也不写入该目录，只在同一根目录下用随机后缀创建新目录。
+ * 这样失败残留、用户文件和目录链接都不会阻塞重试或被覆盖；目录名长度保持在常见文件系统
+ * 单段上限以内。
+ */
+async function createImportDirectory(
+  shareRoot: string,
+  preferredDirName: string,
+): Promise<{ importDirName: string; importRoot: string }> {
+  const preferredRoot = join(shareRoot, preferredDirName);
+  try {
+    await mkdir(preferredRoot);
+    return { importDirName: preferredDirName, importRoot: preferredRoot };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+
+  const prefix = preferredDirName.slice(0, 180).replace(/[. ]+$/gu, "") || "share";
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const importDirName = `${prefix}-retry-${randomUUID().slice(0, 12)}`;
+    const importRoot = join(shareRoot, importDirName);
+    try {
+      await mkdir(importRoot);
+      return { importDirName, importRoot };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+  throwServiceError("unknown", "Conversation share import directory could not be reserved");
 }
 
 function selectRows(
@@ -694,6 +1101,14 @@ function selectRows(
   };
 }
 
+/**
+ * 会话分享的业务服务：通过注入的 Agent、会话、HTTP 客户端和产物源完成预检、发布编排、
+ * 远端导入落盘与恢复，以及当前设备的分享管理。
+ *
+ * 本实例唯一持有发布/导入的进度 Emitter、预检快照和导入单飞状态；进度事件在最后订阅解除
+ * 或操作结算时释放。导入写入只落在已校验的 `.tcode-share` 下由本次操作独占的目录，被占用的
+ * 目录、用户文件和链接保持原样。
+ */
 export class ConversationShareService implements IConversationShareService {
   private readonly tcodeAgentService: ConversationShareAgentService;
   private readonly client: ConversationShareHttpClient;
@@ -715,6 +1130,8 @@ export class ConversationShareService implements IConversationShareService {
   private readonly downloadTimeoutMs: number;
   private readonly conversationWorkspaceRoot: string;
   private readonly shareWebUrl: string;
+  private readonly platform: NodeJS.Platform;
+  private readonly markImportedArtifact: (path: string, platform: NodeJS.Platform) => Promise<void>;
   private readonly importIndexPath: string;
   private readonly logger: ServiceLogger;
   private readonly publishPhases = new Map<string, ConversationSharePublishProgress["phase"]>();
@@ -760,6 +1177,11 @@ export class ConversationShareService implements IConversationShareService {
       process.env.TCODE_CONVERSATION_SHARE_WEB_URL ??
       `${resolveRuntimeTCodeEndpointOrigin(process.env)}/cn/share`
     ).replace(/\/+$/u, "");
+    this.platform = options.platform ?? process.platform;
+    this.markImportedArtifact =
+      options.markImportedArtifact ??
+      ((filePath, platform) =>
+        markImportedArtifactFromInternet(filePath, { platform, now: this.now }));
     this.importIndexPath = join(this.conversationWorkspaceRoot, ".tcode-share-imports.json");
     this.logger = options.logger ?? createServiceLogger("conversation-share");
     this.completedImportsLoaded = this.loadCompletedImportIndex();
@@ -867,18 +1289,12 @@ export class ConversationShareService implements IConversationShareService {
       preflight: true,
     });
     if (!supportsConversationShareContent(capabilities, "tool-presentation")) {
-      for (const row of selected.rows) {
-        if (
-          row.kind === "toolCall" &&
-          (projectShareToolDisplay(row.output?.display) || row.display?.kind === "node_repl_images")
-        )
-          inlineImages.warnings.push({
-            code: "content_unavailable",
-            scope: "turn",
-            productTurnId: row.productTurnId,
-            rowId: row.rowId,
-          });
-      }
+      inlineImages.warnings.push(
+        ...collectLegacyToolPresentationWarnings(
+          selected.rows,
+          turnOrdinalByProductTurn(conversation.rows),
+        ),
+      );
     }
     const selectedRows = workflowSnapshot.rows;
     const contentWarnings: ConversationShareFailureIssue[] = workflowSnapshot.drafts.flatMap(
@@ -916,6 +1332,29 @@ export class ConversationShareService implements IConversationShareService {
     });
 
     const turnOrdinalByProductTurnId = turnOrdinalByProductTurn(conversation.rows);
+    // 预检阶段确定会上传的文件（用户附件、内嵌图片、可见预览文件）的数量与总大小。
+    // 数量与总大小是“当前选中轮”的函数：按轮记录去重键 → 字节数，由 UI 按当前选择聚合，
+    // 不把整批合计超限挂到每一轮缓存里。去重键与发布口径一致，跨轮引用同一文件只算一次。
+    const artifactBudgetByTurn = new Map<string, Map<string, number>>();
+    const addArtifactBudgetItem = (
+      productTurnId: string | undefined,
+      rawKey: string,
+      bytes: number,
+    ) => {
+      if (!productTurnId) return;
+      const items = artifactBudgetByTurn.get(productTurnId) ?? new Map<string, number>();
+      // key 只用于去重；取摘要，不把本地路径带进 UI 缓存。
+      items.set(createHash("sha256").update(rawKey).digest("hex").slice(0, 24), bytes);
+      artifactBudgetByTurn.set(productTurnId, items);
+    };
+    const artifactBudgetForTurn = (productTurnId: string) => ({
+      items: [...(artifactBudgetByTurn.get(productTurnId) ?? [])].map(([key, bytes]) => ({
+        key,
+        bytes,
+      })),
+      countLimit: capabilities.max_artifact_count,
+      bytesLimit: capabilities.max_total_artifact_bytes,
+    });
     // 先把需要 stat 的附件收集齐，再有界并发跑，最后按原顺序分类。
     // 拆成两轮是为了在拿到远程并发收益的同时，让 issue 的产生顺序与串行实现一致。
     const attachmentChecks: {
@@ -1017,6 +1456,12 @@ export class ConversationShareService implements IConversationShareService {
           });
         } else {
           hasShareableContent = true;
+          // 与发布阶段的 sourceRef（input:<rowId>:<index>）同一口径：每个附件单独上传。
+          addArtifactBudgetItem(
+            row.productTurnId,
+            `input:${row.rowId}:${check.attachmentIndex}`,
+            stat.totalBytes,
+          );
         }
       } else {
         const error = settled.error;
@@ -1082,7 +1527,10 @@ export class ConversationShareService implements IConversationShareService {
           sanitizedBlockingIssues.issues,
           sanitizedWarnings.issues,
           sanitizedDeferred.issues,
-        ),
+        ).map((result) => ({
+          ...result,
+          artifactBudget: artifactBudgetForTurn(result.productTurnId),
+        })),
       };
     }
 
@@ -1120,8 +1568,27 @@ export class ConversationShareService implements IConversationShareService {
         : issue;
     });
     blockingIssues.push(
-      ...manifestIssues.filter((issue) => issue.code !== "artifact_type_not_allowed"),
+      ...manifestIssues.filter(
+        (issue) =>
+          issue.code !== "artifact_type_not_allowed" &&
+          issue.code !== "artifact_count_limit" &&
+          issue.code !== "artifact_total_size_limit",
+      ),
     );
+    // 公开投影按 selected.productTurnIds 的顺序分配公开轮次 ID，两组下标一一对应。
+    const localProductTurnIdByPublicId = new Map(
+      registeredProjection.selectedProductTurnIds.map((publicId, index) => [
+        publicId,
+        selected.productTurnIds[index]!,
+      ]),
+    );
+    for (const artifact of registeredProjection.artifacts) {
+      addArtifactBudgetItem(
+        localProductTurnIdByPublicId.get(artifact.descriptor.producer_product_turn_id),
+        `registered:${artifact.sourceRef}`,
+        artifact.descriptor.size_bytes,
+      );
+    }
     skippableWarnings.push(
       ...manifestIssues.filter((issue) => issue.code === "artifact_type_not_allowed"),
     );
@@ -1188,6 +1655,7 @@ export class ConversationShareService implements IConversationShareService {
         fileChanges,
       });
       const visibleCandidates: ConversationPreviewArtifactCandidate[] = [];
+      const visibleCandidateStats = new Map<string, { canonicalPath: string; size: number }>();
       const previewCanonicalPaths = new Set<string>();
       let previewStatSettled = this.artifactSource.stat !== undefined;
       // stat 并发发起，判定仍按候选原顺序进行：去重和可见卡片上限都依赖顺序，
@@ -1246,6 +1714,7 @@ export class ConversationShareService implements IConversationShareService {
         }
         if (visibleCandidates.length < CONVERSATION_PREVIEW_CARD_VISIBLE_LIMIT) {
           visibleCandidates.push(candidate);
+          visibleCandidateStats.set(candidate.sourceRef, settled.value);
         }
       }
 
@@ -1271,7 +1740,26 @@ export class ConversationShareService implements IConversationShareService {
               );
         if (!allowed) {
           skippableWarnings.push({ code: "artifact_type_not_allowed", ...issue });
+          continue;
         }
+        // 轮内已按真实路径去重；跨轮引用同一文件时每轮都判断，数量/总大小由 UI 按
+        // canonicalPath 的去重键聚合，跨轮只算一次。
+        const candidateStat = visibleCandidateStats.get(candidate.sourceRef);
+        if (!candidateStat) continue;
+        if (candidateStat.size > capabilities.max_artifact_bytes) {
+          blockingIssues.push({
+            code: "artifact_size_limit",
+            ...issue,
+            actual: candidateStat.size,
+            limit: capabilities.max_artifact_bytes,
+          });
+          continue;
+        }
+        addArtifactBudgetItem(
+          productTurnId,
+          `preview:${candidateStat.canonicalPath}`,
+          candidateStat.size,
+        );
       }
       const snapshotKey = previewPreflightKey(input, productTurnId);
       if (previewStatSettled) {
@@ -1285,6 +1773,32 @@ export class ConversationShareService implements IConversationShareService {
       } else {
         this.previewPreflightSnapshots.delete(snapshotKey);
       }
+    }
+
+    // 整批合计只用于顶层结果（旧 UI 或缺 turnResults 时的降级）；按轮结果不带这两项，
+    // 由 UI 用 artifactBudget 按当前选择重算。
+    const batchArtifactItems = new Map(
+      [...artifactBudgetByTurn.values()].flatMap((items) => [...items]),
+    );
+    const batchArtifactBytes = [...batchArtifactItems.values()].reduce(
+      (total, bytes) => total + bytes,
+      0,
+    );
+    if (batchArtifactItems.size > capabilities.max_artifact_count) {
+      blockingIssues.push({
+        code: "artifact_count_limit",
+        scope: "conversation",
+        actual: batchArtifactItems.size,
+        limit: capabilities.max_artifact_count,
+      });
+    }
+    if (batchArtifactBytes > capabilities.max_total_artifact_bytes) {
+      blockingIssues.push({
+        code: "artifact_total_size_limit",
+        scope: "conversation",
+        actual: batchArtifactBytes,
+        limit: capabilities.max_total_artifact_bytes,
+      });
     }
 
     const sanitizedBlockingIssues = sanitizeConversationShareIssues(blockingIssues);
@@ -1302,11 +1816,15 @@ export class ConversationShareService implements IConversationShareService {
       turnResults: buildTurnPreflightResults(
         selected.productTurnIds,
         turnOrdinalByProductTurnId,
-        sanitizedBlockingIssues.issues,
+        sanitizedBlockingIssues.issues.filter(
+          (issue) =>
+            issue.code !== "artifact_count_limit" && issue.code !== "artifact_total_size_limit",
+        ),
         sanitizedWarnings.issues,
         sanitizedDeferred.issues,
       ).map((result) => ({
         ...result,
+        artifactBudget: artifactBudgetForTurn(result.productTurnId),
         rowBudget: {
           count: registeredProjection.rows.filter(
             (row) =>
@@ -1375,12 +1893,14 @@ export class ConversationShareService implements IConversationShareService {
     };
   }
 
+  /** 返回指定 `operationId` 的发布进度事件；首次监听才持有订阅，操作结算时自动释放。 */
   onDynamicPublishProgress(operationId: string) {
-    return this.getProgressEmitter(operationId).event;
+    return this.createProgressEvent(this.progressEmitters, operationId);
   }
 
+  /** 返回指定 `operationId` 的导入进度事件；首次监听才持有订阅，操作结算时自动释放。 */
   onDynamicImportProgress(operationId: string) {
-    return this.getImportProgressEmitter(operationId).event;
+    return this.createProgressEvent(this.importProgressEmitters, operationId);
   }
 
   /**
@@ -1482,55 +2002,64 @@ export class ConversationShareService implements IConversationShareService {
     };
   }
 
+  /**
+   * 将分享导入有效落点。同一有效落点、分享码和项目的已完成或进行中请求复用同一结果；
+   * 首选目录被残留、用户文件或链接占用时保留现场并改用独立目录。失败只清理本次独占目录，
+   * `createSession` 提交后不再删除已引用文件。
+   */
   async importShare(
     input: ImportConversationShareInput,
     operationId: string,
   ): Promise<ImportConversationShareResult> {
-    await this.completedImportsLoaded;
-    const target = this.resolveImportTarget(input);
-    const workspaceKey = workspaceKeyOf(target.workspacePath, target.workspaceIdentity);
-    const workspaceKeyedShare = importDedupeKey(input.shareCode, workspaceKey, target.projectId);
-    const key = `${workspaceKeyedShare}\u0000${input.clientRequestId}`;
-    const completed =
-      this.completedImports.get(key) ?? this.completedImportsByWorkspace.get(workspaceKeyedShare);
-    if (completed) {
-      this.logger.info(undefined, "conversation share import reused", {
-        operationId,
-        phase: "complete",
-      });
-      return { ...completed, reused: true };
+    try {
+      await this.completedImportsLoaded;
+      const target = this.resolveImportTarget(input);
+      const workspaceKey = workspaceKeyOf(target.workspacePath, target.workspaceIdentity);
+      const workspaceKeyedShare = importDedupeKey(input.shareCode, workspaceKey, target.projectId);
+      const key = `${workspaceKeyedShare}\u0000${input.clientRequestId}`;
+      const completed =
+        this.completedImports.get(key) ?? this.completedImportsByWorkspace.get(workspaceKeyedShare);
+      if (completed) {
+        this.logger.info(undefined, "conversation share import reused", {
+          operationId,
+          phase: "complete",
+        });
+        return { ...completed, reused: true };
+      }
+      const inFlight =
+        this.inFlightImports.get(key) ?? this.inFlightImportsByWorkspace.get(workspaceKeyedShare);
+      if (inFlight) {
+        return await inFlight;
+      }
+      const promise = this.importShareInternal(input, operationId)
+        .then((result) => {
+          this.completedImports.set(key, result);
+          this.completedImportsByWorkspace.set(workspaceKeyedShare, result);
+          return this.persistCompletedImportIndex()
+            .catch(() => undefined)
+            .then(() => result);
+        })
+        .finally(() => {
+          this.inFlightImports.delete(key);
+        });
+      this.inFlightImports.set(key, promise);
+      this.inFlightImportsByWorkspace.set(workspaceKeyedShare, promise);
+      void promise.then(
+        () => {
+          if (this.inFlightImportsByWorkspace.get(workspaceKeyedShare) === promise) {
+            this.inFlightImportsByWorkspace.delete(workspaceKeyedShare);
+          }
+        },
+        () => {
+          if (this.inFlightImportsByWorkspace.get(workspaceKeyedShare) === promise) {
+            this.inFlightImportsByWorkspace.delete(workspaceKeyedShare);
+          }
+        },
+      );
+      return await promise;
+    } finally {
+      this.disposeProgressEmitter(this.importProgressEmitters, operationId);
     }
-    const inFlight =
-      this.inFlightImports.get(key) ?? this.inFlightImportsByWorkspace.get(workspaceKeyedShare);
-    if (inFlight) {
-      return inFlight;
-    }
-    const promise = this.importShareInternal(input, operationId)
-      .then((result) => {
-        this.completedImports.set(key, result);
-        this.completedImportsByWorkspace.set(workspaceKeyedShare, result);
-        return this.persistCompletedImportIndex()
-          .catch(() => undefined)
-          .then(() => result);
-      })
-      .finally(() => {
-        this.inFlightImports.delete(key);
-      });
-    this.inFlightImports.set(key, promise);
-    this.inFlightImportsByWorkspace.set(workspaceKeyedShare, promise);
-    void promise.then(
-      () => {
-        if (this.inFlightImportsByWorkspace.get(workspaceKeyedShare) === promise) {
-          this.inFlightImportsByWorkspace.delete(workspaceKeyedShare);
-        }
-      },
-      () => {
-        if (this.inFlightImportsByWorkspace.get(workspaceKeyedShare) === promise) {
-          this.inFlightImportsByWorkspace.delete(workspaceKeyedShare);
-        }
-      },
-    );
-    return promise;
   }
 
   private async importShareInternal(
@@ -1552,14 +2081,9 @@ export class ConversationShareService implements IConversationShareService {
     const projectSuffix = projectId
       ? `-project-${createHash("sha256").update(projectId).digest("hex")}`
       : "";
-    const importRoot = join(
-      shareRoot,
-      `${sanitizeFileSegment(continuation.share.share_id)}${projectSuffix}`,
-    );
-    const markerPath = join(importRoot, ".tcode-share-import.json");
-    const stagingPath = join(importRoot, ".share-import-staging");
-    const finalArtifactsPath = join(importRoot, "shared-artifacts");
-    const conversationPath = join(importRoot, "shared-conversation.json");
+    const shareDirSegment = sanitizePathSegment(continuation.share.share_id, "share");
+    const preferredImportDirName = `${shareDirSegment}${projectSuffix}`;
+    const preferredImportRoot = join(shareRoot, preferredImportDirName);
     const importId = randomUUID();
     const contextId = `shared-context-${randomUUID()}`;
     const sessionId = `share-import-${randomUUID()}`;
@@ -1567,28 +2091,44 @@ export class ConversationShareService implements IConversationShareService {
     // sharedContextImportV2StateSchema 只接受规范的 /cn/share/<code>；durable 记录也不该
     // 存随界面语言变化的值（用户之后切语言，存的就错了）。本地化只在展示时做。
     const shareUrl = `${this.shareWebUrl}/${encodeURIComponent(input.shareCode)}`;
-    await mkdir(shareRoot, { recursive: true });
+    await ensureShareRootDirectory(shareRoot);
     await ensureShareRootGitIgnore(shareRoot, this.logger);
+
+    let preferredRootStat: Stats | undefined;
     try {
-      const existingMarker = JSON.parse(await readFile(markerPath, "utf8")) as Record<
-        string,
-        unknown
-      >;
+      preferredRootStat = await lstat(preferredImportRoot);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    if (preferredRootStat?.isDirectory() && !preferredRootStat.isSymbolicLink()) {
+      let existingMarker: Record<string, unknown> | undefined;
+      try {
+        const preferredMarkerPath = join(preferredImportRoot, ".tcode-share-import.json");
+        const markerStat = await lstat(preferredMarkerPath);
+        if (markerStat.isFile() && !markerStat.isSymbolicLink()) {
+          const parsed: unknown = JSON.parse(await readFile(preferredMarkerPath, "utf8"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            existingMarker = parsed as Record<string, unknown>;
+          }
+        }
+      } catch {
+        // 标记缺失、损坏、不可读或不是普通文件时只视为不可复用占用；原目录保持不变。
+      }
+      const existingSessionId = existingMarker?.sessionId;
       if (
+        existingMarker &&
         existingMarker.shareCode === input.shareCode &&
         (existingMarker.projectId ?? null) === (projectId ?? null) &&
-        typeof existingMarker.sessionId === "string" &&
-        existingMarker.sessionId.startsWith("share-import-")
+        typeof existingSessionId === "string" &&
+        existingSessionId.startsWith("share-import-")
       ) {
         const sessions = await this.tcodeSessionService.listSessions({
           workspacePath,
-          sessionIds: [existingMarker.sessionId],
+          sessionIds: [existingSessionId],
           includeArchived: true,
           limit: 1,
         });
-        const existingSession = sessions.find(
-          (item) => item.sessionId === existingMarker.sessionId,
-        );
+        const existingSession = sessions.find((item) => item.sessionId === existingSessionId);
         if (
           existingSession &&
           typeof existingMarker.contextId === "string" &&
@@ -1605,23 +2145,22 @@ export class ConversationShareService implements IConversationShareService {
             reused: true,
           };
         }
-        await rm(importRoot, { recursive: true, force: true });
       }
-    } catch {
-      // 没有 marker 或 marker 不完整时继续创建；非本次 share 的目录不会被删除。
     }
+
+    // 落盘目录与记录的相对路径共用同一实际目录名，避免项目后缀只出现在实际目录里。
+    // 首选目录被残留、用户文件或目录链接占用时保留现场，改用独立目录继续导入。
+    const { importDirName, importRoot } = await createImportDirectory(
+      shareRoot,
+      preferredImportDirName,
+    );
+    const markerPath = join(importRoot, ".tcode-share-import.json");
+    const stagingPath = join(importRoot, ".share-import-staging");
+    const finalArtifactsPath = join(importRoot, "shared-artifacts");
+    const conversationPath = join(importRoot, "shared-conversation.json");
     // 语义是「失败时是否还允许删 importRoot」，不是「我创建了它」：session 一旦提交
     // 就必须解除武装（见下方 createSession 之后）。
-    let importRootCleanupArmed = false;
-    try {
-      await mkdir(importRoot);
-      importRootCleanupArmed = true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-        throwServiceError("unknown", "Conversation share import is already in progress");
-      }
-      throw error;
-    }
+    let importRootCleanupArmed = true;
     try {
       await writeFile(
         markerPath,
@@ -1674,6 +2213,29 @@ export class ConversationShareService implements IConversationShareService {
         "utf8",
       );
       for (const artifact of continuation.artifacts) {
+        const artifactIssue = (
+          code: ConversationShareFailureIssue["code"],
+          extra?: { actual?: number; limit?: number },
+        ): ConversationShareFailureIssue => ({
+          code,
+          scope: "artifact",
+          artifactDisplayName: artifact.display_name,
+          artifactType: artifact.artifact_type,
+          extension: artifact.extension,
+          mimeType: artifact.mime_type,
+          phase: "downloading",
+          ...(extra?.actual === undefined ? {} : { actual: extra.actual }),
+          ...(extra?.limit === undefined ? {} : { limit: extra.limit }),
+        });
+        // manifest 由发布者提供，服务端只按声明字段放行；落盘类型必须由本端白名单裁决。
+        const format = resolveImportableArtifactFormat(artifact);
+        if (!format) {
+          throw new ConversationShareServiceError(
+            "invalid_contract",
+            "Conversation artifact type is not importable",
+            { issues: [artifactIssue("artifact_type_rejected")] },
+          );
+        }
         const { bytes, responseMimeType } = await this.downloadArtifactBytes(artifact);
         const sha256 = createHash("sha256").update(bytes).digest("hex");
         if (bytes.byteLength !== artifact.size_bytes || sha256 !== artifact.sha256) {
@@ -1682,17 +2244,10 @@ export class ConversationShareService implements IConversationShareService {
             "Conversation artifact integrity check failed",
             {
               issues: [
-                {
-                  code: "artifact_changed",
-                  scope: "artifact",
-                  artifactDisplayName: artifact.display_name,
-                  artifactType: artifact.artifact_type,
-                  extension: artifact.extension,
-                  mimeType: artifact.mime_type,
+                artifactIssue("artifact_changed", {
                   actual: bytes.byteLength,
                   limit: artifact.size_bytes,
-                  phase: "downloading",
-                },
+                }),
               ],
             },
           );
@@ -1715,15 +2270,37 @@ export class ConversationShareService implements IConversationShareService {
             responseMimeType,
           });
         }
+        if (!importedArtifactContentMatches(format.artifactType, format.extension, bytes)) {
+          throw new ConversationShareServiceError(
+            "invalid_contract",
+            "Conversation artifact content does not match its declared type",
+            { issues: [artifactIssue("artifact_format_mismatch")] },
+          );
+        }
         const fileName = uniqueImportedFileName(
           artifact.display_name,
+          format.extension,
           artifact.artifact_id,
           usedNames,
         );
-        await writeFile(join(stagingPath, fileName), bytes);
+        const filePath = join(stagingPath, fileName);
+        await writeFile(filePath, bytes);
+        // 来源标记是第二道防线：落盘类型与内容已经受控，标记失败不阻断导入但必须留痕。
+        await this.markImportedArtifact(filePath, this.platform).catch((error: unknown) => {
+          const errno =
+            error !== null && typeof error === "object"
+              ? (error as NodeJS.ErrnoException).code
+              : undefined;
+          this.logger.warn(undefined, "conversation share artifact download mark failed", {
+            artifactType: artifact.artifact_type,
+            extension: format.extension,
+            errorName: error instanceof Error ? error.name : "UnknownError",
+            ...(typeof errno === "string" && /^[A-Za-z0-9_-]{1,32}$/u.test(errno) ? { errno } : {}),
+          });
+        });
         installedArtifacts.push({
           artifactId: artifact.artifact_id,
-          workspaceRelativePath: `.tcode-share/${sanitizeFileSegment(continuation.share.share_id)}/shared-artifacts/${fileName}`,
+          workspaceRelativePath: `.tcode-share/${importDirName}/shared-artifacts/${fileName}`,
           displayName: artifact.display_name,
           mimeType: artifact.mime_type,
           sha256: artifact.sha256,
@@ -2008,9 +2585,8 @@ export class ConversationShareService implements IConversationShareService {
   private persistCompletedImportIndex(): Promise<void> {
     // 链条原来不 catch，首个写入失败后 importIndexWriteChain 永久 rejected，
     // 之后每一次 persist 都变成静默 no-op（调用点还 .catch(() => undefined) 吞掉）。
-    // 索引一丢就没有恢复源（marker 在成功时已删），再导入同一 share 会撞 mkdir EEXIST
-    // 而永久报 "already in progress"。修法：存起来的链条始终 resolved，只用来串行化；
-    // 返回值保持可观测，让调用方自己决定是否吞掉本次失败。
+    // 索引一丢就缺少跨重启复用记录，同一 share 会被当作新导入创建新会话。修法：存起来的
+    // 链条始终 resolved，只用来串行化；返回值保持可观测，让调用方自己决定是否吞掉本次失败。
     const run = this.importIndexWriteChain
       .catch(() => undefined)
       .then(() => this.writeCompletedImportIndexOnce());
@@ -2058,6 +2634,11 @@ export class ConversationShareService implements IConversationShareService {
         ...(typeof record?.status === "number" ? { status: record.status } : {}),
         ...(typeof record?.code === "number" ? { code: record.code } : {}),
         ...(typeof record?.requestId === "string" ? { requestId: record.requestId } : {}),
+        ...(record?.rejection &&
+        typeof record.rejection === "object" &&
+        typeof (record.rejection as { rule?: unknown }).rule === "string"
+          ? { rejectionRule: (record.rejection as { rule: string }).rule }
+          : {}),
         ...(error instanceof ConversationShareClientError && error.details?.clientRequestId
           ? { clientRequestId: error.details.clientRequestId }
           : {}),
@@ -2071,6 +2652,7 @@ export class ConversationShareService implements IConversationShareService {
       throw error;
     } finally {
       this.publishPhases.delete(operationId);
+      this.disposeProgressEmitter(this.progressEmitters, operationId);
     }
   }
 
@@ -2098,7 +2680,7 @@ export class ConversationShareService implements IConversationShareService {
         totalArtifacts,
         ...(warnings ? { warningCount: warnings.issueCount } : {}),
       });
-      this.getProgressEmitter(operationId).fire({
+      this.emitProgress(this.progressEmitters, operationId, {
         operationId,
         phase,
         completedArtifacts,
@@ -2155,18 +2737,12 @@ export class ConversationShareService implements IConversationShareService {
       capturedAt: this.now(),
     });
     if (!supportsConversationShareContent(capabilities, "tool-presentation")) {
-      for (const row of selected.rows) {
-        if (
-          row.kind === "toolCall" &&
-          (projectShareToolDisplay(row.output?.display) || row.display?.kind === "node_repl_images")
-        )
-          inlineImages.warnings.push({
-            code: "content_unavailable",
-            scope: "turn",
-            productTurnId: row.productTurnId,
-            rowId: row.rowId,
-          });
-      }
+      inlineImages.warnings.push(
+        ...collectLegacyToolPresentationWarnings(
+          selected.rows,
+          turnOrdinalByProductTurn(conversation.rows),
+        ),
+      );
     }
     const selectedRows = workflowSnapshot.rows;
     const contentWarnings: ConversationShareFailureIssue[] = workflowSnapshot.drafts.flatMap(
@@ -2250,11 +2826,6 @@ export class ConversationShareService implements IConversationShareService {
     if (artifactSnapshot.warnings.length > 0) {
       publishWarnings.push(...artifactSnapshot.warnings);
     }
-    if (publishWarnings.length > 0) {
-      // 非阻断：正文引用的文件或用户输入附件无法物化时，发布照常继续，但要让分享者
-      // 知道哪些真实文件没有进入链接；内部 marker 已移除，内嵌图片已转换为 artifact。
-      report("collecting", 0, 0, sanitizeConversationShareIssues(publishWarnings));
-    }
     const publicProjection = buildConversationSharePublicProjection({
       rows: artifactSnapshot.rows,
       selectedProductTurnIds: selected.productTurnIds,
@@ -2266,6 +2837,20 @@ export class ConversationShareService implements IConversationShareService {
         ? { contentDrafts: workflowSnapshot.drafts }
         : {}),
     });
+    if (publicProjection.omittedToolPresentationCount) {
+      // 工具块数取决于整次选择（含工作流块），只有最终投影能给出准确值，所以只在发布时提示。
+      publishWarnings.push({
+        code: "tool_presentation_limit",
+        scope: "conversation",
+        actual: publicProjection.omittedToolPresentationCount,
+        limit: SHARE_CONTENT_LIMITS.blocks,
+      });
+    }
+    if (publishWarnings.length > 0) {
+      // 非阻断：正文引用的文件或用户输入附件无法物化时，发布照常继续，但要让分享者
+      // 知道哪些真实文件没有进入链接；内部 marker 已移除，内嵌图片已转换为 artifact。
+      report("collecting", 0, 0, sanitizeConversationShareIssues(publishWarnings));
+    }
     this.validateArtifactManifest(capabilities, publicProjection.artifacts);
     if (publicProjection.rows.length > capabilities.max_rows) {
       throw new ConversationShareServiceError(
@@ -2319,18 +2904,34 @@ export class ConversationShareService implements IConversationShareService {
       );
     }
 
+    const rejectionContext: Omit<ConversationShareRejectionContext, "phase"> = {
+      artifacts: publicProjection.artifacts.map((artifact) => artifact.descriptor),
+      rows: publicProjection.rows,
+      // 公开轮次 ID 按 selected.productTurnIds 的顺序分配，两组下标一一对应。
+      localProductTurnIdByPublicId: new Map(
+        publicProjection.selectedProductTurnIds.map((publicId, index) => [
+          publicId,
+          selected.productTurnIds[index]!,
+        ]),
+      ),
+      turnOrdinalByProductTurnId: turnOrdinalByProductTurn(conversation.rows),
+    };
     const payloadSha256 = sha256ConversationShareJson(confirmRequest);
-    const preparation = await this.client.createPreparation({
-      client_request_id: input.clientRequestId,
-      title: input.title.trim(),
-      schema_version: 1,
-      access_mode: input.accessMode,
-      ...(input.ttlMs === undefined ? {} : { ttl_ms: input.ttlMs }),
-      // 来源会话只用于设备管理列表的「跳转对话」；超出服务端列宽时不发送，不能让它阻断发布。
-      ...sourceSessionIdOf(input.sessionId),
-      payload_sha256: payloadSha256,
-      artifact_count: publicProjection.artifacts.length,
-    });
+    const preparation = await this.client
+      .createPreparation({
+        client_request_id: input.clientRequestId,
+        title: input.title.trim(),
+        schema_version: 1,
+        access_mode: input.accessMode,
+        ...(input.ttlMs === undefined ? {} : { ttl_ms: input.ttlMs }),
+        // 来源会话只用于设备管理列表的「跳转对话」；超出服务端列宽时不发送，不能让它阻断发布。
+        ...sourceSessionIdOf(input.sessionId),
+        payload_sha256: payloadSha256,
+        artifact_count: publicProjection.artifacts.length,
+      })
+      .catch((error: unknown) => {
+        throw attachServerRejectionContext(error, { ...rejectionContext, phase: "collecting" });
+      });
     if (preparation.status === "confirmed") {
       report("complete", publicProjection.artifacts.length, publicProjection.artifacts.length);
       return localizePublishedShare(preparation.share, input.locale);
@@ -2345,13 +2946,21 @@ export class ConversationShareService implements IConversationShareService {
           "Conversation artifact bytes are missing from the publication snapshot",
         );
       }
-      const upload = await this.client.uploadArtifact(
-        preparation.preparation_id,
-        artifact.descriptor,
-        new Blob([Uint8Array.from(bytes).buffer], {
-          type: artifact.descriptor.mime_type,
-        }),
-      );
+      const upload = await this.client
+        .uploadArtifact(
+          preparation.preparation_id,
+          artifact.descriptor,
+          new Blob([Uint8Array.from(bytes).buffer], {
+            type: artifact.descriptor.mime_type,
+          }),
+        )
+        .catch((error: unknown) => {
+          throw attachServerRejectionContext(error, {
+            ...rejectionContext,
+            phase: "uploading",
+            uploadingArtifactId: artifact.descriptor.artifact_id,
+          });
+        });
       if (
         upload.artifact_id !== artifact.descriptor.artifact_id ||
         upload.size_bytes !== artifact.descriptor.size_bytes ||
@@ -2380,37 +2989,57 @@ export class ConversationShareService implements IConversationShareService {
       report("uploading", uploadedArtifacts, publicProjection.artifacts.length);
     }
     report("checking", uploadedArtifacts, publicProjection.artifacts.length);
-    const share = await this.confirmUntilReady(preparation.preparation_id, confirmRequest);
+    const share = await this.confirmUntilReady(preparation.preparation_id, confirmRequest).catch(
+      (error: unknown) => {
+        throw attachServerRejectionContext(error, { ...rejectionContext, phase: "checking" });
+      },
+    );
     report("complete", uploadedArtifacts, publicProjection.artifacts.length);
     // 服务端目前不接收 locale，只能把下发的链接改写到界面语言对应的站点；
     // localizeConversationShareUrl 只认已知分享路径形状，其它形状原样保留。
     return localizePublishedShare(share, input.locale);
   }
 
-  private getProgressEmitter(operationId: string): Emitter<ConversationSharePublishProgress> {
-    const existing = this.progressEmitters.get(operationId);
-    if (existing) return existing;
-    const emitter = new Emitter<ConversationSharePublishProgress>({
-      onDidRemoveLastListener: () => {
-        this.progressEmitters.delete(operationId);
-        emitter.dispose();
-      },
-    });
-    this.progressEmitters.set(operationId, emitter);
-    return emitter;
+  /**
+   * 创建按需登记的动态进度事件。
+   *
+   * 返回事件函数时不写入 Map；首次监听才创建 Emitter，最后一个监听解除时移除并释放。
+   * 解除回调按 Emitter 实例身份删除，避免旧订阅迟到的解除误删同 operationId 的新实例。
+   */
+  private createProgressEvent<T>(emitters: Map<string, Emitter<T>>, operationId: string): Event<T> {
+    return (listener) => {
+      let emitter = emitters.get(operationId);
+      if (!emitter) {
+        const created = new Emitter<T>({
+          onDidRemoveLastListener: () => {
+            if (emitters.get(operationId) === created) {
+              emitters.delete(operationId);
+            }
+            created.dispose();
+          },
+        });
+        emitters.set(operationId, created);
+        emitter = created;
+      }
+      return emitter.event(listener);
+    };
   }
 
-  private getImportProgressEmitter(operationId: string): Emitter<ConversationShareImportProgress> {
-    const existing = this.importProgressEmitters.get(operationId);
-    if (existing) return existing;
-    const emitter = new Emitter<ConversationShareImportProgress>({
-      onDidRemoveLastListener: () => {
-        this.importProgressEmitters.delete(operationId);
-        emitter.dispose();
-      },
-    });
-    this.importProgressEmitters.set(operationId, emitter);
-    return emitter;
+  /** 只向当前订阅者发送进度；无订阅者时丢弃，不创建空 Emitter。 */
+  private emitProgress<T>(
+    emitters: ReadonlyMap<string, Emitter<T>>,
+    operationId: string,
+    progress: T,
+  ): void {
+    emitters.get(operationId)?.fire(progress);
+  }
+
+  /** 操作结算或提前结束时移除进度事件，并释放仍挂在该实例上的监听。 */
+  private disposeProgressEmitter<T>(emitters: Map<string, Emitter<T>>, operationId: string): void {
+    const emitter = emitters.get(operationId);
+    if (!emitter) return;
+    emitters.delete(operationId);
+    emitter.dispose();
   }
 
   private reportImportProgress(
@@ -2419,7 +3048,7 @@ export class ConversationShareService implements IConversationShareService {
     completedArtifacts: number,
     totalArtifacts: number,
   ) {
-    this.getImportProgressEmitter(operationId).fire({
+    this.emitProgress(this.importProgressEmitters, operationId, {
       operationId,
       phase,
       completedArtifacts,
@@ -2430,8 +3059,8 @@ export class ConversationShareService implements IConversationShareService {
   private async cleanupAbandonedImports(): Promise<void> {
     if (!this.tcodeSessionService) return;
     await this.completedImportsLoaded;
-    // 只扫描默认 conversation workspace 的 import-owned 子目录；其它 workspace 的 marker
-    // 在下一次带 target 的导入请求中处理，避免启动期枚举并触碰用户项目目录。
+    // 只扫描默认 conversation workspace 的 import-owned 子目录，避免启动期枚举并触碰用户项目
+    // 目录；其它 workspace 在下一次带 target 的导入请求中只读检查确定性目录的可复用 marker。
     const shareRoot = join(this.conversationWorkspaceRoot, ".tcode-share");
     const imports = await readdir(shareRoot, { withFileTypes: true }).catch(() => []);
     for (const entry of imports) {

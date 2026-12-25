@@ -1,3 +1,41 @@
+import {
+  isTextLikeAttachmentFile,
+  resolveAttachmentSidePanePreviewKind,
+  type AttachmentSidePanePreviewKind,
+  type AttachmentSourceKind,
+} from "@tcode/shared";
+import type { IntlInstance } from "@/i18n/IntlProvider.js";
+
+/** 草稿、队列和历史记录共用来源文案。旧记录没有条数时，调用方继续显示原文件名。 */
+export function formatAttachmentSourceLabel(
+  attachment: { sourceKind?: AttachmentSourceKind; messageCount?: number },
+  intl: IntlInstance,
+): string | undefined {
+  if (attachment.sourceKind === "clipboard-text") {
+    return intl.formatMessage({ id: "chat.attachments.clipboardText" });
+  }
+  if (attachment.sourceKind === "topic-history" && attachment.messageCount !== undefined) {
+    return intl.formatMessage(
+      { id: "chat.attachments.topicHistory" },
+      { count: attachment.messageCount },
+    );
+  }
+  return undefined;
+}
+
+/** 重新编辑时可能只恢复文件引用。缺少原始行数时省略描述，避免把未知值显示成零行。 */
+export function formatClipboardTextDescription(
+  lineCount: number | undefined,
+  locale: string,
+  intl: IntlInstance,
+): string | undefined {
+  if (lineCount === undefined) return undefined;
+  return intl.formatMessage(
+    { id: "chat.attachments.clipboardText.description" },
+    { lineCount: lineCount.toLocaleString(locale) },
+  );
+}
+
 const SPREADSHEET_CLIPBOARD_HTML_PATTERN =
   /(?:<table\b|urn:schemas-microsoft-com:office:excel|\bExcel\.Sheet\b|\bMicrosoft\s+Excel\b|\bmso-(?:number-format|displayed-decimal-separator)\b)/iu;
 
@@ -65,17 +103,30 @@ export function inferAttachmentMimeType(filename: string): string {
 }
 
 export function isTextLikeAttachment(attachment: { filename: string; mimeType: string }): boolean {
-  const mimeType = attachment.mimeType || inferAttachmentMimeType(attachment.filename);
-  if (mimeType.startsWith("text/")) {
-    return true;
-  }
-
-  return /\.(cjs|conf|cpp|cs|css|csv|go|h|hpp|html|ini|java|js|json|jsx|log|md|mjs|py|rs|sh|sql|toml|ts|tsx|txt|xml|yaml|yml)$/iu.test(
+  return isTextLikeAttachmentFile(
     attachment.filename,
+    attachment.mimeType || inferAttachmentMimeType(attachment.filename),
   );
 }
 
 export function formatAttachmentSize(sizeBytes: number): string {
   const mib = sizeBytes / (1024 * 1024);
   return mib >= 1 ? `${mib.toFixed(mib >= 10 ? 0 : 1)} MB` : `${Math.ceil(sizeBytes / 1024)} KB`;
+}
+
+export type AttachmentPreviewKind = AttachmentSidePanePreviewKind;
+
+/**
+ * 附件预览落点（docs/ui/chat-file-attachments.md「附件预览落点」）：右侧文件预览能显示的格式
+ * 返回对应类型；图片走大图预览，其它文件（zip 等）不可预览，均返回 null。
+ * 判定与 Agent `attachment/read` 授权共用 @tcode/shared 的同一份规则。
+ */
+export function resolveAttachmentPreviewKind(attachment: {
+  filename: string;
+  mimeType: string;
+}): AttachmentPreviewKind | null {
+  return resolveAttachmentSidePanePreviewKind(
+    attachment.filename,
+    attachment.mimeType || inferAttachmentMimeType(attachment.filename),
+  );
 }

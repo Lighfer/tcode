@@ -3,11 +3,12 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "../scripts/official-content-plugin-assets.mjs";
 import { OFFICIAL_RUNTIME_PLUGIN_ASSETS } from "../scripts/official-runtime-plugin-assets.mjs";
+import { stageOfficialContentPlugins } from "../scripts/stage-agent-bundle.mjs";
 import {
   keyringPlatformPackage,
   stageCredentialKeyring,
@@ -19,8 +20,29 @@ const desktopRoot = resolve(import.meta.dirname, "..");
 const repoRoot = resolve(desktopRoot, "../..");
 const prepareBundleScriptPath = resolve(desktopRoot, "scripts/prepare-agent-node-bundle.mjs");
 const stageBundleScriptPath = resolve(desktopRoot, "scripts/stage-agent-bundle.mjs");
+const OFFICE_VIEWER_SKILLS = [
+  ["documents", "docx-viewer"],
+  ["pdf", "pdf-viewer"],
+  ["presentations", "pptx-viewer"],
+  ["spreadsheets", "xlsx-viewer"],
+] as const;
+const OFFICE_INVOCATION_PATHS = [
+  "scripts/tcode_libreoffice.py",
+  "scripts/libreoffice-profile/user/registrymodifications.xcu",
+  "scripts/libreoffice-profile/user/basic/script.xlc",
+  "scripts/libreoffice-profile/user/basic/dialog.xlc",
+  "scripts/libreoffice-profile/user/basic/Standard/script.xlb",
+  "scripts/libreoffice-profile/user/basic/Standard/dialog.xlb",
+  "scripts/libreoffice-profile/user/basic/Standard/TCode.xba",
+] as const;
+type OfficialAssetFixture = {
+  relativePath: string;
+  stagedPath: string;
+  requiredSeedPaths?: readonly string[];
+  requiredRuntimePaths?: readonly string[];
+};
 
-test("design-plugin 0.7.2 与 node-repl-host build-identity 清单已纳入固定资产与打包白名单", async () => {
+test("design-plugin 0.8.0 与 node-repl-host build-identity 清单已纳入固定资产与打包白名单", async () => {
   const designPlugin = OFFICIAL_CONTENT_PLUGIN_ASSETS.find(
     (entry) => entry.packageName === "@tcode/design-plugin",
   );
@@ -28,7 +50,7 @@ test("design-plugin 0.7.2 与 node-repl-host build-identity 清单已纳入固�
   assert.equal(designPlugin.stagedPath, "packages/design-plugin");
   assert.ok(designPlugin.requiredSeedPaths.includes(".tcode-plugin/plugin.json"));
   assert.ok(designPlugin.requiredSeedPaths.includes(".claude-plugin/plugin.json"));
-  assert.equal(designPlugin.requiredSeedPaths.length, 17);
+  assert.equal(designPlugin.requiredSeedPaths.length, 23);
 
   const designManifest = JSON.parse(
     await readFile(
@@ -36,7 +58,7 @@ test("design-plugin 0.7.2 与 node-repl-host build-identity 清单已纳入固�
       "utf8",
     ),
   ) as { version?: string };
-  assert.equal(designManifest.version, "0.7.2");
+  assert.equal(designManifest.version, "0.8.0");
 
   for (const relPath of designPlugin.requiredSeedPaths) {
     assert.ok(
@@ -57,6 +79,102 @@ test("design-plugin 0.7.2 与 node-repl-host build-identity 清单已纳入固�
   assert.match(prepareSource, /"\.claude-plugin"/);
   assert.match(stageSource, /"\.claude-plugin"/);
   assert.equal(/\b"test"\b/.test(stageSource), false);
+});
+
+test("Browser Use 扩展文档、Android 环境说明与四个 Office 查看器技能纳入桌面和远端固定清单", async () => {
+  const browserUse = OFFICIAL_RUNTIME_PLUGIN_ASSETS.find(
+    (entry) => entry.packageName === "@tcode/browser-use-plugin",
+  );
+  assert.ok(browserUse);
+  assert.ok(browserUse.requiredRuntimePaths.includes("docs/chrome-extension.md"));
+  assert.ok(
+    existsSync(
+      resolve(repoRoot, ...browserUse.relativePath.split("/"), "docs", "chrome-extension.md"),
+    ),
+  );
+
+  const android = OFFICIAL_CONTENT_PLUGIN_ASSETS.find(
+    (entry) => entry.packageName === "@tcode/android-emulator-plugin",
+  );
+  assert.ok(android);
+  assert.ok(android.requiredSeedPaths.includes("skills/android-dev/INSTALL_ENVIRONMENT.md"));
+
+  for (const [name, viewer] of OFFICE_VIEWER_SKILLS) {
+    const entry = OFFICIAL_CONTENT_PLUGIN_ASSETS.find(
+      (candidate) => candidate.packageName === `@tcode/${name}-plugin`,
+    );
+    assert.ok(entry);
+    const format = viewer.replace(/-viewer$/u, "");
+    for (const requiredPath of [
+      `skills/${viewer}/SKILL.md`,
+      `skills/${format}/env_setup/setup.md`,
+      ...OFFICE_INVOCATION_PATHS,
+    ]) {
+      assert.ok(entry.requiredSeedPaths.includes(requiredPath), `${name} 缺少 ${requiredPath}`);
+    }
+  }
+});
+
+test("桌面与远端暂存会复制 Browser Use 扩展文档、Android 环境说明和四个 Office 查看器技能", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "tcode-official-plugin-stage-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const fixtureRoot = join(directory, "repo");
+  const glmDir = join(directory, "glm");
+
+  for (const plugin of [
+    ...OFFICIAL_RUNTIME_PLUGIN_ASSETS,
+    ...OFFICIAL_CONTENT_PLUGIN_ASSETS,
+  ] as readonly OfficialAssetFixture[]) {
+    await writePluginFixtureFile(
+      fixtureRoot,
+      `${plugin.relativePath}/.tcode-plugin/plugin.json`,
+      "{}",
+    );
+    for (const relativePath of [
+      ...(plugin.requiredSeedPaths ?? []),
+      ...(plugin.requiredRuntimePaths ?? []),
+    ]) {
+      await writePluginFixtureFile(
+        fixtureRoot,
+        `${plugin.relativePath}/${relativePath}`,
+        `fixture:${plugin.stagedPath}/${relativePath}`,
+      );
+    }
+  }
+
+  stageOfficialContentPlugins({ glmDir, repoRoot: fixtureRoot, log: () => {} });
+  const expectedCopies = [
+    ["packages/browser-use-plugin", "docs/chrome-extension.md"],
+    ["packages/android-emulator-plugin", "skills/android-dev/INSTALL_ENVIRONMENT.md"],
+    ...OFFICE_VIEWER_SKILLS.flatMap(([name, viewer]) => {
+      const stagedPath = `packages/${name}-plugin`;
+      const format = viewer.replace(/-viewer$/u, "");
+      return [
+        [stagedPath, `skills/${viewer}/SKILL.md`] as const,
+        [stagedPath, `skills/${format}/env_setup/setup.md`] as const,
+        ...OFFICE_INVOCATION_PATHS.map((relativePath) => [stagedPath, relativePath] as const),
+      ];
+    }),
+  ] as const;
+  for (const [stagedPath, relativePath] of expectedCopies) {
+    assert.equal(
+      await readFile(resolve(glmDir, ...stagedPath.split("/"), ...relativePath.split("/")), "utf8"),
+      `fixture:${stagedPath}/${relativePath}`,
+    );
+  }
+
+  await rm(
+    resolve(fixtureRoot, "apps/tcode-cli/packages/browser-use-plugin/docs/chrome-extension.md"),
+  );
+  assert.throws(
+    () =>
+      stageOfficialContentPlugins({
+        glmDir: join(directory, "glm-missing"),
+        repoRoot: fixtureRoot,
+        log: () => {},
+      }),
+    /missing staged plugin file.*chrome-extension\.md/u,
+  );
 });
 
 test("electron-builder.config.js 包含 pkijs、@napi-rs/keyring 与 tcode runtime-host", async () => {
@@ -218,3 +336,9 @@ test("electron-builder 配置在产物构建后清理临时生成的 NSIS 目录
   assert.match(source, /afterAllArtifactBuild:\s*\(\)\s*=>\s*\{/);
   assert.match(source, /rmSync\(join\(desktopPackageRoot,\s*"build",\s*"generated"\)/);
 });
+
+async function writePluginFixtureFile(root: string, relativePath: string, content: string) {
+  const filePath = resolve(root, ...relativePath.split("/"));
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFile(filePath, content, "utf8");
+}

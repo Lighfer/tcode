@@ -30,6 +30,7 @@ import {
 } from "./view.js";
 import { useTabStoreApi } from "@/store/TabStoreProvider.js";
 import { useProjectTaskActivity } from "./useProjectTaskActivity.js";
+import { TaskRevealDirectoryContext, useTaskRevealController } from "./task-reveal.js";
 
 const emptyTree = (): ProjectTree => ({ projects: [], tasks: [] });
 const Context = createContext<ProjectDirectoryView | null>(null);
@@ -53,6 +54,7 @@ export function ProjectDirectoryProvider({
   const tabs = useTabStoreApi();
   const [snapshots, setSnapshots] = useState<ProjectSourceSnapshot[]>([]);
   const [editor, setEditor] = useState<{ sourceKey: string; projectId?: string } | null>(null);
+  const taskRevealDirectory = useTaskRevealController();
   const currentSnapshots = useRef(snapshots);
   currentSnapshots.current = snapshots;
   const navigationSequence = useRef(0);
@@ -362,20 +364,22 @@ export function ProjectDirectoryProvider({
     : undefined;
   return (
     <Context.Provider value={value}>
-      {children}
-      {editor && editorSnapshot ? (
-        <ProjectEditorDialog
-          key={JSON.stringify(editor)}
-          source={editorSnapshot.source}
-          project={editorSnapshot.tree.projects.find((item) => item.id === editor.projectId)}
-          online={editorSnapshot.online && !editorSnapshot.error}
-          onClose={() => setEditor(null)}
-          onSaved={async () => {
-            await refresh(editor.sourceKey);
-            await base.broadcastService.send({ channel: PROJECT_TREE_CHANGED, payload: null });
-          }}
-        />
-      ) : null}
+      <TaskRevealDirectoryContext.Provider value={taskRevealDirectory}>
+        {children}
+        {editor && editorSnapshot ? (
+          <ProjectEditorDialog
+            key={JSON.stringify(editor)}
+            source={editorSnapshot.source}
+            project={editorSnapshot.tree.projects.find((item) => item.id === editor.projectId)}
+            online={editorSnapshot.online && !editorSnapshot.error}
+            onClose={() => setEditor(null)}
+            onSaved={async () => {
+              await refresh(editor.sourceKey);
+              await base.broadcastService.send({ channel: PROJECT_TREE_CHANGED, payload: null });
+            }}
+          />
+        ) : null}
+      </TaskRevealDirectoryContext.Provider>
     </Context.Provider>
   );
 }

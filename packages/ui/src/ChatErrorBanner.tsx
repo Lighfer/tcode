@@ -213,7 +213,7 @@ export function ChatErrorBanner({
         data-testid={TID_CHAT_ERROR_BANNER}
         data-error-code={error.code}
         className={cn(
-          "w-full flex flex-wrap items-center gap-2 rounded-xl bg-surface backdrop-blur-md border border-border px-3 py-2",
+          "w-full flex flex-wrap items-center gap-2 rounded-xl bg-surface backdrop-blur-md border-[0.5px] border-border py-2 pl-3 pr-2",
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 text-ui-base text-foreground">
@@ -247,7 +247,7 @@ export function ChatErrorBanner({
           <>
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
               className={actionButtonClassName}
               data-testid={TID_CHAT_ERROR_DETAILS_BUTTON}
@@ -278,15 +278,14 @@ export function ChatErrorBanner({
         {!modelConfigMissing ? (
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => {
               void handleCopyError();
             }}
-            className={cn(actionButtonClassName, "gap-1.5")}
+            className={actionButtonClassName}
             aria-label={intl.formatMessage({ id: "chat.error.copyFull" })}
           >
-            <CopyIcon className="size-3.5" />
             {intl.formatMessage({ id: "chat.error.copyFull" })}
           </Button>
         ) : null}
@@ -296,7 +295,7 @@ export function ChatErrorBanner({
         {!modelConfigMissing ? (
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => showTCodeFeedbackTip(intl)}
             // ChatErrorBanner 这里之前混用了原生 button，导致按钮体系、焦点态和禁用态都绕开了设计系统。
@@ -318,7 +317,7 @@ export function ChatErrorBanner({
         {onDismiss ? (
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
             onClick={onDismiss}
             className={cn(iconButtonClassName)}

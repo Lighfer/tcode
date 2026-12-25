@@ -18,7 +18,8 @@ export interface InheritedWorktreePlacement {
 
 /**
  * worktree 任务的放置：workspace 是项目，cwd 位于受管 worktree 内。
- * 只允许本地、有项目归属、cwd 在 worktree 根内的组合；其他组合说明装配错误，直接拒绝。
+ * 本地与远端 workspaceIdentity 使用同一规则：必须有项目归属、cwd 在 worktree 根内；
+ * 远程身份不表示路径在控制端本地执行，路径仍是该设备文件系统内的绝对路径。
  */
 export function resolveWorktreePlacement(input: {
   task: { workspaceIdentity?: string };
@@ -28,7 +29,6 @@ export function resolveWorktreePlacement(input: {
 }): { cwd: string; worktreeRoot: string } | null {
   if (input.cwd === undefined && input.worktreeRoot === undefined) return null;
   if (!input.cwd || !input.worktreeRoot) throw new Error("project.worktree-placement-incomplete");
-  if (input.task.workspaceIdentity?.trim()) throw new Error("project.worktree-local-only");
   if (!input.projectId) throw new Error("project.worktree-requires-project");
   const relativeCwd = relative(input.worktreeRoot, input.cwd);
   if (relativeCwd.startsWith("..") || isAbsolute(relativeCwd)) {
@@ -166,7 +166,7 @@ export function listTasksByWorktree(
   const isLocalVisible = (identity: unknown) => remoteSingleRoot || !String(identity ?? "").trim();
   const rows = db
     .prepare(
-      "SELECT task_id, workspace_path, workspace_identity, project_id, title, archived FROM tasks WHERE worktree_root=? AND deleted=0 ORDER BY updated_at DESC, task_id",
+      "SELECT task_id, workspace_path, workspace_identity, project_id, title, archived, created_at FROM tasks WHERE worktree_root=? AND deleted=0 ORDER BY created_at, task_id",
     )
     .all(worktreeRoot)
     .filter((row) => isLocalVisible(row.workspace_identity));
@@ -197,6 +197,7 @@ export function listTasksByWorktree(
     projectId: typeof row.project_id === "string" ? row.project_id : null,
     title: String(row.title ?? ""),
     archived: Number(row.archived) === 1,
+    createdAt: Number(row.created_at ?? 0),
   }));
   for (const row of reserved) {
     const dedup = `${String(row.workspace_key)}\0${String(row.task_id)}`;
@@ -210,6 +211,7 @@ export function listTasksByWorktree(
       projectId: typeof row.project_id === "string" ? row.project_id : null,
       title: "",
       archived: false,
+      createdAt: 0,
     });
   }
   return items;

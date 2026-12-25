@@ -65,12 +65,13 @@ export function formatItemError(formatMessage: FormatMessage, error: DataSyncIte
       );
 }
 
-/** 内置智能体模型覆盖行：说明行用 builtInModel，「差异」行的远端模型用 targetModel；没有档位时省略档位。 */
+/** 按来源或目标展示具体模型与可选档位。跟随主模型的条目没有独立模型名。 */
 export function formatModelOverride(
   formatMessage: FormatMessage,
   id: "remoteSync.subagents.builtInModel" | "remoteSync.subagents.targetModel",
   summary: DataSyncModelOverrideSummary,
 ): string {
+  if (summary.inheritParentModel) return formatMessage({ id: `${id}FollowMain` });
   return summary.reasoningLevel
     ? formatMessage(
         { id: `${id}WithReasoning` },

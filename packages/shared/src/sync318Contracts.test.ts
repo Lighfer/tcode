@@ -36,16 +36,43 @@ import {
 } from "./tcode-protocol-v4/index.js";
 import { appSettingsPatchSchema, appSettingsSchema } from "./validationAppSettings.js";
 
-test("五语种代码保留但日文已屏蔽，其余四语种解析与降级字段往返保留", () => {
-  assert.deepEqual(SUPPORTED_LOCALES, ["zh-CN", "en-US", "ja-JP", "ru-RU", "ko-KR"]);
+test("十语种代码保留但日文已屏蔽，其余九语种解析与降级字段往返保留", () => {
+  assert.deepEqual(SUPPORTED_LOCALES, [
+    "zh-CN",
+    "en-US",
+    "ja-JP",
+    "ko-KR",
+    "es-ES",
+    "pt-BR",
+    "ru-RU",
+    "id-ID",
+    "hi-IN",
+    "tr-TR",
+  ]);
   assert.deepEqual(DISABLED_LOCALES, ["ja-JP"]);
-  assert.deepEqual(ENABLED_LOCALES, ["zh-CN", "en-US", "ru-RU", "ko-KR"]);
+  assert.deepEqual(ENABLED_LOCALES, [
+    "zh-CN",
+    "en-US",
+    "ko-KR",
+    "es-ES",
+    "pt-BR",
+    "ru-RU",
+    "id-ID",
+    "hi-IN",
+    "tr-TR",
+  ]);
   assert.equal(isEnabledLocale("ja-JP"), false);
   assert.equal(isEnabledLocale("ru-RU"), true);
   assert.equal(sanitizeLocale("ja-JP"), "en-US");
   assert.equal(resolveLocaleFromLanguageTag("ja-JP"), "en-US");
   assert.equal(resolveLocaleFromLanguageTag("ko"), "ko-KR");
   assert.equal(resolveLocaleFromLanguageTag("ru_RU"), "ru-RU");
+  assert.equal(resolveLocaleFromLanguageTag("es-MX"), "es-ES");
+  assert.equal(resolveLocaleFromLanguageTag("pt-BR"), "pt-BR");
+  assert.equal(resolveLocaleFromLanguageTag("pt-PT"), "en-US");
+  assert.equal(resolveLocaleFromLanguageTag("in-ID"), "id-ID");
+  assert.equal(resolveLocaleFromLanguageTag("hi-IN"), "hi-IN");
+  assert.equal(resolveLocaleFromLanguageTag("tr-TR"), "tr-TR");
   assert.equal(resolveLocaleFromLanguageTag("fr-FR"), "en-US");
   assert.equal(toZhOrEnLocale("ja-JP"), "en-US");
 

@@ -1,19 +1,20 @@
 import type { EditorInfo } from "@tcode/shared";
+import { ChevronDownIcon } from "lucide-react";
 import {
-  ChevronDownIcon,
-  CopyIcon,
-  ExternalLinkIcon,
-  FolderOpenIcon,
-  PanelRightIcon,
-} from "lucide-react";
-import { useCallback, useMemo, useState, type ReactElement, type ReactNode } from "react";
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu.js";
@@ -21,19 +22,19 @@ import {
   ContextMenu,
   ContextMenuTrigger,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
 } from "@/components/ui/context-menu.js";
-import { getFileManagerLabel } from "@/workspace-file-tree/helpers.js";
+import { DefaultFileApplicationLabel, useFileApplications } from "@/file-menu/index.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useFileContextActions } from "@/hooks/useFileContextActions.js";
 import { useWorkspaceOpenInEditorTarget } from "@/hooks/useWorkspaceOpenInEditorTarget.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
-import { persistLastSelectedEditorId, readLastSelectedEditorId } from "@/lib/editorPreference.js";
+import { persistLastSelectedEditorId } from "@/lib/editorPreference.js";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
-import { getWorkspaceFileRelativePath } from "@/workspace-file-tree/model.js";
+import { getFileManagerLabel } from "@/workspace-file-tree/helpers.js";
 import { resolveWorkspaceEditorSelection } from "@/lib/workspaceEditorSelection.js";
 import { logger } from "@/logger.js";
+import { OpenSplitButtonDropdownActions } from "./OpenSplitButtonDropdownActions.js";
+import { OpenSplitButtonContextMenuActions } from "./OpenSplitButtonContextMenuActions.js";
 
 // 导出类型供共用时间线以 import type 引用（构建期擦除，不把 open-with 子树带进公开页 bundle）。
 export type OpenSplitButtonTarget =
@@ -41,6 +42,7 @@ export type OpenSplitButtonTarget =
       type: "website";
       url: string;
       localPath?: string;
+      /** 卡片背后的本机文件（localhost 预览也可能有），只用于在文件管理器中定位，不参与打开。 */
       sourcePath?: string;
       workspacePath?: string;
     }
@@ -58,10 +60,19 @@ interface OpenSplitButtonProps {
   onOpenFileLink?: (target: MessageFileLinkTarget) => void;
   onOpenCodeViewer?: (source: CodeViewerSource) => void;
   hideOpenWithMenu?: boolean;
+  openDefaultOnPrimary?: boolean;
+  /** 预览专属的显示选项，追加在统一文件动作之后，不复制文件操作。 */
+  viewMenuItems?: ReactNode;
   stopPropagation?: boolean;
-  /** 整张卡片复用主按钮动作与可用状态。 */
+  /**
+   * 主按钮动作变化时回报：可用时给出与主按钮点击相同的 handler（引用稳定），不可用或卸载时给 null。
+   * 预览面板的部分显示横条用它复用顶栏「打开」，不另写打开逻辑。
+   */
+  onPrimaryActionChange?: (action: (() => void) | null) => void;
+  /** 整张卡片复用按钮的操作与状态，右键和下拉不会维护两套动作。 */
   renderCard?: (
     button: ReactNode,
+    /** 卡片主体整卡点击复用主按钮的预览动作与可用状态。 */
     actions: { handlePreview: () => void; canPreview: boolean },
   ) => ReactElement;
 }
@@ -72,11 +83,15 @@ export function OpenSplitButton({
   onOpenFileLink,
   onOpenCodeViewer,
   hideOpenWithMenu = false,
+  openDefaultOnPrimary = false,
+  viewMenuItems,
   stopPropagation = false,
+  onPrimaryActionChange,
   renderCard,
 }: OpenSplitButtonProps) {
   const { intl } = useTCodeIntl();
   const platform = usePlatform();
+
   const previewSource = target.type === "file" ? target.previewSource : undefined;
   const matchedOpenContext = useWorkspaceOpenInEditorTarget({
     workspacePath: previewSource?.workspacePath,
@@ -95,36 +110,75 @@ export function OpenSplitButton({
     remoteTarget: openInEditorRemoteTarget,
     workspaceIdentity: previewSource?.workspaceIdentity,
   });
+  const filePath = target.type === "file" ? target.path : target.localPath;
+  const workspacePath =
+    target.type === "file" ? previewSource?.workspacePath : target.workspacePath;
+  const canOpenNative = Boolean(platform.canOpenLocalFiles && !isRemoteSource);
+  // 只有落在本机（或 WSL）的文件产物能定位到所在目录：文件卡用自身路径，file:// HTML 用 localPath，
+  // localhost 预览只有映射到本轮写出的本机 HTML 时才带 sourcePath；纯网址没有文件可找。
   const revealPath = target.type === "file" ? target.path : (target.localPath ?? target.sourcePath);
   const canReveal = Boolean(revealPath && fileActions.canRevealInFileManager({ path: revealPath }));
+  const fileManagerLabel = getFileManagerLabel(intl);
   const handleReveal = () => {
+    // macOS / Windows 定位并选中文件；无系统定位能力时 hook 内部回退为打开所在目录。
     if (revealPath) void fileActions.revealFileInFileManager({ path: revealPath, kind: "file" });
   };
-  const fileManagerLabel = getFileManagerLabel(intl);
+  const fileApplications = useFileApplications(
+    target.type === "file"
+      ? { path: target.path, pathKind: "file", workspaceIdentity: previewSource?.workspaceIdentity }
+      : null,
+    isRemoteSource,
+  );
+  const loadFileApplications = fileApplications.load;
+  const defaultApplication = fileApplications.defaultApplication;
+  const defaultApplicationTitle = intl.formatMessage(
+    {
+      id: defaultApplication ? "fileActions.openInApplication" : "chat.previewCards.openDefaultApp",
+    },
+    defaultApplication ? { application: defaultApplication.name } : undefined,
+  );
+  useEffect(() => {
+    if (openDefaultOnPrimary && canOpenNative) void loadFileApplications();
+  }, [openDefaultOnPrimary, canOpenNative, loadFileApplications]);
+  const editorRequest = useRef(0);
+  const primaryEditorLoadStarted = useRef(false);
   const [editors, setEditors] = useState<EditorInfo[]>([]);
   const [editorsLoaded, setEditorsLoaded] = useState(false);
   const [loadingEditors, setLoadingEditors] = useState(false);
-  const sortedEditors = useMemo(
+  const sortedEditors: Array<EditorInfo & { isDefault?: boolean }> = useMemo(
     () =>
-      isRemoteSource && !openInEditorRemoteTarget
-        ? []
-        : resolveWorkspaceEditorSelection({
-            installedEditors: editors,
-            selectedEditorId: null,
-            remoteTarget: openInEditorRemoteTarget,
-          }).availableEditors,
-    [editors, isRemoteSource, openInEditorRemoteTarget],
+      !isRemoteSource
+        ? fileApplications.apps.map((app) => ({ ...app, iconDataUrl: app.iconDataUrl ?? "" }))
+        : isRemoteSource && !openInEditorRemoteTarget
+          ? []
+          : resolveWorkspaceEditorSelection({
+              installedEditors: editors,
+              selectedEditorId: null,
+              remoteTarget: openInEditorRemoteTarget,
+            }).availableEditors,
+    [editors, isRemoteSource, openInEditorRemoteTarget, fileApplications.apps],
   );
-  const canPreview =
-    target.type === "website"
+  const canPreview = openDefaultOnPrimary
+    ? Boolean(canOpenNative || sortedEditors.length)
+    : target.type === "website"
       ? Boolean(onOpenBrowserUrl)
       : Boolean(onOpenFileLink || onOpenCodeViewer);
-  const selectedEditor = useMemo(() => {
-    const selectedEditorId = readLastSelectedEditorId();
-    return (
-      sortedEditors.find((editor) => editor.id === selectedEditorId) ?? sortedEditors[0] ?? null
-    );
-  }, [sortedEditors]);
+  useEffect(() => {
+    primaryEditorLoadStarted.current = false;
+    setEditors([]);
+    setEditorsLoaded(false);
+    setLoadingEditors(false);
+    // 卡片虚拟行重用时旧目标的异步应用结果不能覆盖新目标。
+    editorRequest.current += 1;
+    return () => {
+      editorRequest.current += 1;
+    };
+  }, [
+    filePath,
+    workspacePath,
+    previewSource?.workspaceIdentity,
+    previewSource?.workspaceRemoteSessionId,
+  ]);
 
   const stopEventPropagation = (event: { stopPropagation: () => void }) => {
     if (stopPropagation) {
@@ -133,25 +187,62 @@ export function OpenSplitButton({
   };
 
   const loadEditors = useCallback(async () => {
-    if (editorsLoaded || loadingEditors || target.type !== "file") {
+    if (target.type !== "file") return;
+    if (!isRemoteSource) {
+      await loadFileApplications();
+      return;
+    }
+    if (editorsLoaded || loadingEditors) {
       return;
     }
 
+    const request = ++editorRequest.current;
     setLoadingEditors(true);
     try {
-      setEditors(await platform.getInstalledEditors());
+      const result = await platform.getInstalledEditors(target.path);
+      if (request !== editorRequest.current) return;
+      setEditors(result);
       setEditorsLoaded(true);
     } catch (error) {
+      if (request !== editorRequest.current) return;
       logger.warn("[OpenSplitButton] 获取第三方打开方式失败", {
         path: target.path,
         error: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      setLoadingEditors(false);
+      if (request === editorRequest.current) setLoadingEditors(false);
     }
-  }, [editorsLoaded, loadingEditors, platform, target]);
+  }, [editorsLoaded, loadingEditors, platform, target, isRemoteSource, loadFileApplications]);
+
+  useEffect(() => {
+    // 远端主按钮也需要提前获取可用编辑器；不能等用户先打开下拉才解除禁用。
+    // 每个来源只自动请求一次，失败后仍可由用户打开菜单重试，避免渲染循环重试。
+    if (
+      openDefaultOnPrimary &&
+      isRemoteSource &&
+      openInEditorRemoteTarget &&
+      !primaryEditorLoadStarted.current &&
+      !editorsLoaded &&
+      !loadingEditors
+    ) {
+      primaryEditorLoadStarted.current = true;
+      void loadEditors();
+    }
+  }, [
+    openDefaultOnPrimary,
+    isRemoteSource,
+    openInEditorRemoteTarget,
+    loadEditors,
+    editorsLoaded,
+    loadingEditors,
+  ]);
 
   const handlePreview = () => {
+    if (openDefaultOnPrimary) {
+      if (canOpenNative) handleOpenDefault();
+      else if (sortedEditors[0]) handleOpenInEditor(sortedEditors[0]);
+      return;
+    }
     if (target.type === "website") {
       onOpenBrowserUrl?.(target.url);
       return;
@@ -178,12 +269,27 @@ export function OpenSplitButton({
     });
   };
 
+  // handlePreview 每次渲染都重建；对外只给一个引用稳定的转发函数，调用时执行最新的 handlePreview。
+  const handlePreviewRef = useRef(handlePreview);
+  handlePreviewRef.current = handlePreview;
+  const invokePrimaryAction = useCallback(() => handlePreviewRef.current(), []);
+  useEffect(() => {
+    if (!onPrimaryActionChange) return;
+    onPrimaryActionChange(canPreview ? invokePrimaryAction : null);
+    return () => onPrimaryActionChange(null);
+  }, [canPreview, invokePrimaryAction, onPrimaryActionChange]);
+
   const handleOpenInEditor = (editor: EditorInfo) => {
     if (target.type !== "file") {
       return;
     }
 
+    if (!isRemoteSource) {
+      void fileApplications.open({ ...editor, isDefault: false });
+      return;
+    }
     persistLastSelectedEditorId(editor.id);
+    // 返回失败和 IPC 拒绝都必须有可见反馈，不能只写日志后静默结束。
     void platform
       .openInEditor(editor.id, target.path, {
         pathKind: "file",
@@ -191,15 +297,15 @@ export function OpenSplitButton({
         workspaceIdentity: target.previewSource?.workspaceIdentity,
       })
       .then((result) => {
-        if (result.success) {
-          return;
-        }
-
+        if (!result.success) throw new Error(result.error ?? "unknown-error");
+      })
+      .catch((error: unknown) => {
         logger.warn("[OpenSplitButton] 第三方 App 打开文件失败", {
           editorId: editor.id,
           path: target.path,
-          error: result.error ?? "unknown-error",
+          error: error instanceof Error ? error.message : String(error),
         });
+        toast(intl.formatMessage({ id: "chat.previewCards.openFileFailed" }));
       });
   };
 
@@ -225,83 +331,11 @@ export function OpenSplitButton({
       .catch(reportFailure);
   };
 
-  const wrapCard = (button: ReactNode) => {
-    if (!renderCard) return button;
-    return (
-      <ContextMenu onOpenChange={(open) => open && void loadEditors()}>
-        <ContextMenuTrigger asChild>
-          {renderCard(button, { handlePreview, canPreview })}
-        </ContextMenuTrigger>
-        <ContextMenuContent className="w-64 max-w-[calc(100vw-1rem)]">
-          <ContextMenuItem disabled={!canPreview} onSelect={handlePreview}>
-            <PanelRightIcon className="size-4" />
-            {intl.formatMessage({ id: "chat.previewCards.previewInSidePane" })}
-          </ContextMenuItem>
-          {target.type === "website" ? (
-            <ContextMenuItem onSelect={handleOpenExternal}>
-              <ExternalLinkIcon className="size-4" />
-              {intl.formatMessage({ id: "chat.previewCards.openExternal" })}
-            </ContextMenuItem>
-          ) : (
-            sortedEditors.map((editor) => (
-              <ContextMenuItem key={editor.id} onSelect={() => handleOpenInEditor(editor)}>
-                <img src={editor.iconDataUrl} alt={editor.name} className="size-4 shrink-0" />
-                {editor.name}
-              </ContextMenuItem>
-            ))
-          )}
-          {canReveal ? (
-            <ContextMenuItem onSelect={handleReveal}>
-              <FolderOpenIcon className="size-4" />
-              {fileManagerLabel}
-            </ContextMenuItem>
-          ) : null}
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            onSelect={() =>
-              void fileActions.copyAbsolutePath({
-                path: target.type === "file" ? target.path : target.url,
-              })
-            }
-          >
-            <CopyIcon className="size-4" />
-            {intl.formatMessage({
-              id:
-                target.type === "file"
-                  ? "fileActions.copyAbsolutePath"
-                  : "chat.previewCards.copyLink",
-            })}
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-    );
+  const handleOpenDefault = () => {
+    void fileApplications.openDefault();
   };
 
-  if (hideOpenWithMenu) {
-    return wrapCard(
-      <div
-        className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
-        onClick={stopEventPropagation}
-        onPointerDown={stopEventPropagation}
-      >
-        <Button
-          type="button"
-          variant="ghost"
-          size="default"
-          className="h-7 rounded-none border-0 gap-1 px-2"
-          disabled={!canPreview}
-          onClick={(event) => {
-            stopEventPropagation(event);
-            handlePreview();
-          }}
-        >
-          {intl.formatMessage({ id: "common.open" })}
-        </Button>
-      </div>,
-    );
-  }
-
-  return wrapCard(
+  const button = (
     <DropdownMenu onOpenChange={(open) => open && void loadEditors()}>
       <div
         className="flex h-7 shrink-0 items-center overflow-hidden rounded-lg border border-border bg-input transition-all hover:border-border-hover"
@@ -312,84 +346,111 @@ export function OpenSplitButton({
           type="button"
           variant="ghost"
           size="default"
-          className="h-7 rounded-none border-0 gap-1 pr-1.5"
+          className={`h-7 rounded-none border-0 gap-1 ${hideOpenWithMenu ? "px-2" : "pr-1.5"}`}
           disabled={!canPreview}
+          title={openDefaultOnPrimary ? defaultApplicationTitle : undefined}
+          aria-label={openDefaultOnPrimary ? defaultApplicationTitle : undefined}
           onClick={(event) => {
             stopEventPropagation(event);
             handlePreview();
           }}
         >
-          {intl.formatMessage({ id: "common.open" })}
+          {openDefaultOnPrimary ? (
+            <DefaultFileApplicationLabel application={defaultApplication}>
+              {intl.formatMessage({ id: "common.open" })}
+            </DefaultFileApplicationLabel>
+          ) : (
+            intl.formatMessage({ id: "common.open" })
+          )}
         </Button>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-md"
-            className="!w-5 rounded-none border-0 text-foreground-subtlest"
-            aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
-            title={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
-            onClick={stopEventPropagation}
-          >
-            <ChevronDownIcon className="size-3.5" />
-          </Button>
-        </DropdownMenuTrigger>
-      </div>
-      <DropdownMenuContent align="end" side="top" className="w-44" onClick={stopEventPropagation}>
-        {canReveal ? (
-          <DropdownMenuItem onSelect={handleReveal}>
-            <FolderOpenIcon className="size-4" />
-            {fileManagerLabel}
-          </DropdownMenuItem>
-        ) : null}
-        {target.type === "website" ? (
-          <DropdownMenuItem onSelect={handleOpenExternal}>
-            <ExternalLinkIcon className="size-4" />
-            <span>
-              {intl.formatMessage({
-                id: "chat.previewCards.openExternal",
-              })}
-            </span>
-          </DropdownMenuItem>
-        ) : (
-          <>
-            {selectedEditor ? (
-              sortedEditors.map((editor) => (
-                <DropdownMenuItem key={editor.id} onSelect={() => handleOpenInEditor(editor)}>
-                  <img src={editor.iconDataUrl} alt={editor.name} className="size-4 shrink-0" />
-                  <span>{editor.name}</span>
-                </DropdownMenuItem>
-              ))
-            ) : (
-              <DropdownMenuItem disabled>
-                {intl.formatMessage({
-                  id: loadingEditors ? "common.loading" : "chat.previewCards.noOpenApps",
-                })}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={() => void fileActions.copyAbsolutePath({ path: target.path })}
+        {!hideOpenWithMenu && (
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-md"
+              className="!w-5 rounded-none border-0 text-foreground-subtlest"
+              aria-label={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
+              title={intl.formatMessage({ id: "appHeader.selectOpenApp" })}
+              onClick={stopEventPropagation}
             >
-              <CopyIcon className="size-4" />
-              {intl.formatMessage({ id: "fileActions.copyAbsolutePath" })}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() =>
-                void fileActions.copyRelativePath({
-                  path: target.path,
-                  relativePath: target.previewSource?.workspacePath
-                    ? getWorkspaceFileRelativePath(target.previewSource.workspacePath, target.path)
-                    : target.label,
-                })
-              }
-            >
-              <CopyIcon className="size-4" />
-              {intl.formatMessage({ id: "fileActions.copyRelativePath" })}
-            </DropdownMenuItem>
-          </>
+              <ChevronDownIcon className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
         )}
-      </DropdownMenuContent>
-    </DropdownMenu>,
+      </div>
+      {!hideOpenWithMenu && (
+        <DropdownMenuContent
+          align="end"
+          side="top"
+          className="w-64 max-w-[calc(100vw-1rem)]"
+          onClick={stopEventPropagation}
+        >
+          <OpenSplitButtonDropdownActions
+            target={target}
+            sortedEditors={sortedEditors}
+            loadingEditors={loadingEditors || fileApplications.loading}
+            predictedApplicationCount={
+              target.type === "file" && canOpenNative ? fileApplications.predictedCount : undefined
+            }
+            canOpenWith={Boolean(
+              platform.canOpenLocalFiles && (!isRemoteSource || openInEditorRemoteTarget),
+            )}
+            handleOpenExternal={handleOpenExternal}
+            handleOpenInEditor={handleOpenInEditor}
+            handleOpenDefault={
+              canOpenNative && platform.openExternalFile ? handleOpenDefault : undefined
+            }
+            reveal={canReveal ? { label: fileManagerLabel, onSelect: handleReveal } : undefined}
+          />
+          {viewMenuItems ? (
+            <>
+              <DropdownMenuSeparator />
+              {viewMenuItems}
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      )}
+    </DropdownMenu>
+  );
+  if (!renderCard) return button;
+  return (
+    <ContextMenu
+      onOpenChange={(open) =>
+        open &&
+        platform.canOpenLocalFiles &&
+        (!isRemoteSource || openInEditorRemoteTarget) &&
+        void loadEditors()
+      }
+    >
+      <ContextMenuTrigger asChild>
+        {renderCard(button, { handlePreview, canPreview })}
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-64 max-w-[calc(100vw-1rem)]">
+        <OpenSplitButtonContextMenuActions
+          target={target}
+          canPreview={canPreview}
+          canOpenApplications={Boolean(
+            platform.canOpenLocalFiles && (!isRemoteSource || openInEditorRemoteTarget),
+          )}
+          openDefaultSupported={Boolean(canOpenNative && platform.openExternalFile)}
+          sortedEditors={sortedEditors}
+          loadingEditors={loadingEditors || fileApplications.loading}
+          predictedApplicationCount={
+            target.type === "file" && canOpenNative ? fileApplications.predictedCount : undefined
+          }
+          canReveal={canReveal}
+          fileManagerLabel={fileManagerLabel}
+          filePath={filePath}
+          workspacePath={workspacePath}
+          handlePreview={handlePreview}
+          handleOpenExternal={handleOpenExternal}
+          handleOpenInEditor={handleOpenInEditor}
+          handleOpenDefault={handleOpenDefault}
+          handleReveal={handleReveal}
+          fileActions={fileActions}
+        />
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }

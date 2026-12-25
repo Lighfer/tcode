@@ -24,6 +24,7 @@ import {
   Archive,
   ArrowLeftRight,
   Share2,
+  FolderGit2,
 } from "lucide-react";
 import { isSettingsSectionEnabled, type SettingsSectionId } from "@/lib/settingsNavigation.js";
 import type { Theme } from "@/useTheme.js";
@@ -181,6 +182,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     titleId: "projectManagement.nav",
     groupId: "dataAndStats",
   },
+  // 受管 worktree 按设备统一管理，紧跟项目管理（docs/git/worktree.md §3.10），仅桌面端。
+  {
+    id: "worktrees",
+    icon: FolderGit2,
+    titleId: "git.managedWorktree.manage.nav",
+    groupId: "dataAndStats",
+  },
   {
     id: "dataSync",
     icon: ArrowLeftRight,
@@ -215,6 +223,7 @@ export const SETTINGS_SECTIONS = BASE_SETTINGS_SECTIONS.filter(
     section.id !== "computerUse" &&
     section.id !== "dataSync" &&
     section.id !== "shares" &&
+    section.id !== "worktrees" &&
     isSettingsSectionEnabled(section.id),
 );
 
@@ -230,6 +239,7 @@ export function createSettingsPageConfig(options: SettingsPageConfigOptions = {}
   const settingsSections = BASE_SETTINGS_SECTIONS.filter((section) => {
     if (section.id === "dataSync" && !options.isDesktop) return false;
     if (section.id === "shares" && !options.isDesktop) return false;
+    if (section.id === "worktrees" && !options.isDesktop) return false;
     if (section.id === "computerUse" && !showComputerUse) return false;
     return isSettingsSectionEnabled(section.id);
   });
@@ -256,7 +266,11 @@ export function resolveSettingsSectionForPlatform(
 export type { SettingsSectionId };
 
 /** 依赖本机设置或 Hub 管理入口的设置页，Web 视图不显示。 */
-const DESKTOP_ONLY_SETTINGS_SECTIONS = new Set<SettingsSectionId>(["dataSync", "shares"]);
+const DESKTOP_ONLY_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
+  "dataSync",
+  "shares",
+  "worktrees",
+]);
 
 export function isSettingsSectionAvailable(
   section: SettingsSectionId,

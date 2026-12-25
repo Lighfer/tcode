@@ -9,4 +9,5 @@
   - `readTaskCwd(task)` 返回任务行的 `root_path ?? workspace_path`，无行返回 `null`。
   - `releaseReservedTask({ task })` 撤销尚无 CLI 事实（未入真实 `tasks` 行或仍处于未实例化预留态）的预留与创建回执，返回 `"released" | "absent" | "kept"`。
   - `listTasksByWorktree({ worktreeRoot })` 按 `worktree_root` 精确查询未删除任务与预留行。
+  - worktree 任务放置校验只要求存在项目归属、cwd 位于 worktree 根内；本地与远端 `workspaceIdentity` 使用同一规则，不因远程身份拒绝，路径仍为该设备文件系统内的绝对路径。
 - **永久删除门禁**：`task_purge` 仅存 `(workspace_key, task_id, state)`，不存标题或正文；`dataRepository` 按 `root_path ?? workspace_path` 提供清理用 `cwd` 且保留真实 `workspacePath`。

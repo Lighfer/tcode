@@ -17,6 +17,7 @@ import type {
   OpenSelectionSideChatRequest,
   OpenScopedPlanDetailSideTabRequest,
   OpenScopedWorkflowArtifactSideTabRequest,
+  OpenScopedAttachmentPreviewSideTabRequest,
   OpenScopedWorkflowRunSideTabRequest,
   OpenScopedWorkflowActorSessionSideTabRequest,
   OpenScopedWorkflowRunDirectorySideTabRequest,
@@ -118,6 +119,7 @@ export interface V4WorkspaceChatAreaProps {
   onOpenPlanDetail?: (request: OpenScopedPlanDetailSideTabRequest) => void;
   onOpenWorkflowRun?: (request: OpenScopedWorkflowRunSideTabRequest) => void;
   onOpenWorkflowArtifact?: (request: OpenScopedWorkflowArtifactSideTabRequest) => void;
+  onOpenAttachmentPreview?: (request: OpenScopedAttachmentPreviewSideTabRequest) => void;
   onOpenWorkflowRunDirectory?: (request: OpenScopedWorkflowRunDirectorySideTabRequest) => void;
   onOpenWorkflowActorSession?: (request: OpenScopedWorkflowActorSessionSideTabRequest) => void;
   onOpenWorkflowWorkspace?: (request: OpenScopedWorkflowWorkspaceSideTabRequest) => void;
@@ -180,6 +182,7 @@ export function V4WorkspaceChatArea({
   onOpenPlanDetail,
   onOpenWorkflowRun,
   onOpenWorkflowArtifact,
+  onOpenAttachmentPreview,
   onOpenWorkflowRunDirectory,
   onOpenWorkflowActorSession,
   onOpenWorkflowWorkspace,
@@ -310,6 +313,7 @@ export function V4WorkspaceChatArea({
       onOpenPlanDetail,
       onOpenWorkflowRun,
       onOpenWorkflowArtifact,
+      onOpenAttachmentPreview,
       onOpenWorkflowRunDirectory,
       onOpenWorkflowActorSession,
       onOpenWorkflowWorkspace,
@@ -356,6 +360,7 @@ export function V4WorkspaceChatArea({
       onOpenPlanDetail,
       onOpenWorkflowRun,
       onOpenWorkflowArtifact,
+      onOpenAttachmentPreview,
       onOpenWorkflowRunDirectory,
       onOpenWorkflowActorSession,
       onOpenWorkflowWorkspace,

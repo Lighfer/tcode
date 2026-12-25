@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- 模型元数据对话框聚合基本信息、能力与推理配置，拆分会让同一草稿的状态传递更分散。 */
 import { useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { LoaderCircle, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
@@ -23,6 +24,7 @@ import {
   ModelSettingsGroup,
   ProviderModelReasoningSettings,
 } from "@/settings/model-provider-section/ProviderModelSettingsGroups.js";
+import type { ReasoningMapApiType } from "@/settings/model-provider-section/reasoningLevelCatalog.js";
 import { isImeComposingKeyEvent } from "@/lib/imeComposition.js";
 import { TECHNICAL_INPUT_ATTRIBUTES } from "@/lib/technicalInputAttributes.js";
 import {
@@ -42,6 +44,18 @@ import { ModelEditorAdvanced } from "@/settings/model-provider-section/ModelEdit
 
 export function selectFocusedInputText(event: Pick<FocusEvent<HTMLInputElement>, "currentTarget">) {
   event.currentTarget.select();
+}
+
+function resolveReasoningMapApiType(apiFormat: ProviderApiType): ReasoningMapApiType | null {
+  switch (apiFormat) {
+    case "anthropic-messages":
+    case "openai-chat-completions":
+    case "openai-responses":
+      return apiFormat;
+    default:
+      // 本地推理档位模板尚未覆盖 Google 原生协议，不能借用其他协议的模板生成映射。
+      return null;
+  }
 }
 
 export function ProviderModelMetadataDialog({
@@ -128,6 +142,7 @@ export function ProviderModelMetadataDialog({
     compositionActiveRef.current = false;
   };
   const maxOutputTokensInputDisabled = mode === "add" && !draft.idValue.trim();
+  const reasoningMapApiType = resolveReasoningMapApiType(apiFormat);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {mode === "edit" ? (
@@ -372,16 +387,18 @@ export function ProviderModelMetadataDialog({
                 </div>
               </div>
             </ModelSettingsGroup>
-            <ProviderModelReasoningSettings
-              draft={draft}
-              open={open}
-              apiFormat={apiFormat}
-              errorField={draftErrorField}
-              personalConfig={personalConfig}
-              overrideFields={activeOverrides}
-              inheritedConfig={inheritedConfig}
-              onDraftChange={onDraftChange}
-            />
+            {reasoningMapApiType ? (
+              <ProviderModelReasoningSettings
+                draft={draft}
+                open={open}
+                apiFormat={reasoningMapApiType}
+                errorField={draftErrorField}
+                personalConfig={personalConfig}
+                overrideFields={activeOverrides}
+                inheritedConfig={inheritedConfig}
+                onDraftChange={onDraftChange}
+              />
+            ) : null}
           </ModelEditorAdvanced>
         </div>
         <ModelConfigDraftFeedback error={draftErrorMessage} matched={modelDefaultsLoaded} />

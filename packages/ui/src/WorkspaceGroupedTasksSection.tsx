@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- 顶层 grouped task 容器仍集中维护远程 workspace service 解析、group 菜单、task 菜单和列表写回；子行与纯 helper 已拆到 workspace-grouped-tasks 目录。 */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import {
   closestCenter,
@@ -38,6 +38,7 @@ import { applyTaskQueryCacheMutation } from "@/store/taskQueryCacheStore.js";
 import { useRemotePinnedTaskStore } from "@/store/remotePinnedTaskStore.js";
 import { useRemoteTimelineTaskStore } from "@/store/remoteTimelineTaskStore.js";
 import { bumpTaskListMembershipVersion } from "@/v4/taskListMembershipVersion.js";
+import { findRevealTaskGroupId, useTaskRevealTarget } from "@/project-sidebar/task-reveal.js";
 import { GroupItem, GroupedTaskItem } from "@/workspace-grouped-tasks/items.js";
 import { GroupDragOverlay } from "@/workspace-grouped-tasks/group-drag-overlay.js";
 import { VirtualizedGroupedTopLevelList } from "@/workspace-grouped-tasks/virtualized-top-level-list.js";
@@ -937,6 +938,18 @@ export function WorkspaceGroupedTasksSection({
     (groupId: string) => collapsedGroupIds.has(groupId),
     [collapsedGroupIds],
   );
+  const revealTarget = useTaskRevealTarget();
+  useLayoutEffect(() => {
+    if (!revealTarget) return;
+    const groupId = findRevealTaskGroupId(view.nodes, revealTarget);
+    if (!groupId || !collapsedGroupIds.has(groupId)) return;
+    onCollapsedGroupIdsChange((currentGroupIds) => {
+      if (!currentGroupIds.has(groupId)) return currentGroupIds;
+      const nextGroupIds = new Set(currentGroupIds);
+      nextGroupIds.delete(groupId);
+      return nextGroupIds;
+    });
+  }, [collapsedGroupIds, onCollapsedGroupIdsChange, revealTarget, view.nodes]);
 
   const handleCancelRenameTask = useCallback(() => {
     setRenamingTaskKey(null);

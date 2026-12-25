@@ -6,6 +6,7 @@ import type { RemoteEnvironment } from "@tcode/server/remote/backend.js";
 import {
   REMOTE_BASE,
   type DeployLoggers,
+  wrapRemoteDeployError,
   waitForClose,
 } from "@tcode/server/remote/deployShared.js";
 import {
@@ -148,16 +149,20 @@ export async function writeRemoteAssetComponentMeta(
   if (meta.version === "unknown" && !meta.sha256) {
     return;
   }
-  const stream = await backend.exec(
-    [
-      `mkdir -p ${quotePosixPathArg(REMOTE_ASSET_COMPONENT_META_DIR)}`,
-      buildWriteLiteralFileCommand(
-        buildRemoteAssetComponentMetaPath(meta.id),
-        `${JSON.stringify(meta)}\n`,
-      ),
-    ].join(" && "),
-  );
-  await waitForClose(stream);
+  try {
+    const stream = await backend.exec(
+      [
+        `mkdir -p ${quotePosixPathArg(REMOTE_ASSET_COMPONENT_META_DIR)}`,
+        buildWriteLiteralFileCommand(
+          buildRemoteAssetComponentMetaPath(meta.id),
+          `${JSON.stringify(meta)}\n`,
+        ),
+      ].join(" && "),
+    );
+    await waitForClose(stream);
+  } catch (error) {
+    throw wrapRemoteDeployError(error, "install");
+  }
 }
 
 export async function markRemoteAssetComponentRefreshPending(
@@ -255,6 +260,6 @@ async function resolveFreshComponentManifest(
     loggers.logWarn(`[remote-assets] component manifest request failed: ${String(error)}`);
     // 这是内容寻址组件在本次 deploy transaction 的 pinned identity 输入。网络超时/解析失败
     // 不能降级为“manifest 缺失”后再请求一次，否则会丢失原始诊断并翻倍 deadline。
-    throw error;
+    throw wrapRemoteDeployError(error, "download");
   }
 }

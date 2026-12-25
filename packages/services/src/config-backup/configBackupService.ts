@@ -10,7 +10,7 @@ import {
 } from "@tcode/shared";
 import type { PersonalProviderConfigRepository } from "@tcode/provider";
 import { decodeProviderConfigFile, encodeProviderConfigFile } from "@tcode/provider-node";
-import type { ISettingService } from "../setting/setting.js";
+import { accountSettingsSnapshot, type ISettingService } from "../setting/setting.js";
 import type { IConfigBackupService } from "./configBackup.js";
 import {
   decryptConfigBackupPayload,
@@ -60,6 +60,7 @@ export interface CreateConfigBackupServiceOptions {
   fetchImpl?: ConfigBackupFetch;
 }
 
+/** 本地文件和 WebDAV 共用备份格式与导入顺序，设置和模型各自通过原服务提交。 */
 export function createConfigBackupService(
   options: CreateConfigBackupServiceOptions,
 ): IConfigBackupService {
@@ -83,6 +84,7 @@ export function createConfigBackupService(
     return new TextEncoder().encode(`${JSON.stringify(envelope, null, 2)}\n`);
   };
 
+  /** 先校验整个载荷，目标设备的连接快照只在本次写入时读取，不从备份恢复版本。 */
   const importBytes = async (
     passphrase: string,
     bytes: Uint8Array,
@@ -106,17 +108,25 @@ export function createConfigBackupService(
       pickPortableSettings(payload.settings as AppSettings),
     );
     const { providerFamilyDomain, ...restPatch } = parsedPatch;
-    // ISettingService.update 的公开类型是 Partial<AppSettings>，实现侧仍按 patch schema 浅合并。
-    await options.settingService.update({
+    // 供应商格式不受支持时须在设置落盘前失败，避免只恢复一半。
+    const decoded = payload.providerConfig
+      ? decodeProviderConfigFile(payload.providerConfig)
+      : null;
+    const patch = {
       ...restPatch,
       ...(providerFamilyDomain ? { providerFamilyDomain } : {}),
-    } as Partial<AppSettings>);
+    } as Partial<AppSettings>;
+    // 当前版本即使没有账号也会导出空映射。旧包缺少连接字段时不改变本机的选择。
+    if (Object.hasOwn(patch, "providerFamilyConnectionSelections")) {
+      const expected = accountSettingsSnapshot(await options.settingService.get());
+      await options.settingService.update(patch, expected);
+    } else {
+      await options.settingService.update(patch);
+    }
 
-    let restoredProviders = false;
-    if (payload.providerConfig) {
-      const decoded = decodeProviderConfigFile(payload.providerConfig);
+    const restoredProviders = decoded !== null;
+    if (decoded) {
       await options.personalRepository.update(() => decoded);
-      restoredProviders = true;
     }
 
     log.info("imported config backup", {

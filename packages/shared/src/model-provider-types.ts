@@ -4,7 +4,7 @@ export const BUILTIN_PROVIDER_TEMPLATE_IDS = {
 } as const;
 
 /** 官方智谱 / Z.ai / BigModel 模板，TCode 不再向用户提供。 */
-export const OFFICIAL_ZHIPU_PROVIDER_TEMPLATE_IDS = [
+export const OFFICIAL_ZHIPU_PROVIDER_TEMPLATE_IDS: readonly string[] = [
   "zai-api",
   "bigmodel-api",
   "zai-standard-api",
@@ -14,6 +14,9 @@ export const OFFICIAL_ZHIPU_PROVIDER_TEMPLATE_IDS = [
 export function isOfficialZhipuProviderTemplateId(templateId: string): boolean {
   return (OFFICIAL_ZHIPU_PROVIDER_TEMPLATE_IDS as readonly string[]).includes(templateId);
 }
+
+/** 兼容上游引用名；模板集合与 TCode 的官方模板判定保持一致。 */
+export const OFFICIAL_PROVIDER_TEMPLATE_IDS = OFFICIAL_ZHIPU_PROVIDER_TEMPLATE_IDS;
 
 /** 残留官方账号 provider id，供历史迁移 / telemetry 编译；不再作为登录入口。 */
 export const BUILTIN_MODEL_PROVIDER_IDS = {

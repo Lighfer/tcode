@@ -12,6 +12,7 @@ import {
   type ModelSelectionGhostReason,
   type ModelSelectionResolution,
   type TCodeWorkspaceInitStatus,
+  type TCodeWorkspacePrepareResult,
   type TCodeTaskRuntimeStatus,
   type TCodeProvider,
   type TCodeTaskMeta,
@@ -229,6 +230,8 @@ export interface WorkspaceTCodeUIState {
   configOptionsStatus: ConfigOptionsStatus;
   /** 可用的 slash commands */
   slashCommands: TCodeSlashCommand[];
+  /** 仅记录已成功返回空命令列表的草稿版本，工作区销毁时一同释放。 */
+  emptySlashCatalogVersion?: number;
   /** 任务列表版本号，每次创建/删除任务时自增，驱动 TaskList 刷新 */
   taskListVersion: number;
   /** 缓存已拉取的任务列表，避免组件 remount 时闪烁 */
@@ -291,6 +294,8 @@ export interface TCodeSessionStoreState {
     workspaceIdentity?: string,
   ) => void;
   invalidateDraftRuntime: (workspacePath: string, workspaceIdentity?: string) => void;
+  /** 动态工作流生效模式变化：所有 workspace 的草稿预热会话作废、slash 目录清空待重读。 */
+  invalidateDraftsForDynamicWorkflowModeChange: () => void;
   requestPluginUiOpen: (request: DraftPluginUiOpenRequest) => void;
   clearPluginUiOpenRequest: (
     workspacePath: string,
@@ -454,15 +459,17 @@ export interface TCodeSessionStoreState {
   /** 删除任务后同步回收选中态和乐观态，避免右侧继续展示已删除任务 */
   removeTaskState: (workspacePath: string, taskId: string, workspaceIdentity?: string) => void;
 
-  setConfigOptions: (
-    workspacePath: string,
-    options: TCodeConfigOption[],
+  /** 同一轮工作区读取的选项与命令一起生效，作废前发出的请求不能覆盖新目录。 */
+  applyWorkspaceCatalog: (
+    result: TCodeWorkspacePrepareResult,
+    version: number,
     workspaceIdentity?: string,
   ) => void;
   setConfigOptionsStatus: (
     workspacePath: string,
     status: "idle" | "loading" | "ready" | "error",
     workspaceIdentity?: string,
+    version?: number,
   ) => void;
   setSlashCommands: (
     workspacePath: string,

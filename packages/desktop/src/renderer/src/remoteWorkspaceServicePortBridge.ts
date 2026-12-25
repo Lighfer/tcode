@@ -6,6 +6,7 @@ export interface RemoteWorkspaceServicePortRegistration {
   sessionId: string;
   target: RemoteTarget;
   terminalOwnerId?: string;
+  userConfigSync?: true;
 }
 
 export function parseRemoteWorkspaceServicePortMessage(
@@ -28,7 +29,14 @@ export function parseRemoteWorkspaceServicePortMessage(
     typeof event.data.terminalOwnerId === "string" && event.data.terminalOwnerId.trim()
       ? event.data.terminalOwnerId
       : undefined;
-  return { attachmentId, port, sessionId, target, terminalOwnerId };
+  return {
+    attachmentId,
+    port,
+    sessionId,
+    target,
+    terminalOwnerId,
+    ...(event.data.userConfigSync === true ? { userConfigSync: true } : {}),
+  };
 }
 
 export function parseRemoteWorkspaceServicePortReleasedMessage(

@@ -140,6 +140,7 @@ export async function createCoreHttpServer(
       desktopContinuous: true,
       websocketRpc: true,
       processResourceTelemetry: true,
+      managedWorktrees: true,
     },
   };
   // 裸 Set 无法落实 expiresAt，未消费的 capability 会一直有效并持续累积。

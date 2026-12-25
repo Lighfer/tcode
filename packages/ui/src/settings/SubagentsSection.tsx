@@ -82,6 +82,9 @@ import { useScopedPluginManagementStore } from "@/store/pluginManagementStore.js
 const AGENT_COLORS: AgentColor[] = [...SUBAGENT_COLORS];
 const MODEL_ITEM_NEVER_LOCKED = () => false;
 const INHERIT_MODEL_VALUE = "inherit";
+const SUBAGENT_NAME_PATTERN = /^[a-zA-Z0-9-]+$/u;
+const SUBAGENT_NAME_MIN_LENGTH = 3;
+const SUBAGENT_NAME_MAX_LENGTH = 50;
 const TOOL_OPTIONS = [
   "Read",
   "Grep",
@@ -782,7 +785,13 @@ function SubagentModelOverrideControl({
   );
 }
 
-function SubagentForm({
+/** 服务层保留名校验抛出的错误文案固定包含该片段；表单据此把错误回显到名称字段。 */
+export function isReservedSubagentNameError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /reserved by a built-in agent/iu.test(message);
+}
+
+export function SubagentForm({
   initial,
   modelSelectionView,
   modelSelectionLoading,
@@ -825,10 +834,10 @@ function SubagentForm({
   const [inheritAllTools, setInheritAllTools] = useState(initialFormState.inheritAllTools);
   const [selectedTools, setSelectedTools] = useState<string[]>(initialFormState.selectedTools);
   const [systemPrompt, setSystemPrompt] = useState(initialFormState.systemPrompt);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [descriptionError, setDescriptionError] = useState<string | null>(null);
-  const [promptError, setPromptError] = useState<string | null>(null);
-  const [modelError, setModelError] = useState<string | null>(null);
+  // 只记录是否提交过一次与最近一次服务端保留名错误；其余字段错误由当前输入值派生，
+  // 修正输入后旧错误自动消失。
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [reservedNameError, setReservedNameError] = useState<string | null>(null);
   const inheritModelLabel = intl.formatMessage({
     id: "settings.subagents.model.inherit",
   });
@@ -844,7 +853,6 @@ function SubagentForm({
           ? completeNewModelSelection(modelSelectionView, parseModelPickerValue(identity))
           : undefined;
       setThoughtLevel(selected?.options?.reasoningLevel ?? "");
-      setModelError(null);
     },
     [model, modelSelectionView],
   );
@@ -884,15 +892,45 @@ function SubagentForm({
     !isSubagentThoughtLevelAvailable(thoughtLevelState, thoughtLevel),
   );
   const trimmedName = name.trim();
-  const canSave = Boolean(
-    trimmedName.length >= 3 &&
-    trimmedName.length <= 50 &&
-    /^[a-zA-Z0-9-]+$/u.test(trimmedName) &&
-    description.trim() &&
-    systemPrompt.trim() &&
-    modelAvailable &&
-    !thoughtLevelInvalid,
-  );
+  // 名称同时是落盘文件名和运行时调用标识：先 trim，再校验 3–50 个 ASCII 字母、数字和连字符。
+  const nameCharactersInvalid = trimmedName.length > 0 && !SUBAGENT_NAME_PATTERN.test(trimmedName);
+  const nameLengthInvalid =
+    trimmedName.length < SUBAGENT_NAME_MIN_LENGTH || trimmedName.length > SUBAGENT_NAME_MAX_LENGTH;
+  const descriptionInvalid = !description.trim();
+  const promptInvalid = !systemPrompt.trim();
+  const formInvalid =
+    nameCharactersInvalid ||
+    nameLengthInvalid ||
+    descriptionInvalid ||
+    promptInvalid ||
+    !modelAvailable ||
+    thoughtLevelInvalid;
+  const nameError =
+    reservedNameError ??
+    (nameCharactersInvalid
+      ? intl.formatMessage({ id: "settings.subagents.form.validation.nameCharacters" })
+      : submitAttempted && nameLengthInvalid
+        ? intl.formatMessage(
+            { id: "settings.subagents.form.validation.nameLength" },
+            {
+              min: String(SUBAGENT_NAME_MIN_LENGTH),
+              max: String(SUBAGENT_NAME_MAX_LENGTH),
+            },
+          )
+        : null);
+  const descriptionError =
+    submitAttempted && descriptionInvalid
+      ? intl.formatMessage({ id: "settings.subagents.form.validation.descriptionRequired" })
+      : null;
+  const promptError =
+    submitAttempted && promptInvalid
+      ? intl.formatMessage({ id: "settings.subagents.form.validation.promptRequired" })
+      : null;
+  // 不可用模型会展示为“选择模型”，保存时也必须阻止历史值被静默写回。
+  const modelError =
+    submitAttempted && !modelAvailable
+      ? intl.formatMessage({ id: "settings.subagents.form.validation.modelUnavailable" })
+      : null;
   const selectedColorIndex = Math.max(0, AGENT_COLORS.indexOf(color));
 
   useEffect(() => {
@@ -913,69 +951,9 @@ function SubagentForm({
     setInheritAllTools(nextInitialState.inheritAllTools);
     setSelectedTools(nextInitialState.selectedTools);
     setSystemPrompt(nextInitialState.systemPrompt);
-    setNameError(null);
-    setDescriptionError(null);
-    setPromptError(null);
-    setModelError(null);
+    setSubmitAttempted(false);
+    setReservedNameError(null);
   }, [initial, initialFormStateKey]);
-
-  const validate = (): boolean => {
-    const trimmedName = name.trim();
-    let valid = true;
-    if (trimmedName.length < 3 || trimmedName.length > 50) {
-      setNameError(
-        intl.formatMessage(
-          { id: "settings.subagents.form.validation.nameLength" },
-          { min: "3", max: "50" },
-        ),
-      );
-      valid = false;
-    } else if (!/^[a-zA-Z0-9-]+$/u.test(trimmedName)) {
-      setNameError(
-        intl.formatMessage({
-          id: "settings.subagents.form.validation.nameCharacters",
-        }),
-      );
-      valid = false;
-    } else {
-      setNameError(null);
-    }
-    if (!description.trim()) {
-      setDescriptionError(
-        intl.formatMessage({
-          id: "settings.subagents.form.validation.descriptionRequired",
-        }),
-      );
-      valid = false;
-    } else {
-      setDescriptionError(null);
-    }
-    if (!systemPrompt.trim()) {
-      setPromptError(
-        intl.formatMessage({
-          id: "settings.subagents.form.validation.promptRequired",
-        }),
-      );
-      valid = false;
-    } else {
-      setPromptError(null);
-    }
-    // 不可用模型会展示为“选择模型”，保存时也必须阻止历史值被静默写回。
-    if (!isSubagentModelAvailable(modelSelectGroups, model, modelSelectionLoading)) {
-      setModelError(
-        intl.formatMessage({
-          id: "settings.subagents.form.validation.modelUnavailable",
-        }),
-      );
-      valid = false;
-    } else {
-      setModelError(null);
-    }
-    if (thoughtLevelInvalid) {
-      valid = false;
-    }
-    return valid;
-  };
 
   const toggleTool = (tool: string) => {
     setInheritAllTools(false);
@@ -994,27 +972,37 @@ function SubagentForm({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!validate()) {
+    setSubmitAttempted(true);
+    if (formInvalid) {
       return;
     }
     const selection = toSubagentModelSelection(persistedModel, thoughtLevel);
-    await onSave({
-      name: name.trim(),
-      description: description.trim(),
-      systemPrompt: systemPrompt.trim(),
-      color,
-      injectAgentsMd,
-      ...(selection ? { modelSelection: selection } : {}),
-      tools: inheritAllTools
-        ? undefined
-        : mergeTools(selectedTools, initialFormState.preservedTools),
-      disallowedTools: initial?.disallowedTools,
-      skills: initial?.skills,
-      permissionMode: initial?.permissionMode,
-      ...(initial?.maxTurns ? { maxTurns: initial.maxTurns } : {}),
-      ...(initial?.background !== undefined ? { background: initial.background } : {}),
-      mcpServers: initial?.mcpServers,
-    });
+    try {
+      await onSave({
+        name: name.trim(),
+        description: description.trim(),
+        systemPrompt: systemPrompt.trim(),
+        color,
+        injectAgentsMd,
+        ...(selection ? { modelSelection: selection } : {}),
+        tools: inheritAllTools
+          ? undefined
+          : mergeTools(selectedTools, initialFormState.preservedTools),
+        disallowedTools: initial?.disallowedTools,
+        skills: initial?.skills,
+        permissionMode: initial?.permissionMode,
+        ...(initial?.maxTurns ? { maxTurns: initial.maxTurns } : {}),
+        ...(initial?.background !== undefined ? { background: initial.background } : {}),
+        mcpServers: initial?.mcpServers,
+      });
+    } catch (saveError) {
+      if (!isReservedSubagentNameError(saveError)) {
+        throw saveError;
+      }
+      setReservedNameError(
+        intl.formatMessage({ id: "settings.subagents.form.validation.nameReserved" }),
+      );
+    }
   };
 
   return (
@@ -1042,12 +1030,22 @@ function SubagentForm({
             type="text"
             size="lg"
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            aria-invalid={nameError !== null}
+            onChange={(event) => {
+              setName(event.target.value);
+              setReservedNameError(null);
+            }}
             placeholder={intl.formatMessage({
               id: "settings.subagents.form.name.placeholder",
             })}
           />
-          {nameError ? <p className="text-ui-base text-destructive">{nameError}</p> : null}
+          {nameError ? (
+            <p className="text-ui-base text-destructive">{nameError}</p>
+          ) : (
+            <p className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "forms.validation.agentNameHint" })}
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <FormFieldLabel>
@@ -1143,6 +1141,7 @@ function SubagentForm({
           type="text"
           size="lg"
           value={description}
+          aria-invalid={descriptionError !== null}
           onChange={(event) => setDescription(event.target.value)}
           placeholder={intl.formatMessage({
             id: "settings.subagents.form.description.placeholder",
@@ -1206,6 +1205,7 @@ function SubagentForm({
         </FormFieldLabel>
         <SettingsFormTextarea
           value={systemPrompt}
+          aria-invalid={promptError !== null}
           onChange={(event) => setSystemPrompt(event.target.value)}
           rows={3}
           className="max-h-56 min-h-16 resize-y overflow-y-auto text-ui-base"
@@ -1248,7 +1248,7 @@ function SubagentForm({
           ) : undefined
         }
       >
-        <Button type="submit" variant="default" size="lg" disabled={!canSave || saving}>
+        <Button type="submit" variant="default" size="lg" disabled={saving}>
           {saving
             ? intl.formatMessage({ id: "common.saving" })
             : intl.formatMessage({ id: "common.save" })}
@@ -1438,6 +1438,10 @@ export function SubagentsSection({ onManageModels }: SubagentsSectionProps) {
         setEditingAgent(null);
         await Promise.all([refresh(), refreshMentionStore()]);
       } catch (saveError) {
+        if (isReservedSubagentNameError(saveError)) {
+          // 保留名错误交给表单回显到名称字段，避免只弹全局提示而看不出哪个字段需要修改。
+          throw saveError;
+        }
         toast(saveError instanceof Error ? saveError.message : String(saveError));
       } finally {
         setSaving(false);

@@ -1,13 +1,15 @@
-import { join } from "node:path";
 import {
   createLegacyServerCredentialCipher,
   createServerCredentialCipher,
+  resolveServerCredentialFile,
+  TCODE_CREDENTIALS_FILE_ENV,
 } from "@tcode/shared/credential-security";
 import {
   createLocalServices,
   disposeServiceResourcesAndWait,
   materializeTCodeBuiltinProviderConfig,
   getAppConfigDir,
+  getCredentialsFilePath,
   TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV,
 } from "@tcode/services/node";
 import { ITCodeAgentService } from "@tcode/services";
@@ -17,6 +19,7 @@ import { createCoreHttpServer } from "./http.js";
 import { installParentDisconnectHandler } from "./parentDisconnect.js";
 import { resolveCoreServerId } from "./serverIdentity.js";
 import { createTaskActivityTracker } from "./taskActivityTracker.js";
+import { resolveServerLayout } from "../runtime/paths.js";
 
 declare const __TCODE_BUILTIN_PROVIDER_CONFIG_JSON__: string | undefined;
 
@@ -28,6 +31,17 @@ export async function runServerCore(generation: number): Promise<void> {
     if (shutdown) void shutdown("parent-disconnected");
     else parentDisconnected = true;
   });
+  const layout = resolveServerLayout(process.env.TCODE_SERVER_ROOT?.trim());
+  // 共享库被同机 Desktop 固定为系统库后，Core 读不到其密钥；准备命令此时已创建 Server 自有库。
+  const credentialsFile = await resolveServerCredentialFile({
+    sharedFilePath: layout.sharedCredentialsFile,
+    serverFilePath: layout.serverCredentialsFile,
+  });
+  if (credentialsFile === layout.serverCredentialsFile) {
+    process.env[TCODE_CREDENTIALS_FILE_ENV] = credentialsFile;
+  } else {
+    delete process.env[TCODE_CREDENTIALS_FILE_ENV];
+  }
   const explicitTCodeBuiltinProviderConfigFilePath =
     process.env[TCODE_BUILTIN_PROVIDER_CONFIG_FILE_ENV]?.trim();
   const tcodeBuiltinProviderConfigFilePath = explicitTCodeBuiltinProviderConfigFilePath
@@ -48,10 +62,10 @@ export async function runServerCore(generation: number): Promise<void> {
     process.env[SERVER_CREDENTIAL_FORMAT_ENV] !== String(SERVER_CREDENTIAL_FORMAT);
   const credentialCipherProvider = legacyUpdateOwner
     ? await createLegacyServerCredentialCipher({
-        filePath: join(getAppConfigDir(), "credentials.json"),
+        filePath: getCredentialsFilePath(),
       })
     : await createServerCredentialCipher({
-        filePath: join(getAppConfigDir(), "credentials.json"),
+        filePath: getCredentialsFilePath(),
       });
   const services = createLocalServices({
     credentialCipherProvider,

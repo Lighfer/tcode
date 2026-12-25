@@ -70,6 +70,15 @@ export interface TCodeArchivedTaskDeletionResult {
   failedTaskIds: string[];
 }
 
+/** 批量归档删除预检的单条结果；单项失败只影响该项。 */
+export type TCodeArchivedTaskDeletionPreviewBatchItem =
+  | { preview: V4SessionDeletionPreview }
+  | { error: { code: string } };
+
+export interface TCodeArchivedTaskDeletionPreviewBatchResult {
+  results: TCodeArchivedTaskDeletionPreviewBatchItem[];
+}
+
 /** 一次模型请求里出现的消息内容片段（文本 / 工具调用 / 工具结果 / 其他原始结构）。 */
 export type TCodeModelTrajectoryContentPart =
   | { kind: "text"; text: string }
@@ -652,6 +661,15 @@ export interface ITCodeTaskService {
     workspacePath: string;
     workspaceIdentity?: string;
   }): Promise<V4SessionDeletionPreview>;
+
+  /** 批量预检归档删除；旧 Host 可回退逐项调用。 */
+  previewArchivedTaskDeletions(params: {
+    tasks: Array<{
+      taskId: string;
+      workspacePath: string;
+      workspaceIdentity?: string;
+    }>;
+  }): Promise<{ results: TCodeArchivedTaskDeletionPreviewBatchItem[] }>;
 
   permanentlyDeleteArchivedTask(params: {
     taskId: string;

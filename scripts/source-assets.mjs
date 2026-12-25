@@ -7,12 +7,13 @@ import { stripSourceMappingUrlComments } from "../packages/desktop/scripts/packa
 
 const defaultRepoRoot = resolve(import.meta.dirname, "..");
 const computerUseDirectory = "apps/tcode-cli/dependencies/computer-use";
-/** 清单中的 Computer Use 归档：原版重建输入，以及 0.6.5、0.6.6、0.6.7 三份完整分发基线。 */
+/** 原版重建输入和四份不可覆盖的 Computer Use 分发基线。 */
 const computerUseArchiveKinds = [
   "upstream",
   "distribution",
   "distributionNext",
   "distributionRepair",
+  "distributionProjection",
 ];
 const offlinePluginsDirectory = "apps/tcode-cli/dependencies/offline-plugins";
 const hubSkillsDirectory = "apps/tcode-cli/dependencies/hub-skills";

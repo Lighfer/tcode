@@ -24,6 +24,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
   CircleCheckBigIcon,
   CircleIcon,
   EllipsisIcon,
@@ -52,9 +53,12 @@ import type {
 } from "@tcode/shared";
 import type {
   BackgroundWorkSummary,
+  ConversationSnapshot,
   GoalState,
   PlanState,
+  SubagentProjectionState,
   ToolCallRow,
+  TurnHeaderRow,
   WorkflowRunState,
 } from "@tcode/shared/tcode-protocol-v4";
 import { cn } from "@/components/lib/utils.js";
@@ -89,6 +93,8 @@ import type {
 } from "@/lib/workspaceSidePane.js";
 import type { ChatViewSummaryPanelVariant } from "@/v4/legacyChatViewTypes.js";
 import { resolveConversationStatusPanelVariant } from "@/v4/conversationLayout.js";
+import type { ConversationRowRenderContext } from "@/v4/conversationRowContext.js";
+import { ConversationFileSummaryPanel } from "@/v4/ConversationFileSummaryPanel.js";
 import {
   buildConversationStatusPanelModel,
   type ConversationStatusPanelRunningSubagent,
@@ -122,6 +128,10 @@ export interface ConversationStatusPanelProps {
   plan?: PlanState | null;
   backgroundWorks?: readonly BackgroundWorkSummary[];
   runningSubagents?: readonly ConversationStatusPanelRunningSubagent[];
+  endedSubagents?: SubagentProjectionState["ended"];
+  activitySummaryDismissed?: ConversationSnapshot["activitySummaryDismissed"];
+  activityAvatarDismissed?: ConversationSnapshot["activityAvatarDismissed"];
+  completedActivityCount?: number | null;
   pendingSubagentStops?: ReadonlySet<string>;
   /**
    * runtime 不在线时为 true：终端、工作流、智能体三个分区的运行项都在 runtime 里执行，此时都没有
@@ -130,6 +140,8 @@ export interface ConversationStatusPanelProps {
   timersPaused?: boolean;
   /** 本会话 `snapshot.workflowRuns.runs`；与 backgroundWorks 在模型层按 workId ≡ runId 联接。 */
   workflowRuns?: readonly WorkflowRunState[];
+  latestFileChanges?: TurnHeaderRow | null;
+  fileChangesContext?: ConversationRowRenderContext;
   /**
    * 已结束的 workflow run 条数（journal 口径，`countEndedWorkflowRuns`）。
    * 面板不自己算：它手上的投影是 memory-only 的活状态，重启后为空，而这条计数恰恰要在重启后
@@ -171,6 +183,7 @@ export interface ConversationStatusPanelProps {
 const EMPTY_BACKGROUND_WORKS: readonly BackgroundWorkSummary[] = [];
 const EMPTY_RUNNING_SUBAGENTS: readonly ConversationStatusPanelRunningSubagent[] = [];
 const EMPTY_WORKFLOW_RUNS: readonly WorkflowRunState[] = [];
+const EMPTY_ENDED_SUBAGENTS: NonNullable<SubagentProjectionState["ended"]> = [];
 
 function formatDurationUnits(
   totalSeconds: number,
@@ -248,7 +261,8 @@ type StatusSectionKind =
   | "plan"
   | "terminal"
   | "workflow"
-  | "agent";
+  | "agent"
+  | "activity";
 
 const STATUS_SECTION_SCROLL_POLICY = {
   environment: null,
@@ -260,6 +274,7 @@ const STATUS_SECTION_SCROLL_POLICY = {
   // workflow 行定高 56px，列表滚到三行半（196px）：露出的半行告诉人下面还有。
   workflow: "max-h-[12.25rem]",
   agent: "max-h-48",
+  activity: "max-h-56",
 } as const satisfies Record<StatusSectionKind, string | null>;
 
 function StatusSectionHeader({
@@ -1223,11 +1238,13 @@ function WorkflowRunStopButton({
  * 可见的状态词没了（灯和 phase 已经说了），所以它进打开按钮的无障碍名：名字 · 状态 · 词。
  */
 function WorkflowRunRow({
+  actors,
   now,
   onCancelBackgroundWork,
   onOpenWorkflowRun,
   run,
 }: {
+  actors?: WorkflowRunState["actors"];
   now: number;
   onCancelBackgroundWork?: (workId: string) => void;
   onOpenWorkflowRun?: (target: ConversationStatusPanelWorkflowRunTarget) => void;
@@ -1313,6 +1330,26 @@ function WorkflowRunRow({
             </span>
           ) : null}
         </div>
+        {actors?.length ? (
+          <div className="flex flex-wrap items-center gap-1.5" data-workflow-actors="true">
+            {actors.map((actor) => (
+              <WorkflowAgentFace
+                key={`${actor.siteId}:${actor.ordinal}`}
+                avatarIndex={undefined}
+                name={actor.name || actor.siteId}
+                status={
+                  actor.status === "completed"
+                    ? "done"
+                    : actor.status === "running"
+                      ? "running"
+                      : undefined
+                }
+                showCompletionMark={actor.status === "completed"}
+                className="size-3.5 min-h-3.5! min-w-3.5!"
+              />
+            ))}
+          </div>
+        ) : null}
         {words && wordsText ? (
           <div
             data-workflow-island-line="phase"
@@ -1365,6 +1402,7 @@ function WorkflowStatusSection({
   separated,
   timersPaused = false,
   title,
+  workflowRuns,
 }: {
   endedRunCount: number;
   onCancelBackgroundWork?: (workId: string) => void;
@@ -1377,6 +1415,7 @@ function WorkflowStatusSection({
   separated: boolean;
   timersPaused?: boolean;
   title: string;
+  workflowRuns?: readonly WorkflowRunState[];
 }) {
   const { intl } = useTCodeIntl();
   const [now, setNow] = useState(() => Date.now());
@@ -1437,6 +1476,7 @@ function WorkflowStatusSection({
         {runs.map((run) => (
           <WorkflowRunRow
             key={run.runId}
+            actors={workflowRuns?.find((item) => item.runId === run.runId)?.actors}
             run={run}
             now={now}
             onCancelBackgroundWork={onCancelBackgroundWork}
@@ -1537,6 +1577,7 @@ function SubagentStatusSection({
             : null;
           const stopPending = Boolean(pendingStopKey && pendingSubagentStops?.has(pendingStopKey));
           const canStopSubagent = Boolean(stopControl && onStopSubagent);
+          const parked = subagent.parked === true;
           return (
             <li
               key={subagent.childSessionId}
@@ -1545,6 +1586,7 @@ function SubagentStatusSection({
               data-child-session-id={subagent.childSessionId}
               data-subagent-task-id={stopControl?.taskId}
               data-subagent-execution-id={stopControl?.executionId}
+              data-subagent-status={parked ? "parked" : subagent.status}
               data-work-status="running"
               className={cn(
                 "group relative flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-[var(--color-hover)]",
@@ -1570,7 +1612,7 @@ function SubagentStatusSection({
                 <WorkflowAgentFace
                   avatarIndex={undefined}
                   name={subagent.subagentType}
-                  status="running"
+                  status={parked ? undefined : "running"}
                   color={configuredColor ? SUBAGENT_WORKFLOW_COLOR[configuredColor] : undefined}
                   className="size-3.5 min-h-3.5! min-w-3.5!"
                 />
@@ -1586,6 +1628,14 @@ function SubagentStatusSection({
                       intl.formatMessage,
                     )}
                   </span>
+                  {parked ? (
+                    <span
+                      data-testid="v4-running-subagent-parked"
+                      className="text-ui-sm text-[var(--color-foreground-subtle)]"
+                    >
+                      {intl.formatMessage({ id: "subagentDirectory.status.parked" })}
+                    </span>
+                  ) : null}
                   {canStopSubagent && stopControl ? (
                     <Button
                       type="button"
@@ -1701,6 +1751,307 @@ function EndedSubagentDirectoryRow({
   );
 }
 
+function activityAriaLabel(
+  model: ConversationStatusPanelModel,
+  intl: ReturnType<typeof useTCodeIntl>["intl"],
+) {
+  const label = intl.formatMessage({ id: `chat.capsule.activity.${model.activityPhase}` });
+  const runningCount =
+    model.runningBashWorks.length +
+    model.runningSubagentWorks.length +
+    model.runningWorkflowRuns.length;
+  const mainCount = runningCount || (model.hasFinishedResult ? model.finishedCount : null);
+  return [
+    label + (mainCount === null ? "" : ` ${mainCount}`),
+    ...(model.failedCount
+      ? [`${intl.formatMessage({ id: "chat.capsule.activity.failed" })} ${model.failedCount}`]
+      : []),
+  ].join(" · ");
+}
+
+function ActivityStatusBadges({
+  model,
+  withDataAttributes,
+}: {
+  model: ConversationStatusPanelModel;
+  withDataAttributes: boolean;
+}) {
+  if (model.activityStatuses.length === 0) return null;
+  return (
+    <span className="inline-flex min-w-0 shrink-0 items-center gap-1 text-ui-sm">
+      {model.activityStatuses.map(({ status, count }, index) => (
+        <span
+          key={status}
+          data-activity-summary-state={withDataAttributes ? status : undefined}
+          data-activity-summary-item={status}
+          className="inline-flex items-center gap-1 whitespace-nowrap"
+        >
+          {status === "failed" ? (
+            <>
+              {index > 0 ? (
+                <span className="text-[var(--color-foreground-subtlest)]">·</span>
+              ) : null}
+              <CircleAlertIcon
+                aria-hidden="true"
+                className="size-3 shrink-0 text-[var(--color-destructive)]"
+              />
+              {count !== null ? (
+                <span className="tabular-nums text-[var(--color-foreground-subtle)]">{count}</span>
+              ) : null}
+            </>
+          ) : count !== null ? (
+            <span className="tabular-nums text-[var(--color-foreground-subtle)]">{count}</span>
+          ) : null}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function ActivityStatusBar({ model }: { model: ConversationStatusPanelModel }) {
+  const { intl } = useTCodeIntl();
+  const runningCount =
+    model.runningBashWorks.length +
+    model.runningSubagentWorks.length +
+    model.runningWorkflowRuns.length;
+  const hasActivity =
+    runningCount > 0 ||
+    model.endedBashWorks.length > 0 ||
+    model.endedSubagents.length > 0 ||
+    model.endedWorkflowRuns.length > 0 ||
+    model.hasFinishedResult ||
+    model.stoppedCount > 0;
+  if (!hasActivity) return null;
+  const label = intl.formatMessage({ id: `chat.capsule.activity.${model.activityPhase}` });
+  return (
+    <div
+      role="status"
+      data-testid="activity-summary"
+      data-activity-summary-label={model.activityPhase}
+      data-activity-result={model.activityResult}
+      aria-label={activityAriaLabel(model, intl)}
+      className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 py-1 text-ui-base text-[var(--color-foreground)]"
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        {model.activityResult === "failed" && runningCount === 0 ? (
+          <CircleAlertIcon
+            aria-hidden="true"
+            className="size-4 shrink-0 text-[var(--color-destructive)]"
+          />
+        ) : (
+          <ActivityIcon
+            aria-hidden="true"
+            className="size-4 shrink-0 text-[var(--color-foreground-subtle)]"
+          />
+        )}
+        <span className="min-w-0 truncate">{label}</span>
+      </span>
+      <ActivityStatusBadges model={model} withDataAttributes />
+    </div>
+  );
+}
+
+function EndedActivityStatusSection({
+  backgroundWorks,
+  model,
+  onOpenBackgroundBash,
+  onOpenSubagentSession,
+  onOpenWorkflowRun,
+  parentSessionId,
+  rootSessionId,
+  separated,
+}: {
+  backgroundWorks: readonly BackgroundWorkSummary[];
+  model: ConversationStatusPanelModel;
+  onOpenBackgroundBash?: (work: BackgroundWorkSummary) => void;
+  onOpenSubagentSession?: (request: OpenSubagentSideTabRequest) => void;
+  onOpenWorkflowRun?: (target: ConversationStatusPanelWorkflowRunTarget) => void;
+  parentSessionId?: string;
+  rootSessionId?: string;
+  separated: boolean;
+}) {
+  const { intl } = useTCodeIntl();
+  const presentation = useToolPresentationCapabilities();
+  type EndedView = {
+    id: string;
+    kind: "bash" | "workflow" | "agent";
+    result: "completed" | "stopped" | "failed";
+    title: string;
+    summary?: string;
+    icon: ReactNode;
+    actors?: WorkflowRunState["actors"];
+    startedAt?: number;
+    endedAt?: number;
+    onOpen?: () => void;
+  };
+  const items: EndedView[] = [
+    ...model.endedBashWorks.map((work): EndedView => {
+      const result =
+        work.status === "failed" ? "failed" : work.status === "cancelled" ? "stopped" : "completed";
+      return {
+        id: `bash:${work.workId}`,
+        kind: "bash",
+        result,
+        title: work.title,
+        ...(work.resultSummary ? { summary: work.resultSummary } : {}),
+        icon: <SquareTerminalIcon className="size-4" aria-hidden="true" />,
+        startedAt: work.startedAt,
+        ...(work.endedAt !== undefined ? { endedAt: work.endedAt } : {}),
+        ...(onOpenBackgroundBash ? { onOpen: () => onOpenBackgroundBash(work) } : {}),
+      };
+    }),
+    ...model.endedWorkflowRuns.map((run): EndedView => {
+      const work = backgroundWorks.find((item) => item.workId === run.runId);
+      const result =
+        run.status === "errored" ? "failed" : run.status === "stopped" ? "stopped" : "completed";
+      const title =
+        work?.title && work.title !== run.runId
+          ? work.title
+          : intl.formatMessage({ id: "chat.toolCall.workflow.fallbackName" });
+      return {
+        id: `workflow:${run.runId}`,
+        kind: "workflow",
+        result,
+        title,
+        ...(run.error || run.resultPreview ? { summary: run.error || run.resultPreview } : {}),
+        icon: (
+          <span
+            aria-hidden="true"
+            className={cn(
+              "block size-1.5 rounded-full",
+              result === "completed"
+                ? "bg-[var(--color-success)]"
+                : result === "failed"
+                  ? "bg-[var(--color-destructive)]"
+                  : "bg-[var(--color-foreground-subtle)]",
+            )}
+          />
+        ),
+        actors: run.actors,
+        ...(work?.startedAt !== undefined ? { startedAt: work.startedAt } : {}),
+        ...(work?.endedAt !== undefined ? { endedAt: work.endedAt } : {}),
+        ...(run.toolCallId && onOpenWorkflowRun
+          ? {
+              onOpen: () =>
+                onOpenWorkflowRun({
+                  runId: run.runId,
+                  toolCallId: run.toolCallId!,
+                  workflowName: title,
+                }),
+            }
+          : {}),
+      };
+    }),
+    ...model.endedSubagents.map((agent): EndedView => {
+      const result =
+        agent.status === "failed"
+          ? "failed"
+          : agent.status === "cancelled"
+            ? "stopped"
+            : "completed";
+      const configuredColor = presentation.agentColor?.(agent.subagentType);
+      return {
+        id: `agent:${agent.childSessionId}`,
+        kind: "agent",
+        result,
+        title: agent.title,
+        ...(agent.summary ? { summary: agent.summary } : {}),
+        icon: (
+          <WorkflowAgentFace
+            avatarIndex={undefined}
+            name={agent.subagentType}
+            color={configuredColor ? SUBAGENT_WORKFLOW_COLOR[configuredColor] : undefined}
+            status={result === "completed" ? "done" : result === "failed" ? "failed" : undefined}
+            idle={result === "stopped"}
+            result={result}
+            className="size-4 min-h-4! min-w-4!"
+          />
+        ),
+        ...(agent.startedAt !== undefined ? { startedAt: agent.startedAt } : {}),
+        ...(agent.endedAt !== undefined ? { endedAt: agent.endedAt } : {}),
+        ...(parentSessionId && onOpenSubagentSession
+          ? {
+              onOpen: () =>
+                onOpenSubagentSession({
+                  parentSessionId,
+                  rootSessionId: rootSessionId ?? parentSessionId,
+                  childSessionId: agent.childSessionId,
+                  subagentType: agent.subagentType,
+                  title: agent.title,
+                }),
+            }
+          : {}),
+      };
+    }),
+  ];
+  if (items.length === 0) return null;
+  return (
+    <StatusSection
+      section="activity"
+      defaultOpen
+      separated={separated}
+      title={intl.formatMessage({ id: "chat.capsule.activity.finished" })}
+    >
+      <ul className="space-y-0">
+        {items.map((item) => (
+          <li
+            key={item.id}
+            data-activity-id={item.id}
+            data-activity-kind={item.kind}
+            data-activity-result={item.result}
+            className="group relative flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-[var(--color-hover)]"
+          >
+            {item.onOpen ? (
+              <button
+                type="button"
+                aria-label={item.title}
+                onClick={item.onOpen}
+                className="absolute inset-0 z-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-input-border-focused)]"
+              />
+            ) : null}
+            <span className="pointer-events-none relative z-[1] mt-0.5 flex size-4 shrink-0 items-center justify-center">
+              {item.icon}
+            </span>
+            <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col gap-1">
+              <span className="line-clamp-2 text-ui-base leading-5">{item.title}</span>
+              {item.actors?.length ? (
+                <span className="flex flex-wrap items-center gap-1.5">
+                  {item.actors.map((actor) => (
+                    <WorkflowAgentFace
+                      key={`${actor.siteId}:${actor.ordinal}`}
+                      avatarIndex={undefined}
+                      name={actor.name || actor.siteId}
+                      status={actor.status === "completed" ? "done" : undefined}
+                      showCompletionMark={actor.status === "completed"}
+                      className="size-3.5 min-h-3.5! min-w-3.5!"
+                    />
+                  ))}
+                </span>
+              ) : null}
+              {item.summary?.trim() && item.summary.trim() !== item.title.trim() ? (
+                <span className="line-clamp-2 text-ui-sm text-[var(--color-foreground-subtle)]">
+                  {item.summary}
+                </span>
+              ) : null}
+              <span className="flex gap-2 text-ui-sm text-[var(--color-foreground-subtle)]">
+                {intl.formatMessage({ id: `chat.capsule.activity.${item.result}` })}
+                {item.startedAt !== undefined && item.endedAt !== undefined ? (
+                  <span className="tabular-nums">
+                    {formatDurationUnits(
+                      Math.max(0, Math.floor((item.endedAt - item.startedAt) / 1000)),
+                      intl.formatMessage,
+                    )}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </StatusSection>
+  );
+}
+
 function StatusSummaryMetric({ children, icon }: { children: ReactNode; icon: ReactNode }) {
   return (
     <div className="flex h-8 w-max max-w-full min-w-0 items-center gap-1.5 pl-2 pr-3 text-ui-base text-[var(--color-foreground)]">
@@ -1773,15 +2124,19 @@ function getCompletedPlanItem(plan: ConversationStatusPanelModel["plan"]) {
 }
 
 function StatusSummaryRow({
+  activityStateAttributes = false,
   endedWorkflowRunCount,
   gitWorktreeChangeSummary,
+  latestFileChanges,
   model,
   onOpenWorkflowSection,
   onVariantChange,
 }: {
+  activityStateAttributes?: boolean;
   /** 已结束 run 的目录计数；宿主给 0 表示目录入口不可渲染（缺会话或缺回调）。 */
   endedWorkflowRunCount: number;
   gitWorktreeChangeSummary?: { added: number; removed: number } | null;
+  latestFileChanges?: TurnHeaderRow | null;
   model: ConversationStatusPanelModel;
   /** 胶囊显示着工作流时，点击展开要同时打开的「工作流」分区。 */
   onOpenWorkflowSection?: () => void;
@@ -1813,12 +2168,21 @@ function StatusSummaryRow({
   const hasRunningBash = model.runningBashWorks.length > 0;
   const hasRunningSubagent = model.runningSubagentWorks.length > 0;
   const runningCount = model.runningBashWorks.length + model.runningSubagentWorks.length;
+  const runningActivityCount = runningCount + model.runningWorkflowRuns.length;
   const RunningSummaryIcon =
     hasRunningBash && hasRunningSubagent
       ? ActivityIcon
       : hasRunningBash
         ? SquareTerminalIcon
         : SubagentCollectionIcon;
+  const hasActivitySummary =
+    runningActivityCount > 0 ||
+    model.hasFinishedResult ||
+    model.stoppedCount > 0 ||
+    model.endedBashWorks.length > 0 ||
+    model.endedSubagents.length > 0 ||
+    model.endedWorkflowRuns.length > 0 ||
+    model.activityPhase !== "history";
   const firstLiveRun = model.runningWorkflowRuns[0];
   // 在跑的工作流排在胶囊最前（docs/dynamic-workflow/presentation.md「Other places a run appears」）：
   // 它在跑时就是会话在做的事，而主代理那一轮多半早已结束、todo 只是上一轮的余迹。过去它排在
@@ -1870,20 +2234,30 @@ function StatusSummaryRow({
         {latestSessionPlan.title ?? intl.formatMessage({ id: "chat.statusPanel.planFallback" })}
       </span>
     </StatusSummaryMetric>
-  ) : runningCount > 0 ? (
+  ) : hasActivitySummary ? (
     <StatusSummaryMetric
-      // 头像默认最小尺寸为 20px，会撑出 16px 图标槽；此处按胶囊图标尺寸覆盖，避免偏心和挤占文字间距。
       icon={
-        <RunningSummaryIcon className="size-4 min-h-4! min-w-4! text-[var(--color-foreground)]" />
+        model.failedCount > 0 && runningActivityCount === 0 ? (
+          <CircleAlertIcon className="size-4 text-[var(--color-destructive)]" />
+        ) : runningActivityCount > 0 ? (
+          // 头像默认最小尺寸为 20px，会撑出 16px 图标槽；此处按胶囊图标尺寸覆盖。
+          <RunningSummaryIcon className="size-4 min-h-4! min-w-4! text-[var(--color-foreground)]" />
+        ) : (
+          <CheckCircle2Icon
+            className={cn(
+              "size-4",
+              model.activityResult === "stopped"
+                ? "text-[var(--color-foreground-subtle)]"
+                : "text-[var(--color-success)]",
+            )}
+          />
+        )
       }
     >
-      {/* 产品规则：终端 / 智能体的实时计数只能在没有 Goal/Todo/Git 等主状态时兜底，
-          避免胶囊把主状态和输入框已展示的实时计数重复拼接。 */}
-      <span className="shrink-0">
-        {hasRunningSubagent
-          ? formatRunningSubagentCount(intl.formatMessage, runningCount)
-          : formatRunningCount(intl.formatMessage, runningCount)}
+      <span className="min-w-0 truncate">
+        {intl.formatMessage({ id: `chat.capsule.activity.${model.activityPhase}` })}
       </span>
+      <ActivityStatusBadges model={model} withDataAttributes={activityStateAttributes} />
     </StatusSummaryMetric>
   ) : endedWorkflowRunCount > 0 ? (
     // 胶囊的兜底链止步于「活动计数」，而面板级的卸载闸门（!hasContent &&
@@ -1899,6 +2273,22 @@ function StatusSummaryRow({
       </span>
       <span className="shrink-0 text-[var(--color-foreground-subtle)]">
         {endedWorkflowRunCount}
+      </span>
+    </StatusSummaryMetric>
+  ) : latestFileChanges?.fileChanges ? (
+    // 仅剩最近文件变更摘要时，展开面板与 auto/mini 胶囊必须共用同一个入口，
+    // 否则窄容器只渲染摘要行会留下无法点击展开的空壳。
+    <StatusSummaryMetric
+      icon={<FileDiffIcon className="size-4 text-[var(--color-foreground-subtle)]" />}
+    >
+      <span className="min-w-0 truncate">
+        {intl.formatMessage({ id: "chat.statusPanel.changes" })}
+      </span>
+      <span className="shrink-0 text-[var(--color-diff-added)]">
+        +{latestFileChanges.fileChanges.additions}
+      </span>
+      <span className="shrink-0 text-[var(--color-diff-removed)]">
+        -{latestFileChanges.fileChanges.deletions}
       </span>
     </StatusSummaryMetric>
   ) : null;
@@ -1940,7 +2330,13 @@ function ConversationStatusPanelImpl({
   plan,
   backgroundWorks = EMPTY_BACKGROUND_WORKS,
   runningSubagents = EMPTY_RUNNING_SUBAGENTS,
+  endedSubagents = EMPTY_ENDED_SUBAGENTS,
+  activitySummaryDismissed,
+  activityAvatarDismissed,
+  completedActivityCount,
   workflowRuns = EMPTY_WORKFLOW_RUNS,
+  latestFileChanges,
+  fileChangesContext,
   endedWorkflowRunCount = 0,
   endedSubagentCount = 0,
   rootSessionId,
@@ -1987,10 +2383,18 @@ function ConversationStatusPanelImpl({
         backgroundWorks,
         runningSubagents,
         workflowRuns,
+        endedSubagents,
+        activitySummaryDismissed,
+        activityAvatarDismissed,
+        completedActivityCount,
       }),
     [
+      activityAvatarDismissed,
+      activitySummaryDismissed,
       isOfficeMode,
       backgroundWorks,
+      completedActivityCount,
+      endedSubagents,
       gitDirtyFileCount,
       gitSummary,
       gitWorktreeChangeSummary,
@@ -2016,6 +2420,8 @@ function ConversationStatusPanelImpl({
     id: "chat.summaryPanel.displayMode",
   });
   const canRenderGit = Boolean(model.git && gitSummary && onRefreshGit);
+  const canRenderLatestChanges =
+    !isOfficeMode && Boolean(latestFileChanges?.fileChanges?.files && fileChangesContext);
   const canRenderGoal = Boolean(model.goal);
   const canRenderSessionPlans = Boolean(model.sessionPlans);
   const canRenderPlan = Boolean(model.plan);
@@ -2023,11 +2429,17 @@ function ConversationStatusPanelImpl({
   // 已结束的 run 也开门（与 canRenderAgents 同判断）：重启后活动数为零，若只按它开门，
   // 通往 run 目录的唯一入口会连带消失。
   const canRenderEndedWorkflows = Boolean(
-    endedWorkflowRunCount > 0 && parentSessionId && onOpenWorkflowRunDirectory,
+    endedWorkflowRunCount > 0 &&
+    parentSessionId &&
+    onOpenWorkflowRunDirectory &&
+    model.hasDismissedWorkflowRuns,
   );
   const canRenderWorkflows = model.runningWorkflowRuns.length > 0 || canRenderEndedWorkflows;
   const canRenderEndedAgents = Boolean(
-    endedSubagentCount > 0 && parentSessionId && onOpenSubagentDirectory,
+    endedSubagentCount > 0 &&
+    parentSessionId &&
+    onOpenSubagentDirectory &&
+    model.hasDismissedSubagents,
   );
   // 已结束目录入口过去渲染在 Agent StatusSection 之后，视觉和 DOM 都被提升成
   // 并列顶层 section。Agent 的运行态和已结束目录属于同一领域，统一由 Agent 折叠分组承载。
@@ -2055,7 +2467,12 @@ function ConversationStatusPanelImpl({
   // 会话会连整个胶囊一起消失——而那正是重启后打开一条旧对话的样子，run 目录的入口于是又没了。
   // 已结束的 run 因此单独开这道门。（Agents 的已结束行有同一个洞：`endedSubagentCount` 也
   // 没进 `hasContent`。那是既有行为，不在本轮一起翻。）
-  if (!model.hasContent && !canRenderEndedWorkflows) {
+  if (
+    !model.hasContent &&
+    !canRenderEndedWorkflows &&
+    !canRenderEndedAgents &&
+    !canRenderLatestChanges
+  ) {
     return null;
   }
 
@@ -2091,6 +2508,13 @@ function ConversationStatusPanelImpl({
         data-running-agent-count={model.runningSubagentWorks.length}
         data-running-workflow-count={model.runningWorkflowRuns.length}
         data-ended-workflow-count={endedWorkflowRunCount}
+        data-activity-result={model.activityResult}
+        data-activity-phase={model.activityPhase}
+        data-activity-status={model.activityStatuses.map((item) => item.status).join(",")}
+        data-failed-count={model.failedCount}
+        data-completed-activity-count={
+          model.completedActivityCount === null ? "unknown" : model.completedActivityCount
+        }
         className={cn(
           "pointer-events-auto relative overflow-hidden rounded-2xl border border-[var(--color-popover-border)] bg-[var(--color-popover)] text-[var(--color-foreground)] shadow-md transition-[border-radius,padding,background-color,box-shadow] duration-300 ease-in-out",
           // 胶囊宽度只由 CSS 决定：w-max 跟随摘要内容，上限以 conversation 容器（100cqw）为基准。
@@ -2166,6 +2590,7 @@ function ConversationStatusPanelImpl({
               variant === "auto" ? "hidden @min-[1280px]/conversation:flex" : "flex",
             )}
           >
+            <ActivityStatusBar model={model} />
             {canRenderGit ? (
               <GitStatusSection
                 model={model}
@@ -2180,10 +2605,26 @@ function ConversationStatusPanelImpl({
                 useVerticalFloatingPanels={useVerticalFloatingPanels}
               />
             ) : null}
+            {canRenderLatestChanges && latestFileChanges && fileChangesContext ? (
+              <section
+                data-status-section="changes"
+                data-testid="status-latest-file-changes"
+                className={cn(
+                  "min-w-0 flex-none overflow-hidden rounded-xl border border-[var(--color-border)]",
+                  canRenderGit && "mt-0",
+                )}
+              >
+                <ConversationFileSummaryPanel
+                  variant="capsule"
+                  header={latestFileChanges}
+                  context={fileChangesContext}
+                />
+              </section>
+            ) : null}
             {canRenderGoal ? (
               <GoalStatusSection
                 model={model}
-                separated={canRenderGit}
+                separated={canRenderGit || canRenderLatestChanges}
                 onPauseGoal={onPauseGoal}
                 onResumeGoal={onResumeGoal}
               />
@@ -2193,14 +2634,16 @@ function ConversationStatusPanelImpl({
                 model={model}
                 parentSessionId={parentSessionId}
                 onOpenPlanDetail={onOpenPlanDetail}
-                separated={canRenderGit || canRenderGoal}
+                separated={canRenderGit || canRenderLatestChanges || canRenderGoal}
               />
             ) : null}
             {canRenderPlan ? (
               <PlanStatusSection
                 model={model}
                 popoverSide={useVerticalFloatingPanels ? "bottom" : "left"}
-                separated={canRenderGit || canRenderGoal || canRenderSessionPlans}
+                separated={
+                  canRenderGit || canRenderLatestChanges || canRenderGoal || canRenderSessionPlans
+                }
               />
             ) : null}
             {canRenderTerminals ? (
@@ -2211,7 +2654,13 @@ function ConversationStatusPanelImpl({
                 works={model.runningBashWorks}
                 open={terminalSectionOpen}
                 onOpenChange={onTerminalSectionOpenChange}
-                separated={canRenderGit || canRenderGoal || canRenderSessionPlans || canRenderPlan}
+                separated={
+                  canRenderGit ||
+                  canRenderLatestChanges ||
+                  canRenderGoal ||
+                  canRenderSessionPlans ||
+                  canRenderPlan
+                }
                 timersPaused={timersPaused}
                 onCancelBackgroundWork={onCancelBackgroundWork}
               />
@@ -2225,11 +2674,13 @@ function ConversationStatusPanelImpl({
                 onOpenChange={onWorkflowSectionOpenChange}
                 separated={
                   canRenderGit ||
+                  canRenderLatestChanges ||
                   canRenderGoal ||
                   canRenderSessionPlans ||
                   canRenderPlan ||
                   canRenderTerminals
                 }
+                workflowRuns={workflowRuns}
                 parentSessionId={parentSessionId}
                 timersPaused={timersPaused}
                 onCancelBackgroundWork={onCancelBackgroundWork}
@@ -2249,6 +2700,7 @@ function ConversationStatusPanelImpl({
                 onOpenChange={onAgentSectionOpenChange}
                 separated={
                   canRenderGit ||
+                  canRenderLatestChanges ||
                   canRenderGoal ||
                   canRenderSessionPlans ||
                   canRenderPlan ||
@@ -2261,6 +2713,25 @@ function ConversationStatusPanelImpl({
                 onOpenSubagentDirectory={onOpenSubagentDirectory}
               />
             ) : null}
+            <EndedActivityStatusSection
+              backgroundWorks={backgroundWorks}
+              model={model}
+              onOpenBackgroundBash={onOpenBackgroundBash}
+              onOpenSubagentSession={onOpenSubagentSession}
+              onOpenWorkflowRun={onOpenWorkflowRun}
+              parentSessionId={parentSessionId}
+              rootSessionId={rootSessionId}
+              separated={
+                canRenderGit ||
+                canRenderLatestChanges ||
+                canRenderGoal ||
+                canRenderSessionPlans ||
+                canRenderPlan ||
+                canRenderTerminals ||
+                canRenderWorkflows ||
+                canRenderAgents
+              }
+            />
           </div>
         ) : null}
         <div
@@ -2275,11 +2746,13 @@ function ConversationStatusPanelImpl({
           )}
         >
           <StatusSummaryRow
+            activityStateAttributes={variant === "mini"}
             model={model}
             // 与页脚同一道门（canRenderEndedWorkflows）：缺会话或缺回调时目录打不开，
             // 胶囊也就不该报一个点了没反应的数。
             endedWorkflowRunCount={canRenderEndedWorkflows ? endedWorkflowRunCount : 0}
             gitWorktreeChangeSummary={gitWorktreeChangeSummary}
+            latestFileChanges={canRenderLatestChanges ? latestFileChanges : null}
             onOpenWorkflowSection={handleOpenWorkflowSection}
             onVariantChange={onVariantChange}
           />

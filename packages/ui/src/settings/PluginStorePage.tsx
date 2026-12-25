@@ -58,7 +58,6 @@ interface PluginStorePageProps {
   onManageInstalled: () => void;
   onOpenDraftUi?: (request: DraftPluginUiOpenRequest) => void;
 }
-
 type PluginStoreView = "store" | "detail";
 
 export function PluginStorePage({
@@ -107,6 +106,7 @@ export function PluginStorePage({
   const updatePlugin = pluginStore((state) => state.updatePlugin);
   const restoreBuiltin = pluginStore((state) => state.restoreBuiltin);
   const setEnabled = pluginStore((state) => state.setEnabled);
+  const togglingPluginId = pluginStore((state) => state.togglingPluginId);
   const uiPluginIds = useMarketPluginUiListing({
     workspacePath,
     workspaceIdentity,
@@ -277,6 +277,47 @@ export function PluginStorePage({
     });
   }, [normalizedWorkspaceIdentity, skillsService, workspacePath, tcodeSessionService]);
 
+  // 市场启停始终写入 User 全局配置；Workspace 覆盖只在插件管理页维护。
+  const setPluginEnabledForUser = useCallback(
+    async (pluginId: string, enabled: boolean) => {
+      const succeeded = await setEnabled(pluginId, enabled, pluginManagementService, "user");
+      if (succeeded) {
+        await refreshAfterPluginChange();
+      }
+      return succeeded;
+    },
+    [pluginManagementService, refreshAfterPluginChange, setEnabled],
+  );
+
+  const handleSetEnabled = useCallback(
+    async (pluginId: string, enabled: boolean) => {
+      const pluginLabel = resolvePluginDisplayName(
+        itemById.get(pluginId) ?? { name: pluginId },
+        locale,
+      );
+      const succeeded = await setPluginEnabledForUser(pluginId, enabled);
+      if (!succeeded) {
+        toast(
+          describeError(
+            pluginStore.getState().error ??
+              intl.formatMessage({ id: "settings.plugins.toggle.failed" }, { plugin: pluginLabel }),
+          ),
+          { variant: "warning" },
+        );
+        return;
+      }
+      toast(
+        intl.formatMessage(
+          {
+            id: enabled ? "settings.plugins.toggle.enabled" : "settings.plugins.toggle.disabled",
+          },
+          { plugin: pluginLabel },
+        ),
+      );
+    },
+    [describeError, intl, itemById, locale, pluginStore, setPluginEnabledForUser],
+  );
+
   const uninstall = usePluginUninstall({
     store: pluginStore,
     pluginService: pluginManagementService,
@@ -374,6 +415,7 @@ export function PluginStorePage({
     () => ({
       onOpenDetail: openDetail,
       uiPluginIds,
+      onSetEnabled: (pluginId, enabled) => void handleSetEnabled(pluginId, enabled),
       onOpenUi: onOpenDraftUi
         ? (item) =>
             void pluginUi.open(
@@ -381,10 +423,14 @@ export function PluginStorePage({
               item.info?.enabled
                 ? undefined
                 : async () => {
-                    if (!(await setEnabled(item.id, true, pluginManagementService, "workspace")))
-                      return false;
-                    await refreshAfterPluginChange();
-                    return true;
+                    const succeeded = await setPluginEnabledForUser(item.id, true);
+                    if (!succeeded) {
+                      const message = pluginStore.getState().error;
+                      if (message) {
+                        toast(describeError(message), { variant: "warning" });
+                      }
+                    }
+                    return succeeded;
                   },
             )
         : undefined,
@@ -392,9 +438,11 @@ export function PluginStorePage({
       onUninstall: uninstall.requestUninstall,
       onUpdate: (pluginId) => void handleUpdatePlugin(pluginId),
       activeOperations,
-      togglingPluginId: null,
+      togglingPluginId,
     }),
     [
+      describeError,
+      handleSetEnabled,
       handleInstall,
       handleUpdatePlugin,
       openDetail,
@@ -402,10 +450,10 @@ export function PluginStorePage({
       uninstall.requestUninstall,
       uiPluginIds,
       onOpenDraftUi,
+      pluginStore,
       pluginUi,
-      setEnabled,
-      pluginManagementService,
-      refreshAfterPluginChange,
+      setPluginEnabledForUser,
+      togglingPluginId,
     ],
   );
 

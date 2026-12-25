@@ -93,7 +93,10 @@ export function RemoteConnectionConnectingStep({
                   >
                     [{entry.level.toUpperCase()}]
                   </span>
-                  <span>{entry.message}</span>
+                  {entry.phase ? (
+                    <span className="mr-2 shrink-0 text-foreground-subtlest">[{entry.phase}]</span>
+                  ) : null}
+                  <span className="min-w-0 break-words">{entry.message}</span>
                 </div>
               ))
             ) : (

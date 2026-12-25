@@ -12,10 +12,14 @@ import { Button, buttonVariants } from "@/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/dialog.js";
 import { useCancelPendingRemoteConnection } from "@/hooks/useCancelPendingRemoteConnection.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
+import { usePlatform } from "@/hooks/usePlatform.js";
 import { useRemoteConnectionForm } from "@/hooks/useRemoteConnectionForm.js";
-import { useRemoteConnectionLogs } from "@/hooks/useRemoteConnectionLogs.js";
+import {
+  restoreRemoteConnectionFailureOperation,
+  useRemoteConnectionLogs,
+} from "@/hooks/useRemoteConnectionLogs.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
-import { getErrorMessage } from "@/lib/errorMessage.js";
+import { formatRemoteWorkspaceActionError } from "@/lib/remoteConnectionPresentationErrors.js";
 import {
   buildRemoteTarget,
   getRemoteWizardStepCopy,
@@ -88,6 +92,7 @@ export function RemoteConnectionDialog({
 }: RemoteConnectionDialogProps) {
   const { intl } = useTCodeIntl();
   const confirmDialog = useConfirmDialog();
+  const platform = usePlatform();
   const cancelPendingRemoteConnection = useCancelPendingRemoteConnection();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -99,7 +104,10 @@ export function RemoteConnectionDialog({
   const [pendingRemoteTarget, setPendingRemoteTarget] = useState<RemoteTarget | null>(null);
   const [selectingDirectory, setSelectingDirectory] = useState(false);
   const selectingDirectoryRef = useRef(false);
-  const { connectionLogs, resetConnectionLogs } = useRemoteConnectionLogs(connectingRequestId);
+  const lastAttemptedTargetRef = useRef<RemoteTarget | null>(null);
+  const operationLookupGenerationRef = useRef(0);
+  const { connectionLogs, resetConnectionLogs, replaceConnectionLogs } =
+    useRemoteConnectionLogs(connectingRequestId);
   const open = controlledOpen ?? uncontrolledOpen;
   const {
     kind,
@@ -161,6 +169,73 @@ export function RemoteConnectionDialog({
   );
   const flowActive = isRemoteConnectionFlowActive(flowSnapshot);
 
+  const buildCurrentLookupTarget = (): RemoteTarget | null => {
+    const { target } = buildRemoteTarget(intl, {
+      kind,
+      host,
+      port,
+      username,
+      sshAuthMethod,
+      assetInstallMode,
+      password,
+      privateKeyPath,
+      privateKeyPassphrase,
+      selectedSshConfigAlias,
+      wslDistro,
+      wslUser,
+      dockerContainer,
+      manualDockerContainer,
+    });
+    return target ? withDefaultRemoteResourcePackages(target) : null;
+  };
+
+  const restoreFailedOperation = useCallback(
+    async (
+      lookup: { target?: RemoteTarget; requestId?: string; latest?: boolean },
+      generation: number,
+    ) => {
+      await restoreRemoteConnectionFailureOperation({
+        lookup,
+        getOperation: platform.getRemoteConnectionOperation,
+        isCurrentGeneration: () => generation === operationLookupGenerationRef.current,
+        onRestored: (failure) => {
+          setError(
+            formatRemoteWorkspaceActionError(
+              {
+                message: failure.errorMessage,
+                ...(failure.errorCode ? { code: failure.errorCode } : {}),
+              },
+              intl.formatMessage,
+            ),
+          );
+          replaceConnectionLogs(failure.logs);
+          setCurrentStep("connecting");
+        },
+        onError: (restoreError) => {
+          logger.warn("[SSHDialog] 读取远程操作失败状态失败:", { error: restoreError });
+        },
+      });
+    },
+    [intl, platform, replaceConnectionLogs],
+  );
+
+  const prepareDialogOpen = () => {
+    operationLookupGenerationRef.current += 1;
+    const generation = operationLookupGenerationRef.current;
+    if (shouldResetRemoteConnectionOnOpen(flowSnapshot)) {
+      resetFeedback();
+      resetConnectionLogs();
+      setCurrentStep("kind");
+      setPendingRemoteTarget(null);
+      const lookupTarget = buildCurrentLookupTarget() ?? lastAttemptedTargetRef.current;
+      void restoreFailedOperation(
+        lookupTarget ? { target: lookupTarget } : { latest: true },
+        generation,
+      );
+    }
+    applyOpenState(true);
+  };
+
   useEffect(() => {
     onFlowActiveChange?.(flowActive);
   }, [flowActive, onFlowActiveChange]);
@@ -173,17 +248,20 @@ export function RemoteConnectionDialog({
     [onFlowRequestIdChange],
   );
 
-  const applyOpenState = (nextOpen: boolean) => {
-    onOpenChange?.(nextOpen);
-    if (controlledOpen === undefined) {
-      setUncontrolledOpen(nextOpen);
-    }
-  };
+  const applyOpenState = useCallback(
+    (nextOpen: boolean) => {
+      onOpenChange?.(nextOpen);
+      if (controlledOpen === undefined) {
+        setUncontrolledOpen(nextOpen);
+      }
+    },
+    [controlledOpen, onOpenChange],
+  );
 
-  const resetFeedback = () => {
+  const resetFeedback = useCallback(() => {
     setError("");
     setValidationMessage("");
-  };
+  }, []);
 
   const resetDirectorySelectionState = useCallback(() => {
     selectingDirectoryRef.current = false;
@@ -206,6 +284,7 @@ export function RemoteConnectionDialog({
 
   const closeDialog = useCallback(
     (options?: { preserveSession?: boolean }) => {
+      operationLookupGenerationRef.current += 1;
       const sessionId = connectedSessionId;
       if (!options?.preserveSession && sessionId) {
         void handleCancelSession(sessionId);
@@ -230,6 +309,9 @@ export function RemoteConnectionDialog({
       currentStep,
       handleCancelSession,
       loading,
+      applyOpenState,
+      resetConnectionLogs,
+      resetFeedback,
       resetDirectorySelectionState,
       updateConnectingRequestId,
     ],
@@ -267,49 +349,65 @@ export function RemoteConnectionDialog({
     closeDialog();
   }, [closeDialog, confirmRemoteFlowDiscard]);
 
-  const startRemoteConnection = async (target: RemoteTarget) => {
-    const nextTarget = withDefaultRemoteResourcePackages(target);
+  const startRemoteConnection = useCallback(
+    async (target: RemoteTarget) => {
+      const nextTarget = withDefaultRemoteResourcePackages(target);
 
-    if (loading) {
-      // React 还没来得及把按钮置 disabled 时，快速重复点击会启动多个 SSH host process。
-      // 这里在事件入口再做一次并发保护，避免同一个 dialog 产生多条部署流并把上传进度混在一起。
-      return;
-    }
+      if (loading) {
+        // React 还没来得及把按钮置 disabled 时，快速重复点击会启动多个 SSH host process。
+        // 这里在事件入口再做一次并发保护，避免同一个 dialog 产生多条部署流并把上传进度混在一起。
+        return;
+      }
 
-    setPendingRemoteTarget(nextTarget);
-    setLoading(true);
-    const requestId = createUuid();
-    updateConnectingRequestId(requestId);
-    resetFeedback();
-    resetConnectionLogs();
-    setCurrentStep("connecting");
-    const trace = startUserAction({
-      featureId: "workspace.remote.lifecycle",
-      action: "connect",
-      trigger: "button",
-      workspaceKind: "remote",
-      remoteKind: nextTarget.kind,
-    });
-    try {
-      const sessionId = await onConnect(nextTarget, requestId);
-      const completionState = getRemoteConnectionCompletionDialogState("success");
-      setConnectedSessionId(sessionId);
-      setCurrentStep(completionState.step);
-      applyOpenState(completionState.open);
-      trace.complete({ resultSource: "platform_result" });
-    } catch (connectError) {
-      const completionState = getRemoteConnectionCompletionDialogState("error");
-      const errorMessage = getErrorMessage(connectError);
-      setError(errorMessage);
-      setCurrentStep(completionState.step);
-      applyOpenState(completionState.open);
-      trace.fail({ failureStage: "remote_connect" });
-    } finally {
-      setLoading(false);
-    }
-  };
+      operationLookupGenerationRef.current += 1;
+      const lookupGeneration = operationLookupGenerationRef.current;
+      lastAttemptedTargetRef.current = nextTarget;
+      setPendingRemoteTarget(nextTarget);
+      setLoading(true);
+      const requestId = createUuid();
+      updateConnectingRequestId(requestId);
+      resetFeedback();
+      resetConnectionLogs();
+      setCurrentStep("connecting");
+      const trace = startUserAction({
+        featureId: "workspace.remote.lifecycle",
+        action: "connect",
+        trigger: "button",
+        workspaceKind: "remote",
+        remoteKind: nextTarget.kind,
+      });
+      try {
+        const sessionId = await onConnect(nextTarget, requestId);
+        const completionState = getRemoteConnectionCompletionDialogState("success");
+        setConnectedSessionId(sessionId);
+        setCurrentStep(completionState.step);
+        applyOpenState(completionState.open);
+        trace.complete({ resultSource: "platform_result" });
+      } catch (connectError) {
+        const completionState = getRemoteConnectionCompletionDialogState("error");
+        const errorMessage = formatRemoteWorkspaceActionError(connectError, intl.formatMessage);
+        setError(errorMessage);
+        setCurrentStep(completionState.step);
+        applyOpenState(completionState.open);
+        void restoreFailedOperation({ requestId }, lookupGeneration);
+        trace.fail({ failureStage: "remote_connect" });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      applyOpenState,
+      intl,
+      loading,
+      onConnect,
+      resetConnectionLogs,
+      resetFeedback,
+      restoreFailedOperation,
+      updateConnectingRequestId,
+    ],
+  );
 
-  const handleConnect = async () => {
+  const handleConnect = useCallback(async () => {
     if (loading) {
       // React 还没来得及把按钮置 disabled 时，快速重复点击会启动多个 SSH host process。
       // 这里在事件入口再做一次并发保护，避免同一个 dialog 产生多条部署流并把上传进度混在一起。
@@ -342,10 +440,30 @@ export function RemoteConnectionDialog({
     resetFeedback();
     setPendingRemoteTarget(nextTarget);
     await startRemoteConnection(nextTarget);
-  };
+  }, [
+    assetInstallMode,
+    dockerContainer,
+    host,
+    intl,
+    kind,
+    loading,
+    manualDockerContainer,
+    password,
+    port,
+    privateKeyPassphrase,
+    privateKeyPath,
+    resetFeedback,
+    selectedSshConfigAlias,
+    sshAuthMethod,
+    startRemoteConnection,
+    username,
+    wslDistro,
+    wslUser,
+  ]);
 
   const handleStartPendingRemoteConnection = useCallback(() => {
     if (!pendingRemoteTarget) {
+      setCurrentStep("settings");
       void handleConnect();
       return;
     }
@@ -366,9 +484,16 @@ export function RemoteConnectionDialog({
       resetConnectionLogs();
       setCurrentStep("settings");
     } catch (sessionError) {
-      setError(getErrorMessage(sessionError));
+      setError(formatRemoteWorkspaceActionError(sessionError, intl.formatMessage));
     }
-  }, [connectedSessionId, onCancelSession, updateConnectingRequestId]);
+  }, [
+    connectedSessionId,
+    intl,
+    onCancelSession,
+    resetConnectionLogs,
+    resetFeedback,
+    updateConnectingRequestId,
+  ]);
 
   const handleSelectDirectory = useCallback(
     async (path: string) => {
@@ -402,32 +527,31 @@ export function RemoteConnectionDialog({
           setCurrentStep(failureState.step);
           updateConnectingRequestId(null);
         }
-        setError(getErrorMessage(selectionError));
+        setError(formatRemoteWorkspaceActionError(selectionError, intl.formatMessage));
       } finally {
         resetDirectorySelectionState();
       }
     },
     [
+      applyOpenState,
       connectedSessionId,
+      intl,
       localWorkspacePath,
       onSelectProject,
+      resetConnectionLogs,
       resetDirectorySelectionState,
+      resetFeedback,
       updateConnectingRequestId,
     ],
   );
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
-      if (shouldResetRemoteConnectionOnOpen(flowSnapshot)) {
-        resetFeedback();
-        resetConnectionLogs();
-        setCurrentStep("kind");
-        setPendingRemoteTarget(null);
-      }
-      applyOpenState(true);
+      prepareDialogOpen();
       return;
     }
 
+    operationLookupGenerationRef.current += 1;
     void handleCloseRequest();
   };
 
@@ -441,13 +565,7 @@ export function RemoteConnectionDialog({
           variant={triggerVariant}
           size={triggerSize}
           onClick={() => {
-            if (shouldResetRemoteConnectionOnOpen(flowSnapshot)) {
-              resetFeedback();
-              resetConnectionLogs();
-              setCurrentStep("kind");
-              setPendingRemoteTarget(null);
-            }
-            applyOpenState(true);
+            prepareDialogOpen();
           }}
           data-testid={TID_SSH_CONNECT_TRIGGER}
           className={triggerClassName}

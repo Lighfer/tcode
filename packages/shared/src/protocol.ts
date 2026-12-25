@@ -7,6 +7,7 @@ import type { TCodeProvider } from "./tcode-task-types-core.js";
 import type { WorkspacePurpose } from "./workspacePurpose.js";
 import type { DynamicWorkflowMode } from "./dynamic-workflow-feature.js";
 import type { EmbeddedBrowserViewportPreference } from "./browser-use/command-metadata.js";
+import type { BrowserUseDefaultBrowser } from "./browser-use/backend.js";
 
 // ── Domain types ──
 
@@ -75,8 +76,20 @@ export interface SystemInfo {
 
 /**
  * 支持的界面语言（BCP-47）。顺序即设置页下拉的展示顺序。
+ * 新增语言的步骤见 docs/i18n/ui-locales.md。
  */
-export const SUPPORTED_LOCALES = ["zh-CN", "en-US", "ja-JP", "ru-RU", "ko-KR"] as const;
+export const SUPPORTED_LOCALES = [
+  "zh-CN",
+  "en-US",
+  "ja-JP",
+  "ko-KR",
+  "es-ES",
+  "pt-BR",
+  "ru-RU",
+  "id-ID",
+  "hi-IN",
+  "tr-TR",
+] as const;
 
 /** 支持的语言 */
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
@@ -278,6 +291,8 @@ export interface AppSettings {
   embeddedBrowserAllowInsecureCertificates?: boolean;
   /** 文件树单击本地 .html 文件时在内置浏览器打开（默认 false：沿用源码预览）。右键「打开」始终是源码预览。 */
   fileTreeHtmlClickOpensBrowser?: boolean;
+  /** 用户没在对话里指定浏览器时，Browser Use 默认用内置浏览器（iab）还是用户的 Chrome / Edge。只存本机。 */
+  browserUseDefaultBrowser?: BrowserUseDefaultBrowser;
   /** 人类用户主动打开 Browser tab 时的一次性显示偏好；Agent Browser Use 不读写。 */
   embeddedBrowserViewportPreference?: EmbeddedBrowserViewportPreference;
   /**
@@ -368,6 +383,10 @@ export interface AppSettings {
   webFetchPrivateNetworkEnabled?: boolean;
   /** 新建或冷恢复 Session 是否向模型提供 WebSearch 工具；默认关闭。 */
   webSearchEnabled?: boolean;
+  /** token 预算提醒；新建或冷恢复时读取，已有 Runtime 保持原值。默认关闭。 */
+  totalTokensReminderEnabled?: boolean;
+  /** Agent 是否总在后台运行；新建或冷恢复时读取，已有 Runtime 保持原值。默认开启。 */
+  agentAlwaysBackgroundEnabled?: boolean;
   /** 新建或冷恢复 Session 是否启用 Memory；默认关闭。 */
   memoryEnabled?: boolean;
   /** 用户选择的响应风格；提示正文由所属 Host 在提交时读取并冻结。 */
@@ -377,6 +396,8 @@ export interface AppSettings {
   pluginPageNetworkAllowedDomains?: string[];
   /** 是否启用 ~/.tcode/system-role.md 作为自定义 system 段；默认关闭。 */
   managedSystemRoleEnabled?: boolean;
+  /** Agent 回复语言（自由文本，未设置时跟随对话语言）；只由 Main 写入，见 docs/i18n/agent-reply-language.md。 */
+  replyLanguage?: string;
   onboardingOccupation?:
     | "office"
     | "developer"

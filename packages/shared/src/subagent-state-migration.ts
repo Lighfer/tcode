@@ -5,6 +5,7 @@ import {
 } from "./legacy-model-provider-identity.js";
 import { parseSubagentMarkdownSelection } from "./subagent-markdown-selection.js";
 import {
+  BUILT_IN_MODEL_DEFAULTS_REVISION,
   parsePluginSubagentModelSelectionOverrides,
   type BuiltInSubagentModelSelectionOverrides,
   type PluginSubagentModelSelectionOverrides,
@@ -80,8 +81,13 @@ export function importSubagentStateSelections(input: Record<string, unknown>): R
           ];
         }),
       );
+  // TCode 不使用官方套餐的模型默认值。旧文件没有修订号也可能含有用户明确选择的模型，
+  // 升级只补齐标记，不能丢弃有效选择或降低较新客户端写入的修订号。
+  const storedRevision =
+    typeof input.builtInModelDefaultsRevision === "number" ? input.builtInModelDefaultsRevision : 0;
   return {
     ...input,
+    builtInModelDefaultsRevision: Math.max(storedRevision, BUILT_IN_MODEL_DEFAULTS_REVISION),
     builtInModelSelectionOverrides: selections,
     pluginAgentModelSelectionOverrides: pluginSelections,
   };

@@ -3,6 +3,7 @@ const browserUseRequiredRuntimePaths = [
   "scripts/browser-client.mjs",
   "docs/api.json",
   "docs/documents.json",
+  "docs/chrome-extension.md",
   "docs/overview.md",
   // documents.json 已暴露 recording lookup，桌面安装包不能复用缺少正文的 runtime。
   "docs/recording.md",

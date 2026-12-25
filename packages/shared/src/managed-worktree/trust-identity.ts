@@ -1,6 +1,7 @@
 // Hook Trust identity 唯一 resolver：CLI snapshot builder 与 Host hooksService 共用。
 // 只覆盖本地 TCode 受管 worktree：严格校验通过才归一到源仓库，任一步失败都退回自身路径（不继承）。
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { remoteWorkspaceTrustIdentity } from "../remote-workspace-identity.js";
 import { isSamePath, parseManagedWorktreePath, resolveManagedWorktreeRoot } from "./layout.js";
 
 /** 只读文件端口；CLI 侧由 adapter 注入，Host 侧用 node:fs/promises 适配。 */
@@ -27,8 +28,10 @@ export async function resolveWorkspaceHookTrustIdentity(
   fs: WorkspaceHookTrustIdentityFs,
 ): Promise<string> {
   const identity = input.workspaceIdentity?.trim();
-  // 远程 workspace 的 identity 是隔离主体，原样返回，不做本地路径解析。
-  if (identity) return identity;
+  // 防止协议调用传入与执行目录不一致的 identity 借用其他工作区的 Hook 信任；
+  // 远程身份同时绑定命名空间与实际执行路径，且不进入本地路径授权分支。
+  const remote = identity ? remoteWorkspaceTrustIdentity(identity, input.workspacePath) : null;
+  if (remote) return remote;
   const fallback = input.workspacePath;
   try {
     const mapped = await resolveManagedWorktreeSourcePath(

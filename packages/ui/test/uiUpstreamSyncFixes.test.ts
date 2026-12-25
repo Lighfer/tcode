@@ -19,7 +19,7 @@ import { fitComposerToolbar } from "../src/prompt-editor/useComposerToolbarFit.j
 import { UsageGroup } from "../src/resource-manager/resourceUsageParts.js";
 import { formatMemoryUpdatedAt } from "../src/settings/memoryUpdatedAt.js";
 import {
-  clearBrowserRecentVisitsForTask,
+  clearBrowserRecentVisits,
   getBrowserVisitScopeKey,
   readBrowserRecentVisits,
   recordBrowserVisit,
@@ -167,11 +167,11 @@ test("deleteSingleArchivedTask 覆盖预检阻止、确认删除与清理、缺�
   const intl = createIntl(zhCN);
   const workspacePath = "/repos/archive-test";
   const taskId = "arch-1";
+  const visitScope = getBrowserVisitScopeKey({ workspaceKey: workspacePath });
+  assert.ok(visitScope);
 
-  const scopeFor = (id: string) =>
-    getBrowserVisitScopeKey({ workspaceKey: workspacePath, sessionId: id });
   // 1) 预检被占用阻止：保持 confirmDisabled=true，且绝不执行永久删除或清理最近访问。
-  recordBrowserVisit(scopeFor(taskId), {
+  recordBrowserVisit(visitScope, {
     url: "http://127.0.0.1:3000/preview",
     title: "Preview",
     faviconUrl: null,
@@ -224,9 +224,9 @@ test("deleteSingleArchivedTask 覆盖预检阻止、确认删除与清理、缺�
     assert.deepEqual(blockedResult, { status: "cancelled" });
     assert.equal(executedPermanentDelete, false);
     assert.equal(removedFromCache, false);
-    assert.equal(readBrowserRecentVisits(scopeFor(taskId)).length, 1);
+    assert.equal(readBrowserRecentVisits(visitScope).length, 1);
 
-    // 2) 预检放行后确认删除：带 revision/operationId 执行并清理最近浏览器访问与任务缓存。
+    // 2) 预检放行后确认删除：带 revision/operationId 执行并清理任务缓存；访问历史按工作区保留。
     const deletedCacheIds: string[] = [];
     const executeCalls: Array<{ revision: string; operationId: string }> = [];
     const okPreview: V4SessionDeletionPreview = {
@@ -281,11 +281,16 @@ test("deleteSingleArchivedTask 覆盖预检阻止、确认删除与清理、缺�
       retainedArtifacts: 0,
     });
     assert.deepEqual(deletedCacheIds, [taskId, "child-1"]);
-    assert.equal(readBrowserRecentVisits(scopeFor(taskId)).length, 0);
+    assert.equal(
+      readBrowserRecentVisits(visitScope).some(
+        (visit) => visit.url === "http://127.0.0.1:3000/preview",
+      ),
+      true,
+    );
 
     // 3) 服务端执行返回 blocked 时不清理缓存与访问记录，并透出明确原因提示。
     const notices: string[] = [];
-    recordBrowserVisit(scopeFor(taskId), {
+    recordBrowserVisit(visitScope, {
       url: "http://127.0.0.1:3000/still-kept",
       title: "Kept",
       faviconUrl: null,
@@ -320,7 +325,12 @@ test("deleteSingleArchivedTask 覆盖预检阻止、确认删除与清理、缺�
     });
     assert.equal(execBlockedResult.status, "blocked");
     assert.deepEqual(notices, [zhCN["archives.reason.in-use"]!]);
-    assert.equal(readBrowserRecentVisits(scopeFor(taskId)).length, 1);
+    assert.equal(
+      readBrowserRecentVisits(visitScope).some(
+        (visit) => visit.url === "http://127.0.0.1:3000/still-kept",
+      ),
+      true,
+    );
 
     // 4) 缺少新接口的 mock、旧 Host RPC 与旧 CLI v4 RPC Method not found 均优雅降级为旧 deleteTask 并清理缓存；
     // session-data.unavailable 则保持阻止而不误降级。
@@ -332,12 +342,6 @@ test("deleteSingleArchivedTask 覆盖预检阻止、确认删除与清理、缺�
     ] as const;
     for (const mode of modes) {
       const legacyId = `${taskId}-${mode}`;
-      recordBrowserVisit(scopeFor(legacyId), {
-        url: "http://127.0.0.1:3000/legacy",
-        title: "Legacy",
-        faviconUrl: null,
-        lastVisitedAt: 100,
-      });
       const legacyDeleted: string[] = [];
       const fallbackCalls: string[] = [];
       const fallbackService =
@@ -405,7 +409,6 @@ test("deleteSingleArchivedTask 覆盖预检阻止、确认删除与清理、缺�
       assert.deepEqual(fallbackCalls, [legacyId]);
       assert.deepEqual(legacyDeleted, [legacyId]);
       assert.equal(fallbackResult.status, "deleted");
-      assert.equal(readBrowserRecentVisits(scopeFor(legacyId)).length, 0);
     }
 
     const unavailableNotices: string[] = [];
@@ -447,12 +450,7 @@ test("deleteSingleArchivedTask 覆盖预检阻止、确认删除与清理、缺�
     });
     assert.deepEqual(unavailableNotices, [zhCN["archives.reason.unavailable"]!]);
   } finally {
-    clearBrowserRecentVisitsForTask(workspacePath, taskId);
-    clearBrowserRecentVisitsForTask(workspacePath, `${taskId}-missing-method`);
-    clearBrowserRecentVisitsForTask(workspacePath, `${taskId}-rpc-not-found`);
-    clearBrowserRecentVisitsForTask(workspacePath, `${taskId}-v4-preview-not-found`);
-    clearBrowserRecentVisitsForTask(workspacePath, `${taskId}-v4-execute-not-found`);
-    clearBrowserRecentVisitsForTask(workspacePath, `${taskId}-unavailable`);
+    await clearBrowserRecentVisits();
   }
 });
 
@@ -586,4 +584,38 @@ test("useComposerEditMode、conversationTurnRenderUnit 与 WorkspaceArchivedTask
     archivedSectionSource,
     /deleteSingleArchivedTask\([\s\S]*?\.catch\([\s\S]*?toast\(intl\.formatMessage\(\{\s*id:\s*"archives\.reason\.unavailable"\s*\}\),\s*\{\s*variant:\s*"warning",\s*\}\)/u,
   );
+});
+
+test("ComposerEditBar 在提交等待期间禁用取消按钮", async () => {
+  const { ComposerEditBar } = await import("../src/composer-edit-mode/ComposerEditBar.js");
+  const { TCodeIntlProvider } = await import("../src/i18n/IntlProvider.js");
+  const { TooltipProvider } = await import("../src/components/ui/tooltip.js");
+  const renderBar = (submitting: boolean) =>
+    renderToStaticMarkup(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(
+          TCodeIntlProvider,
+          { initialLocale: "zh-CN" },
+          createElement(ComposerEditBar, {
+            target: { kind: "userQuery", rowId: 1, entityId: "entity-1" },
+            invalidReason: null,
+            submitting,
+            onRewindWorkspace: () => {},
+            onCancel: () => {},
+          }),
+        ),
+      ),
+    );
+  const submittingButton = renderBar(true).match(
+    /<button[^>]*data-testid="v4-composer-edit-cancel"[^>]*>/u,
+  )?.[0];
+  assert.ok(submittingButton);
+  assert.match(submittingButton, /\bdisabled=""/u);
+  const idleButton = renderBar(false).match(
+    /<button[^>]*data-testid="v4-composer-edit-cancel"[^>]*>/u,
+  )?.[0];
+  assert.ok(idleButton);
+  assert.doesNotMatch(idleButton, /\bdisabled=""/u);
 });

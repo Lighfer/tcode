@@ -4,6 +4,7 @@ type DesktopBrowserPlatformBridge = Pick<
   IPlatformService,
   | "onBrowserViewDownloadStarted"
   | "browserViewLoadUrl"
+  | "resolveBrowserPreviewSource"
   | "onBrowserViewReady"
   | "onBrowserViewOperation"
   | "onBrowserViewViewportChanged"
@@ -26,6 +27,10 @@ type DesktopBrowserPlatformBridge = Pick<
   | "saveFile"
   | "printPageToPdf"
   | "captureBrowserGuestPage"
+  | "getChromeExtensionBridgeStatus"
+  | "onChromeExtensionBridgeStatusChanged"
+  | "openChromeExtensionDirectory"
+  | "openBrowserExtensionsPage"
 >;
 
 // Rebase 集成：browser bridge 若继续内联在 renderer 入口，会让入口越过 max-lines 门禁。
@@ -45,6 +50,9 @@ export const desktopBrowserPlatformBridge = {
   browserViewLoadUrl: (payload) =>
     window.tcode.browserViewLoadUrl?.(payload) ??
     Promise.reject(new Error("Browser navigation is unavailable")),
+  // 旧 preload 没有该通道时按「还原不了」处理：特权动作不执行，不退回到按页面地址解码。
+  resolveBrowserPreviewSource: (url) =>
+    window.tcode.resolveBrowserPreviewSource?.(url) ?? Promise.resolve(null),
   onBrowserViewReady: (handler) => window.tcode.onBrowserViewReady?.(handler) ?? (() => {}),
   onBrowserViewOperation: (handler) => window.tcode.onBrowserViewOperation?.(handler) ?? (() => {}),
   onBrowserViewViewportChanged: (handler) =>
@@ -89,4 +97,16 @@ export const desktopBrowserPlatformBridge = {
   clearEmbeddedBrowserData: (mode) =>
     window.tcode.clearEmbeddedBrowserData?.(mode) ??
     Promise.resolve({ success: false, error: "unsupported" }),
+  getChromeExtensionBridgeStatus: window.tcode.getChromeExtensionBridgeStatus
+    ? () => window.tcode.getChromeExtensionBridgeStatus!()
+    : undefined,
+  onChromeExtensionBridgeStatusChanged: window.tcode.onChromeExtensionBridgeStatusChanged
+    ? (callback) => window.tcode.onChromeExtensionBridgeStatusChanged!(callback)
+    : undefined,
+  openChromeExtensionDirectory: window.tcode.openChromeExtensionDirectory
+    ? () => window.tcode.openChromeExtensionDirectory!()
+    : undefined,
+  openBrowserExtensionsPage: window.tcode.openBrowserExtensionsPage
+    ? (browser) => window.tcode.openBrowserExtensionsPage!(browser)
+    : undefined,
 } satisfies DesktopBrowserPlatformBridge;

@@ -207,7 +207,10 @@ test("侧栏项目节点挂载 Worktree 创建中占位行，且远端项目不�
     readFile(join(SIDEBAR_DIR, "ProjectUnreadTasksSection.tsx"), "utf8"),
   ]);
 
-  assert.match(nodeSource, /<ManagedWorktreeCreatingRows projectId=\{project\.id\} \/>/u);
+  assert.match(
+    nodeSource,
+    /<ManagedWorktreeCreatingRows\s+projectId=\{project\.id\}\s+onOpenProjectDraft=\{/u,
+  );
   assert.match(nodeSource, /msg\("workspaceSidebar\.showFileTree"\)/u);
   assert.match(
     logicalSource,

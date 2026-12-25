@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import type { TCodeTaskMeta } from "@tcode/shared";
 import { GroupedTaskItem } from "@/workspace-grouped-tasks/task-item.js";
 import { taskKey } from "@/workspace-grouped-tasks/ids.js";
+import { TaskRevealContext, matchesRevealTask } from "@/project-sidebar/task-reveal.js";
 import {
   isPotentialVerticalScrollContainer,
   scrollGroupedTaskVirtualizerToOffset,
@@ -84,6 +85,19 @@ export function VirtualizedGroupedTaskList({
   const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
   const shouldVirtualize = shouldVirtualizeGroupedTasks(tasks.length);
+  const revealTarget = useContext(TaskRevealContext);
+  const revealIndex = revealTarget
+    ? tasks.findIndex((task) => matchesRevealTask(task, revealTarget))
+    : -1;
+  const rangeExtractor = useCallback(
+    (range: Parameters<typeof defaultRangeExtractor>[0]) => {
+      const indices = defaultRangeExtractor(range);
+      return revealIndex >= 0 && !indices.includes(revealIndex)
+        ? [...indices, revealIndex].sort((a, b) => a - b)
+        : indices;
+    },
+    [revealIndex],
+  );
   const getItemKey = useCallback(
     (index: number) => taskKey(tasks[index] ?? { workspacePath: "", taskId: String(index) }),
     [tasks],
@@ -139,6 +153,7 @@ export function VirtualizedGroupedTaskList({
     estimateSize: () => GROUPED_TASK_ROW_ESTIMATE_PX,
     getItemKey,
     overscan: GROUPED_TASK_VIRTUALIZATION_OVERSCAN,
+    rangeExtractor,
     scrollMargin,
     scrollToFn: scrollGroupedTaskVirtualizerToOffset,
     // group 内虚拟列表会和顶层列表共用左侧滚动容器。

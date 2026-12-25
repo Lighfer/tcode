@@ -1,5 +1,7 @@
 import type {
   AppUsageRequest,
+  CodingPlanCreditsRequest,
+  CodingPlanCreditsSnapshot,
   AppUsageSnapshot,
   CodingPlanUsageRequest,
   CodingPlanUsageSnapshot,
@@ -18,6 +20,7 @@ import { ServiceChannels } from "@tcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IUsageStatsService {
+  getCodingPlanCredits(request: CodingPlanCreditsRequest): Promise<CodingPlanCreditsSnapshot>;
   getAppUsageSnapshot(request: AppUsageRequest): Promise<AppUsageSnapshot>;
   getCodingPlanUsageSnapshot(request: CodingPlanUsageRequest): Promise<CodingPlanUsageSnapshot>;
   getCodingPlanResetStatus(

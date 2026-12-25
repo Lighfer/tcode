@@ -13,7 +13,6 @@ import type { CodeViewerSource } from "@/lib/codeViewer.js";
 // 关闭 terminal tab 时必须显式 release，杀掉 PTY，避免常驻 registry 造成孤儿进程。
 import { sidePaneTerminalSessionRegistry } from "@/terminal/sidePaneTerminalSessionRegistry.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
-import { clearBrowserRecentVisitsForTask } from "@/store/browserRecentVisitsStore.js";
 import { forgetWorkspaceConversation } from "@/v4/workspaceConnectionRegistry.js";
 import {
   buildTaskSidePaneMemoryKey,
@@ -42,6 +41,7 @@ import {
   openWorkflowActorSessionSidePane,
   openWorkflowWorkspaceSidePane,
   openWorkflowArtifactSidePane,
+  openAttachmentPreviewSidePane,
   activateDeveloperToolsSidePane,
   activateExtensionViewSidePane,
   moveAppScopedExtensionViewTabs,
@@ -86,6 +86,7 @@ import {
   type OpenScopedWorkflowRunDirectorySideTabRequest,
   type OpenScopedWorkflowActorSessionSideTabRequest,
   type OpenScopedWorkflowArtifactSideTabRequest,
+  type OpenScopedAttachmentPreviewSideTabRequest,
   type OpenScopedWorkflowWorkspaceSideTabRequest,
   type WorkspaceSidePaneState,
   type WorkspaceSidePaneTab,
@@ -1642,6 +1643,21 @@ export function useAppPanels(options: {
     ],
   );
 
+  // 附件预览 tab：点击方只发打开意图，读取与授权由 tab 组件和 Host 负责。
+  const handleOpenAttachmentPreview = useCallback(
+    (request: OpenScopedAttachmentPreviewSideTabRequest) => {
+      const workspaceKey = request.workspaceIdentity?.trim() || request.workspacePath;
+      revealSidePaneForCurrentOwner();
+      commitOpenedSidePaneState((current) =>
+        openAttachmentPreviewSidePane(current, { ...request, workspaceKey }),
+      );
+      logger.info(
+        `[App] 打开附件预览右侧 tab kind=${request.source.kind} mediaType=${request.mediaType} workspace=${workspaceKey}`,
+      );
+    },
+    [commitOpenedSidePaneState, revealSidePaneForCurrentOwner],
+  );
+
   const closeSelectionSideChatRuntime = useCallback(
     (
       tab: Extract<WorkspaceSidePaneTab, { type: "selection-side-chat" }>,
@@ -1681,10 +1697,6 @@ export function useAppPanels(options: {
             workspaceIdentity: signal.workspaceIdentity,
           });
           for (const taskId of signal.taskIds) {
-            clearBrowserRecentVisitsForTask(
-              signal.workspaceIdentity?.trim() || signal.workspacePath,
-              taskId,
-            );
             useTCodeSessionStore
               .getState()
               .removeTaskState(signal.workspacePath, taskId, signal.workspaceIdentity);
@@ -2174,6 +2186,7 @@ export function useAppPanels(options: {
     handleOpenWorkflowActorSession,
     handleOpenWorkflowWorkspace,
     handleOpenWorkflowArtifact,
+    handleOpenAttachmentPreview,
     handleToggleTerminal,
     handleToggleSidebar,
     handleToggleSidePaneCollapse,

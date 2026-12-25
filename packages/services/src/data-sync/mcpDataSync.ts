@@ -209,8 +209,7 @@ export function createMcpDataSyncMethods(): IDataSyncCategoryService<McpDataSync
           const changed = results.some(
             (result) => result.status === "created" || result.status === "updated",
           );
-          // 冲突/跳过不能触发配置重写与后续能力刷新；没有变化时保留目标原始字节。
-          return changed ? writeZcodeServerMap(config, servers) : null;
+          return changed ? writeZcodeServerMap(config, servers) : config;
         });
         return { results };
       } catch (error) {

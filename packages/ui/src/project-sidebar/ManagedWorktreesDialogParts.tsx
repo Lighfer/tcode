@@ -38,7 +38,8 @@ export interface WorktreeRowError {
 
 /** 名称格式固定为 `<仓库名> · <bucket>`；仓库名取源仓库目录名，兼容 Windows 分隔符。 */
 export function worktreeName(worktree: ManagedWorktreeEntry): string {
-  return `${getPathLeaf(worktree.sourceRoot)} · ${worktree.bucket}`;
+  const sourceName = worktree.sourceRoot ? getPathLeaf(worktree.sourceRoot) : worktree.name;
+  return `${sourceName} · ${worktree.bucket}`;
 }
 
 /** 只按结构化 code（及 in-use 的 detail）选择文案，不解析 git 原始报错。 */

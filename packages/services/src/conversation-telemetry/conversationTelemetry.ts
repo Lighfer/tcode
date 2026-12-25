@@ -1,5 +1,5 @@
 import type { Event } from "@tcode/rpc";
-import type { ConversationTelemetryFact } from "@tcode/shared/tcode-protocol-v4";
+import type { ConversationTelemetryInput } from "@tcode/shared/tcode-protocol-v4";
 import type { ITCodeAgentService } from "#src/tcode-agent/tcodeAgent.js";
 
 export interface ConversationTelemetryWorkspaceTarget {
@@ -12,7 +12,7 @@ export interface ConversationTelemetryWorkspaceTarget {
  * agent service，不另开 RPC channel，也不让 Web/mobile 绕过 desktop-continuous 门禁。
  */
 export interface IConversationTelemetryService {
-  onFact(target: ConversationTelemetryWorkspaceTarget): Event<ConversationTelemetryFact>;
+  onFact(target: ConversationTelemetryWorkspaceTarget): Event<ConversationTelemetryInput>;
 }
 
 export function createConversationTelemetryService(

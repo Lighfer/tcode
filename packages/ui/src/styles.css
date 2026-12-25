@@ -14,6 +14,8 @@
 /*  Linux desktop 的窗口标题栏由 renderer 自绘，部分 overlay 需要只在该平台避开标题栏点击区。 */
 @custom-variant platform-linux-desktop (&:where(.platform-linux-desktop, .platform-linux-desktop *));
 @custom-variant platform-linux-window-maximized (&:where(.platform-linux-desktop.window-maximized, .platform-linux-desktop.window-maximized *));
+/* Linux 窗口正在拖动 / 缩放且没有最大化：外壳临时加 clip-path 兜底圆角（DesktopWindowFrame）。 */
+@custom-variant platform-linux-window-transforming (&:where(.platform-linux-desktop.window-transforming:not(.window-maximized), .platform-linux-desktop.window-transforming:not(.window-maximized) *));
 
 /*  macOS desktop 使用 hidden 原生标题栏，右上角浮层操作必须避开其原生命中区域。 */
 @custom-variant platform-mac-desktop (&:where(.platform-mac-desktop, .platform-mac-desktop *));
@@ -69,6 +71,8 @@ body,
 }
 
 :root {
+  --shadow-composer-soft: 0 0 #0000;
+  --shadow-status-panel: 0 4px 20px rgb(0 0 0 / 8%);
   --ui-font-size: 14px;
 }
 
@@ -158,6 +162,15 @@ body {
 *:focus,
 *:focus-visible {
   outline: none !important;
+}
+
+.composer-status-popover {
+  box-shadow: var(--shadow-status-panel);
+}
+
+/* 状态面板自身会接收焦点；只清焦点光环，不能清掉浮层原有外投影。 */
+*:focus:not(.composer-status-popover),
+*:focus-visible:not(.composer-status-popover) {
   box-shadow: none !important;
   -webkit-box-shadow: none !important;
 }
@@ -166,7 +179,91 @@ body {
   *:focus,
   *:focus-visible {
     outline: none !important;
+  }
+  *:focus:not(.composer-status-popover),
+  *:focus-visible:not(.composer-status-popover) {
     box-shadow: none !important;
+  }
+}
+
+/*
+ * 中日韩汉字共用码位，字形由字体决定：--font-mono 为中文在 monospace 前写死了 SC 字体，
+ * 日文/韩文界面会因此显示中文字形（如「直」「骨」）。<html lang> 由 TCodeIntlProvider 跟随界面语言写入，
+ * 这里按 lang 把对应语言的字体排到 SC 前面；无衬线正文走 system-ui，浏览器会按 lang 自动选日/韩字形。
+ * 日文界面例外：汉字先交给下方的 TCode Han JP / SC 字体，再回到 system-ui，
+ * 见下方「TCode Han」规则与 docs/ui/ja-locale-han-font-pairing.md。
+ */
+:root:lang(ja) {
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP",
+    "Noto Sans JP", "Microsoft YaHei UI", "PingFang SC", monospace;
+}
+
+:root:lang(ko) {
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR",
+    "Microsoft YaHei UI", "PingFang SC", monospace;
+}
+
+/*
+ * Bugfix: macOS 日文界面（lang=ja）下显示中文内容时，同一句话被两种字体混排：日文字体里有的汉字用
+ * Hiragino，缺的简体字（这、问、题……）回退到苹方。两者字面大小和字重档位不同，font-weight: 500 时
+ * Hiragino 按 W3、苹方按 Medium 渲染，看起来像字号不一致。system-ui 的回退链由系统决定，
+ * 写在它后面的字体不会生效，所以用带 unicode-range 的 @font-face 只接管汉字和 CJK 标点：
+ * 日文汉字仍用 Hiragino Sans（保持日文字形），缺的简体字用同家族的 Hiragino Sans GB 补，
+ * 西文和假名不在 unicode-range 内，仍走原有系统字体。只引用本地字体，Windows / Linux 上找不到时
+ * 自动失效并回到原有回退。见 docs/ui/ja-locale-han-font-pairing.md。
+ */
+@font-face {
+  font-family: "TCode Han JP";
+  font-weight: 400;
+  src: local("HiraginoSans-W3"), local("Hiragino Sans W3");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: "TCode Han JP";
+  font-weight: 700;
+  src: local("HiraginoSans-W6"), local("Hiragino Sans W6");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: "TCode Han SC";
+  font-weight: 400;
+  src: local("HiraginoSansGB-W3"), local("Hiragino Sans GB W3");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+
+@font-face {
+  font-family: "TCode Han SC";
+  font-weight: 700;
+  src: local("HiraginoSansGB-W6"), local("Hiragino Sans GB W6");
+  unicode-range: U+2E80-2FDF, U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+
+:root:lang(ja) {
+  --font-sans:
+    "TCode Han JP", "TCode Han SC", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --default-font-family: var(--font-sans);
+}
+
+/*
+ * 日文界面里显式标了其他语言的局部元素（如语言选择列表里 lang="zh-CN" 的「简体中文」）
+ * 是特意要按本语言显示字形的，不能被上面的 Hiragino 字体栈接管，这里恢复默认字体栈，
+ * 让浏览器按元素自身的 lang 选字形。放在 base 层是为了不压过 font-mono 等工具类
+ * （不分层的规则优先级高于所有 @layer，会把等宽字体也改掉）。
+ */
+@layer base {
+  :root:lang(ja) [lang]:not(:lang(ja)) {
+    --font-sans:
+      ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+      "Segoe UI Symbol", "Noto Color Emoji";
+    --default-font-family: var(--font-sans);
+    font-family: var(--font-sans);
   }
 }
 
@@ -197,6 +294,11 @@ body {
   --color-background-alt: color-mix(in oklab, var(--color-neutral-100) 60%, transparent);
   --color-background-win-alt: var(--color-neutral-200);
   --color-brand: var(--color-sky-400);
+  --color-resize-handle: var(--color-sky-500);
+  /* 未读提醒不能复用 brand：Zai 的黑白品牌色会丢失 Sky 提醒色。 */
+  --color-workspace-admission-unread: var(--color-sky-500);
+  /* Composer 语音输入录音胶囊：按设计稿取 sky 色系十六进制值（浅色底色 Sky 100、波形 Sky 600）。
+     不引用 var(--color-sky-*)：Tailwind 4 的 sky 色板是 oklch，渲染值与设计稿有偏差（如 sky-600 为 #0084d1）。 */
   --color-icon-blue: var(--color-terminal-bright-blue);
   --color-trajectory-user: #2563eb;
   --color-trajectory-assistant: #0f766e;
@@ -350,6 +452,9 @@ body {
   --color-background-alt: color-mix(in oklab, var(--color-neutral-800) 60%, transparent);
   --color-background-win-alt: var(--color-neutral-800);
   --color-brand: var(--color-sky-500);
+  --color-resize-handle: var(--color-sky-400);
+  --color-workspace-admission-unread: var(--color-sky-400);
+  /* 深色主题：设计稿底色 Sky 950、波形 Sky 300 */
   --color-trajectory-user: #60a5fa;
   --color-trajectory-assistant: #2dd4bf;
   --color-trajectory-reasoning: #a78bfa;
@@ -790,36 +895,30 @@ body {
   --color-plugin-paid-plan-badge-foreground: #ffd8b8;
 }
 
-/*
- * 之前只有 task 列表单独定制了滚动条，其他面板、下拉列表、代码区仍然保留系统默认样式，
- * 同一套界面里会出现粗细、圆角和轨道背景都不一致的问题。这里把这套透明轨道 + 圆角 thumb
- * 提升成全局原生滚动条样式，让 desktop/web、明暗主题下的视觉表现保持统一。
- */
+/* 只对导航留白插值，避免拖动窗口时整个内容层滞后。 */
+@property --conversation-inset {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 16px;
+}
+
+/* 以滚动区外的会话容器计宽，系统切换覆盖式/占位式时正文和输入框保持对齐。 */
+:is(.platform-mac-desktop, .platform-windows-desktop, .platform-linux-desktop)
+  .v4-conversation-inset {
+  width: min(100%, calc(100cqw - 2 * var(--conversation-inset, 16px)));
+  margin-inline: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.platform-mac-desktop, .platform-windows-desktop, .platform-linux-desktop)
+    .v4-conversation-inset {
+    transition: --conversation-inset 150ms ease-out;
+  }
+}
+
+/* 固定伪元素宽度会干扰系统自动隐藏，使用原生细滚动条。 */
 * {
-  scrollbar-width: auto;
+  scrollbar-width: thin;
   scrollbar-color: var(--color-border) transparent;
-}
-
-*::-webkit-scrollbar {
-  width: 14px;
-  height: 14px;
-}
-
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-*::-webkit-scrollbar-thumb {
-  min-height: 32px;
-  min-width: 32px;
-  border: 3px solid transparent;
-  border-radius: 9999px;
-  background: var(--color-border);
-  background-clip: padding-box;
-}
-
-*::-webkit-scrollbar-corner {
-  background: transparent;
 }
 
 /*
@@ -2105,6 +2204,37 @@ body {
 
 .prompt-mention[data-mention-category="plugins"]::before {
   border-radius: var(--radius-sm);
+}
+
+/* 文件视图保留任务面板用于位移动效，延伸横线必须随原面板一起隐藏。 */
+[data-workspace-shell]:has([data-project-sidebar-panel="navigation"][aria-hidden="true"])
+  [data-sidebar-divider-extension] {
+  display: none;
+}
+
+/* 连续圆角下增大半径，保留不支持 corner-shape 的浏览器原有回退。 */
+@supports (corner-shape: squircle) {
+  [data-v4-user-input-bubble] {
+    corner-shape: squircle;
+    border-radius: 24px;
+  }
+
+  [data-composer-layout] {
+    corner-shape: squircle;
+    border-radius: 32px;
+  }
+}
+
+[data-v4-user-input-bubble] {
+  border-width: 0;
+  border-top-right-radius: 12px;
+  background-color: var(--color-user-message-bubble);
+}
+
+@supports (corner-shape: squircle) {
+  [data-v4-user-input-bubble] {
+    border-top-right-radius: 24px;
+  }
 }
 
 /* 文字填充与图标分别控制，避免箭头和身份头像随摘要文字变色；扫光保留自身透明填充。 */

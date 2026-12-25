@@ -6,6 +6,8 @@ Windows客户端的WSL、Docker和SSH继续使用原远端server/Agent部署机�
 
 - Node版本与mise.toml固定24.14.0一致，不用CLI或descriptor改版本掩盖旧22运行时。Git保存官方URL、长度、SHA-256、提取Node二进制长度/摘要和许可证来源元数据；Node下载缓存是明确的普通工具输入，不把普通Node下载缓存固化进产品源码。
 - scripts/source-assets.mjs唯一解析并验证该固定元数据；门禁不依赖本机下载缓存或自动联网。prepare-prebuilds按明确声明下载/镜像准备，归档验证后解包，缓存Node也必须匹配固定binary摘要，不能因exists就把22标为24。
+- Server 负责远端凭据读写。已绑定系统凭据库的目录不能切换到文件密钥。每个 `server-bundle` 保留 `server` 挂载点，包含同一份服务入口、许可声明、`@napi-rs/keyring` 和对应系统架构的原生包。开发态直接上传和 Hub 部署都按目标平台取文件。平台不同的包按实际内容摘要区分。
+- 远端先安装 Node，再安装 Server 的原生依赖和入口，全部成功后记录组件摘要。只更新 Server 自有的两个包目录，保留其他模块。旧归档未提供模块时保持原有文件密钥使用条件；有目录却缺少必需文件时失败，不能替换用户密钥或伪造成功。验收检查四份归档仅含对应平台的模块，Linux x64 在隔离目录从部署后入口解析并加载原生包，不调用真实凭据库。
 - 复用OFFICIAL_RUNTIME_PLUGIN_ASSETS和OFFICIAL_CONTENT_PLUGIN_ASSETS以及原stageOfficialContentPlugins，暂存整个适用插件目录与每个required文件。新增普通技能、四Office和当前NodeREPL资产不改变远端Browser/CUA准入；Android/iOS继续默认关闭并检查目标系统SDK，无自动安装/联网。
 - 固定完整npm11.9.0沿stageBundledNpm写glm/<platform>/node-runtime/npm；新包必须有package.json、bin/npm-cli.js、bin/npx-cli.js、LICENSE和完整依赖。不得使用构建机hoisted npm或QA目录作为产品回退。
 - CJS Agent按入口相对路径读取provider/tcode-builtin.json，不把规则内嵌进CJS。远端stage复用stageBuiltinProviderConfig，从同一正式config/provider源经Release校验复制；新glm归档必须包含此文件，部署到agents/glm/provider。旧归档缺整个provider目录可兼容；已存在但缺文件或无效必须失败，不借用仓库相对路径或QA环境变量。

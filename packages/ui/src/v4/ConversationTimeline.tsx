@@ -337,7 +337,8 @@ interface ConversationTimelineProps {
     onAddToCurrentTask: (
       reference: ConversationSelectionReference,
     ) => ConversationSelectionAppendResult | undefined;
-    onAskInSideChat: (reference: ConversationSelectionReference) => void;
+    /** 不提供时不显示“在辅助对话中提问”（辅助对话自身的时间线）。 */
+    onAskInSideChat?: (reference: ConversationSelectionReference) => void;
   };
   /** 分享选择阶段的本轮勾选状态；仅桌面分享时间线传入。 */
   shareSelection?: {

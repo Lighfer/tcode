@@ -413,6 +413,7 @@ export function createAgentConversationTransport(
         planEnabled?: boolean;
         config?: { planEnabled?: boolean };
         firstInput?: { planEnabled?: boolean };
+        genUiContext?: unknown;
       };
       // 旧 Host 会剥掉未知字段；不能把 yolo + Plan 错发成完全访问执行。
       if (
@@ -420,6 +421,15 @@ export function createAgentConversationTransport(
         (payload.planEnabled || payload.config?.planEnabled || payload.firstInput?.planEnabled)
       ) {
         throw new Error("proto.independentPlanUnsupported");
+      }
+      // 旧 Host 可能先剥掉未知字段，执行端检查无法找回已丢失的状态。
+      if (
+        (envelope.type === "sendText" || envelope.type === "editUserQuery") &&
+        Array.isArray(payload.genUiContext) &&
+        payload.genUiContext.length > 0 &&
+        hello.capabilities.genUiContext !== true
+      ) {
+        throw new Error("proto.genUiContextUnsupported");
       }
       return sendWithConversationDelayE2E(envelope, () =>
         agentService.sendConversationCommandV4({ ...workspace, envelope }),

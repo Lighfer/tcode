@@ -97,6 +97,8 @@ Default light and dark CSS variables still exist as fallback foundations, but ne
 
 ### Border colors
 
+- **Desktop Resize Handle**: `--color-resize-handle` uses sky-500 in light themes and sky-400 in dark themes. Use for desktop workspace resize indicators and the running conversation back-to-bottom sweep; retain the existing geometry and interaction states.
+
 - **Border**: `--color-border`
   Default border and separator.
 - **Border Hover**: `--color-border-hover`
@@ -109,6 +111,8 @@ Default light and dark CSS variables still exist as fallback foundations, but ne
 
 ### Semantic feedback colors
 
+- **Workspace Admission Unread**: `--color-workspace-admission-unread`
+  Use for the Hook and MCP pending-review unread dots: sky-500 in light themes and sky-400 in dark themes. Keep this reminder accent independent of the monochrome brand color.
 - **Success**: `--color-success` with `--color-success-foreground`
 - **Warning**: `--color-warning` with `--color-warning-foreground`
 - **Destructive**: `--color-destructive` with `--color-destructive-foreground`
@@ -177,7 +181,7 @@ The dynamic-workflow timeline draws with a feature-scoped token family:
 
 - `DesktopWindowFrame` uses `bg-background-alt` on macOS desktop. Windows, Linux, and Web keep `bg-background-win-alt`; child surface colors remain independent.
 - Desktop conversation, terminal, Side Pane, and settings content frames use a `16px` (`rounded-2xl`) radius with a `4px` inset on all sides, including the gap between the sidebar and the content card. These layout frames do not count toward nested content radius levels.
-- Linux desktop uses a `20px` outer window-shell radius around the `16px` workspace panels and their `4px` outer inset so the arcs stay concentric. Keep the shell radius and compositor clip path equal; maximized windows use `0px`.
+- Linux desktop uses a `20px` outer window-shell radius around the `16px` workspace panels and their `4px` outer inset so the arcs stay concentric. Keep the shell radius and compositor clip path equal; maximized windows use `0px`. Apply the clip path only while the window is being moved or resized (`window-transforming`): a permanent clip path makes the shell a stacking context, so overlays portalled to `body` cover the whole composer.
 
 ## Typography
 
@@ -470,6 +474,7 @@ Recommended elevation levels:
 - **Base**: no shadow, structure comes from background contrast
 - **Surface**: very subtle border-led separation
 - **Overlay**: `shadow-md` for menus, popovers, dialogs
+- **Composer status panels**: use `--shadow-status-panel` for a soft, broadly diffused shadow without a heavy bottom edge; retain it while the panel has focus.
 - **Attention**: `shadow-lg` only for toast, important floating cards, or rare emphasized panels
 
 Depth rules:

@@ -34,8 +34,8 @@ export function isCuaDevModeRequested(env: EnvRecord = process.env): boolean {
 }
 
 export function isTCodeCuaInternalFeatureEnabled(env: EnvRecord = process.env): boolean {
-  // CUA 现已默认打包进正式版（plugin staged + Helper enabled），不再需要显式 env flag。
-  // DEV_MODE 仍然 implied（开发一键），PRODUCT_HELPER=0/off/false 可显式关闭。
+  // 这里只决定宿主能否提供电脑控制。正式版需另从 Hub 安装插件并显式启用，首次安装默认关闭。
+  // 开发模式启用宿主能力，其他环境可用 PRODUCT_HELPER=0/off/false 显式关闭。
   if (isCuaDevModeRequested(env)) return true;
   const explicit = env[TCODE_CUA_PRODUCT_HELPER_ENV_KEY]?.trim().toLowerCase();
   if (explicit === "0" || explicit === "false" || explicit === "off") return false;

@@ -5,6 +5,7 @@ import {
   formatLogPrefix,
   normalizeRemoteResourcePackageSelection,
   type RemoteAssetInstallMode,
+  type RemoteDeployPhase,
   type RemoteResourcePackageId,
   type RemoteResourcePackageSelection,
 } from "@tcode/shared";
@@ -13,14 +14,17 @@ import { deployTCodeAgentRuntime } from "./tcodeAgentDeploy.js";
 import {
   deployNodePtyPrebuilds,
   deployNodeRuntime,
+  deployServerBundle,
   createRemoteComponentVersionResolver,
   logDeployRequired,
 } from "@tcode/server/remote/remoteAssetDeployDecision.js";
 import {
   REMOTE_BASE,
+  createDeployLoggers,
   fileExists,
   formatOptionalValue,
   formatOptionalValues,
+  withRemoteDeployPhase,
   type DeployLoggers,
   type RemoteAssetDeployOptions,
 } from "@tcode/server/remote/deployShared.js";
@@ -84,6 +88,8 @@ export interface DeployOptions {
   assetInstallMode?: RemoteAssetInstallMode;
   /** 只在选中资源包范围内做远端部署检查、下载和上传。 */
   resourcePackages?: RemoteResourcePackageSelection;
+  /** 向连接入口上报当前部署阶段，供结构化日志与错误归因使用。 */
+  onDeployPhase?: (phase: RemoteDeployPhase) => void;
 }
 
 /**
@@ -98,6 +104,11 @@ export async function deployServer(
   options?: DeployOptions,
 ): Promise<boolean> {
   const platformArch = `${env.platform}-${env.arch}`;
+  const deployLoggers = createDeployLoggers({
+    log,
+    logWarn,
+    onPhase: options?.onDeployPhase,
+  });
   assertSupportedRemoteEnvironment(env);
   const selectedResourcePackageIds = normalizeRemoteResourcePackageSelection();
   const shouldDeployResourcePackage = (packageId: RemoteResourcePackageId): boolean =>
@@ -113,15 +124,12 @@ export async function deployServer(
   const resolveFreshAssetManifestRef = createFreshRemoteAssetManifestRefResolver(
     componentResolverOptions,
     env,
-    {
-      log,
-      logWarn,
-    },
+    deployLoggers,
   );
   const resolveFreshCdnManifestRef = createFreshRemoteAssetManifestRefResolver(
     { ...componentResolverOptions, mockCdnDir: undefined },
     env,
-    { log, logWarn },
+    deployLoggers,
   );
   let remoteManifestPromise: Promise<RemoteManifestRef> | null = null;
   const getRemoteManifestRef = (): Promise<RemoteManifestRef> => {
@@ -134,7 +142,7 @@ export async function deployServer(
         manifestRequestTimeoutMs: options?.manifestRequestTimeoutMs,
         remoteAssetNetwork: options?.remoteAssetNetwork,
       },
-      { log, logWarn },
+      deployLoggers,
     );
     return remoteManifestPromise;
   };
@@ -178,13 +186,15 @@ export async function deployServer(
     if (resolvedReleaseDirs.has(cacheKey)) {
       return resolvedReleaseDirs.get(cacheKey) ?? null;
     }
-    const releaseDir = await resolveReleaseDir(
-      options,
-      env,
-      { log, logWarn },
-      componentIds,
-      await getManifestRefForComponents(componentIds),
-      forceRefresh,
+    const releaseDir = await withRemoteDeployPhase(deployLoggers, "download", async () =>
+      resolveReleaseDir(
+        options,
+        env,
+        deployLoggers,
+        componentIds,
+        await getManifestRefForComponents(componentIds),
+        forceRefresh,
+      ),
     );
     resolvedReleaseDirs.set(cacheKey, releaseDir);
     log(
@@ -212,10 +222,11 @@ export async function deployServer(
     manifestRequestTimeoutMs: options?.manifestRequestTimeoutMs,
     remoteAssetNetwork: options?.remoteAssetNetwork,
   };
-  const getComponentVersion = createRemoteComponentVersionResolver(componentResolverOptions, env, {
-    log,
-    logWarn,
-  });
+  const getComponentVersion = createRemoteComponentVersionResolver(
+    componentResolverOptions,
+    env,
+    deployLoggers,
+  );
   const installer = createRemoteAssetInstaller(
     backend,
     {
@@ -224,7 +235,7 @@ export async function deployServer(
       version: TCODE_VERSION,
       assetInstallMode: options?.assetInstallMode,
     },
-    { log, logWarn },
+    deployLoggers,
     options?.assetInstallMode === "remote-download" ? getRemoteManifestRef : null,
   );
   const getExpectedComponentVersion = async (componentId: string): Promise<string | null> => {
@@ -286,7 +297,7 @@ export async function deployServer(
             onlyIfMissing: true,
             installer,
           },
-          { log, logWarn },
+          deployLoggers,
         );
       }
       await deployTCodeAgentRuntime(
@@ -299,7 +310,7 @@ export async function deployServer(
           force: shouldForceRefreshContentAddressedAssets,
           selectedResourcePackageIds,
         },
-        { log, logWarn },
+        deployLoggers,
       );
       await deployRuntimeTools(
         backend,
@@ -310,7 +321,7 @@ export async function deployServer(
           installer,
           selectedResourcePackageIds,
         },
-        { log, logWarn },
+        deployLoggers,
       );
       return false;
     }
@@ -324,23 +335,17 @@ export async function deployServer(
         installer,
         expectedVersion: await getExpectedComponentVersion("node-runtime"),
       },
-      { log, logWarn },
+      deployLoggers,
     );
 
     logDeployRequired({
-      loggers: { logWarn },
+      loggers: deployLoggers,
       installer,
       componentId: SERVER_BUNDLE_COMPONENT_ID,
       reason: serverDeployDecision.reason,
     });
-    await installer.installFile({
-      componentId: SERVER_BUNDLE_COMPONENT_ID,
-      sourceRelativePath: "server/tcode-server.cjs",
-      remotePath: `${REMOTE_BASE}/tcode-server.cjs`,
-      // App 版本变化是新的发布边界，不能只凭历史 cache 的 `.ready`
-      // 判断 server-bundle 可复用；与 GLM 一致，必须重新下载并校验当前 manifest 制品。
-      forceRefresh: shouldForceRefreshContentAddressedAssets,
-    });
+    // 版本变化时入口和外置依赖共同刷新，不能只凭旧缓存的 .ready 复用。
+    await deployServerBundle(installer, platformArch, shouldForceRefreshContentAddressedAssets);
     if (expectedServerBundleSha256) {
       // App/version 相同不代表 server-bundle 制品相同。安装成功后才写
       // manifest SHA marker，避免失败重试把旧 server 误判成当前制品。
@@ -364,7 +369,7 @@ export async function deployServer(
           installer,
           expectedVersion: await getExpectedComponentVersion("node-pty"),
         },
-        { log, logWarn },
+        deployLoggers,
       );
     }
 
@@ -384,7 +389,7 @@ export async function deployServer(
         force: shouldForceRefreshContentAddressedAssets,
         selectedResourcePackageIds,
       },
-      { log, logWarn },
+      deployLoggers,
     );
     await deployRuntimeTools(
       backend,
@@ -395,24 +400,30 @@ export async function deployServer(
         installer,
         selectedResourcePackageIds,
       },
-      { log, logWarn },
+      deployLoggers,
     );
 
     return true;
   };
 
   const deployUsingCurrentRemoteState = async (): Promise<boolean> => {
-    const expectedServerBundleSha256 = await getComponentSha256(SERVER_BUNDLE_COMPONENT_ID);
+    const expectedServerBundleSha256 = await withRemoteDeployPhase(deployLoggers, "download", () =>
+      getComponentSha256(SERVER_BUNDLE_COMPONENT_ID),
+    );
     const decision = options?.force
       ? {
           shouldDeploy: true,
           reason: "force deploy requested",
         }
-      : await checkServerDeployDecision(backend, {
-          platformArch,
-          expectedSha256: expectedServerBundleSha256,
-        });
-    return deployWithDecision(decision, expectedServerBundleSha256);
+      : await withRemoteDeployPhase(deployLoggers, "preflight", () =>
+          checkServerDeployDecision(backend, {
+            platformArch,
+            expectedSha256: expectedServerBundleSha256,
+          }),
+        );
+    return withRemoteDeployPhase(deployLoggers, "install", () =>
+      deployWithDecision(decision, expectedServerBundleSha256),
+    );
   };
 
   if (options?.deployLockMode === "caller-serialized") {
@@ -424,16 +435,20 @@ export async function deployServer(
 
   const preLockDecision = options?.force
     ? { shouldDeploy: true as const, reason: "force deploy requested" }
-    : await checkServerDeployDecision(backend, {
-        platformArch,
-        expectedSha256: null,
-      });
+    : await withRemoteDeployPhase(deployLoggers, "preflight", () =>
+        checkServerDeployDecision(backend, {
+          platformArch,
+          expectedSha256: null,
+        }),
+      );
   if (preLockDecision.shouldDeploy) {
     log(`waiting for install-root lock: ${preLockDecision.reason}`);
   }
-  const deployLock = await acquireRemoteDeployLock(backend, {
-    acquireTimeoutMs: options?.deployLockAcquireTimeoutMs,
-  });
+  const deployLock = await withRemoteDeployPhase(deployLoggers, "install", () =>
+    acquireRemoteDeployLock(backend, {
+      acquireTimeoutMs: options?.deployLockAcquireTimeoutMs,
+    }),
+  );
   let deployOutcome: { ok: true; value: boolean } | { ok: false; error: unknown };
   try {
     // 进程内 WSL single-flight 无法覆盖不同 Desktop/build/backend。
@@ -448,7 +463,7 @@ export async function deployServer(
 
   let releaseOutcome: { ok: true } | { ok: false; error: unknown };
   try {
-    await deployLock.release();
+    await withRemoteDeployPhase(deployLoggers, "install", () => deployLock.release());
     releaseOutcome = { ok: true };
   } catch (error) {
     releaseOutcome = { ok: false, error };
@@ -576,7 +591,9 @@ function createRemoteAssetInstaller(
   };
   const getRemoteInstaller = async (): Promise<RemoteAssetInstaller> => {
     if (!remoteInstallerPromise) {
-      remoteInstallerPromise = detectRemoteAssetTools(backend, loggers).then(
+      remoteInstallerPromise = withRemoteDeployPhase(loggers, "preflight", () =>
+        detectRemoteAssetTools(backend, loggers),
+      ).then(
         (tools) =>
           new RemoteDownloadAssetInstaller(backend, options, tools, loggers, getRemoteManifest()),
       );
@@ -637,6 +654,11 @@ async function resolveReleaseDir(
   const mockReleaseDir = resolveMockCdnReleaseDir(options?.mockCdnDir);
   const platformArch = `${env.platform}-${env.arch}`;
   if (mockReleaseDir) {
+    // 新版开发目录按平台保存 Server 的原生依赖，旧版仍可提供单文件入口。
+    if (componentIds?.length === 1 && componentIds[0] === SERVER_BUNDLE_COMPONENT_ID) {
+      const platformRoot = join(mockReleaseDir, "platforms", platformArch);
+      if (await fileExists(platformRoot, "server", "tcode-server.cjs")) return platformRoot;
+    }
     const missingMockPaths = await findMissingMockReleasePaths(
       mockReleaseDir,
       platformArch,

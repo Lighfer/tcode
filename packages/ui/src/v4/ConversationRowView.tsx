@@ -89,6 +89,11 @@ import {
   resolveFileDisplayDescriptor,
 } from "@/lib/fileDisplay.js";
 import {
+  formatAttachmentSourceLabel,
+  resolveAttachmentPreviewKind,
+} from "@/lib/chatAttachmentMetadata.js";
+import { isAbsoluteFilePath } from "@/lib/path.js";
+import {
   projectAssistantCodeComments,
   type AssistantCodeCommentCard,
 } from "@/lib/assistantCodeComment.js";
@@ -372,6 +377,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
   sessionId,
   readAttachment,
   readAttachmentRange,
+  onOpenAttachmentPreview,
 }: {
   attachments: readonly AttachmentRef[] | undefined;
   /** 编辑态删除附件后仍保留其在持久 FilePart 列表中的原序号。 */
@@ -384,6 +390,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
   sessionId?: string;
   readAttachment?: NonNullable<ConversationRowRenderContext["readAttachment"]>;
   readAttachmentRange?: NonNullable<ConversationRowRenderContext["readAttachmentRange"]>;
+  onOpenAttachmentPreview?: ConversationRowRenderContext["onOpenAttachmentPreview"];
 }) {
   const { intl } = useTCodeIntl();
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -396,6 +403,48 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
   const [videoPreviewRef, setVideoPreviewRef] = useState<string | null>(null);
   const [videoPreviewLoading, setVideoPreviewLoading] = useState(false);
   const [videoPreviewError, setVideoPreviewError] = useState(false);
+  const [textPreview, setTextPreview] = useState<ChatMediaAttachmentPreviewTarget | null>(null);
+  const [textLoading, setTextLoading] = useState(false);
+  const [textError, setTextError] = useState(false);
+  const textReadAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => textReadAbort.current?.abort(), []);
+  const closeTextPreview = () => {
+    textReadAbort.current?.abort();
+    textReadAbort.current = null;
+    setTextPreview(null);
+  };
+  const openTextPreview = async (attachment: AttachmentRef, index: number) => {
+    if (!sessionId || !readAttachment) return;
+    textReadAbort.current?.abort();
+    const controller = new AbortController();
+    textReadAbort.current = controller;
+    setTextPreview({ filename: attachment.fileName, mediaType: "text/plain" });
+    setTextLoading(true);
+    setTextError(false);
+    try {
+      const result = await readAttachment({
+        sessionId,
+        ref: attachment.ref,
+        mediaType: attachment.mime,
+        ...(entityId ? { target: { rowId, entityId }, attachmentIndex: index } : {}),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (!("bytes" in result)) throw new Error("Text attachment bytes unavailable");
+      setTextPreview({
+        filename: attachment.fileName,
+        mediaType: "text/plain",
+        textContent: new TextDecoder().decode(result.bytes),
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setTextError(true);
+        logger.warn("Text attachment preview failed", error);
+      }
+    } finally {
+      if (!controller.signal.aborted) setTextLoading(false);
+    }
+  };
   const [pdfPreview, setPdfPreview] = useState<ChatMediaAttachmentPreviewTarget | null>(null);
   const [pdfPreviewLoading, setPdfPreviewLoading] = useState(false);
   const [pdfPreviewError, setPdfPreviewError] = useState(false);
@@ -419,6 +468,12 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
   });
   const previewUnavailableLabel = intl.formatMessage({
     id: "chat.attachments.preview.unavailable",
+  });
+  const previewTextOpenLabel = intl.formatMessage({
+    id: "chat.attachments.preview.openText",
+  });
+  const previewFileOpenLabel = intl.formatMessage({
+    id: "chat.attachments.preview.openFile",
   });
   // 附件截断标记：只对已发送的消息行展示（composer 编辑态还不知道发送时会不会截断）。
   const truncatedMarkerLabel = intl.formatMessage({ id: "chat.attachments.truncated.marker" });
@@ -724,7 +779,8 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
   if (visibleAttachments.length === 0) return null;
   const previewEntries = (attachments ?? []).flatMap((attachment, index) => {
     const isImage = attachment.mime.startsWith("image/");
-    const isVideo = attachment.mime.startsWith("video/");
+    // 有右侧面板时视频在附件预览 tab 打开，gallery 只保留图片。
+    const isVideo = !onOpenAttachmentPreview && attachment.mime.startsWith("video/");
     if (!isImage && !isVideo) return [];
     const ref = attachment.previewRef ?? attachment.ref;
     const src = thumbnailUrls.get(ref);
@@ -786,8 +842,20 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
         : undefined;
     const thumbnailUrl = thumbnailUrls.get(ref) ?? "";
     const previewItemIndex = previewEntries.findIndex((entry) => entry.index === index);
-    // 图片与视频共用当前消息的媒体 gallery；video 首次成为 active item 时再读取。
+    const persistedAttachmentIndex = attachmentIndices?.[index] ?? index;
+    const isTextMaterial =
+      attachment.sourceKind === "topic-history" || attachment.sourceKind === "clipboard-text";
+    const sourceLabel = formatAttachmentSourceLabel(attachment, intl);
+    const previewKind = isTextMaterial
+      ? null
+      : resolveAttachmentPreviewKind({ filename: attachment.fileName, mimeType: attachment.mime });
+    const opensInSidePane = Boolean(onOpenAttachmentPreview && sessionId && previewKind);
+    const isTextFile = previewKind === "text";
+    // 图片与视频共用当前消息的媒体 gallery；有右侧面板时文本、PDF、视频和 Office 走附件预览 tab，
+    // 无右侧面板时文本材料与文本文件继续走文本弹窗。
     const canOpen =
+      opensInSidePane ||
+      ((isTextMaterial || isTextFile) && Boolean(sessionId && readAttachment)) ||
       (isImage && !isUnavailable && previewItemIndex >= 0) ||
       (isVideo && Boolean(sessionId && readAttachment)) ||
       (isPdf && Boolean(sessionId && (readAttachment || readAttachmentRange)));
@@ -821,19 +889,49 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
         onRemove={onRemove ? () => onRemove(index) : undefined}
         onOpen={
           canOpen
-            ? () =>
-                isPdf
-                  ? void openPdfPreview(attachment, attachmentIndices?.[index] ?? index)
-                  : selectPreviewItem(previewItemIndex)
+            ? () => {
+                if (opensInSidePane && sessionId && previewKind) {
+                  onOpenAttachmentPreview?.({
+                    filename: attachment.fileName,
+                    mediaType: attachment.mime,
+                    ...(isAbsoluteFilePath(attachment.ref) ? { localPath: attachment.ref } : {}),
+                    source: {
+                      kind: "sent",
+                      sessionId,
+                      ref,
+                      ...(entityId
+                        ? {
+                            target: { rowId, entityId },
+                            attachmentIndex: persistedAttachmentIndex,
+                          }
+                        : {}),
+                    },
+                  });
+                  return;
+                }
+                if (isTextMaterial || isTextFile) {
+                  void openTextPreview(attachment, persistedAttachmentIndex);
+                  return;
+                }
+                if (isPdf) {
+                  void openPdfPreview(attachment, persistedAttachmentIndex);
+                  return;
+                }
+                selectPreviewItem(previewItemIndex);
+              }
             : undefined
         }
         openLabel={
           canOpen
-            ? isVideo
-              ? previewVideoOpenLabel
-              : isPdf
-                ? previewPdfOpenLabel
-                : previewOpenLabel
+            ? isTextMaterial || isTextFile
+              ? previewTextOpenLabel
+              : previewKind === "office"
+                ? previewFileOpenLabel
+                : isVideo
+                  ? previewVideoOpenLabel
+                  : isPdf
+                    ? previewPdfOpenLabel
+                    : previewOpenLabel
             : undefined
         }
         title={isUnavailable ? previewUnavailableLabel : undefined}
@@ -863,7 +961,7 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
                 className="block truncate text-ui-base font-medium text-foreground"
                 title={attachment.fileName}
               >
-                {attachment.fileName}
+                {sourceLabel ?? attachment.fileName}
               </span>
               <span className="block truncate text-ui-sm font-normal text-foreground-subtle">
                 {getAttachmentTypeLabel(attachment.fileName, attachment.mime)}
@@ -872,14 +970,23 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
           </>
         ) : (
           <>
-            <FileDisplayInline
-              path={attachment.fileName}
-              options={{
-                className: "inline-flex min-w-0 max-w-40 items-center gap-1.5",
-                iconSize: 16,
-                fileNameClassName: "truncate text-ui-base font-medium text-foreground",
-              }}
-            />
+            {sourceLabel ? (
+              <span
+                className="truncate text-ui-base font-medium text-foreground"
+                title={attachment.fileName}
+              >
+                {sourceLabel}
+              </span>
+            ) : (
+              <FileDisplayInline
+                path={attachment.fileName}
+                options={{
+                  className: "inline-flex min-w-0 max-w-40 items-center gap-1.5",
+                  iconSize: 16,
+                  fileNameClassName: "truncate text-ui-base font-medium text-foreground",
+                }}
+              />
+            )}
             {truncatedTitle ? (
               <span
                 data-v4-user-input-attachment-truncated="true"
@@ -920,6 +1027,15 @@ const UserInputAttachmentList = memo(function UserInputAttachmentList({
           {items}
         </Attachments>
       )}
+      <ChatMediaAttachmentPreviewDialog
+        attachment={textPreview}
+        open={textPreview !== null}
+        onOpenChange={(open) => {
+          if (!open) closeTextPreview();
+        }}
+        loading={textLoading}
+        error={textError}
+      />
       <ImagePreviewDialog
         initialIndex={previewIndex}
         items={previewItems}
@@ -1067,6 +1183,7 @@ const UserInputRowView = memo(function UserInputRowView({
                 sessionId={context.sessionId ?? undefined}
                 readAttachment={context.readAttachment}
                 readAttachmentRange={context.readAttachmentRange}
+                onOpenAttachmentPreview={context.onOpenAttachmentPreview}
               />
             </div>
           ) : null}
@@ -1087,6 +1204,7 @@ const UserInputRowView = memo(function UserInputRowView({
                   sessionId={context.sessionId ?? undefined}
                   readAttachment={context.readAttachment}
                   readAttachmentRange={context.readAttachmentRange}
+                  onOpenAttachmentPreview={context.onOpenAttachmentPreview}
                 />
               ) : null}
               <PluginUiModelContextChip contexts={pluginUiContexts} contentAlign="end" />

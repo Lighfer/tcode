@@ -15,7 +15,9 @@
   → IConfigBackupService.importEncryptedBackup(passphrase, bytes)
         │
         ├─ 解密失败 → 拒绝，本机不变
-        ├─ ISettingService.update(可迁移补丁)
+        ├─ 验证可迁移设置与供应商配置，任一不兼容则不写入
+        ├─ 包中有连接选择 → 读取目标设备当前连接快照 → 在设置写锁中核对版本
+        ├─ ISettingService.update 提交可迁移补丁，快照过期时停止导入
         └─ PersonalProviderConfigRepository.update(供应商配置)
 WebDAV
   → 同一加密包 PUT/GET；口令与 WebDAV 密码分属两套密钥
@@ -26,6 +28,7 @@ WebDAV
 - 包内不含：会话、transcript、workspace 文件、`dataBaseDir`、窗口几何、最近项目路径、WebDAV 密码、凭据库。
 - 口令至少 8 个字符。空口令拒绝。
 - 导入覆盖本机可迁移设置和供应商配置；本机路径类字段保持不变。
+- 连接选择可以恢复，目标设备的操作版本不随备份迁移。旧包不含连接选择时保留本机选择。文件导入和 WebDAV 下载使用同一提交逻辑。
 - WebDAV 连接（URL / 用户名 / 远端文件名）可写进 settings；密码只进 `ICredentialService`。
 - 远端已有同名文件时，上传必须带 `overwrite: true`，否则拒绝。
 - 桌面 Local Host 提供真实服务；远程 workspace 集合只提供 local-only 拒绝桩。
@@ -38,6 +41,8 @@ WebDAV
 ## 验收
 
 - 导出后再导入（同一口令）恢复供应商 API Key 与可迁移设置
+- 使用实际设置服务和个人配置仓库验证空选择、非空选择及并发改选。写入前若另一窗口已更新选择，不改它的设置，也不写供应商配置
+- 供应商格式不受支持时，不先覆盖可迁移设置
 - 错误口令导入失败，本机配置不变；界面提示为中文说明，不夹带 `Failed to decrypt backup package` 英文原文（`configBackupErrorMessage.test.ts`）
 - 导出包不含 `dataBaseDir`、`recentProjects`、会话字段
 - WebDAV 上传在远端已存在且未确认覆盖时失败

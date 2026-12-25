@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 网络指标采集/聚合/ARMS 上报 */
 import armsRum from "@arms/rum-electron";
-import { mapTCodeEnvToArmsRumEnv } from "@tcode/shared";
+import { mapTCodeEnvToArmsRumEnv, TCODE_TELEMETRY_ENABLED } from "@tcode/shared";
 import type { NetworkObservation } from "@tcode/rpc";
 import {
   flushInterfaceNetworkStats,
@@ -58,6 +58,9 @@ function reportNetworkCustom(
   metricValue: number,
   properties: Record<string, string | number | boolean | undefined>,
 ): void {
+  if (!TCODE_TELEMETRY_ENABLED) {
+    return;
+  }
   if (!globalContext) {
     return;
   }

@@ -1,6 +1,7 @@
 /* oxlint-disable eslint(max-lines) -- Deep Link 路由必须在同一模块内保持协议校验和投递原子性。 */
 import { statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { lstat } from "node:fs/promises";
+import { extname, isAbsolute, resolve } from "node:path";
 import { app, BrowserWindow, dialog } from "electron";
 import type { WebContents } from "electron";
 import { type Locale, PlatformChannels } from "@tcode/shared";
@@ -12,6 +13,7 @@ import {
 } from "./desktopDeepLinkUrl.js";
 import { registerLinuxDeepLinkProtocol } from "./desktopLinuxDeepLinkRegistration.js";
 import { isDesktopSystemIntegrationEnabled } from "./desktopSystemIntegrationPolicy.js";
+import { hasSameLocalFileIdentity } from "./localMediaPreviewProtocol.js";
 
 interface DeepLinkWorkspaceGateOptions {
   canOpenWorkspace?: (workspacePath: string) => boolean;
@@ -33,6 +35,9 @@ let pendingOpenWorkspaceRequest: {
   path: string;
   targetWebContentsId?: number;
 } | null = null;
+// 「用 TCode 打开」的附件：目标窗口 renderer 未就绪时先存着，ready 后投递。
+// 按目标窗口分开存：多个打开请求各自绑定事件到达时的窗口，不能合并成一个目标。
+const pendingOpenAttachmentRequests: { paths: string[]; targetWebContentsId?: number }[] = [];
 const pendingShareImports: { shareCode: string; targetWebContentsId?: number }[] = [];
 const MAX_PENDING_SHARE_IMPORTS = 8;
 
@@ -187,6 +192,85 @@ export function handleOpenWorkspacePath(
   pendingOpenWorkspaceRequest = { path };
   logger.warn("[deep-link] 工作区打开请求暂未命中窗口，先缓存等待 renderer ready", { path });
   return false;
+}
+
+function queueOpenAttachmentPaths(paths: string[], targetWebContentsId?: number): void {
+  const existing = pendingOpenAttachmentRequests.find(
+    (request) => request.targetWebContentsId === targetWebContentsId,
+  );
+  if (!existing) {
+    pendingOpenAttachmentRequests.push({ paths: [...paths], targetWebContentsId });
+    return;
+  }
+  for (const path of paths) {
+    if (!existing.paths.includes(path)) existing.paths.push(path);
+  }
+}
+
+/**
+ * 系统「用 TCode 打开」传来的文件：校验是本机普通文件后交给 renderer，
+ * 由当前聚焦会话的输入框按本地路径加成附件（不发送）。
+ */
+export async function handleOpenAttachmentPaths(
+  paths: readonly string[],
+  logger: { info: (...args: unknown[]) => void; warn: (...args: unknown[]) => void },
+  options: {
+    resolveApplicationWindow: () => BrowserWindow | null;
+    /** 授权本地预览协议读这个文件，返回规范路径（realpath）。 */
+    authorizePreviewPath: (path: string) => Promise<string>;
+  },
+): Promise<void> {
+  // 目标窗口必须在事件到达时确定，避免异步 stat/授权期间用户切换窗口后投递到错误窗口。
+  const targetWindow = options.resolveApplicationWindow();
+  const files: string[] = [];
+  for (const path of paths) {
+    if (!path || path.includes("\0") || isNetworkWorkspacePath(path) || !isAbsolute(path)) {
+      logger.warn("[open-file] 附件路径无效，已忽略", { ext: extname(path) });
+      continue;
+    }
+    const info = await lstat(path, { bigint: true }).catch(() => null);
+    // 拒绝符号链接/重解析点：不能通过登记了扩展名的链接把链接目标加入会话附件。
+    const isRegularLocalFile = Boolean(info && !info.isSymbolicLink() && info.isFile());
+    if (isRegularLocalFile && info) {
+      if (info.ino === 0n) {
+        logger.warn("[open-file] 文件系统未提供 inode，将使用大小与修改时间复核文件身份", {
+          ext: extname(path),
+        });
+      }
+      const previewPath = await options.authorizePreviewPath(path).catch(() => null);
+      const previewInfo = previewPath
+        ? await lstat(previewPath, { bigint: true }).catch(() => null)
+        : null;
+      if (
+        previewPath &&
+        previewInfo &&
+        !previewInfo.isSymbolicLink() &&
+        previewInfo.isFile() &&
+        hasSameLocalFileIdentity(info, previewInfo)
+      ) {
+        files.push(previewPath);
+      } else {
+        logger.warn("[open-file] 附件预览授权失败，已忽略", { ext: extname(path) });
+      }
+    } else {
+      logger.warn("[open-file] 附件不是可读的本机文件，已忽略", { ext: extname(path) });
+    }
+  }
+  if (files.length === 0) return;
+
+  const liveTarget = targetWindow && !targetWindow.isDestroyed() ? targetWindow : null;
+  if (!liveTarget || !rendererReadyWebContentsIds.has(liveTarget.webContents.id)) {
+    queueOpenAttachmentPaths(files, liveTarget?.webContents.id);
+    if (liveTarget) focusDeepLinkTargetWindow(liveTarget);
+    logger.info("[open-file] 窗口未就绪，附件先缓存", { count: files.length });
+    return;
+  }
+  liveTarget.webContents.send(PlatformChannels.OpenAttachmentPaths, files);
+  focusDeepLinkTargetWindow(liveTarget);
+  logger.info("[open-file] 附件已投递到窗口", {
+    windowId: liveTarget.webContents.id,
+    count: files.length,
+  });
 }
 
 export function handleDeepLink(
@@ -355,12 +439,24 @@ export function deliverPendingDeepLink(webContents: WebContents): void {
     webContents.send(PlatformChannels.OpenWorkspacePath, pendingOpenWorkspaceRequest.path);
     pendingOpenWorkspaceRequest = null;
   }
+  for (let index = 0; index < pendingOpenAttachmentRequests.length; ) {
+    const request = pendingOpenAttachmentRequests[index]!;
+    if (request.targetWebContentsId == null || request.targetWebContentsId === webContents.id) {
+      webContents.send(PlatformChannels.OpenAttachmentPaths, request.paths);
+      pendingOpenAttachmentRequests.splice(index, 1);
+    } else {
+      index += 1;
+    }
+  }
 }
 
 export function clearOAuthRoutesForWindow(windowId: number): void {
   rendererReadyWebContentsIds.delete(windowId);
   if (pendingOpenWorkspaceRequest?.targetWebContentsId === windowId) {
     pendingOpenWorkspaceRequest = null;
+  }
+  for (const request of pendingOpenAttachmentRequests) {
+    if (request.targetWebContentsId === windowId) delete request.targetWebContentsId;
   }
   for (let index = pendingShareImports.length - 1; index >= 0; index -= 1) {
     if (pendingShareImports[index]!.targetWebContentsId === windowId) {

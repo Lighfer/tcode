@@ -124,6 +124,85 @@
       }
     },
     {
+      // 同步 ZCode 4.2.0 后按现有实现登记的行数上限；新增职责仍需拆分，不整体放宽目录。
+      "files": ["packages/desktop/scripts/test-installer-preserve-files.mjs"],
+      "rules": {
+        "max-lines": ["error", { "max": 650, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/desktop/resources/chrome-extension/service-worker.js"],
+      "rules": {
+        "max-lines": ["error", { "max": 472, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/services/src/git/providers/gitCommandProvider.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 527, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/services/src/git/managed-worktree/gitWorktreeRepo.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 689, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/services/src/managed-worktree-tasks/service.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 603, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/shared/src/git.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 415, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/shared/src/workspace-hook-config.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 489, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/shared/src/credential-security/systemCredentialCipher.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 612, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/ui/src/chat-input-toolbar/ComposerModelMenu.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 421, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/ui/src/OpenSplitButton.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 448, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/ui/src/v4/ConversationSelectionTooltip.tsx"],
+      "rules": {
+        "max-lines": ["error", { "max": 471, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/ui/src/selection-comment/textAnchor.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 411, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["packages/ui/src/store/browserRecentVisitsStore.ts"],
+      "rules": {
+        "max-lines": ["error", { "max": 495, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
       // 测试文件天然会堆叠大量场景与断言，继续复用生产代码的行数上限会造成误报，
       // 因此只对 test/spec 文件关闭 max-lines，避免放宽业务代码约束。
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx"],

@@ -112,6 +112,8 @@ export type {
 export { ITCodeTaskService } from "./session/tcodeTaskService.js";
 export type {
   TCodeArchivedTaskDeletionResult,
+  TCodeArchivedTaskDeletionPreviewBatchItem,
+  TCodeArchivedTaskDeletionPreviewBatchResult,
   TCodeModelTrajectory,
   TCodeModelTrajectoryCallSource,
   TCodeModelTrajectoryCallSourceKind,
@@ -139,8 +141,12 @@ export type {
 } from "./session/tcodeTaskService.js";
 export type { TCodeTaskListItem } from "./session/tcodeTaskListTypes.js";
 
-export { IWindowControllerService } from "./window-controller/windowController.js";
+export {
+  IWindowControllerService,
+  isArchivedTaskDeletionBatchUnsupported,
+} from "./window-controller/windowController.js";
 export type {
+  ProjectDisplayOrderKey,
   WindowHostControllerFrame,
   WindowHostControllerMutation,
   WindowHostControllerTaskListItem,
@@ -310,8 +316,8 @@ export { IHubMessagesService } from "./hub-control/hubMessages.js";
 
 export { IProjectService } from "./project/contract.js";
 export {
+  IManagedWorktreeInventoryService,
   IManagedWorktreeService,
-  type ManagedWorktreeGroup,
   type ManagedWorktreeWorkspace,
   type StartManagedWorktreeCreationResult,
 } from "./managed-worktree-tasks/contract.js";

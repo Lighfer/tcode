@@ -34,6 +34,8 @@ interface ControlHintTooltipProps {
   side?: ComponentProps<typeof TooltipContent>["side"];
   align?: ComponentProps<typeof TooltipContent>["align"];
   sideOffset?: ComponentProps<typeof TooltipContent>["sideOffset"];
+  /** 与视口边缘的最小间距；默认 0，提示可以贴边。 */
+  collisionPadding?: ComponentProps<typeof TooltipContent>["collisionPadding"];
   className?: string;
   triggerClassName?: string;
   triggerRef?: Ref<HTMLElement>;
@@ -70,6 +72,7 @@ export function ControlHintTooltip({
   side = "top",
   align = "center",
   sideOffset = 2,
+  collisionPadding,
   className,
   triggerClassName,
   triggerRef,
@@ -122,6 +125,7 @@ export function ControlHintTooltip({
         align={align}
         side={side}
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
         data-tcode-tooltip-passthrough={disableHoverableContent ? "true" : undefined}
         className={cn(
           description

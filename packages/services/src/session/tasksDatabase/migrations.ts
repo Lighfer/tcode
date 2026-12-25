@@ -62,6 +62,7 @@ const TASK_PURGE_SQL = `
   BEGIN SELECT RAISE(ABORT, 'task.permanently-deleted'); END;
 `;
 const TASK_WORKTREE_PLACEMENT_KEY = "task-worktree-placement-v1";
+const TASK_UNARCHIVED_AT_KEY = "task-unarchived-at-v1";
 
 // 与 Agent 同样是库级串行事务，但不跨域依赖其具体 adapter。TS 转换使用冻结语义版本，
 // 禁用 function.toString 哈希：Electron/SEA 打包会改变函数文本而非迁移语义。
@@ -97,6 +98,10 @@ const definitions = [
   {
     id: "0006_task_worktree_placement",
     checksumInput: [TASK_WORKTREE_PLACEMENT_KEY],
+  },
+  {
+    id: "0007_task_unarchived_at",
+    checksumInput: [TASK_UNARCHIVED_AT_KEY],
   },
 ] as const;
 
@@ -151,7 +156,8 @@ export function runTasksDatabaseMigrations(
         db.exec(OFFICIAL_GLM_SELECTION_MIGRATION_SQL);
       else if (migration.id === "0004_automation_project") db.exec(AUTOMATION_PROJECT_SQL);
       else if (migration.id === "0005_task_permanent_deletion") db.exec(TASK_PURGE_SQL);
-      else applyTaskWorktreePlacement(db);
+      else if (migration.id === "0006_task_worktree_placement") applyTaskWorktreePlacement(db);
+      else applyTaskUnarchivedAt(db);
       migrationFacts.executedCount++;
       db.prepare("INSERT INTO tasks_schema_migration VALUES(?,?,?)").run(
         migration.id,
@@ -210,6 +216,14 @@ function applyTaskWorktreePlacement(db: DatabaseSync): void {
       ON tasks(worktree_root)
       WHERE worktree_root IS NOT NULL;
   `);
+}
+
+function applyTaskUnarchivedAt(db: DatabaseSync): void {
+  const existing = db.prepare("PRAGMA table_info(tasks)").all();
+  if (!existing.some((column) => column.name === "unarchived_at")) {
+    // 只追加可空列，不重写既有任务行；旧库或外部已补齐该列时保持幂等。
+    db.exec("ALTER TABLE tasks ADD COLUMN unarchived_at INTEGER");
+  }
 }
 
 /** 交接只复用已完成初始化；每个新连接仍按冻结账本确认，替换/清空文件不能假 ready。 */

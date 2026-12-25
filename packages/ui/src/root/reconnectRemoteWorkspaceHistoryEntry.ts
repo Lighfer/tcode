@@ -55,6 +55,8 @@ type ManualReconnectRemoteWorkspaceParams = {
   getRemoteSessions: () => RemoteWorkspaceSessionEntry[];
   logger: Pick<typeof logger, "info" | "warn">;
   toast: typeof toast;
+  /** 把结构化远程错误换算成当前语言；缺席时保留原始 message。 */
+  formatError?: (error: unknown) => string;
   shouldKeepReconnectedWorkspace?: (
     context: Pick<RemoteWorkspaceSessionEntry, "workspacePath" | "workspaceIdentity">,
   ) => boolean;
@@ -106,6 +108,7 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   getRemoteSessions,
   logger,
   toast,
+  formatError,
   shouldKeepReconnectedWorkspace,
   readLiveWorkspaceOwner,
   onWorkspaceIdentityMigrated,
@@ -297,10 +300,11 @@ export async function reconnectRemoteWorkspaceHistoryEntry({
   } catch (error) {
     // 取消或关闭的失败回包不写历史、不弹错误，也不能重新创建已移除入口。
     if (!isCurrent()) return;
-    const message = error instanceof Error ? error.message : String(error);
+    const rawMessage = error instanceof Error ? error.message : String(error);
+    const message = formatError ? formatError(error) : rawMessage;
     logger.warn("[Root] 手动重连远程 workspace 失败", {
       workspacePath: resolvedWorkspacePath,
-      error: message,
+      error: rawMessage,
     });
     await commitIfCurrent(
       buildRemoteWorkspaceSessionMutation({

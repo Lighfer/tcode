@@ -82,8 +82,10 @@ after(() => {
 });
 
 test("本地 HTML 预览地址 tcode-html:// 经解包为 file:// 后可记录、更新标题、跨重启去重与删除", async () => {
-  const scopeKey = JSON.stringify(["C:/Projects/demo", "", "session-1"]);
+  const scopeKey = JSON.stringify(["C:/Projects/demo", ""]);
+  const legacyScopeKey = JSON.stringify(["C:/Projects/demo", "", "session-1"]);
   const storageKey = `tcode-browser-recent-visits:${scopeKey}`;
+  const legacyStorageKey = `tcode-browser-recent-visits:${legacyScopeKey}`;
   const sigSession1 = "a".repeat(64);
   const sigSession2 = "b".repeat(64);
   const rootDir = "file:///C:/Projects/demo/preview/";
@@ -104,7 +106,7 @@ test("本地 HTML 预览地址 tcode-html:// 经解包为 file:// 后可记录�
   // 模拟启动前本地存储已有旧签名记录，验证冷启动 loadRecentVisits 自动解包回 file://。
   const legacySignedUrl = buildSignedPreviewUrl("c".repeat(64), rootDir, "legacy.html");
   const { store, localStorage, windowObj } = createWindowStorageEnv({
-    [storageKey]: JSON.stringify([
+    [legacyStorageKey]: JSON.stringify([
       {
         url: legacySignedUrl,
         title: "Legacy Local Page",
@@ -140,6 +142,8 @@ test("本地 HTML 预览地址 tcode-html:// 经解包为 file:// 后可记录�
   const loadedAfterBoot = visitsStore.readBrowserRecentVisits(scopeKey);
   assert.equal(loadedAfterBoot.length, 1);
   assert.equal(loadedAfterBoot[0]?.url, "file:///C:/Projects/demo/preview/legacy.html");
+  assert.equal(store.has(legacyStorageKey), false);
+  assert.equal(store.has(storageKey), true);
 
   // 3. did-navigate 携带 tcode-html:// 时，落盘 URL 必须为 file:// 而非 tcode-html://。
   visitsStore.recordBrowserVisit(scopeKey, {
@@ -158,11 +162,11 @@ test("本地 HTML 预览地址 tcode-html:// 经解包为 file:// 后可记录�
   assert.equal(persistedAfterNavigate[0]?.url, sourceFileUrl);
 
   // 4. page-title-updated / page-favicon-updated 传入签名 URL 或解包 URL 均能命中并更新 metadata。
-  visitsStore.updateBrowserVisitMetadata(scopeKey, signedUrlRun1, {
+  visitsStore.updateBrowserVisitMetadata(scopeKey, signedUrlRun1, 2000, {
     title: "设计评审报告",
     faviconUrl: null,
   });
-  visitsStore.updateBrowserVisitMetadata(scopeKey, signedUrlRun1, {
+  visitsStore.updateBrowserVisitMetadata(scopeKey, sourceFileUrl, 2000, {
     title: "",
     faviconUrl: `${BROWSER_LOCAL_PREVIEW_SCHEME}://${sigSession1}/${encodeURIComponent(rootDir)}/favicon.ico`,
   });
@@ -211,5 +215,5 @@ test("本地 HTML 预览地址 tcode-html:// 经解包为 file:// 后可记录�
   assert.equal(visitsStore.readBrowserRecentVisits(scopeKey)[0]?.url, sourceFileUrl);
   assert.equal(visitsStore.readBrowserRecentVisits(scopeKey)[0]?.title, "Storage Synced HTML");
 
-  visitsStore.clearBrowserRecentVisits();
+  await visitsStore.clearBrowserRecentVisits();
 });

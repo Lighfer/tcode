@@ -1,3 +1,4 @@
+import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import type {
   TCodeTaskMeta,
   TCodeProvider,
@@ -45,6 +46,7 @@ export interface WorkspaceHeaderTitleSectionProps {
   reloadSessionDisabled?: boolean;
   reloadSessionPending?: boolean;
   onRefreshGit: () => void;
+  onOpenCodeViewer?: (source: CodeViewerSource) => void;
   workspaceHeaderState: WorkspaceHeaderState;
   isMacDesktop?: boolean;
   isMacFullscreen?: boolean;

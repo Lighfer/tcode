@@ -15,7 +15,11 @@ import {
   type ProviderProvisioningErrorCode,
 } from "@tcode/shared";
 import type { ICredentialService } from "../credential/credential.js";
-import type { ISettingService } from "../setting/setting.js";
+import {
+  AccountConnectionConflictError,
+  accountSettingsSnapshot,
+  type ISettingService,
+} from "../setting/setting.js";
 import type { ProviderRuntime } from "./providerRuntime.js";
 import type { AccountProviderService } from "@tcode/provider";
 import type { IProviderProvisioningTargetService } from "./providerProvisioning.js";
@@ -78,8 +82,6 @@ export function createProviderProvisioningTarget(
         const before = await captureBeforeState(envelope, options);
         const personalUpdate = parsePersonalConfig(envelope);
         const applied: AppliedProvisioningState = {
-          settings: false,
-          settingsExpected: envelope.accountSettings,
           credentials: [],
           personalConfig: false,
           personalConfigExpected: personalUpdate,
@@ -87,13 +89,26 @@ export function createProviderProvisioningTarget(
 
         let errorCode: ProviderProvisioningErrorCode = "target-write-failed";
         try {
-          // 先登记再写入：底层原子写即使在替换完成后才抛错，也必须进入回滚集合。
-          applied.settings = true;
-          await options.settingService.update({
-            providerFamilyDomain: envelope.accountSettings.providerFamilyDomain ?? undefined,
-            providerFamilyConnectionSelections:
-              envelope.accountSettings.providerFamilyConnectionSelections,
-          });
+          // 个人模型同步本身不是一次账号改选。空选择也无条件写回会触发设置服务的版本保护。
+          if (!sameAccountSettings(before.settings, envelope.accountSettings)) {
+            // 版本属于目标设备。先登记本次要提交的版本，覆盖原子替换后通知失败的回滚路径。
+            applied.settings = {
+              providerFamilyDomain: envelope.accountSettings.providerFamilyDomain ?? undefined,
+              providerFamilyConnectionSelections:
+                envelope.accountSettings.providerFamilyConnectionSelections,
+              providerFamilyDomainUpdatedAt: Math.max(
+                Date.now(),
+                before.settings.providerFamilyDomainUpdatedAt + 1,
+              ),
+            };
+            try {
+              await options.settingService.update(applied.settings, before.settings);
+            } catch (error) {
+              // 并发窗口可能在同一毫秒提交相同的值。版本比较未通过就没有本次写入。
+              if (error instanceof AccountConnectionConflictError) delete applied.settings;
+              throw error;
+            }
+          }
 
           const incomingCredentials = new Map(
             oauthCredentials.map((credential) => [credential.key, credential.value]),
@@ -163,13 +178,12 @@ export function createProviderProvisioningTarget(
 
 interface BeforeState {
   readonly personal: ProviderConfigLayerUpdate;
-  readonly settings: Awaited<ReturnType<ISettingService["get"]>>;
+  readonly settings: ReturnType<typeof accountSettingsSnapshot>;
   readonly credentials: ReadonlyMap<string, string | null>;
 }
 
 interface AppliedProvisioningState {
-  settings: boolean;
-  settingsExpected: ProviderProvisioningEnvelope["accountSettings"];
+  settings?: BeforeState["settings"];
   credentials: Array<{ key: string; value: string | null }>;
   personalConfig: boolean;
   personalConfigExpected: ProviderConfigLayerUpdate;
@@ -202,7 +216,7 @@ async function captureBeforeState(
   }
   return {
     personal,
-    settings,
+    settings: accountSettingsSnapshot(settings),
     credentials,
   };
 }
@@ -249,17 +263,17 @@ async function rollback(
   }
   if (applied.settings) {
     try {
-      const current = await options.settingService.get();
-      const previousSettings = toProvisioningAccountSettings(before.settings);
-      if (sameAccountSettings(current, previousSettings)) {
-        // 写入失败发生在落盘前，目标已经处于回滚前的状态。
-      } else if (!sameAccountSettings(current, applied.settingsExpected)) {
-        errors.push(new Error("Account Settings 在同步期间被其它操作修改，跳过回滚"));
-      } else {
-        await options.settingService.update({
-          providerFamilyDomain: before.settings.providerFamilyDomain,
-          providerFamilyConnectionSelections: before.settings.providerFamilyConnectionSelections,
-        });
+      const current = accountSettingsSnapshot(await options.settingService.get());
+      // 已是旧值时无需回写。其余情况由设置服务在写锁内同时核验值与版本，
+      // 避免当前读取之后的并发修改或另一窗口的同值重选被回滚覆盖。
+      if (!sameAccountSettings(current, before.settings)) {
+        await options.settingService.update(
+          {
+            providerFamilyDomain: before.settings.providerFamilyDomain,
+            providerFamilyConnectionSelections: before.settings.providerFamilyConnectionSelections,
+          },
+          applied.settings,
+        );
       }
     } catch (error) {
       errors.push(error);
@@ -287,20 +301,15 @@ function samePersonalConfig(
   );
 }
 
-function toProvisioningAccountSettings(
-  settings: Awaited<ReturnType<ISettingService["get"]>>,
-): ProviderProvisioningEnvelope["accountSettings"] {
-  return {
-    providerFamilyDomain: settings.providerFamilyDomain ?? null,
-    providerFamilyConnectionSelections: settings.providerFamilyConnectionSelections ?? {},
-  };
-}
-
 function sameAccountSettings(
-  current: Awaited<ReturnType<ISettingService["get"]>>,
-  expected: ProviderProvisioningEnvelope["accountSettings"],
+  current: BeforeState["settings"],
+  expected: ProviderProvisioningEnvelope["accountSettings"] | BeforeState["settings"],
 ): boolean {
-  return JSON.stringify(toProvisioningAccountSettings(current)) === JSON.stringify(expected);
+  return (
+    current.providerFamilyDomain === (expected.providerFamilyDomain ?? undefined) &&
+    JSON.stringify(current.providerFamilyConnectionSelections) ===
+      JSON.stringify(expected.providerFamilyConnectionSelections)
+  );
 }
 
 function isLeftoverOfficialProvisioningCredential(entry: {

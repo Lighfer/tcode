@@ -86,7 +86,7 @@ export function isPluginUpdatePending(
 export function isExtensionIncompatible(
   listing: Pick<TCodePluginStoreListing, "extensionSummary"> | undefined,
 ): boolean {
-  const range = listing?.extensionSummary?.engines.zcode;
+  const range = listing?.extensionSummary?.engines.tcode;
   return range !== undefined && !isExtensionEngineCompatible(range);
 }
 

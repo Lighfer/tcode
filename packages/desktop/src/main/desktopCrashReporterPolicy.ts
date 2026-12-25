@@ -7,12 +7,15 @@ import type { CrashReporterStartOptions } from "electron";
 const LOCAL_ONLY_CRASH_SUBMIT_URL = "https://tcode.invalid/local-crash-only";
 
 /**
- * ARMS 的启用条件：接入端点非空，与 appARMSBootstrap 初始化时的 enable 保持一致。
+ * ARMS 的启用条件：遥测总开关开启且接入端点非空，与 appARMSBootstrap 保持一致。
  * 启用后由 ARMS 的 crash collector 启动 crashReporter；未启用时 Crashpad 不会启动，
  * 必须由本地 crashReporter 兜底，否则主进程崩溃后没有任何转储可供分析。
  */
-export function isRemoteCrashReporterEnabled(armsRumEndpoint: string): boolean {
-  return armsRumEndpoint !== "";
+export function isRemoteCrashReporterEnabled(
+  armsRumEndpoint: string,
+  telemetryEnabled: boolean,
+): boolean {
+  return telemetryEnabled && armsRumEndpoint !== "";
 }
 
 /**

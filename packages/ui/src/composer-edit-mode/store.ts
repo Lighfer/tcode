@@ -15,7 +15,7 @@ export function createComposerEditScopeId(sessionId: string): string {
 
 interface ComposerEditStoreState {
   sessions: Record<string, ComposerEditSession>;
-  begin: (key: string, session: Omit<ComposerEditSession, "focusRequest">) => void;
+  begin: (key: string, session: Omit<ComposerEditSession, "focusRequest" | "submitting">) => void;
   update: (key: string, patch: Partial<ComposerEditSession>) => void;
   end: (key: string) => void;
   requestFocus: (key: string) => void;
@@ -27,7 +27,11 @@ export const useComposerEditStore = create<ComposerEditStoreState>((set) => ({
     set((state) => ({
       sessions: {
         ...state.sessions,
-        [key]: { ...session, focusRequest: (state.sessions[key]?.focusRequest ?? 0) + 1 },
+        [key]: {
+          ...session,
+          submitting: false,
+          focusRequest: (state.sessions[key]?.focusRequest ?? 0) + 1,
+        },
       },
     })),
   update: (key, patch) =>

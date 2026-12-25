@@ -1,3 +1,4 @@
+import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import type {
   TCodeProvider,
   TCodeTaskMeta,
@@ -16,6 +17,7 @@ import {
   WorkspaceHeaderTitleSection,
 } from "@/WorkspaceHeaderSections.js";
 import type { WorkspaceHeaderVariant } from "@/WorkspaceHeaderSections/shared.js";
+import { resolveTopOverlayLeadingPaddingClass } from "@/lib/topOverlayLeadingPadding.js";
 
 export function WorkspaceHeader({
   variant = "task",
@@ -54,6 +56,7 @@ export function WorkspaceHeader({
   isTerminalOpen,
   isSidePaneOpen,
   onRefreshGit,
+  onOpenCodeViewer,
   onToggleTerminal,
   onToggleSidePane,
   toggleSidePaneShortcutLabel,
@@ -97,6 +100,7 @@ export function WorkspaceHeader({
   isTerminalOpen: boolean;
   isSidePaneOpen: boolean;
   onRefreshGit: () => void;
+  onOpenCodeViewer?: (source: CodeViewerSource) => void;
   onToggleTerminal: () => void;
   onToggleBrowser: () => void;
   onToggleSidePane: () => void;
@@ -112,22 +116,14 @@ export function WorkspaceHeader({
   allowOpenWorkspace?: boolean;
 }) {
   const [selectedEditor, setSelectedEditor] = useState<EditorInfo | null>(null);
-  const shouldOffsetHeaderForWindowControls = !isSidebarVisible;
   // Linux 与 Windows 共用内联窗控，不再预留旧悬浮窗控的标题栏区域。
   const usesInlineWindowControls = Boolean(isWindowsDesktop || (isDesktop && !isMacDesktop));
-
-  let headerWindowControlsPaddingClass: string | false = false;
-  if (shouldOffsetHeaderForWindowControls) {
-    if (isMacDesktop) {
-      if (hasUpdateReady) {
-        headerWindowControlsPaddingClass = isMacFullscreen ? "pl-48" : "pl-66";
-      } else {
-        headerWindowControlsPaddingClass = isMacFullscreen ? "pl-38" : "pl-58";
-      }
-    } else {
-      headerWindowControlsPaddingClass = hasUpdateReady ? "pl-44" : "pl-38";
-    }
-  }
+  const headerWindowControlsPaddingClass = resolveTopOverlayLeadingPaddingClass({
+    isSidebarVisible,
+    isMacDesktop,
+    isMacFullscreen,
+    hasUpdateReady,
+  });
 
   return (
     <header
@@ -189,6 +185,7 @@ export function WorkspaceHeader({
             reloadSessionDisabled={reloadSessionDisabled}
             reloadSessionPending={reloadSessionPending}
             onRefreshGit={onRefreshGit}
+            onOpenCodeViewer={onOpenCodeViewer}
           />
         ) : (
           <div className="min-w-0 flex-1" aria-hidden="true" />

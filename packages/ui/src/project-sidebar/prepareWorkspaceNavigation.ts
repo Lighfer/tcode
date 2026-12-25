@@ -122,7 +122,12 @@ export async function prepareProjectWorkspaceNavigation(options: {
     workspaceIdentity: identity,
     connectTrigger: "new",
   });
-  if (!result.success || !result.sessionId) throw new Error("无法为项目目录准备远端连接");
+  if (!result.success || !result.sessionId) {
+    throw Object.assign(new Error(result.error || "无法为项目目录准备远端连接"), {
+      ...(result.errorCode ? { code: result.errorCode } : {}),
+      ...(result.phase ? { phase: result.phase } : {}),
+    });
+  }
   const sessionId = result.sessionId;
   try {
     if (!isCurrent()) {

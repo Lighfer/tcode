@@ -53,13 +53,17 @@ import type {
   BrowserViewRestoreTabsRequest,
   BrowserViewViewportChangedPayload,
   ConnectRemoteRequest,
+  ConnectRemoteResult,
   DesktopCommandId,
   DesktopTitleBarTheme,
   DockerContainerInfo,
   EmbeddedBrowserOpenUrlRequest,
   EditorInfo,
+  FileApplicationInfo,
+  FileApplicationTarget,
   CreateTempTextAttachmentRequest,
   CreateTempTextAttachmentResult,
+  RemoveTempTextAttachmentRequest,
   SaveFileRequest,
   SaveFileResult,
   PrintPageToPdfResult,
@@ -68,6 +72,7 @@ import type {
   OpenInEditorOptions,
   PostUpdateReleaseNotesPayload,
   RemoteSessionClosedEvent,
+  RemoteConnectionOperationLookupRequest,
   SSHConfigAliasOption,
   TaskNotificationPayload,
   WindowHostExitedEvent,
@@ -80,7 +85,14 @@ import type {
   WindowControlsOverlayReadyPayload,
   WindowsExplorerContextMenuResult,
 } from "./platform.js";
+import type { RemoteConnectionOperation, RemoteOperationPhase } from "./remoteOperationLog.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
+import type { BrowserUseExtensionBrowser } from "./browser-use/backend.js";
+import type {
+  ChromeExtensionBridgeStatus,
+  ChromeExtensionDirectoryOpenResult,
+  BrowserExtensionsPageOpenResult,
+} from "./platform.js";
 import type {
   CuaAccessibilitySettingsResult,
   OpenCuaPermissionOnboardingOptions,
@@ -101,6 +113,8 @@ export const ServiceChannels = {
   Project: "project",
   /** 受管 worktree 任务管理（列表、删除、起点、fork 到新 worktree），仅本地桌面 Host。 */
   ManagedWorktrees: "managed-worktrees",
+  /** 受管 worktree 的设备级管理（列表、占用空间、异步删除）。 */
+  ManagedWorktreeInventory: "managed-worktree-inventory",
   /** Git 服务 */
   Git: "git",
   /** Git checkpoint 服务 */
@@ -197,12 +211,18 @@ export const PlatformChannels = {
   RetryRemoteProviderProvisioning: "tcode:remote-provider-provisioning-retry",
   /** 打开系统目录选择框 */
   SelectDirectory: "tcode:select-directory",
+  /** Renderer → Main：登记并执行数据目录迁移。 */
+  UpdateDataBaseDir: "tcode:update-data-base-dir",
+  /** 打开系统多目录选择框 */
+  SelectDirectories: "tcode:select-directories",
   /** 打开系统文件选择框 */
   SelectFile: "tcode:select-file",
   /** 打开系统多文件选择框 */
   SelectFiles: "tcode:select-files",
   /** Renderer → Main：写入宿主 ~/.tcode 临时文本附件 */
   CreateTempTextAttachment: "tcode:create-temp-text-attachment",
+  /** Renderer → Main：删除未被采用的临时文本附件 */
+  RemoveTempTextAttachment: "tcode:remove-temp-text-attachment",
   /** Renderer → Main：通过原生另存为对话框保存文件 */
   SaveFile: "tcode:save-file",
   /** Renderer → Main：用 Chromium 打印引擎把当前页面 print 媒体版面导出为 PDF */
@@ -219,6 +239,8 @@ export const PlatformChannels = {
   ActivateOrSetWorkspace: "tcode:activate-or-set-workspace",
   /** 建立 SSH 远程连接 */
   ConnectRemote: "tcode:connect-remote",
+  /** Renderer → Main：读取最近一次远程连接/升级操作与结构化日志 */
+  GetRemoteConnectionOperation: "tcode:get-remote-connection-operation",
   /** 取消当前窗口正在进行中的远程连接 */
   CancelPendingRemoteConnection: "tcode:cancel-pending-remote-connection",
   /** Renderer → Main：绑定远程 logical session 的 canonical workspace context */
@@ -266,6 +288,8 @@ export const PlatformChannels = {
   /** Main → Renderer：agent 正在操作某个 browser-use tab，renderer 临时显示状态图标 */
   BrowserViewOperation: "tcode:browser-view-operation",
   BrowserViewLoadUrl: "tcode:browser-view-load-url",
+  /** 可信宿主请求 main 验签，把预览地址还原为源 HTML 的 file URL。 */
+  BrowserPreviewSourceUrl: "tcode:browser-preview-source-url",
   BrowserViewDownloadStarted: "tcode:browser-view-download-started",
   /** Main → Renderer：browser visibility capability 显示/隐藏 IAB 右侧面板 */
   BrowserViewVisibility: "tcode:browser-view-visibility",
@@ -289,6 +313,8 @@ export const PlatformChannels = {
   OpenWorkspace: "tcode:open-workspace",
   /** Main → Renderer：deep link 直接打开指定本地工作区目录 */
   OpenWorkspacePath: "tcode:open-workspace-path",
+  /** Main → Renderer：系统「用 TCode 打开」的文件，放进当前会话输入框作为附件 */
+  OpenAttachmentPaths: "tcode:open-attachment-paths",
   /** Main → Renderer：窗口全屏状态变化 */
   WindowFullscreenChanged: "tcode:window-fullscreen-changed",
   /** Renderer → Main：读取窗口最大化状态与系统原生圆角能力 */
@@ -413,6 +439,14 @@ export const PlatformChannels = {
   ImportChromeBrowserData: "tcode:import-chrome-browser-data",
   /** Renderer → Main：清理内置浏览器缓存或全部站点数据。 */
   ClearEmbeddedBrowserData: "tcode:clear-embedded-browser-data",
+  /** Renderer → Main：读取浏览器扩展连接器状态。 */
+  GetChromeExtensionBridgeStatus: "tcode:get-chrome-extension-bridge-status",
+  /** Main → Renderer：Chrome 扩展连接或断开后推送最新状态。 */
+  ChromeExtensionBridgeStatusChanged: "tcode:chrome-extension-bridge-status-changed",
+  /** Renderer → Main：同步随包扩展到稳定目录并在文件管理器中打开。 */
+  OpenChromeExtensionDirectory: "tcode:open-chrome-extension-directory",
+  /** Renderer → Main：打开所选浏览器的扩展页。 */
+  OpenBrowserExtensionsPage: "tcode:open-browser-extensions-page",
   /** Main → Renderer：通知有新版本已下载完毕，可以重启安装 */
   UpdateReady: "tcode:update-ready",
   /** Main → Renderer：用户手动点击"检查更新"后的结果反馈（toast 用） */
@@ -447,6 +481,8 @@ export const PlatformChannels = {
   ApplicationLocaleChanged: "tcode:application-locale-changed",
   /** Renderer → Main：读取宿主系统语言 */
   GetSystemLocale: "tcode:get-system-locale",
+  /** Renderer → Main：读取操作系统首选语言的原始标签（如 zh-Hans-CN、zh-TW），不映射成界面语言 */
+  GetSystemLanguageTag: "tcode:get-system-language-tag",
   /** Main → Renderer：更新安装后的版本说明 */
   PostUpdateReleaseNotes: "tcode:post-update-release-notes",
   /** Renderer → Main：确认版本说明已读 */
@@ -457,6 +493,10 @@ export const PlatformChannels = {
   QuitAndInstallUpdate: "tcode:quit-and-install-update",
   /** Renderer → Main：获取系统中已安装的编辑器/终端列表（含图标） */
   GetInstalledEditors: "tcode:get-installed-editors",
+  /** Renderer → Main：读取系统为当前文件类型注册的应用。 */
+  GetFileApplications: "tcode:get-file-applications",
+  /** Renderer → Main：使用指定系统应用打开本机文件。 */
+  OpenFileWithApplication: "tcode:open-file-with-application",
   /** Renderer → Main：按 bundle id 获取系统应用图标 */
   GetApplicationIcon: "tcode:get-application-icon",
   /** Renderer → Main：用指定编辑器打开路径 */
@@ -465,6 +505,8 @@ export const PlatformChannels = {
   ExecuteDesktopCommand: "tcode:execute-desktop-command",
   /** Renderer → Main：同步应用菜单语言，用于重建原生菜单 */
   SetApplicationLocale: "tcode:set-application-locale",
+  /** Renderer → Main：保存 Agent 回复语言（空串清除）；Main 写盘后推送给各窗口 Host */
+  SetReplyLanguage: "tcode:set-reply-language",
   /** Renderer → Main：同步标题栏亮暗色，用于原生窗口控制按钮配色 */
   SetTitleBarTheme: "tcode:set-title-bar-theme",
   /** Renderer → Main：迁移旧版 Common MCP 配置 */
@@ -574,6 +616,8 @@ export const HostMessageTypes = {
   CredentialCipherResult: "credential-cipher-result",
   /** Main → Host：数据存储路径切换时的系统密钥登记结果，只含受控错误码。 */
   CredentialKeyShareResult: "credential-key-share-result",
+  /** Main → 发起窗口的 Host：执行已准入的数据目录迁移。 */
+  UpdateDataBaseDir: "update-data-base-dir",
   DatabaseStartupControl: "database-startup-control",
   /** 初始化本地服务 */
   InitLocal: "init-local",
@@ -613,6 +657,8 @@ export const HostMessageTypes = {
   OffPeakRun: "off-peak-run",
   /** main → host：browser-use 命令执行结果（CDP 执行完回传，按 requestId 关联） */
   BrowserExecuteResult: "browser-execute-result",
+  /** main → host：Chrome 扩展 backend 列表变化（完整快照，Host 用于 interaction/browserList） */
+  BrowserExtensionBackendsChanged: "browser-extension-backends-changed",
   /** main → host：本地视频 canonical path 授权结果 */
   LocalMediaPreviewPathAuthorizeResult: "local-media-preview-path-authorize-result",
   HubMessageInboxResult: "hub-message-inbox-result",
@@ -628,6 +674,10 @@ export const HostMessageTypes = {
   /** main → host：插件 UI 沙箱登记结果（PluginSandboxRegisterResultPayload） */
   PluginSandboxRegisterResult: "plugin-sandbox-register-result",
   NetworkCapture: "network-capture",
+  /** main → host：Main 的实时界面语言变化。 */
+  ApplicationLocaleChanged: "application-locale-changed",
+  /** main → host：Agent 回复语言变化。 */
+  ReplyLanguageChanged: "reply-language-changed",
 } as const;
 
 /** host process → main process 的反馈消息类型 */
@@ -639,6 +689,8 @@ export const HostResponseTypes = {
    * 只传目标数据根，Main 自行推导凭据路径；不读出密钥，也不开放对目标目录的加解密。
    */
   CredentialKeyShareRequest: "credential-key-share-request",
+  /** 发起窗口的 Host → Main：通知数据目录迁移已完成或失败。 */
+  DataBaseDirUpdateResult: "data-base-dir-update-result",
   DatabaseStartupState: "database-startup-state",
   /** window Host → main：按 requestId 上报远程连接过程日志 */
   RemoteWorkspaceConnectionLog: "remote-workspace-connection-log",
@@ -750,6 +802,14 @@ export interface PlatformChannelMap {
     request: void;
     response: string | null;
   };
+  [PlatformChannels.UpdateDataBaseDir]: {
+    request: string | undefined;
+    response: void;
+  };
+  [PlatformChannels.SelectDirectories]: {
+    request: void;
+    response: string[];
+  };
   [PlatformChannels.SelectFile]: {
     request: void;
     response: string | null;
@@ -761,6 +821,10 @@ export interface PlatformChannelMap {
   [PlatformChannels.CreateTempTextAttachment]: {
     request: CreateTempTextAttachmentRequest;
     response: CreateTempTextAttachmentResult;
+  };
+  [PlatformChannels.RemoveTempTextAttachment]: {
+    request: RemoveTempTextAttachmentRequest;
+    response: boolean;
   };
   [PlatformChannels.SaveFile]: {
     request: SaveFileRequest;
@@ -779,6 +843,7 @@ export interface PlatformChannelMap {
       label: string;
       requestId?: string;
       sessionId?: string;
+      phase?: RemoteOperationPhase;
       level: "info" | "warn" | "error";
       source: string;
       message: string;
@@ -802,9 +867,17 @@ export interface PlatformChannelMap {
     request: string;
     response: void;
   };
+  [PlatformChannels.OpenAttachmentPaths]: {
+    request: string[];
+    response: void;
+  };
   [PlatformChannels.ConnectRemote]: {
     request: ConnectRemoteRequest;
-    response: { success: boolean; error?: string; sessionId?: string };
+    response: ConnectRemoteResult;
+  };
+  [PlatformChannels.GetRemoteConnectionOperation]: {
+    request: RemoteConnectionOperationLookupRequest;
+    response: RemoteConnectionOperation | null;
   };
   [PlatformChannels.CancelPendingRemoteConnection]: {
     request: CancelPendingRemoteConnectionRequest;
@@ -897,6 +970,10 @@ export interface PlatformChannelMap {
   [PlatformChannels.BrowserViewLoadUrl]: {
     request: { webContentsId: number; url: string };
     response: void;
+  };
+  [PlatformChannels.BrowserPreviewSourceUrl]: {
+    request: string;
+    response: string | null;
   };
   [PlatformChannels.BrowserViewDownloadStarted]: {
     request: { webContentsId: number; urls: string[] };
@@ -1141,6 +1218,22 @@ export interface PlatformChannelMap {
     request: { tabId: string; viewport: BrowserViewportSize | null };
     response: void;
   };
+  [PlatformChannels.GetChromeExtensionBridgeStatus]: {
+    request: void;
+    response: ChromeExtensionBridgeStatus;
+  };
+  [PlatformChannels.ChromeExtensionBridgeStatusChanged]: {
+    request: ChromeExtensionBridgeStatus;
+    response: void;
+  };
+  [PlatformChannels.OpenChromeExtensionDirectory]: {
+    request: void;
+    response: ChromeExtensionDirectoryOpenResult;
+  };
+  [PlatformChannels.OpenBrowserExtensionsPage]: {
+    request: BrowserUseExtensionBrowser;
+    response: BrowserExtensionsPageOpenResult;
+  };
   [PlatformChannels.EmbeddedBrowserJavaScriptDialog]: {
     request: {
       type: "alert" | "confirm";
@@ -1213,6 +1306,10 @@ export interface PlatformChannelMap {
     request: void;
     response: Locale;
   };
+  [PlatformChannels.GetSystemLanguageTag]: {
+    request: void;
+    response: string | null;
+  };
   [PlatformChannels.GetDesktopSessionActivity]: {
     request: void;
     response: {
@@ -1244,8 +1341,16 @@ export interface PlatformChannelMap {
     response: void;
   };
   [PlatformChannels.GetInstalledEditors]: {
-    request: void;
+    request: string | undefined;
     response: EditorInfo[];
+  };
+  [PlatformChannels.GetFileApplications]: {
+    request: FileApplicationTarget;
+    response: FileApplicationInfo[];
+  };
+  [PlatformChannels.OpenFileWithApplication]: {
+    request: { applicationId: string; target: FileApplicationTarget };
+    response: { success: boolean; error?: string };
   };
   [PlatformChannels.GetApplicationIcon]: {
     request: string | import("./platform.js").ApplicationIconRequest;
@@ -1267,6 +1372,10 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.SetApplicationLocale]: {
     request: Locale;
+    response: void;
+  };
+  [PlatformChannels.SetReplyLanguage]: {
+    request: string;
     response: void;
   };
   [PlatformChannels.SetTitleBarTheme]: {

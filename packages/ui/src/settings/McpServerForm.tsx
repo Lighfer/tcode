@@ -14,12 +14,16 @@ import { PluginScopeMenu } from "@/settings/PluginScopeMenu.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import { SettingsFormTextarea } from "@/settings/SettingsFormTextarea.js";
 import { SettingsFormActions } from "@/settings/SettingsFormActions.js";
+import { McpSharedProcessField } from "@/settings/McpSharedProcessField.js";
 import { ChevronDown, ChevronUpIcon as ChevronUp, Trash2 } from "lucide-react";
 import {
+  applyMcpFormPatch,
   EMPTY_FORM,
   formToJsonDraft,
   jsonDraftToForm,
   parseMcpJsonDraft,
+  formatMcpJsonDraftError,
+  formatMcpJsonDraftIssue,
   serverToForm,
   type FormState,
   type McpEditorMode,
@@ -125,22 +129,19 @@ export function McpServerForm({
       setJsonError(null);
       previousEditorModeRef.current = editorMode;
     } catch (error) {
-      setJsonError(
-        error instanceof Error
-          ? error.message
-          : intl.formatMessage({ id: "settings.mcp.form.jsonParseError" }),
-      );
+      setJsonError(formatMcpJsonDraftError(intl, error));
       onEditorModeChange(previousMode);
     }
   }, [editorMode, intl, onEditorModeChange]);
 
   function update(patch: Partial<FormState>) {
     setForm((prev) => {
-      const next = { ...prev, ...patch };
-      if (editorMode === "json") {
-        setJsonDraft(formToJsonDraft(next));
-      }
-      return next;
+      const next = applyMcpFormPatch(
+        { editorMode, form: prev, jsonDraft: jsonDraftRef.current },
+        patch,
+      );
+      if (next.jsonDraft !== jsonDraftRef.current) setJsonDraft(next.jsonDraft);
+      return next.form;
     });
   }
 
@@ -153,11 +154,7 @@ export function McpServerForm({
 
         onSave(parsedForm, initial);
       } catch (error) {
-        setJsonError(
-          error instanceof Error
-            ? error.message
-            : intl.formatMessage({ id: "settings.mcp.form.jsonParseError" }),
-        );
+        setJsonError(formatMcpJsonDraftError(intl, error));
       }
       return;
     }
@@ -174,7 +171,10 @@ export function McpServerForm({
   // 保存按钮仍由 jsonDraftCheck 决定，模板缺字段时保持禁用。
   const jsonDraftUntouched = editorMode === "json" && jsonDraft === formToJsonDraft(form);
   const visibleJsonError =
-    jsonError ?? (jsonDraftUntouched ? null : (jsonDraftCheck?.error ?? null));
+    jsonError ??
+    (jsonDraftUntouched || !jsonDraftCheck?.error
+      ? null
+      : formatMcpJsonDraftIssue(intl, jsonDraftCheck.error));
 
   const canSave = (() => {
     if (editorMode !== "json") {
@@ -337,6 +337,11 @@ export function McpServerForm({
               </Select>
             </div>
           )}
+
+          <McpSharedProcessField
+            checked={form.isolation === "workspace"}
+            onCheckedChange={(checked) => update({ isolation: checked ? "workspace" : "" })}
+          />
 
           {form.type === "stdio" ? (
             <>

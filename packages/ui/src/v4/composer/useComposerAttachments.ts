@@ -12,11 +12,14 @@ import {
   MissingInlinePdfContentError,
   OversizedInlinePdfAttachmentError,
   OversizedInlineVideoAttachmentError,
+  UnreadableAttachmentError,
   createChatComposerAttachment,
   createChatComposerPathAttachment,
   createClipboardTextAttachmentFilenameForDate,
   createClipboardTextPathComposerAttachment,
   formatAttachmentSize,
+  isMediaChatComposerAttachment,
+  isPdfChatComposerAttachment,
   revokeChatComposerAttachment,
   serializeChatComposerAttachment,
   shouldCreateClipboardTextAttachment,
@@ -34,7 +37,7 @@ import type { ChatComposerPasteEvent } from "@/LexicalChatInput.js";
 import type { IPromptAttachmentTransferService } from "@tcode/services";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useServices } from "@/hooks/useServices.js";
-import { useTCodeIntl } from "@/i18n/IntlProvider.js";
+import { useTCodeIntl, type IntlInstance } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import {
   exposeComposerAttachmentScopeKeyForE2E,
@@ -152,12 +155,13 @@ export function buildScopeKey(
 function createSessionOwnedAttachmentItems(
   attachmentRefs: readonly AttachmentRef[],
 ): ComposerAttachmentUploadItem[] {
-  return attachmentRefs.map((attachmentRef) => {
+  // 队列/已发送消息恢复与编辑态预置复用同一入口，任何来源都不能绕过会话附件上限。
+  return attachmentRefs.slice(0, MAX_CHAT_ATTACHMENTS).map((attachmentRef) => {
     const id = nanoid();
     return {
       id,
       filename: attachmentRef.fileName,
-      ...(attachmentRef.sourceKind === "clipboard-text"
+      ...(attachmentRef.sourceKind
         ? { sourceKind: attachmentRef.sourceKind, messageCount: attachmentRef.messageCount }
         : {}),
       mimeType: attachmentRef.mime,
@@ -235,12 +239,31 @@ export function isTransientAttachmentUploadError(error: unknown): boolean {
   ) {
     return false;
   }
+  // 附件内容本身读不出来，重试只会得到同样结果。原来靠下面正则里的中文 message 识别，
+  // message 改成结构化 code 后必须按类型拦截，否则会多一次无意义重试并被记成 transient。
+  if (error instanceof UnreadableAttachmentError) return false;
   const message = error instanceof Error ? error.message : String(error);
   // video 超限错误必须在黑名单里，否则会触发一次无意义重试；按错误类型精确拦截，
   // 避免扩大 message 正则后改变 image 超限的既有判定。
-  return !/(?:payloadTooLarge|invalidBase64|invalidServerProgress|frameTooLarge|permission|EACCES|ENOENT|not found|unsupported|附件缺少|缺少可读取内容|远端附件未完成物化)/iu.test(
+  return !/(?:payloadTooLarge|invalidBase64|invalidServerProgress|frameTooLarge|permission|EACCES|ENOENT|not found|unsupported|远端附件未完成物化)/iu.test(
     message,
   );
+}
+
+/** 附件读取失败按原因给本地化文案。 */
+function formatUnreadableAttachmentError(
+  intl: Pick<IntlInstance, "formatMessage">,
+  error: UnreadableAttachmentError,
+): string {
+  const { filename } = error;
+  switch (error.reason) {
+    case "missingContent":
+      return intl.formatMessage({ id: "chat.attachments.unreadable.missingContent" }, { filename });
+    case "malformedData":
+      return intl.formatMessage({ id: "chat.attachments.unreadable.malformedData" }, { filename });
+    case "readFailed":
+      return intl.formatMessage({ id: "chat.attachments.unreadable.readFailed" }, { filename });
+  }
 }
 
 function progressPercent(uploadedBytes: number, totalBytes: number): number {
@@ -298,6 +321,16 @@ export function useComposerAttachments(
   const isDraggingOverComposer = composerDragKind !== null;
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const dragFeedbackTimerRef = useRef<number | null>(null);
+  const activeScopeKeyRef = useRef(scopeKey);
+  const mountedRef = useRef(true);
+  activeScopeKeyRef.current = scopeKey;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   targetsRef.current.set(scopeKey, {
     sessionId: attachmentSessionId,
@@ -504,8 +537,13 @@ export function useComposerAttachments(
             },
           },
         );
-        if (!ref) throw new Error("附件缺少可读取内容");
-        if (controllersRef.current.get(controllerKey) !== controller || !isCurrentUpload()) return;
+        if (!ref) {
+          throw new UnreadableAttachmentError({
+            reason: "missingContent",
+            filename: item.filename,
+          });
+        }
+        if (controllersRef.current.get(controllerKey) !== controller) return;
         finishWithReady(targetScopeKey, attachmentId, ref, false);
       } catch (error) {
         if (
@@ -544,9 +582,11 @@ export function useComposerAttachments(
                     { id: "chat.attachments.missingInlinePdfContent" },
                     { filename: error.filename },
                   )
-                : error instanceof Error
-                  ? error.message
-                  : String(error);
+                : error instanceof UnreadableAttachmentError
+                  ? formatUnreadableAttachmentError(intl, error)
+                  : error instanceof Error
+                    ? error.message
+                    : String(error);
         const transient = isTransientAttachmentUploadError(error);
         if (transient && current.autoRetryCount < 1) {
           updateItem(targetScopeKey, attachmentId, (item) => ({
@@ -781,6 +821,17 @@ export function useComposerAttachments(
     );
   }, [intl, scopeKey]);
 
+  const discardTempTextAttachment = useCallback(
+    (localPath: string) => {
+      const removeTempTextAttachment = platform.removeTempTextAttachment;
+      if (!removeTempTextAttachment) return;
+      void removeTempTextAttachment({ localPath }).catch((error: unknown) => {
+        logger.warn("[v4-composer-attachments] 清理未采用的临时文本附件失败", error);
+      });
+    },
+    [platform],
+  );
+
   const addPreparedAttachments = useCallback(
     (selectedAttachments: ChatComposerAttachment[]): string[] => {
       if (selectedAttachments.length === 0) return [];
@@ -813,6 +864,9 @@ export function useComposerAttachments(
                   fileName: attachment.filename,
                   mime: attachment.mimeType,
                   bytes: attachment.sizeBytes,
+                  ...(attachment.sourceKind
+                    ? { sourceKind: attachment.sourceKind, messageCount: attachment.messageCount }
+                    : {}),
                 },
               }
             : {}),
@@ -868,6 +922,27 @@ export function useComposerAttachments(
     });
   }, [listenAddToChatEvents, disabled, addAttachmentFiles, scopeKey]);
 
+  useEffect(() => {
+    if (!listenAddToChatEvents || disabled || !platform.onOpenAttachmentPaths) return;
+    // 系统「用 TCode 打开」的文件只进聚焦会话的输入框，按本地路径加成附件、不发送
+    // （docs/desktop/open-file-with-tcode.md）。没有聚焦输入框时 preload 先缓存，订阅后回放。
+    return platform.onOpenAttachmentPaths((paths) => {
+      logger.info("[v4-composer-attachments] 收到系统打开的文件", { count: paths.length });
+      addPreparedAttachments(
+        paths.map((path) => {
+          const attachment = createChatComposerPathAttachment(path);
+          // 只有路径没有 objectUrl 时，图片没有缩略图、图片/视频/PDF 点开预览失败（输入框按 objectUrl 判断能否预览）。
+          // 主进程已授权本地预览协议读这个路径，这里用同一个协议地址补上 objectUrl。
+          const previewable =
+            isMediaChatComposerAttachment(attachment) || isPdfChatComposerAttachment(attachment);
+          return previewable && platform.createLocalMediaPreviewUrl
+            ? { ...attachment, objectUrl: platform.createLocalMediaPreviewUrl(path) }
+            : attachment;
+        }),
+      );
+    });
+  }, [listenAddToChatEvents, disabled, platform, addPreparedAttachments]);
+
   const openAttachmentPicker = useCallback(() => {
     if (readComposerAttachmentScope(scopeKey).length >= MAX_CHAT_ATTACHMENTS) {
       showAttachmentLimitWarning();
@@ -911,15 +986,41 @@ export function useComposerAttachments(
       if (!shouldCreateClipboardTextAttachment(text)) return;
       event.preventDefault();
       event.stopPropagation?.();
+      if (readComposerAttachmentScope(scopeKey).length >= MAX_CHAT_ATTACHMENTS) {
+        showAttachmentLimitWarning();
+        return;
+      }
       void (async () => {
         try {
           const attachment = await platform.createTempTextAttachment?.({
             text,
             filename: createClipboardTextAttachmentFilenameForDate(),
           });
-          if (!attachment) throw new Error("当前平台不支持临时文本附件");
-          addPreparedAttachments([createClipboardTextPathComposerAttachment(text, attachment)]);
+          if (!attachment) {
+            // Bug 原因：这里原来抛中文 Error，再经 readFailed 的 {message} 原样露给所有语言界面。
+            // 平台不支持不是一次读取失败，直接给本地化的说明即可。
+            logger.warn("[v4-composer-attachments] 当前平台不支持粘贴文本临时附件");
+            if (mountedRef.current && activeScopeKeyRef.current === scopeKey) {
+              setAttachmentError(
+                intl.formatMessage({ id: "chat.attachments.clipboardText.unsupported" }),
+              );
+            }
+            return;
+          }
+          if (!mountedRef.current || activeScopeKeyRef.current !== scopeKey) {
+            logger.info("[v4-composer-attachments] 粘贴文本返回时附件 scope 已切换，丢弃结果");
+            discardTempTextAttachment(attachment.localPath);
+            return;
+          }
+          const acceptedIds = addPreparedAttachments([
+            createClipboardTextPathComposerAttachment(text, attachment),
+          ]);
+          if (acceptedIds.length === 0) {
+            // 创建期间其他入口可能已补满当前 scope 的附件槽位，拒绝后删除本次落盘的临时文件。
+            discardTempTextAttachment(attachment.localPath);
+          }
         } catch (error) {
+          if (!mountedRef.current || activeScopeKeyRef.current !== scopeKey) return;
           logger.warn("[v4-composer-attachments] 创建粘贴文本临时附件失败", error);
           setAttachmentError(
             intl.formatMessage(
@@ -930,7 +1031,16 @@ export function useComposerAttachments(
         }
       })();
     },
-    [addAttachmentFiles, addPreparedAttachments, disabled, intl, platform],
+    [
+      addAttachmentFiles,
+      addPreparedAttachments,
+      discardTempTextAttachment,
+      disabled,
+      intl,
+      platform,
+      scopeKey,
+      showAttachmentLimitWarning,
+    ],
   );
 
   const clearDragFeedbackTimer = useCallback(() => {
@@ -1073,6 +1183,9 @@ export function useComposerAttachments(
       completeTimersRef.current.delete(key);
       retryTimersRef.current.delete(key);
       revokeChatComposerAttachment(item);
+      if (item.sourceKind === "clipboard-text" && item.localPath) {
+        discardTempTextAttachment(item.localPath);
+      }
       const target = targetsRef.current.get(scopeKey);
       if (item.staged || item.uploadStatus === "uploading" || item.uploadStatus === "committing") {
         void target?.transferService.cancel(item.operationId).catch((error) => {
@@ -1082,7 +1195,7 @@ export function useComposerAttachments(
       commitScope(scopeKey, (items) => items.filter((candidate) => candidate.id !== id));
       setAttachmentError(null);
     },
-    [commitScope, scopeKey],
+    [commitScope, discardTempTextAttachment, scopeKey],
   );
 
   const retryAttachment = useCallback(
@@ -1136,6 +1249,14 @@ export function useComposerAttachments(
         retryTimersRef.current.delete(key);
         revokeChatComposerAttachment(item);
         if (
+          attachmentIds === undefined &&
+          operationIds === undefined &&
+          item.sourceKind === "clipboard-text" &&
+          item.localPath
+        ) {
+          discardTempTextAttachment(item.localPath);
+        }
+        if (
           !item.adopted &&
           (item.staged || item.uploadStatus === "uploading" || item.uploadStatus === "committing")
         ) {
@@ -1156,7 +1277,7 @@ export function useComposerAttachments(
       commitScope(targetScopeKey, (items) => items.filter((item) => !cleared.has(item.id)));
       setAttachmentError(null);
     },
-    [commitScope, scopeKey],
+    [commitScope, discardTempTextAttachment, scopeKey],
   );
 
   const restoreSessionOwnedAttachments = useCallback(
@@ -1164,13 +1285,14 @@ export function useComposerAttachments(
       if (attachmentRefs.length === 0) return true;
       if (readComposerAttachmentScope(scopeKey).length > 0) return false;
       const restored = createSessionOwnedAttachmentItems(attachmentRefs);
+      if (attachmentRefs.length > MAX_CHAT_ATTACHMENTS) showAttachmentLimitWarning();
       // queue 中的 AttachmentRef 已在首次发送时由 session 接管；若按普通
       // composer 文件重建，会在撤回后重复 upload/adopt，并在 runtime restart 时误清引用。
       commitScope(scopeKey, () => restored);
       setAttachmentError(null);
       return true;
     },
-    [commitScope, scopeKey],
+    [commitScope, scopeKey, showAttachmentLimitWarning],
   );
 
   const prepareForSend = useCallback(async (): Promise<AttachmentRef[] | null> => {

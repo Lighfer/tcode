@@ -11,6 +11,10 @@ import {
   hostResponseMessageSchema,
   InternalChannels,
   PlatformChannels,
+  normalizeRemoteConnectionError,
+  remoteConnectionFailureLogLevel,
+  type RemoteConnectionOperation,
+  type RemoteOperationPhase,
   type RemoteTarget,
   type ProviderProvisioningTrigger,
   type WindowHostRemoteWorkspaceDescriptor,
@@ -29,6 +33,7 @@ import {
   ProviderProvisioningEnvironmentCoordinator,
   ProviderProvisioningExecutionError,
 } from "./providerProvisioningEnvironmentCoordinator.js";
+import type { RemoteOperationLogStore } from "./remoteOperationLogStore.js";
 
 interface RemoteWorkspaceSessionContext {
   workspacePath: string;
@@ -118,6 +123,7 @@ export function createRemoteWorkspaceSessionManager(options: {
   }) => void;
   monotonicNowMs?: () => number;
   providerProvisioningCoordinator?: ProviderProvisioningEnvironmentCoordinator;
+  operationLogStore?: RemoteOperationLogStore;
 }) {
   const pendingByRequestKey = new Map<string, PendingConnect>();
   const routesBySessionId = new Map<string, RemoteAttachmentRoute>();
@@ -128,11 +134,22 @@ export function createRemoteWorkspaceSessionManager(options: {
   >();
   const providerProvisioningCoordinator =
     options.providerProvisioningCoordinator ?? new ProviderProvisioningEnvironmentCoordinator();
+  const operationLogStore = options.operationLogStore;
   let appShutdownStarted = false;
   const monotonicNowMs = options.monotonicNowMs ?? (() => performance.now());
 
   function requestKey(webContentsId: number, requestId: string): string {
     return `${webContentsId}\0${requestId}`;
+  }
+
+  function reportOperationLogError(action: string, error: unknown): void {
+    options.logger.warn(`[remote-operation-log] ${action} failed`, { error });
+  }
+
+  function persistOperation(action: string, task: () => Promise<void>): void {
+    void task().catch((error) => {
+      reportOperationLogError(action, error);
+    });
   }
 
   function getWindowHost(win: BrowserWindow): ElectronUtilityProcess {
@@ -153,18 +170,23 @@ export function createRemoteWorkspaceSessionManager(options: {
     payload: {
       requestId?: string;
       sessionId?: string;
+      phase?: RemoteOperationPhase;
       level: "info" | "warn" | "error";
       message: string;
     },
+    options?: { record?: boolean },
   ): void {
     if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+    const message = sanitizeRemoteConnectionLog(payload.message);
+    const requestId = payload.requestId;
     win.webContents.send(PlatformChannels.RemoteConnectionLog, {
       label: `window-host-${win.webContents.id}`,
       requestId: payload.requestId,
       sessionId: payload.sessionId,
+      ...(payload.phase ? { phase: payload.phase } : {}),
       level: payload.level,
       source: "window-host-controller",
-      message: sanitizeRemoteConnectionLog(payload.message),
+      message,
       // 改造曾把完整 ISO 时间直接交给连接日志 UI，长时间戳会挤压 flex 日志列并换行。
       // 这里恢复既有的紧凑时钟展示契约，Host 的 requestId 路由和原始日志内容保持不变。
       timestamp: new Date().toLocaleTimeString(undefined, {
@@ -174,6 +196,17 @@ export function createRemoteWorkspaceSessionManager(options: {
         second: "2-digit",
       }),
     });
+    if (operationLogStore && requestId && options?.record !== false) {
+      persistOperation("append", () =>
+        operationLogStore.appendLog({
+          webContentsId: win.webContents.id,
+          requestId,
+          ...(payload.phase ? { phase: payload.phase } : {}),
+          level: payload.level,
+          message,
+        }),
+      );
+    }
   }
 
   function detachServicePort(
@@ -273,6 +306,7 @@ export function createRemoteWorkspaceSessionManager(options: {
             sessionId: descriptor.remoteSessionId,
             target: descriptor.target,
             terminalOwnerId: descriptor.terminalOwnerId,
+            userConfigSync: descriptor.userConfigSync,
           },
           [port1],
         );
@@ -387,12 +421,27 @@ export function createRemoteWorkspaceSessionManager(options: {
     void registration.initialSync
       .then(() => attachRendererPort(pending.win, route, "connect"))
       .then(() => {
-        emitConnectionLog(pending.win, {
-          requestId,
-          sessionId: descriptor.remoteSessionId,
-          level: "info",
-          message: `远程 ${descriptor.target.kind} workspace 已连接`,
-        });
+        const readyMessage = `远程 ${descriptor.target.kind} workspace 已连接`;
+        emitConnectionLog(
+          pending.win,
+          {
+            requestId,
+            sessionId: descriptor.remoteSessionId,
+            phase: "ready",
+            level: "info",
+            message: readyMessage,
+          },
+          { record: false },
+        );
+        if (operationLogStore) {
+          persistOperation("complete", () =>
+            operationLogStore.completeOperation({
+              webContentsId: pending.win.webContents.id,
+              requestId,
+              message: readyMessage,
+            }),
+          );
+        }
         pending.resolve(descriptor.remoteSessionId);
       })
       .catch((error: unknown) => {
@@ -403,6 +452,18 @@ export function createRemoteWorkspaceSessionManager(options: {
           requestId: randomUUID(),
           remoteSessionId: descriptor.remoteSessionId,
         });
+        if (operationLogStore) {
+          const failure = normalizeRemoteConnectionError(error);
+          persistOperation("fail", () =>
+            operationLogStore.failOperation({
+              webContentsId: pending.win.webContents.id,
+              requestId,
+              code: failure.code,
+              ...(failure.phase ? { phase: failure.phase } : {}),
+              message: failure.message,
+            }),
+          );
+        }
         pending.reject(error instanceof Error ? error : new Error(String(error)));
       });
   }
@@ -555,6 +616,7 @@ export function createRemoteWorkspaceSessionManager(options: {
         // Host 已带上连接 requestId，Main 只向对应发起窗口做薄转发。
         emitConnectionLog(pending.win, {
           requestId: parsed.data.requestId,
+          ...(parsed.data.phase ? { phase: parsed.data.phase } : {}),
           level: parsed.data.level,
           message: parsed.data.message,
         });
@@ -601,16 +663,39 @@ export function createRemoteWorkspaceSessionManager(options: {
         const pending = pendingByRequestKey.get(key);
         if (!pending) return;
         pendingByRequestKey.delete(key);
-        emitConnectionLog(pending.win, {
-          requestId: parsed.data.requestId,
-          level: "error",
+        const failedRequestId = parsed.data.requestId;
+        const failure = normalizeRemoteConnectionError({
           message: parsed.data.error,
+          ...(parsed.data.errorCode ? { code: parsed.data.errorCode } : {}),
+          ...(parsed.data.phase ? { phase: parsed.data.phase } : {}),
         });
+        emitConnectionLog(
+          pending.win,
+          {
+            requestId: parsed.data.requestId,
+            ...(failure.phase ? { phase: failure.phase } : {}),
+            level: remoteConnectionFailureLogLevel(failure.code),
+            message: failure.message,
+          },
+          { record: false },
+        );
+        if (operationLogStore) {
+          persistOperation("fail", () =>
+            operationLogStore.failOperation({
+              webContentsId: pending.win.webContents.id,
+              requestId: failedRequestId,
+              code: failure.code,
+              ...(failure.phase ? { phase: failure.phase } : {}),
+              message: failure.message,
+            }),
+          );
+        }
         // 只透传协议白名单错误码，既有可读错误保持；不能让Main桥把RPC分类丢成普通Error。
         pending.reject(
           Object.assign(
-            new Error(parsed.data.error),
-            parsed.data.errorCode ? { code: parsed.data.errorCode } : {},
+            new Error(failure.message),
+            { code: failure.code },
+            failure.phase ? { phase: failure.phase } : {},
           ),
         );
         return;
@@ -629,6 +714,16 @@ export function createRemoteWorkspaceSessionManager(options: {
       for (const [key, pending] of Array.from(pendingByRequestKey)) {
         if (pending.webContentsId === webContentsId) {
           pendingByRequestKey.delete(key);
+          if (operationLogStore) {
+            persistOperation("fail", () =>
+              operationLogStore.failOperation({
+                webContentsId,
+                requestId: pending.requestId,
+                code: "remote-connection-unknown",
+                message: error.message,
+              }),
+            );
+          }
           pending.reject(error);
         }
       }
@@ -673,6 +768,18 @@ export function createRemoteWorkspaceSessionManager(options: {
     const key = requestKey(win.webContents.id, resolvedRequestId);
     if (pendingByRequestKey.has(key)) {
       throw new Error(`远程连接 requestId 重复，requestId=${resolvedRequestId}`);
+    }
+    if (operationLogStore) {
+      try {
+        await operationLogStore.beginOperation({
+          webContentsId: win.webContents.id,
+          requestId: resolvedRequestId,
+          // 按 Renderer 提交的目标建索引，避免 WSL 自动补全发行版/用户后与向导查询键不一致。
+          target,
+        });
+      } catch (error) {
+        reportOperationLogError("begin", error);
+      }
     }
     // Renderer 可能按向导里留空的发行版或用户构造身份，而 Host 的订阅校验使用解析后的实际目标。
     // 身份必须以实际目标为准，否则会话建立后每个订阅都会被 Host 拒绝。
@@ -839,8 +946,18 @@ export function createRemoteWorkspaceSessionManager(options: {
     for (const [key, pending] of Array.from(pendingByRequestKey)) {
       if (pending.webContentsId !== webContentsId) continue;
       pendingByRequestKey.delete(key);
+      if (operationLogStore) {
+        persistOperation("cancel", () =>
+          operationLogStore.cancelOperation({
+            webContentsId,
+            requestId: pending.requestId,
+            message: "窗口已关闭，远程连接已取消",
+          }),
+        );
+      }
       pending.reject(new Error("窗口已关闭，远程连接已取消"));
     }
+    operationLogStore?.clearWindowBindings(webContentsId);
   }
 
   function cancelPendingRemoteWorkspaceSessionsForWindow(
@@ -855,6 +972,15 @@ export function createRemoteWorkspaceSessionManager(options: {
         pending.webContentsId === webContentsId &&
         (!requestId || pending.requestId === requestId)
       ) {
+        if (operationLogStore) {
+          persistOperation("cancel", () =>
+            operationLogStore.cancelOperation({
+              webContentsId,
+              requestId: pending.requestId,
+              message: "已请求取消远程连接",
+            }),
+          );
+        }
         child.postMessage({
           type: HostMessageTypes.CancelRemoteWorkspaceConnect,
           requestId: pending.requestId,
@@ -903,10 +1029,42 @@ export function createRemoteWorkspaceSessionManager(options: {
     getRemoteConnectionStats,
     disposeRemoteWorkspaceSession,
     disposeRemoteWorkspaceSessionsForWindow,
+    async getRemoteConnectionOperation(
+      webContentsId: number,
+      request: { target?: RemoteTarget; requestId?: string; latest?: boolean },
+    ): Promise<RemoteConnectionOperation | null> {
+      if (!operationLogStore) {
+        return null;
+      }
+      if (request.requestId) {
+        const byRequest = await operationLogStore.getOperationForRequest({
+          webContentsId,
+          requestId: request.requestId,
+        });
+        if (byRequest) {
+          return byRequest;
+        }
+      }
+      if (request.target) {
+        return operationLogStore.getOperationForTarget(request.target);
+      }
+      return request.latest ? operationLogStore.getLatestOperation() : null;
+    },
     disposeAllAndWaitForAppShutdown: async (_reason: string) => {
       appShutdownStarted = true;
       const error = new Error("应用正在退出，远程连接已取消");
-      for (const pending of pendingByRequestKey.values()) pending.reject(error);
+      for (const pending of pendingByRequestKey.values()) {
+        if (operationLogStore) {
+          persistOperation("cancel", () =>
+            operationLogStore.cancelOperation({
+              webContentsId: pending.webContentsId,
+              requestId: pending.requestId,
+              message: "应用正在退出，远程连接已取消",
+            }),
+          );
+        }
+        pending.reject(error);
+      }
       pendingByRequestKey.clear();
       for (const [sessionId, route] of Array.from(routesBySessionId)) {
         retireActiveRoute(route, "app-shutdown", () => {

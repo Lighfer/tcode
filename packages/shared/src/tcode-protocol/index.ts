@@ -50,7 +50,11 @@ import {
   browserSessionContextKindSchema,
 } from "../browser-use/backend.js";
 import { browserCommandResultSchema } from "../browser-use/result.js";
-import { integratedTerminalShellSelectionSchema } from "../validationAppSettings.js";
+import { appToolSearchModeSchema } from "../app-runtime-preferences.js";
+import {
+  integratedTerminalShellSelectionSchema,
+  replyLanguageSchema,
+} from "../validationAppSettings.js";
 import { tcodeTaskModeSchema } from "../tcode-task-mode-schema.js";
 import { OFFICIAL_MCP_AUTH_PORT_FAILURE_REASONS } from "../official-mcp-auth.js";
 import {
@@ -94,6 +98,7 @@ export const tcodeRuntimeCapabilitiesSchema = z.object({
   sessionDirectorySource: z.boolean().optional(),
   sessionWorkspaceRouting: z.boolean().optional(),
   independentPlanState: z.boolean().optional(),
+  genUiContext: z.boolean().optional(),
   /**
    * CLI 支持"会话 cwd 与 workspace 不同"：createSession.cwd / worktreeCreation、
    * forkAssistant.targetCwd、按 Host 请求的 workspace key 冷恢复（docs/git/worktree.md §9.3）。
@@ -1555,6 +1560,8 @@ export const tcodeSessionTitleUpdatedEventPayloadSchema = z
   .strict();
 export const tcodeTurnStartedEventPayloadSchema = z
   .object({
+    // 兼容旧 CLI 在首条消息上发送的归因字段；保留可选声明，避免 strict 校验丢弃整条开始事件。
+    isFirstMessage: z.boolean().optional(),
     // CLI 的高精度执行时间可含小数；漏声明会使 strict 校验丢弃整条开始事件。
     executionStartedAt: z.number().nonnegative().optional(),
     // CLI TurnStartedPayloadBase 新增的统计来源、工作流启动元数据与尾注下标。
@@ -2067,6 +2074,9 @@ export const tcodeSessionReadParamsSchema = z
     deliveryKind: tcodeDeliveryKindSchema.optional(),
     messageLimit: z.number().int().positive().optional(),
     afterSeq: z.number().int().nonnegative().optional(),
+    // "index"：仅 task index resync 使用，返回剥离 tool/reasoning/data URL 大载荷的同结构 snapshot，
+    // 结果禁止回写 UI 状态；缺省等同 "full"。
+    contentProfile: z.enum(["full", "index"]).optional(),
   })
   .strict();
 export type TCodeSessionReadParams = z.infer<typeof tcodeSessionReadParamsSchema>;
@@ -2103,6 +2113,16 @@ export const tcodeSubagentsReadRuntimeConfigParamsSchema = z
   .object({ sessionId: nonEmptyString })
   .strict();
 
+// session/readReplyLanguage：CLI 收集输入附件时读取 Agent 回复语言设置（docs/i18n/agent-reply-language.md）。
+// Host 从内存同步应答；没有设置或不支持该设置的 Host（远端、Web）回答 null。值是 Host 级的，不带 workspace。
+export const TCODE_REPLY_LANGUAGE_REQUEST_TIMEOUT_MS = 2_000;
+export const tcodeSessionReadReplyLanguageParamsSchema = z
+  .object({ sessionId: nonEmptyString })
+  .strict();
+export const tcodeSessionReadReplyLanguageResultSchema = z
+  .object({ language: replyLanguageSchema.nullable() })
+  .strict();
+
 export const TCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS = 15_000;
 
 export const tcodeSessionRequestRuntimePreferencesParamsSchema = z
@@ -2129,11 +2149,19 @@ export const tcodeSessionRuntimePreferencesResultSchema = z
     /** Host 为本次运行解析的附加目录，不构成新的文件授权。 */
     additionalDirectories: z.array(nonEmptyString).max(256).optional(),
     nativeSearchEnhancementsEnabled: z.boolean(),
+    toolSearchMode: appToolSearchModeSchema.default("off"),
+    // 旧 Host 缺席即关闭；CLI 只在创建或冷恢复 runtime 时读取。
+    totalTokensReminderEnabled: z.boolean().default(false),
+    // Agent 是否总在后台运行；旧 Host 缺席即按产品缺省开启。CLI 只在创建或冷恢复 runtime 时读取。
+    agentAlwaysBackgroundEnabled: z.boolean().default(true),
     // 联网工具默认关闭；旧 Host 缺少字段时同样按关闭处理，避免会话意外获得联网能力。
     webFetchEnabled: z.boolean().default(false),
     // 内网访问同样默认关闭；旧 Host 缺少字段时按关闭处理，WebFetch 继续只访问公网。
     webFetchPrivateNetworkEnabled: z.boolean().default(false),
     webSearchEnabled: z.boolean().default(false),
+    subagentRuntimeConfigEnabled: z.boolean().optional(),
+    // 旧 Host 缺席即不注册 App 控制工具；只由 Host 装配能力声明。
+    appControlEnabled: z.boolean().optional(),
     memoryEnabled: z.boolean().default(false),
     askUserQuestionAutoResolutionEnabled: z.boolean().default(true),
     integratedTerminalShell: integratedTerminalShellSelectionSchema.optional(),
@@ -2141,10 +2169,6 @@ export const tcodeSessionRuntimePreferencesResultSchema = z
     modelContextBudgetStrategy: tcodeModelContextBudgetStrategySchema.default(
       DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
     ),
-
-    subagentRuntimeConfigEnabled: z.boolean().optional(),
-    // 旧 Host 缺席即不注册 App 控制工具；只由 Host 装配能力声明。
-    appControlEnabled: z.boolean().optional(),
   })
   .strict();
 export type TCodeSessionRuntimePreferencesResult = z.infer<
@@ -2475,6 +2499,8 @@ export const tcodeWorkspaceHookTrustGrantReasonCodeSchema = z.enum([
   "workspace_hooks_policy_requires_pretrust",
   "workspace_hooks_trust_store_corrupt",
   "workspace_hooks_config_unreadable",
+  // 入口脚本不存在或无法读取，没有可审核的内容（docs/specs/workspace-hook-trust.md D24）。
+  "workspace_hook_script_unavailable",
 ]);
 export type TCodeWorkspaceHookTrustGrantReasonCode = z.infer<
   typeof tcodeWorkspaceHookTrustGrantReasonCodeSchema
@@ -2863,6 +2889,14 @@ export type TCodeProviderRuntimeHeadersCancelled = z.infer<
   typeof tcodeProviderRuntimeHeadersCancelledSchema
 >;
 
+// 标准 JSON-RPC error 保留旧版 schema 兼容，不向严格校验的 response 增加字段。
+export const TCODE_PROVIDER_CONFIG_NETWORK_ERROR = -32032;
+
+export const tcodeProviderRuntimeHeadersErrorCode = {
+  configNetwork: "request_verification_config_network",
+  configInvalid: "request_verification_config_invalid",
+} as const;
+
 export const tcodeProviderRuntimeHeadersResponseSchema = z.discriminatedUnion("headersApplied", [
   z
     .object({
@@ -2988,6 +3022,35 @@ export const tcodePluginComponentGroupSchema = z
   .strict();
 export type TCodePluginComponentGroup = z.infer<typeof tcodePluginComponentGroupSchema>;
 
+export const tcodePluginUiSurfaceSchema = z
+  .object({
+    pluginId: nonEmptyString,
+    pluginName: nonEmptyString,
+    id: nonEmptyString.max(128),
+    title: z.union([nonEmptyString, z.record(z.string(), z.string())]),
+    icon: z.string().optional(),
+    // 运行时 namespaced server 名（plugin:<name>:<server>），可直接用于 mcp/uiReadResource。
+    server: nonEmptyString,
+    resourceUri: nonEmptyString.max(2048),
+    availability: z.literal("session"),
+  })
+  .strict();
+export type TCodePluginUiSurface = z.infer<typeof tcodePluginUiSurfaceSchema>;
+
+/**
+ * 项目 `plugins.dirs` 声明的目录插件的信任状态（docs/plugins/workspace-plugin-dir-trust.md）。
+ * pending 时插件强制停用；trusted 表示本机用户域记录命中当前声明摘要。
+ */
+export const tcodePluginWorkspaceTrustSchema = z
+  .object({
+    state: z.enum(["pending", "trusted"]),
+    // 插件根相对工作区目录的路径（`/` 分隔），也是信任命令的定位键。
+    pluginRoot: nonEmptyString,
+    declarationDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+  })
+  .strict();
+export type TCodePluginWorkspaceTrust = z.infer<typeof tcodePluginWorkspaceTrustSchema>;
+
 export const tcodePluginInfoSchema = z
   .object({
     id: nonEmptyString,
@@ -3022,6 +3085,7 @@ export const tcodePluginInfoSchema = z
     rootSource: tcodePluginScopeSchema.optional(),
     enabledSource: tcodePluginScopeSchema.optional(),
     optionSources: z.record(z.string(), tcodePluginScopeSchema).optional(),
+    workspaceTrust: tcodePluginWorkspaceTrustSchema.optional(),
   })
   .strict();
 export type TCodePluginInfo = z.infer<typeof tcodePluginInfoSchema>;
@@ -3049,24 +3113,6 @@ export const tcodePluginsListResultSchema = z
   })
   .strict();
 export type TCodePluginsListResult = z.infer<typeof tcodePluginsListResultSchema>;
-
-// ── 插件 UI 面板入口──
-// 工作区级只读投影：已启用插件清单 `ui.surfaces[]` 的合法条目；插件启停后 host 重新拉取。
-export const tcodePluginUiSurfaceSchema = z
-  .object({
-    pluginId: nonEmptyString,
-    pluginName: nonEmptyString,
-    id: nonEmptyString.max(128),
-    title: z.union([nonEmptyString, z.record(z.string(), z.string())]),
-    icon: z.string().optional(),
-    // 运行时 namespaced server 名（plugin:<name>:<server>），可直接用于 mcp/uiReadResource。
-    server: nonEmptyString,
-    resourceUri: nonEmptyString.max(2048),
-    availability: z.literal("session"),
-  })
-  .strict();
-
-export type TCodePluginUiSurface = z.infer<typeof tcodePluginUiSurfaceSchema>;
 
 export const tcodePluginsListUiSurfacesParamsSchema = z
   .object({ workspace: tcodeWorkspaceRefSchema, includeDisabled: z.boolean().optional() })
@@ -3594,6 +3640,27 @@ export const tcodePluginsSetEnabledResultSchema = z
   .strict();
 export type TCodePluginsSetEnabledResult = z.infer<typeof tcodePluginsSetEnabledResultSchema>;
 
+/** 信任或撤销一个项目目录插件；只写目标 Host 的用户域记录，对新会话生效。 */
+export const tcodePluginsWorkspaceTrustParamsSchema = z
+  .object({
+    workspace: tcodeWorkspaceRefSchema,
+    pluginRoot: nonEmptyString,
+    declarationDigest: z.string().regex(/^[a-f0-9]{64}$/u),
+    trusted: z.boolean(),
+  })
+  .strict();
+export const tcodePluginsWorkspaceTrustResultSchema = z
+  .object({
+    accepted: z.boolean(),
+    reasonCode: z
+      .enum(["workspace_plugin_declaration_changed", "workspace_plugin_trust_unavailable"])
+      .optional(),
+  })
+  .strict();
+export type TCodePluginsWorkspaceTrustResult = z.infer<
+  typeof tcodePluginsWorkspaceTrustResultSchema
+>;
+
 /**
  * 目录条目的扩展摘要（docs/plugins/plugin-publishing.md §4.2–4.3）：插件要求的插件 API 版本范围与
  * 扩展申请的权限档位。CLI 只透传、只留这两个键；App 用 isExtensionEngineCompatible 判断。
@@ -3601,7 +3668,7 @@ export type TCodePluginsSetEnabledResult = z.infer<typeof tcodePluginsSetEnabled
  */
 export const tcodePluginExtensionSummarySchema = z
   .object({
-    engines: z.object({ zcode: z.string().min(1) }).strict(),
+    engines: z.object({ tcode: z.string().min(1) }).strict(),
     grants: z.array(z.string()),
   })
   .strict();
@@ -3610,6 +3677,10 @@ export type TCodePluginExtensionSummary = z.infer<typeof tcodePluginExtensionSum
 // 商店信息（Store Listing）：目录条目携带的展示性元数据（显示名/icon/分类/作者/链接/hero/
 // 示例提示词），全部可选，UI 缺失时按降级矩阵处理（字母头像/隐藏区块/省略信息行）。
 // i18n 采用 `<字段>I18n` map，locale 解析复用 shared 的 plugin-display-name helper。
+/** 插件商店定向展示的区域：`cn` 国内登录入口，`global` 海外登录入口。 */
+export const tcodePluginStoreRegionSchema = z.enum(["cn", "global"]);
+export type TCodePluginStoreRegion = z.infer<typeof tcodePluginStoreRegionSchema>;
+
 export const tcodePluginStoreListingSchema = z
   .object({
     displayName: z.string().optional(),
@@ -3636,6 +3707,11 @@ export const tcodePluginStoreListingSchema = z
      * 已装插件的 listing 来自目录最新版条目，所以这里是最新版的摘要。
      */
     extensionSummary: tcodePluginExtensionSummarySchema.optional(),
+    /**
+     * 目录条目声明的可见区域：`cn` 国内、`global` 海外；缺省表示所有区域可见。
+     * CLI 只透传这两个值（未知值在 CLI 读目录时丢弃），UI 按当前登录区域过滤商店浏览列表。
+     */
+    regions: z.array(tcodePluginStoreRegionSchema).optional(),
   })
   .strict();
 export type TCodePluginStoreListing = z.infer<typeof tcodePluginStoreListingSchema>;
@@ -4202,6 +4278,8 @@ export const tcodeProtocolMethods = {
   sessionList: "session/list",
   sessionSubagents: "session/subagents",
   sessionRequestRuntimePreferences: "session/requestRuntimePreferences",
+  subagentsReadRuntimeConfig: "subagents/readRuntimeConfig",
+  sessionReadReplyLanguage: "session/readReplyLanguage",
   sessionRead: "session/read",
   sessionMessages: "session/messages",
   sessionEvents: "session/events",
@@ -4265,6 +4343,7 @@ export const tcodeProtocolMethods = {
   workflowsMove: "workflows/move",
   pluginsResolveSuggestedReference: "plugins/resolveSuggestedReference",
   pluginsSetEnabled: "plugins/setEnabled",
+  pluginsWorkspaceTrust: "plugins/workspaceTrust",
   pluginsOverview: "plugins/overview",
   pluginsMarketplaceAdd: "plugins/marketplace/add",
   pluginsMarketplaceRemove: "plugins/marketplace/remove",
@@ -4307,8 +4386,6 @@ export const tcodeProtocolMethods = {
   // browser-use 反向请求由 agent 发起，host 转给 main 中的 CDP executor。
   interactionBrowserList: "interaction/browserList",
   interactionBrowserExecute: "interaction/browserExecute",
-
-  subagentsReadRuntimeConfig: "subagents/readRuntimeConfig",
 
   mcpReadResource: "mcp/readResource",
   mcpUiOpenInstance: "mcp/uiOpenInstance",

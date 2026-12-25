@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "inputHashEncoding": "UTF-8 with CRLF normalized to LF; notice and source snapshot hashes remain byte-exact",
   "scope": "Production dependency union across current workspace projects, copied source/assets and native tools; not a per-installer SBOM or a certification of all licensing obligations.",
-  "noticesSha256": "7e453e1b629e51df73ef007284fb12d3801697fd688d5f59329a803398553269",
+  "noticesSha256": "1508441220b71159f6b19b2d4a2d50fa9fc302c441d395eafa6c3b1d7815f2e2",
   "inputs": {
     ".agents/skills/agent-browser/references/authentication.md": "3cacb3a9b96ca96703adf73a2d79ceab563f6722ae09d79216b8791befaf7692",
     ".agents/skills/agent-browser/references/commands.md": "ab54e3d8ab2a8f098f5c95d8219ea9a4c9bb81f174a9da2bba59985d49fc4869",
@@ -224,17 +224,17 @@
     ".agents/skills/react-best-practices/rules/server-parallel-nested-fetching.md": "4d9c44e579e1286013acf5cb5f65b04297d2b68909f44f8163804656514a78ff",
     ".agents/skills/react-best-practices/rules/server-serialization.md": "4d025c42043c56e6355196a2e885d168cdb15248d0797146c9db838a57b34946",
     ".agents/skills/react-best-practices/SKILL.md": "b7d246acb440bee224ab33614979a5b8debe5fdb13d0304967aa19358eb69d9f",
-    "apps/tcode-cli/package.json": "b788ae79bda57eb9ef13a779fb01668e1833146c576b16d1b74dcdaddbbe5961",
-    "apps/tcode-cli/packages/adapters/package.json": "5ba79435d6fbbbb31366b07d6f50c03b94b33294e5779e976dc94e452ac16c34",
-    "apps/tcode-cli/packages/android-emulator-plugin/package.json": "a61a88992668a8b67323a30d49b556c6bc3ad765b306035e2d3cdcf94fe15eeb",
+    "apps/tcode-cli/package.json": "7fde040c71229747fdd57a4689b278ea4588ebbad3b9b07dbec98c90aff1566e",
+    "apps/tcode-cli/packages/adapters/package.json": "cb5f80006899a44454a8e454e8bf2c6ca408a7052d09772b6e7724ba29d50542",
+    "apps/tcode-cli/packages/android-emulator-plugin/package.json": "7bcd9f553bd2c6843495a2eafd03587f0c54e489b360704441a1f4d846879600",
     "apps/tcode-cli/packages/bootstrap/package.json": "c2683bd0f5a8ba295b141a3d05b290bfc7a4934e9f220587a5d95ebb3a414dc4",
-    "apps/tcode-cli/packages/browser-use-plugin/package.json": "1e2fda0106df3279b339289be69bc7b4fdba91097ed76f9d86c033fcba4de130",
+    "apps/tcode-cli/packages/browser-use-plugin/package.json": "d2c0335b34dab0dc56fe043f896145e91ee23b45d2af2f7d6580e782bb4b714c",
     "apps/tcode-cli/packages/cli/package.json": "e225e9278194bae43a8500c484812fac7dbd0601225df73e1f283e86fa7f7eda",
-    "apps/tcode-cli/packages/contracts/package.json": "ced12ef1ed978577e7114db9439b83c7500877118bf7348a39b4ad67b8bec7e5",
+    "apps/tcode-cli/packages/contracts/package.json": "6efe6301f3a6ea0f458a3364d6676186eb8449d09162d0f64f66e72c6926c79f",
     "apps/tcode-cli/packages/core/package.json": "f4709a812dfc9f3f28d343a0c473a1c72d756954eeb8da492a51860c23c5ec52",
     "apps/tcode-cli/packages/core/src/tool/handlers/generated/bash-command-registry.ts": "60fa5acd9f5c357f4e51b1d1e944ee39da92680e4bc5e98dd708f1457fcf612b",
     "apps/tcode-cli/packages/debug/package.json": "16e6a402d995d3a56ed6e97665cd81f0dd22f03280350d5e0a70c14a2cc4b2ca",
-    "apps/tcode-cli/packages/design-plugin/package.json": "1a2670f009ca5693afe313b3ad679d67dde309eeab40cffc2105b6d1b7ee7c75",
+    "apps/tcode-cli/packages/design-plugin/package.json": "96b30bf1945e832679f11acd1596566e9bf99c715a8d892374cf6967b428614e",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/craft/accessibility-baseline.md": "ef6c5f670d114ceb4c347681bcf3be8637e5d1186165a9c79ca265f316c72d11",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/craft/animation-discipline.md": "075273e8404f7931adfe196d508461efdd303b54e0d9a9ef3f642a682c12a760",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/craft/anti-ai-slop.md": "0586939280f0f48078bf0a1b328d64a59a1422696840fbf0052f58b9cd2803e3",
@@ -587,7 +587,7 @@
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/frontend-slides/STYLE_PRESETS.md": "7a7ce8611d5e1275b08f53a8744f08ec9beb1006665cfe288d9fc9492c3dde56",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/frontend-slides/viewport-base.css": "dab42c1a556a0fa51d3c39f7edfb93d8303e5c29625ade479a18ba97f2640734",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/infinite-canvas/assets/infinite-canvas-template.html": "50228cdd4d4b7a2584f8d66e1cbd64cd06c4718005dcbdb2332c997ee7c665d1",
-    "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/infinite-canvas/SKILL.md": "f9fb6b3896934041150355ad68b952fc616b67b7ef16c5590632a60ea5a67803",
+    "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/infinite-canvas/SKILL.md": "1a849a7c192cfc2d9d06cf0f815c474edf72ef8089517a7508440932131be5d0",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/plan-design-review/LICENSE": "e56fbb5b3d95756f3fa1cfefa24732ec79f18ece1ad08a4e79e00df57e8b198c",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/plan-design-review/licenses/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/plan-design-review/NOTICE.md": "879fc62ddab70035c6f697e1bc8afaaf0a380e8b3e4ffe256ca403c28d909f7c",
@@ -595,34 +595,34 @@
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/plan-design-review/sections/review-sections.md": "3b31d4acd1c64e2c677a1877dd9fe29cf38671a2025ad3babd5eaba029a79cf2",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/plan-design-review/SKILL.md": "02ed6ee9824f17da6a3e259d1a05bc87274ae0bf5bb710afc70cacae8db7b186",
     "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/taste-skill/LICENSE": "4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df",
-    "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/taste-skill/SKILL.md": "37928bebb1d7c4caf9ca8990cd1f3c83391353c09f3f8f065e44ff002c113ead",
+    "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/taste-skill/SKILL.md": "3ca8860857edf8853b812b95c0f4d825f89911280de51ee0ed603a267376050c",
     "apps/tcode-cli/packages/document-skills-plugin/package.json": "534b826912d76b12f76d31e4baa1c582d65f211cd3de2442d0e1cab33e229985",
-    "apps/tcode-cli/packages/documents-plugin/package.json": "bd5fdc77840478650d1a85b857bbafe5be3aeff883bea6b0a8f9a666ccebc613",
+    "apps/tcode-cli/packages/documents-plugin/package.json": "682153cf833db55b6e2fc8f3cf4507c2b41b0eca25efb96f236157711a4e5b39",
     "apps/tcode-cli/packages/dynamic-workflow-runtime/package.json": "9d350adc3b28d7f4af7049e33c23ea480343706f776521d3aa0d9f2005fa9ac1",
     "apps/tcode-cli/packages/dynamic-workflow/package.json": "c49b660792c918824c4953019dd0c08d965dd559aee1bf41851ef214a7d10483",
     "apps/tcode-cli/packages/i18n/package.json": "4b6c70b67852b73f4b264c1439fc0bac9025a53d64fd22540cdd4851818f753d",
-    "apps/tcode-cli/packages/ios-simulator-plugin/package.json": "49635c9d2c2f1cd6cc7c9e219952293dfb25aa6ee18261734ed4eea4094bfd50",
-    "apps/tcode-cli/packages/node-repl-host/package.json": "4fc11732fa94f6e195788494d5401f5bb391e152181d8b1130cfc51029ae6793",
+    "apps/tcode-cli/packages/ios-simulator-plugin/package.json": "d32421128284285f31e020d70a16e9d5a7df2f53da9639f39a754eb5c7516caf",
+    "apps/tcode-cli/packages/node-repl-host/package.json": "a305d02c52b62a3606122e425b57e0d763e37476c13ca428f9548dd3b9183d5c",
     "apps/tcode-cli/packages/office-runtime/package.json": "44161a8708a4f7bced24f54eba146accdfb9199fd2ac2126802a78c336633a90",
-    "apps/tcode-cli/packages/pdf-plugin/package.json": "6511f64dfdb5e1fb7dc425e77248a340a656fc73fcdaae165d2d58f800116bbd",
-    "apps/tcode-cli/packages/presentations-plugin/package.json": "a8a65c82ee93731cfbb333f4b8088d3d716b064059d17fdae0f23f135e2bae79",
+    "apps/tcode-cli/packages/pdf-plugin/package.json": "f1d838e703acd978cd1265d9c6f42ab71e3d8376a64841963e12d43ee11580cd",
+    "apps/tcode-cli/packages/presentations-plugin/package.json": "9fa1c507ffbc422a2db635cd72cd47254abd2aae82a3deb557c9b811f77fdf0b",
     "apps/tcode-cli/packages/restore-legacy-sessions-plugin/package.json": "62957827fd2130f2078acb6141fa4bbf2917adc5c973242c066578bebe97c76b",
     "apps/tcode-cli/packages/shared-types/package.json": "486cb96b80048e7b99141c96c18e548ad54a420877f9be2c01a8ba816a2147a1",
     "apps/tcode-cli/packages/skill-creator-plugin/package.json": "f693cf433c85b1b0692a9351e7e4173e438dba2d99135323a5a06bd157242b77",
-    "apps/tcode-cli/packages/spreadsheets-plugin/package.json": "7b4859a897083ddb7ac4b56b18c86ed8f1094e6b572a17737d6de59dc230ca72",
+    "apps/tcode-cli/packages/spreadsheets-plugin/package.json": "42a4f0d4d5455c64998e13f932f9ce99f9fb2372f2cd2f7066721ea3920d068d",
     "apps/tcode-cli/packages/superpowers-plugin/LICENSE": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
     "apps/tcode-cli/packages/swift-bridge/package.json": "cf4bcbfa1bc3a1be807f6665f39d1e05a4036f71ba6bd017716221a9d68a6b19",
-    "apps/tcode-cli/packages/tcode-guide-plugin/package.json": "0523e7061287c5fe48b553821e5691033f95f5d139f78f7dd85a32fd71751597",
+    "apps/tcode-cli/packages/tcode-guide-plugin/package.json": "3603633f8dc57e10467a0bed1a249c5e6bf2cff7729511068cbf97ba5d01d08f",
     "apps/tcode-cli/packages/telemetry/package.json": "4a9048819346105b9957d6d71279e644dde6e9f2fa215c303a09e1d1bca3951f",
     "apps/tcode-cli/packages/tui/package.json": "6f1f8129fe8bde0723690cc1937e07d9e4ce7fc447e67f8678cfd01d1da6317f",
     "apps/tcode-cli/packages/visualize-plugin/package.json": "ffcd5ac031c5fbebe1a9dea562b9c07f88fdd61981feb3654329d66c08c1fcf2",
     "apps/tcode-cli/tools/prompt-trajectory/package.json": "84db1d000ca481bd722d1ae17eb7341762e8cad6f5c7f2a50900e7a1f2b13f9f",
     "apps/tcode-cli/tools/typescript/package.json": "3b8576e96aa855afc3e9dcdd8c297c4a7930966391e128013dbeeaee7c94f637",
-    "apps/tcode-hub/package.json": "fe4e92e74f962253c89e0a849d87e78dcacbec645caf6f1601f233eff21f9050",
-    "package.json": "34b0f7e73ac12284719de718c83ae75174670e3091726e8af01dc1d96523423a",
+    "apps/tcode-hub/package.json": "48d2d0f9553a8cf408389097a259af8371630c436e0a78b8aea9cc3675d75e88",
+    "package.json": "f4fb2830898a50fee7ce876e5aea9764d980f2db9bf9dfe66c6f42f71749ba25",
     "packages/client/package.json": "ceb3b8b81642d4f8af38662d1b482f4fe9fab6874ef7c0005a9179c4cb5c6b1a",
     "packages/design-runtime/package.json": "be3410d2878b2ab5100e35b1f9fa50210151aaa294e28598b1d599b6a8692e2d",
-    "packages/desktop/package.json": "1cf5e3c60bd22251015272d5a44280456a5bd6514c8d71226d3d9256da9a2024",
+    "packages/desktop/package.json": "1e0a09dc85211275432192cf02b1f9aa30b788ddd66b18405cd1d950d650e937",
     "packages/desktop/src/renderer/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
     "packages/desktop/src/renderer/public/material-icons/abap.svg": "1335bd7eb9a0ed49deb622330d680c2e97731726a7a5eee8e4f46dc1e5db4de4",
     "packages/desktop/src/renderer/public/material-icons/abc.svg": "d1a68020e8f020ef29dca5f94dc8613b7ae8fb5b212d8b1cc23b0f975ac7acda",
@@ -1787,23 +1787,23 @@
     "packages/rpc/src/channelServer.ts": "b184689af9ac6a281008be43a38f49fcad5f545f4a0979901c4efba903af637d",
     "packages/rpc/src/delayedChannel.ts": "e7607b7fe9f35c742db206df90852e2ccafb75abc088606cf1ddbae801574ecf",
     "packages/rpc/src/foundation.ts": "6fe01c40830ee1d266a08da7022665d70ea2632723d0658fa38d37402875cb20",
-    "packages/rpc/src/index.ts": "b4cd3ac8742ca53200c60ef45f1371daf2601e7c50ca4a691482e5de28db649c",
+    "packages/rpc/src/index.ts": "5db25a3ae2b2d48ec16289787fe1fa8c23c7be0e3e6bff10bf794c0e213d3afa",
     "packages/rpc/src/ipc.ts": "53bcc9f09406515ee75b1bec8768d88f19351a05c33e66ed3a87f8c58f481d94",
     "packages/rpc/src/logging-middleware.ts": "20edfd8e5d054097186f2498ec4e9c08c61740ed003fc69eecea8176a15fe025",
     "packages/rpc/src/network-telemetry-middleware.ts": "18a7cde46e6c65e0138af0623d07bf883ce278acf44654bc5144ecaadd36a536",
     "packages/rpc/src/persistent-protocol.ts": "80609595b89188272d743e557502c6cad3858f828acae31c2ef64206bb3c8978",
     "packages/rpc/src/protocol.ts": "1a9372ffd2d21f28403fbeb4ebbcdd9a86b275ffbe618dfdf0d07c94527fefc3",
-    "packages/rpc/src/proxy-channel.ts": "1f81da70701f1ae95856c3a94abca456fd8352e7860013609d19f567bfdc94fb",
+    "packages/rpc/src/proxy-channel.ts": "3b75f890e4676d21f3b5441828b2b1de9ec61d2416b6e28f6759325a740cc2b4",
     "packages/rpc/src/remote.ts": "a11e072d5df7e1c1ce64814a68f72afc081246b364f0da409b5c9d22bc815957",
     "packages/rpc/src/serialization.ts": "1058fccaca4d6689dd6a62fc52ec3b5746c5a162c2b036f4919e700bc838489d",
     "packages/server/package.json": "a8defb2414d73bd5157a3d429e89d7bd10be78dc573d58d3654ebef10ccafd0d",
     "packages/services/package.json": "f0c97133dc8d03aa69aed56c2c2efa86afbd37a8e257a2ccbdeed0dc4a57a3b4",
     "packages/session-control/package.json": "0bcff76ff260dddc33c307cba45edca4713684559f93b89e5c0477bf1415dc96",
-    "packages/shared/package.json": "19445332648d0e186a5d9212658340cfb1278e8c55022c58843b1f9492053dd3",
+    "packages/shared/package.json": "88523d93469b0f99d31afbe5c82ef96f5c56ea042e582e1096b8e78abaf73b62",
     "packages/shared/src/tcode-protocol-v4/wire-codec.ts": "f784dc6b59cc9559075ab12106ab5fa73a6c966c0eeea74d306ad27bf47f5119",
     "packages/tcode-cua/package.json": "567ca689bb6fc0d083c2768623dc92e203f93e27fb80275c0cb9ff1a023d1ca8",
     "packages/tcode-server-cli/package.json": "d9686730b6f1e52f26f76665edd3d0aadaa698ee0fd118a2f82633108a4dce87",
-    "packages/ui/package.json": "7c3279a791a6dbbdb7a75b57a4f570cf3f0befc3a980d8806b2592e0958e33b4",
+    "packages/ui/package.json": "52042b1b96b67fd47ffa4c91cfc88a2537753eaeefc226291ed564f936cbf4d2",
     "packages/ui/src/components/ai-elements/agent.tsx": "77f1001b6ff60e8264861a34c25195ca879d1b949be8949051f773614f068a4f",
     "packages/ui/src/components/ai-elements/artifact.tsx": "4cbedf5ce24a35e78a0e5813c15ab7ad355c6d4aee4b94fa548e13012f409e12",
     "packages/ui/src/components/ai-elements/attachments.tsx": "8b3bc5906ea0467267c3470c84af2dbc828992700473749ce9956c9e83358f89",
@@ -1812,7 +1812,7 @@
     "packages/ui/src/components/ai-elements/chain-of-thought.tsx": "c6333b6dcfde5a79e9c12bee55412e1f9fd60dd3e440002a2c976147461b321e",
     "packages/ui/src/components/ai-elements/chat-loading.tsx": "fd1fce3429cbd30dae275265649330242c982da757403bdc7b1dcad38d15249c",
     "packages/ui/src/components/ai-elements/checkpoint.tsx": "c30112d088b405f3d76c8f55febb85c1d131cf1e5c9b306d2384c94d83e21c50",
-    "packages/ui/src/components/ai-elements/code-block.tsx": "055195457793ad6556ef3d01edec8ce3b2a97f9f086bc1f87bb10a387101a880",
+    "packages/ui/src/components/ai-elements/code-block.tsx": "81e38e8346e2a14eab4de61bb30c6cde0b77fb875066648c277a8f239646b90d",
     "packages/ui/src/components/ai-elements/commit.tsx": "2f4f29cd4fffe3fcee46f5c65b77bf689bc90ff7c925a8d547c737091ef70cc7",
     "packages/ui/src/components/ai-elements/confirmation.tsx": "69cae9a47f6a1a1f9e3943ed45e814eba8571b87126e6973c99d6badfa6509b9",
     "packages/ui/src/components/ai-elements/connection.tsx": "d59a5a11ad4f0d81eeed5fd4f3de7e9f179178234a8bc05a5191ffcd21836e66",
@@ -1832,8 +1832,8 @@
     "packages/ui/src/components/ai-elements/markdown-image.tsx": "8dc1226c55b5d8e2381493439edeecee738570975f5291a570d78857eddb2824",
     "packages/ui/src/components/ai-elements/markdown-list.tsx": "ecf50ad4f48cd460ddcf90db7b463671f915d8c22c7cb8e7760ff3b02282c7f1",
     "packages/ui/src/components/ai-elements/markdown-table.tsx": "a8e1f362084ef0e8ea3915330b14f0c832e6f40a3ed0f7f4a12027f65f5ca63c",
-    "packages/ui/src/components/ai-elements/mermaid-block.tsx": "a50fd6ffff4428a0471e2cdd5e0bd855506d7bc6e3c9395392f2c1a0ac750077",
-    "packages/ui/src/components/ai-elements/message.tsx": "a71035c49b558f0f97e416944511f7ec601c4173db3080c01fddf2f7bb54c5e3",
+    "packages/ui/src/components/ai-elements/mermaid-block.tsx": "cb91fb42d40247c221278686c8443950fdf1679152f483672056a2743795c4d8",
+    "packages/ui/src/components/ai-elements/message.tsx": "91a511404bd3277f4b801ad7396eac38767bbf10e5769f95fb98519492fd60de",
     "packages/ui/src/components/ai-elements/mic-selector.tsx": "4fbbf1818e99986fa18c8aff094576efbbccdf2fe00d402dba668bd5460fb9ab",
     "packages/ui/src/components/ai-elements/model-selector.tsx": "8f2cc2b786d93c6294893e7916a339275bfe7b5a0615ff71246996565ab9149e",
     "packages/ui/src/components/ai-elements/node.tsx": "58df668a3e8cd1161c2dba15ea7364034e41ca6ac921258db2205f81258311a1",
@@ -1876,28 +1876,29 @@
     "packages/ui/src/components/ui/carousel.tsx": "19e2b879c7375385a863d8e372817d7f32261e1e0ca8b7da90820ff1453e07a5",
     "packages/ui/src/components/ui/chart.tsx": "272efec5aa60d34665104b45341d9f2b8cad4480070bca91e9d5409713b6fecd",
     "packages/ui/src/components/ui/checkbox.tsx": "5b3cb5612ed7654218e1cdd86fc41c7b490475721948d50a603996133245bace",
-    "packages/ui/src/components/ui/code-viewer.tsx": "dfccd2feaccc62af84f3e92dc5b8e25e7025b6c64cbd16f177586b1dc763affe",
-    "packages/ui/src/components/ui/collapsible.tsx": "e00f7ad26cc4c168f8c6b20e6078512807ddca05e375e47b6c9dbbd50fcbef52",
+    "packages/ui/src/components/ui/code-viewer.tsx": "f6df3340a34799c4f738a1504441f147c50d840b5160a28970984c275de4b555",
+    "packages/ui/src/components/ui/collapsible.tsx": "d8d8c4f9b20daab036a55fa2daa1a093cd9ea9f019c03e733e94caa8feb67409",
     "packages/ui/src/components/ui/command.tsx": "7c754bc80704163ce505d08d961a5a4b3e57107e7d53ea319483a896d448cbdb",
-    "packages/ui/src/components/ui/context-menu.tsx": "3820461fd68ca7a345fc919ab356bdefbbead23abb3ac0f4e8d46898f7522a6f",
+    "packages/ui/src/components/ui/context-menu.tsx": "0424129160f29d6e7ad7c34731fab5ac57912928a76109873f4a5d09af1da990",
     "packages/ui/src/components/ui/dialog.spec.md": "294973455bfeda065c62a4fc68fe1236a7e9f3de90533d52ac93356dae9d4127",
-    "packages/ui/src/components/ui/dialog.tsx": "89a27c0fb85ac27089b5542a6d67f765ceae1f2c739f9d3bbc57dbfa721027cb",
+    "packages/ui/src/components/ui/dialog.tsx": "aa8a49dc8726685d1b086c5642f15a29cee86d99a9f6df8bd5b1107d06f7485f",
     "packages/ui/src/components/ui/diff-viewer.tsx": "f02208b316e6dc4043ed1794455422bc74cdd521285fcac5a2c0d589c2eb9af2",
-    "packages/ui/src/components/ui/dropdown-menu.tsx": "61fb51b98cf76207dfe5e86e6baf6e2d5ef0f77698377b2c332066a4b9e2da60",
+    "packages/ui/src/components/ui/dropdown-menu.tsx": "eecb543369d7b726682bf0ef0eb6193fa5cd404e7010c984271a487a93492da6",
     "packages/ui/src/components/ui/flip-metric-value.tsx": "ce2d6cf063003e1023191b0fa4e3eb9b365e04a14eb0d498b897326600bf4071",
     "packages/ui/src/components/ui/GlmMonochromeIcon.tsx": "7f3691dd02936f25bb0f5f011028602cf29b20e0f21e99b4c87ba76fb33e591b",
     "packages/ui/src/components/ui/highlighted-lightweight-diff-preview.tsx": "c04bb6009683ab74cb72ff8f1e1157ffbdd06be4a46dc3c725c63e0bc43fea72",
-    "packages/ui/src/components/ui/hover-card.tsx": "28e49fb55a3fd4f5bfc5d61f336854304bc92c5a7098305b208274913b226f3d",
+    "packages/ui/src/components/ui/hover-card.tsx": "3774d30fb339c547488b669311602e22c091e493ddc4013a93063f933b1a045f",
     "packages/ui/src/components/ui/input-group.tsx": "72e8c0775e55525efe49dfa42ecba7b9244836a78c31be0dd576d52640d4c3c9",
     "packages/ui/src/components/ui/input.tsx": "946d37bdf07c81e70ad13242b904c27618d5d09f7c17a74f6b6c8cb613fa93dc",
     "packages/ui/src/components/ui/kbd.tsx": "a7fabb33892c759337ae5c936d3b62f27fb2356a5a6340dbff8bfbac6f0a359f",
     "packages/ui/src/components/ui/label.tsx": "717bd1167a7c8c136abfe0b3e23e8cfcb38abbe51b04c74d6d01ba1ea0b53fa5",
     "packages/ui/src/components/ui/lightweight-diff-preview.tsx": "e4c331a2df9e4b58435f8da358120b1befe2d1be5772170ee8967faad911b74a",
+    "packages/ui/src/components/ui/menuLayoutShiftGuard.ts": "d0b8521ea71a6f5d0c4fc691f62d852958e3d52ec4267345cdef7915e5e0ab8e",
     "packages/ui/src/components/ui/pdf-viewer.tsx": "19ba82ab97a84599bb99178de85a4d5c6a89da6924ba55a0dc14f33286187fdc",
     "packages/ui/src/components/ui/popover.tsx": "e23c9238865ba7e85965ebed89e7328cfbdbbdcc2264156c775d51e9e264b484",
     "packages/ui/src/components/ui/pptx-preview-viewer.tsx": "efa69c672d45d3ee0bbc3544c529884aff61e698d66efdab6bd543d57b2ecab9",
     "packages/ui/src/components/ui/pptx-selection-action-bar.tsx": "6e7187b7f527e4a97df117cc0df85d2dd8f4408d7415aec2e4907db39a331efd",
-    "packages/ui/src/components/ui/progress.tsx": "ba88ffa75ad78eaa23519c7af84e11679ca2b8e4508c57759d769462811c0ec5",
+    "packages/ui/src/components/ui/progress.tsx": "1b97568a3bae8fd4d272c18556517b3fcfe219b0aa0ec16dc0361a16936d365c",
     "packages/ui/src/components/ui/radio-group.tsx": "9c63389930a5ebc1fc1869c38960052e6bbb23786e8aa8c61eaacebb90fb2869",
     "packages/ui/src/components/ui/README.md": "75b3a7d95cb683c0e97d4212af3a984359031f9b1f0c5d373b2c9ed38e4bda40",
     "packages/ui/src/components/ui/resizable.tsx": "3135037ef1084774d7316262bb5b8853c001544fb7e3d035a2150c9451a13f03",
@@ -1915,7 +1916,7 @@
     "packages/ui/src/components/ui/tooltip.tsx": "4b4bc17bf34ae420074ececd2e163e7fb563cad7d37c1077c7e92f4e9fab9fdb",
     "packages/ui/src/components/ui/usePdfZoomOverlay.ts": "c8c91b003ce2fded32c7a2369dc6eac43aa4b9dc9c830a0f5ceccb21d366b610",
     "packages/ui/src/lib/builtinSkillI18n.ts": "63c83944309de6d78ef9b18918141faebc43762bb637808d1fa6bf1365c00001",
-    "packages/ui/src/styles.css": "ae7897b96541969c9fd148f67a8e8330234e406598e4bb96c4c646b22c2c6d8f",
+    "packages/ui/src/styles.css": "b1bbeb92b7efd502d8a07b8b47c384b968a8ad91b640153a483bb63c08f30308",
     "packages/web/package.json": "97157aecf27917d5ab2ddd0f029aac10ab0b8cc81333dac6d09f93c297ccd83c",
     "packages/web/public/material-icons/3d.svg": "9527b849f0fba57ca7640e2717b3a19cb5f5e046712cbbd8b75d73af338c68fb",
     "packages/web/public/material-icons/abap.svg": "1335bd7eb9a0ed49deb622330d680c2e97731726a7a5eee8e4f46dc1e5db4de4",
@@ -3067,12 +3068,13 @@
     "patches/@ai-sdk__openai-compatible@2.0.60.patch": "424ba6250a76c603f81a89b05887d702b1cbd79119a1a1d1f69e203cc325cd3c",
     "patches/@arms__rum-electron@0.0.3.patch": "12ac627becfcc2bd44dc5158f6ee6afb96dc69d8b05582756829454cf419e572",
     "patches/@radix-ui__react-menu@2.1.16.patch": "4b05eae73074149ac453ee047d9f48707df7d5c9ddedeab8d514f9b9fa097a6c",
-    "pnpm-lock.yaml": "220c7325800243be9eca772817ee091061a40abf67515d85cdf4ae15860ebebc",
+    "patches/chokidar@4.0.3.patch": "f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807",
+    "pnpm-lock.yaml": "358b99cbe37c2e966be2845e0ea9cf563547b9dda0bcabebe47a64390826fcf8",
     "pnpm-workspace.yaml": "27cd35c38212caf92228251445a40602ee9c989084c3e2bc79e4fb177bb005df",
     "scripts/license-texts/Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "scripts/native-search-tools-config.mjs": "b46330f7d321a60e1d40e98ce63d1974a92e2f14b109d30a2252bfbb7cf4908e",
     "scripts/remote-native-search-tools-config.mjs": "472322a66f84c7452f96aa9e16e9c4e0600f7c2588a03dc6bc869229161b1cb2",
-    "third-party/copied-components.json": "b37a068ad2d4bdf746449d507f648c06a27d09fda8195f12cda4e7784a31ff09",
+    "third-party/copied-components.json": "80b5c7c623ea38c862d17620dc867b212284999e87c5d98d9507b7ec8abdd8bf",
     "third-party/embedded-components.json": "9586ccca15897f56d4ca1d703dffe9e02880fedd766c1dff93f7ac1f52ea891a",
     "third-party/native-search/licenses/00373c9bf56a894b2ed67586596bc1e8b0630cabbaf1ab46c75fc754b6bcd1ce.txt": "00373c9bf56a894b2ed67586596bc1e8b0630cabbaf1ab46c75fc754b6bcd1ce",
     "third-party/native-search/licenses/01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f.txt": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
@@ -3189,7 +3191,7 @@
     "third-party/native-search/licenses/f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af.txt": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
     "third-party/native-search/licenses/f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505.txt": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
     "third-party/native-search/sources.json": "4e0c5971e96faabe63020c7e9c5040eb3d007ab20539d3a61e5786df96e34244",
-    "third-party/npm-overrides.json": "d766a3d765a8635d8833141e8d496a2de34d7a02578812544ff7d9d60e8c03ca",
+    "third-party/npm-overrides.json": "2296837f6774f3810e31e4dd04df70646a7689f36f964786c78fb80f1d377b9c",
     "third-party/runtime/node-22.16.0-LICENSE.txt": "1ae62e2015784ba438db7b04ebd33f3c4ff3efdb824c111c4ececd99945fd52d",
     "third-party/runtime/node-24.14.0-LICENSE.txt": "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18",
     "third-party/runtime/sources.json": "b27bc8d81aeb71108e523602364ffbb6a1b19c2d5d47733fd43094b769006741",
@@ -3209,7 +3211,6 @@
     "third-party/upstream/2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a.txt": "2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a",
     "third-party/upstream/2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e.txt": "2c88816684a40c718113a10062a8335b665cec00d3c7b32e2b3fe9c620a3e03e",
     "third-party/upstream/2c976d327b293bd74c257cd53e9b4ecef97a06b1651baa3b24327c97192cb3de.txt": "2c976d327b293bd74c257cd53e9b4ecef97a06b1651baa3b24327c97192cb3de",
-    "third-party/upstream/2d2349188616c4b64ceeae33e1386bb546b0658864b4f7f8c9785757cb065b5d.txt": "2d2349188616c4b64ceeae33e1386bb546b0658864b4f7f8c9785757cb065b5d",
     "third-party/upstream/3007cd45c9afdf93812c0c8a7643ea32a7db0b24e495dc0f2312c8a43990b0dd.txt": "3007cd45c9afdf93812c0c8a7643ea32a7db0b24e495dc0f2312c8a43990b0dd",
     "third-party/upstream/31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87.txt": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
     "third-party/upstream/328eb7864c20ab77607b26ee1913b65a9b880f6300eea9e667b890da896a2f40.txt": "328eb7864c20ab77607b26ee1913b65a9b880f6300eea9e667b890da896a2f40",
@@ -3234,9 +3235,11 @@
     "third-party/upstream/5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd.txt": "5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd",
     "third-party/upstream/62928eb197fe4662d1efc3af0735b3ba5df3c0308badd9a2baf2b619009f5366.txt": "62928eb197fe4662d1efc3af0735b3ba5df3c0308badd9a2baf2b619009f5366",
     "third-party/upstream/66aa9feab8bb39aceebd69f2a357015d57ceab486d3c7a19ff8d3d4110a6d101.txt": "66aa9feab8bb39aceebd69f2a357015d57ceab486d3c7a19ff8d3d4110a6d101",
+    "third-party/upstream/6895190430d809c4c57a7582ecc2f99acbc2ea39a5dfad20262a41d5b3e91733.txt": "6895190430d809c4c57a7582ecc2f99acbc2ea39a5dfad20262a41d5b3e91733",
     "third-party/upstream/6ae13df543a24b3fb18c25182cf4f084132f799ea9225410f7037888401b7469.txt": "6ae13df543a24b3fb18c25182cf4f084132f799ea9225410f7037888401b7469",
     "third-party/upstream/6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57.txt": "6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57",
     "third-party/upstream/75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6.txt": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6",
+    "third-party/upstream/76c336153ddc1200bb6a3f824efce83683155f52df3851e0861fa873b1e9d1d3.txt": "76c336153ddc1200bb6a3f824efce83683155f52df3851e0861fa873b1e9d1d3",
     "third-party/upstream/8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede.txt": "8405932022a556380c2d8c272eff154a923feb197233f348ce5f7334fb0a5ede",
     "third-party/upstream/8802fecf9da4367bc23bcf20b21cc143785fc6c92b152f3fa7fbe6ce08d344d6.txt": "8802fecf9da4367bc23bcf20b21cc143785fc6c92b152f3fa7fbe6ce08d344d6",
     "third-party/upstream/91915f8ae056a68a3c5bdf05d9f6f78bb6903e27a8ca3a8434c9e4ac87300575.txt": "91915f8ae056a68a3c5bdf05d9f6f78bb6903e27a8ca3a8434c9e4ac87300575",
@@ -3251,18 +3254,18 @@
     "third-party/upstream/a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400.txt": "a37e0e9697144819e1d965176ac4ae5bc3fa02d11e7812036bbcadf6dafe2400",
     "third-party/upstream/a5ed4059e25a3ec35e439abd2623753d1f42d4aa4989ffb5c6b7a97b61f6a949.txt": "a5ed4059e25a3ec35e439abd2623753d1f42d4aa4989ffb5c6b7a97b61f6a949",
     "third-party/upstream/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "third-party/upstream/a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84.txt": "a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84",
     "third-party/upstream/af0d7d2cef91fc243cf4ad98570b03d1f26f5e0227cad0f5f4a7376e2feb3160.txt": "af0d7d2cef91fc243cf4ad98570b03d1f26f5e0227cad0f5f4a7376e2feb3160",
-    "third-party/upstream/b1688598c3e32605b3973902a546225e0159349c05a0f74db67f76e08e116e65.txt": "b1688598c3e32605b3973902a546225e0159349c05a0f74db67f76e08e116e65",
     "third-party/upstream/b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529.txt": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529",
     "third-party/upstream/ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64.txt": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
     "third-party/upstream/bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362.txt": "bc6b3af2f331cbc7fb0da1344efb2cbe5877a31498b4d70dbc7000f3405a1362",
     "third-party/upstream/bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526.txt": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526",
     "third-party/upstream/c5adaf9051f20a1bbeecfb39de415cac1fef591d4fcda2b55d66b31354fdba1e.txt": "c5adaf9051f20a1bbeecfb39de415cac1fef591d4fcda2b55d66b31354fdba1e",
-    "third-party/upstream/c681d64256e752c1435814cf045f4467720a8473e425ea54103a0f5128bfc817.txt": "c681d64256e752c1435814cf045f4467720a8473e425ea54103a0f5128bfc817",
     "third-party/upstream/c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0.txt": "c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0",
     "third-party/upstream/cb992262f361a5359e6771c28740d33c7041e15332ae8537fae40538992591a9.txt": "cb992262f361a5359e6771c28740d33c7041e15332ae8537fae40538992591a9",
     "third-party/upstream/cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c.txt": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c",
     "third-party/upstream/cdab3014d4f69b49dde2b85e81792208c72de613aa6aed7f7a9b5c6609b89670.txt": "cdab3014d4f69b49dde2b85e81792208c72de613aa6aed7f7a9b5c6609b89670",
+    "third-party/upstream/cdf4d87ae0a6c160227263bf4e39a0a10e30e89ae7256e0f7ac7bde0836552c6.txt": "cdf4d87ae0a6c160227263bf4e39a0a10e30e89ae7256e0f7ac7bde0836552c6",
     "third-party/upstream/cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "third-party/upstream/d65ff929f8a373ea16b21d45d5489557d51389ba6583a5c9959d5487c02ce965.txt": "d65ff929f8a373ea16b21d45d5489557d51389ba6583a5c9959d5487c02ce965",
     "third-party/upstream/da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93.txt": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93",
@@ -3271,9 +3274,8 @@
     "third-party/upstream/e49e62397b603438476e0d6b5ca3b6e6d4f23a80594e596aff29ac04fa3e1b1c.txt": "e49e62397b603438476e0d6b5ca3b6e6d4f23a80594e596aff29ac04fa3e1b1c",
     "third-party/upstream/e56fbb5b3d95756f3fa1cfefa24732ec79f18ece1ad08a4e79e00df57e8b198c.txt": "e56fbb5b3d95756f3fa1cfefa24732ec79f18ece1ad08a4e79e00df57e8b198c",
     "third-party/upstream/ebb2e920800c6353474e3e23d84f714ee8aaecd8f5a71851aa03594a4129d855.txt": "ebb2e920800c6353474e3e23d84f714ee8aaecd8f5a71851aa03594a4129d855",
-    "third-party/upstream/f158b3bd10b867740fdbf81447216f1f8685473acf61e6a105ef91ba9fe8ebc3.txt": "f158b3bd10b867740fdbf81447216f1f8685473acf61e6a105ef91ba9fe8ebc3",
     "third-party/upstream/f18c12b8e7daf98d572518b7db133b2dc66a713921dac4825410dd656e0c1a1a.txt": "f18c12b8e7daf98d572518b7db133b2dc66a713921dac4825410dd656e0c1a1a",
-    "third-party/upstream/f29b60ea39a2132e3baa98927c2d473b349a54143da44a0c6762b243e6459452.txt": "f29b60ea39a2132e3baa98927c2d473b349a54143da44a0c6762b243e6459452",
+    "third-party/upstream/f7735da3b2531ddf451937117343cfadb853fd8054b499e7a70695dc57ffd184.txt": "f7735da3b2531ddf451937117343cfadb853fd8054b499e7a70695dc57ffd184",
     "third-party/upstream/f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af.txt": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
     "third-party/upstream/fc7d762e0ebf8720d0a03cf00058aaa3a198347e9651be2f50a25e3b3ec13985.txt": "fc7d762e0ebf8720d0a03cf00058aaa3a198347e9651be2f50a25e3b3ec13985"
   },
@@ -3307,6 +3309,18 @@
       "version": "3.0.96",
       "license": "Apache-2.0",
       "repository": "git+https://github.com/vercel/ai.git",
+      "notices": [
+        {
+          "member": "LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529"
+        }
+      ]
+    },
+    {
+      "name": "@ai-sdk/google",
+      "version": "3.0.152",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/vercel/ai",
       "notices": [
         {
           "member": "LICENSE",
@@ -3387,6 +3401,18 @@
       ]
     },
     {
+      "name": "@ai-sdk/provider-utils",
+      "version": "4.0.69",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/vercel/ai",
+      "notices": [
+        {
+          "member": "src/to-json-schema/zod3-to-json-schema/LICENSE",
+          "sha256": "6dd0d97acd4d13f4608a0f530f0487e0ff20812888bd1803aecfaaa17ff0f849"
+        }
+      ]
+    },
+    {
       "name": "@ai-sdk/provider",
       "version": "3.0.10",
       "license": "Apache-2.0",
@@ -3401,6 +3427,18 @@
     {
       "name": "@ai-sdk/provider",
       "version": "3.0.14",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/vercel/ai",
+      "notices": [
+        {
+          "member": "LICENSE",
+          "sha256": "b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529"
+        }
+      ]
+    },
+    {
+      "name": "@ai-sdk/provider",
+      "version": "3.0.19",
       "license": "Apache-2.0",
       "repository": "https://github.com/vercel/ai",
       "notices": [
@@ -4290,8 +4328,8 @@
           "sha256": "daf005969aac8cb4283b3777361f0244f4cce898b9a983a60b7f0d9e96f559bf"
         },
         {
-          "member": "https://registry.npmjs.org/@hono%2fnode-ws/1.3.0",
-          "sha256": "c681d64256e752c1435814cf045f4467720a8473e425ea54103a0f5128bfc817"
+          "member": "https://raw.githubusercontent.com/honojs/middleware/a8e2af4d857aa7fabf290cdf6f67307678e50409/LICENSE",
+          "sha256": "6895190430d809c4c57a7582ecc2f99acbc2ea39a5dfad20262a41d5b3e91733"
         }
       ]
     },
@@ -5622,8 +5660,8 @@
       "repository": "https://github.com/open-draft/deferred-promise",
       "notices": [
         {
-          "member": "https://registry.npmjs.org/@open-draft%2fdeferred-promise/2.2.0",
-          "sha256": "b1688598c3e32605b3973902a546225e0159349c05a0f74db67f76e08e116e65"
+          "member": "https://raw.githubusercontent.com/open-draft/deferred-promise/21dfbc504dbfbd205f87605b21a089697f328ac0/LICENSE.md",
+          "sha256": "76c336153ddc1200bb6a3f824efce83683155f52df3851e0861fa873b1e9d1d3"
         }
       ]
     },
@@ -8653,8 +8691,8 @@
       "repository": "https://github.com/fb55/boolbase",
       "notices": [
         {
-          "member": "https://registry.npmjs.org/boolbase/1.0.0",
-          "sha256": "2d2349188616c4b64ceeae33e1386bb546b0658864b4f7f8c9785757cb065b5d"
+          "member": "https://raw.githubusercontent.com/fb55/boolbase/be0bcd8a4e917a0a5895e95b523fbbed05a64871/LICENSE",
+          "sha256": "cdf4d87ae0a6c160227263bf4e39a0a10e30e89ae7256e0f7ac7bde0836552c6"
         }
       ]
     },
@@ -10549,6 +10587,10 @@
       "repository": "https://github.com/electron/electron",
       "notices": [
         {
+          "member": "dist/LICENSE",
+          "sha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d"
+        },
+        {
           "member": "LICENSE",
           "sha256": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d"
         },
@@ -10965,6 +11007,22 @@
     {
       "name": "eventsource-parser",
       "version": "3.1.0",
+      "license": "MIT",
+      "repository": "git+ssh://git@github.com/rexxars/eventsource-parser.git",
+      "notices": [
+        {
+          "member": "LICENSE",
+          "sha256": "835eb611a23301b27115ca1be9f754c876e643ceb7fe63049c6b50609a1cafeb"
+        },
+        {
+          "member": "README.md (license section)",
+          "sha256": "f9393fc579597ec74f5bf505cb3b15a6ce8df99d879fe7429dbad0f988e36182"
+        }
+      ]
+    },
+    {
+      "name": "eventsource-parser",
+      "version": "3.1.1",
       "license": "MIT",
       "repository": "git+ssh://git@github.com/rexxars/eventsource-parser.git",
       "notices": [
@@ -15713,8 +15771,8 @@
       "repository": "git://github.com/vercel-labs/quickjs-wasi.git",
       "notices": [
         {
-          "member": "https://registry.npmjs.org/quickjs-wasi/2.2.0",
-          "sha256": "f29b60ea39a2132e3baa98927c2d473b349a54143da44a0c6762b243e6459452"
+          "member": "https://raw.githubusercontent.com/vercel-labs/quickjs-wasi/066475d399936cd40a38cabde6935d5f7b080dec/LICENSE",
+          "sha256": "f7735da3b2531ddf451937117343cfadb853fd8054b499e7a70695dc57ffd184"
         }
       ]
     },
@@ -15893,8 +15951,8 @@
           "sha256": "8ee8354d5f5f12f11ba596bba67b060d43d3cd677075171404ab5a73703450e8"
         },
         {
-          "member": "https://registry.npmjs.org/react-remove-scroll-bar/2.3.8",
-          "sha256": "f158b3bd10b867740fdbf81447216f1f8685473acf61e6a105ef91ba9fe8ebc3"
+          "member": "https://raw.githubusercontent.com/theKashey/react-remove-scroll-bar/7301c160fda44cb8cf2b9fdfde61efad35736196/LICENSE",
+          "sha256": "a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84"
         }
       ]
     },
@@ -17780,6 +17838,26 @@
     },
     {
       "name": "undici",
+      "version": "6.29.1",
+      "license": "MIT",
+      "repository": "git+https://github.com/nodejs/undici.git",
+      "notices": [
+        {
+          "member": "lib/web/fetch/LICENSE",
+          "sha256": "a21d6c8d3fc631198b97e57584697f7f9c37805c71c6cf9a12e4442b40394b88"
+        },
+        {
+          "member": "LICENSE",
+          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
+        },
+        {
+          "member": "README.md (license section)",
+          "sha256": "daf005969aac8cb4283b3777361f0244f4cce898b9a983a60b7f0d9e96f559bf"
+        }
+      ]
+    },
+    {
+      "name": "undici",
       "version": "7.25.0",
       "license": "MIT",
       "repository": "git+https://github.com/nodejs/undici.git",
@@ -19042,11 +19120,11 @@
         },
         {
           "file": "packages/ui/src/components/ui/code-viewer.tsx",
-          "sha256": "dfccd2feaccc62af84f3e92dc5b8e25e7025b6c64cbd16f177586b1dc763affe"
+          "sha256": "f6df3340a34799c4f738a1504441f147c50d840b5160a28970984c275de4b555"
         },
         {
           "file": "packages/ui/src/components/ui/collapsible.tsx",
-          "sha256": "e00f7ad26cc4c168f8c6b20e6078512807ddca05e375e47b6c9dbbd50fcbef52"
+          "sha256": "d8d8c4f9b20daab036a55fa2daa1a093cd9ea9f019c03e733e94caa8feb67409"
         },
         {
           "file": "packages/ui/src/components/ui/command.tsx",
@@ -19054,7 +19132,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/context-menu.tsx",
-          "sha256": "3820461fd68ca7a345fc919ab356bdefbbead23abb3ac0f4e8d46898f7522a6f"
+          "sha256": "0424129160f29d6e7ad7c34731fab5ac57912928a76109873f4a5d09af1da990"
         },
         {
           "file": "packages/ui/src/components/ui/dialog.spec.md",
@@ -19062,7 +19140,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/dialog.tsx",
-          "sha256": "89a27c0fb85ac27089b5542a6d67f765ceae1f2c739f9d3bbc57dbfa721027cb"
+          "sha256": "aa8a49dc8726685d1b086c5642f15a29cee86d99a9f6df8bd5b1107d06f7485f"
         },
         {
           "file": "packages/ui/src/components/ui/diff-viewer.tsx",
@@ -19070,7 +19148,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/dropdown-menu.tsx",
-          "sha256": "61fb51b98cf76207dfe5e86e6baf6e2d5ef0f77698377b2c332066a4b9e2da60"
+          "sha256": "eecb543369d7b726682bf0ef0eb6193fa5cd404e7010c984271a487a93492da6"
         },
         {
           "file": "packages/ui/src/components/ui/flip-metric-value.tsx",
@@ -19082,7 +19160,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/hover-card.tsx",
-          "sha256": "28e49fb55a3fd4f5bfc5d61f336854304bc92c5a7098305b208274913b226f3d"
+          "sha256": "3774d30fb339c547488b669311602e22c091e493ddc4013a93063f933b1a045f"
         },
         {
           "file": "packages/ui/src/components/ui/input-group.tsx",
@@ -19105,6 +19183,10 @@
           "sha256": "e4c331a2df9e4b58435f8da358120b1befe2d1be5772170ee8967faad911b74a"
         },
         {
+          "file": "packages/ui/src/components/ui/menuLayoutShiftGuard.ts",
+          "sha256": "d0b8521ea71a6f5d0c4fc691f62d852958e3d52ec4267345cdef7915e5e0ab8e"
+        },
+        {
           "file": "packages/ui/src/components/ui/pdf-viewer.tsx",
           "sha256": "19ba82ab97a84599bb99178de85a4d5c6a89da6924ba55a0dc14f33286187fdc"
         },
@@ -19122,7 +19204,7 @@
         },
         {
           "file": "packages/ui/src/components/ui/progress.tsx",
-          "sha256": "ba88ffa75ad78eaa23519c7af84e11679ca2b8e4508c57759d769462811c0ec5"
+          "sha256": "1b97568a3bae8fd4d272c18556517b3fcfe219b0aa0ec16dc0361a16936d365c"
         },
         {
           "file": "packages/ui/src/components/ui/radio-group.tsx",
@@ -19182,7 +19264,7 @@
         },
         {
           "file": "packages/ui/src/styles.css",
-          "sha256": "ae7897b96541969c9fd148f67a8e8330234e406598e4bb96c4c646b22c2c6d8f"
+          "sha256": "b1bbeb92b7efd502d8a07b8b47c384b968a8ad91b640153a483bb63c08f30308"
         }
       ]
     },
@@ -19375,7 +19457,7 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/code-block.tsx",
-          "sha256": "055195457793ad6556ef3d01edec8ce3b2a97f9f086bc1f87bb10a387101a880"
+          "sha256": "81e38e8346e2a14eab4de61bb30c6cde0b77fb875066648c277a8f239646b90d"
         },
         {
           "file": "packages/ui/src/components/ai-elements/commit.tsx",
@@ -19455,11 +19537,11 @@
         },
         {
           "file": "packages/ui/src/components/ai-elements/mermaid-block.tsx",
-          "sha256": "a50fd6ffff4428a0471e2cdd5e0bd855506d7bc6e3c9395392f2c1a0ac750077"
+          "sha256": "cb91fb42d40247c221278686c8443950fdf1679152f483672056a2743795c4d8"
         },
         {
           "file": "packages/ui/src/components/ai-elements/message.tsx",
-          "sha256": "a71035c49b558f0f97e416944511f7ec601c4173db3080c01fddf2f7bb54c5e3"
+          "sha256": "91a511404bd3277f4b801ad7396eac38767bbf10e5769f95fb98519492fd60de"
         },
         {
           "file": "packages/ui/src/components/ai-elements/mic-selector.tsx",
@@ -29443,7 +29525,7 @@
         },
         {
           "file": "packages/rpc/src/index.ts",
-          "sha256": "b4cd3ac8742ca53200c60ef45f1371daf2601e7c50ca4a691482e5de28db649c"
+          "sha256": "5db25a3ae2b2d48ec16289787fe1fa8c23c7be0e3e6bff10bf794c0e213d3afa"
         },
         {
           "file": "packages/rpc/src/ipc.ts",
@@ -29467,7 +29549,7 @@
         },
         {
           "file": "packages/rpc/src/proxy-channel.ts",
-          "sha256": "1f81da70701f1ae95856c3a94abca456fd8352e7860013609d19f567bfdc94fb"
+          "sha256": "3b75f890e4676d21f3b5441828b2b1de9ec61d2416b6e28f6759325a740cc2b4"
         },
         {
           "file": "packages/rpc/src/remote.ts",
@@ -31280,7 +31362,7 @@
         },
         {
           "file": "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/infinite-canvas/SKILL.md",
-          "sha256": "f9fb6b3896934041150355ad68b952fc616b67b7ef16c5590632a60ea5a67803"
+          "sha256": "1a849a7c192cfc2d9d06cf0f815c474edf72ef8089517a7508440932131be5d0"
         },
         {
           "file": "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/infinite-canvas/assets/infinite-canvas-template.html",
@@ -31316,7 +31398,7 @@
         },
         {
           "file": "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/taste-skill/SKILL.md",
-          "sha256": "37928bebb1d7c4caf9ca8990cd1f3c83391353c09f3f8f065e44ff002c113ead"
+          "sha256": "3ca8860857edf8853b812b95c0f4d825f89911280de51ee0ed603a267376050c"
         }
       ]
     },
@@ -32088,7 +32170,7 @@
         "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/design-skeletons/web-prototype-taste-soft"
       ],
       "license": "MIT",
-      "provenance": "skills/taste-skill/SKILL.md has the body of skills/taste-skill/SKILL.md (blob b72132f) of Leonxlnx/taste-skill at this reference revision, unchanged on main through eaf4067; only the front matter differs (name and added triggers/od fields), marked with \"Modified by TCode:\". The four *-taste-* skeletons have identical Git blob SHA-1 hashes to the same design-templates/ paths at nexu-io/open-design open-design-v0.7.0 (8 of 8 files) and state they are distilled from taste-skill; they are Open Design adaptations, so the Open Design Apache-2.0 terms also apply. LICENSE (the only LICENSE blob in upstream history, Copyright (c) 2026 Leonxlnx) ships in skills/taste-skill/. The original import did not record a revision.",
+      "provenance": "skills/taste-skill/SKILL.md derives from skills/taste-skill/SKILL.md (blob b72132f) of Leonxlnx/taste-skill at this reference revision, unchanged on main through eaf4067; front matter (name and added triggers/od fields) and the image and logo asset guidance are locally adapted for TCode's offline design plugin, marked with \"Modified by TCode:\". The four *-taste-* skeletons have identical Git blob SHA-1 hashes to the same design-templates/ paths at nexu-io/open-design open-design-v0.7.0 (8 of 8 files) and state they are distilled from taste-skill; they are Open Design adaptations, so the Open Design Apache-2.0 terms also apply. LICENSE (the only LICENSE blob in upstream history, Copyright (c) 2026 Leonxlnx) ships in skills/taste-skill/. The original import did not record a revision.",
       "scope": "taste-skill sub-skill and the taste-derived skeletons of the built-in design plugin.",
       "importRevision": null,
       "sha256": "4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df",
@@ -32102,7 +32184,7 @@
         },
         {
           "file": "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/skills/taste-skill/SKILL.md",
-          "sha256": "37928bebb1d7c4caf9ca8990cd1f3c83391353c09f3f8f065e44ff002c113ead"
+          "sha256": "3ca8860857edf8853b812b95c0f4d825f89911280de51ee0ed603a267376050c"
         },
         {
           "file": "apps/tcode-cli/packages/design-plugin/skills/design/design-resources/design-skeletons/html-ppt-taste-brutalist/SKILL.md",
@@ -32159,6 +32241,11 @@
       "package": "@radix-ui/react-menu@2.1.16",
       "file": "patches/@radix-ui__react-menu@2.1.16.patch",
       "sha256": "4b05eae73074149ac453ee047d9f48707df7d5c9ddedeab8d514f9b9fa097a6c"
+    },
+    {
+      "package": "chokidar@4.0.3",
+      "file": "patches/chokidar@4.0.3.patch",
+      "sha256": "f3c42aafb24ac5ab412c2aae5ddba7db2048877ebcb859e37708ec6d728e0807"
     }
   ],
   "exceptions": [
@@ -32181,62 +32268,6 @@
         "npmArchiveSha256": "9c9795688a9e224759468aeee2ff88d917fadc65f7b3480e62571f0853eaa446",
         "sourceRevision": "f9771c0c21e863e4938a7aed0af89575f9673152",
         "sourceTreeUrl": "https://api.github.com/repos/justjake/node-unsafe-pointer/git/trees/f9771c0c21e863e4938a7aed0af89575f9673152?recursive=1",
-        "upstreamLicenseFiles": []
-      }
-    },
-    {
-      "package": "react-remove-scroll-bar@2.3.8",
-      "repo": "theKashey/react-remove-scroll-bar",
-      "refs": [
-        "b3b1287aad81def2e2ae707274b74531b61ddbaf"
-      ],
-      "file": "third-party/upstream/f158b3bd10b867740fdbf81447216f1f8685473acf61e6a105ef91ba9fe8ebc3.txt",
-      "sha256": "f158b3bd10b867740fdbf81447216f1f8685473acf61e6a105ef91ba9fe8ebc3",
-      "source": "https://registry.npmjs.org/react-remove-scroll-bar/2.3.8",
-      "evidenceKind": "publisher-license-identifier-and-standard-terms",
-      "license": "MIT",
-      "reviewEvidence": {
-        "checkedOn": "2026-09-21",
-        "result": "The versioned npm archive contains no standalone complete LICENSE; existing publisher declaration and original README license sections remain preserved. Upstream authorization/copyright material is still required to close this review.",
-        "npmArchiveSha256": "ccc872d7a2dc007cbf9d755f30d56b8d80eabdbe22c44c95a709129bfdc46f01"
-      }
-    },
-    {
-      "package": "quickjs-wasi@2.2.0",
-      "repo": "vercel-labs/quickjs-wasi",
-      "refs": [
-        "v2.2.0",
-        "quickjs-wasi@2.2.0",
-        "2.2.0"
-      ],
-      "file": "third-party/upstream/f29b60ea39a2132e3baa98927c2d473b349a54143da44a0c6762b243e6459452.txt",
-      "sha256": "f29b60ea39a2132e3baa98927c2d473b349a54143da44a0c6762b243e6459452",
-      "source": "https://registry.npmjs.org/quickjs-wasi/2.2.0",
-      "evidenceKind": "publisher-license-identifier-and-standard-terms",
-      "license": "MIT",
-      "reviewEvidence": {
-        "checkedOn": "2026-09-21",
-        "result": "The versioned npm archive contains no standalone complete LICENSE; existing publisher declaration and original README license sections remain preserved. Upstream authorization/copyright material is still required to close this review.",
-        "npmArchiveSha256": "f4dd386c2e705ffb8692a8afdc1e3b8ff09c6b8ef3aee48d0537ff71d8839cd1"
-      }
-    },
-    {
-      "package": "@hono/node-ws@1.3.0",
-      "repo": "honojs/middleware",
-      "refs": [
-        "2c026b9d5bfff006dc9abdc1b33c53856d2d784f"
-      ],
-      "file": "third-party/upstream/c681d64256e752c1435814cf045f4467720a8473e425ea54103a0f5128bfc817.txt",
-      "sha256": "c681d64256e752c1435814cf045f4467720a8473e425ea54103a0f5128bfc817",
-      "source": "https://registry.npmjs.org/@hono%2fnode-ws/1.3.0",
-      "evidenceKind": "publisher-license-identifier-and-standard-terms",
-      "license": "MIT",
-      "reviewEvidence": {
-        "checkedOn": "2026-09-21",
-        "result": "The versioned npm archive contains no standalone complete LICENSE; existing publisher declaration and original README license sections remain preserved. Upstream authorization/copyright material is still required to close this review.",
-        "npmArchiveSha256": "48b94f87b85ca84428491d7275f0fad16450254bd49d9b2b4f621539fda8a2af",
-        "sourceRevision": "2c026b9d5bfff006dc9abdc1b33c53856d2d784f",
-        "sourceTreeUrl": "https://api.github.com/repos/honojs/middleware/git/trees/2c026b9d5bfff006dc9abdc1b33c53856d2d784f?recursive=1",
         "upstreamLicenseFiles": []
       }
     },
@@ -32299,45 +32330,6 @@
         "npmArchiveSha256": "72002cc502d607af8e2dbcbdafa3495bf4efe34394e1a037b92038d157f077a2",
         "sourceRevision": "88a33875b168cc7b5943d7fe987c36d08321d252",
         "sourceTreeUrl": "https://api.github.com/repos/abrkn/semaphore.js/git/trees/88a33875b168cc7b5943d7fe987c36d08321d252?recursive=1",
-        "upstreamLicenseFiles": []
-      }
-    },
-    {
-      "package": "boolbase@1.0.0",
-      "repo": "fb55/boolbase",
-      "refs": [
-        "v1.0.0",
-        "boolbase@1.0.0",
-        "1.0.0"
-      ],
-      "file": "third-party/upstream/2d2349188616c4b64ceeae33e1386bb546b0658864b4f7f8c9785757cb065b5d.txt",
-      "sha256": "2d2349188616c4b64ceeae33e1386bb546b0658864b4f7f8c9785757cb065b5d",
-      "source": "https://registry.npmjs.org/boolbase/1.0.0",
-      "evidenceKind": "publisher-license-identifier-and-standard-terms",
-      "license": "ISC",
-      "reviewEvidence": {
-        "checkedOn": "2026-09-21",
-        "result": "The versioned npm archive contains no standalone complete LICENSE; existing publisher declaration and original README license sections remain preserved. Upstream authorization/copyright material is still required to close this review.",
-        "npmArchiveSha256": "69628ff8092c5ff940ea4a0f29da98d520615bae138755c9e059033606c6caa8"
-      }
-    },
-    {
-      "package": "@open-draft/deferred-promise@2.2.0",
-      "repo": "open-draft/deferred-promise",
-      "refs": [
-        "b30f1b683311030e92fcdd08d2bd6574d652b77f"
-      ],
-      "file": "third-party/upstream/b1688598c3e32605b3973902a546225e0159349c05a0f74db67f76e08e116e65.txt",
-      "sha256": "b1688598c3e32605b3973902a546225e0159349c05a0f74db67f76e08e116e65",
-      "source": "https://registry.npmjs.org/@open-draft%2fdeferred-promise/2.2.0",
-      "evidenceKind": "publisher-license-identifier-and-standard-terms",
-      "license": "MIT",
-      "reviewEvidence": {
-        "checkedOn": "2026-09-21",
-        "result": "The versioned npm archive contains no standalone complete LICENSE; existing publisher declaration and original README license sections remain preserved. Upstream authorization/copyright material is still required to close this review.",
-        "npmArchiveSha256": "57f8d0cf303951c66dcdab2a10c2fe57194ad4cbb851880c604d4c3e521def2b",
-        "sourceRevision": "b30f1b683311030e92fcdd08d2bd6574d652b77f",
-        "sourceTreeUrl": "https://api.github.com/repos/open-draft/deferred-promise/git/trees/b30f1b683311030e92fcdd08d2bd6574d652b77f?recursive=1",
         "upstreamLicenseFiles": []
       }
     },
@@ -32683,18 +32675,6 @@
       "reason": "Original version-specific publisher copyright/license material remains incomplete."
     },
     {
-      "id": "react-remove-scroll-bar@2.3.8",
-      "reason": "Original version-specific publisher copyright/license material remains incomplete."
-    },
-    {
-      "id": "quickjs-wasi@2.2.0",
-      "reason": "Original version-specific publisher copyright/license material remains incomplete."
-    },
-    {
-      "id": "@hono/node-ws@1.3.0",
-      "reason": "Original version-specific publisher copyright/license material remains incomplete."
-    },
-    {
       "id": "strict-event-emitter@0.5.1",
       "reason": "Original version-specific publisher copyright/license material remains incomplete."
     },
@@ -32704,14 +32684,6 @@
     },
     {
       "id": "semaphore@1.1.0",
-      "reason": "Original version-specific publisher copyright/license material remains incomplete."
-    },
-    {
-      "id": "boolbase@1.0.0",
-      "reason": "Original version-specific publisher copyright/license material remains incomplete."
-    },
-    {
-      "id": "@open-draft/deferred-promise@2.2.0",
       "reason": "Original version-specific publisher copyright/license material remains incomplete."
     },
     {

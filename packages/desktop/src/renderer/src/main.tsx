@@ -224,7 +224,10 @@ function registerRemoteWorkspaceServicePort(params: RemoteWorkspaceServicePortRe
     return;
   }
 
-  const remoteConnection = createMessagePortServiceConnection(params.port);
+  const remoteConnection = createMessagePortServiceConnection(params.port, {
+    managedWorktreeInventoryService: true,
+    userConfigSyncService: params.userConfigSync === true,
+  });
   const remoteServices = remoteConnection.services;
   const services = buildRemoteWorkspaceSessionServices(
     baseServicesForRemoteSessions,
@@ -329,6 +332,9 @@ function initializeBusinessRoot(port: MessagePort, terminalOwnerId?: string): vo
   appInitialized = true;
   const rawServices = connectViaMessagePort(port, {
     managedWorktreeService: true,
+    managedWorktreeInventoryService: true,
+    userConfigSyncService: true,
+    deviceSyncStateService: true,
     // 扩展门面仅在桌面本机 Host 注册。
     extensionsService: true,
   });

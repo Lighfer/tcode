@@ -11,9 +11,11 @@ import {
   type TCodeTaskMeta,
   type TCodeTaskRuntimeStatus,
   type TCodeWorkspaceInitStatus,
+  type TCodeWorkspacePrepareResult,
 } from "@tcode/shared";
 import { persistLastSelectedAgentProvider } from "@/lib/tcodeProviderPreference.js";
 import { areConfigOptionsEquivalent } from "@/lib/configOptionsEquality.js";
+import { areSlashCommandsEquivalent } from "@/lib/slashCommandsEquality.js";
 import type { TCodeUiError } from "@/lib/tcodeUiError.js";
 import { pushNavEntry } from "@/lib/taskNavigationHistory.js";
 import { resolveTaskRestorePreloadConfigOptions } from "@/lib/taskModelRecovery.js";
@@ -30,6 +32,7 @@ import {
   getTaskMeta,
   getWorkspaceState,
   getWorkspaceInitState,
+  resolveWorkspaceStateKey,
   updateWorkspaceState,
 } from "@/store/tcodeSessionStoreSelectors.js";
 
@@ -518,12 +521,35 @@ export function createWorkspaceSlice(set: SetFn) {
             // protocol-v4 的草稿预热会话只存在于 SessionPane 内，不能仅清空
             // legacy draftSessionId。递增版本让 pane 精确回收未提升的预热会话并重建能力快照。
             draftRuntimeInvalidationVersion: current.draftRuntimeInvalidationVersion + 1,
+            // 旧请求已无权写回；窗口未挂载时也不能把旧的加载状态留给下次打开。
+            configOptionsStatus:
+              current.configOptionsStatus === "loading" ? "idle" : current.configOptionsStatus,
+            emptySlashCatalogVersion: undefined,
             pluginUiOpenRequest: null,
             draftSessionId: null,
           }),
           workspaceIdentity,
         ),
       );
+    },
+
+    invalidateDraftsForDynamicWorkflowModeChange: () => {
+      // 动态工作流模式是应用级设置；旧预热会话与 slash 目录都持有模式快照，
+      // 按 workspace 全量作废，确保后续草稿按新模式重建运行时并重读命令目录。
+      set((state) => {
+        const workspaces: typeof state.workspaces = {};
+        for (const [key, current] of Object.entries(state.workspaces)) {
+          workspaces[key] = {
+            ...current,
+            draftRuntimeInvalidationVersion: current.draftRuntimeInvalidationVersion + 1,
+            pluginUiOpenRequest: null,
+            slashCommands: [],
+            emptySlashCatalogVersion: undefined,
+            configOptionsStatus: "idle",
+          };
+        }
+        return { workspaces };
+      });
     },
 
     requestPluginUiOpen: (request: DraftPluginUiOpenRequest) => {
@@ -778,7 +804,9 @@ export function createWorkspaceSlice(set: SetFn) {
               // 新建草稿如果继续沿用上一条会话的 slashCommands，输入 `/` 时会看到旧任务遗留的命令。
               // 但以前这里每次“新建任务”都无条件清空，草稿态重复点击会把命令列表清空且不会触发回填。
               // 仅在“从 task 切到 draft”或“provider 真正切换”时清空，避免同草稿态重复点击误伤。
-              ...(shouldClearSlashCommands ? { slashCommands: [] } : {}),
+              ...(shouldClearSlashCommands
+                ? { slashCommands: [], emptySlashCatalogVersion: undefined }
+                : {}),
               ...(normalizedProvider ? { selectedProvider: nextSelectedProvider } : {}),
               ...(shouldResetSupplierForDraftProvider
                 ? {
@@ -1007,29 +1035,38 @@ export function createWorkspaceSlice(set: SetFn) {
       );
     },
 
-    setConfigOptions: (
-      workspacePath: string,
-      options: TCodeConfigOption[],
+    // 重载、故障恢复和草稿首次读取可能交错返回。在同一次写入中判断版本并发布完整目录，
+    // 避免订阅者读到新模式与旧命令的组合，也不清除 startDraft 持有的任务预热种子。
+    applyWorkspaceCatalog: (
+      result: TCodeWorkspacePrepareResult,
+      version: number,
       workspaceIdentity?: string,
     ) => {
       set((state) => {
-        const current = getWorkspaceState(state, workspacePath, workspaceIdentity);
-        const normalizedOptions = normalizeConfigOptions(options);
-        const skipped = areConfigOptionsEquivalent(current.configOptions, normalizedOptions);
-        if (skipped) {
-          // 无 API key / 旧模型不可用时，工具栏 recovery effect 会多次提交同一份空模型配置。
-          // 等价配置不应触发 workspace 级 store 通知，否则 ChatInputToolbar 会在 effect 中再次 setConfigOptions。
+        const key = resolveWorkspaceStateKey(result.workspacePath, workspaceIdentity);
+        const bucket = state.workspaces[key];
+        if ((bucket?.draftRuntimeInvalidationVersion ?? 0) !== version) return state;
+        const options = normalizeConfigOptions(result.configOptions ?? []);
+        const commands = result.slashCommands ?? [];
+        const emptySlashCatalogVersion = commands.length === 0 ? version : undefined;
+        const sameOptions = areConfigOptionsEquivalent(bucket?.configOptions, options);
+        const sameCommands = bucket && areSlashCommandsEquivalent(bucket.slashCommands, commands);
+        if (
+          sameOptions &&
+          sameCommands &&
+          bucket.configOptionsStatus === "ready" &&
+          bucket.emptySlashCatalogVersion === emptySlashCatalogVersion
+        )
           return state;
-        }
-
         return updateWorkspaceState(
           state,
-          workspacePath,
+          result.workspacePath,
           (current) => ({
             ...current,
-            // startDraft 先保存 active task 的预热种子，随后异步目录水合会走到这里。
-            // 目录刷新不是草稿生命周期终点，不能清掉种子，否则 createSession 会回退全局默认模型。
-            configOptions: normalizedOptions,
+            configOptions: sameOptions ? current.configOptions : options,
+            slashCommands: sameCommands ? current.slashCommands : commands,
+            emptySlashCatalogVersion,
+            configOptionsStatus: "ready",
           }),
           workspaceIdentity,
         );
@@ -1040,9 +1077,14 @@ export function createWorkspaceSlice(set: SetFn) {
       workspacePath: string,
       status: "idle" | "loading" | "ready" | "error",
       workspaceIdentity?: string,
+      version?: number,
     ) => {
-      set((state) =>
-        updateWorkspaceState(
+      set((state) => {
+        const bucket = state.workspaces[resolveWorkspaceStateKey(workspacePath, workspaceIdentity)];
+        if (version !== undefined && (bucket?.draftRuntimeInvalidationVersion ?? 0) !== version)
+          return state;
+        if (bucket?.configOptionsStatus === status) return state;
+        return updateWorkspaceState(
           state,
           workspacePath,
           (current) => ({
@@ -1050,8 +1092,8 @@ export function createWorkspaceSlice(set: SetFn) {
             configOptionsStatus: status,
           }),
           workspaceIdentity,
-        ),
-      );
+        );
+      });
     },
 
     setSlashCommands: (
@@ -1059,17 +1101,22 @@ export function createWorkspaceSlice(set: SetFn) {
       commands: TCodeSlashCommand[],
       workspaceIdentity?: string,
     ) => {
-      set((state) =>
-        updateWorkspaceState(
+      set((state) => {
+        const current = getWorkspaceState(state, workspacePath, workspaceIdentity);
+        if (areSlashCommandsEquivalent(current.slashCommands, commands)) {
+          return state;
+        }
+        return updateWorkspaceState(
           state,
           workspacePath,
           (current) => ({
             ...current,
             slashCommands: commands,
+            emptySlashCatalogVersion: undefined,
           }),
           workspaceIdentity,
-        ),
-      );
+        );
+      });
     },
 
     setCurrentModeId: (

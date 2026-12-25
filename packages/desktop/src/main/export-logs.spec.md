@@ -2,11 +2,13 @@
 
 ## 背景及规则
 
-导出日志把应用数据目录、Agent 运行日志（`~/.tcode/cli/log`，只保留最近 3 天）、Agent 配置、模型请求记录（`~/.tcode/cli/rollout`）和 Computer Use Helper 诊断打成 zip，用于排障反馈。凭据文件、高频协议流和非日志目录按名称排除。
+导出日志把应用数据目录中的文本记录、Agent 运行日志（`~/.tcode/cli/log`，只保留最近 3 天）、Agent 配置、模型请求记录（`~/.tcode/cli/rollout`）和 Computer Use Helper 诊断打成 zip，用于排障反馈。凭据文件、高频协议流和非日志目录按名称排除；数据库、WAL、崩溃转储等非文本文件无法按字段脱敏，收集阶段直接跳过，不原样复制。符号链接/重解析点不跟随、不收集；单文件上限 8 MiB、总量上限 32 MiB、文件数上限 500，超限文件跳过并在日志中汇总；正式流式转换使用 fatal 解码，后续字节非法时跳过该文件并删除目标半成品。
+
+导出输出根和 zip 暂存根创建时，从可信的用户数据根或系统临时目录向下逐级 `lstat`，拒绝输出根、暂存根或中间可写目录为符号链接/重解析点。新建目录按创建顺序记录，导出失败时只回收本次创建且仍为空的目录；已有输出根、暂存根及其中文件保持不变，成功导出的普通内容也不受影响。
 
 **导出前确认**
 
-- 手动导出必须先让用户确认。对话框写明：日志包含最近会话的完整模型请求与回复原文（含用户消息和系统提示词）以及任务索引等运行数据，密钥类字段已替换为占位符，对外分享前请自行检查。
+- 手动导出必须先让用户确认。对话框写明：日志包含最近会话的完整模型请求与回复原文（含用户消息和系统提示词）以及运行日志、配置等文本记录，密钥类字段已替换为占位符；数据库、崩溃转储等非文本文件不包含，对外分享前请自行检查。
 - 用户取消时不生成任何文件，返回 `{ success: false, cancelled: true }`；界面不提示错误。
 - 界面菜单与原生应用菜单都进入同一个 `exportLogs()`，确认只在这里实现一次。
 - 反馈附带完整日志走自己的授权流程，不经过这个确认。
@@ -14,15 +16,17 @@
 **脱敏规则**
 
 - 键名含密码、令牌、凭据、认证、Cookie、连接串等字样的字段视为敏感，值整体替换为占位符 `***REDACTED***`。
-- 模型 token 的计数与预算字段不是凭据，保留原值，便于判断请求是否撞到上限：`max_tokens`、`max_completion_tokens`、`max_output_tokens`、`budget_tokens`、`cache_creation_input_tokens`、`prompt_tokens_details` 等由“计数限定词 + tokens”构成的键。`access_tokens`、`session_tokens`、`refresh_tokens` 这类凭据仍然脱敏；限定词清单见 `exportLogsRedaction.ts`。
+- 模型 token 的计数与预算字段不是凭据，保留原值，便于判断请求是否撞到上限：`max_tokens`、`max_completion_tokens`、`max_output_tokens`、`budget_tokens`、`cache_creation_input_tokens`、`prompt_tokens_details` 等由“计数限定词 + tokens”构成的键。`access_tokens`、`session_tokens`、`refresh_tokens` 这类凭据仍然脱敏；计数键白名单由 `packages/shared/src/feedback-privacy/tokenCountKey.ts` 统一维护。
 - 能整行解析为 JSON 的记录（运行日志、模型请求记录）按结构脱敏：敏感键的值（含对象与数组）整体替换为字符串占位符；字符串值里的 `Bearer` 令牌、URL 查询凭据、连接串凭据只替换凭据本身。脱敏后的每一行仍是合法 JSON；没有命中的行保持原字节不变。
 - 其余文本（普通日志、多行 JSON、`.env` 风格配置）按键值模式脱敏。带引号的键对应的数字、布尔、`null` 等未加引号的值，占位符也加引号，保持 JSON 形态。
-- 脱敏发生在复制到暂存目录的流式过程中，不改动用户数据目录里的原文件。
+- 私钥块按共享规则整块替换。流式导出按行暂存未闭合私钥块，遇到 END 时整块替换。到 EOF 仍未闭合时把 BEGIN 行、连续的 PEM 头（含未知头字段）和正文行一并替换为占位符。头字段后的空行是正文分隔符，应保留脱敏状态，即使首行因文件截断而不完整。已有正文后再遇空行时，按 Base64 行形态识别续行，保留 `level` 等短日志。
+- 普通文本行中的 `password=`、`api_key=`、`token=` 等行内赋值与行首赋值使用同一敏感键规则脱敏，不再只覆盖行首或 JSON；模型 token 计数键仍保留。
+- 脱敏发生在复制到暂存目录的流式过程中，不改动用户数据目录里的原文件；脱敏或写入抛错时中止导出并删除目标文件，不保留原文或半成品。
 
 ## 所有者及接口
 
-- `exportLogsRedaction.ts`：脱敏规则的唯一所有者，纯函数、不依赖 Electron；导出 `sanitizeSensitiveLogContent(content)` 与 `isSensitiveKeyName(name)`。
-- `exportLogs.ts`：收集文件、流式脱敏、打包与确认流程；`exportLogs({ locale, parentWindow, confirmExport })` 在收集文件之前调用确认，`confirmExport` 仅供测试替换。
+- `packages/shared/src/feedback-privacy/logRedaction.ts`：脱敏规则的唯一所有者，纯函数、不依赖 Electron；手动导出使用 `sanitizeSensitiveLogChunk(chunk)`，反馈侧同源规则保留在共享模块但不接入上传。
+- `exportLogs.ts`：收集文件、流式调用共享脱敏、打包与确认流程；`exportLogs({ locale, parentWindow, confirmExport })` 在收集文件之前调用确认，`confirmExport` 仅供测试替换。
 - 平台接口 `IPlatformService.exportLogs()` 的返回值增加可选的 `cancelled`，`runExportLogsAction` 在取消时静默结束。
 
 ```text
@@ -32,6 +36,8 @@
 
 ## 验收
 
-- 脱敏单测：上面列出的计数键保留原值，凭据类键仍脱敏；整行 JSON 脱敏后逐行 `JSON.parse` 通过；对象、数组、数字、布尔、`null` 值的敏感键均替换为字符串占位符；字符串内嵌 `Bearer` 令牌与转义引号不破坏 JSON；无敏感内容的行字节不变；非 JSON 文本行的既有脱敏行为不变。
+- 脱敏单测：上面列出的计数键保留原值，凭据类键仍脱敏；整行 JSON 脱敏后逐行 `JSON.parse` 通过；对象、数组、数字、布尔、`null` 值的敏感键均替换为字符串占位符；字符串内嵌 `Bearer` 令牌与转义引号不破坏 JSON；无敏感内容的行字节不变；普通文本行中间的敏感赋值也脱敏；非文本文件不复制进导出目录。
+- 私钥流式单测：EOF 未闭合时跨空行、缩进正文、未知 PEM 头仍整段脱敏；空行后纯字母数字或键值格式的普通日志及后续行保留并继续脱敏。
+- 目录边界单测：输出根、暂存根自身或更高祖先为链接时拒绝写入；新建输出根或暂存根在打包失败后不残留空目录；已有输出根、暂存根和用户文件保留；普通文件可正常导出，暂存目录在成功或失败后均清理。
 - 确认流程单测：取消时不调用打包、不创建文件；确认后正常导出；`confirmExport` 抛错时按导出失败返回。
 - 真实客户端：从界面菜单与原生菜单各触发一次导出，均先出现确认；取消后没有文件；确认后解压日志包，模型请求记录逐行可解析。

@@ -60,6 +60,7 @@ export function WorkspacePurposeSection({
                 这里统一为 section title 的 text-ui-base，避免可折叠能力改变标题层级。 */}
             <button
               type="button"
+              data-purpose-section-drag-trigger=""
               className="flex h-7 min-w-0 flex-1 items-center gap-1 px-2.5 text-left text-ui-base font-medium text-foreground-subtlest outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
             >
               <span className="min-w-0 truncate">{title}</span>
@@ -78,18 +79,8 @@ export function WorkspacePurposeSection({
               )}
             </button>
           </CollapsibleTrigger>
-          <div className="flex shrink-0 items-center pr-1.5 opacity-0 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
-            <button
-              ref={setActivatorNodeRef}
-              type="button"
-              aria-label={dragHandleLabel}
-              data-purpose-section-drag-handle={sortableId}
-              className="flex size-6 touch-none cursor-grab items-center justify-center rounded-md text-foreground-subtlest outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 active:cursor-grabbing"
-              {...attributes}
-              {...listeners}
-            >
-              <GripVertical aria-hidden="true" className="size-3.5" />
-            </button>
+          {/* 标题操作缺少项目行的 4px 间距，会让倒数第二个按钮向右偏移。 */}
+          <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
             {action}
           </div>
         </div>

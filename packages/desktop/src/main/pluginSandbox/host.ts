@@ -16,6 +16,7 @@ import {
   MessageChannelMain,
   app,
   dialog,
+  nativeTheme,
   session as electronSession,
   webContents as electronWebContents,
   ipcMain,
@@ -272,6 +273,8 @@ export function installPluginSandboxHost(input: {
           registry,
           assets,
           permissions,
+          // 应用主题经 setTitleBarTheme 同步到 nativeTheme（跟随系统时为 system），这里读到的就是当前生效主题。
+          resolveInitialTheme: () => (nativeTheme.shouldUseDarkColors ? "dark" : "light"),
           logger: input.logger,
           readSettings: input.readSettings,
           readNetworkPolicy: () => networkPolicy,

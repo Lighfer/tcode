@@ -30,6 +30,7 @@ import {
   removeRemoteWorkspaceSessionEntries,
 } from "@/lib/remoteWorkspaceHistory.js";
 import { getErrorMessage } from "@/lib/errorMessage.js";
+import { formatRemoteWorkspaceActionError } from "@/lib/remoteConnectionPresentationErrors.js";
 import { resolveCanonicalRemoteTarget } from "@/lib/remoteWorkspaceCanonicalTarget.js";
 import { logger } from "@/logger.js";
 import { isWorkspaceTab, type TabStoreState, type WindowTabState } from "@/store/tabStore.js";
@@ -126,6 +127,7 @@ interface OpenRemoteWorkspaceFromHistoryParams {
   createReconnectRequestId?: () => string;
   pendingReconnectRequestIds?: Map<string, string>;
   reconnectImpl?: typeof reconnectRemoteWorkspaceHistoryEntry;
+  formatError?: (error: unknown) => string;
 }
 
 interface ReconnectRemoteWorkspaceByKeyParams {
@@ -386,6 +388,7 @@ export async function openRemoteWorkspaceFromHistoryEntry({
   pendingReconnectRequestIds,
   reconnectImpl = reconnectRemoteWorkspaceHistoryEntry,
   onWorkspaceActivated,
+  formatError,
 }: OpenRemoteWorkspaceFromHistoryParams): Promise<void> {
   const sessionEntry = getRemoteSessions().find(
     (entry) => buildWorkspaceSessionKey(entry) === workspaceKey,
@@ -439,6 +442,7 @@ export async function openRemoteWorkspaceFromHistoryEntry({
       getRemoteSessions,
       logger,
       toast,
+      ...(formatError ? { formatError } : {}),
       shouldKeepReconnectedWorkspace: () =>
         shouldKeepRemoteWorkspaceInTabs({
           tabStoreApi,
@@ -774,7 +778,10 @@ export function useRemoteWorkspaceHistory({
     ) => {
       const result = await platform.connectRemote(target, requestId, context);
       if (!result.success) {
-        throw new Error(getErrorMessage(result.error || "Connection failed"));
+        throw Object.assign(new Error(getErrorMessage(result.error || "Connection failed")), {
+          ...(result.errorCode ? { code: result.errorCode } : {}),
+          ...(result.phase ? { phase: result.phase } : {}),
+        });
       }
 
       if (!result.sessionId) {
@@ -898,6 +905,7 @@ export function useRemoteWorkspaceHistory({
           getRemoteSessions: () => remoteWorkspaceSessionsRef.current,
           logger,
           toast,
+          formatError: (error) => formatRemoteWorkspaceActionError(error, intl.formatMessage),
           shouldKeepReconnectedWorkspace: () =>
             shouldKeepRemoteWorkspaceInTabs({
               tabStoreApi,
@@ -937,6 +945,7 @@ export function useRemoteWorkspaceHistory({
       connectRemoteWorkspaceTarget,
       handleCancelRemoteProject,
       onWorkspaceActivated,
+      intl,
       resetLogsForWorkspaceKey,
       services.credentialService,
       tabStoreApi,
@@ -1119,6 +1128,7 @@ export function useRemoteWorkspaceHistory({
         pendingReconnectRequestIds: pendingReconnectRequestIdsRef.current,
         resetLogsForWorkspaceKey,
         onWorkspaceActivated,
+        formatError: (error) => formatRemoteWorkspaceActionError(error, intl.formatMessage),
       });
     },
     [
@@ -1130,6 +1140,7 @@ export function useRemoteWorkspaceHistory({
       handleCancelRemoteProject,
       resetLogsForWorkspaceKey,
       onWorkspaceActivated,
+      intl,
       services.credentialService,
       tabStoreApi,
       canUseRemoteWorkspace,
@@ -1170,7 +1181,7 @@ export function useRemoteWorkspaceHistory({
         ...new Set(matchedTabs.map((tab) => buildWorkspaceSessionKey(tab))),
       ];
       const reason = [
-        "远程连接已断开",
+        intl.formatMessage({ id: "remote.error.connectionClosed" }),
         event.exitCode != null ? `exitCode=${event.exitCode}` : null,
         event.signal ? `signal=${event.signal}` : null,
       ]
@@ -1235,7 +1246,7 @@ export function useRemoteWorkspaceHistory({
         );
       }
     },
-    [commitRemoteWorkspaceSessionMutation, tabStoreApi],
+    [commitRemoteWorkspaceSessionMutation, intl, tabStoreApi],
   );
 
   useEffect(() => {

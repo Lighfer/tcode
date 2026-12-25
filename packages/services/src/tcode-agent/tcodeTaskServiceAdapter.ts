@@ -24,6 +24,7 @@ import {
   isMainAgentToolProjectionSource,
   normalizeTCodeApiRetryStatus,
   attachTCodeBackgroundTaskNotificationToRaw,
+  attachmentSourceKindSchema,
   collectTCodeBackgroundTaskNotificationsByToolUseId,
   mergeTCodeBackgroundTaskControlItems,
   parseTCodeBackgroundTaskControlItems,
@@ -2859,6 +2860,64 @@ export function createTCodeTaskServiceAdapter(
       return result;
     },
 
+    async previewArchivedTaskDeletions({ tasks }) {
+      if (!tasks.length) return { results: [] };
+      const batchPreview = options.tcodeAgentService.previewSessionDeletions;
+      if (batchPreview) {
+        const archived = await Promise.all(tasks.map((task) => taskIndexRepo.isTaskArchived(task)));
+        const { results } = await batchPreview({
+          items: tasks.map((task) => ({
+            sessionId: task.taskId,
+            workspace: normalizeWorkspaceParams(task),
+          })),
+        });
+        // 与单项预检相同：未归档且不在删除中/已完成续删的项阻断；错误项原样保留并维持顺序。
+        return {
+          results: results.map((result, index) =>
+            "preview" in result &&
+            !archived[index] &&
+            !result.preview.completed &&
+            !result.preview.incomplete
+              ? {
+                  preview: {
+                    ...result.preview,
+                    blockedReason: "not-archived" as const,
+                  },
+                }
+              : result,
+          ),
+        };
+      }
+
+      // 旧注入实现只有单项预检时保持原有逐项路径与错误包装。
+      const preview = options.tcodeAgentService.previewSessionDeletion;
+      if (!preview) throw new Error("session-data.unavailable");
+      const results = await Promise.all(
+        tasks.map(async (task) => {
+          try {
+            const archived = await taskIndexRepo.isTaskArchived(task);
+            const result = await preview({
+              sessionId: task.taskId,
+              workspace: normalizeWorkspaceParams(task),
+            });
+            return {
+              preview:
+                !archived && !result.completed && !result.incomplete
+                  ? { ...result, blockedReason: "not-archived" as const }
+                  : result,
+            };
+          } catch (error) {
+            return {
+              error: {
+                code: (error instanceof Error && error.message) || "session-data.unavailable",
+              },
+            };
+          }
+        }),
+      );
+      return { results };
+    },
+
     async permanentlyDeleteArchivedTask(params) {
       const execute = options.tcodeAgentService.executeSessionDeletion;
       if (!execute) throw new Error("session-data.unavailable");
@@ -3653,11 +3712,16 @@ function mapPromptAttachmentFromFilePart(
 
   const preview = asRecord(metadata.preview);
   const textContent = !localPath ? stringValue(preview.text) : undefined;
+  // 历史文件只保留通用 JSON 元数据。按发送协议恢复已知字段，兼容没有来源的旧快照。
+  const sourceKind = attachmentSourceKindSchema.safeParse(metadata.sourceKind).data;
+  const messageCount = nonNegativeIntegerValue(metadata.messageCount);
   return {
     kind: "file",
     filename,
     mimeType,
     sizeBytes: sizeBytes ?? 0,
+    ...(sourceKind ? { sourceKind } : {}),
+    ...(messageCount !== undefined ? { messageCount } : {}),
     ...(dataBase64 ? { dataBase64 } : {}),
     ...(textContent !== undefined ? { textContent } : {}),
     ...(localPath ? { localPath } : {}),

@@ -22,6 +22,8 @@ export interface WindowRemoteConnectionCloseEvent {
 
 export interface WindowRemoteConnectionHandle<TServices, TCapabilities = never> {
   services: TServices;
+  /** 只随本次物理连接转给所属逻辑会话，不复用上一次连接的能力。 */
+  readonly userConfigSync?: true;
   capabilities?: TCapabilities;
   dispose(): void | Promise<void>;
   onDidClose?(listener: (event: WindowRemoteConnectionCloseEvent) => void): { dispose(): void };
@@ -149,6 +151,12 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
     request: WindowRemoteConnectionConnectRequest,
   ) => Promise<WindowRemoteConnectionHandle<TServices, TCapabilities>>;
   createId: () => string;
+  /** 物理连接可用时调用，并在完成前阻止 logical connect 进入 ready。 */
+  onConnectionReady?: (connection: {
+    target: RemoteTarget;
+    services: TServices;
+  }) => void | Promise<void>;
+  onConnectionsChanged?: () => void;
   onSessionClosed?: (event: WindowRemoteConnectionCloseEvent & { remoteSessionId: string }) => void;
   releaseWorkspace?: (services: TServices, context: RemoteWorkspaceContext) => Promise<void>;
   onWorkspaceReleaseError?: (context: RemoteWorkspaceContext, error: unknown) => void;
@@ -167,6 +175,10 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
     }
     clearTimeout(entry.idleTimer);
     entry.idleTimer = undefined;
+  }
+
+  function notifyConnectionsChanged(): void {
+    options.onConnectionsChanged?.();
   }
 
   function hasRunningTasks(entry: ConnectionEntry<TServices, TCapabilities>): boolean {
@@ -361,6 +373,7 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
     if (entriesByKey.get(entry.key) === entry) {
       entriesByKey.delete(entry.key);
     }
+    notifyConnectionsChanged();
     entry.disposePromise = Promise.resolve(entry.handle?.dispose()).then(() => undefined);
     return entry.disposePromise;
   }
@@ -386,6 +399,7 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
       session.sourceAvailability = "offline";
       options.onSessionClosed?.({ remoteSessionId, ...event });
     }
+    notifyConnectionsChanged();
   }
 
   function createEntry(params: {
@@ -434,6 +448,13 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
           session.state = "online";
           session.sourceAvailability = "online";
         }
+        if (options.onConnectionReady) {
+          await options.onConnectionReady({
+            target: stripRemoteTargetSecrets(entry.target),
+            services: handle.services,
+          });
+        }
+        notifyConnectionsChanged();
         return handle;
       })
       .catch((error) => {
@@ -452,6 +473,7 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
           pendingSessionsByRequestId.delete(session.requestId);
         }
         entry.sessions.clear();
+        notifyConnectionsChanged();
         throw error;
       });
     entriesByKey.set(entry.key, entry);
@@ -541,6 +563,7 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
         ...(session.workspaceIdentity ? { workspaceIdentity: session.workspaceIdentity } : {}),
         generation: session.generation,
         terminalOwnerId: session.entry.terminalOwnerId,
+        ...(entry.handle?.userConfigSync ? { userConfigSync: true } : {}),
       };
     } catch (error) {
       if (sessionsById.get(remoteSessionId) === session) {
@@ -595,8 +618,11 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
         clearIdleTimer(session.entry);
       } else if (session.entry.handle) {
         void disposeEntry(session.entry);
+      } else {
+        notifyConnectionsChanged();
       }
     }
+    notifyConnectionsChanged();
   }
 
   function bindWorkspaceContext(params: {
@@ -785,8 +811,33 @@ export function createWindowRemoteConnectionRegistry<TServices, TCapabilities = 
       }
       sessionsById.clear();
       pendingSessionsByRequestId.clear();
+      notifyConnectionsChanged();
       disposePromise = Promise.all(Array.from(entries, disposeEntry)).then(() => undefined);
       return disposePromise;
+    },
+    listOnlineConnections(): Array<{
+      target: RemoteTarget;
+      services: TServices;
+      capabilities?: TCapabilities;
+    }> {
+      const connections: Array<{
+        target: RemoteTarget;
+        services: TServices;
+        capabilities?: TCapabilities;
+      }> = [];
+      for (const entry of entriesByKey.values()) {
+        if (entry.disposed || entry.state !== "online" || !entry.handle) {
+          continue;
+        }
+        connections.push({
+          target: stripRemoteTargetSecrets(entry.target),
+          services: entry.handle.services,
+          ...(entry.handle.capabilities !== undefined
+            ? { capabilities: entry.handle.capabilities }
+            : {}),
+        });
+      }
+      return connections;
     },
   };
 }

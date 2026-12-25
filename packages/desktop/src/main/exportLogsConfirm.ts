@@ -23,7 +23,8 @@ export function buildExportLogsConfirmOptions(locale: Locale): MessageBoxOptions
       detail: [
         "日志包里有：",
         "· 最近会话的完整模型请求与回复原文，包括你发送的消息和系统提示词",
-        "· 任务索引等运行数据，以及运行日志和配置",
+        "· 运行日志和配置等文本记录",
+        "· 数据库、崩溃转储等非文本文件不会包含在日志包中",
         "",
         "密钥、令牌等凭据字段已替换为占位符，但对话文本不会被改写。",
         "把日志包发给他人之前，请先自行检查其中是否有不便外发的内容。",
@@ -42,7 +43,8 @@ export function buildExportLogsConfirmOptions(locale: Locale): MessageBoxOptions
     detail: [
       "The log package includes:",
       "· The full model requests and responses of recent sessions, including your messages and system prompts",
-      "· Task index and other runtime data, plus runtime logs and configuration",
+      "· Runtime logs and configuration text files",
+      "· Non-text files such as databases and crash dumps are excluded",
       "",
       "Credential fields such as keys and tokens are replaced with a placeholder, but conversation text is not rewritten.",
       "Check the package for anything you should not share before sending it to others.",

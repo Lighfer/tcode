@@ -1,4 +1,4 @@
-import type { Event } from "@tcode/rpc";
+import { isProxyMethodNotFoundError, type Event } from "@tcode/rpc";
 import { ServiceChannels } from "@tcode/shared";
 import type { TCodeTaskMeta } from "@tcode/shared";
 import type {
@@ -15,7 +15,10 @@ import type {
   WindowHostTaskAddress,
 } from "@tcode/shared/tcode-protocol-v4";
 import { createServiceDescriptor } from "../descriptors.js";
-import type { TCodeArchivedTaskDeletionResult } from "#src/session/tcodeTaskService.js";
+import type {
+  TCodeArchivedTaskDeletionPreviewBatchResult,
+  TCodeArchivedTaskDeletionResult,
+} from "#src/session/tcodeTaskService.js";
 import type {
   TCodeTaskListItem,
   TCodeTaskListQuery,
@@ -56,6 +59,12 @@ export interface WindowHostTasksRemovedSignal {
   permanentlyDeleted?: boolean;
 }
 
+/** 桌面侧栏项目的显示顺序键，与侧栏偏好的 (hostId, projectId) 相同。 */
+export interface ProjectDisplayOrderKey {
+  hostId: string;
+  projectId: string;
+}
+
 /**
  * 窗口级 Controller 服务只承载列表投影与跨 source 路由。
  * conversation/file/git/terminal 仍由 attachment 对应的 scoped facade 提供。
@@ -64,6 +73,10 @@ export interface IWindowControllerService {
   previewArchivedTaskDeletion(params: {
     address: WindowHostTaskAddress;
   }): Promise<V4SessionDeletionPreview>;
+  /** 一批地址的预检，结果按顺序；按原 source 分组，每组一次批量 RPC，单项失败只记在该项。 */
+  previewArchivedTaskDeletions(params: {
+    addresses: WindowHostTaskAddress[];
+  }): Promise<TCodeArchivedTaskDeletionPreviewBatchResult>;
   permanentlyDeleteArchivedTask(params: {
     address: WindowHostTaskAddress;
     revision: string;
@@ -85,6 +98,15 @@ export interface IWindowControllerService {
   unsubscribeControllerV4(params: ControllerUnsubscribeParams): Promise<void>;
   onDynamicControllerFrame(): Event<WindowHostControllerFrame>;
   onDynamicTasksRemovedSignal(): Event<WindowHostTasksRemovedSignal>;
+  /**
+   * 桌面 renderer 上报侧栏实际显示的项目顺序（置顶区在前），只供手机项目树投影使用。
+   * 只有桌面 attachment 生效，手机 attachment 调用为空操作；不写 Host 的 projects.position。
+   */
+  setProjectDisplayOrder(params: { order: ProjectDisplayOrderKey[] }): Promise<void>;
+}
+
+export function isArchivedTaskDeletionBatchUnsupported(error: unknown): boolean {
+  return isProxyMethodNotFoundError(error, "previewArchivedTaskDeletions");
 }
 
 export const IWindowControllerService = createServiceDescriptor<IWindowControllerService>(

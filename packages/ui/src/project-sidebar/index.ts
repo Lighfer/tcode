@@ -1,4 +1,5 @@
 export { ProjectDirectoryProvider, useProjectDirectory } from "./ProjectDirectoryProvider.js";
+export { useTaskRevealDirectory } from "./task-reveal.js";
 export type * from "./contract.js";
 export {
   resolveProjectDraftScope,

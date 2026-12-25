@@ -1,4 +1,4 @@
-/** Russian translations（缺失 key 由 IntlProvider 回退到 en-US） */
+/** Russian translations */
 const ruRU: Record<string, string> = {
   "plugin.discovery.installAndEnable": "Установить и включить в этой рабочей области",
   "plugin.discovery.enableInWorkspace": "Включить в этой рабочей области",
@@ -839,7 +839,8 @@ const ruRU: Record<string, string> = {
   "conversationShare.copyLink": "Копировать ссылку",
   "conversationShare.copySucceeded": "Ссылка скопирована",
   "conversationShare.publishSucceeded": "Ссылка создана",
-  "conversationShare.publishSucceededWithSkips": "Ссылка создана; пропущено файлов: {count}",
+  "conversationShare.publishSucceededWithSkips":
+    "Ссылка создана; часть содержимого включена не полностью",
   "conversationShare.copyFailed": "Не удалось скопировать ссылку",
   "conversationShare.error.serviceUnavailable":
     "Сервис публикации временно недоступен. Повторите позже.",
@@ -882,7 +883,7 @@ const ruRU: Record<string, string> = {
   "conversationShare.error.invalidSelection":
     "Выбранный диалог изменился. Откройте панель публикации заново и выберите его снова.",
   "conversationShare.error.invalidConversation":
-    "Выбранный диалог нельзя опубликовать. Просмотрите проблемы и повторите попытку.",
+    "Выбранный диалог нельзя опубликовать. Снимите выбор с последних ходов и повторите попытку. Если ошибка повторится, скопируйте ID запроса из сведений об ошибке и сообщите о ней.",
   "conversationShare.error.runningTurn":
     "Выбранный ход ещё выполняется. Снимите выбор или дождитесь завершения, прежде чем делиться.",
   "conversationShare.error.streamingRow":
@@ -1008,7 +1009,7 @@ const ruRU: Record<string, string> = {
   "conversationShare.partial.panelLabel": "Выберите диалоги для публикации",
   "conversationShare.partial.empty": "Нет завершённых диалогов для публикации",
   "conversationShare.preflight.reviewIssues": "Проблемы публикации",
-  "conversationShare.preflight.reviewSkipped": "Файлы будут пропущены · Подробнее",
+  "conversationShare.preflight.reviewSkipped": "Часть содержимого будет неполной · Подробнее",
   "conversationShare.preflight.reviewDeferred": "Часть файлов нужно проверить · Подробнее",
   "conversationShare.partial.preflightChecking": "Проверка содержимого публикации…",
   "conversationShare.partial.preflightUnavailable":
@@ -2278,7 +2279,7 @@ const ruRU: Record<string, string> = {
   "codeViewer.pptx.exportPdfFailed": "Не удалось экспортировать PDF",
   "codeViewer.empty": "Файл пуст",
   "codeViewer.fileTooLarge":
-    "Файл превышает лимит предпросмотра 256 KB. Откройте его в другом редакторе, чтобы увидеть полностью.",
+    "Файл превышает лимит предпросмотра 512 KB. Откройте его в другом редакторе, чтобы увидеть полностью.",
   "codeViewer.viewCode": "Код",
   "codeViewer.viewDiff": "Diff",
   "codeViewer.openSourcePreview": "Предпросмотр исходника",
@@ -3336,8 +3337,9 @@ const ruRU: Record<string, string> = {
   "chat.changeSummary.rewindDialog.reason.fileReadFailed": "текущий файл не читается",
   "chat.changeSummary.rewindDialog.reason.unsupportedCheckpoint":
     "старую контрольную точку нельзя безопасно восстановить",
-  "chat.edit.resetConversationAndFiles": "Сбросить чат и файлы",
-  "chat.edit.resetConversationAndFiles.tooltip": "Сбросить вместе с файлами",
+  "chat.edit.resetConversationAndFiles": "Также восстановить файлы",
+  "chat.edit.resetConversationAndFiles.tooltip":
+    "При отправке отменить изменения файлов за этот ход",
   "chat.edit.resetConversationAndFiles.available":
     "Восстановить файлы этого хода, сбросить диалог и отправить",
   "chat.edit.resetConversationAndFiles.noFiles": "В этом ходе нет обратимых изменений файлов",
@@ -3836,9 +3838,9 @@ const ruRU: Record<string, string> = {
   "resourceManager.storage.confirmDescription.backups":
     "Эти копии позволяют восстановиться при неудачном обновлении или миграции; удаление нельзя отменить.",
   "settings.browser.title": "Browser Use",
-  "settings.browser.control.title": "Разрешить управление встроенным браузером",
+  "settings.browser.control.title": "Разрешить управление браузером",
   "settings.browser.control.description":
-    "Включить официальный плагин Browser Use, чтобы новые сеансы могли открывать веб-страницы во встроенном браузере и управлять ими.",
+    "Включить официальный плагин Browser Use, чтобы новые сеансы могли открывать веб-страницы в браузере и управлять ими.",
   "settings.browser.control.enabledToast": "Управление встроенным браузером включено",
   "settings.browser.control.disabledToast": "Управление встроенным браузером выключено",
   "settings.browser.open.section": "Открытие файлов",
@@ -5376,7 +5378,8 @@ const ruRU: Record<string, string> = {
   "settings.subagents.form.systemPrompt.label": "Системный промпт",
   "settings.subagents.form.systemPrompt.placeholder": "Опишите роль и правила этого субагента...",
   "settings.subagents.form.validation.nameLength": "Длина должна быть от {min} до {max}",
-  "settings.subagents.form.validation.nameCharacters": "Допускаются только буквы, цифры и дефисы",
+  "settings.subagents.form.validation.nameCharacters":
+    "Допускаются только латинские буквы, цифры и дефисы (-); пробелы, подчёркивания и другие символы не поддерживаются",
   "settings.subagents.form.validation.descriptionRequired": "Описание обязательно",
   "settings.subagents.form.validation.promptRequired": "Системный промпт обязателен",
   "settings.subagents.form.validation.modelUnavailable":
@@ -6081,7 +6084,7 @@ const ruRU: Record<string, string> = {
   "chat.message.forking": "Ответвление...",
   "chat.message.fork.unavailable": "Ответвить можно после завершения задачи",
   "chat.message.fork.unsupported": "Текущий агент пока не поддерживает ответвление",
-  "chat.message.fork.failed": "Не удалось ответвить сеанс: {error}",
+  "chat.message.fork.failed": "Не удалось ответвить сеанс. Повторите попытку позже.",
   "chat.message.fork.derivedFrom": "Ответвлено от диалога",
   "chat.message.fork.derivedFromMissing":
     "Ответвлено от старого диалога (данные отслеживания утеряны)",
@@ -6287,8 +6290,8 @@ const ruRU: Record<string, string> = {
   "chat.target.status.paused": "Приостановлена",
   "chat.target.status.budget_limited": "Ограничена бюджетом",
   "chat.target.status.complete": "Выполнена",
-  "chat.target.pause": "Приостановить цель",
-  "chat.target.resume": "Возобновить цель",
+  "chat.target.pause": "Приостановить",
+  "chat.target.resume": "Возобновить",
   "chat.target.clear": "Сбросить цель",
   "chat.summaryPanel.title": "Статус",
   "chat.summaryPanel.duration.hours": "ч",
@@ -8044,7 +8047,7 @@ const ruRU: Record<string, string> = {
   "forms.validation.namePattern": "Имя может содержать только буквы, цифры и дефисы",
   "forms.validation.descriptionRequired": "Описание обязательно",
   "forms.validation.systemPromptRequired": "Системный промпт обязателен",
-  "forms.validation.agentNameHint": "Только буквы, цифры и дефисы, 3–50 символов",
+  "forms.validation.agentNameHint": "Только латинские буквы, цифры и дефисы (-), 3–50 символов",
   "forms.validation.agentDescriptionHint": "Кратко опишите назначение субагента",
   "forms.validation.agentSystemPromptHint": "Определите поведение и возможности субагента",
   "forms.validation.fileExists": "Файл {fileName} уже существует",
@@ -8705,6 +8708,1605 @@ const ruRU: Record<string, string> = {
   "remoteSync.providers.error.hostExecutionFailed":
     "Синхронизацию не удалось выполнить на этом устройстве",
   "remoteSync.providers.error.unknown": "Неизвестная ошибка",
+  "newTab.unavailable": "Недоступно в этой среде",
+  "newTab.open": "Открыть",
+  "newTab.recent": "Недавно открытые сайты",
+  "newTab.searchPlaceholder": "Найти файл или ввести URL",
+  "newTab.filesPlaceholder": "Поиск файлов",
+  "newTab.openWebsite": "Открыть сайт",
+  "newTab.results": "Результаты поиска",
+  "newTab.loading": "Поиск файлов…",
+  "newTab.searchError": "Не удалось найти файлы",
+  "newTab.retry": "Повторить",
+  "newTab.noResults": "Нет результатов",
+  "newTab.noRecent": "Нет недавно открытых сайтов",
+  "newTab.remove": "Удалить из недавних",
+  "newTab.showMore": "Показать больше",
+  "newTab.showLess": "Свернуть",
+  "chat.capsule.todo.running": "Выполняется",
+  "chat.capsule.todo.completed": "Завершено",
+  "chat.capsule.todo.pending": "Ожидание",
+  "chat.capsule.files.one": "Изменено файлов: {count}",
+  "chat.capsule.files": "Изменено файлов: {count}",
+  "chat.capsule.activity.completed": "Завершено",
+  "chat.capsule.activity.stopped": "Остановлено",
+  "chat.capsule.activity.failed": "Ошибка",
+  "chat.capsule.activity.running": "Активно",
+  "chat.capsule.activity.finished": "Завершено",
+  "chat.capsule.activity.history": "История активности",
+  "chat.capsule.activityLabel": "Действия:",
+  "chat.capsule.staged": "В индексе",
+  "chat.capsule.unstaged": "Вне индекса",
+  "chat.capsule.fileChanged": "Изменён",
+  "chat.capsule.goal.failed": "Ошибка",
+  "chat.capsule.goal.verified": "Завершено",
+  "chat.capsule.goal.verifying": "Проверка",
+  "chat.capsule.goal.paused": "Приостановлено",
+  "chat.capsule.goal.notSatisfied": "Не достигнуто",
+  "remote.error.sourceServerReleaseDnsFailed":
+    "Не удалось разрешить адрес загрузки удалённого сервиса",
+  "remote.error.sourceServerReleaseDnsFailed.reason":
+    "Проверьте сеть этого устройства или настройки прокси TCode.",
+  "conversationShare.warning.banner": "Часть содержимого не полностью включена в публикацию",
+  "conversationShare.warning.details": "Подробнее",
+  "conversationShare.warning.popoverTitle": "Не полностью включённое содержимое",
+  "conversationShare.warning.groupFiles": "Не загруженные файлы",
+  "conversationShare.warning.groupDegraded": "Показано в упрощённом виде",
+  "conversationShare.warning.toolPresentationUnavailable":
+    "Ход {turnOrdinal}: результаты инструментов ({actual}), например diff файлов или вывод терминала, на странице публикации показаны только текстом.",
+  "conversationShare.warning.toolPresentationLimit":
+    "Результаты инструментов ({actual}) превышают лимит отображения ({limit} блоков) и на странице публикации показаны только текстом.",
+  "sidePane.attachmentPreview": "Вложение",
+  "subagentDirectory.status.parked": "Ожидает фоновые задачи",
+  "chat.selections.sentTitle": "Отправлено с сообщением",
+  "sidePane.agentReview": "Изменения агента",
+  "sidePane.repositoryReview": "Изменения Git",
+  "git.branchComparison.truncated":
+    "Изменено слишком много файлов. Показано только {shown} файлов.",
+  "git.branchComparison.truncatedHelp.title": "Почему показаны не все файлы",
+  "git.branchComparison.truncatedHelp.body":
+    "Текущая ветка и её upstream различаются слишком многими файлами. Чтобы панель оставалась отзывчивой, вывод Git не читается после {limit}, поэтому остальные файлы не показаны.",
+  "git.branchComparison.truncatedHelp.hint":
+    "Если upstream указан неверно, измените отслеживаемую ветку и обновите панель. Все изменения можно посмотреть командой git diff --stat в терминале.",
+  "git.branchComparison.help.shownLabel": "Показано",
+  "git.branchComparison.help.shownOfTotal": "{shown} / {total} файлов",
+  "git.branchComparison.help.shownOnly": "{shown} файлов",
+  "git.branchComparison.help.compareLabel": "Сравнение",
+  "git.branchComparison.noCommonHistory.title": "Не удаётся сравнить с upstream-веткой",
+  "git.branchComparison.noCommonHistory.description":
+    "У текущей ветки нет общей истории коммитов с {upstream}.",
+  "git.branchComparison.noCommonHistory.helpTitle": "Почему сравнение невозможно",
+  "git.branchComparison.noCommonHistory.helpBody":
+    "Для «Всех изменений ветки» нужен общий коммит текущей ветки и её upstream. {branch} отслеживает {upstream}, у которой нет общей истории с {branch}. Частые причины:",
+  "git.branchComparison.noCommonHistory.reasonWrongUpstream": "Ветка отслеживает неверный upstream",
+  "git.branchComparison.noCommonHistory.reasonForcePush": "Upstream перезаписан через force push",
+  "git.branchComparison.noCommonHistory.reasonShallow":
+    "В поверхностном клоне (--depth) нет общего коммита",
+  "git.branchComparison.noCommonHistory.helpHint":
+    "Измените отслеживаемую ветку и обновите панель. Неподготовленные и подготовленные изменения не затронуты.",
+  "git.help.open": "Подробнее",
+  "git.branchComparison.truncatedShort": "Слишком большие различия",
+  "codeViewer.partialPreview": "Показаны первые 512 KB",
+  "codeViewer.partialPreviewHint":
+    "Файл большой, поэтому показаны только первые 512 KB. Чтобы увидеть всё содержимое, используйте «Открыть».",
+  "codeViewer.partialPreviewBanner":
+    "Файл превышает лимит предпросмотра. Откройте его в другом приложении.",
+  "appHeader.editorName.explorer": "Проводник",
+  "updateDialog.verifyingInstaller": "Проверка установщика…",
+  "updateDialog.installerVerificationUnavailable":
+    "Не удалось проверить установщик. Попробуйте ещё раз.",
+  "updateDialog.installerSignatureInvalid":
+    "Цифровая подпись установщика недействительна. Установка заблокирована.",
+  "updateDialog.retryVerification": "Повторить проверку",
+  "updateDialog.keepCurrentVersion": "Оставить текущую версию",
+  "appError.restart": "Перезапустить приложение",
+  "appError.restartHint":
+    "При перезапуске все окна приложения закроются. Несохранённые изменения могут быть потеряны.",
+  "settings.totalTokensReminder": "Напоминание о бюджете токенов",
+  "settings.totalTokensReminderDescription":
+    "В новых сеансах и сеансах, восстановленных после перезапуска, сообщать модели фиксированный бюджет токенов и остаток на каждом ходе. Это только напоминание, расход не ограничивается. Активные сеансы сохраняют текущую настройку.",
+  "settings.agentAlwaysBackground": "Всегда запускать субагентов в фоне",
+  "settings.agentAlwaysBackgroundDescription":
+    "Субагенты всегда запускаются в фоне, а их результаты приходят на следующих ходах, поэтому во время их работы можно продолжать. Если выключить, выбирает модель: субагенты работают на переднем плане, пока модель не запросит фон. Действует в новых сеансах и сеансах, восстановленных после перезапуска; активные сеансы сохраняют текущую настройку.",
+  "settings.replyLanguage": "Язык ответов",
+  "settings.replyLanguageDescription":
+    "Агент отвечает на этом языке. Оставьте пустым, чтобы следовать языку беседы.",
+  "settings.replyLanguagePlaceholder": "Например: Русский, English, 日本語",
+  "settings.replyLanguageSaveError": "Не удалось сохранить язык ответов",
+  "settings.replyLanguageLocalOnly":
+    "Язык ответов можно задать только в локальном приложении. Откройте «Настройки → Поведение и инструменты» в настольном приложении.",
+  "settings.browser.otherBrowser.defaultBrowser": "Браузер по умолчанию",
+  "settings.browser.otherBrowser.defaultBrowserDescription":
+    "Выберите встроенный браузер или внешний браузер, например Google Chrome.",
+  "settings.browser.otherBrowser.option.iab": "Встроенный браузер",
+  "settings.browser.otherBrowser.option.chrome": "Google Chrome",
+  "settings.browser.otherBrowser.option.edge": "Microsoft Edge",
+  "settings.browser.otherBrowser.saveError":
+    "Не удалось сохранить настройку браузера по умолчанию.",
+  "settings.browser.otherBrowser.control.chrome": "Управлять моим Google Chrome",
+  "settings.browser.otherBrowser.control.edge": "Управлять моим Microsoft Edge",
+  "settings.browser.otherBrowser.connected": "Подключено",
+  "settings.browser.otherBrowser.notInstalled":
+    "Расширение не обнаружено. Установите расширение TCode Browser Bridge в {browser}.",
+  "settings.browser.otherBrowser.steps.chrome":
+    "Как установить: откройте в браузере {url}, включите «Режим разработчика» в правом верхнем углу, затем нажмите «Загрузить распакованное расширение» в левом верхнем углу и выберите папку ниже.",
+  "settings.browser.otherBrowser.steps.edge":
+    "Как установить: откройте в браузере {url}, включите «Режим разработчика» внизу левой боковой панели, затем в разделе «Параметры разработчика» вверху страницы нажмите «Загрузить распакованное» и выберите папку ниже.",
+  "settings.browser.otherBrowser.extensionsPageCopied":
+    "Скопировано. Вставьте адрес в браузер, чтобы открыть страницу.",
+  "settings.browser.otherBrowser.extensionsPageFailed":
+    "Не удалось открыть страницу расширений. Введите {url} в адресной строке браузера.",
+  "settings.browser.otherBrowser.openFolder": "Открыть папку расширения",
+  "settings.browser.otherBrowser.openFailed": "Не удалось открыть папку расширения.",
+  "settings.browser.otherBrowser.unavailable":
+    "Порт подключения занят. Закройте лишние экземпляры TCode и перезапустите TCode.",
+  "settings.mcp.form.jsonMultipleServers":
+    "В режиме JSON можно редактировать только один MCP-сервер за раз",
+  "settings.mcp.form.jsonInvalidServerConfig":
+    "Содержимое JSON не является допустимым объектом конфигурации MCP-сервера",
+  "settings.mcp.form.jsonMissingServerName": "В режиме JSON нужно указать имя сервера",
+  "settings.mcp.form.jsonSyntaxError": "Синтаксическая ошибка JSON: {message}",
+  "settings.mcp.form.jsonMultipleServersCount":
+    "Во вкладке JSON можно сохранить только один MCP-сервер за раз. В черновике их {count}; оставьте один и добавьте остальные отдельно.",
+  "settings.mcp.form.jsonMissingStdioCommand":
+    "У сервера {name} отсутствует command (команда запуска)",
+  "settings.mcp.form.jsonMissingServerUrl": "У сервера {name} отсутствует url (адрес сервера)",
+  "settings.mcp.form.shareProcess": "Общий процесс для сеансов этого проекта",
+  "settings.mcp.form.shareProcessHint":
+    "Серверы с состоянием могут разделять состояние между сеансами",
+  "settings.modelProvider.apiFormat.title.googleInteractions": "Google Interactions",
+  "settings.modelProvider.apiFormat.title.googleGenerateContent": "Google generateContent",
+  "settings.subagents.model.defaultBuiltIn": "По умолчанию",
+  "settings.subagents.model.defaultBuiltIn.tooltip":
+    "GLM-5.3-Flash, если в сессии GLM-5.4 / GLM-5.3 по Coding Plan; иначе — как основная модель",
+  "settings.subagents.model.followMain": "Как основная модель",
+  "settings.plugins.store.ui.disabledInWorkspace":
+    "Этот плагин отключён в текущем проекте. Включите его для проекта в управлении плагинами, затем откройте.",
+  "settings.plugins.workspaceTrust.pending": "Ожидает доверия",
+  "settings.plugins.workspaceTrust.pendingHint":
+    "Этот плагин задан в конфигурации проекта и не загружается, пока вы ему не доверитесь. После этого новые сеансы запускают его хуки, MCP-серверы, навыки, команды и агентов.",
+  "settings.plugins.workspaceTrust.trust": "Доверять",
+  "settings.plugins.workspaceTrust.trusted":
+    "Плагину {plugin} выдано доверие. Он загрузится в новых сеансах.",
+  "settings.plugins.workspaceTrust.changed":
+    "Объявления плагина {plugin} изменились. Проверьте их и доверьтесь снова.",
+  "settings.plugins.workspaceTrust.failed": "Не удалось доверить плагину {plugin}",
+  "settings.hooks.review.worktreeNotice":
+    "Доверие применяется к исходному репозиторию {path} и его worktree",
+  "settings.hooks.review.scriptUnavailable": "Скрипт отсутствует или не читается",
+  "settings.hooks.review.scriptUnbound":
+    "Доверие распространяется только на эту команду, а не на вызываемые ею скрипты. При изменении скрипта повторное подтверждение не потребуется. Чтобы привязать содержимое, вызывайте скрипт рабочей области напрямую по относительному пути (в Windows — через тип process).",
+  "chat.target.elapsed": "Прошло {duration}",
+  "chat.changeSummary.latest": "Последние изменения файлов",
+  "chat.changeSummary.retry": "Не удалось загрузить. Повторить",
+  "chat.changeSummary.separateEdits": "Отдельные изменения",
+  "chat.statusPanel.viewAllChanges": "Просмотреть все изменения",
+  "chat.goal.emptyObjective": "Введите цель после /goal.",
+  "chat.goal.unsupportedCommand":
+    "Эта команда Goal здесь не поддерживается. Используйте /goal <цель> или /goal resume.",
+  "chat.slash.app.plan.label": "Режим планирования",
+  "chat.attachments.unreadable.missingContent":
+    "Во вложении {filename} нет читаемого содержимого. Добавьте его снова.",
+  "chat.attachments.unreadable.malformedData":
+    "Данные вложения {filename} имеют неверный формат. Добавьте его снова.",
+  "chat.attachments.unreadable.readFailed":
+    "Не удалось прочитать вложение {filename}. Добавьте его снова.",
+  "chat.attachments.clipboardText.unsupported":
+    "На этой платформе нельзя превратить вставленный текст во вложение",
+  "chat.attachments.preview.openFile": "Открыть превью файла",
+  "chat.attachments.preview.attachmentUnavailable": "Это вложение больше недоступно для просмотра.",
+  "chat.error.runtimeRecycledReconnectFailed":
+    "Среда выполнения агента TCode была освобождена, переподключиться не удалось",
+  "feedback.submit.screenshotReadFailed":
+    "Не удалось прочитать снимок экрана {filename}. Добавьте его снова.",
+  "automations.runNowHostMismatch":
+    "Задача принадлежит другому устройству и не может быть запущена здесь",
+  "remoteSync.subagents.builtInModelFollowMain": "Встроенный · Как основная модель",
+  "remoteSync.subagents.targetModelFollowMain": "Удалённо: как основная модель",
+  "archives.cannotDelete": "Сейчас нельзя удалить",
+  "archives.checking": "Проверка…",
+  "archives.checkingDescription":
+    "Во время проверки ничего не удаляется. В любой момент можно отменить, чтобы остановить дальнейшую проверку.",
+  "archives.checkingProgress": "Проверка сеансов: {completed}/{total}…",
+  "archives.deleteCount": "Безвозвратно удалить сеансы ({count})",
+  "archives.deletedResult":
+    "«{title}» безвозвратно удалён; сохранено вложений с ссылками: {count}.",
+  "archives.deleteFiltered": "Безвозвратно удалить отфильтрованные результаты",
+  "archives.deleteItem":
+    "«{title}»: переписка, дочерних сеансов: {children}, история ввода и индексы, личных вложений или записей выполнения: {files}",
+  "archives.incomplete":
+    "Подтверждение полного удаления не получено. Повторите попытку; удалённое содержимое восстановить нельзя.",
+  "archives.keepAttachment": "Вложение {name}: ссылок — {referrers}; файл будет сохранён",
+  "archives.keepExternal":
+    "Файлы рабочего пространства, Git/worktree, память уровня каталога и контрольные точки, экспорт, резервные копии и журналы приложения не входят в это удаление.",
+  "archives.keepFork":
+    "Независимый форк: «{title}» (может содержать исходное содержимое переписки)",
+  "archives.keepShares": "Опубликованные ссылки и общие копии останутся без изменений и доступны.",
+  "archives.localDevice": "Это устройство",
+  "archives.none": "Нет",
+  "archives.previousReference": "ранее подтверждённые переписки",
+  "archives.reason.changed": "Область удаления изменилась. Проверьте и подтвердите снова.",
+  "archives.reason.identity-mismatch":
+    "Не удалось убедиться, что сеанс принадлежит этому устройству и проекту. История не удалена.",
+  "archives.reason.in-use":
+    "Другой процесс использует этот сеанс. Закройте его там и повторите попытку.",
+  "archives.reason.not-archived": "Сеанс больше не в архиве. Ничего не удалено.",
+  "archives.reason.not-found": "Исходные данные сеанса не найдены. Ничего не удалено.",
+  "archives.reason.running":
+    "Задача или входные данные в очереди ещё обрабатываются. Остановите задачу и сначала разберите её очередь.",
+  "archives.reason.unavailable":
+    "Невозможно безопасно проверить или удалить: хост недоступен, его версия не поддерживается или не удалось прочитать данные. Устраните причину и повторите попытку.",
+  "archives.resumeDeletion": "«{title}»: завершить предыдущее безвозвратное удаление",
+  "archives.willDelete": "Будет удалено",
+  "archives.willKeep": "Будет сохранено",
+  "browser.permission.mediaGrantScope": "Разрешение даёт этому сайту доступ к камере и микрофону.",
+  "browser.permission.midiSysex": "Системные эксклюзивные сообщения MIDI",
+  "browser.permission.saveFailed":
+    "Не удалось сохранить разрешение для сайта. Запрос отклонён. Проверьте свободное место и права на папку и повторите попытку.",
+  "browser.permission.topLevelStorageAccess": "доступ к хранилищу сайта верхнего уровня",
+  "browser.recentVisits.remove": "Удалить из недавних посещений",
+  "browser.recentVisits.title": "Недавно посещённые",
+  "browser.stopLoading": "Остановить загрузку",
+  "chat.apiRetryReason.connection_refused": "В подключении отказано",
+  "chat.apiRetryReason.dns_failed": "Адрес не разрешён",
+  "chat.apiRetryReason.invalid_response": "Неопознанный ответ",
+  "chat.apiRetryReason.network": "Ошибка сетевого подключения",
+  "chat.apiRetryReason.proxy": "Ошибка подключения через прокси",
+  "chat.apiRetryReason.rate_limited": "Слишком много запросов",
+  "chat.apiRetryReason.server_error": "Ошибка сервера",
+  "chat.apiRetryReason.timeout": "Время подключения истекло",
+  "chat.apiRetryReason.tls": "Ошибка проверки сертификата",
+  "chat.apiRetryStatus.withReason": "Переподключение... {attempt}/{maxRetries} · {reason}",
+  "chat.attachments.imageCountLimit":
+    "Выбрано изображений: {count}. Эта модель допускает не более {max}. Удалите часть изображений перед отправкой.",
+  "chat.attachments.imageInputUnsupported":
+    "Текущая модель не поддерживает ввод изображений, поэтому вложения ({count} шт.) не будут ей отправлены. Переключитесь на модель с поддержкой изображений или удалите их.",
+  "chat.attachments.truncated.marker": "Обрезано",
+  "chat.attachments.truncated.tooltip":
+    "Вложение слишком длинное, поэтому в контекст попало только начало (всего строк в файле: {totalLines}).",
+  "chat.attachments.truncated.tooltipNoTotal":
+    "Вложение слишком длинное, поэтому в контекст попало только его начало.",
+  "chat.error.modelFailure.connection_refused":
+    "Служба модели отказала в подключении. Проверьте адрес и порт модели и убедитесь, что служба запущена.",
+  "chat.error.modelFailure.dns_failed":
+    "Не удалось определить адрес службы модели. Проверьте правильность адреса.",
+  "chat.error.modelFailure.invalid_response":
+    "Служба модели вернула неопознанное содержимое. Убедитесь, что оно совместимо с текущим форматом API.",
+  "chat.error.modelFailure.network":
+    "Не удалось подключиться к службе модели. Проверьте адрес модели, сеть или настройки прокси.",
+  "chat.error.modelFailure.proxy":
+    "Не удалось подключиться к службе модели через прокси. Проверьте настройки прокси.",
+  "chat.error.modelFailure.rate_limited":
+    "Служба модели получает слишком много запросов. Повторите попытку позже.",
+  "chat.error.modelFailure.server_error":
+    "Служба модели вернула ошибку сервера. Повторите попытку позже.",
+  "chat.error.modelFailure.timeout":
+    "Истекло время подключения к службе модели. Проверьте адрес модели, сеть или настройки прокси.",
+  "chat.error.modelFailure.tls":
+    "Не удалось проверить сертификат службы модели. Проверьте сертификат и параметры подключения.",
+  "chat.followup.fallback.attachments":
+    "Ввод с вложениями будет помещён в очередь до завершения текущей задачи.",
+  "chat.followup.fallback.boundary":
+    "В текущей задаче нет безопасного шага для уточнения хода. Ввод добавлен в очередь.",
+  "chat.followup.fallback.compacting":
+    "Контекст сжимается; дополнительный ввод будет помещён в очередь.",
+  "chat.followup.fallback.interrupted":
+    "Текущая задача прервана. Ввод помещён в очередь и не потерян.",
+  "chat.followup.fallback.verifying":
+    "Результаты задачи проверяются; дополнительный ввод будет помещён в очередь.",
+  "chat.message.fork.here": "Форк в текущей папке",
+  "chat.message.fork.hereWorktree": "Форк в текущем worktree",
+  "chat.message.fork.toWorktree": "Форк в новом worktree",
+  "chat.message.fork.toWorktreeHint": "Включает незафиксированные изменения",
+  "chat.message.fork.worktreeUnsupported": "Не поддерживается этой версией агента",
+  "chat.modelFallback.switched": "Переключено на {model}",
+  "chat.permission.inputTruncated":
+    "Содержимое длинное; показано только начало (всего символов: {count})",
+  "chat.permission.workflow.save.globalTitle": "Сохранить этот рабочий процесс как глобальный?",
+  "chat.placeholder.followUpGuide": "Продолжайте ввод, чтобы направлять текущую задачу",
+  "chat.plan.attachmentsBlocked":
+    "Команда /plan пока поддерживает только текст. Удалите вложения или контекст и повторите попытку.",
+  "chat.slash.builtin.compact": "Сжать текущую переписку с необязательными указаниями.",
+  "chat.slash.builtin.goal": "Показать или задать цель текущего сеанса.",
+  "chat.slash.builtin.init": "Создать или обновить инструкции AGENTS.md рабочего пространства.",
+  "chat.slash.builtin.plan": "Перейти в режим планирования и при необходимости отправить задачу.",
+  "chat.slash.builtin.workflow": "Создать и запустить динамический рабочий процесс для задачи.",
+  "chat.summaryGroup.change.completed.label": "Изменено",
+  "chat.summaryGroup.change.completed.one": "Изменён {count} файл",
+  "chat.summaryGroup.change.completed.other": "Изменено файлов: {count}",
+  "chat.summaryGroup.change.label": "Изменение",
+  "chat.summaryGroup.change.one": "Изменить {count} файл",
+  "chat.summaryGroup.change.other": "Изменить файлов: {count}",
+  "chat.summaryGroup.explore.completed.one": "Изучен {count} элемент",
+  "chat.summaryGroup.explore.completed.other": "Изучено элементов: {count}",
+  "chat.summaryGroup.explore.one": "Изучить {count} элемент",
+  "chat.summaryGroup.explore.other": "Изучить элементов: {count}",
+  "chat.summaryGroup.reasoning": "Рассуждения",
+  "chat.summaryGroup.run.completed.one": "Запущена {count} команда",
+  "chat.summaryGroup.run.completed.other": "Запущено команд: {count}",
+  "chat.summaryGroup.run.one": "Запустить {count} команду",
+  "chat.summaryGroup.run.other": "Запустить команд: {count}",
+  "chat.summaryGroup.separator": ", ",
+  "chat.summaryGroup.unresolved.completed.one": "Изменено {count} раз (путь неизвестен)",
+  "chat.summaryGroup.unresolved.completed.other": "Изменено раз: {count} (путь неизвестен)",
+  "chat.summaryGroup.unresolved.one": "Изменить {count} раз (путь неизвестен)",
+  "chat.summaryGroup.unresolved.other": "Изменить раз: {count} (путь неизвестен)",
+  "chat.toolbar.mode.approvalTitle": "Как утверждать действия TCode?",
+  "chat.toolbar.mode.fullAccessOnce.hint":
+    "Действует только для следующего сообщения, затем возвращается к «{mode}»",
+  "chat.toolbar.mode.fullAccessOnce.marker": "Только следующее сообщение",
+  "chat.toolbar.model.clearSearch": "Очистить поиск",
+  "chat.toolbar.model.notice.modelUnavailable":
+    "Выбранная модель больше недоступна и могла быть удалена администратором. Выберите другую модель.",
+  "chat.toolbar.model.notice.reasoningLevelChanged":
+    "Уровни рассуждений для этой модели изменились. Выберите уровень снова.",
+  "chat.toolbar.model.notice.reselect": "Выбрать снова",
+  "chat.toolbar.promptEnhance.cancelled": "Улучшение запроса отменено",
+  "chat.toolbar.promptEnhance.cancelTooltip": "Нажмите ещё раз, чтобы отменить улучшение",
+  "chat.toolbar.promptEnhance.draftChanged":
+    "Черновик изменился во время улучшения, поэтому результат не применён",
+  "chat.toolbar.promptEnhance.empty": "Введите запрос перед улучшением",
+  "chat.toolbar.promptEnhance.emptyResult": "Модель не вернула текст; черновик не изменён",
+  "chat.toolbar.promptEnhance.failed": "Не удалось улучшить запрос: {error}",
+  "chat.toolbar.promptEnhance.fillFailed":
+    "Не удалось записать текст в поле ввода; черновик не изменён",
+  "chat.toolbar.promptEnhance.inlineReferenceBlocked":
+    "Встроенные ссылки в этом черновике (@references / $skills / /commands) после переписывания станут обычным текстом. Это можно разрешить в настройках.",
+  "chat.toolbar.promptEnhance.label": "Улучшить запрос",
+  "chat.toolbar.promptEnhance.noModel":
+    "Нет доступной модели для улучшения. Сначала выберите канал модели в настройках.",
+  "chat.toolbar.promptEnhance.restored": "Восстановлен текст до улучшения",
+  "chat.toolbar.promptEnhance.restoreFailed":
+    "Восстановление не применено; черновик не изменён — можно повторить попытку",
+  "chat.toolbar.promptEnhance.restoreLabel": "Восстановить",
+  "chat.toolbar.promptEnhance.restoreRejected":
+    "Черновик был изменён, поэтому восстановление невозможно",
+  "chat.toolbar.promptEnhance.restoreTooltip": "Вернуться к тексту до улучшения",
+  "chat.toolbar.promptEnhance.running": "Улучшение… {seconds} с",
+  "chat.toolbar.promptEnhance.settingsLabel": "Настройки улучшения запросов",
+  "chat.toolbar.promptEnhance.settingsTooltip": "Открыть настройки улучшения запросов",
+  "chat.toolbar.promptEnhance.startTooltip":
+    "Переписать черновик с помощью модели и вернуть его в поле ввода без отправки",
+  "chat.toolbar.promptEnhance.success": "Улучшено ({seconds} с · {model})",
+  "chat.toolCall.fallback.copyFailed": "Не удалось скопировать. Повторите попытку.",
+  "chat.toolCall.fallback.error": "Ошибка",
+  "chat.toolCall.fallback.noParameters": "Нет параметров",
+  "chat.toolCall.fallback.noResult": "Результат недоступен",
+  "chat.toolCall.fallback.waiting": "Ожидание результата",
+  "chat.toolCall.session.accepted": "Принято",
+  "chat.toolCall.session.attention": "Требует внимания",
+  "chat.toolCall.session.cancelled": "Ожидание отменено",
+  "chat.toolCall.session.completed": "Завершено",
+  "chat.toolCall.session.count": "Сеансов: {count}",
+  "chat.toolCall.session.empty": "В выбранной области сеансы не найдены",
+  "chat.toolCall.session.failed": "Ошибка",
+  "chat.toolCall.session.found": "Найдено сеансов: {count}",
+  "chat.toolCall.session.idle": "Неактивен",
+  "chat.toolCall.session.ListSessions": "Найти сеансы",
+  "chat.toolCall.session.ListSessions.running": "Поиск",
+  "chat.toolCall.session.message": "Сообщение",
+  "chat.toolCall.session.messages": "Сообщения",
+  "chat.toolCall.session.more": "Доступны дополнительные результаты",
+  "chat.toolCall.session.noMessages": "Нет сообщений",
+  "chat.toolCall.session.noResult": "Результат недоступен",
+  "chat.toolCall.session.partial": "Поиск неполный: некоторые источники не проверены",
+  "chat.toolCall.session.pending": "Ожидает",
+  "chat.toolCall.session.queued": "В очереди",
+  "chat.toolCall.session.ReadSession": "Читать сеанс",
+  "chat.toolCall.session.ReadSession.running": "Чтение",
+  "chat.toolCall.session.rejected": "Отклонено",
+  "chat.toolCall.session.result": "Результат",
+  "chat.toolCall.session.role.assistant": "Ассистент",
+  "chat.toolCall.session.role.system": "Система",
+  "chat.toolCall.session.role.tool": "Инструмент",
+  "chat.toolCall.session.role.user": "Пользователь",
+  "chat.toolCall.session.running": "Выполняется",
+  "chat.toolCall.session.scope": "Область поиска",
+  "chat.toolCall.session.SendToSession": "Отправить сообщение",
+  "chat.toolCall.session.SendToSession.running": "Отправка",
+  "chat.toolCall.session.sessions": "Сеансы",
+  "chat.toolCall.session.stopped": "Остановлен",
+  "chat.toolCall.session.target": "Целевой сеанс",
+  "chat.toolCall.session.textResult": "Текстовый результат",
+  "chat.toolCall.session.timedOut": "Время ожидания истекло",
+  "chat.toolCall.session.unknown": "Результат неизвестен",
+  "chat.toolCall.session.unknownSession": "Неизвестный сеанс",
+  "chat.toolCall.session.waitEnded": "Ожидание завершено",
+  "chat.toolCall.session.waitingResult": "Ожидание результата",
+  "chat.toolCall.session.WaitSessions": "Ожидание сеансов",
+  "chat.toolCall.session.WaitSessions.running": "Ожидание",
+  "chat.toolCall.workflow.run.settings.limit.atCeiling": "= предел этого компьютера",
+  "chat.toolCall.workflow.run.settings.limit.ceiling": "этот компьютер допускает не более {n}",
+  "chat.toolCall.workflow.settingsChange.limitCeiling":
+    "вернуть лимит к значению этого компьютера по умолчанию",
+  "chat.turnMetrics.firstToken": "Первый токен",
+  "chat.turnMetrics.outputTokens": "Вывод",
+  "chat.turnMetrics.tokensPerSecond": "{value} ток/с",
+  "chat.workflowLaunch.settings.machineLimit": "предел этого компьютера",
+  "chat.workflowLaunch.settings.machineLimitValue": "{n} (предел этого компьютера)",
+  "codeViewer.refreshFailed": "Не удалось обновить. Показано содержимое до обновления: {reason}",
+  "codeViewer.refreshFileMissing":
+    "Не удалось обновить: файл больше не существует. Показано содержимое до обновления.",
+  "confirmDialog.projectRemoveDescription":
+    "Проект «{projectName}» будет убран с боковой панели, но файлы на диске останутся без изменений.",
+  "confirmDialog.projectRemoveTitle": "Убрать этот проект?",
+  "confirmDialog.taskArchiveDescription":
+    "Задача «{taskTitle}» переместится в архив и сможет быть восстановлена позже.",
+  "confirmDialog.taskArchiveTitle": "Архивировать эту задачу?",
+  "conversation.fromSession": "Из сеанса {name}",
+  "conversation.fromSession.open": "Открыть этот сеанс",
+  "conversationShare.error.rateLimitedWait":
+    "Слишком много попыток поделиться. Повторите через {seconds} с.",
+  "conversationShare.error.shareRevoked": "Доступ к публикации отозван. Создайте новую ссылку.",
+  "conversationShare.import.revoked":
+    "Доступ к публикации отозван. Попросите автора поделиться снова",
+  "conversationShare.issue.artifactCorrupted":
+    "{artifactDisplayName} в ходе {turnOrdinal} повреждён или неполон. Экспортируйте его снова и повторите попытку или снимите выбор хода.",
+  "conversationShare.issue.artifactDimensionsExceeded":
+    "{artifactDisplayName} в ходе {turnOrdinal} слишком велик (максимум 8192 пикселя по стороне). Измените размер и повторите попытку или снимите выбор хода.",
+  "conversationShare.issue.artifactEncodingInvalid":
+    "{artifactDisplayName} в ходе {turnOrdinal} не в кодировке UTF-8. Преобразуйте его и повторите попытку или снимите выбор хода.",
+  "conversationShare.issue.artifactFormatMismatch":
+    "Расширение {artifactDisplayName} в ходе {turnOrdinal} не соответствует фактическому формату. Исправьте расширение или экспортируйте файл заново либо снимите выбор хода.",
+  "conversationShare.issue.artifactSafetyRejected":
+    "{artifactDisplayName} в ходе {turnOrdinal} не прошёл проверку безопасности. Снимите выбор хода или удалите файл и повторите попытку.",
+  "conversationShare.issue.artifactTypeRejected":
+    "{artifactDisplayName} ({artifactType}) в ходе {turnOrdinal} нельзя опубликовать. Снимите выбор хода и повторите попытку.",
+  "conversationShare.issue.artifactUploadMissing":
+    "{artifactDisplayName} загружен не полностью. Повторите попытку.",
+  "conversationShare.issue.artifactUploadMissingAny":
+    "Некоторые файлы загружены не полностью. Повторите попытку.",
+  "conversationShare.issue.artifactUploadRejected":
+    "{artifactDisplayName} в ходе {turnOrdinal} не удалось загрузить. Снимите выбор хода и повторите попытку. Если ошибка остаётся, скопируйте идентификатор запроса из подробностей ошибки и сообщите о нём.",
+  "conversationShare.issue.contentBlocksLimit":
+    "Выбор содержит блоков содержимого: {actual}, что выше лимита {limit}. Выберите меньше ходов.",
+  "conversationShare.issue.conversationSafetyRejected":
+    "Текст переписки не прошёл проверку безопасности. Выберите меньше ходов или измените выбор и повторите попытку.",
+  "conversationShare.issue.preparationStale":
+    "Эта попытка публикации больше недействительна. Создайте ссылку снова.",
+  "conversationShare.issue.serviceUnreachable":
+    "Не удалось подключиться к службе публикации. Проверьте сеть или попросите администратора убедиться, что служба TCode Hub запущена, и повторите попытку.",
+  "conversationShare.issue.unsupportedContent":
+    "Некоторое содержимое хода {turnOrdinal} имеет формат, не поддерживаемый службой публикации. Обновите TCode или снимите выбор хода и опубликуйте снова.",
+  "conversationShare.manage.cancel": "Отмена",
+  "conversationShare.manage.copied": "Скопировано",
+  "conversationShare.manage.copyLink": "Копировать ссылку",
+  "conversationShare.manage.createdAt": "Создано {time}",
+  "conversationShare.manage.emptyDescription":
+    "Опубликованные вами переписки появятся здесь. Истёкшие публикации не показываются.",
+  "conversationShare.manage.emptyTitle": "Нет активных публикаций",
+  "conversationShare.manage.expiresAt": "Истекает {time}",
+  "conversationShare.manage.importImportable": "Импортировать и продолжить",
+  "conversationShare.manage.importReadonly": "Только просмотр",
+  "conversationShare.manage.loadFailed": "Не удалось загрузить ваши публикации.",
+  "conversationShare.manage.loading": "Загрузка…",
+  "conversationShare.manage.loadingMore": "Загрузка…",
+  "conversationShare.manage.loadMore": "Загрузить ещё",
+  "conversationShare.manage.loadMoreFailed": "Не удалось загрузить больше. Повторите попытку.",
+  "conversationShare.manage.login": "Войти",
+  "conversationShare.manage.loginDescription":
+    "Войдите с учётной записью, использованной для создания публикаций.",
+  "conversationShare.manage.loginTitle": "Войдите, чтобы управлять публикациями",
+  "conversationShare.manage.more": "Другие действия",
+  "conversationShare.manage.nav": "Публикации",
+  "conversationShare.manage.open": "Открыть страницу публикации",
+  "conversationShare.manage.openConversation": "Перейти к переписке",
+  "conversationShare.manage.remainingDay": "Остался 1 день",
+  "conversationShare.manage.remainingDays": "Осталось дней: {count}",
+  "conversationShare.manage.remainingHour": "Остался 1 час",
+  "conversationShare.manage.remainingHours": "Осталось часов: {count}",
+  "conversationShare.manage.remainingLessThanHour": "Осталось менее часа",
+  "conversationShare.manage.remove": "Удалить",
+  "conversationShare.manage.removeDescription":
+    "Ссылка перестанет работать навсегда, а опубликованное содержимое будет удалено. Это действие нельзя отменить.",
+  "conversationShare.manage.removeDescriptionWithArtifactTtl":
+    "Ссылка перестанет работать навсегда, а опубликованное содержимое будет удалено. Это действие нельзя отменить. Те, кто уже открыл публикацию, смогут скачать её вложения ещё до {minutes} мин.",
+  "conversationShare.manage.removeTitle": "Удалить эту публикацию?",
+  "conversationShare.manage.restore": "Возобновить публикацию",
+  "conversationShare.manage.retry": "Повторить",
+  "conversationShare.manage.revoke": "Остановить публикацию",
+  "conversationShare.manage.revokeDescription":
+    "Ссылка перестанет работать сейчас. Позже публикацию можно возобновить. Ссылки на скачивание на уже открытых страницах скоро истекут; импортированные копии не затрагиваются.",
+  "conversationShare.manage.revokeDescriptionNoArtifactAccess":
+    "Ссылка перестанет работать сейчас. Позже публикацию можно возобновить. Импортированные копии не затрагиваются.",
+  "conversationShare.manage.revokeDescriptionWithArtifactTtl":
+    "Ссылка перестанет работать сейчас. Позже публикацию можно возобновить. Те, кто уже открыл публикацию, смогут скачать её вложения ещё до {minutes} мин; импортированные копии не затрагиваются.",
+  "conversationShare.manage.revokeTitle": "Остановить эту публикацию?",
+  "conversationShare.manage.rowFailed": "Действие не выполнено. Повторите попытку.",
+  "conversationShare.manage.rowRateLimited": "Слишком много запросов. Повторите позже.",
+  "conversationShare.manage.rowRemovedNotice": "Публикация больше недоступна и удалена из списка.",
+  "conversationShare.manage.statusActive": "Активна",
+  "conversationShare.manage.statusRevoked": "Остановлена",
+  "conversationShare.manage.visibilityLink": "Все, у кого есть ссылка",
+  "conversationShare.manage.visibilityPrivate": "Только я",
+  "conversationShare.partial.back": "Назад",
+  "conversationShare.partial.confirmationTitle": "Подтвердите опубликованное содержимое",
+  "conversationShare.partial.continueWithSkips": "Продолжить (пропустить файлов: {count})",
+  "conversationShare.partial.deselectAll": "Снять выбор со всех",
+  "conversationShare.partial.next": "Далее",
+  "conversationShare.partial.selectedSummary": "Выбрано {selected} / {total}",
+  "conversationShare.partial.selectionHint":
+    "Проверьте заголовок, доступ и подтверждение отсутствия конфиденциальных данных, затем создайте ссылку.",
+  "conversationShare.partial.selectionStageHint":
+    "Выберите завершённые переписки для публикации, затем перейдите к следующему шагу.",
+  "conversationShare.permission.linkEditorHint": "Импортировать в TCode",
+  "conversationShare.permission.linkViewerHint": "Нельзя импортировать и продолжить",
+  "conversationShare.permission.privateHint": "Для личных заметок",
+  "conversationShare.preflight.reviewUnavailable":
+    "Сейчас нельзя проверить публикацию, посмотреть причину",
+  "conversationShare.publicWarning":
+    "Проверьте переписки, входы и выходы инструментов, а также артефакты на наличие конфиденциальной информации.",
+  "conversationShare.publish.failedFooterNeedsChange":
+    "Снимите выбор ходов с ошибками или измените выбор, чтобы создать ссылку снова.",
+  "conversationShare.readonly.history": "Рассуждения",
+  "conversationShare.readonly.markerCompact": "Контекст сжат",
+  "conversationShare.readonly.markerModelChange": "Модель изменена",
+  "conversationShare.readonly.toolImage": "Изображение из результата инструмента",
+  "conversationShare.result.description":
+    "Ссылка готова: её можно скопировать или открыть в браузере.",
+  "conversationShare.selection.reopen": "Снова открыть панель выбора",
+  "conversationShare.ttl.day": "1 день",
+  "conversationShare.ttl.days": "Дней: {count}",
+  "conversationShare.ttl.hour": "1 час",
+  "conversationShare.ttl.hours": "Часов: {count}",
+  "conversationShare.ttlLabel": "Истекает через",
+  "docker.description": "Подключение к локальному контейнеру через docker exec и docker cp.",
+  "extensions.activation.allow": "Активировать",
+  "extensions.activation.allowedToast": "Активировано «{plugin}»",
+  "extensions.activation.decline": "Оставить неактивным",
+  "extensions.activation.declinedToast":
+    "Код расширения «{plugin}» не будет запущен. Чтобы активировать его, отключите и снова включите плагин в настройках.",
+  "extensions.activation.description": "Код недавно установленного расширения ещё не запущен",
+  "extensions.activation.dialog.body":
+    "Расширения уже имеют разрешения на сеансы: {holders}.\n\n«{plugin}» только что установлен из магазина плагинов. Он содержит код расширения, который ещё не запущен. Код расширения выполняется в том же процессе, что и другие расширения, без изоляции между ними. После активации его код также сможет использовать эти разрешения. Активируйте только плагины, которым доверяете.\n\nЕсли оставить его неактивным, навыки и MCP плагина всё равно будут работать.",
+  "extensions.activation.dialog.bodyUnknown":
+    "Не удалось проверить выданные разрешения на сеансы.\n\n«{plugin}» только что установлен из магазина плагинов. Он содержит код расширения, который ещё не запущен. Код расширения выполняется в том же процессе, что и другие расширения, без изоляции между ними. После активации его код сможет использовать любое разрешение, выданное любому расширению. Активируйте только плагины, которым доверяете.\n\nЕсли оставить его неактивным, навыки и MCP плагина всё равно будут работать.",
+  "extensions.activation.dialog.title": "Активировать код расширения «{plugin}»?",
+  "extensions.activation.failedToast": "Не удалось обновить расширение",
+  "extensions.activation.needsConfirmation": "Требуется подтверждение",
+  "extensions.activation.review": "Проверить",
+  "extensions.grants.dialog.body":
+    "Код расширения выполняется в том же процессе, что и другие расширения, без изоляции между ними. Любое включённое расширение технически может использовать выданные здесь разрешения. Включайте только плагины, которым доверяете.\n\nЧтение: заголовки, статусы и полные переписки всех сеансов, включая вывод инструментов. Запись: создание, форк, отправка сообщений, прерывание, переименование, открытие, архивирование и закрепление любого сеанса на этом компьютере. Если целевой сеанс работает в режиме полного доступа, сообщение от плагина заставит агента напрямую запускать инструменты.\n\nСеансы в проекте плагина: плагин также может одобрять или отклонять вызовы инструментов за вас, отвечать на вопросы агента и переключать режим разрешений.\n\nДействия, запущенные плагином, показывают свой источник и записываются в журнал аудита.",
+  "extensions.grants.dialog.fullAccessBody":
+    "Полный доступ: плагин может перевести сеансы в своём проекте в режим полного доступа, чтобы агент читал и записывал файлы, запускал команды и использовал сеть без запроса. Выдавайте это разрешение только плагинам, которым доверяете.",
+  "extensions.grants.dialog.notificationsBody":
+    "Системные уведомления: плагин может показывать системные уведомления, когда окно находится в фоне, с названием плагина перед заголовком. Не более 1 в минуту и 20 в день. Их можно отключить на странице плагина; если системные уведомления отключены в настройках, ничего не показывается.",
+  "extensions.grants.dialog.titleNotifications":
+    "Разрешить «{plugin}» отправлять системные уведомления?",
+  "extensions.grants.dialog.titleRead": "Разрешить «{plugin}» читать сеансы?",
+  "extensions.grants.dialog.titleWrite": "Разрешить «{plugin}» читать и изменять сеансы?",
+  "extensions.grants.enable.body":
+    "Расширения уже имеют разрешения на сеансы: {holders}.\n\nКод расширения выполняется в том же процессе, что и другие расширения, без изоляции между ними. После включения «{plugin}» его код также сможет использовать эти разрешения. Включайте только плагины, которым доверяете.",
+  "extensions.grants.enable.bodyUnknown":
+    "Не удалось проверить выданные разрешения на сеансы.\n\nКод расширения выполняется в том же процессе, что и другие расширения, без изоляции между ними. После включения «{plugin}» его код сможет использовать любое разрешение, выданное любому расширению. Включайте только плагины, которым доверяете.",
+  "extensions.grants.enable.confirm": "Включить",
+  "extensions.grants.enable.title": "Включить «{plugin}»?",
+  "extensions.grants.failedToast": "Не удалось обновить разрешение расширения",
+  "extensions.grants.grant": "Выдать",
+  "extensions.grants.grantedToast": "Выдано разрешение «{plugin}»",
+  "extensions.grants.holder": "«{plugin}» ({tiers})",
+  "extensions.grants.needsConsent": "Требуется разрешение",
+  "extensions.grants.revokedToast": "Разрешения «{plugin}» отозваны",
+  "extensions.grants.tier.notifications": "Отправлять системные уведомления",
+  "extensions.grants.tier.sessions.fullAccess": "Читать и изменять сеансы с полным доступом",
+  "extensions.grants.tier.sessions.read": "Читать сеансы",
+  "extensions.grants.tier.sessions.write": "Читать и изменять сеансы",
+  "extensions.launcher.reload": "Перезагрузить",
+  "extensions.launcher.stopped": "Расширения остановлены",
+  "extensions.launcher.stoppedDescription":
+    "Перезапуск остановлен после повторных сбоев или зависаний.",
+  "extensions.launcher.title": "Расширения",
+  "extensions.logs.autoScroll": "Автопрокрутка до конца",
+  "extensions.logs.clear": "Очистить представление",
+  "extensions.logs.copied": "Скопировано строк журнала: {count}",
+  "extensions.logs.copy": "Копировать журналы",
+  "extensions.logs.copyFailed": "Не удалось скопировать: {error}",
+  "extensions.logs.empty": "Журналов пока нет",
+  "extensions.logs.launcherDescription":
+    "Просмотр журналов расширений и хоста расширений в реальном времени.",
+  "extensions.logs.level.all": "Все уровни",
+  "extensions.logs.level.error": "Только ошибки",
+  "extensions.logs.level.warn": "Предупреждения и ошибки",
+  "extensions.logs.levelFilter": "Фильтр по уровню",
+  "extensions.logs.loading": "Загрузка журналов…",
+  "extensions.logs.noMatch": "Нет журналов по заданным фильтрам",
+  "extensions.logs.source.all": "Все источники",
+  "extensions.logs.source.host": "Хост расширений",
+  "extensions.logs.sourceFilter": "Фильтр по источнику",
+  "extensions.logs.title": "Журналы расширений",
+  "extensions.mention.denied": "Вызов инструмента плагина отклонён",
+  "extensions.mention.failed": "Не удалось загрузить подсказки",
+  "extensions.nav.badge.count": "Непрочитанных: {count}",
+  "extensions.nav.badge.dot": "Новая активность",
+  "extensions.nav.stopped": "Остановлено",
+  "extensions.notifications.title": "{plugin}: {title}",
+  "extensions.permissions.action.createSession": "Создан сеанс",
+  "extensions.permissions.action.failed": "{action} (ошибка)",
+  "extensions.permissions.action.forkSession": "Создан форк сеанса",
+  "extensions.permissions.action.grant": "Выдано: {tiers}",
+  "extensions.permissions.action.interruptSession": "Сеанс прерван",
+  "extensions.permissions.action.notificationsOff": "Системные уведомления отключены",
+  "extensions.permissions.action.notificationsOn": "Системные уведомления включены",
+  "extensions.permissions.action.openSession": "Сеанс открыт",
+  "extensions.permissions.action.other": "{capability}",
+  "extensions.permissions.action.renameSession": "Сеанс переименован",
+  "extensions.permissions.action.resolveInteraction": "Дан ответ на запрос утверждения или вопрос",
+  "extensions.permissions.action.revoke": "Отозвано: {tiers}",
+  "extensions.permissions.action.sendToSession": "Отправлено сообщение",
+  "extensions.permissions.action.setPermissionMode": "Изменён режим разрешений",
+  "extensions.permissions.action.setSessionArchived": "Изменено архивирование сеанса",
+  "extensions.permissions.action.setSessionPinned": "Изменено закрепление сеанса",
+  "extensions.permissions.note":
+    "Любое включённое расширение технически может использовать эти разрешения.",
+  "extensions.permissions.notifications": "Системные уведомления",
+  "extensions.permissions.notificationsNote":
+    "Если системные уведомления отключены в настройках, они не показываются, даже если этот параметр включён.",
+  "extensions.permissions.recent": "Недавние действия",
+  "extensions.permissions.recentEmpty": "Действий пока нет",
+  "extensions.permissions.recentLoading": "Загрузка действий…",
+  "extensions.permissions.revoke": "Отозвать",
+  "extensions.permissions.status.granted": "Выдано",
+  "extensions.permissions.status.inactive": "Выдано (плагин отключён)",
+  "extensions.permissions.title": "Разрешения",
+  "extensions.state.failed": "Ошибка активации",
+  "extensions.state.incompatible": "Несовместимая версия",
+  "extensions.state.invalid": "Недопустимый манифест",
+  "extensions.state.reasonWithPath": "{path}: {reason}",
+  "extensions.view.failed": "Не удалось загрузить представление расширения: {reason}",
+  "extensions.view.hostNotRunning":
+    "Расширения не запущены. Представление откроется снова, когда они восстановятся.",
+  "extensions.view.loading": "Загрузка представления расширения…",
+  "extensions.view.title": "Представление расширения",
+  "extensions.view.unavailable": "Это представление расширения сейчас недоступно.",
+  "extensions.view.unsupported": "Представления расширений здесь не поддерживаются.",
+  "feedback.channelTip": "Отправляйте отзывы через канал обратной связи Tongxun",
+  "git.empty.noUpstreamDescription":
+    "Сравнение всех изменений ветки сопоставляет текущую ветку с её вышестоящей веткой (удалённой). Вышестоящая ветка не задана, поэтому показать нечего. Отправьте изменения и задайте вышестоящую ветку, чтобы увидеть различия, или выберите другой источник.",
+  "git.empty.noUpstreamTitle": "Нет вышестоящей ветки для сравнения",
+  "git.managedWorktree.created.title": "Worktree создан",
+  "git.managedWorktree.creation.continueLocal": "Не использовать worktree",
+  "git.managedWorktree.creation.creating": "Создание worktree",
+  "git.managedWorktree.creation.dismiss": "Скрыть",
+  "git.managedWorktree.creation.failed": "Не удалось подготовить worktree",
+  "git.managedWorktree.creation.forkTitle": "Форк в новом worktree",
+  "git.managedWorktree.creation.hideOutput": "Скрыть вывод",
+  "git.managedWorktree.creation.initialize": "Создать пустой коммит и продолжить",
+  "git.managedWorktree.creation.retry": "Повторить",
+  "git.managedWorktree.creation.showOutput": "Показать вывод",
+  "git.managedWorktree.creation.sidebarRow": "Создание worktree…",
+  "git.managedWorktree.creation.startingSession": "Запуск задачи",
+  "git.managedWorktree.dialog.archived": "В архиве",
+  "git.managedWorktree.dialog.confirm.directory": "Каталог worktree будет удалён.",
+  "git.managedWorktree.dialog.confirm.discardChanges":
+    "В worktree есть незафиксированные изменения. Они будут отброшены.",
+  "git.managedWorktree.dialog.confirm.ignored":
+    "Игнорируемые файлы, например зависимости и результаты сборки, также будут удалены.",
+  "git.managedWorktree.dialog.confirm.tasks":
+    "Задачи, использующие его, сохранятся, но станут доступны только для чтения.",
+  "git.managedWorktree.dialog.confirm.title": "Удалить worktree {name}?",
+  "git.managedWorktree.dialog.delete": "Удалить worktree",
+  "git.managedWorktree.dialog.description":
+    "Worktree, которыми TCode управляет для проекта {project}",
+  "git.managedWorktree.dialog.detached": "отсоединён · {sha}",
+  "git.managedWorktree.dialog.dirty": "Изменён",
+  "git.managedWorktree.dialog.empty": "Worktree пока нет",
+  "git.managedWorktree.dialog.error.creating": "Этот worktree ещё создаётся",
+  "git.managedWorktree.dialog.error.dirty": "В worktree есть незафиксированные изменения",
+  "git.managedWorktree.dialog.error.generic": "Не удалось удалить worktree",
+  "git.managedWorktree.dialog.error.removing": "Этот worktree удаляется",
+  "git.managedWorktree.dialog.error.running": "Задача выполняется",
+  "git.managedWorktree.dialog.error.sessionClose":
+    "Не удалось выгрузить задачи, использующие этот worktree. Worktree сохранён.",
+  "git.managedWorktree.dialog.error.tasks": "Задача использует этот worktree",
+  "git.managedWorktree.dialog.error.terminal":
+    "Сначала закройте терминалы, работающие в этом каталоге",
+  "git.managedWorktree.dialog.loadFailed": "Не удалось загрузить worktree",
+  "git.managedWorktree.dialog.missing": "Каталог отсутствует",
+  "git.managedWorktree.dialog.noTasks": "Нет задач",
+  "git.managedWorktree.dialog.openInEditorFailed": "Не удалось открыть в {editor}",
+  "git.managedWorktree.dialog.openTask": "Открыть задачу",
+  "git.managedWorktree.dialog.prune": "Удалить запись",
+  "git.managedWorktree.dialog.pruneFailed": "Не удалось удалить запись",
+  "git.managedWorktree.dialog.title": "Worktree",
+  "git.managedWorktree.dialog.untitledTask": "Задача без названия",
+  "git.managedWorktree.error.bucket-exhausted": "Не удалось выделить папку worktree",
+  "git.managedWorktree.error.carry-failed":
+    "Не удалось перенести незафиксированные изменения в новый worktree",
+  "git.managedWorktree.error.command-unconfirmed":
+    "Не удалось подтвердить запуск задачи. Ничего не удалено. Повторите попытку позже.",
+  "git.managedWorktree.error.copy-failed":
+    "Не удалось скопировать файлы, указанные в .worktreeinclude",
+  "git.managedWorktree.error.generic": "Не удалось выполнить операцию с worktree",
+  "git.managedWorktree.error.git-failed": "Не удалось выполнить операцию Git",
+  "git.managedWorktree.error.invalid-start-ref": "Выбранная начальная точка не существует",
+  "git.managedWorktree.error.local-only": "Worktree доступны только для локальных проектов",
+  "git.managedWorktree.error.not-managed": "Эта папка не является worktree, управляемым TCode",
+  "git.managedWorktree.error.not-repository": "Папка проекта не является репозиторием Git",
+  "git.managedWorktree.error.removing": "Этот worktree удаляется. Повторите попытку позже.",
+  "git.managedWorktree.error.session-close-failed":
+    "Не удалось выгрузить задачи, использующие этот worktree. Worktree сохранён.",
+  "git.managedWorktree.error.session-failed": "Worktree создан, но задачу не удалось запустить",
+  "git.managedWorktree.error.slash-unsupported":
+    "Первое сообщение задачи worktree не может быть командой",
+  "git.managedWorktree.error.source-offline":
+    "Устройство, на котором находится этот проект, не подключено. Подключите его и повторите попытку.",
+  "git.managedWorktree.error.start-ref-missing-subdir":
+    "Выбранная начальная точка не содержит папку проекта",
+  "git.managedWorktree.error.task-immovable": "Задачи worktree нельзя переместить в другой проект",
+  "git.managedWorktree.error.unborn-head":
+    "В этом репозитории нет коммитов. Создайте пустой начальный коммит, чтобы продолжить; подготовленные файлы зафиксированы не будут.",
+  "git.managedWorktree.error.unsupported-agent": "Эта версия агента не поддерживает worktree",
+  "git.managedWorktree.error.worktree-dirty": "В worktree есть незафиксированные изменения",
+  "git.managedWorktree.error.worktree-in-use": "Задача использует этот worktree",
+  "git.managedWorktree.manage.allProjects": "Все проекты",
+  "git.managedWorktree.manage.archived": "В архиве",
+  "git.managedWorktree.manage.confirm.background":
+    "Удаление выполняется в фоне. Можно продолжать работу.",
+  "git.managedWorktree.manage.confirm.directory": "Каталог worktree будет удалён.",
+  "git.managedWorktree.manage.confirm.discardChanges":
+    "Незафиксированные и неотслеживаемые файлы будут удалены безвозвратно. TCode не сможет их восстановить.",
+  "git.managedWorktree.manage.confirm.ignored":
+    "Игнорируемые файлы, например зависимости и результаты сборки, также будут удалены.",
+  "git.managedWorktree.manage.confirm.removalLeftover":
+    "Предыдущее удаление не завершилось. Оставшаяся папка будет удалена.",
+  "git.managedWorktree.manage.confirm.sourceMissing":
+    "Исходный репозиторий больше не существует, поэтому проверить незафиксированные изменения нельзя. Это действие нельзя отменить.",
+  "git.managedWorktree.manage.confirm.tasks":
+    "Задачи, использующие его, сохранятся, но станут доступны только для чтения.",
+  "git.managedWorktree.manage.confirm.title": "Удалить worktree {name}?",
+  "git.managedWorktree.manage.created": "Создано {time}",
+  "git.managedWorktree.manage.delete": "Удалить",
+  "git.managedWorktree.manage.detached": "отсоединён @ {sha}",
+  "git.managedWorktree.manage.empty": "Worktree пока нет",
+  "git.managedWorktree.manage.emptyFiltered": "В этом проекте нет worktree",
+  "git.managedWorktree.manage.error.creating": "Этот worktree ещё создаётся",
+  "git.managedWorktree.manage.error.dirty": "В worktree есть незафиксированные изменения",
+  "git.managedWorktree.manage.error.generic": "Не удалось удалить worktree",
+  "git.managedWorktree.manage.error.removing": "Этот worktree удаляется",
+  "git.managedWorktree.manage.error.running": "Задача выполняется",
+  "git.managedWorktree.manage.error.sessionClose":
+    "Не удалось выгрузить задачи, использующие этот worktree. Worktree сохранён.",
+  "git.managedWorktree.manage.error.tasks": "Задача использует этот worktree",
+  "git.managedWorktree.manage.error.terminal":
+    "Сначала закройте терминалы, работающие в этом каталоге",
+  "git.managedWorktree.manage.loadFailed": "Не удалось загрузить worktree",
+  "git.managedWorktree.manage.measuring": "Расчёт…",
+  "git.managedWorktree.manage.modified": "Изменено {time}",
+  "git.managedWorktree.manage.more": "Другие действия",
+  "git.managedWorktree.manage.nav": "Worktree",
+  "git.managedWorktree.manage.openInEditorFailed": "Не удалось открыть в {editor}",
+  "git.managedWorktree.manage.openTask": "Открыть задачу",
+  "git.managedWorktree.manage.projectFilter": "Фильтр по проекту",
+  "git.managedWorktree.manage.prune": "Удалить запись",
+  "git.managedWorktree.manage.pruneFailed": "Не удалось удалить запись",
+  "git.managedWorktree.manage.refresh": "Обновить",
+  "git.managedWorktree.manage.sizeEstimate":
+    "Оценка по размерам файлов. Жёсткие ссылки и файлы copy-on-write могут быть учтены дважды.",
+  "git.managedWorktree.manage.status.creating": "Создание",
+  "git.managedWorktree.manage.status.dirty": "Изменён",
+  "git.managedWorktree.manage.status.missing": "Каталог отсутствует",
+  "git.managedWorktree.manage.status.noTasks": "Нет задач",
+  "git.managedWorktree.manage.status.removalLeftover": "Удаление не завершено",
+  "git.managedWorktree.manage.status.removeFailed": "Ошибка удаления",
+  "git.managedWorktree.manage.status.removing": "Удаление",
+  "git.managedWorktree.manage.status.sourceMissing": "Исходный репозиторий отсутствует",
+  "git.managedWorktree.manage.summary": "Worktree: {count} · около {size}",
+  "git.managedWorktree.manage.summary.one": "{count} worktree · около {size}",
+  "git.managedWorktree.manage.summaryCount": "Worktree: {count}",
+  "git.managedWorktree.manage.summaryCount.one": "{count} worktree",
+  "git.managedWorktree.manage.unassigned": "Без проекта",
+  "git.managedWorktree.manage.unsupportedDevice":
+    "Версия TCode на этом устройстве не поддерживает управление worktree. Сначала обновите удалённую службу.",
+  "git.managedWorktree.manage.untitledTask": "Задача без названия",
+  "git.managedWorktree.name": "{repo} · {bucket}",
+  "git.managedWorktree.ref.currentHead": "Текущий HEAD ({ref})",
+  "git.managedWorktree.ref.detached": "отсоединён · {sha}",
+  "git.managedWorktree.ref.localBranches": "Локальные ветки",
+  "git.managedWorktree.ref.note":
+    "Новый worktree создаётся из выбранной ветки. Ваша локальная ветка не изменяется. Незафиксированные изменения не включаются.",
+  "git.managedWorktree.ref.remoteBranches": "Удалённые ветки",
+  "git.managedWorktree.ref.title": "Создать новый worktree из",
+  "git.managedWorktree.toggle.label": "worktree",
+  "git.managedWorktree.toggle.tooltip":
+    "Запуск в новом worktree: изолированной копии для параллельной работы с локальной копией",
+  "hub.inbox.choose": "Выберите сообщение, чтобы прочитать его",
+  "hub.inbox.description": "Уведомления администратора. Сообщения отображаются как обычный текст.",
+  "hub.inbox.empty": "Нет сообщений",
+  "hub.inbox.expired": "Срок истёк",
+  "hub.inbox.open": "Просмотр сообщений Hub",
+  "hub.inbox.title": "Сообщения Hub",
+  "hub.inbox.unread": "Непрочитанные",
+  "hub.key.label": "Личный ключ доступа",
+  "hub.key.missing":
+    "У Hub нет ключа доступа для этой модели; запросы отправляются с фиктивным значением. Введите личный ключ, если служба требует аутентификацию",
+  "hub.key.personal": "Используется ваш личный ключ доступа",
+  "hub.key.placeholder": "Введите ключ; он хранится только на этом компьютере",
+  "hub.key.readFailed": "Не удалось прочитать состояние личного ключа",
+  "hub.key.reset": "Использовать ключ Hub",
+  "hub.key.save": "Сохранить личный ключ",
+  "hub.key.saveFailed": "Не удалось сохранить личный ключ. Повторите попытку.",
+  "hub.key.shared": "Используется ключ доступа, предоставленный Hub",
+  "hub.model.description":
+    "Hub управляет подключением, моделями и параметрами. Для этого компьютера можно задать личный ключ доступа.",
+  "hub.model.keyProtected": "Ключ управляется Hub и скрыт в этом клиенте",
+  "hub.model.managed": "Модель под управлением Hub",
+  "hub.model.readonly": "Параметры управляются Hub",
+  "hub.skills.busy": "Загрузка, проверка и подготовка навыка…",
+  "hub.skills.description":
+    "Навыки и зависимости предоставляются вашим внутренним Hub. Исходные файлы навыков не изменяются.",
+  "hub.skills.empty": "Подходящих навыков нет. Попросите администратора опубликовать навык.",
+  "hub.skills.install": "Установить навык",
+  "hub.skills.installed": "Установлен",
+  "hub.skills.loading": "Загрузка…",
+  "hub.skills.local": "Установлен локально",
+  "hub.skills.none": "Нет дополнительных зависимостей",
+  "hub.skills.offline": "Hub недоступен. Установленными навыками по-прежнему можно управлять.",
+  "hub.skills.open": "Установить навыки из Hub",
+  "hub.skills.operationFailed": "Не удалось выполнить операцию с навыком. Повторите попытку.",
+  "hub.skills.placeholder": "Поиск по названию или назначению навыка",
+  "hub.skills.readFailed":
+    "Не удалось загрузить магазин навыков Hub. Проверьте подключение и повторите попытку.",
+  "hub.skills.refresh": "Обновить",
+  "hub.skills.remove": "Удалить",
+  "hub.skills.search": "Поиск навыков в Hub",
+  "hub.skills.title": "Магазин навыков Hub",
+  "hub.skills.unpublished": "Снят с публикации",
+  "hub.skills.unsupported": "Неподдерживаемая платформа",
+  "hub.skills.update": "Обновить навык",
+  "imageEditor.addedToChat": "Добавлено. Можно удалить перед отправкой.",
+  "imageEditor.discard": "Отменить изменения",
+  "imageEditor.eraser": "Ластик",
+  "imageEditor.keepEditing": "Продолжить редактирование",
+  "imageEditor.unsavedDescription": "Добавить изменённое изображение в чат?",
+  "imageEditor.unsavedTitle": "Ваш рисунок не добавлен",
+  "login.agreement.conjunction": "и",
+  "login.agreement.prefix": "Входя в систему, вы соглашаетесь с нашими",
+  "login.agreement.privacy": "Политика конфиденциальности",
+  "login.agreement.terms": "Условия обслуживания",
+  "login.apiKey.error.auth": "API-ключ недействителен или запрещён. Проверьте ключ.",
+  "login.apiKey.error.endpoint":
+    "Не удалось подключиться к конечной точке. Проверьте сеть или прокси либо выберите другого поставщика.",
+  "login.apiKey.error.model":
+    "Поставщик ответил, но его модель по умолчанию недоступна. Пропустите сейчас и смените модель в настройках.",
+  "login.apiKey.error.other": "Ошибка подключения: {reason}",
+  "login.apiKey.error.unknown": "Ошибка подключения",
+  "login.apiKey.testing": "Проверка подключения",
+  "login.copyright": "© 2026 TCode Все права защищены.",
+  "login.credentialStore.changed":
+    "Файл учётных данных изменился. Ничего не сброшено. Перезагрузите, чтобы использовать его текущее состояние.",
+  "login.credentialStore.confirm":
+    "Это сбросит все сохранённые учётные данные. Потребуется снова войти и заново настроить API-ключи, ботов, службы MCP и удалённый доступ. Исходный файл будет сохранён в проверенной резервной копии. Отмените, чтобы оставить исходный файл без изменений.",
+  "login.credentialStore.description":
+    "Файл учётных данных повреждён. Его можно сохранить в резервную копию и создать пустое хранилище учётных данных.",
+  "login.credentialStore.done":
+    "Исходный файл сохранён в резервной копии, а пустое хранилище учётных данных готово. Перезагрузите, чтобы войти снова.",
+  "login.credentialStore.failed":
+    "Не удалось завершить или подтвердить восстановление. Проверьте подключение, свободное место на диске и права на файлы, затем повторите попытку.",
+  "login.credentialStore.reload": "Перезагрузить",
+  "login.credentialStore.restore": "Создать резервную копию и сбросить учётные данные",
+  "login.credentialStore.title": "Хранилище учётных данных требует восстановления",
+  "login.custom.apiKeyPlaceholder":
+    "API-ключ (необязательно; оставьте пустым, если аутентификация не нужна)",
+  "login.custom.baseUrlPlaceholder": "URL конечной точки, например http://192.168.1.10:8000/v1",
+  "login.custom.error.emptyBaseUrl": "Введите URL конечной точки.",
+  "login.custom.error.emptyModel": "Введите идентификатор модели.",
+  "login.custom.error.invalidBaseUrl":
+    "URL конечной точки должен начинаться с http:// или https://.",
+  "login.custom.fetchEmpty":
+    "Конечная точка не вернула модели. Введите идентификатор модели вручную.",
+  "login.custom.fetchError":
+    "Не удалось получить список моделей: {reason}. Введите идентификатор модели вручную, чтобы продолжить.",
+  "login.custom.fetchingModels": "Получение списка моделей",
+  "login.custom.fetchModels": "Получить список моделей",
+  "login.custom.modelPickerPlaceholder": "Выберите из моделей, возвращённых конечной точкой",
+  "login.custom.modelPlaceholder": "Идентификатор модели, например Qwen3-32B",
+  "login.custom.option": "Другая (совместимая с OpenAI)",
+  "login.hubPresets.checking": "Чтение рекомендуемой настройки моделей из Hub…",
+  "login.hubPresets.fallback": "Рекомендуемая настройка Hub не использована. Настройте вручную.",
+  "login.hubPresets.provisioning":
+    "Создание поставщиков по рекомендуемой настройке и проверка подключения…",
+  "login.hubPresets.reason.auth":
+    "API-ключ, предоставленный Hub, недействителен или запрещён. Попросите администратора проверить его.",
+  "login.hubPresets.reason.endpoint":
+    "Не удалось подключиться к конечной точке модели, зарегистрированной в Hub. Проверьте сеть или обратитесь к администратору.",
+  "login.hubPresets.reason.httpError": "Hub вернул ошибку ({detail}).",
+  "login.hubPresets.reason.invalidResponse":
+    "Рекомендуемая настройка, возвращённая Hub, имеет неверный формат.",
+  "login.hubPresets.reason.model":
+    "Служба модели ответила, но модель по умолчанию, зарегистрированная в Hub, недоступна. Попросите администратора проверить идентификатор модели.",
+  "login.hubPresets.reason.network":
+    "Не удалось подключиться к Hub. Проверьте внутренний адрес и сеть.",
+  "login.hubPresets.reason.other": "Ошибка подключения: {reason}",
+  "login.hubPresets.reason.provision": "Не удалось создать поставщика: {detail}",
+  "login.hubPresets.reason.timeout": "Истекло время подключения к Hub.",
+  "login.hubPresets.reason.unknown": "Ошибка подключения.",
+  "login.singleLogin.browserButton": "Войти через браузер",
+  "login.singleLogin.switchToDomestic": "Перейти на китайскую версию",
+  "login.singleLogin.switchToGlobal": "Перейти на глобальную версию",
+  "login.singleLogin.waiting": "Ожидание аутентификации в браузере...",
+  "onboarding.dialog.description": "Выберите, как начать первый сеанс.",
+  "onboarding.dialog.title": "Добро пожаловать в TCode",
+  "onboarding.welcome.eyebrow": "Первоначальная настройка",
+  "onboarding.welcome.helper":
+    "Импортируйте существующие настройки инструментов сейчас или пропустите и продолжите позже в настройках.",
+  "onboarding.welcome.migrate": "Руководство по миграции",
+  "onboarding.welcome.start": "Начать работу с TCode",
+  "onboarding.welcome.title": "Добро пожаловать в TCode",
+  "plugin.discovery.confirmTitle": "Официальная рекомендация плагина",
+  "plugin.discovery.enable": "Включить",
+  "plugin.discovery.install": "Установить",
+  "plugin.discovery.official": "Официальный магазин TCode",
+  "plugin.discovery.responseFailed": "Не удалось отправить выбор. Повторите попытку.",
+  "plugin.discovery.skip": "Пропустить",
+  "plugin.discovery.userInstall":
+    "Установленные плагины сохраняются для этого пользователя. Может потребоваться настройка или авторизация.",
+  "plugin.discovery.workspaceEnable": "Включить этот плагин в текущем рабочем пространстве.",
+  "preview.html.open": "Визуальный предпросмотр",
+  "preview.html.unavailable.desktop":
+    "Для визуального предпросмотра нужен встроенный браузер настольного приложения",
+  "preview.html.unavailable.path":
+    "Сохраните локальный HTML-файл перед открытием визуального предпросмотра",
+  "preview.html.unavailable.remote":
+    "Удалённые файлы пока нельзя просмотреть в локальном браузере; откройте исходный код",
+  "preview.image.actionFailed": "Не удалось выполнить действие с изображением. Повторите попытку.",
+  "preview.image.annotate": "Рисовать",
+  "preview.image.reset": "Сбросить и вписать в окно",
+  "preview.image.resetZoom": "Сбросить масштаб",
+  "preview.image.saveAndChooseApp": "Сохранить копию и выбрать приложение",
+  "preview.image.saveAndOpen": "Сохранить и открыть",
+  "preview.image.zoom": "Масштаб предпросмотра",
+  "preview.image.zoomIn": "Увеличить",
+  "preview.image.zoomOut": "Уменьшить",
+  "project.actionFailed": "Действие с проектом не выполнено. Обновите и повторите попытку.",
+  "project.addDirectory": "Добавить каталог",
+  "project.addMovedDirectoryDescription":
+    "В целевом проекте нет {path}. Подтвердите добавление и перемещение задачи с сохранением её рабочего каталога.",
+  "project.addMovedDirectoryTitle": "Добавить каталог задачи?",
+  "project.crossHostMove": "Задачи можно перемещать только между проектами на одном устройстве.",
+  "project.currentDirectoryUnclassified": "Текущий каталог (без проекта)",
+  "project.defaultName": "Использовать имя каталога, если оно пустое",
+  "project.deleted": "Проект удалён",
+  "project.deleteDescription":
+    "Удалить контейнер проекта, сохранив его каталоги и историю задач. Архивные задачи останутся доступны.",
+  "project.deleteTitle": "Удалить проект?",
+  "project.directories": "Каталоги проекта",
+  "project.directoryHint":
+    "Основной каталог используется для новых задач. Существующие задачи сохраняют свой рабочий каталог.",
+  "project.emptyDirectories":
+    "Можно создать пустой проект. Его первая задача подготовит каталог по умолчанию.",
+  "project.loadFailed": "Не удалось загрузить проекты.",
+  "project.move": "Добавить и переместить",
+  "project.moveDown": "Переместить проект вниз",
+  "project.moveUp": "Переместить проект вверх",
+  "project.primaryMissing":
+    "Основной каталог недоступен. Проверьте каталоги проекта перед созданием задачи.",
+  "project.remoteDirectoryHint":
+    "Этот удалённый проект использует один каталог через существующее подключение.",
+  "project.removeDirectory": "Удалить каталог",
+  "project.saveFailed":
+    "Не удалось сохранить проект. Проверьте доступность его каталогов и повторите попытку.",
+  "project.taskActionFailed": "Действие с задачей не выполнено. Повторите попытку.",
+  "project.unclassified": "Задачи без проекта",
+  "project.unread": "Непрочитанные задачи",
+  "project.worktrees": "Worktree",
+  "projectManagement.data.deleteFailed":
+    "Некоторые данные не удалось удалить. Записи для повтора сохранены.",
+  "projectManagement.data.memoryRunning":
+    "В этом каталоге выполняется сеанс. Данные сохранены; повторите после его завершения.",
+  "projectManagement.data.operationRunning":
+    "Другая операция использует эти данные. Повторите позже.",
+  "projectManagement.data.sessionReferenced":
+    "Данные, на которые ссылаются другие сеансы, сохранены.",
+  "projectManagement.data.sessionRunning":
+    "Выполняющиеся сеансы сохранены. Повторите после их завершения.",
+  "projectManagement.data.unavailable":
+    "Данные проекта недоступны. Повторите попытку и проверьте версию устройства-владельца.",
+  "quickPick.command.openExtensionLogs": "Открыть журналы расширений",
+  "quickPick.command.reloadExtensions": "Перезагрузить расширения",
+  "remote.description":
+    "Подключитесь к удалённому рабочему пространству по SSH, через сервер, WSL или Docker, затем выберите каталог в текущем окне.",
+  "remote.error.extractFailed": "Не удалось распаковать удалённые файлы",
+  "remote.error.restartFailed": "Не удалось перезапустить удалённую службу",
+  "remote.error.sourceServerUpdateInProgress": "Удалённое устройство обновляет удалённую службу",
+  "remote.error.sourceServerUpdateInProgress.reason":
+    "Это подключение не запущено. Повторите попытку после завершения обновления.",
+  "remote.error.verifyFailed": "Не удалось проверить удалённые файлы",
+  "remote.history.open": "Открыть",
+  "remote.history.reconnect": "Переподключиться",
+  "remote.history.search": "Поиск хостов, пользователей, контейнеров или папок",
+  "remote.kind.docker.wizardDescription": "Локальный контейнер",
+  "remote.kind.server.wizardDescription": "Запущенная служба TCode",
+  "remote.kind.ssh.wizardDescription": "Удалённый хост",
+  "remote.kind.wsl.wizardDescription": "Подсистема Windows для Linux",
+  "remote.kindStepDescription":
+    "Выберите способ доступа к рабочему пространству, затем перейдите к соответствующим настройкам подключения.",
+  "remote.kindStepTitle": "Выберите способ",
+  "remote.runningTask.worktreeCreating": "Задача запускается в новом worktree",
+  "remote.runningTask.worktreeRemoving": "Worktree удаляется",
+  "remote.settingsStepDescription":
+    "Введите данные для подключения через {method}, чтобы мы могли подготовить удалённый сеанс.",
+  "remote.step.connect": "Подключиться",
+  "remote.step.connecting": "Подключение",
+  "remote.step.kind": "Выберите способ",
+  "remote.step.selectDirectory": "Выберите каталог",
+  "remote.step.settings": "Заполните настройки",
+  "remote.success": "Подключено. Выберите каталог, чтобы продолжить.",
+  "remote.title": "Подключить удалённую среду",
+  "remoteSync.column.local": "Источник",
+  "remoteSync.column.remote": "Назначение",
+  "remoteSync.direction.toLocal": "Удалённое → локальное",
+  "remoteSync.direction.toRemote": "Локальное → удалённое",
+  "remoteSync.providers.unavailable":
+    "Этот клиент не может прочитать состояние синхронизации моделей.",
+  "remoteSync.result.failed": "Последняя синхронизация не выполнена",
+  "remoteSync.result.partial": "Последняя синхронизация выполнена частично",
+  "remoteSync.result.success": "Последняя синхронизация выполнена",
+  "remoteSync.targets.empty":
+    "Удалённых подключений пока нет. Сначала подключите рабочее пространство SSH, WSL или Docker.",
+  "remoteSync.targets.loadFailed": "Не удалось прочитать записи синхронизации.",
+  "remoteSync.targets.offline": "Не в сети",
+  "resourceManager.mcpSessions.policy":
+    "Переработка: сеанс без подписчиков и фоновых задач перерабатывается вместе со своими процессами MCP после {idleMinutes} минут простоя; если в памяти больше {highWater} сеансов, наименее недавно использованные перерабатываются до {target}.",
+  "resourceManager.mcpSessions.rowUsage": "Процессов: {processCount} · {memory}",
+  "resourceManager.mcpSessions.session": "Сеанс {id}",
+  "resourceManager.mcpSessions.shared": "Используется сеансами: {count}",
+  "resourceManager.mcpSessions.summary":
+    "Сеансов: {sessionCount}, процессов MCP: {processCount}, всего памяти: {memory}",
+  "resourceManager.mcpSessions.title": "Использование MCP по сеансам",
+  "resourceManager.mcpSessions.unowned": "Не принадлежит ни одному сеансу",
+  "serviceFailure.pluginNotFound":
+    "Плагин {pluginId} не найден. Сначала установите его из магазина плагинов, затем включите.",
+  "serviceFailure.unreachable":
+    "Не удалось подключиться к службе. Проверьте сеть или попросите администратора убедиться, что служба TCode Hub запущена, и повторите попытку.",
+  "settings.composerTurnMetricsVisible": "Показывать метрики генерации",
+  "settings.composerTurnMetricsVisible.saveError": "Настройки не сохранены",
+  "settings.composerTurnMetricsVisibleDescription":
+    "Показывать в панели ввода время до первого токена, скорость декодирования и число выходных токенов для этого хода.",
+  "settings.computerUse.notInstalledToast":
+    "Плагин Computer Use ещё не установлен. Сначала установите «Computer Use» из магазина плагинов, затем включите его.",
+  "settings.computerUse.runtime.reason.client_version_unsupported":
+    "Плагину Computer Use {pluginVersion} требуется TCode {minimumClientVersion} или новее. Обновите TCode.",
+  "settings.computerUse.runtime.reason.electron_incompatible":
+    "Плагин Computer Use {pluginVersion} рассчитан на Electron {requiredElectronVersion}, который несовместим с настольной средой этого TCode. Обновите TCode или плагин.",
+  "settings.computerUse.runtime.reason.integrity_failed":
+    "Файлы плагина не прошли проверку целостности и могли быть повреждены или изменены. Переустановите плагин Computer Use в разделе «Плагины».",
+  "settings.computerUse.runtime.reason.manifest_incompatible":
+    "Манифест среды выполнения плагина несовместим с этой версией TCode. Обновите плагин Computer Use.",
+  "settings.computerUse.runtime.reason.package_invalid":
+    "Структура пакета плагина недопустима. Переустановите плагин Computer Use в разделе «Плагины».",
+  "settings.computerUse.runtime.reason.package_unavailable":
+    "Установленные файлы плагина отсутствуют или не читаются. Переустановите плагин Computer Use в разделе «Плагины».",
+  "settings.computerUse.runtime.reason.platform_unsupported":
+    "Плагин Computer Use поддерживает только Windows x64.",
+  "settings.computerUse.runtime.reason.unknown":
+    "Проверка среды выполнения плагина не удалась. Подробности см. в журнале приложения.",
+  "settings.computerUse.runtime.reason.version_mismatch":
+    "Зарегистрированная версия плагина не совпадает с установленным пакетом. Переустановите плагин Computer Use в разделе «Плагины».",
+  "settings.computerUse.runtime.recheck": "Проверить снова",
+  "settings.computerUse.runtime.rechecking": "Проверка…",
+  "settings.computerUse.runtime.title": "Computer Use сейчас не может работать",
+  "settings.computerUse.windowsToggleDescription":
+    "Включить Computer Use, его MCP-сервер и навыки. Windows Helper сейчас пропускает проверку идентичности процесса подключения, поэтому другие локальные процессы могут управлять этим компьютером. Включайте только на доверенном компьютере в соответствии с политикой организации.",
+  "settings.configBackup.description":
+    "Упакуйте переносимые настройки и API-ключи поставщиков в архив, зашифрованный парольной фразой. Сеансы, файлы рабочих пространств и пути компьютера не включаются.",
+  "settings.configBackup.error.decrypt":
+    "Парольная фраза неверна или файл резервной копии повреждён и не расшифровывается",
+  "settings.configBackup.error.invalidPackage":
+    "Формат файла резервной копии недопустим или относится к неподдерживаемой версии",
+  "settings.configBackup.export": "Экспорт",
+  "settings.configBackup.exportDone": "Зашифрованная резервная копия экспортирована",
+  "settings.configBackup.exportFailed": "Ошибка экспорта",
+  "settings.configBackup.import": "Импорт",
+  "settings.configBackup.importConfirmDescription":
+    "Переносимые настройки и API-ключи из архива заменяют соответствующие поля на этом компьютере. Сеансы и пути рабочих пространств не изменяются.",
+  "settings.configBackup.importConfirmTitle": "Импорт перезапишет локальную конфигурацию",
+  "settings.configBackup.importDone": "Настройки и поставщики восстановлены",
+  "settings.configBackup.importFailed": "Ошибка импорта",
+  "settings.configBackup.local": "Локальный файл",
+  "settings.configBackup.localDescription":
+    "Экспортируйте зашифрованный архив в файл или импортируйте его, чтобы перезаписать переносимые настройки на этом компьютере.",
+  "settings.configBackup.passphrase": "Парольная фраза",
+  "settings.configBackup.passphraseDescription":
+    "Одна и та же парольная фраза шифрует и расшифровывает архив. Используйте не менее {min} символов.",
+  "settings.configBackup.passphrasePlaceholder": "Введите парольную фразу",
+  "settings.configBackup.passphraseTooShort":
+    "Парольная фраза должна содержать не менее {min} символов",
+  "settings.configBackup.title": "Резервная копия конфигурации",
+  "settings.configBackup.unavailable":
+    "Резервное копирование конфигурации недоступно на этом хосте",
+  "settings.configBackup.webdavActions": "WebDAV",
+  "settings.configBackup.webdavDescription":
+    "Личная папка WebDAV на NAS или в облаке. Загружаемый файл — тот же зашифрованный архив.",
+  "settings.configBackup.webdavDownload": "Скачать и импортировать",
+  "settings.configBackup.webdavDownloadFailed": "Ошибка загрузки из WebDAV",
+  "settings.configBackup.webdavOverwrite": "Перезаписать",
+  "settings.configBackup.webdavOverwriteDescription": "Перезаписать файл на сервере?",
+  "settings.configBackup.webdavOverwriteTitle": "Удалённая резервная копия уже существует",
+  "settings.configBackup.webdavPassword": "Пароль",
+  "settings.configBackup.webdavPasswordDescription":
+    "Пароль хранится в локальном хранилище учётных данных. Он никогда не записывается в архив резервной копии.",
+  "settings.configBackup.webdavRemotePath": "Имя удалённого файла",
+  "settings.configBackup.webdavSave": "Сохранить подключение",
+  "settings.configBackup.webdavSaved": "Подключение WebDAV сохранено",
+  "settings.configBackup.webdavSaveFailed": "Не удалось сохранить подключение WebDAV",
+  "settings.configBackup.webdavUpload": "Загрузить",
+  "settings.configBackup.webdavUploadDone": "Зашифрованная резервная копия загружена",
+  "settings.configBackup.webdavUploadFailed": "Ошибка загрузки в WebDAV",
+  "settings.configBackup.webdavUrl": "URL WebDAV",
+  "settings.configBackup.webdavUsername": "Имя пользователя",
+  "settings.dataBaseDirMigrationCorrupt":
+    "База данных не прошла проверку целостности. Путь и исходные файлы не изменены.",
+  "settings.dataBaseDirMigrationSymlink":
+    "Исходный каталог данных содержит символическую ссылку. Путь не изменён. Замените ссылки, которые нужно перенести, на реальные файлы или папки и повторите попытку.",
+  "settings.dataBaseDirMigrationUnverified":
+    "Не удалось проверить миграцию. Путь не изменён. Сохраните исходные файлы и повторите попытку после их проверки либо выберите другую папку.",
+  "settings.managedSystemRole": "Пользовательская системная роль",
+  "settings.managedSystemRole.dirtyHint": "Несохранённые изменения",
+  "settings.managedSystemRole.discard.cancel": "Продолжить редактирование",
+  "settings.managedSystemRole.discard.confirm": "Отменить и продолжить",
+  "settings.managedSystemRole.discard.description":
+    "Переключение шаблонов или восстановление значения по умолчанию приведёт к потере несохранённого текста в редакторе.",
+  "settings.managedSystemRole.discard.title": "Отменить несохранённые изменения?",
+  "settings.managedSystemRole.edit": "Редактировать",
+  "settings.managedSystemRole.editorHint":
+    "Редактирует ~/.tcode/system-role.md. В предпросмотре показан текущий черновик; новый чат подхватывает сохранённый текст. Длинный текст прокручивается внутри поля.",
+  "settings.managedSystemRole.editorLabel": "Текст пользовательской системной роли",
+  "settings.managedSystemRole.loadFailed": "Не удалось загрузить пользовательскую системную роль.",
+  "settings.managedSystemRole.preset.add": "Добавить шаблон",
+  "settings.managedSystemRole.preset.added":
+    "Шаблон добавлен. Сохраните, чтобы использовать этот текст в новом чате.",
+  "settings.managedSystemRole.preset.addFailed": "Не удалось добавить шаблон.",
+  "settings.managedSystemRole.preset.default": "По умолчанию",
+  "settings.managedSystemRole.preset.delete": "Удалить шаблон",
+  "settings.managedSystemRole.preset.deleteFailed": "Не удалось удалить шаблон.",
+  "settings.managedSystemRole.preset.label": "Шаблоны",
+  "settings.managedSystemRole.preset.namePlaceholder": "Название шаблона",
+  "settings.managedSystemRole.preset.saveNew": "Сохранить как шаблон",
+  "settings.managedSystemRole.preset.unrestricted": "Без ограничений",
+  "settings.managedSystemRole.preset.update": "Обновить шаблон",
+  "settings.managedSystemRole.preset.updated":
+    "Шаблон обновлён. Сохраните, чтобы использовать этот текст в новом чате.",
+  "settings.managedSystemRole.preset.updateFailed": "Не удалось обновить шаблон.",
+  "settings.managedSystemRole.preview": "Предпросмотр",
+  "settings.managedSystemRole.previewEmpty": "Пустой текст вставляться не будет.",
+  "settings.managedSystemRole.restore": "Восстановить по умолчанию",
+  "settings.managedSystemRole.save": "Сохранить",
+  "settings.managedSystemRole.savedHint": "Сохранено. Вступит в силу в новом чате.",
+  "settings.managedSystemRole.saveFailed": "Не удалось сохранить пользовательскую системную роль.",
+  "settings.managedSystemRoleDescription":
+    "Если включено, вы можете редактировать эту системную роль и просматривать её предпросмотр. Отключение сохраняет файл и только прекращает вставку. Сохраните, затем начните новый чат.",
+  "settings.mcp.appliesToNewTasks.description":
+    "Существующие задачи сохраняют текущие инструменты. Начните новую задачу, чтобы применить изменение.",
+  "settings.mcp.appliesToNewTasks.title": "Изменения MCP применяются только к новым задачам",
+  "settings.mcp.failure.access_denied":
+    "MCP-сервер отказал в доступе (HTTP 403). Убедитесь, что у текущего токена есть необходимые разрешения.",
+  "settings.mcp.failure.authentication_required":
+    "MCP-сервер требует аутентификации (HTTP 401). Проверьте, что токен в заголовках запросов этого сервера действителен.",
+  "settings.mcp.remoteSync.empty": "Локальные пользовательские MCP-серверы не найдены.",
+  "settings.mcp.remoteSync.existing": "Уже есть на удалённом устройстве",
+  "settings.mcp.remoteSync.failed": "Ошибка",
+  "settings.mcp.remoteSync.filteredEmpty":
+    "Все локальные пользовательские MCP-серверы уже есть на удалённом хосте.",
+  "settings.mcp.remoteSync.loading": "Загрузка локальных MCP-серверов...",
+  "settings.mcp.remoteSync.noSelection": "Выберите хотя бы один отсутствующий MCP-сервер.",
+  "settings.mcp.remoteSync.resultEmpty": "Результаты синхронизации MCP не получены.",
+  "settings.mcp.remoteSync.selectAll": "Выбрать все",
+  "settings.mcp.remoteSync.selectionCount": "Выбрано: {selected}/{total}",
+  "settings.mcp.remoteSync.showExisting": "Показать существующие удалённые MCP-серверы",
+  "settings.mcp.remoteSync.skipped": "Пропущено",
+  "settings.mcp.remoteSync.start": "Синхронизировать выбранные",
+  "settings.mcp.remoteSync.synced": "Синхронизировано",
+  "settings.mcp.remoteSync.syncing": "Синхронизация MCP-серверов...",
+  "settings.mcp.remoteSync.target": "Назначение: {target}",
+  "settings.mcp.remoteSync.title": "Синхронизировать MCP-серверы с удалённым назначением",
+  "settings.mcp.remoteSync.warningDescription":
+    "Синхронизация копирует локальную конфигурацию пользовательских MCP-серверов на удалённый хост. URL HTTP MCP копируются, а пути файловых MCP переписываются для выбранного удалённого рабочего пространства, но нельзя гарантировать наличие всех зависимых данных и возможностей системной среды. Если MCP-сервер недоступен из-за удалённой среды, разрешений или отсутствующих зависимостей, установите его или добавьте зависимости на удалённом сервере.",
+  "settings.mcp.remoteSync.warningTitle": "Доступность данных и среды MCP",
+  "settings.mcp.toolBudget.ratio":
+    "Около {percent}% контекста модели текущей переписки ({window} токенов)",
+  "settings.mcp.toolBudget.summary":
+    "Определения инструментов MCP занимают около {tokens} токенов ({toolCount} инструментов от {serverCount} серверов)",
+  "settings.mcp.toolBudget.threshold": "Предупреждать при",
+  "settings.mcp.toolBudget.thresholdAria":
+    "Порог предупреждения о доле определений инструментов (проценты)",
+  "settings.mcp.toolBudget.unmeasured":
+    "Ещё {count} серверов не измерены (не подключены или список инструментов не получен)",
+  "settings.mcp.toolBudget.warning":
+    "Определения инструментов занимают большую долю контекста. Отключите ненужные сейчас MCP-серверы или плагины, чтобы оставить больше места для переписки.",
+  "settings.mcp.toolDefinition.stat": "{toolCount} инструментов · ~{tokens} токенов",
+  "settings.mcp.trust.approve": "Одобрить подключение",
+  "settings.mcp.trust.approved": "Текущее объявление рабочего пространства одобрено",
+  "settings.mcp.trust.confirmTitle": "Проверьте подключение MCP рабочего пространства",
+  "settings.mcp.trust.declarationChanged":
+    "Объявление MCP изменилось. Обновите список и проверьте его снова.",
+  "settings.mcp.trust.review": "Проверить подключение",
+  "settings.mcp.trust.reviewDescription":
+    "Проверьте объявление и его источники ниже. Одобрение относится только к этому объявлению MCP в текущем рабочем пространстве и не одобряет хуки.",
+  "settings.mcp.trust.unavailable":
+    "Проверка доверия MCP рабочего пространства недоступна в этой среде выполнения.",
+  "settings.modelFallback.add": "Добавить резервную модель",
+  "settings.modelFallback.description":
+    "Если текущая модель превышает время ожидания, получает ограничение частоты запросов или ошибку сервера, тот же ход продолжается в указанном порядке. Ошибки аутентификации и отказы по содержимому остаются на текущей модели.",
+  "settings.modelFallback.empty": "Нет резервных моделей",
+  "settings.modelFallback.moveDown": "Переместить вниз",
+  "settings.modelFallback.moveUp": "Переместить вверх",
+  "settings.modelFallback.remove": "Удалить",
+  "settings.modelFallback.saveError": "Не удалось сохранить резервные модели",
+  "settings.modelFallback.scope":
+    "Применяется только к проекту «{project}»; у каждого проекта свой список.",
+  "settings.modelFallback.title": "Резервные модели",
+  "settings.modelFallback.workspaceMissing":
+    "Откройте рабочее пространство, прежде чем выбирать резервные модели.",
+  "settings.modelProvider.clearModels": "Очистить",
+  "settings.modelProvider.clearModelsConfirmAction": "Очистить",
+  "settings.modelProvider.clearModelsConfirmDescription":
+    "Это удалит все модели этого поставщика. Base URL и API-ключ останутся.",
+  "settings.modelProvider.clearModelsConfirmTitle": "Очистить все модели?",
+  "settings.modelProvider.clearModelsSuccess": "Список моделей очищен",
+  "settings.modelProvider.fetchingModels": "Получение моделей",
+  "settings.modelProvider.fetchModels": "Получить модели",
+  "settings.modelProvider.fetchModelsAlreadyAdded": "Добавлено",
+  "settings.modelProvider.fetchModelsConfirm": "Добавить модели ({count})",
+  "settings.modelProvider.fetchModelsDeselectVisible": "Снять выбор с видимых",
+  "settings.modelProvider.fetchModelsDialogDescription":
+    "Найдено удалённых моделей: {total}. Уже в списке: {added}. Новые модели по умолчанию не выбраны.",
+  "settings.modelProvider.fetchModelsDialogTitle": "Выберите модели для добавления",
+  "settings.modelProvider.fetchModelsEmpty": "Нет новых моделей для добавления",
+  "settings.modelProvider.fetchModelsFailure": "Не удалось получить модели: {error}",
+  "settings.modelProvider.fetchModelsListed":
+    "Найдено удалённых моделей: {count}. Выберите, какие добавить.",
+  "settings.modelProvider.fetchModelsSearchEmpty": "Подходящих моделей нет",
+  "settings.modelProvider.fetchModelsSearchPlaceholder": "Поиск по идентификатору модели",
+  "settings.modelProvider.fetchModelsSelectedCount": "Выбрано новых моделей: {count}",
+  "settings.modelProvider.fetchModelsSelectVisible": "Выбрать видимые",
+  "settings.modelProvider.fetchModelsSuccess": "Добавлено моделей: {added}",
+  "settings.modelProvider.maxImages": "Максимум изображений",
+  "settings.modelProvider.maxImagesCustom": "Своё количество",
+  "settings.modelProvider.maxImagesFixedHint":
+    "При фиксированной конфигурации очистка числа или выбор без ограничения снимает лимит. Каждый запрос к модели может содержать не более указанного числа изображений.",
+  "settings.modelProvider.maxImagesHint":
+    "Оставьте пустым, чтобы унаследовать лимит по умолчанию, или выберите «Без ограничения», чтобы снять его. Ограничивает число изображений, отправляемых вместе в каждом запросе к модели.",
+  "settings.modelProvider.maxImagesInherit": "Наследовать лимит по умолчанию",
+  "settings.modelProvider.maxImagesPreset": "Выберите лимит изображений",
+  "settings.modelProvider.maxImagesUnlimited": "Без ограничения изображений",
+  "settings.modelProvider.reasoningLevelCustom": "Пользовательский",
+  "settings.modelProvider.reasoningLevelPreset.full": "Полный диапазон",
+  "settings.modelProvider.reasoningLevelPreset.intensity": "Усилие",
+  "settings.modelProvider.reasoningLevelPreset.switch": "Вкл./выкл.",
+  "settings.modelProvider.reasoningLevelPreset.three": "Три уровня",
+  "settings.modelProvider.reasoningLevelPresetGroup": "Типовые наборы",
+  "settings.modelProvider.reasoningMapCustom": "Используется пользовательская карта",
+  "settings.modelProvider.reasoningMapCustomize": "Пользовательская карта",
+  "settings.modelProvider.reasoningMapRecommended": "Используется рекомендуемая карта",
+  "settings.modelProvider.reasoningMapWillWrite": "Записывает {fields}",
+  "settings.modelProvider.reasoningMapWillWriteAfterSelect": "Выбор уровней записывает {fields}",
+  "settings.modelProvider.refreshed":
+    "Настройки моделей перезагружены (настройки моделей Hub синхронизируются автоматически)",
+  "settings.modelProvider.refreshFailed":
+    "Не удалось перезагрузить настройки моделей. Повторите попытку позже",
+  "settings.modelProvider.testModel.error.endpoint": "Не удалось подключиться к конечной точке",
+  "settings.outputStyles.active": "Текущий стиль",
+  "settings.outputStyles.cancel": "Отмена",
+  "settings.outputStyles.content": "Запрос стиля",
+  "settings.outputStyles.create": "Создать стиль",
+  "settings.outputStyles.default": "Стиль по умолчанию",
+  "settings.outputStyles.defaultDescription":
+    "Использовать поведение ответа по умолчанию без дополнительного запроса стиля.",
+  "settings.outputStyles.delete": "Удалить стиль",
+  "settings.outputStyles.deleteDescription":
+    "Новые сообщения вернутся к стилю по умолчанию. Отправленные и поставленные в очередь сообщения сохраняют зафиксированное содержимое.",
+  "settings.outputStyles.description":
+    "Управляйте формулировками, пояснениями и структурой ответов. Отправленные и поставленные в очередь сообщения сохраняют стиль, зафиксированный при отправке.",
+  "settings.outputStyles.edit": "Редактировать стиль",
+  "settings.outputStyles.errorDetails": "Подробности ошибки",
+  "settings.outputStyles.failed":
+    "Не удалось завершить операцию со стилем ответа. Повторите попытку или просмотрите подробности ошибки.",
+  "settings.outputStyles.import": "Импорт Markdown",
+  "settings.outputStyles.loading": "Загрузка стилей ответов…",
+  "settings.outputStyles.name": "Название",
+  "settings.outputStyles.retry": "Перезагрузить стили",
+  "settings.outputStyles.save": "Сохранить",
+  "settings.outputStyles.select": "Использовать этот стиль",
+  "settings.outputStyles.summary": "Описание",
+  "settings.outputStyles.title": "Стили ответов",
+  "settings.plugin.plugins.browse": "Обзор плагинов",
+  "settings.pluginAutoRecommendation": "Автоматические рекомендации плагинов",
+  "settings.pluginAutoRecommendationDescription":
+    "Позволить агенту находить и рекомендовать плагины в переписке. При отключении плагины по-прежнему можно устанавливать в настройках. Действует со следующего сообщения. Установка требует подтверждения.",
+  "settings.pluginAutoRecommendationSaveError": "Не удалось сохранить. Повторите попытку.",
+  "settings.pluginPageNetwork.description":
+    "Отключено по умолчанию. Запросы должны соответствовать и разрешённым источникам, и CSP страницы плагина; используются настройки прокси приложения.",
+  "settings.pluginPageNetwork.domains": "Разрешённые источники",
+  "settings.pluginPageNetwork.help":
+    "По одному источнику HTTP, HTTPS, WS или WSS в строке, включая схему, хост и необязательный порт, например http://mcp.intranet.example:8080. WS/WSS используют разрешение соответствующего источника HTTP/HTTPS; плагин также должен объявить этот источник. Открытые страницы перезагрузятся после применения изменений.",
+  "settings.pluginPageNetwork.invalid":
+    "Введите корректные источники. Для доступа к сети нужен хотя бы один источник. Пути, учётные данные, параметры запроса и подстановочные знаки не допускаются.",
+  "settings.pluginPageNetwork.save": "Сохранить и применить",
+  "settings.pluginPageNetwork.saving": "Применение…",
+  "settings.pluginPageNetwork.title": "Дополнительный сетевой доступ для страниц плагинов",
+  "settings.pluginPageNetwork.unavailable":
+    "Интерактивные страницы плагинов доступны в настольном приложении. Настройте их сетевой доступ там.",
+  "settings.plugins.marketplace.installingElapsed": "Установка… {seconds} с",
+  "settings.plugins.marketplace.installingHint":
+    "Установка копирует и проверяет каждый файл плагина; при большом числе файлов это может занять больше минуты. Не нажимайте кнопку повторно.",
+  "settings.plugins.remoteSync.empty":
+    "Нет локальных плагинов, доступных для удалённой синхронизации.",
+  "settings.plugins.remoteSync.existing": "Уже есть на удалённом устройстве",
+  "settings.plugins.remoteSync.failed": "Ошибка",
+  "settings.plugins.remoteSync.filteredEmpty": "Все локальные плагины уже есть на удалённом хосте.",
+  "settings.plugins.remoteSync.loading": "Загрузка локальных плагинов...",
+  "settings.plugins.remoteSync.logTooltip": "Журнал синхронизации",
+  "settings.plugins.remoteSync.noSelection": "Выберите хотя бы один отсутствующий плагин.",
+  "settings.plugins.remoteSync.optionsSummary":
+    "Параметры: будут предприняты попытки для {syncable}; {manual} требуют ручной настройки на удалённом устройстве",
+  "settings.plugins.remoteSync.queued": "В очереди",
+  "settings.plugins.remoteSync.resultEmpty": "Результаты синхронизации плагинов не получены.",
+  "settings.plugins.remoteSync.selectAll": "Выбрать все",
+  "settings.plugins.remoteSync.selectionCount": "Выбрано: {selected}/{total}",
+  "settings.plugins.remoteSync.showExisting": "Показать существующие удалённые плагины",
+  "settings.plugins.remoteSync.skipped": "Пропущено",
+  "settings.plugins.remoteSync.start": "Синхронизировать выбранные",
+  "settings.plugins.remoteSync.stop": "Остановить синхронизацию",
+  "settings.plugins.remoteSync.stopped": "Остановлено",
+  "settings.plugins.remoteSync.synced": "Синхронизировано",
+  "settings.plugins.remoteSync.syncing": "Синхронизация плагинов...",
+  "settings.plugins.remoteSync.target": "Назначение: {target}",
+  "settings.plugins.remoteSync.title": "Синхронизировать плагины с удалённым назначением",
+  "settings.plugins.remoteSync.warningDescription":
+    "Синхронизированные плагины могут загружать или запускать навыки, команды, хуки и MCP-серверы в удалённой среде. Плагины из магазина переустанавливаются на удалённом устройстве и требуют удалённого доступа к источнику магазина.",
+  "settings.plugins.remoteSync.warningTitle": "Напоминание об удалённом выполнении",
+  "settings.plugins.scope.inheritedUser": "Наследует значение по умолчанию для пользователя",
+  "settings.plugins.scope.userDefault": "По умолчанию для пользователя",
+  "settings.plugins.scope.workspaceOverride": "Переопределение рабочего пространства",
+  "settings.plugins.store.extension.consentNote":
+    "Только для сведения. После установки плагин сможет использовать эти разрешения только после вашего согласия в диалоге разрешений.",
+  "settings.plugins.store.extension.description":
+    "Если включено, код расширения плагина продолжает работать внутри TCode.",
+  "settings.plugins.store.extension.grantsTitle": "Запрашиваемые разрешения",
+  "settings.plugins.store.extension.incompatibleHint":
+    "Этому плагину нужна более новая версия TCode. Обновите TCode, затем установите его.",
+  "settings.plugins.store.extension.noGrants": "Разрешения не запрашиваются",
+  "settings.plugins.store.extension.requiresUpdate": "Требуется более новый TCode",
+  "settings.plugins.store.extension.title": "Содержит постоянно работающий код",
+  "settings.plugins.store.subtitle":
+    "Расширяйте TCode навыками, командами и MCP-серверами из плагинов",
+  "settings.plugins.store.ui.select": "Выбрать интерфейс плагина",
+  "settings.plugins.toggle.pending": "Обновление {plugin}...",
+  "settings.promptEnhance.allowInlineReference.label":
+    "Разрешить переписывание встроенных ссылок в черновике",
+  "settings.promptEnhance.allowInlineReference.note": "Встроенные ссылки станут обычным текстом",
+  "settings.promptEnhance.channel.auto": "Автоматический",
+  "settings.promptEnhance.channel.custom": "Выделенный",
+  "settings.promptEnhance.channel.label": "Канал модели",
+  "settings.promptEnhance.channel.model": "Модель",
+  "settings.promptEnhance.channel.modelPlaceholder": "Выберите модель",
+  "settings.promptEnhance.channel.provider": "Поставщик",
+  "settings.promptEnhance.channel.providerPlaceholder": "Выберите поставщика",
+  "settings.promptEnhance.context.label": "Использовать контекст переписки",
+  "settings.promptEnhance.context.rounds": "Раунды",
+  "settings.promptEnhance.effective.followSelection":
+    "Следует выбранной модели и уровню рассуждений",
+  "settings.promptEnhance.effective.label": "Действующий канал",
+  "settings.promptEnhance.effective.unresolved": "Не готово",
+  "settings.promptEnhance.enabled.description":
+    "Если отключено, поле ввода больше не показывает кнопку улучшения",
+  "settings.promptEnhance.enabled.label": "Включить улучшение запросов",
+  "settings.promptEnhance.mode.basic": "Базовый",
+  "settings.promptEnhance.mode.coding": "Задачи программирования",
+  "settings.promptEnhance.mode.creative": "Творческий",
+  "settings.promptEnhance.mode.label": "Режим переписывания",
+  "settings.promptEnhance.prompt.hide": "Скрыть",
+  "settings.promptEnhance.prompt.label": "Текст запроса для текущего режима",
+  "settings.promptEnhance.prompt.show": "Просмотреть",
+  "settings.promptEnhance.reasoning.default": "По умолчанию",
+  "settings.promptEnhance.reasoning.high": "Высокое",
+  "settings.promptEnhance.reasoning.label": "Усилие рассуждений",
+  "settings.promptEnhance.reasoning.low": "Низкое",
+  "settings.promptEnhance.reasoning.medium": "Среднее",
+  "settings.promptEnhance.reasoning.note": "Применяется только к выделенному каналу",
+  "settings.promptEnhance.reset": "Восстановить значения по умолчанию",
+  "settings.promptEnhance.saveError": "Настройки не сохранены",
+  "settings.promptEnhance.title": "Улучшение запросов",
+  "settings.remoteSync.open": "Синхронизировать",
+  "settings.remoteSync.preflightFailed":
+    "Удалённое назначение недоступно для записи: {path}. {error}",
+  "settings.remoteSync.preflighting": "Проверка доступа к удалённой записи...",
+  "settings.remoteSync.preflightTimeout":
+    "Проверка удалённой записи истекла через {seconds} с. Проверьте удалённое подключение и повторите попытку.",
+  "settings.skills.remoteSync.clearAll": "Очистить всё",
+  "settings.skills.remoteSync.collapseDescription": "Показать меньше",
+  "settings.skills.remoteSync.complete": "Синхронизация навыков завершена.",
+  "settings.skills.remoteSync.empty": "Локальные пользовательские навыки не найдены.",
+  "settings.skills.remoteSync.existing": "Уже есть на удалённом устройстве",
+  "settings.skills.remoteSync.expandDescription": "Показать больше",
+  "settings.skills.remoteSync.failed": "Ошибка",
+  "settings.skills.remoteSync.filteredEmpty":
+    "Доступны только навыки, которые уже есть на удалённом устройстве. Включите «Показать существующие удалённые навыки», чтобы увидеть их.",
+  "settings.skills.remoteSync.loading": "Загрузка локальных навыков...",
+  "settings.skills.remoteSync.noSelection": "Выберите хотя бы один отсутствующий навык.",
+  "settings.skills.remoteSync.selectAll": "Выбрать все",
+  "settings.skills.remoteSync.selectionCount": "Выбрано: {selected}/{total}",
+  "settings.skills.remoteSync.showExisting": "Показать существующие удалённые навыки",
+  "settings.skills.remoteSync.sizeLimit.archive":
+    "Ошибка синхронизации: созданный архив синхронизации занимает около {actualSize}, что превышает лимит {maxSize} за одну синхронизацию. Снимите выбор с некоторых навыков и повторите попытку. На удалённый хост ничего не записано.",
+  "settings.skills.remoteSync.sizeLimit.extractedContent":
+    "Ошибка синхронизации: распакованное содержимое навыков занимает около {actualSize}, что превышает удалённый лимит {maxSize}. Снимите выбор с некоторых навыков и повторите попытку.",
+  "settings.skills.remoteSync.sizeLimit.selectedContent":
+    "Ошибка синхронизации: выбранные навыки содержат около {actualSize} данных, что превышает лимит {maxSize} за одну синхронизацию. Снимите выбор с некоторых навыков и повторите попытку. На удалённый хост ничего не записано.",
+  "settings.skills.remoteSync.skipped": "Пропущено",
+  "settings.skills.remoteSync.start": "Синхронизировать выбранные",
+  "settings.skills.remoteSync.synced": "Синхронизировано",
+  "settings.skills.remoteSync.syncing": "Синхронизация навыков...",
+  "settings.skills.remoteSync.target": "Назначение: {target}",
+  "settings.skills.remoteSync.title": "Синхронизировать навыки с удалённым назначением",
+  "settings.skills.remoteSync.warningDescription":
+    "Синхронизация переносит локальные пользовательские навыки на удалённый хост, но нельзя гарантировать наличие всех зависимых данных и возможностей системной среды. Если навык недоступен из-за удалённой среды, разрешений или отсутствующих зависимостей, установите его или добавьте зависимости на удалённом сервере.",
+  "settings.skills.remoteSync.warningTitle": "Доступность данных и среды навыков",
+  "settings.subagents.form.validation.nameReserved":
+    "Это имя зарезервировано встроенным субагентом; выберите другое имя",
+  "settings.webFetch": "Веб-загрузка (WebFetch)",
+  "settings.webFetchDescription":
+    "Позволить агенту читать содержимое указанного URL. Загруженное содержимое может быть отправлено модели вместе с запросом обработки. Из соображений безопасности по умолчанию доступны только публичные адреса; localhost и внутренние адреса запрещены, если вы не разрешите их в следующей настройке. По умолчанию отключено; применяется к новым сеансам и сеансам, восстановленным после перезапуска приложения, а активные сеансы сохраняют текущую настройку. Уже открытый черновик новой задачи также сохраняет старую настройку; нажмите «Новая задача» снова, чтобы применить изменение.",
+  "settings.webFetchPrivateNetwork":
+    "Разрешить веб-загрузке обращаться к этому компьютеру и внутренней сети",
+  "settings.webFetchPrivateNetworkDescription":
+    "Позволить WebFetch обращаться к localhost, *.local, петлевым и частным адресам (например, 127.0.0.1, 10.x, 172.16–31.x, 192.168.x). Содержимое внутренних страниц также может отправляться модели. Канальные (link-local) адреса (включая облачный адрес метаданных 169.254.x) и зарезервированные адреса, такие как 0.0.0.0, остаются заблокированными. Требует включённой веб-загрузки. По умолчанию отключено; применяется к новым сеансам и сеансам, восстановленным после перезапуска приложения, а активные сеансы сохраняют текущую настройку. Уже открытый черновик новой задачи также сохраняет старую настройку; нажмите «Новая задача» снова, чтобы применить изменение.",
+  "settings.webSearch": "Веб-поиск (WebSearch)",
+  "settings.webSearchDescription":
+    "Позволить агенту искать в интернете через поставщика модели со встроенной поддержкой поиска. Поисковые запросы отправляются этому поставщику. Действует только если используемая модель отмечена как поддерживающая встроенный веб-поиск в настройках модели; иначе включение не влияет на работу. По умолчанию отключено; применяется к новым сеансам и сеансам, восстановленным после перезапуска приложения, а активные сеансы сохраняют текущую настройку. Уже открытый черновик новой задачи также сохраняет старую настройку; нажмите «Новая задача» снова, чтобы применить изменение.",
+  "settings.webTools.saveError": "Настройки не сохранены",
+  "settings.windowsExplorerContextMenu": "Контекстное меню Проводника",
+  "settings.windowsExplorerContextMenuDescription":
+    "Добавить «Открыть в TCode» в контекстное меню папок и дисков. Открывает соответствующий проект или создаёт проект с именем папки, если его нет. Только Windows; отключение убирает пункт меню.",
+  "settings.windowsExplorerContextMenuDisableFailed":
+    "Не удалось отключить контекстное меню Проводника: {reason}",
+  "settings.windowsExplorerContextMenuEnableFailed":
+    "Не удалось включить контекстное меню Проводника: {reason}",
+  "settings.windowsExplorerContextMenuUnsupported":
+    "Контекстное меню Проводника не поддерживается в этой среде",
+  "sidePane.openTabDescription": "Выберите вкладку для открытия на боковой панели.",
+  "ssh.validation.required": "Требуются хост и имя пользователя",
+  "taskList.archiveLocal": "Архивировать локальную задачу",
+  "taskList.archiveRemote": "Архивировать удалённую задачу",
+  "taskList.delete": "Удалить задачу",
+  "taskList.managedWorktreeLabel": "Задача worktree",
+  "taskList.newTask": "Новая задача",
+  "taskList.newTask.claude": "Claude CLI",
+  "taskList.newTask.codex": "Codex CLI",
+  "taskList.newTask.gemini": "Gemini CLI",
+  "taskList.newTask.opencode": "OpenCode CLI",
+  "taskList.openInSplitPane": "Открыть в разделённом представлении",
+  "taskList.recentSection": "Недавние",
+  "taskList.resume": "Продолжить",
+  "taskList.selectProvider": "Выберите агента",
+  "taskList.status.completed": "Готово",
+  "taskList.status.failed": "Ошибка",
+  "taskList.status.notReady": "Не готово",
+  "taskList.status.ready": "Готово",
+  "taskList.status.restoring": "Восстановление",
+  "taskList.status.streaming": "Выполняется",
+  "taskList.syncingRemoteWorkspaces": "Загрузка удалённых задач...",
+  "tcode.error.IMAGE_COUNT_LIMIT_EXCEEDED":
+    "Число изображений превышает текущий лимит модели. Удалите часть изображений и повторите попытку. Ваш черновик и переписка сохранены.",
+  "tcode.error.modelSuspiciousEmpty":
+    "Модель не вернула содержимое (часто из-за истёкшего токена или проблем с тарифом). Отправьте запрос снова.",
+  "tcode.error.providerBusiness.3007":
+    "Запрос отклонён проверкой безопасности шлюза. Повторите попытку позже или обратитесь в поддержку.",
+  "updateDialog.backgroundDownload": "Скачать в фоне",
+  "v4Pane.splitDown": "Разделить вниз",
+  "v4Pane.splitDownTitle": "Разделить и создать новую панель ниже (новый сеанс)",
+  "v4Pane.splitRight": "Разделить вправо",
+  "v4Pane.splitRightTitle": "Разделить и создать новую панель справа (новый сеанс)",
+  "voiceInput.action.openPrivacySettings": "Открыть системные настройки",
+  "voiceInput.action.openSoundSettings": "Открыть настройки звука",
+  "voiceInput.button.connecting": "Подключение к распознаванию речи…",
+  "voiceInput.button.recognizing": "Распознавание…",
+  "voiceInput.button.start": "Голосовой ввод",
+  "voiceInput.button.stop": "Остановить запись",
+  "voiceInput.error.audio_limit_exceeded":
+    "Запись достигла максимальной длины. Распознанный текст сохранён.",
+  "voiceInput.error.audio_too_short": "Запись слишком короткая. Повторите попытку.",
+  "voiceInput.error.device_ended": "Микрофон отключён. Голосовой ввод отменён.",
+  "voiceInput.error.deviceBusy": "Микрофон недоступен. Возможно, его использует другое приложение.",
+  "voiceInput.error.deviceBusy.linux":
+    "Микрофон недоступен. Возможно, его использует другое приложение. Проверьте устройство ввода PulseAudio / PipeWire.",
+  "voiceInput.error.failed": "Не удалось распознать речь. Повторите попытку.",
+  "voiceInput.error.network":
+    "Не удалось подключиться к службе распознавания речи. Проверьте сеть.",
+  "voiceInput.error.no_speech":
+    "Речь не распознана. Подойдите ближе к микрофону и повторите попытку.",
+  "voiceInput.error.noDevice": "Микрофон не найден. Подключите микрофон и повторите попытку.",
+  "voiceInput.error.noDevice.linux":
+    "Микрофон не найден. Подключите микрофон и проверьте устройство ввода PulseAudio / PipeWire.",
+  "voiceInput.error.permissionDenied.linux":
+    "Нет доступа к микрофону. Проверьте разрешение системы на микрофон и устройство ввода PulseAudio / PipeWire.",
+  "voiceInput.error.proxy":
+    "Не удалось подключиться к службе распознавания речи через HTTP-прокси. Убедитесь, что прокси поддерживает WebSocket, или добавьте адрес службы в «Без прокси», затем перезапустите приложение.",
+  "voiceInput.error.rate_limited": "Служба распознавания речи занята. Повторите попытку позже.",
+  "voiceInput.error.silent":
+    "Микрофон не передаёт звук. Обычно это значит, что разрешение на микрофон отключено или выбрано неверное устройство ввода.",
+  "voiceInput.error.silent.linux":
+    "Микрофон не передаёт звук. Проверьте устройство ввода PulseAudio / PipeWire и громкость.",
+  "voiceInput.error.too_quiet":
+    "Звук не обнаружен. Убедитесь, что микрофон не отключён и находится не слишком далеко.",
+  "voiceInput.error.unavailable": "Распознавание речи недоступно. Повторите попытку позже.",
+  "voiceInput.error.upstream_timeout": "Истекло время распознавания речи. Повторите попытку.",
+  "voiceInput.permission.description.mac":
+    "Нажмите «Запросить снова», затем выберите «Разрешить» в системном диалоге. Также можно включить TCode в «Системные настройки › Конфиденциальность и безопасность › Микрофон».",
+  "voiceInput.permission.description.windows":
+    "В разделе «Параметры › Конфиденциальность и безопасность › Микрофон» включите и «Доступ к микрофону», и «Разрешить классическим приложениям доступ к микрофону».",
+  "voiceInput.permission.granted":
+    "Доступ к микрофону включён. Нажмите на микрофон, чтобы начать голосовой ввод.",
+  "voiceInput.permission.reauthorize": "Запросить снова",
+  "voiceInput.permission.relaunch": "Перезапустить TCode",
+  "voiceInput.permission.restartDescription":
+    "Разрешение на микрофон сброшено. Перезапустите TCode, нажмите на микрофон, затем выберите «Разрешить» в системном диалоге.",
+  "voiceInput.permission.restartTitle": "Перезапустить TCode",
+  "voiceInput.permission.title": "Нужен доступ к микрофону",
+  "webRemoteControl.mobileHome.collapseAll": "Свернуть все рабочие пространства",
+  "webRemoteControl.mobileHome.connected": "Подключено к этому окну настольного приложения",
+  "webRemoteControl.mobileHome.disconnected": "Отключено",
+  "webRemoteControl.mobileHome.notice":
+    "Через это подключение можно просматривать проекты, задачи и сеансы, открытые на этом устройстве. Если QR-код истёк, вернитесь на компьютер и подключитесь снова.",
+  "webRemoteControl.mobileHome.organize": "Упорядочить задачи",
+  "webRemoteControl.mobileHome.organizeByTimeline": "Хронология",
+  "webRemoteControl.mobileHome.organizeByWorkspace": "По рабочему пространству",
+  "webRemoteControl.mobileHome.reconnect": "Переподключиться",
+  "webRemoteControl.mobileHome.reconnecting": "Переподключение",
+  "webRemoteControl.mobileHome.refresh": "Обновить рабочие пространства и задачи",
+  "webRemoteControl.mobileHome.sectionTitle": "Рабочие пространства и задачи на этом устройстве",
+  "webRemoteControl.mobileHome.sortBy": "Сортировать по",
+  "webRemoteControl.mobileHome.sortByCreated": "Времени создания",
+  "webRemoteControl.mobileHome.sortByUpdated": "Времени обновления",
+  "webRemoteControl.mobileHome.summary": "{workspaceCount} рабочих пространств · {taskCount} задач",
+  "webRemoteControl.mobileHome.taskCount": "Задач: {count}",
+  "webRemoteControl.mobileHome.title": "Удалённое управление TCode",
+  "webRemoteControl.mobileHome.updatedAt": "Обновлено {time}",
+  "webRemoteControl.mobileHome.workspaceEmpty": "В этом рабочем пространстве нет задач",
+  "webRemoteControl.mobileHome.workspaceKind.conversation": "Переписка",
+  "webRemoteControl.mobileHome.workspaceKind.local": "Локальное",
+  "webRemoteControl.mobileHome.workspaceKind.remote": "Удалённое",
+  "windowHost.exited.description":
+    "Локальная служба этого окна неожиданно завершилась (код выхода {exitCode}). Выполняющиеся задачи в этом окне не могут продолжиться, а новые не могут запуститься. Перезапуск перезагрузит это окно, и неотправленный ввод может быть потерян.",
+  "windowHost.exited.dismiss": "Скрыть",
+  "windowHost.exited.restart": "Перезапустить локальную службу",
+  "windowHost.exited.title": "Локальная служба остановлена",
+  "windowHost.exited.unknownExitCode": "неизвестно",
+  "workspace.addNewWorkspace": "Добавить рабочее пространство",
+  "workspace.context.commitPush": "Зафиксировать и отправить",
+  "workspace.context.noUpstream": "Нет вышестоящей ветки",
+  "workspace.context.pendingSyncChanges": "Ожидающие синхронизации изменения",
+  "workspace.noActiveForNewTask":
+    "Доступных рабочих пространств пока нет. Сначала откройте рабочее пространство.",
+  "workspace.startFromScratch": "Начать с нуля",
+  "workspaceSidebar.closeTaskSearch": "Закрыть поиск задач",
+  "workspaceSidebar.collapseAllGroups": "Свернуть все",
+  "workspaceSidebar.empty":
+    "Рабочих пространств пока нет. Откройте рабочее пространство, чтобы начать.",
+  "workspaceSidebar.expandAllGroups": "Развернуть все",
+  "workspaceSidebar.hideSidebar": "Переключить боковую панель",
+  "workspaceSidebar.noConversations": "Задач пока нет",
+  "workspaceSidebar.noProjects": "Открытых проектов нет",
+  "workspaceSidebar.organizeChronologicalList": "Хронология",
+  "workspaceSidebar.remove": "Убрать",
+  "workspaceSidebar.removeRunningWorkspace.confirm": "Убрать и остановить",
+  "workspaceSidebar.removeRunningWorkspace.description":
+    "В этом проекте ещё есть выполняемая переписка или агент. При удалении проекта связанное состояние среды выполнения будет остановлено и освобождено, но история задач не удалится.",
+  "workspaceSidebar.removeRunningWorkspace.title": "Убрать выполняемый проект?",
+  "workspaceSidebar.searchArchivedTasksPlaceholder": "Поиск архивных задач...",
+  "workspaceSidebar.searchTasks": "Поиск задач",
+  "workspaceSidebar.searchTasksPlaceholder": "Поиск задач...",
+  "workspaceSidebar.showSidebar": "Переключить боковую панель",
+  "workspaceSidebar.sshConnectionAlias": "Псевдоним",
+  "workspaceSidebar.sshConnectionHost": "Хост",
+  "workspaceSidebar.sshConnectionPath": "Путь",
+  "workspaceSidebar.sshConnectionTitle": "Подключение SSH",
+  "workspaceSidebar.toggleArchivedTasks": "Архивные",
+  "workspaceSidebar.viewByWorkspace": "По проекту",
+  "workspaceSidebar.windowsReservedNameRisk":
+    "Проект убран, но обнаружено файлов с зарезервированными в Windows именами: {count}; это может повлиять на последующее удаление или переименование папки: {path}",
+  "wsl.description":
+    "Подключайтесь к дистрибутиву по умолчанию или выберите конкретный дистрибутив, установленный на этом устройстве.",
 };
 
 export default ruRU;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,6 +17,36 @@ import {
 } from "../../../scripts/stage-credential-keyring.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
+
+test("内置工作流技能随 Agent 复制到最终资源，缺件或空文件都不能发包", async (t) => {
+  const { stageBundledSkills, verifyBundledSkills } = await import("./stage-agent-bundle.mjs");
+  const platformKey = "win32-x64";
+  const { desktopRoot, resourcesDir } = await stageAgentTree(t, platformKey, {
+    includeNodeModules: false,
+  });
+  const glmDir = join(desktopRoot, "bundled-agents", platformKey, "glm");
+  await stageBundledSkills({ glmDir, repoRoot });
+  await copyExtraResources({
+    desktopRoot,
+    resourcesDir,
+    entries: agentBundleExtraResources(platformKey, { desktopRoot }),
+  });
+  const installed = join(resourcesDir, "glm");
+  const skills = join("packages", "bundled-skills", "skills", "dynamic-workflows");
+  await verifyBundledSkills(installed);
+  for (const name of ["SKILL.md", "patterns.md", "examples.md"]) {
+    assert.deepEqual(
+      await readFile(join(installed, skills, name)),
+      await readFile(join(repoRoot, "apps", "tcode-cli", skills, name)),
+    );
+  }
+  const file = join(installed, skills, "SKILL.md");
+  await rename(file, file + ".old");
+  await assert.rejects(verifyBundledSkills(installed), { code: "ENOENT", path: file });
+  await writeFile(file, "");
+  await assert.rejects(verifyBundledSkills(installed), /内置技能文件无效.*SKILL\.md/u);
+});
+
 // adapters 包声明了 koffi 依赖，暂存时从它出发解析已安装的 koffi。
 const koffiPackageRoot = resolve(repoRoot, "apps/tcode-cli/packages/adapters");
 

@@ -24,6 +24,7 @@ import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
 import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
 import { DesktopWindowControls } from "@/DesktopWindowControls.js";
 import { BrowserUseSidePaneContent } from "@/browser-use/BrowserUseSidePaneContent.js";
+import { NewTabLauncher } from "@/new-tab-launcher/index.js";
 import { BrowserSitePermissionsPage } from "@/browser-use/BrowserSitePermissionsPage.js";
 import {
   findScreenshotSurfaceTabForRender,
@@ -31,7 +32,8 @@ import {
 } from "@/browser-use/browserScreenshotSurface.js";
 import { HumanBrowserView } from "@/browser-use/HumanBrowserView.js";
 import { ScopedErrorBoundary } from "@/ErrorBoundary.js";
-import { GitPane } from "@/GitPane.js";
+import { GitRepositoryReviewPane, GitSessionReviewPane } from "@/GitPane.js";
+import { AttachmentPreviewSidePane } from "@/attachment-preview/index.js";
 import { TreemappingPane } from "@/TreemappingPane.js";
 import { WhiteboardPane } from "@/WhiteboardPane.js";
 import { ModelTrajectoryPane } from "@/ModelTrajectoryPane.js";
@@ -102,11 +104,15 @@ import {
   type WorkspaceSidePaneState,
 } from "@/lib/workspaceSidePane.js";
 import { inferMediaPreview, type CodeViewerSource } from "@/lib/codeViewer.js";
-import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
 import {
   getVisibleSidePaneTabs,
   resolveBrowserTabMainScopeSessionId,
 } from "@/lib/workspaceSidePane.js";
+import type { WorkspacePathOpenRequest } from "@/lib/workspacePathNavigation.js";
+import {
+  buildBrowserLocalFileOpenTarget,
+  buildNewTabFileOpenTarget,
+} from "@/app-shell/newTabLauncherNavigation.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   BugIcon,
@@ -124,12 +130,10 @@ type TabsScrollMaskEdges = {
   left: boolean;
   right: boolean;
 };
-const OPEN_TAB_LAUNCHER_BUTTON_CLASS =
-  "side-pane-open-tab-button flex h-12 min-w-0 items-center gap-3 rounded-xl bg-surface px-3 text-ui-base font-medium text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
 type OpenTabLauncherItem = {
   id: OpenTabLauncherItemId;
   label: string;
+  description: string;
   icon: LucideIcon;
   onOpen: () => void;
 };
@@ -418,7 +422,7 @@ export function AnimatedSidePanePanel({
   onRevealGitFileInTree?: (path: string) => void;
   onOpenBrowserUrl: (url: string | import("@tcode/shared").EmbeddedBrowserOpenUrlRequest) => void;
   onOpenCodeViewer: (source: CodeViewerSource) => void;
-  onOpenFileLink?: (target: MessageFileLinkTarget) => void;
+  onOpenFileLink?: (target: WorkspacePathOpenRequest) => void;
   onOpenBackgroundBash?: (request: OpenBackgroundBashSideTabRequest) => void;
   onOpenSubagentSession: (request: OpenScopedSubagentSideTabRequest) => void;
   /** run 详情页里点 ask 节点 → 打开那个 actor 实例的 transcript tab。 */
@@ -453,6 +457,14 @@ export function AnimatedSidePanePanel({
   const isDragCollapsible = !isVisible;
   const isResizeDisabled = !isVisible;
   const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
+  const launcherScope = {
+    workspacePath: workspaceAbsPath,
+    workspaceIdentity,
+    remoteSessionId: workspaceRemoteSessionId,
+  };
+  const openBrowserLocalFile = onOpenFileLink
+    ? (path: string) => onOpenFileLink(buildBrowserLocalFileOpenTarget(path, launcherScope))
+    : undefined;
   const draftProjectId = useTCodeSessionStore(
     (state) => state.getWorkspaceState(workspaceAbsPath, workspaceIdentity).draftProjectId,
   );
@@ -774,36 +786,44 @@ export function AnimatedSidePanePanel({
     files: {
       id: "files",
       label: intl.formatMessage({ id: "fileManager.title" }),
+      description: intl.formatMessage({ id: "fileManager.empty" }),
       icon: FolderOpenIcon,
       onOpen: () => onOpenFileManager(),
     },
     "selection-side-conversation": {
       id: "selection-side-conversation",
       label: intl.formatMessage({ id: "sidePane.selectionChat" }),
+      description: intl.formatMessage({
+        id: "sidePane.launcher.selection-side-conversation",
+      }),
       icon: MessageSquareTextIcon,
       onOpen: onOpenSelectionSideConversation,
     },
     review: {
       id: "review",
       label: intl.formatMessage({ id: "sidePane.review" }),
+      description: intl.formatMessage({ id: "sidePane.launcher.review" }),
       icon: FileDiffIcon,
       onOpen: onOpenReviewTab,
     },
     terminal: {
       id: "terminal",
       label: intl.formatMessage({ id: "terminal.title" }),
+      description: intl.formatMessage({ id: "sidePane.launcher.terminal" }),
       icon: SquareTerminalIcon,
       onOpen: onOpenTerminalTab,
     },
     browser: {
       id: "browser",
       label: intl.formatMessage({ id: "browser.title" }),
+      description: intl.formatMessage({ id: "sidePane.launcher.browser" }),
       icon: GlobeIcon,
       onOpen: onOpenBrowserTab,
     },
     "developer-tools": {
       id: "developer-tools",
       label: intl.formatMessage({ id: "developerTools.title" }),
+      description: intl.formatMessage({ id: "sidePane.launcher.developer-tools" }),
       icon: BugIcon,
       onOpen: onOpenDeveloperTools,
     },
@@ -828,7 +848,7 @@ export function AnimatedSidePanePanel({
       </div>
     ) : null;
   const openTabLauncher = (
-    <div className="side-pane-open-tab-shell flex h-full min-h-0 flex-col bg-background">
+    <div className="side-pane-open-tab-shell @container/launcher flex h-full min-h-0 flex-col bg-background">
       {!mobileOverlay ? (
         <div
           className={cn(
@@ -840,50 +860,57 @@ export function AnimatedSidePanePanel({
           {closeSidePaneButton}
         </div>
       ) : null}
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-10">
-        <div className="side-pane-open-tab-content flex w-full max-w-[20rem] flex-col gap-5">
-          <div className="flex flex-col gap-2 text-center">
-            <h2 className="text-xl font-semibold leading-7 text-foreground">
-              {intl.formatMessage({ id: "sidePane.openTab" })}
-            </h2>
-            <p className="text-ui-base leading-5 text-foreground-subtle">
-              {intl.formatMessage({ id: "sidePane.openTabDescription" })}
-            </p>
-          </div>
-          <div className="side-pane-open-tab-list flex w-full flex-col gap-2">
-            {openTabLauncherItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-side-pane-open-tab-item={item.id}
-                  className={OPEN_TAB_LAUNCHER_BUTTON_CLASS}
-                  onClick={item.onOpen}
-                >
-                  <Icon className="size-4 text-foreground-subtle" />
-                  <span className="side-pane-open-tab-button-label min-w-0 flex-1 truncate text-left">
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-            {onOpenPluginUi ? (
-              <PluginUiLauncherItems
-                workspacePath={pluginUiTarget.workspacePath}
-                workspaceIdentity={pluginUiTarget.workspaceIdentity}
-                remoteSessionId={pluginUiTarget.remoteSessionId ?? undefined}
-                sessionId={pluginUiTarget.sessionId}
-                onOpenPluginUi={onOpenPluginUi}
-                itemClassName={OPEN_TAB_LAUNCHER_BUTTON_CLASS}
-              />
-            ) : null}
-            {/* 扩展分区不依赖会话（docs/plugins/extension-host.md §6）；没有要显示的行时不渲染。 */}
-            <ExtensionLauncherSection
-              workspacePath={pluginUiTarget.workspacePath}
-              workspaceIdentity={pluginUiTarget.workspaceIdentity}
-            />
-          </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+          <NewTabLauncher
+            key={JSON.stringify([workspaceKey, workspaceRemoteSessionId, sidePaneOwnerId])}
+            tools={openTabLauncherItems}
+            workspacePath={workspaceAbsPath}
+            workspaceIdentity={workspaceIdentity}
+            workspaceKey={workspaceKey}
+            remoteSessionId={workspaceRemoteSessionId ?? undefined}
+            ownerTaskId={sidePaneOwnerId}
+            supportsBrowser={supportsEmbeddedBrowser}
+            onOpenBrowserUrl={(url) => onOpenBrowserUrl(url)}
+            onOpenFile={(path) => {
+              const target = buildNewTabFileOpenTarget(path, launcherScope);
+              if (onOpenFileLink) {
+                onOpenFileLink(target);
+                return;
+              }
+              onOpenCodeViewer({
+                type: "file",
+                title: target.label,
+                path: target.path,
+                workspacePath: target.workspacePath,
+                workspaceIdentity: target.workspaceIdentity,
+                workspaceRemoteSessionId: target.workspaceRemoteSessionId,
+              });
+            }}
+          />
+          {pluginUiTarget.sessionId ? (
+            <section className="min-w-0" data-testid="side-pane-ui-recommendations">
+              <h2 className="mb-2 pl-2 text-ui-lg font-semibold text-foreground">
+                {intl.formatMessage({ id: "settings.plugins.store.ui.title" })}
+              </h2>
+              <div className="grid min-w-0 grid-cols-1 gap-x-8 gap-y-1 @min-[36rem]/launcher:grid-cols-2">
+                {onOpenPluginUi ? (
+                  <PluginUiLauncherItems
+                    workspacePath={pluginUiTarget.workspacePath}
+                    workspaceIdentity={pluginUiTarget.workspaceIdentity}
+                    remoteSessionId={pluginUiTarget.remoteSessionId ?? undefined}
+                    sessionId={pluginUiTarget.sessionId}
+                    onOpenPluginUi={onOpenPluginUi}
+                  />
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+          {/* 扩展分区不依赖会话（docs/plugins/extension-host.md §6）；没有要显示的行时不渲染。 */}
+          <ExtensionLauncherSection
+            workspacePath={pluginUiTarget.workspacePath}
+            workspaceIdentity={pluginUiTarget.workspaceIdentity}
+          />
         </div>
       </div>
     </div>
@@ -907,6 +934,8 @@ export function AnimatedSidePanePanel({
         relativeTime: (timestamp) => formatTaskRelativeTime(timestamp, intl),
         browserTitle: intl.formatMessage({ id: "browser.title" }),
         reviewTitle: intl.formatMessage({ id: "sidePane.review" }),
+        agentReviewTitle: intl.formatMessage({ id: "sidePane.agentReview" }),
+        repositoryReviewTitle: intl.formatMessage({ id: "sidePane.repositoryReview" }),
         codeViewerTitle: intl.formatMessage({ id: "codeViewer.title" }),
         fileManagerTitle: intl.formatMessage({ id: "fileManager.title" }),
         treemappingTitle: intl.formatMessage({ id: "treemapping.title" }),
@@ -935,6 +964,7 @@ export function AnimatedSidePanePanel({
         workflowActorTitle: intl.formatMessage({ id: "sidePane.workflowActor" }),
         workflowScriptTitle: intl.formatMessage({ id: "sidePane.workflowScript" }),
         workflowArtifactTitle: intl.formatMessage({ id: "sidePane.workflowArtifact" }),
+        attachmentPreviewTitle: intl.formatMessage({ id: "sidePane.attachmentPreview" }),
         locale,
       }}
       onActivateTab={onActivateTab}
@@ -1124,6 +1154,7 @@ export function AnimatedSidePanePanel({
                           key={tab.id}
                           tab={tab}
                           onOpenPermissionSettings={onOpenBrowserPermissionSettings}
+                          onOpenLocalFile={openBrowserLocalFile}
                           isPanelVisible={isVisible}
                           isSelected={tab.id === visibleActiveTabId}
                           isCurrentTask={currentTaskTabIds.has(tab.id)}
@@ -1272,6 +1303,19 @@ export function AnimatedSidePanePanel({
                               ? {}
                               : { onRevealFileInTree: onRevealGitFileInTree })}
                           />
+                        ) : tab.type === "attachment-preview" ? (
+                          <AttachmentPreviewSidePane
+                            tab={tab}
+                            onOpenBrowserUrl={onOpenBrowserUrl}
+                            renderHeavyContent={shouldRenderPreviewPaneHeavyContent({
+                              isActiveTab: tab.id === visibleActiveTabId,
+                              isMediaPreview: tab.mediaType.startsWith("video/"),
+                              isMobileOverlay: mobileOverlay,
+                              isResizeSettling: isWindowResizeSettling,
+                              isSidePaneVisible: isVisible,
+                              visibleInlineSizePx: sidePaneVisibleInlineSizePx,
+                            })}
+                          />
                         ) : tab.type === "code-viewer" || tab.type === "file-manager" ? (
                           <FileManagerPane
                             markdownSelectionTarget={{
@@ -1327,11 +1371,49 @@ export function AnimatedSidePanePanel({
                               visibleInlineSizePx: sidePaneVisibleInlineSizePx,
                             })}
                           />
+                        ) : tab.type === "git" && tab.repositorySource ? (
+                          <GitRepositoryReviewPane
+                            key={tab.openedAt}
+                            source={tab.repositorySource}
+                            sessionId={tab.ownerTaskId ?? activeTaskId}
+                            conversationScope={{
+                              workspacePath: workspaceAbsPath,
+                              workspaceIdentity,
+                              remoteSessionId: workspaceRemoteSessionId,
+                            }}
+                            isDesktop={isDesktop}
+                            fileChangeFindActiveIndex={fileChangeFindActiveIndex}
+                            fileChangeFindNavigationRequestId={fileChangeFindNavigationRequestId}
+                            fileChangeFindQuery={fileChangeFindQuery}
+                            onFileChangeFindMatchCountChange={onFileChangeFindMatchCountChange}
+                            onClose={onCloseGit}
+                          />
                         ) : tab.type === "git" ? (
-                          <GitPane
-                            workspacePath={taskCwd ?? workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                            workspaceRemoteSessionId={workspaceRemoteSessionId}
+                          <GitSessionReviewPane
+                            sessionId={tab.reviewSource?.sessionId ?? activeTaskId}
+                            conversationScope={{
+                              workspacePath: tab.reviewSource?.workspacePath ?? workspaceAbsPath,
+                              workspaceIdentity: tab.reviewSource
+                                ? tab.reviewSource.workspaceIdentity
+                                : workspaceIdentity,
+                              remoteSessionId: tab.reviewSource
+                                ? tab.reviewSource.workspaceRemoteSessionId
+                                : workspaceRemoteSessionId,
+                            }}
+                            reviewSource={tab.reviewSource}
+                            workspacePath={
+                              tab.reviewSource?.workspacePath ?? taskCwd ?? workspaceAbsPath
+                            }
+                            workspaceIdentity={
+                              tab.reviewSource
+                                ? tab.reviewSource.workspaceIdentity
+                                : workspaceIdentity
+                            }
+                            workspaceRemoteSessionId={
+                              tab.reviewSource
+                                ? tab.reviewSource.workspaceRemoteSessionId
+                                : workspaceRemoteSessionId
+                            }
                             gitState={gitState}
                             isDesktop={isDesktop}
                             selectedSourceId={activeGitSourceId}
@@ -1393,6 +1475,7 @@ export function AnimatedSidePanePanel({
                           <HumanBrowserView
                             browserKey={tab.id}
                             onOpenPermissionSettings={onOpenBrowserPermissionSettings}
+                            onOpenLocalFile={openBrowserLocalFile}
                             screenshotSurfaceRequest={tabScreenshotSurfaceRequest}
                             agentOpened={tab.agentOpened}
                             popupSessionStorageTransferId={tab.popupSessionStorageTransferId}

@@ -1,5 +1,6 @@
+import type { V4ConversationFileChangesResult } from "@tcode/shared/tcode-protocol-v4";
 import type { TCodePersistedFileChange } from "@tcode/shared";
-import type { CodeViewerSource } from "@/lib/codeViewer.js";
+import type { AgentTurnReviewSource, CodeViewerSource } from "@/lib/codeViewer.js";
 import type { CodeViewerWorkspaceScope } from "@/lib/codeViewerWorkspaceScope.js";
 
 export function buildChangeSummaryDiffViewerSource({
@@ -73,4 +74,55 @@ export function openChangeSummaryDiffViewer(
 
   onOpenCodeViewer(source);
   return true;
+}
+
+export function formatConversationFilePatch(
+  path: string,
+  patches: V4ConversationFileChangesResult["items"][number]["patches"],
+): string {
+  if (patches.length === 0) return "";
+  const lines = [`--- a/${path}`, `+++ b/${path}`];
+  for (const patch of patches) {
+    lines.push(
+      `@@ -${patch.oldStart},${patch.oldLines} +${patch.newStart},${patch.newLines} @@`,
+      ...patch.lines,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** 将一轮文件变更明细转换为本地 Review 协议的全量来源；没有可审阅 patch 时不生成入口。 */
+export function buildConversationTurnReviewSource(input: {
+  sessionId: string | null | undefined;
+  messageId: string | null | undefined;
+  title: string;
+  items: V4ConversationFileChangesResult["items"];
+  workspacePath: string;
+  workspaceIdentity?: string;
+  workspaceRemoteSessionId?: string;
+}): AgentTurnReviewSource | null {
+  const {
+    sessionId,
+    messageId,
+    items,
+    workspacePath,
+    workspaceIdentity,
+    workspaceRemoteSessionId,
+  } = input;
+  if (!sessionId || !messageId || !items.some((item) => item.patches.length > 0)) return null;
+  return {
+    type: "agent-turn-review",
+    title: input.title,
+    sessionId,
+    messageId,
+    items: items.map((item) => ({
+      path: item.path,
+      patch: formatConversationFilePatch(item.path, item.patches),
+      additions: item.additions,
+      deletions: item.deletions,
+    })),
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    ...(workspaceRemoteSessionId ? { workspaceRemoteSessionId } : {}),
+  };
 }

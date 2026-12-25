@@ -96,6 +96,13 @@ export interface TCodeAgentSetPluginEnabledParams extends TCodeAgentWorkspaceTar
   scope?: "user" | "workspace";
 }
 
+/** 信任或撤销项目 `plugins.dirs` 声明的目录插件（docs/plugins/workspace-plugin-dir-trust.md）。 */
+export interface TCodeAgentSetWorkspacePluginTrustParams extends TCodeAgentWorkspaceTarget {
+  pluginRoot: string;
+  declarationDigest: string;
+  trusted: boolean;
+}
+
 // Plugin 对话引用 catalog：
 // 带 sessionId → session-owned 冻结 catalog（必须路由到持有该 session 的 workspace client）；
 // 不带 → workspace 当前 catalog（新建草稿 Picker）。

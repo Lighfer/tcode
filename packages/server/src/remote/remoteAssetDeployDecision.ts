@@ -2,6 +2,7 @@ import { TCODE_VERSION } from "@tcode/shared";
 import type { IRemoteBackend, RemoteEnvironment } from "@tcode/server/remote/backend.js";
 import {
   REMOTE_BASE,
+  wrapRemoteDeployError,
   type DeployLoggers,
   type RemoteAssetDeployOptions,
 } from "@tcode/server/remote/deployShared.js";
@@ -70,6 +71,39 @@ export function createRemoteComponentVersionResolver(
       ?.version;
     return componentVersion ? resolveRemoteAssetComponentCacheVersion(componentVersion) : null;
   };
+}
+
+/**
+ * 部署同一份 Server 制品。已绑定系统凭据库的远端必须能加载外置原生包。
+ * 只替换这两个依赖，避免覆盖同一作用域下的其他模块；旧归档允许缺少整个包。
+ */
+export async function deployServerBundle(
+  installer: RemoteAssetInstaller,
+  platformArch: string,
+  forceRefresh: boolean,
+): Promise<void> {
+  const abi = platformArch.startsWith("linux-") ? `${platformArch}-gnu` : platformArch;
+  const componentId = "server-bundle";
+  for (const [name, entry] of [
+    [`keyring-${abi}`, `keyring.${abi}.node`],
+    ["keyring", "index.js"],
+  ] as const) {
+    const path = `node_modules/@napi-rs/${name}`;
+    await installer.installDirectory({
+      componentId,
+      sourceRelativePath: `server/${path}`,
+      remoteDir: `${REMOTE_BASE}/${path}`,
+      requiredRelativePaths: ["package.json", entry],
+      optionalSource: true,
+      forceRefresh,
+    });
+  }
+  await installer.installFile({
+    componentId,
+    sourceRelativePath: "server/tcode-server.cjs",
+    remotePath: `${REMOTE_BASE}/tcode-server.cjs`,
+    forceRefresh,
+  });
 }
 
 export async function deployNodeRuntime(
@@ -311,6 +345,6 @@ async function resolveComponentManifest(
     loggers.logWarn(`[remote-assets] component manifest request failed: ${String(error)}`);
     // version resolver 与 pinned identity 共享同一 manifest deadline。
     // 网络/响应体失败时不得降级成 null，否则持锁路径会再发起默认 10s 请求。
-    throw error;
+    throw wrapRemoteDeployError(error, "download");
   }
 }

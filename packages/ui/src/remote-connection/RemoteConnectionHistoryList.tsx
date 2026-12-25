@@ -3,7 +3,7 @@ import type { RemoteWorkspaceSessionEntry } from "@tcode/shared";
 import { SearchIcon } from "lucide-react";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 import { useRemoteWorkspaceSessionStore } from "@/store/remoteWorkspaceSessionStore.js";
-import { getErrorMessage } from "@/lib/errorMessage.js";
+import { formatRemoteWorkspaceActionError } from "@/lib/remoteConnectionPresentationErrors.js";
 import {
   matchesRemoteConnectionSearch,
   projectRemoteConnectionHistory,
@@ -52,7 +52,7 @@ export function RemoteConnectionHistoryList({
       await onOpen(key);
       if (mounted.current) onSelected();
     } catch (cause) {
-      if (mounted.current) setError(getErrorMessage(cause));
+      if (mounted.current) setError(formatRemoteWorkspaceActionError(cause, intl.formatMessage));
     } finally {
       if (mounted.current) setPending(null);
     }

@@ -19,9 +19,13 @@
   ; 正式构建由 afterPack 落盘按架构的 helper define 文件（见 electron-builder.config.js），
   ; 编译时按目标架构 include；缺失不在此报错，宏内在真正使用处明确失败。
   !ifdef APP_ARM64
-    !include /NONFATAL "${__FILEDIR__}\generated\tcode-process-helper-arm64.nsh"
+    !if /FileExists "${__FILEDIR__}\generated\tcode-process-helper-arm64.nsh"
+      !include "${__FILEDIR__}\generated\tcode-process-helper-arm64.nsh"
+    !endif
   !else
-    !include /NONFATAL "${__FILEDIR__}\generated\tcode-process-helper-x64.nsh"
+    !if /FileExists "${__FILEDIR__}\generated\tcode-process-helper-x64.nsh"
+      !include "${__FILEDIR__}\generated\tcode-process-helper-x64.nsh"
+    !endif
   !endif
 !endif
 
@@ -34,6 +38,34 @@
 !endif
 !ifndef TCODE_UNINSTALLER_FUNCTION_PREFIX
   !define TCODE_UNINSTALLER_FUNCTION_PREFIX "un."
+!endif
+
+; 「用 TCode 打开」只登记备选程序，不写扩展名默认值，避免抢占用户当前默认程序。
+!macro TCodeRegisterOneAttachment EXT PROGID DESCRIPTION
+  WriteRegNone SHELL_CONTEXT "Software\Classes\.${EXT}\OpenWithProgids" "${PROGID}"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\${PROGID}" "" "${DESCRIPTION}"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\${PROGID}\DefaultIcon" "" "$appExe,0"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\${PROGID}\shell" "" "open"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\${PROGID}\shell\open" "" "Open with TCode"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\${PROGID}\shell\open\command" "" `"$appExe" "%1"`
+!macroend
+
+!macro TCodeUnregisterOneAttachment EXT PROGID LEGACY_PROGID
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.${EXT}\OpenWithProgids" "${PROGID}"
+  DeleteRegKey SHELL_CONTEXT "Software\Classes\${PROGID}"
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.${EXT}\OpenWithProgids" "${LEGACY_PROGID}"
+  DeleteRegKey SHELL_CONTEXT "Software\Classes\${LEGACY_PROGID}"
+  Push $R0
+  ReadRegStr $R0 SHELL_CONTEXT "Software\Classes\.${EXT}" ""
+  ${If} $R0 == "${LEGACY_PROGID}"
+    ; 旧安装器会写扩展名默认值；只有默认值确实由旧 TCode 写入时才清理。
+    DeleteRegValue SHELL_CONTEXT "Software\Classes\.${EXT}" ""
+  ${EndIf}
+  Pop $R0
+!macroend
+
+!if /FileExists "${__FILEDIR__}\generated\tcode-file-associations.nsh"
+  !include "${__FILEDIR__}\generated\tcode-file-associations.nsh"
 !endif
 
 !ifdef BUILD_UNINSTALLER
@@ -80,6 +112,357 @@
   !macro customRemoveFilesDiagnosticsComplete
     !insertmacro TCodeReportUninstallerStage "cleanup-completed"
   !macroend
+
+  ; $R1 为清单相对路径；$R3 返回 present、missing 或失败原因，$R2 为 Win32 错误码。
+  Function ${TCODE_UNINSTALLER_FUNCTION_PREFIX}TCodeCheckOwnedPath
+    StrCpy $R3 "invalid-path"
+    StrCpy $R2 0
+    StrCpy $0 $R1 1
+    StrCmp $0 "" tcodeCheckPathDone
+    StrCmp $0 "\" tcodeCheckPathDone
+    StrCpy $1 0
+    StrCpy $3 ""
+    tcodeCheckPathChar:
+      StrCpy $0 $R1 1 $1
+      StrCmp $0 "" tcodeCheckPathEndComponent
+      StrCmp $0 ":" tcodeCheckPathDone
+      StrCmp $0 "/" tcodeCheckPathDone
+      StrCmp $0 "*" tcodeCheckPathDone
+      StrCmp $0 "?" tcodeCheckPathDone
+      StrCmp $0 '"' tcodeCheckPathDone
+      StrCmp $0 "<" tcodeCheckPathDone
+      StrCmp $0 ">" tcodeCheckPathDone
+      StrCmp $0 "|" tcodeCheckPathDone
+      StrCmp $0 "$\r" tcodeCheckPathDone
+      StrCmp $0 "$\n" tcodeCheckPathDone
+      StrCmp $0 "$\t" tcodeCheckPathDone
+      StrCmp $0 "\" 0 tcodeCheckPathAdvance
+    tcodeCheckPathEndComponent:
+      StrCmp $3 "." tcodeCheckPathDone
+      StrCmp $3 " " tcodeCheckPathDone
+      StrCmp $3 "\" tcodeCheckPathDone
+      StrCmp $0 "" tcodeCheckPathAbsolute
+    tcodeCheckPathAdvance:
+      StrCpy $3 $0
+      IntOp $1 $1 + 1
+      Goto tcodeCheckPathChar
+    tcodeCheckPathAbsolute:
+      StrCpy $0 "$INSTDIR\$R1"
+      StrLen $1 $INSTDIR
+      StrLen $3 $R1
+      IntOp $1 $1 + $3
+      IntOp $1 $1 + 1
+      StrLen $3 $0
+      StrCmp $1 $3 0 tcodeCheckPathDone
+      ; 逐级检查实际属性，防止词法上在树内、实际却经过 junction 的路径被清理。
+      ${GetRoot} $0 $2
+      StrCmp $2 "" tcodeCheckPathDone
+      StrCpy $R3 "present"
+      StrCpy $4 "file"
+    tcodeCheckPathAttributes:
+      System::Call 'kernel32::GetFileAttributesW(w r0) i.r1 ?e'
+      Pop $R2
+      ${If} $1 == -1
+        ${If} $R2 != 2
+        ${AndIf} $R2 != 3
+          StrCpy $R3 "unsafe-path"
+          Goto tcodeCheckPathDone
+        ${EndIf}
+        ${If} $4 == "file"
+          StrCpy $R3 "missing"
+        ${EndIf}
+      ${Else}
+        IntOp $3 $1 & 0x400
+        ${If} $3 != 0
+          StrCpy $R3 "reparse-point"
+          Goto tcodeCheckPathDone
+        ${EndIf}
+        IntOp $3 $1 & 0x10
+        ${If} $4 == "file"
+        ${AndIf} $3 != 0
+          StrCpy $R3 "unsafe-path"
+          Goto tcodeCheckPathDone
+        ${EndIf}
+      ${EndIf}
+      ${GetParent} $0 $1
+      StrCmp $1 "" tcodeCheckPathDone
+      StrCmp $1 $0 tcodeCheckPathDone
+      ; 路径根以上没有安装目录；不能把裸盘符当成当前驱动器目录读取。
+      StrCmp $1 $2 tcodeCheckPathDone
+      StrCmp $1 "$2\" tcodeCheckPathDone
+      StrCpy $0 $1
+      StrCpy $4 "directory"
+      Goto tcodeCheckPathAttributes
+    tcodeCheckPathDone:
+  FunctionEnd
+
+  Var TCodeOwnedCleanupIsUpdate
+
+  !macro customRemoveFiles
+    ; electron-builder 的 isUpdated 会覆盖 $R9；先保存模式，随后 $R9 专用于清单解码缓冲区。
+    StrCpy $TCodeOwnedCleanupIsUpdate "0"
+    ${if} ${isUpdated}
+      StrCpy $TCodeOwnedCleanupIsUpdate "1"
+    ${endIf}
+    ${if} $TCodeOwnedCleanupIsUpdate == "0"
+      SetOutPath $TEMP
+    ${endIf}
+    !insertmacro customRemoveFilesDiagnosticsStart
+    StrCpy $R0 ""
+    StrCpy $R4 "validate"
+    StrCpy $R8 0
+    StrCpy $R9 0
+    StrCpy $R1 "${TCODE_INSTALL_MANIFEST_NAME}"
+    StrCpy $R5 0
+    ClearErrors
+    GetFullPathName $0 "$INSTDIR"
+    IfErrors tcodeOwnedBadManifest
+    StrCmp $0 "$INSTDIR" 0 tcodeOwnedBadManifest
+    ${GetRoot} "$INSTDIR" $0
+    StrCmp $0 "" tcodeOwnedBadManifest
+    StrCmp $0 "$INSTDIR" tcodeOwnedBadManifest
+    StrCmp "$0\" "$INSTDIR" tcodeOwnedBadManifest
+    StrCpy $0 $INSTDIR 1 -1
+    StrCmp $0 "\" tcodeOwnedBadManifest
+    Call ${TCODE_UNINSTALLER_FUNCTION_PREFIX}TCodeCheckOwnedPath
+    ${If} $R3 == "missing"
+      ${if} $TCodeOwnedCleanupIsUpdate == "1"
+        ; 仅确实缺少清单时保留历史安装的兼容行为。
+        !insertmacro TCodeReportUninstallerStage "cleanup-skipped reason=manifest-missing action=preserve"
+        Goto tcodeOwnedCleanupComplete
+      ${endIf}
+      StrCpy $R3 "manifest-missing"
+    ${EndIf}
+    StrCmp $R3 "present" 0 tcodeOwnedCleanupFailed
+    ; 两遍共用同一个只读句柄；只共享读访问，防止验证后清单被修改或替换。
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\$R1", i 0x80000000, i 1, p 0, i 3, i 0, p 0) p.r0 ?e'
+    Pop $R2
+    ${If} $0 == -1
+      Goto tcodeOwnedBadManifestWithError
+    ${EndIf}
+    StrCpy $R0 $0
+    ClearErrors
+    FileSeek $R0 0 END $R6
+    IfErrors tcodeOwnedBadManifest
+    IntOp $0 ${NSIS_MAX_STRLEN} * 4
+    System::Alloc $0
+    Pop $R8
+    IntOp $0 ${NSIS_MAX_STRLEN} * 2
+    System::Alloc $0
+    Pop $R9
+    ${If} $R8 == 0
+    ${OrIf} $R9 == 0
+      Goto tcodeOwnedBadManifest
+    ${EndIf}
+    StrCpy $R5 ""
+    StrCpy $R7 0
+
+    ; 两种模式都先完整校验清单，确认全部条目受管后才删除；普通卸载额外清理空目录和卸载元数据。
+    tcodeOwnedPass:
+      ClearErrors
+      FileSeek $R0 0 SET
+      IfErrors tcodeOwnedBadManifest
+    tcodeOwnedRead:
+      ClearErrors
+      FileSeek $R0 0 CUR $5
+      IfErrors tcodeOwnedBadManifest
+      FileRead $R0 $R1
+      IfErrors tcodeOwnedEndPass
+      FileSeek $R0 0 CUR $6
+      IfErrors tcodeOwnedBadManifest
+      ; FileRead 按系统代码页解码，只用它定位行尾，再按打包约定解码原始 UTF-8 字节。
+      IntOp $6 $6 - $5
+      IntOp $0 ${NSIS_MAX_STRLEN} * 4
+      ${If} $6 < 3
+      ${OrIf} $6 > $0
+        Goto tcodeOwnedBadManifest
+      ${EndIf}
+      FileSeek $R0 $5 SET
+      IfErrors tcodeOwnedBadManifest
+      System::Call 'kernel32::ReadFile(p R0, p R8, i r6, *i .r5, p 0) i.r0'
+      StrCmp $0 0 tcodeOwnedBadManifest
+      StrCmp $5 $6 0 tcodeOwnedBadManifest
+      IntOp $0 ${NSIS_MAX_STRLEN} - 1
+      System::Call 'kernel32::MultiByteToWideChar(i 65001, i 8, p R8, i r6, p R9, i r0) i.r5'
+      StrCmp $5 0 tcodeOwnedBadManifest
+      IntOp $6 $5 * 2
+      IntOp $6 $R9 + $6
+      System::Call '*$6(&i2 0)'
+      System::Call '*$R9(&w${NSIS_MAX_STRLEN} .R1)'
+      StrLen $0 $R1
+      StrCmp $0 $5 0 tcodeOwnedBadManifest
+      StrCpy $0 $R1 2 -2
+      StrCmp $0 "$\r$\n" 0 tcodeOwnedBadManifest
+      StrCpy $R1 $R1 -2
+      ; 旧版清单可能使用正斜杠分隔；统一为反斜杠后再做路径与重解析点校验。
+      !insertmacro TCodeNormalizeManifestSeparators $R1 $1 $2 $3
+      Call ${TCODE_UNINSTALLER_FUNCTION_PREFIX}TCodeCheckOwnedPath
+      StrCmp $R3 "present" tcodeOwnedChecked
+      StrCmp $R3 "missing" 0 tcodeOwnedCleanupFailed
+    tcodeOwnedChecked:
+      StrCmp $R1 "${APP_EXECUTABLE_FILENAME}" 0 +2
+      StrCpy $R5 "1"
+      ; 卸载入口和清单留到最后；受管文件失败时用户可以重试。
+      StrCmp $R1 "${UNINSTALL_FILENAME}" tcodeOwnedRead
+      StrCmp $R1 "${TCODE_INSTALL_MANIFEST_NAME}" tcodeOwnedRead
+      StrCmp $R4 "validate" tcodeOwnedRead
+      StrCmp $R4 "prune" tcodeOwnedPrune
+      StrCmp $R3 "missing" tcodeOwnedRead
+      !insertmacro TCodeReportUninstallerStage "cleanup-file path=$R1"
+      ${if} $TCodeOwnedCleanupIsUpdate == "1"
+        ; 条目已拒绝通配符；保留更新时 NSIS 对只读受管文件的删除行为。
+        ClearErrors
+        Delete "$INSTDIR\$R1"
+        IfErrors 0 tcodeOwnedRead
+        System::Call 'kernel32::GetLastError() i.R2'
+        Goto tcodeOwnedDeleteFailed
+      ${endIf}
+      System::Call 'kernel32::DeleteFileW(w "$INSTDIR\$R1") i.r0 ?e'
+      Pop $R2
+      StrCmp $0 0 tcodeOwnedDeleteFailed
+      Goto tcodeOwnedRead
+    tcodeOwnedPrune:
+      StrCpy $0 "$INSTDIR\$R1"
+    tcodeOwnedPruneParent:
+      ${GetParent} $0 $1
+      StrCmp $1 "" tcodeOwnedRead
+      StrCmp $1 "$INSTDIR" tcodeOwnedRead
+      RMDir "$1"
+      StrCpy $0 $1
+      Goto tcodeOwnedPruneParent
+    tcodeOwnedEndPass:
+      ClearErrors
+      FileSeek $R0 0 CUR $0
+      IfErrors tcodeOwnedBadManifest
+      StrCmp $0 $R6 0 tcodeOwnedBadManifest
+      ${If} $R4 == "validate"
+        StrCmp $R5 "1" 0 tcodeOwnedBadManifest
+        ${if} $TCodeOwnedCleanupIsUpdate == "1"
+          StrCpy $R4 "delete"
+          Goto tcodeOwnedPass
+        ${endIf}
+        Goto tcodeOwnedArtifact
+      ${ElseIf} $R4 == "delete"
+        ${if} $TCodeOwnedCleanupIsUpdate == "0"
+          StrCpy $R4 "prune"
+          Goto tcodeOwnedPass
+        ${endIf}
+      ${EndIf}
+      FileClose $R0
+      StrCpy $R0 ""
+      System::Free $R8
+      System::Free $R9
+      StrCpy $R8 0
+      StrCpy $R9 0
+      StrCpy $R5 0
+      ${if} $TCodeOwnedCleanupIsUpdate == "1"
+        Goto tcodeOwnedCleanupComplete
+      ${endIf}
+
+      ; 这些名称由 NSIS 在打包清单生成后写入安装树，不扫描其余内容。
+    tcodeOwnedArtifact:
+      ${Select} $R7
+        ${Case} 0
+          StrCpy $R1 "uninstallerIcon.ico"
+        ${Case} 1
+          StrCpy $R1 "resources\elevate.exe"
+        ${Case} 2
+          StrCpy $R1 "${TCODE_INSTALL_MANIFEST_NAME}"
+        ${Case} 3
+          StrCpy $R1 "${UNINSTALL_FILENAME}"
+        ${Default}
+          ${If} $R4 == "validate"
+            StrCpy $R7 0
+            StrCpy $R4 "delete"
+            Goto tcodeOwnedPass
+          ${EndIf}
+          Goto tcodeOwnedCleanupDone
+      ${EndSelect}
+      Call ${TCODE_UNINSTALLER_FUNCTION_PREFIX}TCodeCheckOwnedPath
+      StrCmp $R3 "missing" tcodeOwnedNextArtifact
+      StrCmp $R3 "present" 0 tcodeOwnedCleanupFailed
+      StrCmp $R4 "validate" tcodeOwnedNextArtifact
+      ${If} $R7 == 2
+        ; 卸载器自身可能仍被占用；先备份小型清单，失败时保留原卸载入口可重试。
+        InitPluginsDir
+        System::Call 'kernel32::CopyFileW(w "$INSTDIR\$R1", w "$PLUGINSDIR\$R1", i 1) i.r0 ?e'
+        Pop $R2
+        ${If} $0 == 0
+          StrCpy $R3 "manifest-copy-failed"
+          Goto tcodeOwnedCleanupFailed
+        ${EndIf}
+      ${EndIf}
+      System::Call 'kernel32::DeleteFileW(w "$INSTDIR\$R1") i.r0 ?e'
+      Pop $R2
+      StrCmp $0 0 tcodeOwnedDeleteFailed
+      ${If} $R7 == 2
+        StrCpy $R5 1
+      ${EndIf}
+    tcodeOwnedNextArtifact:
+      ${If} $R4 != "validate"
+      ${AndIf} $R7 == 1
+        ; 只有已通过文件/父路径检查才尝试移除该目录；非空属于正常情况。
+        RMDir "$INSTDIR\resources"
+      ${EndIf}
+      IntOp $R7 $R7 + 1
+      Goto tcodeOwnedArtifact
+    tcodeOwnedDeleteFailed:
+      StrCpy $R3 "delete-failed"
+      Goto tcodeOwnedCleanupFailed
+    tcodeOwnedBadManifest:
+      StrCpy $R2 0
+    tcodeOwnedBadManifestWithError:
+      StrCpy $R3 "invalid-manifest"
+    tcodeOwnedCleanupFailed:
+      ${if} $TCodeOwnedCleanupIsUpdate == "1"
+      ${andIf} $R4 == "validate"
+        StrCpy $R3 "invalid-manifest"
+      ${endIf}
+      ${If} $R0 != ""
+        FileClose $R0
+      ${EndIf}
+      ${If} $R8 != 0
+        System::Free $R8
+      ${EndIf}
+      ${If} $R9 != 0
+        System::Free $R9
+      ${EndIf}
+      !insertmacro TCodeReportUninstallerStage "cleanup-failed reason=$R3 path=$R1 win32-error=$R2"
+      ${If} $R5 == 1
+        ; 只要清单已备份并删除，后续任何删除或目录清理失败都先恢复清单，
+        ; 保证原卸载入口在失败退出后仍可重试。
+        Push $R1
+        Push $R2
+        Push $R3
+        StrCpy $R1 "${TCODE_INSTALL_MANIFEST_NAME}"
+        Call ${TCODE_UNINSTALLER_FUNCTION_PREFIX}TCodeCheckOwnedPath
+        ${If} $R3 == "missing"
+          System::Call 'kernel32::CopyFileW(w "$PLUGINSDIR\$R1", w "$INSTDIR\$R1", i 1) i.r0 ?e'
+          Pop $R2
+          ${If} $0 == 0
+            !insertmacro TCodeReportUninstallerStage "cleanup-manifest-restore-failed win32-error=$R2"
+          ${Else}
+            !insertmacro TCodeReportUninstallerStage "cleanup-manifest-restored"
+          ${EndIf}
+        ${ElseIf} $R3 != "present"
+          !insertmacro TCodeReportUninstallerStage "cleanup-manifest-restore-failed reason=$R3"
+        ${EndIf}
+        Pop $R3
+        Pop $R2
+        Pop $R1
+      ${EndIf}
+      SetErrorLevel 2
+      ${If} $LANGUAGE == 2052
+        Abort "无法安全卸载 TCode：$R1（$R3，Win32 错误 $R2）"
+      ${Else}
+        Abort "TCode could not uninstall safely: $R1 ($R3, Win32 error $R2)"
+      ${EndIf}
+    tcodeOwnedCleanupDone:
+      RMDir "$INSTDIR"
+    tcodeOwnedCleanupComplete:
+      ClearErrors
+      !insertmacro customRemoveFilesDiagnosticsComplete
+  !macroend
 !endif
 
 ; 将相对路径中的 `/` 统一替换为 `\`，避免清单项与 GetFullPathName 返回路径比较时失配。
@@ -115,96 +498,26 @@
   !undef _TCODE_STRIP_LBL
 !macroend
 
-!macro customRemoveFiles
-  ; electron-builder 默认在更新时递归删除整个 $INSTDIR，用户放入的无关文件也会被清掉。
-  ; 只按上一版本随包生成的所有权清单删除，清单缺失时迁移旧版本采用 fail-open 保留策略。
-  ${if} ${isUpdated}
-    Push $R3
-    Push $R4
-    Push $R5
-    Push $R6
-    !insertmacro TCodeStripTrailingPathSeparator $R3 "$INSTDIR" $R4
-    !ifdef BUILD_UNINSTALLER
-      !insertmacro customRemoveFilesDiagnosticsStart
-    !endif
-    ClearErrors
-    FileOpen $R0 "$R3\${TCODE_INSTALL_MANIFEST_NAME}" r
-    IfErrors tcodeManifestMissing
-
-    tcodeManifestRead:
-      ClearErrors
-      FileRead $R0 $R1
-      IfErrors tcodeManifestClose
-      ; NSIS FileRead 保留行尾 CRLF；打包清单统一使用换行结尾，先去掉两个行尾字符。
-      StrCpy $R1 $R1 -2
-      StrCmp $R1 "" tcodeManifestRead
-      !insertmacro TCodeNormalizeManifestSeparators $R1 $R4 $R5 $R6
-
-      ; 拒绝绝对路径和 .. 前缀，避免损坏或篡改清单越界删除。
-      StrCpy $R2 $R1 1
-      StrCmp $R2 "\" tcodeManifestRead
-      StrCpy $R2 $R1 2
-      StrCmp $R2 ".." tcodeManifestRead
-      StrCmp $R1 "${UNINSTALL_FILENAME}" tcodeManifestRead
-      ; 清单是当前打开的元数据，自引用条目不能当作普通载荷删除。
-      StrCmp $R1 "${TCODE_INSTALL_MANIFEST_NAME}" tcodeManifestRead
-      GetFullPathName $R2 "$R3\$R1"
-      StrCmp $R2 "$R3\$R1" 0 tcodeManifestRead
-
-      ; 当前版本卸载器与外层安装器是两个进程；逐项记录到卸载器日志，便于核对真正尝试删除的文件。
-      !ifdef BUILD_UNINSTALLER
-        !insertmacro TCodeReportUninstallerStage "cleanup-file path=$R1"
-      !endif
-      ClearErrors
-      Delete "$R3\$R1"
-      IfErrors tcodeManifestDeleteFailed
-      Goto tcodeManifestRead
-
-    tcodeManifestDeleteFailed:
-      System::Call 'kernel32::GetLastError() i.R2'
-      FileClose $R0
-      !ifdef BUILD_UNINSTALLER
-        !insertmacro TCodeReportUninstallerStage "cleanup-failed reason=delete-failed path=$R1 win32-error=$R2"
-      !endif
-      Abort "无法删除旧版本文件：$R3\$R1（Win32 错误 $R2）"
-
-    tcodeManifestClose:
-      FileClose $R0
-      Goto tcodeManifestDone
-
-    tcodeManifestMissing:
-      ; 首次从旧版本升级时没有清单，不能猜测所有权并删除用户文件。
-      !ifdef BUILD_UNINSTALLER
-        !insertmacro TCodeReportUninstallerStage "cleanup-skipped reason=manifest-missing action=preserve"
-      !endif
-      ClearErrors
-
-    tcodeManifestDone:
-      !ifdef BUILD_UNINSTALLER
-        !insertmacro customRemoveFilesDiagnosticsComplete
-      !endif
-    Pop $R6
-    Pop $R5
-    Pop $R4
-    Pop $R3
-  ${else}
-    ; 普通卸载仍保持 electron-builder 的全量删除语义；ownership 清单只约束覆盖更新。
-    SetOutPath $TEMP
-    RMDir /r $INSTDIR
-  ${endIf}
-!macroend
-
-!macro customUnInstall
+; electron-builder 在清单校验之前调用 customUnInstall。改用文件清理成功后的关联钩子，
+; 让缺失或损坏清单触发的 Abort 同时保留协议、菜单和备选打开程序。
+!macro unregisterFileAssociations
   ; Explorer 右键菜单与 tcode:// 协议由应用运行时写入 HKCU，不在安装器所有权清单内；
   ; 覆盖更新会立即被新版本重新注册，只有真正卸载才需要清理，避免留下指向已删除程序的入口。
   ${ifNot} ${isUpdated}
+    !ifmacrodef TCodeUnregisterAttachmentAssociations
+      !insertmacro TCodeUnregisterAttachmentAssociations
+    !endif
     DeleteRegKey HKCU "Software\Classes\Directory\shell\TCode.OpenInTCode"
     DeleteRegKey HKCU "Software\Classes\Drive\shell\TCode.OpenInTCode"
 
     ; 协议 scheme 可能被同名的其他 TCode 安装占用，仅当处理命令指向本次卸载的程序时才删除。
     Push $R0
     ReadRegStr $R0 HKCU "Software\Classes\tcode\shell\open\command" ""
-    StrCmp $R0 `"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"` 0 tcodeProtocolCleanupDone
+    ; 运行时通过 Electron 注册的是带 -- 的形式，旧版本可能不带，两者都要识别。
+    StrCmp $R0 `"$INSTDIR\${APP_EXECUTABLE_FILENAME}" -- "%1"` tcodeProtocolDelete
+    StrCmp $R0 `"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"` tcodeProtocolDelete
+    Goto tcodeProtocolCleanupDone
+    tcodeProtocolDelete:
       DeleteRegKey HKCU "Software\Classes\tcode"
     tcodeProtocolCleanupDone:
     Pop $R0
@@ -443,6 +756,9 @@
       ClearErrors
       FileRead $R0 $R1
       IfErrors tcodeSnapshotClose
+      ; 打包清单每行必须以 CRLF 结尾；截断行可能掩盖非法条目，按备份失败处理并保留原清单。
+      StrCpy $R7 $R1 2 -2
+      StrCmp $R7 "$\r$\n" 0 tcodeSnapshotFailedClose
       StrCpy $R1 $R1 -2
       StrCmp $R1 "" tcodeSnapshotNext
       !insertmacro TCodeNormalizeManifestSeparators $R1 $R6 $R7 $R8
@@ -742,6 +1058,9 @@
 !macro customInstall
   !ifndef BUILD_UNINSTALLER
     !insertmacro TCodeReportInstallerStage "install-finalization-started"
+  !endif
+  !ifmacrodef TCodeRegisterAttachmentAssociations
+    !insertmacro TCodeRegisterAttachmentAssociations
   !endif
   ${if} ${isUpdated}
   ${orIf} $keepShortcuts == "true"

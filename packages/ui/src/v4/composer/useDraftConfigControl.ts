@@ -50,9 +50,22 @@ import { resolveFallbackDraftSelection } from "@/v4/composer/onlineModelFallback
 import { readWorkspaceModelFallbackChain } from "@/lib/modelFallbackSettings.js";
 import { logger } from "@/logger.js";
 import { useTCodeSessionStore } from "@/store/tcodeSessionStore.js";
+import { createCatalogHydrationController } from "@/v4/composer/catalogHydrationController.js";
+import { shouldSkipEmptyCatalogHydration } from "@/lib/slashCommandsEquality.js";
 
-/** 目录水合单飞（per workspaceKey）：draft、已有 session 和严格模式双挂载共享一次 RPC。 */
-const workspaceCatalogHydrationFlights = new Map<string, Promise<void>>();
+/**
+ * 目录水合单飞（per workspaceKey）：draft、已有 session 和严格模式双挂载共享一次 RPC。
+ * `version` 是发起时的 draftRuntimeInvalidationVersion；作废后旧代的结果不再写回。
+ */
+function readCatalogVersion(workspaceKey: string): number {
+  return (
+    useTCodeSessionStore.getState().workspaces[workspaceKey]?.draftRuntimeInvalidationVersion ?? 0
+  );
+}
+
+const workspaceCatalogHydrationFlights = createCatalogHydrationController<
+  Awaited<ReturnType<typeof prepareWorkspaceWithTCodeSessionService>>
+>({ readVersion: readCatalogVersion, logger });
 
 export function applyDraftModelSelection(
   current: Partial<SessionConfigState>,
@@ -170,6 +183,16 @@ export function useDraftConfigControl(params: {
     editScopeId = null,
   } = params;
   const workspaceKey = workspaceIdentity?.trim() || workspacePath;
+  // 目录水合的代际：作废（如动态工作流模式变化）会清空目录并递增它，effect 据此重读。
+  const catalogVersion = useTCodeSessionStore(
+    (state) => state.workspaces[workspaceKey]?.draftRuntimeInvalidationVersion ?? 0,
+  );
+  const workspaceConfigOptions = useTCodeSessionStore(
+    (state) => state.workspaces[workspaceKey]?.configOptions,
+  );
+  const workspaceSlashCommands = useTCodeSessionStore(
+    (state) => state.workspaces[workspaceKey]?.slashCommands,
+  );
   const displayProvider = provider ?? TCODE_AGENT_PROVIDER;
   const agentService = useTCodeAgentService(workspacePath, null, workspaceIdentity);
   useEffect(() => {
@@ -515,40 +538,58 @@ export function useDraftConfigControl(params: {
       store.setConfigOptionsStatus(workspacePath, "idle", workspaceIdentity);
       return;
     }
-    const configOptions = workspaceState.configOptions ?? [];
+    const configOptions = workspaceConfigOptions ?? workspaceState.configOptions ?? [];
     const hasModePresentation = configOptions.some(
       (option) => option.category === "mode" && option.type === "select",
     );
-    const hasSlashCommandCatalog = workspaceState.slashCommands.length > 0;
+    const slashCommands = workspaceSlashCommands ?? workspaceState.slashCommands;
+    const hasSlashCommandCatalog = slashCommands.length > 0;
     const shouldHydrateCatalog = shouldHydrateWorkspaceCatalog({
       configOptions,
       sessionId,
-      slashCommands: workspaceState.slashCommands,
+      slashCommands,
     });
     logger.debug("[v4-workspace-catalog] hydration check", {
       catalogScope: isDraft ? "draft" : "known-session",
       hasModePresentation,
       hasSlashCommandCatalog,
-      flightInProgress: workspaceCatalogHydrationFlights.has(workspaceKey),
+      catalogVersion,
+      flightInProgress: workspaceCatalogHydrationFlights.hasCurrentFlight(
+        workspaceKey,
+        catalogVersion,
+      ),
       configOptionsStatus: workspaceState.configOptionsStatus,
       workspaceKey,
     });
-    const existingFlight = workspaceCatalogHydrationFlights.get(workspaceKey);
-    if (existingFlight) {
+    // 修复原因：作废前发出的读取拿到的是旧模式的目录（slash 目录里的 `workflow` 由 CLI 当时的
+    // 策略决定）。同代的读取共享一次 RPC；旧代仍在飞时另起新代，旧代结果在 then 里丢弃。
+    if (workspaceCatalogHydrationFlights.hasCurrentFlight(workspaceKey, catalogVersion)) {
+      return;
+    }
+    if (
+      shouldSkipEmptyCatalogHydration({
+        slashCommandCount: slashCommands.length,
+        catalogVersion,
+        emptyCatalogVersion: store.workspaces[workspaceKey]?.emptySlashCatalogVersion ?? null,
+      })
+    ) {
       return;
     }
     if (!shouldHydrateCatalog) {
       return;
     }
 
-    store.setConfigOptionsStatus(workspacePath, "loading", workspaceIdentity);
-    const flight = prepareWorkspaceWithTCodeSessionService({
-      workspacePath,
-      workspaceIdentity,
-      provider: displayProvider,
-      tcodeSessionService,
-    })
-      .then((prepareResult) => {
+    void workspaceCatalogHydrationFlights.start({
+      workspaceKey,
+      version: catalogVersion,
+      hydrate: () =>
+        prepareWorkspaceWithTCodeSessionService({
+          workspacePath,
+          workspaceIdentity,
+          provider: displayProvider,
+          tcodeSessionService,
+        }),
+      apply: (prepareResult) => {
         const baseOptions = prepareResult.configOptions ?? [];
         logger.debug("[v4-workspace-catalog] hydration done", {
           catalogScope: isDraft ? "draft" : "known-session",
@@ -560,27 +601,20 @@ export function useDraftConfigControl(params: {
           ),
           workspaceKey,
         });
-        const latest = useTCodeSessionStore.getState();
-        latest.setConfigOptions(workspacePath, baseOptions, workspaceIdentity);
-        latest.setConfigOptionsStatus(workspacePath, "ready", workspaceIdentity);
-        latest.setSlashCommands(
-          workspacePath,
-          prepareResult.slashCommands ?? [],
-          workspaceIdentity,
-        );
-      })
-      .catch((error) => {
-        useTCodeSessionStore
-          .getState()
-          .setConfigOptionsStatus(workspacePath, "error", workspaceIdentity);
-        logger.warn(`[v4-workspace-catalog] workspace 目录水合失败: ${String(error)}`);
-      })
-      .finally(() => {
-        workspaceCatalogHydrationFlights.delete(workspaceKey);
-      });
-    workspaceCatalogHydrationFlights.set(workspaceKey, flight);
+        store.applyWorkspaceCatalog(prepareResult, catalogVersion, workspaceIdentity);
+      },
+      setStatus: (status) => {
+        // 成功状态随完整目录原子写入，旧请求的失败也不能覆盖已作废的目录。
+        if (status !== "ready") {
+          store.setConfigOptionsStatus(workspacePath, status, workspaceIdentity, catalogVersion);
+        }
+      },
+    });
   }, [
     agentStartupAllowed,
+    catalogVersion,
+    workspaceConfigOptions,
+    workspaceSlashCommands,
     displayProvider,
     sessionId,
     workspaceIdentity,

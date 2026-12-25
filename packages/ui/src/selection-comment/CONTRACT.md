@@ -12,6 +12,7 @@
 - `onSave` 返回 false（注释条数或总长已满）时浮层不关闭、输入保留，调用方通过 `error` 显示本地化原因。
 - 正文标记只读文字锚点还原出的 Range 画在消息层覆盖层上，不改行组件；还原失败（行未挂载、文字已变）就不画。编号 = composer 列表位置。
 - 入口能力由 `useSelectionCommentSupport` 决定：只有当前 workspace 的 CLI 在 `runtime/capabilities` 声明 `conversationQuoteComment` 才显示“注释”与编辑入口；查询失败、旧 Host 或远端未实现一律隐藏。
+- 辅助对话（selection side chat）复用同一套选区注释，但只写当前子会话自己的 composer 与正文标记，不改写父会话时间线或引用作用域；“在辅助对话中提问”等递归入口在辅助对话中不提供。
 - 不持有引用作用域或草稿；去重、条数上限、rewind 剪枝、撤销恢复与已发送记录归 `lib/conversationSelectionReference.ts`。
 
 依赖 `ui` 的按钮、toast、i18n 与选区浮层定位 hook。行为依据：[选区注释](../../../../docs/ui/conversation-selection-side-chat.md)。

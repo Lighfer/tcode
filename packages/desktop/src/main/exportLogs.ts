@@ -1,49 +1,50 @@
 /* eslint-disable max-lines -- 导出日志流程涉及文件收集、脱敏与打包，集中维护便于排查与一致性 */
-import { constants, createReadStream, createWriteStream } from "node:fs";
+import { constants } from "node:fs";
 import {
   access,
-  copyFile,
   mkdir,
   mkdtemp,
+  lstat,
   open,
   readdir,
   realpath,
   rm,
+  rmdir,
   stat,
-  writeFile,
+  type FileHandle,
 } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, join, posix } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, isAbsolute, join, parse, posix, relative, resolve, sep } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ZipFile } from "yazl";
 
 import {
   getAppConfigDir,
+  getDataBaseDir,
   getExportLogDir as getDefaultExportLogDir,
   getExportLogStageDir as getDefaultExportLogStageDir,
+  getTCodeDataRootDir,
 } from "@tcode/services/node";
+import { resolveBrokerSocketPath } from "@tcode/tcode-cua/broker";
 import type { BrowserWindow } from "electron";
 import {
   CLI_MEMORY_DIAGNOSTIC_DIRECTORY,
   CLI_MEMORY_FILE_PATTERN,
+  sanitizeSensitiveLogChunk,
+  scanPrivateKeyBlockOpenState,
   type Locale,
 } from "@tcode/shared";
 import { createAboutSnapshot, formatAboutDetail, readBuildMetadata } from "./about.js";
 import { confirmExportLogs } from "./exportLogsConfirm.js";
-import { sanitizeSensitiveLogContent } from "./exportLogsRedaction.js";
 import { logger } from "./logger.js";
 
 function getTCodeDataDir() {
   return getAppConfigDir();
 }
 
-function getTCodeCliDir() {
-  return join(homedir(), ".tcode", "cli");
-}
-
-function getTCodeCliLogDir() {
-  return join(getTCodeCliDir(), "log");
+function getTCodeCliDir(tcodeDataRootDir: string) {
+  return join(tcodeDataRootDir, "cli");
 }
 
 /**
@@ -51,8 +52,8 @@ function getTCodeCliLogDir() {
  * 所以它把生命周期与后台输入诊断 tee 到 `<socket>.exit.log`（见 tcode-cua
  * helperExitLogPathFor）。同目录下还有 `.tokens` broker 凭据，收集时必须按文件名白名单。
  */
-function getCuaHelperRunDir() {
-  return join(homedir(), ".tcode", "computer-use", "run");
+function getCuaHelperRunDir(tcodeDataRootDir: string) {
+  return join(tcodeDataRootDir, "computer-use", "run");
 }
 
 function isCuaHelperDiagnosticFileName(fileName: string): boolean {
@@ -62,6 +63,87 @@ function isCuaHelperDiagnosticFileName(fileName: string): boolean {
 interface LogArchiveFileEntry {
   absolutePath: string;
   archivePath: string;
+  /** 收集时所在固定根目录的真实路径，用于导出时再次确认父目录未被替换。 */
+  rootDir?: string;
+  /** 收集时文件身份；打开后必须与打开句柄一致，无 inode 文件系统降级比较大小与修改时间。 */
+  identity?: LogArchiveFileIdentity;
+}
+
+interface LogArchiveFileIdentity {
+  dev?: bigint;
+  ino?: bigint;
+  size?: bigint;
+  mtimeNs?: bigint;
+  birthtimeNs?: bigint;
+}
+
+let loggedNoInodeIdentityFallback = false;
+
+function logNoInodeIdentityFallback(): void {
+  if (loggedNoInodeIdentityFallback) return;
+  loggedNoInodeIdentityFallback = true;
+  logger.warn("[export-logs] 文件系统未提供 inode，导出时改用大小与修改时间复核文件身份");
+}
+
+function createLogArchiveFileIdentity(stats: {
+  dev?: bigint;
+  ino?: bigint;
+  size?: bigint;
+  mtimeNs?: bigint;
+  birthtimeNs?: bigint;
+}): LogArchiveFileIdentity {
+  if (stats.ino === 0n || stats.ino === undefined) {
+    logNoInodeIdentityFallback();
+  }
+  return {
+    ...(stats.dev !== undefined ? { dev: stats.dev } : {}),
+    ...(stats.ino !== undefined ? { ino: stats.ino } : {}),
+    ...(stats.size !== undefined ? { size: stats.size } : {}),
+    ...(stats.mtimeNs !== undefined ? { mtimeNs: stats.mtimeNs } : {}),
+    ...(stats.birthtimeNs !== undefined ? { birthtimeNs: stats.birthtimeNs } : {}),
+  };
+}
+
+/**
+ * 判断文件身份是否一致。存在稳定 inode 时只认 dev/ino；inode 为 0 或缺失时
+ * 只在双方都无稳定 inode 的情况下退化比较大小、修改时间和可用的创建时间。
+ */
+export function isSameLogArchiveFileIdentity(
+  left: LogArchiveFileIdentity,
+  right: LogArchiveFileIdentity,
+): boolean {
+  const leftIno = left.ino ?? 0n;
+  const rightIno = right.ino ?? 0n;
+  const leftHasStableInode = leftIno !== 0n;
+  const rightHasStableInode = rightIno !== 0n;
+
+  if (leftHasStableInode || rightHasStableInode) {
+    return (
+      leftHasStableInode &&
+      rightHasStableInode &&
+      leftIno === rightIno &&
+      (left.dev === undefined || right.dev === undefined || left.dev === right.dev)
+    );
+  }
+
+  if (
+    left.size === undefined ||
+    right.size === undefined ||
+    left.mtimeNs === undefined ||
+    right.mtimeNs === undefined
+  ) {
+    return false;
+  }
+  if (left.size !== right.size || left.mtimeNs !== right.mtimeNs) return false;
+  if (left.dev !== undefined && right.dev !== undefined && left.dev !== right.dev) return false;
+  if (
+    left.birthtimeNs !== undefined &&
+    right.birthtimeNs !== undefined &&
+    left.birthtimeNs !== right.birthtimeNs
+  ) {
+    return false;
+  }
+  return true;
 }
 
 interface LogArchiveArtifacts {
@@ -72,6 +154,10 @@ interface LogArchiveArtifacts {
 interface CreateLogArchiveArtifactsOptions {
   now?: () => Date;
   lookbackDays?: number;
+  /** 测试或宿主可注入统一的 `.tcode` 业务数据根；默认读取 TCode 数据目录。 */
+  tcodeDataRootDir?: string;
+  /** CLI 仍把日志/配置/内存诊断写入用户主目录 `.tcode`；测试可注入隔离目录。 */
+  legacyTcodeDataRootDir?: string;
 }
 
 interface LogArchiveSkippedFileEntry {
@@ -157,6 +243,35 @@ const DEFAULT_LOG_EXPORT_LOOKBACK_DAYS = 3;
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 const TEXT_DETECTION_SAMPLE_BYTES = 64 * 1024;
 const EMPTY_BOM = Buffer.alloc(0);
+const NON_TEXT_LOG_ARCHIVE_SKIP_REASON = "非文本文件无法脱敏，已从日志包中跳过";
+const LOG_ARCHIVE_MAX_FILE_BYTES = 8 * 1024 * 1024;
+const LOG_ARCHIVE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+const LOG_ARCHIVE_MAX_FILE_COUNT = 500;
+const LOG_ARCHIVE_DECODE_SKIP_REASON = "日志文件编码无效，已从日志包中跳过";
+const LOG_ARCHIVE_FILE_SIZE_SKIP_REASON = "文件超过 8 MiB 上限，已从日志包中跳过";
+const LOG_ARCHIVE_TOTAL_SIZE_SKIP_REASON = "日志包总大小超过 32 MiB 上限，已从日志包中跳过";
+const LOG_ARCHIVE_FILE_COUNT_SKIP_REASON = "日志文件数超过 500 个上限，已从日志包中跳过";
+
+class LogArchiveDecodeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LogArchiveDecodeError";
+  }
+}
+
+class LogArchiveBudgetExceededError extends Error {
+  readonly limitKind: "file" | "total";
+
+  constructor(limitKind: "file" | "total") {
+    super(
+      limitKind === "file"
+        ? "Log archive file exceeded 8 MiB limit"
+        : "Log archive total size exceeded 32 MiB limit",
+    );
+    this.name = "LogArchiveBudgetExceededError";
+    this.limitKind = limitKind;
+  }
+}
 
 type SupportedTextEncoding = "utf-8" | "utf-16le" | "utf-16be";
 
@@ -278,7 +393,9 @@ function scoreDecodedTextForEncodingDetection(decodedText: string): TextDecoding
 }
 
 function detectUtf16EncodingByDecodedTextScore(sample: Buffer): SupportedTextEncoding | null {
-  if (sample.length < 4) {
+  // 无 BOM 的纯 CJK UTF-16 没有 ASCII 零字节特征；样本过短或允许比例过低时，
+  // 任意二进制字节对都可能被随机解码成 CJK 码点，必须要求足够长且近乎全部是文本码点。
+  if (sample.length < 32) {
     return null;
   }
 
@@ -295,8 +412,8 @@ function detectUtf16EncodingByDecodedTextScore(sample: Buffer): SupportedTextEnc
     new TextDecoder("utf-16be").decode(normalizedSample),
   );
 
-  const minimumPreferredCharRatio = 0.55;
-  const maximumInvalidCharRatio = 0.2;
+  const minimumPreferredCharRatio = 0.85;
+  const maximumInvalidCharRatio = 0.05;
   const minimumPreferredCharRatioGap = 0.08;
 
   const utf16LeQualified =
@@ -328,9 +445,55 @@ function detectUtf16EncodingByDecodedTextScore(sample: Buffer): SupportedTextEnc
   return utf16LeScore.invalidCharRatio <= utf16BeScore.invalidCharRatio ? "utf-16le" : "utf-16be";
 }
 
-function isValidUtf8Sample(sample: Buffer): boolean {
+const BINARY_FILE_SIGNATURES: ReadonlyArray<Buffer> = [
+  Buffer.from("SQLite format 3\0", "latin1"),
+  Buffer.from([0x37, 0x7f, 0x06, 0x82]),
+  Buffer.from([0x37, 0x7f, 0x06, 0x83]),
+  Buffer.from([0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7]),
+  Buffer.from("MDMP", "ascii"),
+  Buffer.from([0x7f, 0x45, 0x4c, 0x46]),
+  Buffer.from([0xfe, 0xed, 0xfa, 0xce]),
+  Buffer.from([0xfe, 0xed, 0xfa, 0xcf]),
+  Buffer.from([0xce, 0xfa, 0xed, 0xfe]),
+  Buffer.from([0xcf, 0xfa, 0xed, 0xfe]),
+  Buffer.from("%PDF-", "ascii"),
+  Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+  Buffer.from([0xff, 0xd8, 0xff]),
+  Buffer.from("GIF87a", "ascii"),
+  Buffer.from("GIF89a", "ascii"),
+  Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+  Buffer.from([0x50, 0x4b, 0x05, 0x06]),
+  Buffer.from([0x50, 0x4b, 0x07, 0x08]),
+];
+
+function hasBinaryFileSignature(sample: Buffer): boolean {
+  return BINARY_FILE_SIGNATURES.some(
+    (signature) =>
+      sample.length >= signature.length && sample.subarray(0, signature.length).equals(signature),
+  );
+}
+
+function isLikelyUtf8TextSample(sample: Buffer): boolean {
+  if (sample.includes(0)) {
+    return false;
+  }
   try {
-    new TextDecoder("utf-8", { fatal: true }).decode(sample);
+    // 采样可能截断末尾多字节字符；stream 模式允许末尾残片，但仍拒绝非法字节。
+    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(sample, { stream: true });
+    for (const character of decoded) {
+      const codePoint = character.codePointAt(0) ?? 0;
+      if (
+        (codePoint < 0x20 &&
+          codePoint !== 0x09 &&
+          codePoint !== 0x0a &&
+          codePoint !== 0x0c &&
+          codePoint !== 0x0d &&
+          codePoint !== 0x1b) ||
+        codePoint === 0x7f
+      ) {
+        return false;
+      }
+    }
     return true;
   } catch {
     return false;
@@ -423,7 +586,11 @@ function detectTextFileEncoding(sample: Buffer): TextFileEncodingInfo | null {
     };
   }
 
-  if (!sample.includes(0) && isValidUtf8Sample(sample)) {
+  if (hasBinaryFileSignature(sample)) {
+    return null;
+  }
+
+  if (isLikelyUtf8TextSample(sample)) {
     return { encoding: "utf-8", bomLength: 0, bomBytes: EMPTY_BOM };
   }
 
@@ -438,7 +605,7 @@ function detectTextFileEncoding(sample: Buffer): TextFileEncodingInfo | null {
     // 无 BOM 且不含空字节的 UTF-16 文本，在纯 CJK 内容里经常出现。
     // 这类样本 UTF-8 fatal decode 会失败；此时按 UTF-8 处理会产生乱码并漏掉敏感字段匹配。
     // 兜底策略：UTF-8 合法则按 UTF-8，非法且无法识别成 UTF-16 时才视为二进制。
-    if (isValidUtf8Sample(sample)) {
+    if (isLikelyUtf8TextSample(sample)) {
       return { encoding: "utf-8", bomLength: 0, bomBytes: EMPTY_BOM };
     }
     return null;
@@ -446,18 +613,13 @@ function detectTextFileEncoding(sample: Buffer): TextFileEncodingInfo | null {
   return { encoding: utf16Encoding, bomLength: 0, bomBytes: EMPTY_BOM };
 }
 
-async function readFileSample(
-  absolutePath: string,
+async function readFileSampleFromHandle(
+  fileHandle: FileHandle,
   sampleBytes = TEXT_DETECTION_SAMPLE_BYTES,
 ): Promise<Buffer> {
-  const fileHandle = await open(absolutePath, "r");
-  try {
-    const buffer = Buffer.alloc(sampleBytes);
-    const { bytesRead } = await fileHandle.read(buffer, 0, sampleBytes, 0);
-    return buffer.subarray(0, bytesRead);
-  } finally {
-    await fileHandle.close();
-  }
+  const buffer = Buffer.alloc(sampleBytes);
+  const { bytesRead } = await fileHandle.read(buffer, 0, sampleBytes, 0);
+  return buffer.subarray(0, bytesRead);
 }
 
 function encodeTextWithEncoding(text: string, encoding: SupportedTextEncoding): Buffer {
@@ -472,87 +634,269 @@ function encodeTextWithEncoding(text: string, encoding: SupportedTextEncoding): 
   return encodedBuffer;
 }
 
-function splitByCompleteLine(content: string): {
-  completeChunk: string;
-  pendingChunk: string;
-} {
-  const lastLineFeedIndex = content.lastIndexOf("\n");
-  if (lastLineFeedIndex >= 0) {
-    return {
-      completeChunk: content.slice(0, lastLineFeedIndex + 1),
-      pendingChunk: content.slice(lastLineFeedIndex + 1),
-    };
-  }
+const PRIVATE_KEY_HEADER_LINE_REGEX = /^[A-Za-z][A-Za-z0-9-]*:[^\r\n]*$/u;
+const PRIVATE_KEY_BODY_LINE_REGEX = /^[A-Za-z0-9+/]+={0,2}$/u;
+const PRIVATE_KEY_END_LINE_REGEX = /^-----END [A-Z0-9 ]*PRIVATE KEY-----[ \t]*$/u;
 
-  const lastCarriageReturnIndex = content.lastIndexOf("\r");
-  if (lastCarriageReturnIndex >= 0 && lastCarriageReturnIndex < content.length - 1) {
-    return {
-      completeChunk: content.slice(0, lastCarriageReturnIndex + 1),
-      pendingChunk: content.slice(lastCarriageReturnIndex + 1),
-    };
-  }
-
-  return { completeChunk: "", pendingChunk: content };
+// 已有正文后再遇空行，按行长识别续行，避免把后续的短日志词当作私钥。
+function isStandardPrivateKeyBodyLine(content: string): boolean {
+  return content.length >= 32 && content.length % 4 === 0;
 }
 
-function createSensitiveContentSanitizerTransform(encoding: SupportedTextEncoding): Transform {
-  const decoder = new TextDecoder(encoding);
-  let pendingChunk = "";
+/**
+ * 处理 EOF 仍未闭合的私钥块：保留共享规则对普通单行误报的处理，
+ * 同时把 BEGIN 后连续的 PEM 头（含未知头字段）和正文行整段替换，避免正文残留到导出包。
+ */
+function redactUnclosedPrivateKeyBlock(
+  block: string,
+  sanitizeChunk: (chunk: string) => string,
+): string {
+  const lines = block.match(/.*?(?:\r\n|\n|\r|$)/gs)?.filter((line) => line.length > 0) ?? [];
+  if (lines.length === 0) return "";
+
+  let consumedLineCount = 1;
+  let candidateLineCount = 1;
+  let afterBodyGap = false;
+  let headersAllowed = true;
+  let hasBody = false;
+  while (candidateLineCount < lines.length) {
+    const rawLine = lines[candidateLineCount] ?? "";
+    const content = rawLine.replace(/(?:\r\n|\n|\r)$/u, "").trim();
+    if (content.length === 0) {
+      // 头字段后的空行是正文分隔符。首行可能因日志轮转被截短，不能在此要求完整行长。
+      afterBodyGap = hasBody;
+      headersAllowed = false;
+      candidateLineCount += 1;
+      continue;
+    }
+    const isEnd = PRIVATE_KEY_END_LINE_REGEX.test(content);
+    if (isEnd) {
+      consumedLineCount = candidateLineCount + 1;
+      candidateLineCount += 1;
+      break;
+    }
+    if (headersAllowed && PRIVATE_KEY_HEADER_LINE_REGEX.test(content)) {
+      consumedLineCount = candidateLineCount + 1;
+      candidateLineCount += 1;
+      continue;
+    }
+    if (
+      PRIVATE_KEY_BODY_LINE_REGEX.test(content) &&
+      (!afterBodyGap || isStandardPrivateKeyBodyLine(content))
+    ) {
+      headersAllowed = false;
+      hasBody = true;
+      afterBodyGap = false;
+      consumedLineCount = candidateLineCount + 1;
+      candidateLineCount += 1;
+      continue;
+    }
+    break;
+  }
+
+  const consumed = lines.slice(0, consumedLineCount).join("");
+  const remaining = lines.slice(consumedLineCount).join("");
+  const lineEnding = consumed.match(/(\r\n|\n|\r)$/u)?.[1] ?? "";
+  const placeholder = sanitizeChunk("-----BEGIN PRIVATE KEY-----");
+  return `${placeholder}${lineEnding}${remaining}`;
+}
+
+/**
+ * 创建流式日志脱敏变换：按完整行切分，并把未闭合的私钥块暂存到 END 或 EOF 再统一交给共享实现。
+ * 这样跨 chunk 的私钥块不会因为只看到 BEGIN 行而被拆开处理。
+ */
+export function createSensitiveContentSanitizerTransform(
+  encoding: SupportedTextEncoding,
+  sanitizeChunk: (chunk: string) => string = sanitizeSensitiveLogChunk,
+  limits: {
+    maxOutputBytes?: number;
+    limitKind?: "file" | "total";
+    onOutputBytes?: (bytes: number) => void;
+  } = {},
+): Transform {
+  // 正式转换必须使用 fatal 解码：样本合法但后续字节非法时不能以替换字符继续脱敏并导出。
+  const decoder = new TextDecoder(encoding, { fatal: true });
+  let pendingLine = "";
+  let pendingPrivateKeyBlock = "";
+  let privateKeyBlockOpen = false;
+  let pendingSanitizeText = "";
+  let outputBytes = 0;
+
+  const sanitizeAndEncode = (text: string): Buffer =>
+    encodeTextWithEncoding(sanitizeChunk(text), encoding);
+
+  const acceptOutput = (output: Buffer): Buffer => {
+    if (
+      limits.maxOutputBytes !== undefined &&
+      outputBytes + output.byteLength > limits.maxOutputBytes
+    ) {
+      throw new LogArchiveBudgetExceededError(limits.limitKind ?? "file");
+    }
+    outputBytes += output.byteLength;
+    limits.onOutputBytes?.(output.byteLength);
+    return output;
+  };
+
+  const appendCompleteLine = (line: string): void => {
+    if (privateKeyBlockOpen) {
+      pendingPrivateKeyBlock += line;
+      privateKeyBlockOpen = scanPrivateKeyBlockOpenState(line, true);
+      if (!privateKeyBlockOpen) {
+        pendingSanitizeText += pendingPrivateKeyBlock;
+        pendingPrivateKeyBlock = "";
+      }
+      return;
+    }
+    if (scanPrivateKeyBlockOpenState(line, false)) {
+      privateKeyBlockOpen = true;
+      pendingPrivateKeyBlock = line;
+      return;
+    }
+    pendingSanitizeText += line;
+  };
 
   return new Transform({
     transform(chunk, _chunkEncoding, callback) {
       try {
         const rawChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         const decodedChunk = decoder.decode(rawChunk, { stream: true });
-        const mergedChunk = `${pendingChunk}${decodedChunk}`;
-        const { completeChunk, pendingChunk: nextPendingChunk } = splitByCompleteLine(mergedChunk);
-        pendingChunk = nextPendingChunk;
+        pendingLine += decodedChunk;
+        let lineStart = 0;
+        for (let index = 0; index < pendingLine.length; index += 1) {
+          const char = pendingLine[index];
+          const isCompleteLine =
+            char === "\n" ||
+            (char === "\r" && index + 1 < pendingLine.length && pendingLine[index + 1] !== "\n");
+          if (!isCompleteLine) {
+            continue;
+          }
+          const line = pendingLine.slice(lineStart, index + 1);
+          lineStart = index + 1;
+          appendCompleteLine(line);
+        }
+        pendingLine = pendingLine.slice(lineStart);
 
-        if (completeChunk.length === 0) {
+        if (pendingSanitizeText.length === 0) {
           callback();
           return;
         }
-        const sanitizedChunk = sanitizeSensitiveLogContent(completeChunk);
-        callback(null, encodeTextWithEncoding(sanitizedChunk, encoding));
+        const output = acceptOutput(sanitizeAndEncode(pendingSanitizeText));
+        pendingSanitizeText = "";
+        callback(null, output);
       } catch (error) {
-        callback(error as Error);
+        callback(toSanitizerCallbackError(error));
       }
     },
     flush(callback) {
       try {
-        const remainingContent = `${pendingChunk}${decoder.decode()}`;
-        if (remainingContent.length === 0) {
+        const remainingContent = `${pendingLine}${decoder.decode()}`;
+        pendingLine = "";
+        if (pendingPrivateKeyBlock.length > 0) {
+          pendingSanitizeText += redactUnclosedPrivateKeyBlock(
+            pendingPrivateKeyBlock + remainingContent,
+            sanitizeChunk,
+          );
+          pendingPrivateKeyBlock = "";
+          privateKeyBlockOpen = false;
+        } else if (remainingContent.length > 0) {
+          appendCompleteLine(remainingContent);
+          if (pendingPrivateKeyBlock.length > 0) {
+            pendingSanitizeText += redactUnclosedPrivateKeyBlock(
+              pendingPrivateKeyBlock,
+              sanitizeChunk,
+            );
+            pendingPrivateKeyBlock = "";
+            privateKeyBlockOpen = false;
+          }
+        }
+        if (pendingSanitizeText.length === 0) {
           callback();
           return;
         }
-        const sanitizedChunk = sanitizeSensitiveLogContent(remainingContent);
-        callback(null, encodeTextWithEncoding(sanitizedChunk, encoding));
+        const output = acceptOutput(sanitizeAndEncode(pendingSanitizeText));
+        pendingSanitizeText = "";
+        callback(null, output);
       } catch (error) {
-        callback(error as Error);
+        callback(toSanitizerCallbackError(error));
       }
     },
   });
 }
 
-async function sanitizeTextLogFileToDestination(
+function toSanitizerCallbackError(error: unknown): Error {
+  if (error instanceof LogArchiveBudgetExceededError) return error;
+  return new LogArchiveDecodeError(formatErrorMessage(error));
+}
+
+/**
+ * 将文本日志流式脱敏后写入目标文件；任何脱敏或写入失败都会删除目标文件并向上抛出，
+ * 保证失败时不会留下包含原文的半成品。
+ */
+export async function sanitizeTextLogFileToDestination(
   sourcePath: string,
   destinationPath: string,
   encodingInfo: TextFileEncodingInfo,
+  sanitizeChunk: (chunk: string) => string = sanitizeSensitiveLogChunk,
 ): Promise<void> {
-  const readStream = createReadStream(sourcePath, {
-    start: encodingInfo.bomLength,
-  });
-  const writeStream = createWriteStream(destinationPath);
+  const sourceHandle = await open(sourcePath, "r");
+  try {
+    await sanitizeTextLogFileHandleToDestination(
+      sourceHandle,
+      destinationPath,
+      encodingInfo,
+      sanitizeChunk,
+    );
+  } finally {
+    await sourceHandle.close().catch(() => {});
+  }
+}
 
-  if (encodingInfo.bomLength > 0) {
-    writeStream.write(encodingInfo.bomBytes);
+async function sanitizeTextLogFileHandleToDestination(
+  sourceHandle: FileHandle,
+  destinationPath: string,
+  encodingInfo: TextFileEncodingInfo,
+  sanitizeChunk: (chunk: string) => string = sanitizeSensitiveLogChunk,
+  options: { maxOutputBytes?: number; limitKind?: "file" | "total" } = {},
+): Promise<{ bytesWritten: number }> {
+  const readStream = sourceHandle.createReadStream({
+    start: encodingInfo.bomLength,
+    autoClose: false,
+  });
+
+  let bodyBytes = 0;
+  const bodyLimit =
+    options.maxOutputBytes === undefined
+      ? undefined
+      : options.maxOutputBytes - encodingInfo.bomLength;
+  if (bodyLimit !== undefined && bodyLimit < 0) {
+    throw new LogArchiveBudgetExceededError(options.limitKind ?? "file");
   }
 
-  await pipeline(
-    readStream,
-    createSensitiveContentSanitizerTransform(encodingInfo.encoding),
-    writeStream,
-  );
+  // 目标文件独占创建：导出期间即使有同名文件被并发放入，也不能截断覆盖。
+  const destinationHandle = await open(destinationPath, "wx");
+  const writeStream = destinationHandle.createWriteStream({ autoClose: true });
+
+  try {
+    if (encodingInfo.bomLength > 0) {
+      writeStream.write(encodingInfo.bomBytes);
+    }
+    await pipeline(
+      readStream,
+      createSensitiveContentSanitizerTransform(encodingInfo.encoding, sanitizeChunk, {
+        maxOutputBytes: bodyLimit,
+        limitKind: options.limitKind,
+        onOutputBytes: (bytes) => {
+          bodyBytes += bytes;
+        },
+      }),
+      writeStream,
+    );
+  } catch (error) {
+    await destinationHandle.close().catch(() => {});
+    await rm(destinationPath, { force: true }).catch(() => {});
+    throw error;
+  }
+  return { bytesWritten: encodingInfo.bomLength + bodyBytes };
 }
 
 function isExcludedCachePath(relativePath: string): boolean {
@@ -654,7 +998,8 @@ function shouldApplyLogExportRetention(archivePath: string): boolean {
   const normalizedArchivePath = normalizeArchivePath(archivePath);
   if (
     normalizedArchivePath.startsWith("logs/") ||
-    normalizedArchivePath.startsWith(".tcode/cli/log/")
+    normalizedArchivePath.startsWith(".tcode/cli/log/") ||
+    normalizedArchivePath.startsWith(".tcode/cli-home/log/")
   ) {
     return true;
   }
@@ -681,11 +1026,11 @@ async function filterRecentLogArchiveFiles(
       continue;
     }
 
-    const fileStats = await stat(file.absolutePath).catch(() => null);
+    const fileStats = await lstat(file.absolutePath).catch(() => null);
     // 导出日志过去按目录全量打包，长时间运行后旧 diagnostics 会把日志包放大到数百 MB。
     // 这里仅对“可由时间窗口复现现场”的日志类文件按 mtime 保留近 3 天；
     // settings 等排障配置不参与过滤，避免久未修改但仍影响当前行为的配置丢失。
-    if (fileStats?.isFile() && fileStats.mtimeMs >= cutoffMs) {
+    if (fileStats?.isFile() && !fileStats.isSymbolicLink() && fileStats.mtimeMs >= cutoffMs) {
       recentFiles.push(file);
     }
   }
@@ -719,6 +1064,7 @@ async function walkLogArchiveDirectory(
   relativeDir: string,
   visitedDirs: Set<string>,
   files: LogArchiveFileEntry[],
+  rootDir?: string,
 ): Promise<void> {
   const resolvedDir = await realpath(absoluteDir).catch(() => absoluteDir);
   if (visitedDirs.has(resolvedDir)) {
@@ -745,34 +1091,23 @@ async function walkLogArchiveDirectory(
 
     const absolutePath = join(absoluteDir, dirent.name);
     if (dirent.isDirectory()) {
-      await walkLogArchiveDirectory(absolutePath, archivePath, visitedDirs, files);
+      await walkLogArchiveDirectory(absolutePath, archivePath, visitedDirs, files, rootDir);
       continue;
     }
 
     if (dirent.isFile()) {
-      files.push({ absolutePath, archivePath });
+      const fileStats = await lstat(absolutePath, { bigint: true }).catch(() => null);
+      if (!fileStats?.isFile() || fileStats.isSymbolicLink()) continue;
+      files.push({
+        absolutePath,
+        archivePath,
+        ...(rootDir ? { rootDir } : {}),
+        identity: createLogArchiveFileIdentity(fileStats),
+      });
       continue;
     }
 
-    if (!dirent.isSymbolicLink()) {
-      continue;
-    }
-
-    const targetStats = await stat(absolutePath).catch(() => null);
-    if (!targetStats) {
-      continue;
-    }
-
-    // 日志目录里存在 provider 共享资源的软链入口。
-    // 这里按目标类型处理并配合 realpath 去重，避免递归跟随时把同一份内容重复打进包，甚至形成循环遍历。
-    if (targetStats.isDirectory()) {
-      await walkLogArchiveDirectory(absolutePath, archivePath, visitedDirs, files);
-      continue;
-    }
-
-    if (targetStats.isFile()) {
-      files.push({ absolutePath, archivePath });
-    }
+    // 符号链接/重解析点不属于日志根目录内的真实文件，跳过以免把任意可读文件带入日志包。
   }
 }
 
@@ -781,13 +1116,40 @@ async function collectLogArchiveFilesFromDirectory(
   relativeDir: string,
   visitedDirs: Set<string>,
   files: LogArchiveFileEntry[],
+  rootDir?: string,
 ): Promise<void> {
-  const directoryStats = await stat(absoluteDir).catch(() => null);
-  if (!directoryStats?.isDirectory()) {
+  const directoryStats = await lstat(absoluteDir).catch(() => null);
+  if (!directoryStats?.isDirectory() || directoryStats.isSymbolicLink()) {
     return;
   }
 
-  await walkLogArchiveDirectory(absoluteDir, relativeDir, visitedDirs, files);
+  const resolvedRootDir = rootDir ?? (await realpath(absoluteDir).catch(() => null)) ?? undefined;
+  await walkLogArchiveDirectory(absoluteDir, relativeDir, visitedDirs, files, resolvedRootDir);
+}
+
+async function isDirectoryWithoutSymlinkComponents(
+  baseDir: string,
+  targetDir: string,
+): Promise<boolean> {
+  const resolvedBase = await lstat(baseDir).catch(() => null);
+  if (!resolvedBase?.isDirectory() || resolvedBase.isSymbolicLink()) return false;
+  const relativePath = relative(baseDir, targetDir);
+  if (relativePath === "") return true;
+  if (
+    relativePath === ".." ||
+    relativePath.startsWith("..\\") ||
+    relativePath.startsWith("../") ||
+    isAbsolute(relativePath)
+  ) {
+    return false;
+  }
+  let current = baseDir;
+  for (const segment of relativePath.split(/[\\/]/u).filter(Boolean)) {
+    current = join(current, segment);
+    const stats = await lstat(current).catch(() => null);
+    if (!stats?.isDirectory() || stats.isSymbolicLink()) return false;
+  }
+  return true;
 }
 
 /**
@@ -800,20 +1162,26 @@ async function collectLogArchiveFilesByName(
   relativeDir: string,
   isCollectableFileName: (fileName: string) => boolean,
   files: LogArchiveFileEntry[],
+  rootDir?: string,
 ): Promise<void> {
+  const directoryStats = await lstat(absoluteDir).catch(() => null);
+  if (!directoryStats?.isDirectory() || directoryStats.isSymbolicLink()) {
+    return;
+  }
   const dirents = await readdir(absoluteDir, { withFileTypes: true }).catch(() => null);
   if (!dirents) {
     return;
   }
   dirents.sort((left, right) => left.name.localeCompare(right.name));
   for (const dirent of dirents) {
-    if (!dirent.isFile() || !isCollectableFileName(dirent.name)) {
+    if (!dirent.isFile() || dirent.isSymbolicLink() || !isCollectableFileName(dirent.name)) {
       continue;
     }
     await collectLogArchiveFile(
       join(absoluteDir, dirent.name),
       posix.join(relativeDir, dirent.name),
       files,
+      rootDir,
     );
   }
 }
@@ -822,15 +1190,21 @@ async function collectLogArchiveFile(
   absolutePath: string,
   archivePath: string,
   files: LogArchiveFileEntry[],
+  rootDir?: string,
 ): Promise<void> {
   if (isExcludedRelativePath(archivePath)) {
     return;
   }
-  const fileStats = await stat(absolutePath).catch(() => null);
-  if (!fileStats?.isFile()) {
+  const fileStats = await lstat(absolutePath, { bigint: true }).catch(() => null);
+  if (!fileStats?.isFile() || fileStats.isSymbolicLink()) {
     return;
   }
-  files.push({ absolutePath, archivePath });
+  files.push({
+    absolutePath,
+    archivePath,
+    ...(rootDir ? { rootDir } : {}),
+    identity: createLogArchiveFileIdentity(fileStats),
+  });
 }
 
 export async function collectLogArchiveFiles(sourceDir: string): Promise<LogArchiveFileEntry[]> {
@@ -847,52 +1221,49 @@ export async function createLogArchiveArtifacts(
 ): Promise<LogArchiveArtifacts> {
   const files: LogArchiveFileEntry[] = [];
   const visitedDirs = new Set<string>();
+  const tcodeDataRootDir = options.tcodeDataRootDir ?? getTCodeDataRootDir();
+  const legacyTcodeDataRootDir = options.legacyTcodeDataRootDir ?? join(homedir(), ".tcode");
 
   await collectLogArchiveFilesFromDirectory(sourceDir, "", visitedDirs, files);
 
-  const tcodeCliLogDir = getTCodeCliLogDir();
-  // GLM / tcode-cli 的运行日志写在 ~/.tcode/cli/log，不在应用主数据目录 ~/.tcode/v2 下。
-  // 如果导出日志只扫描 v2，定位 agent CLI 启动、协议或崩溃问题时会缺少最关键的原生侧日志。
-  await collectLogArchiveFilesFromDirectory(
-    tcodeCliLogDir,
-    posix.join(".tcode", "cli", "log"),
+  // CLI 日志与配置位于统一业务数据根的 `cli` 下，自定义数据目录后仍能导出实际使用的位置。
+  // 固定收集根及其所有子目录都要逐级拒绝符号链接/联接，避免白名单目录被替换成目录外链接。
+  await collectCliArchiveArtifacts({
+    baseRootDir: tcodeDataRootDir,
+    archivePrefix: ".tcode/cli",
+    includeRollout: true,
     visitedDirs,
     files,
-  );
+  });
+  if (!areSameFileSystemPath(tcodeDataRootDir, legacyTcodeDataRootDir)) {
+    // CLI logger、用户 config.json 与内存诊断仍写入 HOME 的 `.tcode/cli`；自定义数据根时
+    // 同时收集旧根下的真实产物，并用独立归档前缀避免与统一数据根中的文件冲突。
+    await collectCliArchiveArtifacts({
+      baseRootDir: legacyTcodeDataRootDir,
+      archivePrefix: ".tcode/cli-home",
+      includeRollout: false,
+      visitedDirs,
+      files,
+    });
+  }
 
-  const tcodeCliDir = getTCodeCliDir();
-  await collectLogArchiveFilesByName(
-    join(tcodeCliDir, CLI_MEMORY_DIAGNOSTIC_DIRECTORY),
-    posix.join(".tcode", "cli", CLI_MEMORY_DIAGNOSTIC_DIRECTORY),
-    (name) => CLI_MEMORY_FILE_PATTERN.test(name),
+  // Computer Use Helper 的结构化诊断必须进日志包，同目录下有 .tokens broker 凭据，
+  // 因此按文件名白名单只收 *.exit.log。统一数据根与 HOME 旧根都可能成为实际运行根。
+  await collectCuaHelperRunArtifacts({
+    baseRootDir: tcodeDataRootDir,
+    archivePrefix: posix.join(".tcode", "computer-use", "run"),
     files,
-  );
-  // 排查 agent CLI 问题还需要它的运行配置与模型 IO 轨迹。
-  // config.json 是当前生效配置；rollout 是 model-io 调用轨迹，
-  // 二者都不在 ~/.tcode/cli/log 下，需要额外收集才能完整还原现场。
-  await collectLogArchiveFile(
-    join(tcodeCliDir, "config.json"),
-    posix.join(".tcode", "cli", "config.json"),
-    files,
-  );
-  await collectLogArchiveFilesFromDirectory(
-    join(tcodeCliDir, "rollout"),
-    posix.join(".tcode", "cli", "rollout"),
-    visitedDirs,
-    files,
-  );
-
-  // Computer Use Helper 的结构化诊断必须进日志包：否则反馈包里
-  // grep "background keyboard begin rejected" 命中 0，
-  // 因为 Helper 由 LaunchServices 启动、stderr 被系统丢弃，它把诊断 tee 到
-  // ~/.tcode/computer-use/run/<socket>.exit.log，既不在 app data 也不在 ~/.tcode/cli 下。
-  // 同目录下有 .tokens broker 凭据，因此按文件名白名单只收 *.exit.log，不递归该目录。
-  await collectLogArchiveFilesByName(
-    getCuaHelperRunDir(),
-    posix.join(".tcode", "computer-use", "run"),
-    isCuaHelperDiagnosticFileName,
-    files,
-  );
+  });
+  if (!areSameFileSystemPath(tcodeDataRootDir, legacyTcodeDataRootDir)) {
+    await collectCuaHelperRunArtifacts({
+      baseRootDir: legacyTcodeDataRootDir,
+      archivePrefix: posix.join(".tcode", "computer-use-home", "run"),
+      files,
+    });
+  }
+  // Computer Use 宿主按运行时 socket 目录决定退出日志位置；该目录可能位于
+  // XDG_RUNTIME_DIR、系统临时目录或 LOCALAPPDATA，单独按白名单补充收集。
+  await collectCuaHelperSocketRunArtifacts(files);
 
   const recentFiles = await filterRecentLogArchiveFiles(files, options);
   recentFiles.sort((left, right) => left.archivePath.localeCompare(right.archivePath));
@@ -903,17 +1274,132 @@ export async function createLogArchiveArtifacts(
   };
 }
 
+function areSameFileSystemPath(left: string, right: string): boolean {
+  const normalize = (value: string) => {
+    const resolved = resolve(value);
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  };
+  return normalize(left) === normalize(right);
+}
+
+async function collectCuaHelperRunArtifacts(input: {
+  baseRootDir: string;
+  archivePrefix: string;
+  files: LogArchiveFileEntry[];
+}): Promise<void> {
+  const cuaHelperRunDir = getCuaHelperRunDir(input.baseRootDir);
+  const canonicalRootDir = await realpath(input.baseRootDir).catch(() => null);
+  if (
+    !canonicalRootDir ||
+    !(await isDirectoryWithoutSymlinkComponents(input.baseRootDir, cuaHelperRunDir))
+  ) {
+    return;
+  }
+  await collectLogArchiveFilesByName(
+    cuaHelperRunDir,
+    input.archivePrefix,
+    isCuaHelperDiagnosticFileName,
+    input.files,
+    canonicalRootDir,
+  );
+}
+
+async function collectCuaHelperSocketRunArtifacts(files: LogArchiveFileEntry[]): Promise<void> {
+  const socketPath = resolveBrokerSocketPath();
+  if (process.platform === "win32" || socketPath.startsWith("\\\\")) return;
+  const socketDir = dirname(socketPath);
+  const directoryStats = await lstat(socketDir).catch(() => null);
+  if (!directoryStats?.isDirectory() || directoryStats.isSymbolicLink()) return;
+  const canonicalDir = await realpath(socketDir).catch(() => null);
+  if (!canonicalDir) return;
+  await collectLogArchiveFilesByName(
+    socketDir,
+    posix.join(".tcode", "computer-use", "socket-run"),
+    isCuaHelperDiagnosticFileName,
+    files,
+    canonicalDir,
+  );
+}
+
+async function collectCliArchiveArtifacts(input: {
+  baseRootDir: string;
+  archivePrefix: string;
+  includeRollout: boolean;
+  visitedDirs: Set<string>;
+  files: LogArchiveFileEntry[];
+}): Promise<void> {
+  const { baseRootDir, archivePrefix, includeRollout, visitedDirs, files } = input;
+  const tcodeCliDir = getTCodeCliDir(baseRootDir);
+  if (!(await isDirectoryWithoutSymlinkComponents(baseRootDir, tcodeCliDir))) return;
+  const canonicalRootDir = await realpath(baseRootDir).catch(() => null);
+  if (!canonicalRootDir) return;
+
+  const tcodeCliLogDir = join(tcodeCliDir, "log");
+  if (await isDirectoryWithoutSymlinkComponents(baseRootDir, tcodeCliLogDir)) {
+    await collectLogArchiveFilesFromDirectory(
+      tcodeCliLogDir,
+      posix.join(archivePrefix, "log"),
+      visitedDirs,
+      files,
+      canonicalRootDir,
+    );
+  }
+  const memoryDiagnosticsDir = join(tcodeCliDir, CLI_MEMORY_DIAGNOSTIC_DIRECTORY);
+  if (await isDirectoryWithoutSymlinkComponents(baseRootDir, memoryDiagnosticsDir)) {
+    await collectLogArchiveFilesByName(
+      memoryDiagnosticsDir,
+      posix.join(archivePrefix, CLI_MEMORY_DIAGNOSTIC_DIRECTORY),
+      (name) => CLI_MEMORY_FILE_PATTERN.test(name),
+      files,
+      canonicalRootDir,
+    );
+  }
+  // 排查 agent CLI 问题还需要它的运行配置与模型 IO 轨迹。
+  // config.json 是当前生效配置；rollout 是 model-io 调用轨迹，二者都按固定根逐级校验。
+  await collectLogArchiveFile(
+    join(tcodeCliDir, "config.json"),
+    posix.join(archivePrefix, "config.json"),
+    files,
+    canonicalRootDir,
+  );
+  if (includeRollout) {
+    const rolloutDir = join(tcodeCliDir, "rollout");
+    if (await isDirectoryWithoutSymlinkComponents(baseRootDir, rolloutDir)) {
+      await collectLogArchiveFilesFromDirectory(
+        rolloutDir,
+        posix.join(archivePrefix, "rollout"),
+        visitedDirs,
+        files,
+        canonicalRootDir,
+      );
+    }
+  }
+}
+
 async function copyLogArchiveFilesToDirectory(
   outputPath: string,
   files: LogArchiveFileEntry[],
+  cleanup?: { createdFiles: string[]; createdDirs: Set<string> },
 ): Promise<LogArchiveSkippedFileEntry[]> {
   const skippedFiles: LogArchiveSkippedFileEntry[] = [];
+  let copiedFileCount = 0;
+  let copiedTotalBytes = 0;
 
   for (const file of files) {
     const destinationPath = join(outputPath, ...file.archivePath.split("/"));
-    await mkdir(dirname(destinationPath), { recursive: true });
+    const destinationExists = await lstat(destinationPath)
+      .then(() => true)
+      .catch(() => false);
+    if (destinationExists) {
+      skippedFiles.push({
+        absolutePath: file.absolutePath,
+        archivePath: file.archivePath,
+        error: "目标文件已存在，已跳过以免覆盖",
+      });
+      continue;
+    }
 
-    const sourceStats = await stat(file.absolutePath).catch((error: unknown) => {
+    const sourceStats = await lstat(file.absolutePath, { bigint: true }).catch((error: unknown) => {
       skippedFiles.push({
         absolutePath: file.absolutePath,
         archivePath: file.archivePath,
@@ -921,7 +1407,47 @@ async function copyLogArchiveFilesToDirectory(
       });
       return null;
     });
-    if (!sourceStats?.isFile()) {
+    if (!sourceStats?.isFile() || sourceStats.isSymbolicLink()) {
+      if (sourceStats) {
+        skippedFiles.push({
+          absolutePath: file.absolutePath,
+          archivePath: file.archivePath,
+          error: "符号链接或非普通文件，已从日志包中跳过",
+        });
+      }
+      continue;
+    }
+    if (file.rootDir && !(await isPathParentWithinRoot(file.absolutePath, file.rootDir))) {
+      skippedFiles.push({
+        absolutePath: file.absolutePath,
+        archivePath: file.archivePath,
+        error: "父目录在导出期间被替换，已从日志包中跳过",
+      });
+      continue;
+    }
+    const sourceSize = Number(sourceStats.size);
+    if (copiedFileCount >= LOG_ARCHIVE_MAX_FILE_COUNT) {
+      skippedFiles.push({
+        absolutePath: file.absolutePath,
+        archivePath: file.archivePath,
+        error: LOG_ARCHIVE_FILE_COUNT_SKIP_REASON,
+      });
+      continue;
+    }
+    if (sourceSize > LOG_ARCHIVE_MAX_FILE_BYTES) {
+      skippedFiles.push({
+        absolutePath: file.absolutePath,
+        archivePath: file.archivePath,
+        error: LOG_ARCHIVE_FILE_SIZE_SKIP_REASON,
+      });
+      continue;
+    }
+    if (copiedTotalBytes + sourceSize > LOG_ARCHIVE_MAX_TOTAL_BYTES) {
+      skippedFiles.push({
+        absolutePath: file.absolutePath,
+        archivePath: file.archivePath,
+        error: LOG_ARCHIVE_TOTAL_SIZE_SKIP_REASON,
+      });
       continue;
     }
 
@@ -939,21 +1465,88 @@ async function copyLogArchiveFilesToDirectory(
       continue;
     }
 
+    let sourceHandle: FileHandle | undefined;
     try {
+      sourceHandle = await open(file.absolutePath, "r");
+      const openedStats = await sourceHandle.stat({ bigint: true });
+      const openedPathStats = await lstat(file.absolutePath, { bigint: true }).catch(() => null);
+      const expectedIdentity = file.identity ?? createLogArchiveFileIdentity(sourceStats);
+      const openedIdentity = createLogArchiveFileIdentity(openedStats);
+      const replaced =
+        !openedStats.isFile() ||
+        !openedPathStats?.isFile() ||
+        openedPathStats.isSymbolicLink() ||
+        !isSameLogArchiveFileIdentity(expectedIdentity, openedIdentity) ||
+        !isSameLogArchiveFileIdentity(
+          expectedIdentity,
+          createLogArchiveFileIdentity(openedPathStats),
+        );
+      if (replaced) {
+        skippedFiles.push({
+          absolutePath: file.absolutePath,
+          archivePath: file.archivePath,
+          error: "文件在导出期间被替换，已从日志包中跳过",
+        });
+        continue;
+      }
+      if (file.rootDir && !(await isPathParentWithinRoot(file.absolutePath, file.rootDir))) {
+        skippedFiles.push({
+          absolutePath: file.absolutePath,
+          archivePath: file.archivePath,
+          error: "父目录在导出期间被替换，已从日志包中跳过",
+        });
+        continue;
+      }
       // 这里改为“采样识别编码 + 流式脱敏”，避免全量 readFile 带来的大文件内存峰值。
-      // 同时显式支持 UTF-16 文本（含 BOM/无 BOM 常见形态），防止被误判成二进制后原样泄露敏感字段。
-      const sourceSample = await readFileSample(file.absolutePath);
+      // 同时显式支持 UTF-16 文本（含 BOM/无 BOM 常见形态）。数据库、转储和未知二进制不能脱敏，
+      // 不再原样复制进对外分享的日志包。
+      const sourceSample = await readFileSampleFromHandle(sourceHandle);
       const textEncodingInfo = detectTextFileEncoding(sourceSample);
       if (!textEncodingInfo) {
-        await copyFile(file.absolutePath, destinationPath);
-      } else {
-        await sanitizeTextLogFileToDestination(
-          file.absolutePath,
-          destinationPath,
-          textEncodingInfo,
-        );
+        skippedFiles.push({
+          absolutePath: file.absolutePath,
+          archivePath: file.archivePath,
+          error: NON_TEXT_LOG_ARCHIVE_SKIP_REASON,
+        });
+        continue;
       }
+      await ensureTrackedDirectory(dirname(destinationPath), outputPath, cleanup?.createdDirs);
+      const remainingTotalBytes = LOG_ARCHIVE_MAX_TOTAL_BYTES - copiedTotalBytes;
+      const limitKind =
+        remainingTotalBytes >= LOG_ARCHIVE_MAX_FILE_BYTES ? ("file" as const) : ("total" as const);
+      const { bytesWritten } = await sanitizeTextLogFileHandleToDestination(
+        sourceHandle,
+        destinationPath,
+        textEncodingInfo,
+        sanitizeSensitiveLogChunk,
+        {
+          maxOutputBytes: Math.min(LOG_ARCHIVE_MAX_FILE_BYTES, remainingTotalBytes),
+          limitKind,
+        },
+      );
+      cleanup?.createdFiles.push(destinationPath);
+      copiedFileCount += 1;
+      copiedTotalBytes += bytesWritten;
     } catch (error) {
+      if (error instanceof LogArchiveBudgetExceededError) {
+        skippedFiles.push({
+          absolutePath: file.absolutePath,
+          archivePath: file.archivePath,
+          error:
+            error.limitKind === "file"
+              ? LOG_ARCHIVE_FILE_SIZE_SKIP_REASON
+              : LOG_ARCHIVE_TOTAL_SIZE_SKIP_REASON,
+        });
+        continue;
+      }
+      if (error instanceof LogArchiveDecodeError) {
+        skippedFiles.push({
+          absolutePath: file.absolutePath,
+          archivePath: file.archivePath,
+          error: LOG_ARCHIVE_DECODE_SKIP_REASON,
+        });
+        continue;
+      }
       const sourceStatsAfterFailure = await stat(file.absolutePath).catch(() => null);
       const sourceReadableAfterFailure = sourceStatsAfterFailure?.isFile()
         ? await access(file.absolutePath, constants.R_OK)
@@ -972,10 +1565,178 @@ async function copyLogArchiveFilesToDirectory(
         continue;
       }
       throw error;
+    } finally {
+      await sourceHandle?.close().catch(() => {});
     }
   }
 
   return skippedFiles;
+}
+
+function isMissingPathError(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
+}
+
+async function lstatIfExists(path: string) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (isMissingPathError(error)) return null;
+    throw error;
+  }
+}
+
+async function assertRealDirectory(path: string): Promise<void> {
+  let info;
+  try {
+    info = await lstat(path);
+  } catch (error) {
+    throw new Error(`无法读取目录 ${path}: ${formatErrorMessage(error)}`);
+  }
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw new Error(`目录不是普通目录或为符号链接: ${path}`);
+  }
+}
+
+async function createTrackedDirectory(path: string, createdDirs?: Set<string>): Promise<void> {
+  try {
+    await mkdir(path);
+    createdDirs?.add(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  await assertRealDirectory(path);
+}
+
+function normalizePathForComparison(path: string): string {
+  const resolved = resolve(path);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function isPathSameOrWithin(rootDir: string, targetPath: string): boolean {
+  const root = normalizePathForComparison(rootDir);
+  const target = normalizePathForComparison(targetPath);
+  const relativePath = relative(root, target);
+  return (
+    relativePath.length === 0 ||
+    (relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath))
+  );
+}
+
+async function resolveOutputValidationAnchor(outputPath: string): Promise<string> {
+  const resolvedOutput = resolve(outputPath);
+  const candidates = [
+    ...new Set([getDataBaseDir(), homedir(), tmpdir()].map((dir) => resolve(dir))),
+  ];
+  let anchor = "";
+  for (const candidate of candidates) {
+    if (!isPathSameOrWithin(candidate, resolvedOutput)) continue;
+    const info = await lstatIfExists(candidate);
+    if (!info) continue;
+    if (!info.isDirectory() || info.isSymbolicLink()) return candidate;
+    if (anchor.length === 0 || candidate.length > anchor.length) {
+      anchor = candidate;
+    }
+  }
+  if (anchor.length > 0) return anchor;
+
+  return parse(resolvedOutput).root;
+}
+
+async function ensureTrackedOutputRoot(
+  outputPath: string,
+  createdDirs: Set<string>,
+): Promise<void> {
+  const resolvedOutput = resolve(outputPath);
+  const anchor = await resolveOutputValidationAnchor(resolvedOutput);
+  const relativePath = relative(anchor, resolvedOutput);
+  const directories = [anchor];
+  let current = anchor;
+  for (const segment of relativePath.split(/[\\/]/u).filter(Boolean)) {
+    current = join(current, segment);
+    directories.push(current);
+  }
+  for (const directory of directories) {
+    const info = await lstatIfExists(directory);
+    if (!info) {
+      await createTrackedDirectory(directory, createdDirs);
+      continue;
+    }
+    if (!info.isDirectory() || info.isSymbolicLink()) {
+      throw new Error(`日志导出输出目录不是普通目录或为符号链接: ${directory}`);
+    }
+  }
+}
+
+async function cleanupEmptyTrackedDirectories(createdDirs: Iterable<string>): Promise<void> {
+  const directories = [...createdDirs].sort((left, right) => right.length - left.length);
+  for (const directory of directories) {
+    try {
+      await rmdir(directory);
+    } catch (error) {
+      // 并发导出可能已经复用或移除该目录，绝不能为清理空目录而删除他人的输出。
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") {
+        logger.warn("[export-logs] 回收空目录失败", {
+          directory,
+          error: formatErrorMessage(error),
+        });
+      }
+    }
+  }
+}
+
+async function ensureTrackedDirectory(
+  targetDir: string,
+  baseDir: string,
+  createdDirs?: Set<string>,
+): Promise<void> {
+  const relativePath = relative(baseDir, targetDir);
+  if (relativePath === ".." || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
+    throw new Error(`日志导出目标目录不在输出根内: ${targetDir}`);
+  }
+  if (relativePath.length === 0) return;
+
+  let current = baseDir;
+  for (const segment of relativePath.split(/[\\/]/u).filter(Boolean)) {
+    current = join(current, segment);
+    const info = await lstatIfExists(current);
+    if (!info) {
+      await createTrackedDirectory(current, createdDirs);
+      continue;
+    }
+    if (!info.isDirectory() || info.isSymbolicLink()) {
+      throw new Error(`日志导出目录包含非目录或符号链接组件: ${current}`);
+    }
+  }
+}
+
+async function writeExclusiveTextFile(
+  destinationPath: string,
+  content: string,
+  createdFiles: string[],
+): Promise<boolean> {
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(destinationPath, "wx");
+    createdFiles.push(destinationPath);
+    await handle.writeFile(content, "utf8");
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+async function isPathParentWithinRoot(absolutePath: string, rootDir: string): Promise<boolean> {
+  const parentReal = await realpath(dirname(absolutePath)).catch(() => null);
+  if (!parentReal) return false;
+  const normalize = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
+  const parent = normalize(parentReal);
+  const root = normalize(rootDir);
+  return parent === root || parent.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 }
 
 function logSkippedLogArchiveFiles(skippedFiles: LogArchiveSkippedFileEntry[]): void {
@@ -983,7 +1744,7 @@ function logSkippedLogArchiveFiles(skippedFiles: LogArchiveSkippedFileEntry[]): 
     return;
   }
 
-  logger.warn("[export-logs] 检测到不可读日志文件，已在导出时自动跳过", {
+  logger.warn("[export-logs] 检测到不可读或非文本文件，已在导出时自动跳过", {
     skippedCount: skippedFiles.length,
     skippedFiles: skippedFiles.slice(0, 10),
   });
@@ -995,30 +1756,40 @@ export async function writeLogArchiveZip(
   options: WriteLogArchiveZipOptions = {},
 ): Promise<void> {
   const stageRootDir = options.stageRootDir ?? getDefaultExportLogStageDir();
-  await mkdir(stageRootDir, { recursive: true });
-  const stagingDir = await mkdtemp(join(stageRootDir, "stage-"));
+  const createdStageDirs = new Set<string>();
   try {
-    // yazl.addFile 内部会再次对源路径执行 fs.stat/createReadStream。
-    // 对于软链目标或正在被轮转的 telemetry 文件，这一步仍然可能异步抛错并触发未监听的 error 事件。
-    // 这里先把可读文件稳定复制到临时目录，再从临时目录压缩，保证 zip 阶段只面对我们自己控制的常规文件。
-    await writeLogArchiveDirectory(stagingDir, artifacts);
+    await ensureTrackedOutputRoot(stageRootDir, createdStageDirs);
+    const stagingDir = await mkdtemp(join(stageRootDir, "stage-"));
+    try {
+      // yazl.addFile 内部会再次对源路径执行 fs.stat/createReadStream。
+      // 对于软链目标或正在被轮转的 telemetry 文件，这一步仍然可能异步抛错并触发未监听的 error 事件。
+      // 这里先把可读文件稳定复制到临时目录，再从临时目录压缩，保证 zip 阶段只面对我们自己控制的常规文件。
+      await writeLogArchiveDirectory(stagingDir, artifacts);
 
-    const zipFile = new ZipFile();
-    const stageFiles = await collectLogArchiveFiles(stagingDir);
-    const outputStream = createWriteStream(outputPath);
-    zipFile.once("error", (error) => {
-      outputStream.destroy(error instanceof Error ? error : new Error(String(error)));
-    });
-
-    for (const file of stageFiles) {
-      zipFile.addFile(file.absolutePath, file.archivePath);
+      const zipFile = new ZipFile();
+      const stageFiles = await collectLogArchiveFiles(stagingDir);
+      const outputHandle = await open(outputPath, "wx");
+      try {
+        const outputStream = outputHandle.createWriteStream({ autoClose: true });
+        zipFile.once("error", (error) => {
+          outputStream.destroy(error instanceof Error ? error : new Error(String(error)));
+        });
+        for (const file of stageFiles) {
+          zipFile.addFile(file.absolutePath, file.archivePath);
+        }
+        const writePromise = pipeline(zipFile.outputStream, outputStream);
+        zipFile.end();
+        await writePromise;
+      } catch (error) {
+        await outputHandle.close().catch(() => {});
+        await rm(outputPath, { force: true }).catch(() => {});
+        throw error;
+      }
+    } finally {
+      await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
     }
-
-    const writePromise = pipeline(zipFile.outputStream, outputStream);
-    zipFile.end();
-    await writePromise;
   } finally {
-    await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+    await cleanupEmptyTrackedDirectories(createdStageDirs);
   }
 }
 
@@ -1026,11 +1797,24 @@ export async function writeLogArchiveDirectory(
   outputPath: string,
   artifacts: LogArchiveArtifacts,
 ): Promise<void> {
-  await mkdir(outputPath, { recursive: true });
-  const skippedFiles = await copyLogArchiveFilesToDirectory(outputPath, artifacts.files);
-  logSkippedLogArchiveFiles(skippedFiles);
-
-  await writeFile(join(outputPath, "about.txt"), artifacts.aboutContent, "utf-8");
+  const cleanup = {
+    createdFiles: [] as string[],
+    createdDirs: new Set<string>(),
+  };
+  try {
+    await ensureTrackedOutputRoot(outputPath, cleanup.createdDirs);
+    const skippedFiles = await copyLogArchiveFilesToDirectory(outputPath, artifacts.files, cleanup);
+    logSkippedLogArchiveFiles(skippedFiles);
+    const aboutPath = join(outputPath, "about.txt");
+    await writeExclusiveTextFile(aboutPath, artifacts.aboutContent, cleanup.createdFiles);
+  } catch (error) {
+    // 只撤销本次创建的文件与目录，传入已存在输出目录时保留调用方原有内容。
+    for (const createdFile of cleanup.createdFiles) {
+      await rm(createdFile, { force: true }).catch(() => {});
+    }
+    await cleanupEmptyTrackedDirectories(cleanup.createdDirs);
+    throw error;
+  }
 }
 
 /**
@@ -1074,53 +1858,68 @@ export async function exportLogs(
     const timestamp = formatTimestamp(now());
     const exportBaseName = `tcode-logs-${timestamp}`;
     const outputRootDir = getOutputRootDir();
-    await mkdir(outputRootDir, { recursive: true });
-    const outputDir = await mkdtemp(join(outputRootDir, `${exportBaseName}-`));
-    const zipPath = join(outputDir, `${exportBaseName}.zip`);
-    const directoryPath = join(outputDir, exportBaseName);
-
-    logger.info("[export-logs] 开始打包日志", {
-      source: sourceDir,
-      zipDest: zipPath,
-      directoryDest: directoryPath,
-    });
-    const artifacts = await buildArtifacts(sourceDir, { now });
-
+    const createdOutputRootDirs = new Set<string>();
+    let outputDir: string | undefined;
+    let keepOutputDir = false;
     try {
-      await writeZip(zipPath, artifacts, { stageRootDir: getStageRootDir() });
-      await showItemInFolder(zipPath);
+      await ensureTrackedOutputRoot(outputRootDir, createdOutputRootDirs);
+      outputDir = await mkdtemp(join(outputRootDir, `${exportBaseName}-`));
+      const zipPath = join(outputDir, `${exportBaseName}.zip`);
+      const directoryPath = join(outputDir, exportBaseName);
 
-      logger.info("[export-logs] 日志导出完成", {
-        path: zipPath,
-        format: "zip",
+      logger.info("[export-logs] 开始打包日志", {
+        source: sourceDir,
+        zipDest: zipPath,
+        directoryDest: directoryPath,
       });
-      return { success: true, path: zipPath };
-    } catch (zipError) {
-      const zipErrorMessage = zipError instanceof Error ? zipError.message : String(zipError);
-
-      // Windows 的压缩能力不再依赖 PowerShell/.NET，但归档写入仍可能被杀软、磁盘策略等外部因素打断。
-      // 这里回退为目录导出，保证用户至少能稳定拿到原始日志，而不是直接报错。
-      logger.warn("[export-logs] zip 导出失败，回退到目录导出", {
-        error: zipErrorMessage,
-        zipPath,
-        fallbackPath: directoryPath,
-      });
-      await rm(zipPath, { force: true }).catch(() => {});
+      const artifacts = await buildArtifacts(sourceDir, { now });
 
       try {
-        await writeDirectory(directoryPath, artifacts);
-      } catch (directoryError) {
-        const directoryErrorMessage =
-          directoryError instanceof Error ? directoryError.message : String(directoryError);
-        throw new Error(`zip 导出失败：${zipErrorMessage}；目录导出失败：${directoryErrorMessage}`);
-      }
+        await writeZip(zipPath, artifacts, { stageRootDir: getStageRootDir() });
+        await showItemInFolder(zipPath);
+        keepOutputDir = true;
 
-      await showItemInFolder(directoryPath);
-      logger.info("[export-logs] 日志导出完成", {
-        path: directoryPath,
-        format: "directory",
-      });
-      return { success: true, path: directoryPath };
+        logger.info("[export-logs] 日志导出完成", {
+          path: zipPath,
+          format: "zip",
+        });
+        return { success: true, path: zipPath };
+      } catch (zipError) {
+        const zipErrorMessage = zipError instanceof Error ? zipError.message : String(zipError);
+
+        // Windows 的压缩能力不再依赖 PowerShell/.NET，但归档写入仍可能被杀软、磁盘策略等外部因素打断。
+        // 这里回退为目录导出，保证用户至少能稳定拿到原始日志，而不是直接报错。
+        logger.warn("[export-logs] zip 导出失败，回退到目录导出", {
+          error: zipErrorMessage,
+          zipPath,
+          fallbackPath: directoryPath,
+        });
+        await rm(zipPath, { force: true }).catch(() => {});
+
+        try {
+          await writeDirectory(directoryPath, artifacts);
+        } catch (directoryError) {
+          const directoryErrorMessage =
+            directoryError instanceof Error ? directoryError.message : String(directoryError);
+          throw new Error(
+            `zip 导出失败：${zipErrorMessage}；目录导出失败：${directoryErrorMessage}`,
+          );
+        }
+
+        await showItemInFolder(directoryPath);
+        keepOutputDir = true;
+        logger.info("[export-logs] 日志导出完成", {
+          path: directoryPath,
+          format: "directory",
+        });
+        return { success: true, path: directoryPath };
+      }
+    } finally {
+      if (!keepOutputDir) {
+        // 只回收本次创建且为空的目录，避免失败后残留空输出根，也不触碰已有用户内容。
+        if (outputDir) createdOutputRootDirs.add(outputDir);
+        await cleanupEmptyTrackedDirectories(createdOutputRootDirs);
+      }
     }
   } catch (err) {
     const message = formatErrorMessage(err);

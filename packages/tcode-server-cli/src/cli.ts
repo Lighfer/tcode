@@ -4,7 +4,7 @@ import { access, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs
 import { fileURLToPath } from "node:url";
 import { dirname, isAbsolute, join } from "node:path";
 import { TCODE_VERSION } from "@tcode/shared";
-import { prepareServerCredentialStorage } from "@tcode/shared/credential-security";
+import { prepareServerCredentialFile } from "@tcode/shared/credential-security";
 import {
   controlRequestSchema,
   createStoppedServerStatus,
@@ -25,6 +25,7 @@ import { createReleaseAgentWiring, type BundledAgentWiring } from "./runtime/age
 import { writeStableLauncher } from "./runtime/stableLauncher.js";
 import { runUpdateCommand } from "./runtime/updateCommand.js";
 import { DataRootLock } from "./runtime/lock.js";
+import { ReleaseManager } from "./runtime/releaseManager.js";
 import {
   acquireUninstallLock,
   describeLockInspection,
@@ -94,9 +95,12 @@ export async function runServerCli(
       ? await resolveCanonicalServerLayout(parsed.layout.serverRoot)
       : parsed.layout;
     if (["serve", "update"].includes(command) && parsed.argv.includes("--prepare-credentials")) {
-      // 在线更新先于 ensureDaemon；候选 Core 启动前也必须准备同一持久密钥。
-      await prepareServerCredentialStorage({
-        filePath: join(layout.dataBaseDir, ".tcode", "v2", "credentials.json"),
+      // 共享库已被同机 Desktop 固定为系统库时改用 Server 自有库，Core 启动时按同一事实选择凭据文件。
+      await prepareServerCredentialFile({
+        sharedFilePath: layout.sharedCredentialsFile,
+        serverFilePath: layout.serverCredentialsFile,
+        candidateHostedByPreV2Owner:
+          command === "update" && (await candidateHostedByPreV2Owner(layout)),
       });
     }
     switch (command) {
@@ -351,6 +355,23 @@ async function runServe(
 // 为 current/pending 文件操作和 IPC 调度留出余量。客户端超时必须覆盖完整回滚路径，
 // 否则 CLI 会在 update 仍在后台执行时误报超时。
 export const APPLY_UPDATE_TIMEOUT_MS = 90_000;
+
+async function candidateHostedByPreV2Owner(
+  layout: ReturnType<typeof resolveServerLayout>,
+): Promise<boolean> {
+  const releases = new ReleaseManager(layout);
+  const installed = await releases.readCurrent();
+  if (
+    installed === null ||
+    (await releases.readCredentialFormatDeclaration(installed)) !== "undeclared"
+  ) {
+    return false;
+  }
+  return await requestControl(layout.controlEndpoint, { command: "status" }).then(
+    () => true,
+    () => false,
+  );
+}
 
 async function runControl(
   command: string,

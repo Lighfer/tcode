@@ -34,10 +34,20 @@ export function createDesktopPlatform(options: {
     createLocalMediaPreviewUrl: buildLocalMediaPreviewUrl,
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
     selectDirectory: () => window.tcode.selectDirectory(),
+    updateDataBaseDir: window.tcode.updateDataBaseDir
+      ? (dataBaseDir) => window.tcode.updateDataBaseDir!(dataBaseDir)
+      : undefined,
     selectFile: () => window.tcode.selectFile(),
     selectFiles: () => window.tcode.selectFiles?.() ?? Promise.resolve([]),
     createTempTextAttachment: (payload) => window.tcode.createTempTextAttachment(payload),
+    removeTempTextAttachment: (payload) =>
+      window.tcode.removeTempTextAttachment
+        ? window.tcode.removeTempTextAttachment(payload)
+        : Promise.resolve(false),
     onRemoteConnectionLog: (handler) => window.tcode.onRemoteConnectionLog(handler),
+    getRemoteConnectionOperation: window.tcode.getRemoteConnectionOperation
+      ? (request) => window.tcode.getRemoteConnectionOperation!(request)
+      : undefined,
     onRemoteSessionClosed: (handler) => window.tcode.onRemoteSessionClosed(handler),
     onWindowHostExited: (handler) => window.tcode.onWindowHostExited?.(handler) ?? (() => {}),
     activateOrSetWorkspace: (path) =>
@@ -132,6 +142,7 @@ export function createDesktopPlatform(options: {
       return window.tcode.onOpenWorkspace?.(handler) ?? (() => {});
     },
     onOpenWorkspacePath: (handler) => window.tcode.onOpenWorkspacePath?.(handler) ?? (() => {}),
+    onOpenAttachmentPaths: (handler) => window.tcode.onOpenAttachmentPaths?.(handler) ?? (() => {}),
     onWindowFullscreenChanged: (handler) => window.tcode.onWindowFullscreenChanged(handler),
     getDesktopWindowChromeState: window.tcode.getDesktopWindowChromeState
       ? () => window.tcode.getDesktopWindowChromeState!()
@@ -183,16 +194,27 @@ export function createDesktopPlatform(options: {
       window.tcode.acknowledgePostUpdateReleaseNotes(version),
     skipUpdateVersion: (version) => window.tcode.skipUpdateVersion?.(version) ?? Promise.resolve(),
     quitAndInstallUpdate: () => window.tcode.quitAndInstallUpdate(),
-    getInstalledEditors: () => window.tcode.getInstalledEditors(),
+    getInstalledEditors: (filePath) => window.tcode.getInstalledEditors(filePath),
+    getFileApplications: window.tcode.getFileApplications
+      ? (target) => window.tcode.getFileApplications!(target)
+      : undefined,
+    openFileWithApplication: window.tcode.openFileWithApplication
+      ? (applicationId, target) => window.tcode.openFileWithApplication!(applicationId, target)
+      : undefined,
     getApplicationIcon: (bundleId) =>
       window.tcode.getApplicationIcon?.(bundleId) ?? Promise.resolve(null),
     openInEditor: (editorId, path, editorOptions) =>
       window.tcode.openInEditor(editorId, path, editorOptions),
     executeDesktopCommand: (command) => window.tcode.executeDesktopCommand(command),
     setApplicationLocale: (locale) => window.tcode.setApplicationLocale(locale),
+    setReplyLanguage: window.tcode.setReplyLanguage
+      ? (language) => window.tcode.setReplyLanguage!(language)
+      : undefined,
     getSystemLocale: () =>
       window.tcode.getSystemLocale?.() ??
       Promise.resolve(resolveLocaleFromLanguageTag(navigator.language)),
+    getSystemLanguageTag: () =>
+      window.tcode.getSystemLanguageTag?.() ?? Promise.resolve(navigator.language || null),
     setTitleBarTheme: (theme) => window.tcode.setTitleBarTheme(theme),
     getDeviceId: () =>
       (window as Window & { __TCODE_DEVICE_ID__?: string }).__TCODE_DEVICE_ID__ ?? "",

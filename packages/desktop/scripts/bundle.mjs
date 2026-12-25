@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { collectRuntimeModuleClosureEntries } from "./runtime-dependency-closure.mjs";
 import { verifySandboxedPreloadsInAsar } from "./sandboxed-preload-policy.mjs";
+import { verifyBundledSkills } from "./stage-agent-bundle.mjs";
 import { resolveDesktopProductIdentity } from "./desktop-product-identity.mjs";
 import { resolveElectronUpdateManifestName } from "./update-feed.mjs";
 import {
@@ -679,11 +680,12 @@ function resolveAppAsarPath(os, arch) {
   throw new Error(`不支持的目标操作系统: ${os}`);
 }
 
-function verifyPackagedRuntimeDependencies(os, arch) {
+async function verifyPackagedRuntimeDependencies(os, arch, targetPlatformKey) {
   const appAsarPath = resolveAppAsarPath(os, arch);
   if (!existsSync(appAsarPath)) {
     throw new Error(`打包产物缺少 app.asar: ${appAsarPath}`);
   }
+  await verifyBundledSkills(join(dirname(appAsarPath), "glm"));
   const preloads = verifySandboxedPreloadsInAsar(appAsarPath);
   console.log(`[bundle] sandbox preload 入口检查通过：${preloads.length}`);
 
@@ -699,7 +701,6 @@ function verifyPackagedRuntimeDependencies(os, arch) {
   );
   const asarEntries = asarEntriesWithPackState.map((entry) => entry.path);
 
-  const targetPlatformKey = `${os === "mac" ? "darwin" : os === "win" ? "win32" : os}-${arch}`;
   const nativePackageViolations = findDesktopNativePackageViolations(
     asarEntriesWithPackState,
     targetPlatformKey,
@@ -785,14 +786,17 @@ async function main() {
     run(pnpmCommand, ["build"], buildEnv);
   }
 
+  // 即使复用已有构建，也要在生成安装包前检查本次实际使用的 Agent 目录。
+  const targetPlatformKey = `${os === "mac" ? "darwin" : os === "win" ? "win32" : os}-${arch}`;
+  await verifyBundledSkills(resolve(desktopRoot, "bundled-agents", targetPlatformKey, "glm"));
   await runTimedAsync("bundle:electron-builder", () =>
     runElectronBuilderWithRetry(buildArgs, buildEnv),
   );
 
   runTimedSync("bundle:verify-update-manifest", () => verifyGeneratedUpdateManifest(os, arch));
 
-  runTimedSync("bundle:verify-runtime-dependencies", () =>
-    verifyPackagedRuntimeDependencies(os, arch),
+  await runTimedAsync("bundle:verify-runtime-dependencies", () =>
+    verifyPackagedRuntimeDependencies(os, arch, targetPlatformKey),
   );
 
   const artifactPath = findBuiltArtifact(os, arch);

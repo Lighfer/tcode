@@ -82,6 +82,7 @@ import type {
   RendererHeapSample,
   PostUpdateReleaseNotesPayload,
   RemoteSessionClosedEvent,
+  RemoteConnectionOperation,
   WindowHostExitedEvent,
   UpdateCheckResultPayload,
   UpdateStatePayload,
@@ -99,9 +100,12 @@ import type {
   WindowControlsOverlayMetrics,
   WindowControlsOverlayReadyPayload,
   CreateTempTextAttachmentRequest,
+  RemoveTempTextAttachmentRequest,
   OpenCuaPermissionOnboardingOptions,
   ConfigureFinalArmsCustomEventE2ERequest,
   FinalArmsCustomEventE2EEntry,
+  FileApplicationInfo,
+  FileApplicationTarget,
 } from "@tcode/shared";
 import {
   InternalChannels,
@@ -133,6 +137,8 @@ let latestReadyUpdateVersion: string | null = null;
 let latestUpdateState: UpdateStatePayload | null = null;
 let latestPostUpdateReleaseNotes: PostUpdateReleaseNotesPayload | null = null;
 const pendingOpenWorkspacePaths: string[] = [];
+const openAttachmentPathsCallbacks = new Set<(paths: string[]) => void>();
+const pendingOpenAttachmentPaths: string[][] = [];
 const shareImportCallbacks = new Set<(payload: { shareCode: string }) => void>();
 const pendingShareImports: { shareCode: string }[] = [];
 const MACOS_WINDOW_CONTROLS_BASE_LEFT_PADDING_PX = 96;
@@ -223,6 +229,15 @@ ipcRenderer.on(PlatformChannels.OpenWorkspacePath, (_event: unknown, path: strin
   }
 });
 
+ipcRenderer.on(PlatformChannels.OpenAttachmentPaths, (_event: unknown, paths: string[]) => {
+  if (openAttachmentPathsCallbacks.size === 0) {
+    // 只有聚焦会话的输入框订阅；冷启动或切换会话的空档里先接住，等输入框订阅后回放。
+    pendingOpenAttachmentPaths.push(paths);
+    return;
+  }
+  for (const callback of openAttachmentPathsCallbacks) callback(paths);
+});
+
 ipcRenderer.on(PlatformChannels.ShareImport, (_event: unknown, payload: { shareCode: string }) => {
   if (shareImportCallbacks.size === 0) {
     pendingShareImports.push(payload);
@@ -289,6 +304,12 @@ const desktopPreloadApi = {
       requestId,
       ...(context ? context : {}),
     }),
+  getRemoteConnectionOperation: (request: {
+    target?: RemoteTarget;
+    requestId?: string;
+    latest?: boolean;
+  }): Promise<RemoteConnectionOperation | null> =>
+    ipcRenderer.invoke(PlatformChannels.GetRemoteConnectionOperation, request),
   cancelPendingRemoteConnection: (requestId?: string): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.CancelPendingRemoteConnection, {
       requestId,
@@ -327,6 +348,8 @@ const desktopPreloadApi = {
   /** 打开系统目录选择框，返回选中路径或 null */
   selectDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke(PlatformChannels.SelectDirectory),
+  updateDataBaseDir: (dataBaseDir: string | undefined): Promise<void> =>
+    ipcRenderer.invoke(PlatformChannels.UpdateDataBaseDir, dataBaseDir),
   /** 打开系统文件选择框，返回选中文件路径或 null */
   selectFile: (): Promise<string | null> => ipcRenderer.invoke(PlatformChannels.SelectFile),
   /** 打开系统多文件选择框，返回选中文件路径；取消时返回空数组 */
@@ -352,6 +375,9 @@ const desktopPreloadApi = {
   /** 长文本粘贴落盘为真正的本地附件，避免正文和 prompt payload 被撑大 */
   createTempTextAttachment: (payload: CreateTempTextAttachmentRequest) =>
     ipcRenderer.invoke(PlatformChannels.CreateTempTextAttachment, payload),
+  /** 删除未被输入框采用的临时文本附件 */
+  removeTempTextAttachment: (payload: RemoveTempTextAttachmentRequest) =>
+    ipcRenderer.invoke(PlatformChannels.RemoveTempTextAttachment, payload),
   /** 订阅当前窗口内远程连接过程日志，返回 disposer */
   onRemoteConnectionLog: (callback: (entry: RemoteConnectionRuntimeLog) => void) => {
     const handler = (_event: unknown, payload: unknown) =>
@@ -563,6 +589,15 @@ const desktopPreloadApi = {
       }
     }
     return () => openWorkspacePathCallbacks.delete(callback);
+  },
+  /** 注册系统「用 TCode 打开」文件的回调，返回 disposer */
+  onOpenAttachmentPaths: (callback: (paths: string[]) => void): (() => void) => {
+    openAttachmentPathsCallbacks.add(callback);
+    while (pendingOpenAttachmentPaths.length > 0) {
+      const paths = pendingOpenAttachmentPaths.shift();
+      if (paths) callback(paths);
+    }
+    return () => openAttachmentPathsCallbacks.delete(callback);
   },
   /** 注册窗口全屏状态变化回调，返回 disposer */
   onWindowFullscreenChanged: (callback: (isFullscreen: boolean) => void): (() => void) => {
@@ -871,9 +906,19 @@ const desktopPreloadApi = {
   /** 用户确认重启安装更新 */
   quitAndInstallUpdate: () => ipcRenderer.invoke(PlatformChannels.QuitAndInstallUpdate),
   /** 获取已安装的编辑器/终端列表（含图标） */
-  getInstalledEditors: () => ipcRenderer.invoke(PlatformChannels.GetInstalledEditors),
+  getInstalledEditors: (filePath?: string) =>
+    ipcRenderer.invoke(PlatformChannels.GetInstalledEditors, filePath),
+  getFileApplications: (target: FileApplicationTarget): Promise<FileApplicationInfo[]> =>
+    ipcRenderer.invoke(PlatformChannels.GetFileApplications, target),
+  openFileWithApplication: (
+    applicationId: string,
+    target: FileApplicationTarget,
+  ): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke(PlatformChannels.OpenFileWithApplication, { applicationId, target }),
   getApplicationIcon: (request: string | ApplicationIconRequest) =>
     ipcRenderer.invoke(PlatformChannels.GetApplicationIcon, request),
+  resolveBrowserPreviewSource: (url: string): Promise<string | null> =>
+    ipcRenderer.invoke(PlatformChannels.BrowserPreviewSourceUrl, url),
   /** 用指定编辑器打开路径 */
   openInEditor: (editorId: string, path: string, options?: OpenInEditorOptions) =>
     ipcRenderer.invoke(PlatformChannels.OpenInEditor, {
@@ -881,14 +926,45 @@ const desktopPreloadApi = {
       path,
       options,
     }),
+  /** 读取 Chrome 扩展连接器状态。 */
+  getChromeExtensionBridgeStatus: (): Promise<
+    import("@tcode/shared").ChromeExtensionBridgeStatus
+  > => ipcRenderer.invoke(PlatformChannels.GetChromeExtensionBridgeStatus),
+  /** Chrome 扩展连接或断开时回调最新状态，返回 disposer。 */
+  onChromeExtensionBridgeStatusChanged: (
+    callback: (status: import("@tcode/shared").ChromeExtensionBridgeStatus) => void,
+  ): (() => void) => {
+    const handler = (
+      _event: unknown,
+      status: import("@tcode/shared").ChromeExtensionBridgeStatus,
+    ) => callback(status);
+    ipcRenderer.on(PlatformChannels.ChromeExtensionBridgeStatusChanged, handler);
+    return () =>
+      ipcRenderer.removeListener(PlatformChannels.ChromeExtensionBridgeStatusChanged, handler);
+  },
+  /** 同步并打开 Chrome 扩展目录，供用户在 Chrome 中加载。 */
+  openChromeExtensionDirectory: (): Promise<
+    import("@tcode/shared").ChromeExtensionDirectoryOpenResult
+  > => ipcRenderer.invoke(PlatformChannels.OpenChromeExtensionDirectory),
+  /** 打开所选浏览器的扩展页；macOS 直接打开，其他平台复制地址。 */
+  openBrowserExtensionsPage: (
+    browser: import("@tcode/shared").BrowserUseExtensionBrowser,
+  ): Promise<import("@tcode/shared").BrowserExtensionsPageOpenResult> =>
+    ipcRenderer.invoke(PlatformChannels.OpenBrowserExtensionsPage, browser),
   /** 执行桌面窗口级命令 */
   executeDesktopCommand: (command: DesktopCommandId) =>
     ipcRenderer.invoke(PlatformChannels.ExecuteDesktopCommand, command),
   /** 同步应用菜单语言 */
   setApplicationLocale: (locale: Locale) =>
     ipcRenderer.invoke(PlatformChannels.SetApplicationLocale, locale),
+  /** 保存 Agent 回复语言（空串清除） */
+  setReplyLanguage: (language: string): Promise<void> =>
+    ipcRenderer.invoke(PlatformChannels.SetReplyLanguage, language),
   /** 读取宿主系统语言 */
   getSystemLocale: (): Promise<Locale> => ipcRenderer.invoke(PlatformChannels.GetSystemLocale),
+  /** 读取操作系统首选语言的原始标签 */
+  getSystemLanguageTag: (): Promise<string | null> =>
+    ipcRenderer.invoke(PlatformChannels.GetSystemLanguageTag),
   /** 同步标题栏亮暗色 */
   setTitleBarTheme: (theme: DesktopTitleBarTheme) =>
     ipcRenderer.invoke(PlatformChannels.SetTitleBarTheme, theme),
@@ -946,6 +1022,7 @@ ipcRenderer.on(
       sessionId?: string;
       target?: RemoteTarget;
       terminalOwnerId?: string;
+      userConfigSync?: true;
     },
   ) => {
     const [port] = event.ports;
@@ -957,6 +1034,7 @@ ipcRenderer.on(
           sessionId: payload.sessionId,
           target: payload.target,
           terminalOwnerId: payload.terminalOwnerId,
+          userConfigSync: payload.userConfigSync,
         },
         "*",
         [port],

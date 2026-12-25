@@ -10,7 +10,10 @@ import type {
   TCodeStreamEvent,
   TCodeUsage,
 } from "@tcode/shared";
-import type { ConversationTelemetryFact } from "@tcode/shared/tcode-protocol-v4";
+import type {
+  ConversationTelemetryFact,
+  ConversationTelemetryInput,
+} from "@tcode/shared/tcode-protocol-v4";
 import { reportAppTelemetryEvent } from "@/lib/appTelemetry.js";
 import {
   reportChatErrorBannerTelemetry,
@@ -785,7 +788,17 @@ export class ConversationTelemetrySupervisor {
     return () => this.detachForeground(owner);
   }
 
-  handleFact(fact: ConversationTelemetryFact): void {
+  handleFact(input: ConversationTelemetryInput): void {
+    // 新模型指标、接纳归因和失败归因属于上游内部遥测；TCode 遥测固定关闭，
+    // 旧 supervisor 只消费原有会话事实，不为这些字段新增上报路径。
+    if (
+      input.kind === "model.request.metrics" ||
+      input.kind === "turn.admission" ||
+      input.kind === "turn.failure"
+    ) {
+      return;
+    }
+    const fact: ConversationTelemetryFact = input;
     // 主 session 与 detached child 的 eventId 都只保证各自 session 内唯一；
     // 若只按 eventId 去重，同号 child fact 会在 renderer 再次被主会话事实误杀。
     const eventKey = `${fact.sessionId}\0${fact.eventId}`;

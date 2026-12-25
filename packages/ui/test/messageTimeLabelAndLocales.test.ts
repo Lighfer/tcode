@@ -18,10 +18,16 @@ import {
 } from "../src/lib/builtinSkillI18n.js";
 import { formatMessageTimeLabel, resolveHourDigits } from "../src/v4/messageTimeLabel.js";
 
-test("语言目录保留 5 种语言代码并从可选切换入口屏蔽 ja-JP", () => {
-  assert.deepEqual([...SUPPORTED_LOCALES], ["zh-CN", "en-US", "ja-JP", "ru-RU", "ko-KR"]);
+test("语言目录包含 10 种语言代码并从可选切换入口屏蔽 ja-JP", () => {
+  assert.deepEqual(
+    [...SUPPORTED_LOCALES],
+    ["zh-CN", "en-US", "ja-JP", "ko-KR", "es-ES", "pt-BR", "ru-RU", "id-ID", "hi-IN", "tr-TR"],
+  );
   assert.deepEqual([...DISABLED_LOCALES], ["ja-JP"]);
-  assert.deepEqual([...ENABLED_LOCALES], ["zh-CN", "en-US", "ru-RU", "ko-KR"]);
+  assert.deepEqual(
+    [...ENABLED_LOCALES],
+    ["zh-CN", "en-US", "ko-KR", "es-ES", "pt-BR", "ru-RU", "id-ID", "hi-IN", "tr-TR"],
+  );
   for (const locale of SUPPORTED_LOCALES) {
     assert.ok(LOCALE_MESSAGES[locale], `缺少 ${locale} 消息映射`);
     assert.ok(LOCALE_NATIVE_NAMES[locale], `缺少 ${locale} 本名`);

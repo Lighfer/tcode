@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Anchor, Download, ShieldCheck } from "lucide-react";
+import { Anchor, CircleAlert, Download, ShieldCheck } from "lucide-react";
 import type { Hook, PluginHookDetail, PluginScope } from "@tcode/shared";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
@@ -271,7 +271,12 @@ function ConfiguredHookRow({
       onEdit={busy || readOnly ? undefined : () => onEdit(hook)}
       actions={
         <>
-          {requiresTrust && onTrust ? (
+          {/* 入口脚本不存在或无法读取时没有可审核的脚本内容，不提供信任按钮，只显示原因；Switch 仍按未信任锁定。 */}
+          {hook.workspaceHook?.scriptUnavailable ? (
+            <Badge variant="secondary" className="text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.hooks.review.scriptUnavailable" })}
+            </Badge>
+          ) : requiresTrust && onTrust ? (
             <Button
               type="button"
               variant="outline"
@@ -305,6 +310,18 @@ function ConfiguredHookRow({
       }
     >
       <HookContent event={hook.event} command={[hook.command, ...(hook.args ?? [])].join(" ")} />
+      {/* 未识别到入口脚本时，信任只覆盖声明文本；信任前后都展示提示，说明脚本变更不会触发重新信任。 */}
+      {hook.workspaceHook?.scriptUnbound ? (
+        <p
+          data-testid="workspace-hook-unbound-notice"
+          className="mt-1 flex items-start gap-1.5 text-ui-sm text-foreground-subtle"
+        >
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            {intl.formatMessage({ id: "settings.hooks.review.scriptUnbound" })}
+          </span>
+        </p>
+      ) : null}
     </HookItemFrame>
   );
 }

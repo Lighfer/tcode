@@ -113,7 +113,13 @@ export interface ProjectRepositoryContract {
   ): ProjectDirectories & { taskId: string };
   readTaskCwd(task: ProjectTaskRef): string | null;
   releaseReservedTask(input: { task: ProjectTaskRef }): "released" | "absent" | "kept";
-  listTasksByWorktree(input: {
-    worktreeRoot: string;
-  }): Array<ProjectTaskRef & { projectId: string | null; title: string; archived: boolean }>;
+  listTasksByWorktree(input: { worktreeRoot: string }): Array<
+    ProjectTaskRef & {
+      projectId: string | null;
+      title: string;
+      archived: boolean;
+      /** 任务行创建时间（毫秒）；结果按它升序。 */
+      createdAt: number;
+    }
+  >;
 }

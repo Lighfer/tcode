@@ -973,10 +973,12 @@ export class TaskIndexRepo {
       "pinned = 0",
       "unread_at IS NULL",
       "updated_at < ?",
+      "coalesce(unarchived_at, 0) < ?",
       "task_status = 'completed'",
     ];
     const args: Array<string | number> = [
       JSON.stringify(this.storageWorkspaceScopes([params]).map(workspaceKey)),
+      cutoff,
       cutoff,
     ];
     if (params.provider) {
@@ -1022,7 +1024,7 @@ export class TaskIndexRepo {
     const archiveTask = this.getDatabase().prepare(
       `UPDATE tasks
       SET archived = 1
-      WHERE workspace_key IN (SELECT value FROM json_each(?)) AND task_id = ?`,
+      WHERE workspace_key = ? AND task_id = ?`,
     );
     this.getDatabase().exec("BEGIN IMMEDIATE");
     try {
@@ -1691,10 +1693,11 @@ export class TaskIndexRepo {
       const database = this.getDatabase();
       const deleting = params.patch.deleted === true;
       const archiving = params.patch.archived === true;
+      const unarchiving = params.patch.archived === false;
       const requestedUnreadAt = params.patch.unreadAt;
       const allocatingUnreadAt = typeof requestedUnreadAt === "number";
       const mutatingUnreadAt = "unreadAt" in params.patch;
-      const transactional = deleting || mutatingUnreadAt || archiving;
+      const transactional = deleting || mutatingUnreadAt || archiving || unarchiving;
       if (transactional) {
         database.exec("BEGIN IMMEDIATE");
       }
@@ -1747,6 +1750,13 @@ export class TaskIndexRepo {
           titleOverridden: params.patch.titleOverridden ?? row.title_overridden === 1,
           writeUnreadAt: mutatingUnreadAt,
         });
+        // 手动取消归档视为一次用户活动；自动归档必须同时等待保留期过去，
+        // 否则超期任务刚取消归档就会在下一轮扫描被重新归档。
+        if (unarchiving && row.archived === 1) {
+          database
+            .prepare("UPDATE tasks SET unarchived_at = ? WHERE workspace_key = ? AND task_id = ?")
+            .run(Date.now(), row.workspace_key, row.task_id);
+        }
         if (deleting) {
           // 删除标记和 grouped 引用必须原子提交；否则任一写入失败都会让
           // sessions-index 内容、task 可见性和 SQLite 分组归属长期处于互相矛盾的状态。

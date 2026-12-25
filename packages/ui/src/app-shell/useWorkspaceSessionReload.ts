@@ -65,6 +65,10 @@ export function useWorkspaceSessionReload({
       const resumeTaskId =
         options?.resumeTaskId?.trim() || latestWorkspaceState.activeTaskId || undefined;
       const shouldPrepareWorkspace = !resumeTaskId;
+      // 远程身份首次写入前可能借用同路径的展示值，读取版本只能取目标身份自己的记录。
+      const workspaceKey = workspaceIdentity?.trim() || workspaceAbsPath;
+      const catalogVersion =
+        tcodeSessionStore.workspaces[workspaceKey]?.draftRuntimeInvalidationVersion ?? 0;
 
       // Reload session 之前只调用了服务层重建流程，没有同步 workspaceInit 状态到 UI store。
       // 草稿态下后续准备流程会继续读到旧状态，用户会误判本次重建没有生效。
@@ -103,29 +107,16 @@ export function useWorkspaceSessionReload({
             workspaceAbsPath,
             workspaceIdentity,
           );
-          if (latestAfterPrepare.selectedProvider === provider) {
-            const latestAfterResolve = tcodeSessionStore.getWorkspaceState(
-              workspaceAbsPath,
+          if (
+            latestAfterPrepare.selectedProvider === provider &&
+            latestAfterPrepare.draftRuntimeInvalidationVersion === catalogVersion
+          ) {
+            tcodeSessionStore.applyWorkspaceCatalog(
+              prepareResult,
+              catalogVersion,
               workspaceIdentity,
             );
-            if (latestAfterResolve.selectedProvider === provider) {
-              tcodeSessionStore.setConfigOptions(
-                workspaceAbsPath,
-                prepareResult.configOptions ?? [],
-                workspaceIdentity,
-              );
-              tcodeSessionStore.setConfigOptionsStatus(
-                workspaceAbsPath,
-                "ready",
-                workspaceIdentity,
-              );
-              tcodeSessionStore.setSlashCommands(
-                workspaceAbsPath,
-                prepareResult.slashCommands ?? [],
-                workspaceIdentity,
-              );
-              tcodeSessionStore.setDraftError(workspaceAbsPath, null, workspaceIdentity);
-            }
+            tcodeSessionStore.setDraftError(workspaceAbsPath, null, workspaceIdentity);
           }
         }
 
@@ -155,7 +146,11 @@ export function useWorkspaceSessionReload({
           message,
           workspaceIdentity,
         );
-        if (shouldPrepareWorkspace) {
+        if (
+          shouldPrepareWorkspace &&
+          tcodeSessionStore.getWorkspaceState(workspaceAbsPath, workspaceIdentity)
+            .draftRuntimeInvalidationVersion === catalogVersion
+        ) {
           tcodeSessionStore.setConfigOptionsStatus(workspaceAbsPath, "error", workspaceIdentity);
           // 草稿态下 reload 前会先清空旧错误；如果失败后不回填 draftError，
           // 聊天区只剩 toast，用户看不到可重试的详细报错。这里统一回填标准化错误到输入区。

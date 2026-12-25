@@ -12,6 +12,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @ai-sdk/gateway@3.0.96 — Apache-2.0
 
+- @ai-sdk/google@3.0.152 — Apache-2.0
+
 - @ai-sdk/openai-compatible@2.0.60 — Apache-2.0
 
 - @ai-sdk/openai@3.0.65 — Apache-2.0
@@ -22,9 +24,13 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - @ai-sdk/provider-utils@4.0.39 — Apache-2.0
 
+- @ai-sdk/provider-utils@4.0.69 — Apache-2.0
+
 - @ai-sdk/provider@3.0.10 — Apache-2.0
 
 - @ai-sdk/provider@3.0.14 — Apache-2.0
+
+- @ai-sdk/provider@3.0.19 — Apache-2.0
 
 - @ai-sdk/provider@3.0.8 — Apache-2.0
 
@@ -1192,6 +1198,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - eventsource-parser@3.1.0 — MIT
 
+- eventsource-parser@3.1.1 — MIT
+
 - eventsource@3.0.7 — MIT
 
 - execa@5.1.1 — MIT
@@ -2146,6 +2154,8 @@ Original copyright, license and NOTICE text is retained below. Identical text is
 
 - undici@6.24.1 — MIT
 
+- undici@6.29.1 — MIT
+
 - undici@7.25.0 — MIT
 
 - unicorn-magic@0.3.0 — MIT
@@ -2312,21 +2322,11 @@ Some publishers provide only a license identifier or a short README license sect
 
 - unsafe-pointer@0.2.0: https://registry.npmjs.org/unsafe-pointer/0.2.0
 
-- react-remove-scroll-bar@2.3.8: https://registry.npmjs.org/react-remove-scroll-bar/2.3.8
-
-- quickjs-wasi@2.2.0: https://registry.npmjs.org/quickjs-wasi/2.2.0
-
-- @hono/node-ws@1.3.0: https://registry.npmjs.org/@hono%2fnode-ws/1.3.0
-
 - strict-event-emitter@0.5.1: https://registry.npmjs.org/strict-event-emitter/0.5.1
 
 - lazy-val@1.0.5: https://registry.npmjs.org/lazy-val/1.0.5
 
 - semaphore@1.1.0: https://registry.npmjs.org/semaphore/1.1.0
-
-- boolbase@1.0.0: https://registry.npmjs.org/boolbase/1.0.0
-
-- @open-draft/deferred-promise@2.2.0: https://registry.npmjs.org/@open-draft%2fdeferred-promise/2.2.0
 
 - is-node-process@1.2.0: https://registry.npmjs.org/is-node-process/1.2.0
 
@@ -2394,6 +2394,8 @@ Electron/Chromium target-specific notices are shipped separately under Resources
 
 - @radix-ui/react-menu@2.1.16: modified by TCode; the changes are recorded in patches/@radix-ui__react-menu@2.1.16.patch in the source repository.
 
+- chokidar@4.0.3: modified by TCode; the changes are recorded in patches/chokidar@4.0.3.patch in the source repository.
+
 ## License and NOTICE texts
 
 ### Notice b4f9adb7c568904834d0dd6cc98d16c390d21ca32fc17ae7a267715269bd5529
@@ -2403,6 +2405,8 @@ Electron/Chromium target-specific notices are shipped separately under Resources
 - @ai-sdk/gateway@3.0.121: LICENSE
 
 - @ai-sdk/gateway@3.0.96: LICENSE
+
+- @ai-sdk/google@3.0.152: LICENSE
 
 - @ai-sdk/openai-compatible@2.0.60: LICENSE
 
@@ -2417,6 +2421,8 @@ Electron/Chromium target-specific notices are shipped separately under Resources
 - @ai-sdk/provider@3.0.10: LICENSE
 
 - @ai-sdk/provider@3.0.14: LICENSE
+
+- @ai-sdk/provider@3.0.19: LICENSE
 
 - @ai-sdk/provider@3.0.8: LICENSE
 
@@ -2463,6 +2469,8 @@ limitations under the License.
 - @ai-sdk/provider-utils@4.0.27: src/to-json-schema/zod3-to-json-schema/LICENSE
 
 - @ai-sdk/provider-utils@4.0.39: src/to-json-schema/zod3-to-json-schema/LICENSE
+
+- @ai-sdk/provider-utils@4.0.69: src/to-json-schema/zod3-to-json-schema/LICENSE
 
 
 
@@ -3684,6 +3692,8 @@ SOFTWARE.
 
 - undici@6.24.1: README.md (license section)
 
+- undici@6.29.1: README.md (license section)
+
 - undici@7.25.0: README.md (license section)
 
 - universalify@2.0.1: README.md (license section)
@@ -3820,49 +3830,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 - @hono/node-server@1.19.14: LICENSE
 
+- @hono/node-ws@1.3.0: https://raw.githubusercontent.com/honojs/middleware/a8e2af4d857aa7fabf290cdf6f67307678e50409/LICENSE
+
 
 
 ````text
 MIT License
 
 Copyright (c) 2022 - present, Yusuke Wada and Hono contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-````
-
-### Notice c681d64256e752c1435814cf045f4467720a8473e425ea54103a0f5128bfc817
-
-- @hono/node-ws@1.3.0: https://registry.npmjs.org/@hono%2fnode-ws/1.3.0
-
-
-
-````text
-@hono/node-ws@1.3.0
-Publisher-declared license: MIT
-Evidence: https://registry.npmjs.org/@hono%2fnode-ws/1.3.0
-The published package/upstream snapshot did not supply a separate copyright notice.
-No copyright holder or year has been inferred from the npm author field.
-The following is the standard license text, not a claim that an upstream LICENSE file was published.
-
-MIT License
-
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -30501,22 +30476,16 @@ This software is released under the terms of the MIT license.
 
 ````
 
-### Notice b1688598c3e32605b3973902a546225e0159349c05a0f74db67f76e08e116e65
+### Notice 76c336153ddc1200bb6a3f824efce83683155f52df3851e0861fa873b1e9d1d3
 
-- @open-draft/deferred-promise@2.2.0: https://registry.npmjs.org/@open-draft%2fdeferred-promise/2.2.0
+- @open-draft/deferred-promise@2.2.0: https://raw.githubusercontent.com/open-draft/deferred-promise/21dfbc504dbfbd205f87605b21a089697f328ac0/LICENSE.md
 
 
 
 ````text
-@open-draft/deferred-promise@2.2.0
-Publisher-declared license: MIT
-Evidence: https://registry.npmjs.org/@open-draft%2fdeferred-promise/2.2.0
-The published package/upstream snapshot did not supply a separate copyright notice.
-No copyright holder or year has been inferred from the npm author field.
-The following is the standard license text, not a claim that an upstream LICENSE file was published.
-
 MIT License
 
+Copyright (c) 2022–present Artem Zakharchenko
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -34058,34 +34027,26 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ````
 
-### Notice 2d2349188616c4b64ceeae33e1386bb546b0658864b4f7f8c9785757cb065b5d
+### Notice cdf4d87ae0a6c160227263bf4e39a0a10e30e89ae7256e0f7ac7bde0836552c6
 
-- boolbase@1.0.0: https://registry.npmjs.org/boolbase/1.0.0
+- boolbase@1.0.0: https://raw.githubusercontent.com/fb55/boolbase/be0bcd8a4e917a0a5895e95b523fbbed05a64871/LICENSE
 
 
 
 ````text
-boolbase@1.0.0
-Publisher-declared license: ISC
-Evidence: https://registry.npmjs.org/boolbase/1.0.0
-The published package/upstream snapshot did not supply a separate copyright notice.
-No copyright holder or year has been inferred from the npm author field.
-The following is the standard license text, not a claim that an upstream LICENSE file was published.
-
-ISC License
-
+Copyright (c) 2014-2015, Felix Boehm <me@feedic.com>
 
 Permission to use, copy, modify, and/or distribute this software for any
 purpose with or without fee is hereby granted, provided that the above
 copyright notice and this permission notice appear in all copies.
 
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
-AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
-LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
-OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
-PERFORMANCE OF THIS SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ````
 
@@ -39877,6 +39838,8 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ### Notice 5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d
 
+- electron@44.7.0: dist/LICENSE
+
 - electron@44.7.0: LICENSE
 
 
@@ -40671,6 +40634,8 @@ SOFTWARE.
 
 - eventsource-parser@3.1.0: LICENSE
 
+- eventsource-parser@3.1.1: LICENSE
+
 
 
 ````text
@@ -40701,6 +40666,8 @@ SOFTWARE.
 ### Notice f9393fc579597ec74f5bf505cb3b15a6ce8df99d879fe7429dbad0f988e36182
 
 - eventsource-parser@3.1.0: README.md (license section)
+
+- eventsource-parser@3.1.1: README.md (license section)
 
 
 
@@ -56410,22 +56377,16 @@ MIT. Copyright (c) [Feross Aboukhadijeh](https://feross.org).
 
 ````
 
-### Notice f29b60ea39a2132e3baa98927c2d473b349a54143da44a0c6762b243e6459452
+### Notice f7735da3b2531ddf451937117343cfadb853fd8054b499e7a70695dc57ffd184
 
-- quickjs-wasi@2.2.0: https://registry.npmjs.org/quickjs-wasi/2.2.0
+- quickjs-wasi@2.2.0: https://raw.githubusercontent.com/vercel-labs/quickjs-wasi/066475d399936cd40a38cabde6935d5f7b080dec/LICENSE
 
 
 
 ````text
-quickjs-wasi@2.2.0
-Publisher-declared license: MIT
-Evidence: https://registry.npmjs.org/quickjs-wasi/2.2.0
-The published package/upstream snapshot did not supply a separate copyright notice.
-No copyright holder or year has been inferred from the npm author field.
-The following is the standard license text, not a claim that an upstream LICENSE file was published.
-
 MIT License
 
+Copyright (c) 2026 Vercel, Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -56434,16 +56395,16 @@ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ````
 
@@ -56711,22 +56672,16 @@ MIT
 
 ````
 
-### Notice f158b3bd10b867740fdbf81447216f1f8685473acf61e6a105ef91ba9fe8ebc3
+### Notice a79aae0c0f21990d9d963bb3c5a79cdcea9a46f8523ba55c58d7fe776b6ebc84
 
-- react-remove-scroll-bar@2.3.8: https://registry.npmjs.org/react-remove-scroll-bar/2.3.8
+- react-remove-scroll-bar@2.3.8: https://raw.githubusercontent.com/theKashey/react-remove-scroll-bar/7301c160fda44cb8cf2b9fdfde61efad35736196/LICENSE
 
 
 
 ````text
-react-remove-scroll-bar@2.3.8
-Publisher-declared license: MIT
-Evidence: https://registry.npmjs.org/react-remove-scroll-bar/2.3.8
-The published package/upstream snapshot did not supply a separate copyright notice.
-No copyright holder or year has been inferred from the npm author field.
-The following is the standard license text, not a claim that an upstream LICENSE file was published.
-
 MIT License
 
+Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -60694,6 +60649,8 @@ ISC
 
 - undici@6.24.1: LICENSE
 
+- undici@6.29.1: LICENSE
+
 - undici@7.25.0: LICENSE
 
 
@@ -60726,6 +60683,8 @@ SOFTWARE.
 ### Notice a21d6c8d3fc631198b97e57584697f7f9c37805c71c6cf9a12e4442b40394b88
 
 - undici@6.24.1: lib/web/fetch/LICENSE
+
+- undici@6.29.1: lib/web/fetch/LICENSE
 
 - undici@7.25.0: lib/web/fetch/LICENSE
 

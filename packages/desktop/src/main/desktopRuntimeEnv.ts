@@ -580,7 +580,8 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
     // Telemetry 的构建身份必须来自 Desktop 编译期元数据，不能让 Agent 在运行时读取
     // 工作树或根据安装路径猜测；否则同一产品版本的不同修复包无法在 ARMS 中区分。
     [TCODE_BUILD_COMMIT_ID_ENV]: TCODE_COMMIT,
-    ...(dataBaseDir !== homedir() ? { TCODE_DATA_BASE_DIR: dataBaseDir } : {}),
+    // 项目记忆跟随桌面数据根，不能覆盖插件和会话产物共用的 CLI storage.dir。
+    TCODE_DATA_BASE_DIR: dataBaseDir,
     ...(windowsAppInstallDir ? { [TCODE_WINDOWS_APP_INSTALL_DIR_ENV]: windowsAppInstallDir } : {}),
     ...(bundledCuaHelperAppPath
       ? { [TCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV]: bundledCuaHelperAppPath }

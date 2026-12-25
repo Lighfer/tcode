@@ -26,11 +26,21 @@ import { PreviewPaneOfficeContent } from "@/previewPaneOfficeContent.js";
 import type { PptxElementReferenceSource } from "@/lib/pptxElementReference.js";
 import type { MediaCodeViewerSource, PptxReferencePreviewNavigation } from "@/lib/codeViewer.js";
 import { resolveCodeReviewContentProjection } from "@/previewPaneCodeReview.js";
+import { TriangleAlertIcon } from "lucide-react";
+import {
+  TID_PREVIEW_PANE_PARTIAL_BANNER,
+  TID_PREVIEW_PANE_PARTIAL_BANNER_OPEN,
+} from "@tcode/shared/test-ids";
+import { Button } from "@/components/ui/button.js";
 
 interface PreviewPaneContentProps {
   source: CodeViewerSource;
   filePreview: FileTextSlice | null;
   fileTooLarge: boolean;
+  /** 文件超过上限、只显示了前部分：内容最后面追加警告横条。 */
+  filePartial?: boolean;
+  /** 顶栏「打开」主按钮的同一个动作；没有可用的打开入口时不传，横条只显示文字。 */
+  onOpenPartialFile?: () => void;
   loadingInitial: boolean;
   loadingImagePreview: boolean;
   imagePreview: FileMediaPreview | null;
@@ -77,8 +87,10 @@ interface PreviewPaneContentProps {
   onDeleteCodeComment?: (commentId: string) => void;
   onScroll?: UIEventHandler<HTMLDivElement>;
   scrollContainerRef?: Ref<HTMLDivElement>;
-  /** Markdown 预览的滚动容器，只用于刷新时记录与恢复位置，不接入折叠展开的位置保存。 */
+  /** Markdown 预览的滚动容器，只用于刷新时记录与恢复位置。 */
   markdownScrollContainerRef?: Ref<HTMLDivElement>;
+  appliedFocusRequestId?: string;
+  onFocusRequestApplied?: (requestId: string) => void;
 }
 
 function isSvgPath(path?: string): boolean {
@@ -92,10 +104,34 @@ function getPreviewPaneErrorTextClass(
   return error === fileMissingMessage ? "text-foreground-subtlest" : "text-destructive";
 }
 
+/**
+ * 文件链接行号段 → CodeViewer 定位与高亮的行号段。按文件行数截断：结束行超出末尾截到最后一行；
+ * 起始行超出行数的段丢弃；全部丢弃时返回 null，预览照旧从开头显示，不报错
+ * （docs/ui/preview-pane.md「带行号的文件链接」）。
+ */
+function resolveFileLinkFocusedRanges(
+  lineRanges: readonly CodeCommentRange[] | undefined,
+  content: string,
+): CodeCommentRange[] | null {
+  if (!lineRanges?.length) return null;
+  // 起始行 ≥ 1、结束行 ≥ 起始行已在 buildFileLinkLineFocus 规整。
+  // Bugfix：按 split 计行会把末尾换行后的空串也算一行（150 行文件得到 151），`:140-999` 被截到
+  // 不存在的第 151 行，定位时找不到跨度终点行，预览不滚动。@pierre/diffs 不渲染末尾换行后的空行，这里同口径扣掉。
+  const lines = content.split(/\r\n|\r|\n/);
+  const lineCount =
+    lines.length > 1 && lines[lines.length - 1] === "" ? lines.length - 1 : lines.length;
+  const ranges = lineRanges
+    .filter(({ startLine }) => startLine <= lineCount)
+    .map(({ startLine, endLine }) => ({ startLine, endLine: Math.min(endLine, lineCount) }));
+  return ranges.length > 0 ? ranges : null;
+}
+
 export function PreviewPaneContent({
   source,
   filePreview,
   fileTooLarge,
+  filePartial = false,
+  onOpenPartialFile,
   loadingInitial,
   loadingImagePreview,
   imagePreview,
@@ -138,6 +174,8 @@ export function PreviewPaneContent({
   onScroll,
   scrollContainerRef,
   markdownScrollContainerRef,
+  appliedFocusRequestId,
+  onFocusRequestApplied,
 }: PreviewPaneContentProps) {
   const { intl } = useTCodeIntl();
   const fileMissingMessage = intl.formatMessage({ id: "codeViewer.fileMissing" });
@@ -146,6 +184,9 @@ export function PreviewPaneContent({
     unavailable: intl.formatMessage({ id: "codeViewer.mediaUnavailable" }),
     unsupported: intl.formatMessage({ id: "codeViewer.mediaUnsupported" }),
   };
+  const partialBanner = filePartial ? (
+    <PreviewPanePartialBanner onOpen={onOpenPartialFile} />
+  ) : null;
   const multiFileDiffFiles = useMemo(() => {
     if (source.type !== "multi-file-diff") {
       return null;
@@ -219,6 +260,7 @@ export function PreviewPaneContent({
           codePreviewSettings={codePreviewSettings}
           onOpenBrowserUrl={onOpenBrowserUrl}
           scrollContainerRef={markdownScrollContainerRef}
+          footer={partialBanner}
         />
       );
     }
@@ -427,6 +469,20 @@ export function PreviewPaneContent({
     source.type === "code-review"
       ? resolveCodeReviewContentProjection(source, filePreview.content)
       : null;
+  // Bugfix：文件链接的行号曾在打开预览时被丢弃，CodeViewer 拿不到定位范围，总停在第 1 行。
+  // 这里复用代码评审已有的 focusRequestId 定位触发；focusRequestId 每次点击都新生成，
+  // 所以复用同文件 tab 时也会重新滚动。区间、多段的高亮与滚动规则由 CodeViewer 的 focusedLineRanges 处理。
+  // Bugfix：focusRequestId 常驻 source，CodeViewer 重新挂载（切 tab、折叠侧栏、resize）或内容刷新时
+  // 会再次定位，把用户滚到的位置冲回链接行。高亮只跟 lineRanges 走；定位只给尚未执行过的请求，
+  // 执行过的由 tab 上的 appliedFocusRequestId 过滤（唯一来源在侧边面板状态，组件 ref 会随重新挂载丢失）。
+  const fileLinkFocusedRanges =
+    source.type === "file"
+      ? resolveFileLinkFocusedRanges(source.lineRanges, filePreview.content)
+      : null;
+  const fileLinkFocusRequestId =
+    source.type === "file" && source.focusRequestId !== appliedFocusRequestId
+      ? source.focusRequestId
+      : undefined;
   const isMarkdownFile = fileLanguage === "markdown";
   const isSvgFile = isSvgPath(source.path);
   if (source.type !== "code-review" && isMarkdownFile && markdownViewMode === "preview") {
@@ -443,7 +499,7 @@ export function PreviewPaneContent({
         theme={theme}
         codePreviewSettings={codePreviewSettings}
         onOpenBrowserUrl={onOpenBrowserUrl}
-        scrollContainerRef={markdownScrollContainerRef}
+        footer={partialBanner}
       />
     );
   }
@@ -478,7 +534,15 @@ export function PreviewPaneContent({
           : undefined
       }
       focusedRange={codeReviewProjection?.focusedRange}
-      focusRequestId={source.type === "code-review" ? source.review.requestId : undefined}
+      focusedLineRanges={fileLinkFocusedRanges}
+      focusRequestId={
+        source.type === "code-review"
+          ? source.review.requestId
+          : fileLinkFocusedRanges
+            ? fileLinkFocusRequestId
+            : undefined
+      }
+      onFocusRequestApplied={source.type === "file" ? onFocusRequestApplied : undefined}
       enableLineSelection={source.type === "code-review" ? false : enableCodeLineSelection}
       enableGutterUtility={source.type === "code-review" ? false : enableCodeGutterUtility}
       labels={codeCommentLabels}
@@ -487,5 +551,38 @@ export function PreviewPaneContent({
       onScroll={onScroll}
       scrollContainerRef={scrollContainerRef}
     />
+  );
+}
+
+/**
+ * 文件超过预览上限、只显示前部分时，接在预览内容最后面的警告横条。
+ * 它挂在内容滚动容器里、代码行之后，不是代码行：不占行号，也不参与行选择和评论。
+ * onOpen 是顶栏「打开」主按钮的同一个动作；没有可用的打开入口时不传，只显示文字。
+ */
+function PreviewPanePartialBanner({ onOpen }: { onOpen?: () => void }) {
+  const { intl } = useTCodeIntl();
+  return (
+    // sticky left-0：代码不换行横向滚动时，横条仍贴住可视区左侧。
+    <div
+      data-testid={TID_PREVIEW_PANE_PARTIAL_BANNER}
+      className="sticky left-0 m-3 flex select-none items-center gap-2 rounded-lg bg-warning/30 px-3 py-2 text-ui-sm text-foreground"
+    >
+      <TriangleAlertIcon className="size-4 shrink-0 text-warning" />
+      <span className="min-w-0 flex-1">
+        {intl.formatMessage({ id: "codeViewer.partialPreviewBanner" })}
+      </span>
+      {onOpen ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="shrink-0"
+          data-testid={TID_PREVIEW_PANE_PARTIAL_BANNER_OPEN}
+          onClick={onOpen}
+        >
+          {intl.formatMessage({ id: "common.open" })}
+        </Button>
+      ) : null}
+    </div>
   );
 }

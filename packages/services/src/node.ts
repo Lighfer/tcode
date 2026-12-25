@@ -2,10 +2,18 @@ import { projectRemoteTaskIndex } from "./session/remoteTaskIndexProjection.js";
 export { createRemoteWorkspaceIdentityAccess } from "./remoteWorkspaceIdentityAccess.js";
 import { createProjectService, createProjectDataPort, IProjectService } from "./project/index.js";
 import {
-  createManagedWorktreeService,
+  createManagedWorktreeServices,
   createWorktreeRemovalGate,
+  IManagedWorktreeInventoryService,
   IManagedWorktreeService,
 } from "#src/managed-worktree-tasks/index.js";
+export {
+  createManagedWorktreeRouter,
+  managedWorktreeDeviceKeyForTarget,
+  managedWorktreeDeviceKeyForWorkspaceIdentity,
+  type ManagedWorktreeRouter,
+} from "#src/managed-worktree-tasks/index.js";
+import { walkStorageRoot } from "./storage/adapters/fsWalker.js";
 import { createAppControlService } from "#src/app-control/index.js";
 import {
   createAppControlDiscoveryDirectory,
@@ -42,6 +50,7 @@ import {
   normalizeDynamicWorkflowMode,
   resolveWorkspaceKey,
   TCODE_CLIENT_LANGUAGE_ENV,
+  type DynamicWorkflowMode,
 } from "@tcode/shared";
 import { deriveSessionCreationId } from "@tcode/shared/node";
 export { localRuntimeNetworkCapture } from "./tcode-agent/localRuntimeNetworkCapture.js";
@@ -82,6 +91,7 @@ import {
 } from "@tcode/provider-node";
 import {
   getAppConfigDir as resolveAppConfigDir,
+  getCredentialsFilePath,
   getDataBaseDir,
   getTCodeDataRootDir,
 } from "./paths.js";
@@ -92,6 +102,7 @@ export {
 } from "./hub-control/hubClientControl.js";
 import {
   buildLocalMediaPreviewUrl,
+  DEFAULT_APP_TOOL_SEARCH_MODE,
   isRemoteWorkspaceIdentity,
   type ProviderProvisioningTrigger,
 } from "@tcode/shared";
@@ -142,6 +153,7 @@ export {
   getTCodeDataRootDir,
   getConversationWorkspaceDir,
   getAppConfigDir,
+  getCredentialsFilePath,
   getExportLogStageDir,
   getExportLogDir,
   getGitCheckpointIndexRootDir,
@@ -408,7 +420,6 @@ import { createProviderSettingsConnectivityTester } from "./model-provider/provi
 import {
   createProviderProvisioningSource,
   listProviderProvisioningCredentialKeys,
-  resolveCredentialFilePath,
   type ProviderProvisioningSource,
 } from "./model-provider/providerProvisioningSource.js";
 import { createProviderProvisioningTarget } from "./model-provider/providerProvisioningTarget.js";
@@ -1340,6 +1351,12 @@ export function createLocalServices(options: {
   quitBlockerReporter?: {
     onQuitBlockersChanged(blockers: import("@tcode/shared").HostQuitBlocker[]): void;
   };
+  /** 正在进行的受管 worktree 操作清单变化；桌面 Host 与远端 Core 按类型汇总。 */
+  worktreeActivityReporter?: {
+    onDidChangeWorktreeActivities(
+      activities: readonly import("@tcode/shared").ManagedWorktreeActivity[],
+    ): void;
+  };
   /** workspace 文件搜索默认使用内置过滤器；后续规则来源只需在 Host 装配时注入最终实现。 */
   workspaceFileSearchFilter?: WorkspaceFileSearchFilter;
   forwardSessionMessageSendRequested?: (
@@ -1397,6 +1414,13 @@ export function createLocalServices(options: {
   onAppControlServiceCreated?: (handle: AppControlServiceHandle) => void;
   /** 仅本地 Host 注入界面语言；远端 Host 保持远端自身 Intl。 */
   resolveClientLanguage?: () => string | undefined;
+  /** 仅 Desktop Host 注入回复语言；远端与 Web 不注入，CLI 读到 null 后按对话语言回复。 */
+  resolveReplyLanguage?: () => string | null;
+  /**
+   * 动态工作流用户选择变化后的远程转发口。仅桌面 Local Host 注入，
+   * desktop-attached remote Host 不注入，避免把收到的模式再次转发。
+   */
+  forwardDynamicWorkflowUserMode?: (mode: DynamicWorkflowMode | undefined) => void | Promise<void>;
 }): ServiceCollection {
   const isDesktopAttachedRemote = options?.serviceAuthorityMode === "desktop-attached-remote";
   // host / remote server 以前直接沿用当前进程环境启动后续服务。
@@ -1433,7 +1457,7 @@ export function createLocalServices(options: {
     });
   const credentialCipherProvider =
     options.credentialCipherProvider ??
-    createSystemCredentialCipher({ filePath: join(resolveAppConfigDir(), "credentials.json") });
+    createSystemCredentialCipher({ filePath: getCredentialsFilePath() });
   const credentialService = createCredentialService({
     cipherProvider: credentialCipherProvider,
   });
@@ -1492,7 +1516,7 @@ export function createLocalServices(options: {
     cipherProvider: credentialCipherProvider,
     personalRepository: providerConfigRuntime.personalRepository,
     settingService,
-    credentialFilePath: resolveCredentialFilePath(resolveAppConfigDir()),
+    credentialFilePath: getCredentialsFilePath(),
     personalConfigFilePath: join(resolveAppConfigDir(), PERSONAL_PROVIDER_CONFIG_FILE_NAME),
   });
   const providerProvisioningDisposers = [
@@ -2142,6 +2166,7 @@ export function createLocalServices(options: {
             normalizeDynamicWorkflowMode((await settingService.get()).dynamicWorkflowMode),
         }
       : {}),
+    forwardDynamicWorkflowUserMode: options?.forwardDynamicWorkflowUserMode,
     resolveOutputStyleSnapshot: () => outputStyleService.resolveActiveStyle(),
     ...(modelSelectionReadinessSource ? { modelSelectionReadinessSource } : {}),
     authorizeLocalMediaPreviewPath: options?.authorizeLocalMediaPreviewPath,
@@ -2357,6 +2382,11 @@ export function createLocalServices(options: {
               askUserQuestionAutoResolutionEnabled:
                 settings.askUserQuestionAutoResolutionEnabled !== false,
               nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
+              toolSearchMode:
+                (settings as { toolSearchMode?: "auto" | "local" | "off" }).toolSearchMode ??
+                DEFAULT_APP_TOOL_SEARCH_MODE,
+              totalTokensReminderEnabled: settings.totalTokensReminderEnabled === true,
+              agentAlwaysBackgroundEnabled: settings.agentAlwaysBackgroundEnabled !== false,
               webFetchEnabled: settings.webFetchEnabled === true,
               webFetchPrivateNetworkEnabled: settings.webFetchPrivateNetworkEnabled === true,
               webSearchEnabled: settings.webSearchEnabled === true,
@@ -2370,6 +2400,8 @@ export function createLocalServices(options: {
             };
           },
         }),
+    // 只有 Desktop Host 注入回复语言；远端与 Web 不注入，CLI 读到 null 后按对话语言回复。
+    resolveReplyLanguage: options?.resolveReplyLanguage,
   });
 
   const pluginUiAccounts = createPluginUiAccountBindings({
@@ -2547,10 +2579,7 @@ export function createLocalServices(options: {
     settingService,
     isCwdBlocked: (cwd) => worktreeRemovalGate.isRemoving(cwd),
   });
-  const isLocalProjectHost =
-    !options?.projectStorageHostId || options.projectStorageHostId === "local";
-  const managedWorktreeService = createManagedWorktreeService({
-    isLocalHost: isLocalProjectHost,
+  const managedWorktrees = createManagedWorktreeServices({
     repository: projectStorage.repository,
     git: createGitWorktreeRepo({
       commandProvider: createGitCommandProvider(),
@@ -2560,10 +2589,24 @@ export function createLocalServices(options: {
     runtime: {
       hasTerminalsUnder: async (path) =>
         (await terminalService.listTerminalIdsUnderPath({ path })).length > 0,
-      releaseSessionsUnder: async (target) => {
+      releaseSessionsUnder: async (directory) => {
         if (!tcodeAgentService.releaseSessionsUnderDirectory)
           throw new Error("worktree.release-unsupported");
-        return await tcodeAgentService.releaseSessionsUnderDirectory(target);
+        return await tcodeAgentService.releaseSessionsUnderDirectory({ directory });
+      },
+      measureDirectory: async (path) => {
+        let bytes = 0;
+        let lastModifiedAt: number | null = null;
+        await walkStorageRoot({
+          rootPath: path,
+          concurrency: 2,
+          onEntry: (entry) => {
+            bytes += entry.bytes;
+            if (lastModifiedAt === null || entry.mtimeMs > lastModifiedAt)
+              lastModifiedAt = entry.mtimeMs;
+          },
+        });
+        return { bytes, lastModifiedAt };
       },
     },
     agent: {
@@ -2577,10 +2620,18 @@ export function createLocalServices(options: {
         return await tcodeAgentService.queryCommandResult(target);
       },
     },
-    reportCreatingCount: (count) =>
-      options?.quitBlockerReporter?.onQuitBlockersChanged(
-        count > 0 ? [{ kind: "worktree-creating", count }] : [],
-      ),
+    reportActivity: (activities) => {
+      options?.worktreeActivityReporter?.onDidChangeWorktreeActivities(activities);
+      if (options?.quitBlockerReporter) {
+        const blockers = (["worktree-creating", "worktree-removing"] as const)
+          .map((kind) => ({
+            kind,
+            count: activities.filter((item) => item.kind === kind).length,
+          }))
+          .filter((blocker) => blocker.count > 0);
+        options.quitBlockerReporter.onQuitBlockersChanged(blockers);
+      }
+    },
     afterChange: async () => {
       worktreeProjectChangeEmitter.fire();
     },
@@ -2643,7 +2694,8 @@ export function createLocalServices(options: {
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)
     .register(IGitService, gitService)
-    .register(IManagedWorktreeService, managedWorktreeService)
+    .register(IManagedWorktreeService, managedWorktrees.worktrees)
+    .register(IManagedWorktreeInventoryService, managedWorktrees.inventory)
     .register(IGitCheckpointService, gitCheckpointService)
     .register(ISystemService, systemService)
     .register(ITerminalService, terminalService)
@@ -2814,7 +2866,7 @@ export function createLocalServices(options: {
         personalConfigFilePath: join(resolveAppConfigDir(), PERSONAL_PROVIDER_CONFIG_FILE_NAME),
         stateFilePath: join(resolveAppConfigDir(), "runtime", "provider", "provisioning.json"),
         listProvisioningCredentialKeys: () =>
-          listProviderProvisioningCredentialKeys(resolveCredentialFilePath(resolveAppConfigDir())),
+          listProviderProvisioningCredentialKeys(getCredentialsFilePath()),
       }),
     );
   }

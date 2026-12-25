@@ -47,7 +47,12 @@ export async function uploadComposerAttachment(
   const mime = attachment.mimeType;
   const source =
     attachment.kind === "file" && attachment.sourceKind
-      ? { sourceKind: attachment.sourceKind }
+      ? {
+          sourceKind: attachment.sourceKind,
+          ...(attachment.messageCount !== undefined
+            ? { messageCount: attachment.messageCount }
+            : {}),
+        }
       : {};
   // audio 变体无 sizeBytes 字段；统一经窄化读取。
   const sizeBytes =

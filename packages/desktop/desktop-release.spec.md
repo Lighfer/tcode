@@ -14,6 +14,20 @@ afterPack 补齐 hoisted 运行时依赖时同样复制文件本体，解引用�
 
 产品版本只写在仓库根 `package.json` 与 `packages/desktop/package.json`，两处必须一致。运行时版本来自编译期注入，不读 git。
 
+### 0.0.23 的交付范围
+
+Windows x64 安装包、随包更新说明、正式与预览通道索引、四个远端平台的运行组件清单均使用 0.0.23。随包和远端使用同一份 Agent 0.16.10。Hub 0.3.3 独立升级，先提供新的分享契约，再开放桌面更新。发布顺序为远端组件归档、远端清单、桌面安装包与 blockmap、桌面更新索引。已发布的旧归档保留。
+
+Windows 普通卸载只有在清单校验和文件清理成功后才移除系统入口。NSIS 在文件清理失败时中止，保留重试入口。覆盖更新仍由原有的更新模式决定如何保留快捷方式，不清理运行时协议和菜单。
+
+```text
+electron-builder 卸载段 → customRemoveFiles 校验清单与受管路径
+  ├─ 校验失败 → 中止，保留应用、用户文件、快捷方式、协议键、菜单和附件关联
+  └─ 文件清理成功 → 模板处理快捷方式 → unregisterFileAssociations 清理本次卸载的注册项
+```
+
+验收时，分别用损坏与缺失的清单验证入口仍在，恢复清单后验证正常卸载。协议命令带或不带 `--` 均应识别，其他安装的命令和 Windows 默认打开方式保持不变。
+
 本轮同步的候选客户端版本为 0.0.18，仅交付并实际验收 Windows x64。Electron 固定为 44.7.0，Electron Builder 固定为 26.17.0；原生模块、node-pty、Computer Use helper 与最终包必须按同一宿主版本验证。其他平台保留既有代码兼容，后续在对应机器构建与验收，不用 Windows 结果代替。
 
 sandbox preload 必须把实际使用的第三方 JavaScript 一并内联，不能依赖沙箱的受限 require 从 app.asar/node_modules 加载。Desktop 为 Main 正确声明 zod 直接依赖后，tsup 会默认将其外置，因此整个现有 preload target 显式 noExternal zod；Main/Host 的依赖处理不变。保持 sandbox、contextIsolation 与 nodeIntegration 的原安全设置，不通过额外 require 路径或 QA 补包修启动。
@@ -89,7 +103,7 @@ Windows 清理须保留枚举得到的字面文件名，包括测试夹具中的
 - Linux 按 electron-builder 约定分文件：x64 是 `latest-linux.yml`，arm64 是 `latest-linux-arm64.yml`，不得把 ARM 清单改名或并进 x64 文件。同名 manifest（如 mac 的 arm64 与 x64）由 `collect-release-assets.mjs` 合并
 - 发布通道由 manifest 的版本号决定：含 `-`（如 `0.0.2-preview.1`）是预览版，只写 `preview*.yml`；不含 `-` 的正式版同时写 `latest*.yml` 与 `preview*.yml`（内容相同），preview 用户因此不会落后于正式版。通道文件名规则见 `desktop-auto-update.spec.md`
 - `collect-release-assets.mjs` 只收集 manifest 引用的安装包及其 `.blockmap`，`win-unpacked`、`.app` 等中间目录里的文件不会混入；manifest 引用的文件缺失、或同一批产物混入多个版本时直接失败，不产生半成品发布目录
-- Windows 卸载（非覆盖更新）由 `build/installer.nsh` 的 `customUnInstall` 清理应用运行时写入当前用户注册表的项：Explorer 右键菜单 `HKCU\Software\Classes\Directory\shell\TCode.OpenInTCode` 与 `HKCU\Software\Classes\Drive\shell\TCode.OpenInTCode`，以及 `HKCU\Software\Classes\tcode` 协议项。协议项只在其打开命令恰好指向被卸载的 `TCode.exe` 时删除，避免误删另一个同 scheme 安装的注册；覆盖更新不清理，协议项在新版本启动时重新注册，Explorer 右键菜单只在设置页已开启时刷新，设置关闭时仅清理指向本安装、由旧版本留下的菜单项。卸载器只能清理当前用户的 HKCU，其他 Windows 用户的同类残留需在各自账户下卸载或手动清理
+- Windows 普通卸载成功后，`build/installer.nsh` 的 `unregisterFileAssociations` 清理当前用户的 Explorer 右键菜单 `HKCU\Software\Classes\Directory\shell\TCode.OpenInTCode` 与 `HKCU\Software\Classes\Drive\shell\TCode.OpenInTCode`，以及 `HKCU\Software\Classes\tcode` 协议项。协议项只在打开命令指向被卸载的 `TCode.exe` 时删除。覆盖更新不清理，协议项在新版本启动时重新注册，Explorer 右键菜单只在设置页已开启时刷新。设置关闭时仅清理指向本安装、由旧版本留下的菜单项。卸载器只能清理当前用户的 HKCU。
 - 更新说明写入各通道 manifest 的 `releaseNotes`，应用内更新提示与更新完成后展示；缺省时不展示
 - 上传顺序：先传安装包与 `.blockmap`，最后才传各通道 manifest，客户端读到 manifest 时，它引用的文件一定已就绪
 - 更新服务器只增不删：历史安装包与 `.blockmap` 保留，供差分更新使用；差分下载按客户端当前版本请求旧版本的 `.blockmap`，缺失或服务器不支持 Range 请求时 electron-updater 退回整包下载。旧版本的清理由运维手动完成
@@ -124,6 +138,10 @@ node packages/desktop/scripts/serve-update-feed.mjs --root <发布目录> [--por
 - 内置终端在启动 shell 前关闭 PowerShell 自身的后台更新检查与遥测，规则及验收见 `packages/services/src/terminal/terminal-network.spec.md`；不修改用户系统环境。
 
 ## 所有者
+
+开发态、远端准备和桌面打包都会生成 Agent 暂存目录。每次重新生成都要保留 `packages/bundled-skills/skills/dynamic-workflows` 下的 `SKILL.md`、`patterns.md`、`examples.md`。这些文件属于内置技能，独立于插件清单。
+
+共用暂存入口负责复制并验证技能。即使显式跳过准备或构建，桌面打包也要在调用 electron-builder 前和最终 `resources/glm` 中分别核验这三份文件。文件缺失、为空或类型错误时报告实际路径并停止交付。验收包含远端准备后继续打包、缺件拦截和完整包读取。
 
 `bundle.mjs` 是打包的唯一入口，每次只打本机系统。`collect-release-assets.mjs` 汇总产物、合并 manifest、按通道写出 manifest。`update-feed.mjs` 是更新服务器地址与通道命名的唯一来源，`dev-app-update.yml` 必须与它一致（有单测）。`serve-update-feed.mjs` 提供发布目录。发布目录复制到更新服务器由人工完成。
 

@@ -40,6 +40,9 @@ export function buildRemoteWorkspaceSessionServices(
     // 远端 MCP 同步的 import 必须写入 SSH 主机的 ~/.tcode/cli/config.json。
     // 这里与 skillSyncService 一样走 remote service，避免把远端配置写回本机用户目录。
     mcpSyncService: remoteServices.mcpSyncService,
+    // 统一配置导入必须按当前远端身份写入。旧端缺少频道时也要覆盖掉本机引用。
+    userConfigSyncService: remoteServices.userConfigSyncService,
+    deviceSyncStateService: undefined,
     // 远端 plugin 同步会写入 SSH 主机的 ~/.tcode/plugins 和 plugins.dirs；
     // 必须像 skill/MCP 一样走 remote service，不能沿用本机 base service。
     pluginSyncService: remoteServices.pluginSyncService,
@@ -47,11 +50,18 @@ export function buildRemoteWorkspaceSessionServices(
     // 设置页插件管理与 pluginsService 同理，必须打到远端（插件目录在远端文件系统）。
     pluginManagementService: remoteServices.pluginManagementService,
     commandsService: remoteServices.commandsService,
+    // 同步完成后必须从执行设备刷新子智能体；记忆页单独选择设备，其他设置继续使用本机入口。
+    subagentsService: remoteServices.subagentsService,
+    memoryService: remoteServices.memoryService,
+    deviceSettingService: remoteServices.settingService,
     // SSH/Docker 工作区的 hooks 声明、信任状态与待审项都位于远端文件系统。
     // hooksService 必须覆盖 baseServices 中的本机服务，否则会用远端路径扫描本机文件系统，
     // 无法读取远端待审 Hook。
     // hooks 读写（loadHooks/saveHooks）与 grantWorkspaceHookTrust 授权都必须打到远端 host。
     hooksService: remoteServices.hooksService,
+    // worktree 创建入口固定走 base router（可路由本机与各远端设备）；
+    // 设备级清点必须取当前远端 attachment，旧端缺失时保持 undefined 而不是回落本机。
+    managedWorktreeInventoryService: remoteServices.managedWorktreeInventoryService,
   };
 }
 

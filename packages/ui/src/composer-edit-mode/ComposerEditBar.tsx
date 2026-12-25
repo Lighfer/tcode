@@ -47,6 +47,10 @@ export function ComposerEditBar({
   const showRewind = target.kind === "userQuery" && invalidReason === null;
   const rewindDisabled = submitting || workspaceRewind?.enabled !== true;
   const rewindLabel = intl.formatMessage({ id: "chat.edit.resetConversationAndFiles" });
+  const handleRewindWorkspace = () => {
+    if (rewindDisabled) return;
+    onRewindWorkspace();
+  };
   const rewindButton = (
     <Button
       type="button"
@@ -54,7 +58,7 @@ export function ComposerEditBar({
       size="xs"
       disabled={rewindDisabled}
       data-testid={testId(TID_V4_EDIT_REWIND_WORKSPACE, targetId)}
-      onClick={onRewindWorkspace}
+      onClick={handleRewindWorkspace}
     >
       <FileClockIcon />
       <span className="text-ui-sm">{rewindLabel}</span>
@@ -98,8 +102,12 @@ export function ComposerEditBar({
         type="button"
         variant="ghost"
         size="xs"
+        disabled={submitting}
         data-testid={TID_V4_COMPOSER_EDIT_CANCEL}
-        onClick={onCancel}
+        onClick={() => {
+          if (submitting) return;
+          onCancel();
+        }}
       >
         <span className="text-ui-sm">{intl.formatMessage({ id: "common.cancel" })}</span>
       </Button>

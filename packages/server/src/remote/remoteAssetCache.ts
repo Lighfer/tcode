@@ -22,7 +22,13 @@ import { dirname, join, resolve, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileExists } from "@tcode/server/remote/deployShared.js";
+import { normalizeRemoteConnectionError } from "@tcode/shared";
+import {
+  fileExists,
+  withRemoteDeployPhase,
+  wrapRemoteDeployError,
+  type DeployLoggers,
+} from "@tcode/server/remote/deployShared.js";
 import { extractTarGzArchive } from "@tcode/server/remote/localTarGz.js";
 import {
   assertRemoteCdnBaseVersionMatches,
@@ -118,10 +124,7 @@ const REMOTE_COMPONENT_MOUNT_RULES: Record<string, ComponentMountRule> = {
   },
 };
 
-export interface RemoteAssetCacheLoggers {
-  log: (...args: unknown[]) => void;
-  logWarn: (...args: unknown[]) => void;
-}
+export type RemoteAssetCacheLoggers = DeployLoggers;
 
 export interface EnsureRemoteReleaseDirOptions {
   remoteCdnBaseUrl?: string;
@@ -162,21 +165,24 @@ export async function ensureRemoteReleaseDirFromCdn(
   options: EnsureRemoteReleaseDirOptions,
   loggers: RemoteAssetCacheLoggers,
 ): Promise<string> {
-  const remoteCdnBaseUrls = resolveRemoteCdnBaseUrls(options);
+  let remoteCdnBaseUrls: string[];
   const remoteCacheDir = options.remoteCacheDir?.trim();
   const platformArch = options.platformArch?.trim();
   const version = options.version?.trim();
-
-  if (remoteCdnBaseUrls.length === 0 || !remoteCacheDir || !platformArch || !version) {
-    throw new Error(
-      `[deploy] production remote assets require remoteCdnBaseUrl or remoteCdnBaseUrls, remoteCacheDir and platformArch ` +
-        `(remoteCdnBaseUrl=${options.remoteCdnBaseUrl ?? "<empty>"}, remoteCdnBaseUrls=${JSON.stringify(options.remoteCdnBaseUrls ?? [])}, remoteCacheDir=${options.remoteCacheDir ?? "<empty>"}, platformArch=${options.platformArch ?? "<empty>"}).`,
-    );
+  try {
+    remoteCdnBaseUrls = resolveRemoteCdnBaseUrls(options);
+    if (remoteCdnBaseUrls.length === 0 || !remoteCacheDir || !platformArch || !version) {
+      throw new Error(
+        `[deploy] production remote assets require remoteCdnBaseUrl or remoteCdnBaseUrls, remoteCacheDir and platformArch ` +
+          `(remoteCdnBaseUrl=${options.remoteCdnBaseUrl ?? "<empty>"}, remoteCdnBaseUrls=${JSON.stringify(options.remoteCdnBaseUrls ?? [])}, remoteCacheDir=${options.remoteCacheDir ?? "<empty>"}, platformArch=${options.platformArch ?? "<empty>"}).`,
+      );
+    }
+    assertSafePathSegment(version, "appVersion");
+    assertSafePathSegment(platformArch, "platformArch");
+    assertRemoteCdnBaseVersionMatches(remoteCdnBaseUrls, version);
+  } catch (error) {
+    throw wrapRemoteDeployError(error, "preflight");
   }
-
-  assertSafePathSegment(version, "appVersion");
-  assertSafePathSegment(platformArch, "platformArch");
-  assertRemoteCdnBaseVersionMatches(remoteCdnBaseUrls, version);
   const requestedComponentIds = normalizeRequestedComponentIds(options.componentIds);
   const usesContentAddressedArtifactIdentity =
     requestedComponentIds === null ||
@@ -241,20 +247,22 @@ export async function ensureRemoteReleaseDirFromCdn(
     );
   }
 
-  const task = ensureRemoteReleaseDirFromCdnInternal(
-    {
-      remoteCdnBaseUrls,
-      remoteCacheDir,
-      version,
-      platformArch,
-      requestedComponentIds,
-      requiredReleasePaths,
-      manifestRef: options.manifestRef,
-      forceRefresh: options.forceRefresh,
-      manifestRequestTimeoutMs: options.manifestRequestTimeoutMs,
-      remoteAssetNetwork: options.remoteAssetNetwork,
-    },
-    loggers,
+  const task = withRemoteDeployPhase(loggers, "download", () =>
+    ensureRemoteReleaseDirFromCdnInternal(
+      {
+        remoteCdnBaseUrls: remoteCdnBaseUrls!,
+        remoteCacheDir: remoteCacheDir!,
+        version: version!,
+        platformArch: platformArch!,
+        requestedComponentIds,
+        requiredReleasePaths,
+        manifestRef: options.manifestRef,
+        forceRefresh: options.forceRefresh,
+        manifestRequestTimeoutMs: options.manifestRequestTimeoutMs,
+        remoteAssetNetwork: options.remoteAssetNetwork,
+      },
+      loggers,
+    ),
   ).finally(() => {
     remoteAssetReleaseLocks.delete(lockKey);
   });
@@ -296,20 +304,22 @@ export async function fetchRemoteAssetManifestRefFromCdn(
     manifestFileCandidates,
   );
 
-  const result = await fetchRemoteAssetManifest(
-    {
-      remoteCacheDir,
-      version,
-      platformArch,
-      remoteCdnBaseUrls,
-      releaseBaseCandidates,
-      manifestUrlCandidates,
-      manifestFileName,
-      manifestRequestTimeoutMs: options.manifestRequestTimeoutMs,
-      remoteAssetNetwork: options.remoteAssetNetwork,
-    },
-    loggers,
-    options.refreshManifest ? async () => true : undefined,
+  const result = await withRemoteDeployPhase(loggers, "download", () =>
+    fetchRemoteAssetManifest(
+      {
+        remoteCacheDir,
+        version,
+        platformArch,
+        remoteCdnBaseUrls,
+        releaseBaseCandidates,
+        manifestUrlCandidates,
+        manifestFileName,
+        manifestRequestTimeoutMs: options.manifestRequestTimeoutMs,
+        remoteAssetNetwork: options.remoteAssetNetwork,
+      },
+      loggers,
+      options.refreshManifest ? async () => true : undefined,
+    ),
   );
   return result;
 }
@@ -549,6 +559,7 @@ async function fetchRemoteAssetManifestInternal(
     platformArch: options.platformArch,
     manifestRequestTimeoutMs: options.manifestRequestTimeoutMs,
     fetch: resolveRemoteAssetFetch(options.remoteAssetNetwork),
+    loggers,
   });
   if (!manifestFetchResult) {
     return null;
@@ -624,33 +635,36 @@ async function ensureRemoteReleaseDirFromManifest(
     componentCacheEntries.push({ component, componentDir });
   }
 
-  await runWithReleaseMaterializeLock(releaseDir, async () => {
-    await mkdir(releaseDir, { recursive: true });
-    for (const { component, componentDir } of componentCacheEntries) {
-      await materializeComponentIntoReleaseDir(
-        component,
-        componentDir,
-        releaseDir,
-        options.remoteCacheDir,
-        options.platformArch,
+  await withRemoteDeployPhase(loggers, "install", () =>
+    runWithReleaseMaterializeLock(releaseDir, async () => {
+      await mkdir(releaseDir, { recursive: true });
+      for (const { component, componentDir } of componentCacheEntries) {
+        await materializeComponentIntoReleaseDir(
+          component,
+          componentDir,
+          releaseDir,
+          options.remoteCacheDir,
+          options.platformArch,
+          loggers,
+        );
+      }
+      await writeFile(
+        join(releaseDir, `${MANIFEST_FILE_NAME_PREFIX}${options.platformArch}.json`),
+        `${JSON.stringify(manifest)}\n`,
+        "utf8",
       );
-    }
-    await writeFile(
-      join(releaseDir, `${MANIFEST_FILE_NAME_PREFIX}${options.platformArch}.json`),
-      `${JSON.stringify(manifest)}\n`,
-      "utf8",
-    );
 
-    if (options.requestedComponentIds) {
-      return;
-    }
+      if (options.requestedComponentIds) {
+        return;
+      }
 
-    if (!(await isValidReleaseDir(releaseDir, options.platformArch))) {
-      throw new Error("[remote-assets] assembled release directory is invalid");
-    }
+      if (!(await isValidReleaseDir(releaseDir, options.platformArch))) {
+        throw new Error("[remote-assets] assembled release directory is invalid");
+      }
 
-    await writeReadyMarker(releaseDir, REMOTE_ASSET_READY_MARKER);
-  });
+      await writeReadyMarker(releaseDir, REMOTE_ASSET_READY_MARKER);
+    }),
+  );
   return releaseDir;
 }
 
@@ -751,6 +765,7 @@ async function materializeComponentIntoReleaseDir(
   releaseDir: string,
   remoteCacheDir: string,
   platformArch: string,
+  loggers: RemoteAssetCacheLoggers,
 ): Promise<void> {
   const stagingBaseDir = join(remoteCacheDir, "staging");
   await mkdir(stagingBaseDir, { recursive: true });
@@ -763,16 +778,20 @@ async function materializeComponentIntoReleaseDir(
 
   try {
     await materializeDirectoryContents(componentDir, componentStagingDir);
-    await assertExtractedArchiveNotEmpty(
-      componentStagingDir,
-      `[remote-assets] release component is empty for ${component.id}@${component.version}`,
+    await withRemoteDeployPhase(loggers, "extract", async () =>
+      assertExtractedArchiveNotEmpty(
+        componentStagingDir,
+        `[remote-assets] release component is empty for ${component.id}@${component.version}`,
+      ),
     );
     const mountDir = resolvePathWithinBase(
       releaseDir,
       component.mount,
       `component ${component.id} mount`,
     );
-    await commitStagingDirectoryAtomically(componentStagingDir, mountDir);
+    await withRemoteDeployPhase(loggers, "install", () =>
+      commitStagingDirectoryAtomically(componentStagingDir, mountDir),
+    );
   } finally {
     await rm(stagingDir, { recursive: true, force: true });
   }
@@ -939,28 +958,39 @@ async function ensureRemoteComponentDirFromCdnInternal(
   await mkdir(extractRoot, { recursive: true });
 
   try {
-    const { response: artifactResponse, url: artifactUrl } = await fetchFirstAvailableUrl(
-      artifactUrlCandidates,
-      `${component.id}@${component.version}`,
-      resolveRemoteAssetFetch(options.remoteAssetNetwork),
-    );
-    loggers.log(`[remote-assets] downloading ${artifactUrl}`);
-    await writeResponseBodyToFile(artifactResponse, archivePath, loggers);
+    await withRemoteDeployPhase(loggers, "download", async () => {
+      const { response: artifactResponse, url: artifactUrl } = await fetchFirstAvailableUrl(
+        artifactUrlCandidates,
+        `${component.id}@${component.version}`,
+        resolveRemoteAssetFetch(options.remoteAssetNetwork),
+      );
+      loggers.log(`[remote-assets] downloading ${artifactUrl}`);
+      await writeResponseBodyToFile(artifactResponse, archivePath, loggers);
+    });
 
-    const actualChecksum = await computeFileSha256(archivePath);
+    const actualChecksum = await withRemoteDeployPhase(loggers, "verify", () =>
+      computeFileSha256(archivePath),
+    );
     if (actualChecksum !== component.sha256) {
-      throw new Error(
-        `[remote-assets] sha256 mismatch for ${component.id}@${component.version}: expected=${component.sha256}, actual=${actualChecksum}`,
+      throw wrapRemoteDeployError(
+        new Error(
+          `[remote-assets] sha256 mismatch for ${component.id}@${component.version}: expected=${component.sha256}, actual=${actualChecksum}`,
+        ),
+        "verify",
       );
     }
 
-    await extractTarGzArchive(archivePath, extractRoot);
-    await assertExtractedArchiveNotEmpty(
-      extractRoot,
-      `[remote-assets] extracted component archive is empty for ${component.id}@${component.version}`,
-    );
-    await writeReadyMarker(extractRoot, REMOTE_ASSET_READY_MARKER);
-    await commitStagingDirectoryAtomically(extractRoot, componentDir);
+    await withRemoteDeployPhase(loggers, "extract", async () => {
+      await extractTarGzArchive(archivePath, extractRoot);
+      await assertExtractedArchiveNotEmpty(
+        extractRoot,
+        `[remote-assets] extracted component archive is empty for ${component.id}@${component.version}`,
+      );
+    });
+    await withRemoteDeployPhase(loggers, "install", async () => {
+      await writeReadyMarker(extractRoot, REMOTE_ASSET_READY_MARKER);
+      await commitStagingDirectoryAtomically(extractRoot, componentDir);
+    });
     return componentDir;
   } finally {
     await rm(stagingDir, { recursive: true, force: true });
@@ -1188,8 +1218,11 @@ async function fetchFirstAvailableManifestOrNullWhenNotFound(options: {
   platformArch: string;
   manifestRequestTimeoutMs?: number;
   fetch: typeof globalThis.fetch;
+  loggers?: RemoteAssetCacheLoggers;
 }): Promise<{ manifest: RemoteAssetManifest; url: string } | null> {
   const errors: string[] = [];
+  let lastFailure: unknown;
+  let sawDnsFailure = false;
 
   for (const candidate of options.candidates) {
     const signal = createRemoteAssetManifestRequestSignal(options.manifestRequestTimeoutMs);
@@ -1197,30 +1230,42 @@ async function fetchFirstAvailableManifestOrNullWhenNotFound(options: {
     try {
       response = await options.fetch(candidate, { signal });
     } catch (error) {
+      lastFailure = error;
+      if (normalizeRemoteConnectionError(error).code === "remote-host-not-found") {
+        sawDnsFailure = true;
+      }
       errors.push(`${candidate} -> ${String(error)}`);
       continue;
     }
     if (response.status === 404) {
+      lastFailure = new Error("HTTP 404");
       continue;
     }
     if (!response.ok) {
+      lastFailure = new Error(`HTTP ${response.status}`);
       errors.push(`${candidate} -> HTTP ${response.status}`);
       continue;
     }
 
     try {
       return {
-        manifest: await parseRemoteAssetManifestFromResponse(
-          response,
-          candidate,
-          options.version,
-          options.platformArch,
+        manifest: await withRemoteDeployPhase(options.loggers, "verify", () =>
+          parseRemoteAssetManifestFromResponse(
+            response,
+            candidate,
+            options.version,
+            options.platformArch,
+          ),
         ),
         url: candidate,
       };
     } catch (error) {
       if (!signal.aborted) {
         throw error;
+      }
+      lastFailure = error;
+      if (normalizeRemoteConnectionError(error).code === "remote-host-not-found") {
+        sawDnsFailure = true;
       }
       // fetch 在收到响应头后已经完成，但 response body 仍可能半开；
       // body 超时也属于候选 CDN 的网络失败，应继续尝试下一个候选而不是永久等待。
@@ -1229,7 +1274,16 @@ async function fetchFirstAvailableManifestOrNullWhenNotFound(options: {
   }
 
   if (errors.length > 0) {
-    throw new Error(`[remote-assets] failed to fetch ${options.fileLabel}: ${errors.join("; ")}`);
+    const error = new Error(
+      `[remote-assets] failed to fetch ${options.fileLabel}: ${errors.join("; ")}`,
+    );
+    if (
+      sawDnsFailure ||
+      normalizeRemoteConnectionError(lastFailure).code === "remote-host-not-found"
+    ) {
+      throw Object.assign(error, { code: "source-server-release-dns-failed" });
+    }
+    throw error;
   }
   return null;
 }

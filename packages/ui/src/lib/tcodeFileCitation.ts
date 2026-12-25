@@ -3,6 +3,10 @@ import {
   findAssistantDirectivePrefixStart,
   findMarkdownCodeRanges,
   findUnclosedAssistantDirectiveStart,
+  MODEL_TOLERANT_DIRECTIVE_NAMES,
+  MODEL_TOLERANT_DIRECTIVE_PREFIX_OPTIONS,
+  MODEL_TOLERANT_DIRECTIVE_SYNTAX,
+  TCODE_FILE_CITATION_DIRECTIVE_NAME,
 } from "@/lib/assistantDirectiveParser.js";
 
 type TCodeFileCitationPreviewKind = "docx" | "xlsx" | "pptx" | "pdf" | "video" | "audio";
@@ -55,19 +59,12 @@ const PREVIEW_EXTENSION_TO_KIND: Readonly<Record<string, TCodeFileCitationPrevie
   ".webm": "video",
   ".weba": "audio",
 };
-const TCODE_FILE_CITATION_DIRECTIVE_NAME = "tcode-file-citation";
-const TCODE_FILE_CITATION_SINGLE_COLON_PREFIX_LENGTH = ":tcode".length;
-const TCODE_FILE_CITATION_SYNTAX = {
-  allowSingleColon: true,
-  allowSmartQuotes: true,
-  allowTripleColon: true,
-} as const;
 
 export function extractTCodeFileCitationDirectives(content: string): TCodeFileCitationDirective[] {
   return extractAssistantDirectives(
     content,
     TCODE_FILE_CITATION_DIRECTIVE_NAME,
-    TCODE_FILE_CITATION_SYNTAX,
+    MODEL_TOLERANT_DIRECTIVE_SYNTAX,
   ).map((directive) => ({
     start: directive.start,
     end: directive.end,
@@ -111,18 +108,14 @@ export function projectTCodeFileCitations(
     content,
     TCODE_FILE_CITATION_DIRECTIVE_NAME,
     protectedRanges,
-    TCODE_FILE_CITATION_SYNTAX,
+    MODEL_TOLERANT_DIRECTIVE_SYNTAX,
   );
   if (unclosedStart === null) {
     const prefixStart = findAssistantDirectivePrefixStart(
       content,
-      ["code-comment", TCODE_FILE_CITATION_DIRECTIVE_NAME],
+      MODEL_TOLERANT_DIRECTIVE_NAMES,
       protectedRanges,
-      {
-        minimumSingleColonPrefixLength: TCODE_FILE_CITATION_SINGLE_COLON_PREFIX_LENGTH,
-        singleColonDirectiveNames: [TCODE_FILE_CITATION_DIRECTIVE_NAME],
-        tripleColonDirectiveNames: [TCODE_FILE_CITATION_DIRECTIVE_NAME],
-      },
+      MODEL_TOLERANT_DIRECTIVE_PREFIX_OPTIONS,
     );
     return prefixStart === null
       ? { visibleText: content }

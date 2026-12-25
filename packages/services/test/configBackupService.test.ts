@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
 import { ModelConfigRules, ProviderConfigMap } from "@tcode/provider";
-import { appSettingsSchema, CONFIG_BACKUP_WEBDAV_EXISTS_ERROR_CODE } from "@tcode/shared";
-import type { PersonalProviderConfigRepository } from "@tcode/provider-node";
+import {
+  appSettingsSchema,
+  CONFIG_BACKUP_PAYLOAD_KIND,
+  CONFIG_BACKUP_WEBDAV_EXISTS_ERROR_CODE,
+} from "@tcode/shared";
+import {
+  NodePersonalProviderConfigRepository,
+  type PersonalProviderConfigRepository,
+  UnsupportedProviderConfigVersionError,
+} from "@tcode/provider-node";
 import type { ProviderConfigLayerSnapshot } from "@tcode/provider";
 import type { ISettingService } from "../src/setting/setting.js";
+import { createSettingService } from "../src/setting/settingService.js";
+import { setDataBaseDir } from "../src/paths.js";
 import { createConfigBackupService } from "../src/config-backup/configBackupService.js";
 import { pickPortableSettings } from "../src/config-backup/portableSettings.js";
 import {
@@ -60,6 +74,159 @@ function createRepositoryStub() {
     },
   };
 }
+
+/** 测试真实导入路径时，设置和供应商文件都落在同一个临时用户目录中。 */
+async function createBackupFixture(t: TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "tcode-import-backup-"));
+  const previous = process.env.TCODE_DESKTOP_HOME_DIR;
+  process.env.TCODE_DESKTOP_HOME_DIR = home;
+  setDataBaseDir(home);
+  const personalRepository = new NodePersonalProviderConfigRepository({
+    filePath: join(home, ".tcode/v2/provider_config.json"),
+    pollingIntervalMs: false,
+  });
+  t.after(async () => {
+    personalRepository.dispose();
+    if (previous === undefined) delete process.env.TCODE_DESKTOP_HOME_DIR;
+    else process.env.TCODE_DESKTOP_HOME_DIR = previous;
+    setDataBaseDir(null);
+    await rm(home, { recursive: true, force: true });
+  });
+  const settingService = createSettingService();
+  const service = createConfigBackupService({ settingService, personalRepository });
+  return { home, settingService, personalRepository, service, passphrase: randomUUID() };
+}
+
+test("本机文件备份可以恢复连接选择和个人模型，保留本机最近项目与较新的操作版本", async (t) => {
+  const { home, settingService, personalRepository, service, passphrase } =
+    await createBackupFixture(t);
+  const choice = {
+    providerFamilyDomain: "zai",
+    providerFamilyConnectionSelections: { zai: { kind: "start-plan" } },
+  } as const;
+  const model = { providerId: "custom-local", modelId: "local-model" };
+  await settingService.update(
+    { ...choice, memoryEnabled: false },
+    { providerFamilyDomainUpdatedAt: 0 },
+  );
+  await personalRepository.update((current) => ({ ...current, defaultModelSelection: model }));
+  const { bytesBase64 } = await service.exportEncryptedBackup(passphrase);
+  const file = join(home, "qa-backup.json");
+  await writeFile(file, Buffer.from(bytesBase64, "base64"));
+  const original = await settingService.get();
+  await settingService.update(
+    {
+      providerFamilyDomain: "bigmodel",
+      providerFamilyConnectionSelections: {},
+      memoryEnabled: true,
+      recentProjects: [home],
+    },
+    { ...choice, providerFamilyDomainUpdatedAt: original.providerFamilyDomainUpdatedAt },
+  );
+  await personalRepository.update((current) => ({ ...current, defaultModelSelection: undefined }));
+  const before = await settingService.get();
+  const result = await service.importFromLocalPath(passphrase, file);
+  assert.equal(result.restoredProviders, true);
+  const restored = await createSettingService().get();
+  assert.equal(restored.providerFamilyDomain, choice.providerFamilyDomain);
+  assert.deepEqual(
+    restored.providerFamilyConnectionSelections,
+    choice.providerFamilyConnectionSelections,
+  );
+  assert.ok(restored.providerFamilyDomainUpdatedAt! > before.providerFamilyDomainUpdatedAt!);
+  assert.equal(restored.memoryEnabled, false);
+  assert.deepEqual(restored.recentProjects, [home]);
+  assert.deepEqual((await personalRepository.read()).defaultModelSelection, model);
+});
+
+test("默认空连接选择的备份在全新设置上也可导入", async (t) => {
+  const { settingService, service, passphrase } = await createBackupFixture(t);
+  await settingService.update({ memoryEnabled: false });
+  const { bytesBase64 } = await service.exportEncryptedBackup(passphrase);
+  await settingService.update({ memoryEnabled: true });
+  const result = await service.importEncryptedBackup(passphrase, bytesBase64);
+  assert.equal(result.restoredSettings, true);
+  assert.equal((await settingService.get()).memoryEnabled, false);
+});
+
+test("导入时另一窗口先完成改选，拒绝旧快照且不提交供应商配置", async (t) => {
+  const { settingService, personalRepository, service, passphrase } = await createBackupFixture(t);
+  const { bytesBase64 } = await service.exportEncryptedBackup(passphrase);
+  const other = createSettingService();
+  const write = settingService.update.bind(settingService);
+  const providers = t.mock.method(personalRepository, "update");
+  t.mock.method(settingService, "update", async (...args: Parameters<typeof write>) => {
+    await other.update(
+      { providerFamilyDomain: "bigmodel", providerFamilyConnectionSelections: {} },
+      { providerFamilyDomainUpdatedAt: 0 },
+    );
+    await write(...args);
+  });
+  await assert.rejects(service.importEncryptedBackup(passphrase, bytesBase64), {
+    message: "Account connection settings changed",
+  });
+  assert.equal((await other.get()).providerFamilyDomain, "bigmodel");
+  assert.equal(providers.mock.callCount(), 0);
+});
+
+test("通过 WebDAV 导入没有连接选择的旧包时只恢复包内设置", async (t) => {
+  const { settingService, personalRepository, passphrase } = await createBackupFixture(t);
+  const choice = { bigmodel: { kind: "start-plan" } } as const;
+  await settingService.update(
+    { memoryEnabled: true, providerFamilyConnectionSelections: choice },
+    { providerFamilyDomainUpdatedAt: 0 },
+  );
+  const before = await settingService.get();
+  const backup = await encryptConfigBackupPayload(
+    passphrase,
+    JSON.stringify({
+      kind: CONFIG_BACKUP_PAYLOAD_KIND,
+      exportedAt: new Date().toISOString(),
+      settings: { memoryEnabled: false },
+      providerConfig: null,
+    }),
+  );
+  const service = createConfigBackupService({
+    settingService,
+    personalRepository,
+    fetchImpl: async (_url, init) => {
+      assert.equal(init.method, "GET");
+      return { ok: true, status: 200, body: new TextEncoder().encode(JSON.stringify(backup)) };
+    },
+  });
+  const result = await service.downloadFromWebdav(passphrase, {
+    url: "https://backup.example.invalid/",
+    username: "fixture",
+    password: randomUUID(),
+  });
+  assert.equal(result.restoredProviders, false);
+  const restored = await settingService.get();
+  assert.equal(restored.memoryEnabled, false);
+  assert.deepEqual(restored.providerFamilyConnectionSelections, choice);
+  assert.equal(restored.providerFamilyDomainUpdatedAt, before.providerFamilyDomainUpdatedAt);
+});
+
+test("供应商配置版本不兼容时不能提前覆盖本机设置", async (t) => {
+  const { settingService, service, passphrase } = await createBackupFixture(t);
+  await settingService.update({ memoryEnabled: false });
+  const backup = await encryptConfigBackupPayload(
+    passphrase,
+    JSON.stringify({
+      kind: CONFIG_BACKUP_PAYLOAD_KIND,
+      exportedAt: new Date().toISOString(),
+      settings: { memoryEnabled: true },
+      providerConfig: { schemaVersion: 2, config: {} },
+    }),
+  );
+  await assert.rejects(
+    service.importEncryptedBackup(
+      passphrase,
+      Buffer.from(JSON.stringify(backup)).toString("base64"),
+    ),
+    UnsupportedProviderConfigVersionError,
+  );
+  assert.equal((await settingService.get()).memoryEnabled, false);
+});
 
 test("可迁移字段不含本机路径和会话", () => {
   const portable = pickPortableSettings(

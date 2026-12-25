@@ -6,7 +6,6 @@ import type {
 } from "@tcode/shared/tcode-protocol-v4";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import { logger } from "@/logger.js";
-import { clearBrowserRecentVisitsForTask } from "@/store/browserRecentVisitsStore.js";
 import type { ConfirmDialogRequest } from "@/store/confirmDialogStore.js";
 
 export interface ArchivedTaskDeletionTarget {
@@ -94,10 +93,6 @@ export async function deleteArchivedTaskSelection(
       for (const target of targets) {
         if (deletedIds.has(target.taskId)) {
           deleted += 1;
-          clearBrowserRecentVisitsForTask(
-            target.workspaceIdentity?.trim() || target.workspacePath,
-            target.taskId,
-          );
           onDeleted(target);
         } else if (skippedIds.has(target.taskId)) {
           skipped += 1;
@@ -207,10 +202,8 @@ function clearAndRemoveDeletedTasks(
   sessionIds: readonly string[],
   onDeleted: (deletedTarget: ArchivedTaskDeletionTarget) => void,
 ): string[] {
-  const workspaceKey = target.workspaceIdentity?.trim() || target.workspacePath;
   const deletedIds = [...new Set([target.taskId, ...sessionIds])];
   for (const taskId of deletedIds) {
-    clearBrowserRecentVisitsForTask(workspaceKey, taskId);
     onDeleted({
       workspacePath: target.workspacePath,
       workspaceIdentity: target.workspaceIdentity,

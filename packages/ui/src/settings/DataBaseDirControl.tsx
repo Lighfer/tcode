@@ -1,6 +1,10 @@
 import { FolderOpen, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
+  DATA_BASE_DIR_MIGRATION_CORRUPT_ERROR_CODE,
+  DATA_BASE_DIR_MIGRATION_SYMLINK_ERROR_CODE,
+  DATA_BASE_DIR_MIGRATION_UNVERIFIED_ERROR_CODE,
+  getDataBaseDirMigrationErrorCode,
   isDataBaseDirForbiddenWindowsInstallDirError,
   TID_SETTINGS_DATA_BASE_DIR_BROWSE,
   TID_SETTINGS_DATA_BASE_DIR_INPUT,
@@ -11,6 +15,13 @@ import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { useTCodeIntl } from "@/i18n/IntlProvider.js";
 
+const migrationErrorMessages = {
+  [DATA_BASE_DIR_MIGRATION_CORRUPT_ERROR_CODE]: "settings.dataBaseDirMigrationCorrupt",
+  [DATA_BASE_DIR_MIGRATION_SYMLINK_ERROR_CODE]: "settings.dataBaseDirMigrationSymlink",
+  [DATA_BASE_DIR_MIGRATION_UNVERIFIED_ERROR_CODE]: "settings.dataBaseDirMigrationUnverified",
+};
+
+/** 保存前只编辑候选路径。设置页在迁移成功后回传生效值，失败时保留选择供重试。 */
 export function DataBaseDirControl({
   dataBaseDir,
   defaultHomeDir,
@@ -30,10 +41,9 @@ export function DataBaseDirControl({
   const [errorMessageId, setErrorMessageId] = useState("settings.dataBaseDirCopyFailed");
 
   useEffect(() => {
-    if (saveState !== "saved") {
-      setLocalDataBaseDir(effectiveDir);
-    }
-  }, [effectiveDir, saveState]);
+    // 保存失败或重新浏览都会改变保存状态，只有外部路径真正变化时才同步草稿。
+    setLocalDataBaseDir(effectiveDir);
+  }, [effectiveDir]);
 
   const isDirty = localDataBaseDir.trim() !== effectiveDir;
   const isSaving = saveState === "saving";
@@ -50,13 +60,11 @@ export function DataBaseDirControl({
       // 这里改成只接受系统目录弹窗返回的真实文件夹路径，先更新草稿值，再由“保存”统一触发迁移，
       // 避免把“浏览目录”和“执行数据迁移”这两个风险不同的动作混在一起。
       setLocalDataBaseDir(selectedDir);
-      if (saveState !== "idle") {
-        setSaveState("idle");
-      }
+      setSaveState("idle");
     } finally {
       setIsPickingDataBaseDir(false);
     }
-  }, [onSelectDataBaseDir, saveState]);
+  }, [onSelectDataBaseDir]);
 
   const handleSave = useCallback(async () => {
     const trimmed = localDataBaseDir.trim();
@@ -66,10 +74,13 @@ export function DataBaseDirControl({
       await onDataBaseDirChange(newValue);
       setSaveState("saved");
     } catch (error) {
+      const code = getDataBaseDirMigrationErrorCode(error);
       setErrorMessageId(
-        isDataBaseDirForbiddenWindowsInstallDirError(error)
-          ? "settings.dataBaseDirForbiddenInstallDir"
-          : "settings.dataBaseDirCopyFailed",
+        code
+          ? migrationErrorMessages[code]
+          : isDataBaseDirForbiddenWindowsInstallDirError(error)
+            ? "settings.dataBaseDirForbiddenInstallDir"
+            : "settings.dataBaseDirCopyFailed",
       );
       setSaveState("error");
     }

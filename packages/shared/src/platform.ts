@@ -5,6 +5,8 @@ import type {
   SSHConnectOptions,
   WSLConnectOptions,
 } from "./remoteTarget.js";
+import type { RemoteConnectionErrorCode, RemoteDeployPhase } from "./errors.js";
+import type { RemoteConnectionOperation, RemoteOperationPhase } from "./remoteOperationLog.js";
 import type { PluginSandboxPlatformPort } from "./mcp-apps/contract.js";
 import type {
   LoadCliMcpFromUserDirectoryRequest,
@@ -32,6 +34,7 @@ import type {
   PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
+import type { BrowserUseExtensionBrowser } from "./browser-use/backend.js";
 import type {
   PostUpdateReleaseNotesPayload,
   UpdateCheckResultPayload,
@@ -135,7 +138,7 @@ export const LOCAL_MEDIA_PREVIEW_SCHEME = "tcode-media";
 
 export const BROWSER_LOCAL_PREVIEW_SCHEME = "tcode-html";
 
-/** 仅还原展示/外部打开地址；目录授权和签名校验始终由 main 执行。 */
+/** 仅还原展示地址，不验签；外部打开、设计写回等特权动作改用 main 验签的 resolveBrowserPreviewSource。 */
 export function browserPreviewSourceUrl(input: string): string {
   try {
     const url = new URL(input);
@@ -260,6 +263,21 @@ export interface EditorInfo {
   iconDataUrl: string;
 }
 
+/** 系统对当前文件类型注册的应用；id 仅由宿主解析，不能当作命令执行。 */
+export interface FileApplicationInfo {
+  id: string;
+  name: string;
+  iconDataUrl?: string;
+  isDefault: boolean;
+}
+
+export interface FileApplicationTarget {
+  path: string;
+  pathKind: "file" | "directory";
+  workspaceIdentity?: string;
+  remoteTarget?: OpenInEditorRemoteTarget;
+}
+
 export interface ApplicationIconInfo {
   iconDataUrl: string;
 }
@@ -294,6 +312,10 @@ export interface CreateTempTextAttachmentResult {
   localPath: string;
   mimeType: "text/plain";
   sizeBytes: number;
+}
+
+export interface RemoveTempTextAttachmentRequest {
+  localPath: string;
 }
 
 /**
@@ -461,6 +483,28 @@ export interface ChromeBrowserDataImportOptions {
   allowElevatedChromeDecryption?: boolean;
 }
 
+/** Chrome 扩展连接器状态：只含设置页展示所需的非敏感信息。 */
+export interface ChromeExtensionBridgeStatus {
+  /** 本机桥接端口是否在监听；候选端口全部被占用时为 false。 */
+  listening: boolean;
+  /** 用户在浏览器扩展页加载未打包扩展时选择的目录（TCode 数据目录下的稳定副本）。 */
+  extensionDirectory: string;
+  /** 已完成握手的 Chrome 实例（一个 Chrome 用户资料对应一个）。 */
+  browsers: Array<{ name: string; browserVersion?: string; extensionVersion: string }>;
+}
+
+export interface ChromeExtensionDirectoryOpenResult {
+  success: boolean;
+  directory?: string;
+  error?: string;
+}
+
+/** opened：已在该浏览器中打开扩展页；copied：地址已写入剪贴板，需用户粘贴到浏览器地址栏。 */
+export interface BrowserExtensionsPageOpenResult {
+  result: "opened" | "copied";
+  url: string;
+}
+
 /** Chrome 浏览器数据导入只返回数量和状态；Cookie/LocalStorage 值和解密材料不得跨进程。 */
 export interface ChromeBrowserDataImportResult {
   success: boolean;
@@ -515,6 +559,11 @@ export interface DesktopCloseToTrayCapability {
 
 export interface DesktopWindowChromeState {
   isMaximized: boolean;
+  /**
+   * Linux 窗口正在被拖动或缩放（最后一次 resize / move 之后 400ms 内）。外壳只在这期间加 clip-path 兜底圆角，
+   * 静止时不加，免得外壳成为层叠上下文、盖住 Composer。其他平台恒为 false。
+   */
+  isTransforming?: boolean;
   /** 本机 macOS 主版本；非 macOS 或无法解析时为 null。 */
   macOSMajorVersion?: number | null;
   supportsNativeRoundedCorners: boolean;
@@ -528,6 +577,7 @@ export interface RemoteConnectionRuntimeLog {
   label: string;
   requestId?: string;
   sessionId?: string;
+  phase?: RemoteOperationPhase;
   level: "info" | "warn" | "error";
   source: string;
   message: string;
@@ -581,6 +631,21 @@ export interface ConnectRemoteRequest {
   workspacePath?: string;
   workspaceIdentity?: string;
   connectTrigger?: import("./remoteUsageTelemetry.js").RemoteWorkspaceConnectTrigger;
+}
+
+export interface ConnectRemoteResult {
+  success: boolean;
+  error?: string;
+  errorCode?: RemoteConnectionErrorCode;
+  phase?: RemoteDeployPhase;
+  sessionId?: string;
+}
+
+export interface RemoteConnectionOperationLookupRequest {
+  target?: RemoteTarget;
+  requestId?: string;
+  /** 当前表单无法重建目标时读取最近一次操作；仅用于恢复失败记录展示。 */
+  latest?: boolean;
 }
 
 export interface CancelPendingRemoteConnectionRequest {
@@ -681,6 +746,11 @@ export interface IPlatformService {
   /** 打开系统目录选择框，返回选中路径或 null */
   selectDirectory(): Promise<string | null>;
 
+  /** Desktop Main 负责准入，交由发起窗口的 Host 迁移数据目录。 */
+  updateDataBaseDir?(dataBaseDir: string | undefined): Promise<void>;
+
+  /** 打开系统多目录选择框，返回 Host 可访问的本地路径；取消返回空数组，Web 不提供 */
+  selectDirectories?(): Promise<string[]>;
   /** 打开系统文件选择框，返回选中文件路径或 null */
   selectFile(): Promise<string | null>;
 
@@ -721,8 +791,16 @@ export interface IPlatformService {
     payload: CreateTempTextAttachmentRequest,
   ): Promise<CreateTempTextAttachmentResult>;
 
+  /** 删除已创建但未被输入框采用的临时文本附件；仅 Desktop 实现。 */
+  removeTempTextAttachment?(payload: RemoveTempTextAttachmentRequest): Promise<boolean>;
+
   /** 订阅当前窗口内远程连接过程日志，返回 disposer */
   onRemoteConnectionLog(handler: (entry: RemoteConnectionRuntimeLog) => void): () => void;
+
+  /** 读取 Main 持久化的最近一次远程连接/升级操作与结构化日志；旧平台或 Web 可缺省。 */
+  getRemoteConnectionOperation?(
+    request: RemoteConnectionOperationLookupRequest,
+  ): Promise<RemoteConnectionOperation | null>;
 
   /** 订阅远程 workspace session 关闭事件，返回 disposer */
   onRemoteSessionClosed(handler: (event: RemoteSessionClosedEvent) => void): () => void;
@@ -742,7 +820,7 @@ export interface IPlatformService {
       workspaceIdentity?: string;
       connectTrigger?: import("./remoteUsageTelemetry.js").RemoteWorkspaceConnectTrigger;
     },
-  ): Promise<{ success: boolean; error?: string; sessionId?: string }>;
+  ): Promise<ConnectRemoteResult>;
 
   /** 取消当前窗口尚未建立完成的远程连接（可选：Web 平台可忽略） */
   cancelPendingRemoteConnection?(requestId?: string): Promise<void>;
@@ -984,6 +1062,12 @@ export interface IPlatformService {
   /** 注册 main 进程通过 deep link 直接打开本地工作区目录的回调，返回 disposer */
   onOpenWorkspacePath?(handler: (path: string) => void): () => void;
 
+  /**
+   * 注册系统「用 TCode 打开」文件的回调（仅桌面端），返回 disposer。
+   * 没有订阅者时 preload 先缓存，第一个订阅者注册时回放，冷启动不丢文件。
+   */
+  onOpenAttachmentPaths?(handler: (paths: string[]) => void): () => void;
+
   /** 注册窗口全屏状态变化回调，返回 disposer */
   onWindowFullscreenChanged(handler: (isFullscreen: boolean) => void): () => void;
 
@@ -1024,6 +1108,11 @@ export interface IPlatformService {
   /** 截取当前窗口，用于错误反馈携带现场画面；Web fallback 可返回 null */
   captureWindowScreenshot?(): Promise<WindowScreenshotResult | null>;
 
+  /**
+   * main 验签后把预览地址还原为源 HTML 的 file URL；伪造、非预览地址或非 HTML 为 null。
+   * 页面能改写自己的地址，外部打开、设计写回等特权动作只能用这个结果，不能用 browserPreviewSourceUrl。
+   */
+  resolveBrowserPreviewSource?(url: string): Promise<string | null>;
   /** `<webview>` guest 上报；active=true 表示 agent 无 tabId 命令优先读取当前可见页。 */
   browserViewAttachGuest?(payload: {
     key: string;
@@ -1072,6 +1161,22 @@ export interface IPlatformService {
 
   /** 清理内置浏览器持久化分区；cache 模式保留认证数据，all 模式清理全部站点数据。 */
   clearEmbeddedBrowserData?(mode: "cache" | "all"): Promise<EmbeddedBrowserDataClearResult>;
+
+  /** Chrome 扩展连接器状态；仅桌面端提供。 */
+  getChromeExtensionBridgeStatus?(): Promise<ChromeExtensionBridgeStatus>;
+
+  /** Chrome 扩展连接/断开时推送最新状态，返回 disposer。 */
+  onChromeExtensionBridgeStatusChanged?(
+    callback: (status: ChromeExtensionBridgeStatus) => void,
+  ): () => void;
+
+  /** 把随包扩展同步到稳定目录并在系统文件管理器中打开，供用户在 Chrome 中加载。 */
+  openChromeExtensionDirectory?(): Promise<ChromeExtensionDirectoryOpenResult>;
+
+  /** 打开所选浏览器的扩展页（chrome://extensions 等）；仅桌面端提供。 */
+  openBrowserExtensionsPage?(
+    browser: BrowserUseExtensionBrowser,
+  ): Promise<BrowserExtensionsPageOpenResult>;
 
   /** 注册新版本已下载完毕的回调，参数为新版本号，返回 disposer */
   onUpdateReady(callback: (version: string) => void): () => void;
@@ -1133,6 +1238,12 @@ export interface IPlatformService {
   /** 宿主系统语言；桌面端由 main 进程读取，Web 端可回退到 navigator.language。 */
   getSystemLocale?(): Promise<Locale>;
 
+  /**
+   * 操作系统首选语言的原始标签（如 zh-Hans-CN、zh-TW）；和 getSystemLocale 不同，不映射成界面语言，
+   * 能区分简体和繁体。登录页用它决定默认区域。
+   */
+  getSystemLanguageTag?(): Promise<string | null>;
+
   /** 注册更新完成后的版本说明，返回 disposer */
   onPostUpdateReleaseNotes(callback: (payload: PostUpdateReleaseNotesPayload) => void): () => void;
 
@@ -1142,8 +1253,17 @@ export interface IPlatformService {
   /** 用户确认重启安装更新 */
   quitAndInstallUpdate(): Promise<void>;
 
-  /** 获取系统中已安装的编辑器/终端列表（含图标） */
-  getInstalledEditors(): Promise<EditorInfo[]>;
+  /** 获取已安装编辑器/终端；传文件路径时追加匹配类型的本机应用（含图标）。 */
+  getInstalledEditors(filePath?: string): Promise<EditorInfo[]>;
+
+  /** 本机文件的系统关联应用；Web/远端/目录不提供本机应用。 */
+  getFileApplications?(target: FileApplicationTarget): Promise<FileApplicationInfo[]>;
+
+  /** 重新确认系统关联后，使用该应用打开本机文件。 */
+  openFileWithApplication?(
+    applicationId: string,
+    target: FileApplicationTarget,
+  ): Promise<{ success: boolean; error?: string }>;
 
   /** 用指定编辑器打开路径 */
   openInEditor(
@@ -1159,6 +1279,12 @@ export interface IPlatformService {
 
   /** 同步应用菜单语言，驱动 main 进程重建原生菜单 */
   setApplicationLocale(locale: Locale): Promise<void>;
+
+  /**
+   * 保存 Agent 回复语言（空串清除）；Main 写盘后推送给各窗口 Host。
+   * 只有桌面端实现：Web 远控不写本机设置，设置页按方法缺失显示本机提示。
+   */
+  setReplyLanguage?(language: string): Promise<void>;
 
   /** 同步桌面标题栏亮/暗色，驱动原生窗口控制按钮配色 */
   setTitleBarTheme(theme: DesktopTitleBarTheme): Promise<void>;

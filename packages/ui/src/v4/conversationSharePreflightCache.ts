@@ -178,19 +178,56 @@ export function getMissingConversationSharePreflightTurnIds(
   });
 }
 
-/** 行数是整组选中项的约束，取消/新增轮次后必须重算，不能沿用某一批 RPC 的合计。 */
+/**
+ * 行数、产物数量与总大小都是整组选中项的约束，取消/新增轮次后必须重算，不能沿用某一批 RPC 的合计。
+ *
+ * 产物：Host 不把整批合计阻断项写进按轮结果，只给 artifactBudget。这里按去重键合并当前选中轮的文件
+ * （跨轮引用同一预览文件只算一次）。没有 artifactBudget 的条目（旧 Host、或该批因其他阻断提前返回）
+ * 不参与合计，只会少算，发布时仍复核。
+ */
 export function aggregateConversationShareBlockingIssues(
   entries: readonly ConversationShareTurnPreflightResult[],
 ): ConversationShareFailureIssue[] {
-  const issues = entries.flatMap((entry) => entry.blockingIssues);
-  if (!entries.length || entries.some((entry) => !entry.rowBudget))
-    return dedupeConversationShareIssues(issues);
-  const actual = entries.reduce((count, entry) => count + entry.rowBudget!.count, 0);
-  const limit = Math.min(...entries.map((entry) => entry.rowBudget!.limit));
-  return dedupeConversationShareIssues([
-    ...issues.filter((issue) => issue.code !== "rows_limit"),
-    ...(actual > limit
-      ? [{ code: "rows_limit" as const, scope: "conversation" as const, actual, limit }]
-      : []),
-  ]);
+  let issues = entries.flatMap((entry) => entry.blockingIssues);
+  if (entries.length > 0 && entries.every((entry) => entry.rowBudget)) {
+    const actual = entries.reduce((count, entry) => count + entry.rowBudget!.count, 0);
+    const limit = Math.min(...entries.map((entry) => entry.rowBudget!.limit));
+    issues = [
+      ...issues.filter((issue) => issue.code !== "rows_limit"),
+      ...(actual > limit
+        ? [{ code: "rows_limit" as const, scope: "conversation" as const, actual, limit }]
+        : []),
+    ];
+  }
+  const budgets = entries.flatMap((entry) => (entry.artifactBudget ? [entry.artifactBudget] : []));
+  if (budgets.length > 0) {
+    // 整批合计超限不能沿用上一批缓存的结论；只有当前选中轮的 artifactBudget 有效。
+    issues = issues.filter(
+      (issue) =>
+        issue.code !== "artifact_count_limit" && issue.code !== "artifact_total_size_limit",
+    );
+    const items = new Map(
+      budgets.flatMap((budget) => budget.items.map((item) => [item.key, item.bytes] as const)),
+    );
+    const bytes = [...items.values()].reduce((total, value) => total + value, 0);
+    const countLimit = Math.min(...budgets.map((budget) => budget.countLimit));
+    const bytesLimit = Math.min(...budgets.map((budget) => budget.bytesLimit));
+    if (items.size > countLimit) {
+      issues.push({
+        code: "artifact_count_limit",
+        scope: "conversation",
+        actual: items.size,
+        limit: countLimit,
+      });
+    }
+    if (bytes > bytesLimit) {
+      issues.push({
+        code: "artifact_total_size_limit",
+        scope: "conversation",
+        actual: bytes,
+        limit: bytesLimit,
+      });
+    }
+  }
+  return dedupeConversationShareIssues(issues);
 }

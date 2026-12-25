@@ -85,6 +85,7 @@ function normalizeWslOutput(raw: string): string {
     .replace(/\r/g, "");
 }
 
+/** 直接运行指定程序，原样保留 Bash 的参数、引号与部署脚本。 */
 export function buildWslArgs(
   commandArgs: string[],
   distroName?: string | null,
@@ -98,7 +99,9 @@ export function buildWslArgs(
     args.push("-u", userName);
   }
 
-  args.push("--", ...commandArgs);
+  // 只用 -- 时 WSL 默认 shell 会抢先展开 $HOME 和脚本局部变量，
+  // 导致探测的目录与实际执行环境不同，或把已有的 tar 工具判断为缺失。
+  args.push("--exec", ...commandArgs);
   return args;
 }
 

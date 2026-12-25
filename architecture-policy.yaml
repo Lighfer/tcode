@@ -822,7 +822,28 @@ exceptions:
     rule: max-file-lines
     paths: [packages/ui/src/image-preview-editor/ImagePreviewSurface.tsx]
     maxLines: 473
-  - id: managed-worktree-tasks-service-upstream-318
+  # 同步 ZCode 4.2.0 既有受管文件的当前原始行数上限；保持上游完整职责，不机械拆分。
+  - id: managed-worktree-repo-upstream-420
+    rule: max-file-lines
+    paths: [packages/services/src/git/managed-worktree/gitWorktreeRepo.ts]
+    maxLines: 801
+  - id: managed-worktree-tasks-service-upstream-420
     rule: max-file-lines
     paths: [packages/services/src/managed-worktree-tasks/service.ts]
-    maxLines: 402
+    maxLines: 736
+  - id: system-credential-cipher-upstream-420
+    rule: max-file-lines
+    paths: [packages/shared/src/credential-security/systemCredentialCipher.ts]
+    maxLines: 742
+  - id: settings-share-management-upstream-420
+    rule: max-file-lines
+    paths: [packages/ui/src/conversation-share-interaction/SettingsShareManagement.tsx]
+    maxLines: 432
+  - id: selection-text-anchor-upstream-420
+    rule: max-file-lines
+    paths: [packages/ui/src/selection-comment/textAnchor.ts]
+    maxLines: 504
+  - id: web-conversation-share-manage-upstream-420
+    rule: max-file-lines
+    paths: [packages/web/src/share-manage/ConversationShareManagePage.tsx]
+    maxLines: 628

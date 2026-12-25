@@ -19,6 +19,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { cp, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { OFFICIAL_CONTENT_PLUGIN_ASSETS } from "./official-content-plugin-assets.mjs";
 import {
@@ -45,7 +46,7 @@ export function resolveAgentBundlePaths({ repoRoot, platformKey }) {
  * bundled-agents/<平台>/glm → resources/glm，本地工作树里上一次构建残留的原生二进制
  * （tcode-agent / tcode-acp 等）和旧 meta 会被一并打进安装包（CI 干净检出不会有，本地会）。
  */
-export function stageAgentBundle({ repoRoot, platformKey, log = console.log }) {
+export async function stageAgentBundle({ repoRoot, platformKey, log = console.log }) {
   const { cliBundlePath, glmDir, stagedBundlePath, stagedMetaPath } = resolveAgentBundlePaths({
     repoRoot,
     platformKey,
@@ -68,6 +69,7 @@ export function stageAgentBundle({ repoRoot, platformKey, log = console.log }) {
     log(`[stage:agent-bundle] staged koffi ${nativePath}`);
   }
   stageOfficialContentPlugins({ glmDir, repoRoot, log });
+  await stageBundledSkills({ glmDir, repoRoot });
   stageCredentialKeyringSync({
     sourceRoot: resolve(repoRoot, "packages/shared"),
     targetRoot: glmDir,
@@ -82,6 +84,41 @@ export function stageAgentBundle({ repoRoot, platformKey, log = console.log }) {
   writeFileSync(stagedMetaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
   log(`[stage:agent-bundle] staged ${stagedBundlePath}`);
   return { stagedBundlePath, stagedMetaPath };
+}
+
+// /workflow 从 tcode.cjs 旁直接读取技能文件，插件清单齐全也不能替代这三个文件。
+const bundledSkillsRoot = "packages/bundled-skills/skills";
+export const BUNDLED_SKILL_PATHS = ["SKILL.md", "patterns.md", "examples.md"].map(
+  (name) => `${bundledSkillsRoot}/dynamic-workflows/${name}`,
+);
+
+function shouldCopyAgentAsset(path) {
+  return (
+    ![".DS_Store", ".venv", "__pycache__", "node_modules"].includes(basename(path)) &&
+    !path.endsWith(".pyc")
+  );
+}
+
+/** 暂存与成品共用相对路径，缺失、空文件或同名目录均阻止发布。 */
+export async function verifyBundledSkills(glmDir) {
+  for (const relativePath of BUNDLED_SKILL_PATHS) {
+    const file = resolve(glmDir, relativePath);
+    const info = await stat(file);
+    if (!info.isFile() || info.size === 0) throw new Error(`内置技能文件无效：${file}`);
+  }
+}
+
+/** 每次重建桌面或远端 Agent 目录时，从同一份源码复制内置技能。 */
+export async function stageBundledSkills({ repoRoot, glmDir }) {
+  await cp(
+    resolve(repoRoot, "apps/tcode-cli", bundledSkillsRoot),
+    resolve(glmDir, bundledSkillsRoot),
+    {
+      recursive: true,
+      filter: shouldCopyAgentAsset,
+    },
+  );
+  await verifyBundledSkills(glmDir);
 }
 
 const OFFICIAL_CONTENT_PLUGIN_PACKAGES = [
@@ -122,9 +159,7 @@ export function stageOfficialContentPlugins({ glmDir, repoRoot, log = console.lo
       cpSync(sourcePath, resolve(targetRoot, entryName), {
         recursive: true,
         dereference: true,
-        filter: (path) =>
-          ![".DS_Store", ".venv", "__pycache__", "node_modules"].includes(basename(path)) &&
-          !path.endsWith(".pyc"),
+        filter: shouldCopyAgentAsset,
       });
     }
     for (const relativePath of [

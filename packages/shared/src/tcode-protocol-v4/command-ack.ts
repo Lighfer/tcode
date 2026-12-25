@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { localTtftClockSchema } from "../localTtft.js";
 import { turnHeaderRowSchema } from "./rows.js";
+import { replacementInputKindSchema } from "./submission.js";
 import { v4ConversationFileRewindPreviewResultSchema } from "./transport.js";
 import { amendWorkflowRunSettingsResultSchema } from "./workflow-run-settings-command.js";
 
@@ -47,6 +48,7 @@ export const commandResultSchema = z.discriminatedUnion("type", [
     // fork 仅保留旧 ACK 解码兼容；新 editUserQuery 不再生成 child session。
     disposition: z.enum(["rewind", "fork", "blocked"]),
     sessionId: z.string().min(1),
+    replacementKind: replacementInputKindSchema.optional(),
     reasonCode: z.string().min(1).optional(),
     preview: v4ConversationFileRewindPreviewResultSchema.optional(),
   }),

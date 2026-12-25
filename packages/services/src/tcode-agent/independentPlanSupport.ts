@@ -55,3 +55,23 @@ export async function supportsPluginExtensionSummary(
 ): Promise<boolean> {
   return (await negotiateRuntimeCapabilities(client)).pluginExtensionSummary === true;
 }
+
+const genUiContextChecks = new WeakMap<object, Promise<void>>();
+
+/** 页面状态不能回退到拼接用户正文；旧 CLI 不支持时必须保留草稿并拒绝发送。 */
+export function ensureGenUiContextSupport(
+  client: Pick<TCodeProtocolClient, "request">,
+): Promise<void> {
+  const cached = genUiContextChecks.get(client);
+  if (cached) return cached;
+  const check = negotiateRuntimeCapabilities(client)
+    .then((result) => {
+      if (result.genUiContext !== true) throw new Error("proto.genUiContextUnsupported");
+    })
+    .catch((cause: unknown) => {
+      genUiContextChecks.delete(client);
+      throw new Error("proto.genUiContextUnsupported", { cause });
+    });
+  genUiContextChecks.set(client, check);
+  return check;
+}

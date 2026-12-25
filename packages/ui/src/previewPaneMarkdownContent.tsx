@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, type Ref } from "react";
+import { useCallback, useMemo, useRef, type ReactNode, type Ref } from "react";
 import { MarkdownSelectionTooltip } from "@/v4/MarkdownSelectionTooltip.js";
 import type { MarkdownSelectionTarget } from "@/lib/conversationSelectionReference.js";
 import { MessageResponse } from "@/components/ai-elements/message.js";
@@ -20,6 +20,8 @@ interface MarkdownPreviewContentProps {
   onOpenBrowserUrl?: (url: string) => void;
   /** 根节点就是滚动容器；刷新预览时 PreviewPane 靠它记录并恢复滚动位置（见 previewPaneRefresh.spec.md）。 */
   scrollContainerRef?: Ref<HTMLDivElement>;
+  /** 接在渲染内容之后、同一滚动容器里的附加内容（例如部分显示警告横条）。 */
+  footer?: ReactNode;
 }
 
 export function MarkdownPreviewContent({
@@ -33,6 +35,7 @@ export function MarkdownPreviewContent({
   codePreviewSettings,
   onOpenBrowserUrl,
   scrollContainerRef,
+  footer,
 }: MarkdownPreviewContentProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const assignRootRef = useCallback(
@@ -83,6 +86,7 @@ export function MarkdownPreviewContent({
           {content}
         </MessageResponse>
       </div>
+      {footer}
     </div>
   );
 }

@@ -49,12 +49,18 @@ Section
       FileClose $1
       FileWrite $0 "nested/owned-slash.txt$\r$\n"
       FileWrite $0 "owned-by-tcode.txt$\r$\n"
-      FileWrite $0 "../user-data.txt$\r$\n"
+      !ifdef RECOVERY_TEST
+        ; 仅快照备份场景加入越界项，验证旧版迁移时不会把它写入重写清单。
+        FileWrite $0 "../user-data.txt$\r$\n"
+      !endif
     !endif
     !ifdef SELF_MANIFEST
       FileWrite $0 ".tcode-install-manifest$\r$\n"
     !endif
-    FileWrite $0 "..\user-data.txt$\r$\n"
+    !ifdef UNTERMINATED_MANIFEST
+      ; 末行缺少 CRLF，模拟写入中断留下的截断清单。
+      FileWrite $0 "fixture.exe$\r$\nxx"
+    !endif
     FileClose $0
   !endif
   !ifdef FAIL_DELETE
@@ -95,7 +101,12 @@ Section
     FileWrite $8 "$TCodeCleanupBackup"
     FileClose $8
     OneMoreAttempt:
-    ExecWait '"$PLUGINSDIR\old-cleanup.exe" /S /D=$INSTDIR' $R0
+    !ifdef OLD_CLEANUP_IS_UNINSTALLER
+      ; 独立卸载器通过 _?= 指定安装目录，避免自我复制后提前返回 0。
+      ExecWait '"$PLUGINSDIR\old-cleanup.exe" /S _?=$INSTDIR' $R0
+    !else
+      ExecWait '"$PLUGINSDIR\old-cleanup.exe" /S /D=$INSTDIR' $R0
+    !endif
     !ifdef RESTORE_FAILURE
       CreateDirectory "$INSTDIR\TCode.exe"
     !endif

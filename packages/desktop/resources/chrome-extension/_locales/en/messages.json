@@ -1,0 +1,18 @@
+{
+  "extensionName": { "message": "TCode Browser Bridge" },
+  "extensionDescription": {
+    "message": "Lets the TCode desktop app control the Chrome tabs it opens, using this Chrome profile's sign-ins."
+  },
+  "popupTitle": { "message": "TCode Browser Bridge" },
+  "statusConnected": { "message": "Connected to TCode" },
+  "statusDisconnected": { "message": "TCode is not running" },
+  "statusConnecting": { "message": "Looking for TCode…" },
+  "controlledTabs": {
+    "message": "Tabs controlled by TCode: $COUNT$",
+    "placeholders": { "count": { "content": "$1" } }
+  },
+  "popupHint": {
+    "message": "TCode opens its tabs in a \"TCode\" tab group. Chrome shows a debugging bar while TCode controls a tab; click Cancel there to stop it."
+  },
+  "reconnect": { "message": "Reconnect" }
+}

@@ -1,6 +1,7 @@
 import type { IServiceAccessor, ITCodeTaskService } from "@tcode/services";
-import type { ProjectTree, ProjectTask, VirtualProject } from "@tcode/services";
+import type { ProjectTask, ProjectTree, VirtualProject } from "@tcode/services";
 import type {
+  ManagedWorktreeEntry,
   RemoteTarget,
   WindowUnreadProjection,
   RemoteWorkspaceSessionEntry,
@@ -16,6 +17,7 @@ export interface ProjectSource {
   target?: RemoteTarget;
   retainedRoots: string[];
 }
+
 /** 只读服务投影；断连保留数据，但不允许通过旧代理写入。 */
 export interface ProjectSourceSnapshot {
   source: ProjectSource;
@@ -24,6 +26,7 @@ export interface ProjectSourceSnapshot {
   online: boolean;
   error?: string;
 }
+
 export interface ProjectDirectoryView {
   snapshots: ProjectSourceSnapshot[];
   refresh(sourceKey?: string): Promise<void>;
@@ -81,15 +84,25 @@ export interface ProjectRemoteEntryActions {
 
 export type {
   ManagedWorktreeEntry,
+  ManagedWorktreeInventoryEntry,
   ManagedWorktreeTaskRef as ManagedWorktreeTask,
 } from "@tcode/shared";
+
+/** 本地 Worktrees 弹窗按源仓库分组的展示投影。 */
+export interface ManagedWorktreeGroup {
+  sourceRoot: string;
+  worktrees: ManagedWorktreeEntry[];
+}
+
 export type {
+  IManagedWorktreeInventoryService,
   IManagedWorktreeService,
-  ManagedWorktreeGroup,
   ProjectTask,
+  ProjectTaskRef,
   VirtualProject,
   ProjectTree,
 } from "@tcode/services";
+
 /** 只读设备呈现，身份来自既有Host来源，不建立Source Server目录。 */
 export interface RemoteProjectHost {
   id: string;

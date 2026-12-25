@@ -16,6 +16,7 @@ import {
   ITCodeTaskService,
   ITCodeAgentService,
   ITCodeSessionService,
+  IManagedWorktreeInventoryService,
   ICuaPermissionService,
   IConversationShareService,
   IFileWatcherService,
@@ -29,6 +30,8 @@ import {
   ISkillsService,
   ISkillSyncService,
   IMcpSyncService,
+  IUserConfigSyncService,
+  IDeviceSyncStateService,
   IExtensionsService,
   IExtensionViewsService,
   IExtensionGrantsService,
@@ -50,14 +53,20 @@ import {
   type IServiceAccessor,
 } from "@tcode/services";
 
-/**
- * RemoteServiceAccess — 通过 ChannelClient 自动创建类型安全的服务代理
- *
- * 新增服务只需在此添加一个 getter。
- */
+/** 由当前连接端口的所有者声明。未传的可选服务不向旧 Host 请求频道。 */
+export interface RemoteServiceAccessOptions {
+  extensionsService?: boolean;
+  managedWorktreeService?: boolean;
+  managedWorktreeInventoryService?: boolean;
+  userConfigSyncService?: boolean;
+  deviceSyncStateService?: boolean;
+}
+
+/** 为一个 ChannelClient 创建类型安全的服务代理。底层连接由调用方随端口一起释放。 */
 export class RemoteServiceAccess implements IServiceAccessor {
   readonly projectService: IProjectService;
   readonly managedWorktreeService?: IManagedWorktreeService;
+  readonly managedWorktreeInventoryService?: IManagedWorktreeInventoryService;
   readonly fileService: IFileService;
   readonly mediaPreviewService: IMediaPreviewService;
   readonly gitService: IGitService;
@@ -88,6 +97,8 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly skillsService: ISkillsService;
   readonly skillSyncService: ISkillSyncService;
   readonly mcpSyncService: IMcpSyncService;
+  readonly userConfigSyncService?: IUserConfigSyncService;
+  readonly deviceSyncStateService?: IDeviceSyncStateService;
   /** 仅 desktop base attachment 注册：扩展（docs/plugins/extension-host.md）。 */
   readonly extensionsService?: IExtensionsService;
   readonly extensionViewsService?: IExtensionViewsService;
@@ -108,13 +119,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly configBackupService: IConfigBackupService;
   readonly promptAttachmentTransferService: IPromptAttachmentTransferService;
 
-  constructor(
-    channelClient: IChannelClient,
-    options: {
-      extensionsService?: boolean;
-      managedWorktreeService?: boolean;
-    } = {},
-  ) {
+  constructor(channelClient: IChannelClient, options: RemoteServiceAccessOptions = {}) {
     this.projectService = ProxyChannel.toService<IProjectService>(
       channelClient.getChannel(IProjectService.channelName),
     );
@@ -122,6 +127,12 @@ export class RemoteServiceAccess implements IServiceAccessor {
     this.managedWorktreeService = options.managedWorktreeService
       ? ProxyChannel.toService<IManagedWorktreeService>(
           channelClient.getChannel(IManagedWorktreeService.channelName),
+        )
+      : undefined;
+    // 设备级管理（设置页 Worktrees）：本机 base 与声明了能力的远端 source-settings 才创建。
+    this.managedWorktreeInventoryService = options.managedWorktreeInventoryService
+      ? ProxyChannel.toService<IManagedWorktreeInventoryService>(
+          channelClient.getChannel(IManagedWorktreeInventoryService.channelName),
         )
       : undefined;
     this.fileService = ProxyChannel.toService<IFileService>(
@@ -210,6 +221,17 @@ export class RemoteServiceAccess implements IServiceAccessor {
     this.mcpSyncService = ProxyChannel.toService<IMcpSyncService>(
       channelClient.getChannel(IMcpSyncService.channelName),
     );
+    // 本机和远端都能提供用户配置，同步结果记录只通过桌面本机端口访问。
+    if (options.userConfigSyncService) {
+      this.userConfigSyncService = ProxyChannel.toService<IUserConfigSyncService>(
+        channelClient.getChannel(IUserConfigSyncService.channelName),
+      );
+    }
+    if (options.deviceSyncStateService) {
+      this.deviceSyncStateService = ProxyChannel.toService<IDeviceSyncStateService>(
+        channelClient.getChannel(IDeviceSyncStateService.channelName),
+      );
+    }
     this.extensionsService = options.extensionsService
       ? ProxyChannel.toService<IExtensionsService>(
           channelClient.getChannel(IExtensionsService.channelName),

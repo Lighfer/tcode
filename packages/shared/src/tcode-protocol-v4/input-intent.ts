@@ -9,6 +9,7 @@ import { attachmentRefSchema } from "./attachment-ref.js";
 import { modelSelectionSchema } from "../model-selection.js";
 import { submissionModeSchema, permissionModeSelectionSchema } from "./submission.js";
 import { sharedContextRefSchema } from "./shared-context-ref.js";
+import { genUiModelContextSchema } from "../gen-ui/contract.js";
 
 /**
  * 输入的结构化来源：插件、交互视图、会话或扩展代发时带上，落库后由卡片显示来源。
@@ -106,6 +107,7 @@ export const conversationInputIntentSchema = z
     mode: submissionModeSchema.optional(),
     permissionModeSelection: permissionModeSelectionSchema.optional(),
     planEnabled: z.boolean().optional(),
+    genUiContext: genUiModelContextSchema.optional(),
     workMode: workModeSchema.optional(),
     outputStyleSnapshot: outputStyleSnapshotSchema.nullable().optional(),
     sharedContextRefs: z.array(sharedContextRefSchema).max(1).optional(),

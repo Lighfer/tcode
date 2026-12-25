@@ -15,6 +15,7 @@ import {
   ITCodeSessionService,
   IConversationShareService,
   IProjectService,
+  IManagedWorktreeInventoryService,
   IFileWatcherService,
   IModelSelectionService,
   IProviderSettingsService,
@@ -63,6 +64,7 @@ import {
   type TCodeSessionRuntimePreferencesResult,
 } from "@tcode/shared";
 import { assertLegacyRemoteWorkspaceRpcContract } from "./legacyRemoteWorkspaceRpcContract.js";
+import { resolveRemoteManagedWorktreeInventoryService } from "./managedWorktreeInventoryService.js";
 import {
   createRemoteProviderProvisioningExecutorFromWorkspace,
   registerRemoteProviderProvisioningExecutor,
@@ -126,8 +128,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
   const remoteProviderProvisioningService =
     createRemoteProviderProvisioningExecutorFromWorkspace(params);
 
-  // desktop-attached remote 的 Agent 运行在远端，但 app-global 设置权威仍在
-  // desktop shared Host。通过窄化的 runtime-preferences 请求原路返回，避免远端读取自己的 setting。
+  // 网络与工具偏好属于桌面。记忆开关跟随执行设备，避免在远端使用本机的写入偏好。
   const { onError } = params.runtimePreferencesBridge;
   params.connectionServices.tcodeAgentService.onDynamicSessionRuntimePreferencesRequest()(
     (request) => {
@@ -178,7 +179,10 @@ export function createRemoteWorkspaceServiceCollection(params: {
           | { status: "failed"; message: string };
         try {
           // 与本地 Host 同源：固定预算不依赖配置网关，远程/手机偏好响应不再串行等待网络。
-          const settings = await trackStage("settings", localSettingService.get());
+          const [settings, deviceSettings] = await Promise.all([
+            trackStage("settings", localSettingService.get()),
+            trackStage("device-settings", params.connectionServices.settingService.get()),
+          ]);
           const modelContextBudgetStrategy = DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY;
           resolution = {
             status: "resolved",
@@ -186,10 +190,14 @@ export function createRemoteWorkspaceServiceCollection(params: {
               askUserQuestionAutoResolutionEnabled:
                 settings.askUserQuestionAutoResolutionEnabled !== false,
               nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
+              toolSearchMode:
+                (settings as { toolSearchMode?: "auto" | "local" | "off" }).toolSearchMode ?? "off",
+              totalTokensReminderEnabled: settings.totalTokensReminderEnabled === true,
+              agentAlwaysBackgroundEnabled: settings.agentAlwaysBackgroundEnabled !== false,
               webFetchEnabled: settings.webFetchEnabled === true,
               webFetchPrivateNetworkEnabled: settings.webFetchPrivateNetworkEnabled === true,
               webSearchEnabled: settings.webSearchEnabled === true,
-              memoryEnabled: settings.memoryEnabled === true,
+              memoryEnabled: deviceSettings.memoryEnabled === true,
               modelContextBudgetStrategy,
               // remote workspace 与本地 Host 保持同一 scope 边界，首次执行不得再次等待 client config。
               ...(request.scope === "user-execution" && settings.integratedTerminalShell
@@ -232,7 +240,7 @@ export function createRemoteWorkspaceServiceCollection(params: {
   // Web 手机远控进入 SSH task 时只连到 remote workspace host，
   // 没有桌面 renderer 那层 `baseServices + remoteServices` 合并。
   // 因此这里为 remote workspace host 补齐本地全局 channel；文件、终端、TCode Agent 仍来自远端，
-  // 设置、凭据、模型供应商和 settings-sync 继续读写本机配置。
+  // 手机沿用本机设置与凭据。桌面远端端口按连接提供设备设置，模型供应商由目标环境负责。
   const services = new ServiceCollection()
     .register(IFileService, params.connectionServices.fileService)
     .register(IGitService, params.connectionServices.gitService)
@@ -250,6 +258,11 @@ export function createRemoteWorkspaceServiceCollection(params: {
     .register(IConversationShareService, conversationShareService)
     // 项目组织属于远端 Host，沿现有 attachment 透传；旧端缺少能力时由 UI 保留只读单目录视图。
     .register(IProjectService, params.connectionServices.projectService)
+    // 设置页按设备管理 worktree：使用远端 inventory；旧端缺能力时给出明确不支持，不回落本机。
+    .register(
+      IManagedWorktreeInventoryService,
+      resolveRemoteManagedWorktreeInventoryService(params.connectionServices),
+    )
     .register(IFileWatcherService, params.connectionServices.fileWatcherService)
     // Provider/Model 事实属于目标 Environment。远端 workspace 的选择和设置视图
     // 必须直接读取远端 Registry，不能继续显示 Desktop 本地 Provider。

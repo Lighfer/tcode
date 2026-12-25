@@ -8,6 +8,7 @@ import {
   type ConversationShareAccessMode,
 } from "./conversation-share-manage.js";
 export * from "./conversation-share-manage.js";
+export * from "./conversation-share-rejection.js";
 export * from "./conversation-share-url.js";
 
 import {
@@ -448,41 +449,6 @@ export function classifyConversationShareError(
   return status >= 200 && status < 300 && code === undefined ? "invalid_contract" : "unknown";
 }
 
-const rejectionCoordinateSchema = z
-  .string()
-  .min(1)
-  .max(65)
-  .regex(/^[A-Za-z0-9_.[\]~-]+$/u);
-export const conversationShareRejectionSchema = z.object({
-  rule: z
-    .string()
-    .min(1)
-    .max(64)
-    .regex(/^[a-z][a-z0-9_]*$/u),
-  path: rejectionCoordinateSchema.optional().catch(undefined),
-  field: rejectionCoordinateSchema.optional().catch(undefined),
-  row_index: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional().catch(undefined),
-  row_kind: rejectionCoordinateSchema.optional().catch(undefined),
-});
-export type ConversationShareRejection = z.infer<typeof conversationShareRejectionSchema>;
-
-export const conversationShareRequestIdSchema = z
-  .string()
-  .trim()
-  .regex(/^[A-Za-z0-9._:-]{1,128}$/u);
-
-/**
- * 错误信封对 code 不设枚举：后端上线一个新业务码时，老客户端应该照样能拿到服务端 msg，
- * 而不是整条信封解析失败、退化成没有上下文的 "HTTP 4xx"。
- */
-export const conversationShareErrorEnvelopeSchema = z.object({
-  code: z.number().int(),
-  msg: z.string(),
-  logid: conversationShareRequestIdSchema.optional().catch(undefined),
-  data: conversationShareRejectionSchema.optional().catch(undefined),
-});
-export type ConversationShareErrorEnvelope = z.infer<typeof conversationShareErrorEnvelopeSchema>;
-
 export function createConversationShareSuccessEnvelopeSchema<TSchema extends z.ZodType>(
   dataSchema: TSchema,
 ) {
@@ -492,4 +458,19 @@ export function createConversationShareSuccessEnvelopeSchema<TSchema extends z.Z
     msg: z.string(),
     data: dataSchema,
   });
+}
+
+/** 内容降级类 warning：分享仍包含原行文字或摘要，只是展示简化，不是没进入链接的文件。 */
+const CONVERSATION_SHARE_DEGRADED_ISSUE_CODES: ReadonlySet<string> = new Set([
+  "content_unavailable",
+  "tool_presentation_unavailable",
+  "tool_presentation_limit",
+]);
+
+/**
+ * 非阻断 warning 的唯一分类来源：true 为「以简化形式显示」，false 为「未上传的文件」。
+ * services 的截断前排序与 UI 分组共用，不能在别处另写一份分类表。
+ */
+export function isConversationShareDegradedIssue(issue: { code: string }): boolean {
+  return CONVERSATION_SHARE_DEGRADED_ISSUE_CODES.has(issue.code);
 }

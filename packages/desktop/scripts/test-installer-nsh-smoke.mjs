@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -132,6 +133,81 @@ function runFixture(installerPath, installDir, customLogPath) {
   });
 }
 
+function startFileLock(filePath) {
+  const child = spawn(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      [
+        "$ErrorActionPreference = 'Stop'",
+        "$stream = [System.IO.File]::Open($env:TCODE_LOCK_FILE, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)",
+        "[Console]::Out.WriteLine('LOCKED')",
+        "[Console]::Out.Flush()",
+        "[void][Console]::In.ReadLine()",
+        "$stream.Dispose()",
+      ].join("; "),
+    ],
+    {
+      env: { ...process.env, TCODE_LOCK_FILE: filePath },
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    },
+  );
+  return new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new Error(`timed out locking file ${filePath}: ${stderr}`));
+    }, 10_000);
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString("utf8");
+      if (settled || !stdout.includes("LOCKED")) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        async release() {
+          child.stdin.end("\n");
+          await new Promise((releaseResolve) => {
+            const releaseTimer = setTimeout(() => {
+              child.kill();
+              releaseResolve();
+            }, 5_000);
+            child.once("exit", () => {
+              clearTimeout(releaseTimer);
+              releaseResolve();
+            });
+            if (child.exitCode !== null) {
+              clearTimeout(releaseTimer);
+              releaseResolve();
+            }
+          });
+        },
+      });
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString("utf8");
+    });
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("exit", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error(`file lock exited early (${String(code)}): ${stderr}`));
+    });
+  });
+}
+
 async function main() {
   if (process.platform !== "win32") {
     process.stdout.write("[installer-nsh-smoke] skipped: Windows only\n");
@@ -158,9 +234,75 @@ async function main() {
       buildUninstaller: true,
     });
     const normalUninstallDir = join(tempRoot, "normal-uninstall");
+    mkdirSync(normalUninstallDir, { recursive: true });
+    writeFileSync(
+      join(normalUninstallDir, ".tcode-install-manifest"),
+      "TCode.exe\r\nlaunch-link.txt\r\n.tcode-install-manifest\r\n",
+      "utf8",
+    );
     runFixture(uninstallerFixturePath, normalUninstallDir);
     if (existsSync(normalUninstallDir)) {
       throw new Error("normal uninstall left the installation directory behind");
+    }
+
+    // 缺少所有权清单时普通卸载必须失败退出并保留文件，不能按猜测路径删除用户数据。
+    const missingManifestDir = join(tempRoot, "missing-manifest-uninstall");
+    const missingManifestResult = spawnSync(
+      uninstallerFixturePath,
+      ["/S", `/D=${missingManifestDir}`],
+      { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    if (missingManifestResult.status !== 2) {
+      throw new Error(
+        `missing-manifest uninstall exited with ${String(missingManifestResult.status)}`,
+      );
+    }
+    if (!existsSync(join(missingManifestDir, "TCode.exe"))) {
+      throw new Error("missing-manifest uninstall deleted the application payload");
+    }
+
+    // 卸载器文件被占用时普通卸载必须失败退出并恢复清单，解除占用后可以再次卸载完成清理。
+    const lockedUninstallerDir = join(tempRoot, "locked-uninstaller-uninstall");
+    const lockedManifest = "TCode.exe\r\nlaunch-link.txt\r\n.tcode-install-manifest\r\n";
+    mkdirSync(lockedUninstallerDir, { recursive: true });
+    writeFileSync(join(lockedUninstallerDir, "TCode.exe"), "payload");
+    writeFileSync(join(lockedUninstallerDir, "launch-link.txt"), "link");
+    writeFileSync(join(lockedUninstallerDir, "uninstaller.exe"), "uninstaller-placeholder");
+    writeFileSync(join(lockedUninstallerDir, ".tcode-install-manifest"), lockedManifest, "utf8");
+    const fileLock = await startFileLock(join(lockedUninstallerDir, "uninstaller.exe"));
+    try {
+      const lockedResult = spawnSync(uninstallerFixturePath, ["/S", `/D=${lockedUninstallerDir}`], {
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      if (lockedResult.status !== 2) {
+        throw new Error(`locked-uninstaller uninstall exited with ${String(lockedResult.status)}`);
+      }
+      if (!existsSync(join(lockedUninstallerDir, "uninstaller.exe"))) {
+        throw new Error("locked-uninstaller uninstall deleted the uninstaller file");
+      }
+      if (
+        !existsSync(join(lockedUninstallerDir, ".tcode-install-manifest")) ||
+        readFileSync(join(lockedUninstallerDir, ".tcode-install-manifest"), "utf8") !==
+          lockedManifest
+      ) {
+        throw new Error("locked-uninstaller uninstall did not restore the install manifest");
+      }
+    } finally {
+      await fileLock.release();
+    }
+    const lockedRetryResult = spawnSync(
+      uninstallerFixturePath,
+      ["/S", `/D=${lockedUninstallerDir}`],
+      { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    if (lockedRetryResult.status !== 0) {
+      throw new Error(
+        `uninstaller retry after lock release exited with ${String(lockedRetryResult.status)}`,
+      );
+    }
+    if (existsSync(lockedUninstallerDir)) {
+      throw new Error("uninstaller retry left the installation directory behind");
     }
 
     for (const scenario of ["preserved", "stale", "deleted"]) {

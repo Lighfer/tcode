@@ -18,7 +18,9 @@ export interface ITerminalService {
     fontFamilySource: TerminalFontFamilySource;
     windowsPty?: TerminalWindowsPtyInfo;
   }>;
+  /** 写入终端输入；终端已退出或释放后静默忽略，避免退出竞态产生未处理拒绝。 */
   write(params: { id: string; data: string }): Promise<void>;
+  /** 调整终端尺寸；终端已退出或释放后静默忽略。 */
   resize(params: { id: string; cols: number; rows: number }): Promise<void>;
   dispose(params: { id: string }): Promise<void>;
   /** 启动 cwd 位于 path 内的终端 id；只看启动目录，shell 内 cd 不追踪。 */

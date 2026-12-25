@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ChevronDown, Laptop, Monitor } from "lucide-react";
 import type { IServiceAccessor } from "@tcode/services";
+import { buildRemoteEnvironmentKey } from "@tcode/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -169,17 +170,22 @@ export function MemorySettingsPage({
     const seen = new Set<string>();
     const remotes: MemoryDeviceEntry[] = [];
     for (const session of Object.values(sessionsById)) {
+      // 混合工作区的普通设置来自本机。没有独立设备入口时，不能用本机开关冒充远端。
+      const settingService = session.services.deviceSettingService;
+      if (!settingService) continue;
       const hostLabel = session.target
         ? formatRemoteWorkspaceHeaderHostLabel(session.target)
         : session.sessionId;
-      const hostKey = `${session.target?.kind ?? "session"}:${hostLabel}`;
+      const hostKey = session.target
+        ? buildRemoteEnvironmentKey(session.target)
+        : session.sessionId;
       if (seen.has(hostKey)) continue;
       seen.add(hostKey);
       remotes.push({
         key: `remote:${hostKey}`,
         label: hostLabel,
         isLocal: false,
-        services: session.services,
+        services: { ...session.services, settingService },
       });
     }
     return [localDevice, ...remotes];

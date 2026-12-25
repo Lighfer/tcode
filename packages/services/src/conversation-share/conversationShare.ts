@@ -6,11 +6,16 @@ import type {
   ConversationShareManagedItem,
   ConversationShareManagedList,
   ConversationSharePreview,
+  ConversationShareRejection,
   ConversationShareRecord,
   ConversationShareTtlOptions,
   Locale,
 } from "@tcode/shared";
-import { ServiceChannels } from "@tcode/shared";
+import {
+  conversationShareRejectionSchema,
+  isConversationShareDegradedIssue,
+  ServiceChannels,
+} from "@tcode/shared";
 import type { WireConversationRow } from "@tcode/shared/tcode-protocol-v4";
 import { Event as RpcEvent, type Event } from "@tcode/rpc";
 
@@ -56,6 +61,15 @@ export interface ConversationShareAllowedArtifact {
 export interface ConversationShareTurnPreflightResult {
   /** 已转换的公开行数；选择变化时可按轮重新聚合，不缓存整组选中项的容量错误。 */
   rowBudget?: { count: number; limit: number };
+  /**
+   * 该轮会上传的文件（不透明去重键 + 字节数）。数量与总大小上限是整组选中项的约束，
+   * 由 UI 按当前选中轮按 key 去重后重算，不作为某一轮的阻断项缓存。
+   */
+  artifactBudget?: {
+    items: readonly { key: string; bytes: number }[];
+    countLimit: number;
+    bytesLimit: number;
+  };
   productTurnId: string;
   turnFingerprint?: string;
   blockingIssues: readonly ConversationShareFailureIssue[];
@@ -100,6 +114,8 @@ export type ConversationShareFailureReasonCode =
   | "artifact_outside_workspace"
   | "artifact_changed"
   | "content_unavailable"
+  | "tool_presentation_unavailable"
+  | "tool_presentation_limit"
   | "artifact_read_failed"
   // 已知容量超限：附件真实大小超过服务端 max_artifact_bytes 或通道可搬运上限。
   // 与 artifact_read_failed（不确定）不同，它在选择阶段就是确定阻断。
@@ -126,6 +142,19 @@ export type ConversationShareFailureIssueCode =
   | "artifact_total_size_limit"
   | "payload_size_limit"
   | "upload_incomplete"
+  // 以下由服务端拒绝的 rule 映射而来（见 conversationShareService 的拒绝映射）。
+  | "unsupported_content"
+  | "artifact_type_rejected"
+  | "artifact_format_mismatch"
+  | "artifact_dimensions_exceeded"
+  | "artifact_corrupted"
+  | "artifact_encoding_invalid"
+  | "artifact_upload_rejected"
+  | "artifact_upload_missing"
+  | "content_blocks_limit"
+  | "preparation_stale"
+  | "conversation_safety_rejected"
+  | "artifact_safety_rejected"
   | "service_unreachable"
   | "unknown";
 
@@ -203,6 +232,7 @@ function inferFailureReasonCode(message: string): ConversationShareFailureReason
 
 export interface ConversationShareFailureDetails {
   requestId?: string;
+  clientRequestId?: string;
   status?: number;
   code?: number;
   reasonCode?: ConversationShareFailureReasonCode;
@@ -210,6 +240,8 @@ export interface ConversationShareFailureDetails {
   issues?: readonly ConversationShareFailureIssue[];
   issueCount?: number;
   omittedIssueCount?: number;
+  /** 服务端拒绝的结构化坐标，已由 shared schema 限长校验；原样进入错误详情。 */
+  rejection?: ConversationShareRejection;
   /** 仅用于 host 侧诊断的底层错误；绝不进入发给 Renderer 的 details。 */
   cause?: unknown;
 }
@@ -301,7 +333,14 @@ export function sanitizeConversationShareIssues(issues: readonly ConversationSha
   issueCount: number;
   omittedIssueCount: number;
 } {
-  const sanitized = issues
+  // 修复原因：此前按产生顺序截前 5 条，每个工具行一条的降级提示排在前面，把唯一真正被跳过的
+  // 文件挤到了「未列出」里。截断前稳定排序，让文件类提示先占名额；不含降级码的列表顺序不变。
+  const ordered = [...issues].sort(
+    (left, right) =>
+      Number(isConversationShareDegradedIssue(left)) -
+      Number(isConversationShareDegradedIssue(right)),
+  );
+  const sanitized = ordered
     .slice(0, MAX_FAILURE_ISSUES)
     .map(sanitizeFailureIssue)
     .filter((issue): issue is ConversationShareFailureIssue => issue !== null);
@@ -328,6 +367,8 @@ function sanitizeFailureDiagnostics(
 export class ConversationShareServiceError extends Error {
   readonly kind: ConversationShareServiceErrorKind;
   readonly requestId?: string;
+  readonly clientRequestId?: string;
+  readonly rejection?: ConversationShareRejection;
   readonly status?: number;
   readonly code?: number;
   readonly reasonCode: ConversationShareFailureReasonCode;
@@ -350,6 +391,12 @@ export class ConversationShareServiceError extends Error {
     if (requestId && /^[A-Za-z0-9._:-]{1,128}$/u.test(requestId)) {
       this.requestId = requestId;
     }
+    const clientRequestId = details.clientRequestId?.trim();
+    if (clientRequestId && /^[A-Za-z0-9._:-]{1,128}$/u.test(clientRequestId)) {
+      this.clientRequestId = clientRequestId;
+    }
+    const rejection = conversationShareRejectionSchema.safeParse(details.rejection);
+    if (rejection.success) this.rejection = rejection.data;
     if (Number.isSafeInteger(details.status)) this.status = details.status;
     if (Number.isSafeInteger(details.code)) this.code = details.code;
     this.reasonCode = details.reasonCode ?? inferFailureReasonCode(message);
@@ -365,6 +412,8 @@ export class ConversationShareServiceError extends Error {
     }
     const safeDetails: ConversationShareFailureDetails = {
       ...(this.requestId === undefined ? {} : { requestId: this.requestId }),
+      ...(this.clientRequestId === undefined ? {} : { clientRequestId: this.clientRequestId }),
+      ...(this.rejection === undefined ? {} : { rejection: this.rejection }),
       ...(this.status === undefined ? {} : { status: this.status }),
       ...(this.code === undefined ? {} : { code: this.code }),
       reasonCode: this.reasonCode,

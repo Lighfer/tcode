@@ -6,7 +6,7 @@ import {
   type WorkspaceRef,
 } from "@tcode/shared/extension-host";
 import type {
-  ConversationTelemetryFact,
+  ConversationTelemetryInput,
   ModelRequestMetricsFact,
 } from "@tcode/shared/tcode-protocol-v4";
 import type { ITCodeAgentService } from "#src/tcode-agent/tcodeAgent.js";
@@ -44,7 +44,7 @@ export function createGenerationPump(deps: {
   const now = deps.now ?? Date.now;
   const streams = new Map<string, StreamState>();
 
-  const handleFact = (workspace: WorkspaceRef, fact: ConversationTelemetryFact) => {
+  const handleFact = (workspace: WorkspaceRef, fact: ConversationTelemetryInput) => {
     if (fact.kind === "model.request.status") {
       const current = streams.get(fact.sessionId);
       if (fact.status === "model_request_started") {
