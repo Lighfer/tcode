@@ -158,15 +158,15 @@ sequenceDiagram
 
 video2code 与界面编辑器的完整内网分发、固定来源及验收要求见 [offline-plugins.spec.md](offline-plugins.spec.md)。
 
-Computer Use 以管理员发布的完整 zip 分发，沿用本节的发布、清单、下载和 SHA-256 校验接口，不增加专用运行服务。插件包含 Windows x64 SDK、运行时、helper、原生模块、技能、文档及必需依赖；安装后由用户显式启用。已发布 0.6.5（最低客户端 0.0.11、Electron 41.0.3）保持原字节，0.6.6 及其后续修复版（目前登记 0.6.6、0.6.7）使用 ZCode 3.17.2 原始组件（最低客户端 0.0.18、Electron 44.7.0）。同版本不同字节拒绝发布，来源组件与分发版本分别记录；已发布版本的修复一律发新版本，不重建覆盖。
+Computer Use 以管理员发布的完整 zip 分发，沿用本节的发布、清单、下载和 SHA-256 校验接口，不增加专用运行服务。插件包含 Windows x64 SDK、运行时、helper、原生模块、技能、文档及必需依赖；安装后由用户显式启用。已发布 0.6.5（最低客户端 0.0.11、Electron 41.0.3）保持原字节；0.6.6 与 0.6.7 使用 ZCode 3.17.2 原始组件（最低客户端 0.0.18、Electron 44.7.0）；0.6.8 使用相同的 ZCode 3.17.2 安装器与原生模块字节，最低客户端 0.0.23、Electron 44.7.0，配合 TCode 0.0.23 的共享宿主 0.7.2 投影。同版本不同字节拒绝发布，来源组件与分发版本分别记录；已发布版本的修复一律发新版本，不重建覆盖。
 
-Hub 只为 Computer Use 已登记的版本（0.6.5 兼容基线与 0.6.6、0.6.7 等现代版本）保留兼容记录和真实 ZIP，不扩展其它插件的版本历史；现代版本的白名单在 `computerUseCompatibility.ts`，按发布先后排列，新增一个版本需要连同其清单字段一起核验后再加入。发布从受校验 ZIP 内 `computer-use-runtime.json` 读取兼容字段，并验证声明文件哈希；0.6.5 还必须匹配固定原包 SHA-256，现代版本还必须匹配 ZCode 3.17.2 安装器哈希与未修改的原生模块哈希。发布任一现代版本前必须已有已验证的 0.6.5，旧数据库只有当前 0.6.5 时先校验其真实 ZIP 再登记，缺失或异常直接拒绝新发布，不删除旧记录或旧包。
+Hub 只为 Computer Use 已登记的版本（0.6.5 兼容基线与 0.6.6、0.6.7、0.6.8 等现代版本）保留兼容记录和真实 ZIP，不扩展其它插件的版本历史；现代版本白名单、最低客户端版本与 Electron 门槛由 `computerUseCompatibility.ts` 的单张发布表统一持有，发布校验和市场选包都读取同一张表，新增一个版本需要连同其清单字段一起核验后再加入。发布从受校验 ZIP 内 `computer-use-runtime.json` 读取兼容字段，并验证声明文件哈希；0.6.5 还必须匹配固定原包 SHA-256，现代版本还必须匹配 ZCode 3.17.2 安装器哈希与未修改的原生模块哈希。发布任一现代版本前必须已有已验证的 0.6.5，旧数据库只有当前 0.6.5 时先校验其真实 ZIP 再登记，缺失或异常直接拒绝新发布，不删除旧记录或旧包。
 
 发布被拒绝时既有登记与包文件保持不变，管理接口按拒绝原因的性质区分状态码：请求与已登记状态冲突——登记 0.6.5 之前发布现代版本、同版本不同字节、0.6.5 不是固定原字节（上传的包或已登记的旧包）——是调用方调整上传顺序或内容即可消除的预期失败，`POST /admin/api/plugins` 返回 409 并在 `msg` 中给出原因；旧 0.6.5 登记与其真实 ZIP 的哈希、版本或兼容记录不符、旧兼容包文件损坏是 Hub 自身的数据故障，管理接口返回通用 500，原因写入日志，不误报为请求冲突。`plugin add` 对两类拒绝都直接显示原因并以退出码 1 结束。
 
-新客户端仅向内网 Hub 市场发送 `X-TCode-Plugin-Runtime` JSON 头：`appVersion` 来自已有 `TCODE_APP_VERSION`，`electronVersion` 来自 Main 实际进程经受控 `TCODE_HOST_ELECTRON_VERSION` 启动环境传给 Host/Agent 的事实，另含实际 `platform`、`arch`。独立 Node 不猜宿主，远端无此事实。这不是鉴权。缺失或畸形头选择 0.6.5；明确非 Windows x64 的有效请求不列出 Computer Use；Windows x64、客户端不低于 0.0.18 且 Electron 精确为 44.7.0 才选择已发布的最新现代版本（0.6.7 已登记时选 0.6.7，否则 0.6.6），其余选择旧包。不得依赖旧客户端不认识的最低版本字段阻止其更新。清单响应带 `Vary: X-TCode-Plugin-Runtime`，禁止中间缓存跨能力复用。
+新客户端仅向内网 Hub 市场发送 `X-TCode-Plugin-Runtime` JSON 头：`appVersion` 来自已有 `TCODE_APP_VERSION`，`electronVersion` 来自 Main 实际进程经受控 `TCODE_HOST_ELECTRON_VERSION` 启动环境传给 Host/Agent 的事实，另含实际 `platform`、`arch`。独立 Node 不猜宿主，远端无此事实。这不是鉴权。缺失或畸形头选择 0.6.5；明确非 Windows x64 的有效请求不列出 Computer Use。Windows x64、Electron 精确为 44.7.0 时，按客户端 `appVersion` 从高到低选择已登记且门槛满足的现代版本：`appVersion >= 0.0.23` 可选中 0.6.8，若 0.6.8 未登记则继续选择已登记的 0.6.7 或 0.6.6；`0.0.18 <= appVersion < 0.0.23` 不选择 0.6.8，只选择已登记的 0.6.7 或 0.6.6；没有满足门槛的已登记现代版本时回退原字节 0.6.5。客户端低于 0.0.18 或 Electron 不是 44.7.0 选择旧包。不得依赖旧客户端不认识的最低版本字段阻止其更新。清单响应带 `Vary: X-TCode-Plugin-Runtime`，禁止中间缓存跨能力复用。
 
-兼容选择先识别 Node 的平台与架构字段，再检查现代客户端所需的版本事实。远端或独立 CLI 清除宿主 Electron 环境后仍发送实际平台与架构：可识别的非 Windows x64 不列出 Computer Use；Windows x64 缺少 Electron 事实仍选择 0.6.5。无法识别平台或架构的缺失、畸形头按旧端处理，不从缺少 Electron 信息推断为 Windows。
+兼容选择先识别 Node 的平台与架构字段，再按可解析的宿主版本事实匹配发布表。远端或独立 CLI 清除宿主 Electron 环境后仍发送实际平台与架构：可识别的非 Windows x64 不列出 Computer Use；Windows x64 缺少 Electron 事实仍选择 0.6.5。无法识别平台或架构的缺失、畸形头按旧端处理，不从缺少 Electron 信息推断为 Windows。
 
 Hub 托管管理员发布的插件包，客户端把它当作默认登记的第二个市场（id 固定为 `tcode-hub`），
 用户无需手工添加市场源即可在插件商店的「公开」分段看到并安装这些插件。
@@ -321,7 +321,8 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
     `artifact_set_sha256`（按附件 ID 排序后的描述集合）必须与实际内容一致；重复确认返回同一分享记录（若该分享已被撤销，返回 410 / 3218）。
 - 设备自助分享管理（`/shares/mine*`）：
   - 所有管理接口均要求有效的设备 Bearer 令牌（缺少或格式非法返回 401 / 3201），所有者仍由令牌 SHA-256（`shares.owner_id`）判定；任何接口都不返回 `publisherIp`。
-  - `GET /shares/mine`：查询参数 `limit`（整数 1–100，默认 20）与可选 `cursor`（不透明 base64url 键集游标，非法参数返回 400 / 3203）。仅返回当前设备已确认（`status = 'confirmed'`）且未过期（`expires_at > now`）的分享，含生效中与已撤销记录，按 `(confirmed_at DESC, id DESC)` 排序；响应为 `{ items, next_cursor? }`，无下一页时省略 `next_cursor`。每条返回 `share_id`、`share_code`、`share_url`、`title`、`access_mode`、`status`（`"active"` | `"revoked"`）、`created_at`（确认时间）、`expires_at`，以及可选 `source_session_id`（为空时不返回该键，绝不返回 `null`）。
+  - `GET /shares/mine`：查询参数 `limit`（整数 1–100，默认 20）与可选 `cursor`（不透明 base64url 键集游标，非法参数返回 400 / 3203）。仅返回当前设备已确认（`status = 'confirmed'`）且未过期（`expires_at > now`）的分享，含生效中与已撤销记录，按 `(confirmed_at DESC, id DESC)` 排序；响应为 `{ items, next_cursor? }`，无下一页时省略 `next_cursor`。每条返回 `share_id`、`share_code`、`share_url`、`title`、`access_mode`、`status`（`"active"` | `"revoked"`）、`created_at`（确认时间）、`expires_at`、`artifact_url_max_ttl_seconds`，以及可选 `source_session_id`（为空时不返回该键，绝不返回 `null`）。
+  - `artifact_url_max_ttl_seconds` 是仍有效的附件下载地址最长剩余可用秒数，由真实签名 TTL 与分享剩余有效期共同计算：没有附件、分享已撤销或已过期时为 `0`；否则为 `ceil(min(预览地址签名 TTL, 导入地址签名 TTL, expires_at - now) / 1000)`，且不小于 `0`。`PATCH`、`revoke`、`restore` 返回的单条 `ConversationShareManagedItem` 使用同一投影与同一时刻。旧 Hub 不返回该字段时客户端省略具体分钟数并回退到通用确认文案。
   - `PATCH /shares/mine/{shareId}`：请求体严格只接受 `{ access_mode?, ttl_ms? }` 且至少含其中一个字段（空对象或未知字段返回 400 / 3203）；`ttl_ms` 须落在 `[min_ttl_ms, max_ttl_ms]` 内（非法返回 400 / 3203），以当前时刻重算 `expires_at = now + ttl_ms`（不改写创建时的 `shares.ttl_ms`，保证 `preparations` 幂等重放不变）。
   - `POST /shares/mine/{shareId}/revoke` 与 `POST /shares/mine/{shareId}/restore`：无请求体；`revoke` 幂等记录 `revoked_at`（保留行与附件）；`restore` 幂等清空 `revoked_at` 且不改变 `expires_at`。两者均返回更新后的 `ConversationShareManagedItem`。
   - `DELETE /shares/mine/{shareId}`：先删除磁盘附件目录再删除数据库记录（外键级联删除 `share_artifacts`），返回 `data: null`。
@@ -363,11 +364,34 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 不使用的业务码：3002（Hub 不做限流）、3200（功能不可停用）、3207（Hub 不解析投影结构）、
 3215（Hub 不做内容安全扫描，`safety_status` 恒为 `not_scanned`，确认同步完成）。
 
+**请求 ID 与结构化拒绝**
+
+- 分享接口（`/api/v1/shares/*`）读取合法的请求头 `x-request-id`（`^[A-Za-z0-9._:-]{1,128}$`），不合法或缺失时由 Hub 生成新的随机 UUID；每个响应都回写 `x-request-id`。业务错误信封额外携带 `logid`（与响应头一致）和可选 `data`，形状为 `{ code, success: false, msg, logid, data? }`。
+- 可定位的业务拒绝在 `data` 中返回固定结构的 rejection（字段均省略无值项，不返回 `null`）：
+
+| 字段               | 类型与范围                                                                                                      | 含义                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `rule`             | `^[a-z][a-z0-9_]*$`，1–64 字符                                                                                  | 机器可读的拒绝规则；客户端按规则映射为具体问题，不直接展示原文       |
+| `path` / `field`   | `^[A-Za-z0-9_.[\]~-]+$`，1–65 字符                                                                              | 请求体或附件描述中的字段坐标（可用时）                               |
+| `row_index`        | 非负整数                                                                                                        | `projection.rows` 下标（从 0 开始），客户端据此定位内容行与所属轮次  |
+| `row_kind`         | `^[A-Za-z0-9_.[\]~-]+$`，1–65 字符                                                                              | 被拒绝内容行的 `kind`                                                |
+| `artifact_id`      | `^[A-Za-z0-9_.[\]~-]+$`，1–129 字符                                                                             | 被拒绝的附件 ID；客户端据此反查文件名、扩展名与所属轮次              |
+| `product_turn_id`  | `^[A-Za-z0-9_.[\]~-]+$`，1–65 字符                                                                              | 公开投影轮次 ID（如 `share-product-turn-1`），客户端换回本地轮次身份 |
+| `actual` / `limit` | 非负整数                                                                                                        | 超限或大小不一致时的实际值与上限                                     |
+| `next_step`        | `deselect_turn` / `adjust_selection` / `check_file` / `confirm_disclosure` / `update_client` / `retry` / `none` | 建议的下一步动作；未知值客户端忽略                                   |
+| `retryable`        | 布尔值                                                                                                          | `true` 表示原样重试可能成功；`false` 表示需先调整选择、文件或客户端  |
+
+- Hub 当前返回的规则：
+  - 准备：`artifact_count_limit`（`actual`/`limit`，`adjust_selection`，不可重试）、`unsupported_schema_version`（`update_client`，不可重试）、`payload_mismatch`（`retry`，不可重试）。
+  - 上传：`artifact_type_not_allowed`（`artifact_id`/`product_turn_id`/`field`，`deselect_turn`，不可重试）、`artifact_size_limit`（`artifact_id`/`product_turn_id`/`actual`/`limit`，`deselect_turn`，不可重试）、`artifact_total_size_limit`（`actual`/`limit`，`adjust_selection`，不可重试）、`artifact_count_limit`（`artifact_id`/`product_turn_id`/`actual`/`limit`，`adjust_selection`，不可重试）、`artifact_size_mismatch` / `artifact_upload_missing`（`artifact_id`/`actual`/`limit`，`check_file` 或 `retry`）、`artifact_sha256_mismatch`（`artifact_id`/`product_turn_id`，`check_file`，不可重试）。
+  - 确认：`disclosure_required`（`confirm_disclosure`，不可重试）、`rows_limit`（`actual`/`limit`，`adjust_selection`，不可重试）、`artifact_upload_missing`（`actual`/`limit`，`retry`，可重试）、`artifact_count_limit`（`adjust_selection`，不可重试）、`content_blocks_limit`（`actual`/`limit`，`adjust_selection`，不可重试）、`integrity_mismatch`（`retry`，不可重试）、`upload_incomplete`（`check_file`，可重试）。
+- 旧 Hub 或网关错误可能缺少 `logid`/`data`：客户端保留现有按 HTTP 状态与业务码的分类，不要求 rejection，也不因缺字段误判为服务故障。客户端遇到未知 `rule`、`next_step` 或新字段时忽略该字段并按错误码降级，不能整条信封解析失败。
+
 **附件下载与签名**
 
 - 下载地址为 `<对外地址>/api/v1/shares/<code>/artifacts/<附件ID>?exp=<毫秒时间戳>&sig=<签名>`，
   `sig` 是以 Hub 私有密钥对 `code`、附件 ID、`exp` 做 HMAC-SHA256 的 base64url；
-  密钥首次使用时随机生成并保存在数据库 `settings` 中。预览地址有效期 1 小时，导入地址与 `import_grant_expires_at` 一致。
+  密钥首次使用时随机生成并保存在数据库 `settings` 中。预览地址有效期 1 小时，导入地址与 `import_grant_expires_at` 一致（导入授权有效期也为 1 小时）。
 - 响应带精确的 `Content-Length`、与描述一致的 `Content-Type`、`X-Content-Type-Options: nosniff`、
   `Content-Security-Policy: sandbox`（阻止直接打开 HTML 附件时执行脚本）与 `Cache-Control: no-store`。
 - 签名无效、过期返回 403；分享被删除后地址随之失效（404）。
@@ -517,7 +541,10 @@ Hub 保存后的新增、修改、删除应在 30 秒内进入所有在线客户
 | 删除模型配置                                                                   | 客户端接口不再返回；重复删除 404                                     |
 | 未登记任何模型配置                                                             | 客户端接口 `presets` 为空数组                                        |
 | 上传合法插件 zip / 非法 zip                                                    | 出现在插件列表与市场清单 / 400 带原因；下架后市场清单不再包含        |
-| 无 0.6.5 时上传 Computer Use 0.6.7；同版本不同字节；非原字节 0.6.5             | 409 带原因，插件列表与包文件不变；先登记 0.6.5 后同一请求成功        |
+| 无 0.6.5 时上传 Computer Use 0.6.7 或 0.6.8；同版本不同字节；非原字节 0.6.5    | 409 带原因，插件列表与包文件不变；先登记 0.6.5 后同一请求成功        |
+| Windows x64、Electron 44.7.0 的 0.0.22 客户端                                  | 选择 0.6.7；不选择 0.6.8，响应保留 Vary                              |
+| Windows x64、Electron 44.7.0 的 0.0.23 客户端                                  | 0.6.8 未登记选 0.6.7，已登记选 0.6.8                                 |
+| 无满足门槛的现代包；缺头或畸形头；非 Win x64                                   | 0.0.18–0.0.23 回退 0.6.5；缺头回退 0.6.5；非 Win x64 不列出          |
 | 发布新版 Computer Use 时，已登记 0.6.5 的包文件损坏                            | 500 通用错误，原因写入日志；已登记版本与包文件不变                   |
 | 撤销分享 / 清理过期                                                            | 分享消失且附件目录删除 / 返回清理数量                                |
 | 经回环连接发布分享，请求带 `X-Forwarded-For: 10.9.9.9`                         | 管理接口的 `publisherIp` 是实际连接地址，转发头不生效                |
@@ -569,7 +596,7 @@ CLI 是始终可用的管理入口（不依赖 `HUB_ADMIN_TOKEN`）；网页管�
 ### 命名与内容
 
 - 包名 `tcode-hub-<版本>-<平台>.tar.gz`，平台写作 `linux-arm64` 或 `linux-amd64`，默认 `linux/arm64`；
-  旁边附 `<包名>.tar.gz.sha256`（`sha256sum -c` 兼容格式）。版本取 Hub 自身 `package.json` 的 `version`（当前版本 `0.3.2`，对应会话分享有效期与 `/shares/mine` 管理接口及数据库结构版本 15）。
+  旁边附 `<包名>.tar.gz.sha256`（`sha256sum -c` 兼容格式）。版本取 Hub 自身 `package.json` 的 `version`。当前版本 `0.3.3` 增加分享附件访问时限和分阶段错误信息，沿用 `0.3.2` 的数据库结构版本 15。升级时保留原数据目录，验证存量分享、配置及静态资源可读。
   Hub 的版本号与桌面端分别管理：Hub 的行为、接口或数据库结构变化时单独提升 Hub 版本号，不随桌面端版本联动。
   镜像带标签 `tcode-hub:<版本>`，同一个版本号不得对应内容不同的镜像：升级时 `docker load` 会让同名标签指向新镜像，
   内容变了却沿用旧版本号，会让服务器上的旧镜像与新镜像无法按版本号区分，回退时也无从指认。
@@ -786,6 +813,9 @@ Hub 是单进程，`node:sqlite` 的调用是同步的：一次耗时很长的�
   查询以 `(owner_id = ?, status = 'confirmed')` 等值匹配、`expires_at > ?` 过滤、按键集游标 `confirmed_at <= ? AND (confirmed_at < ? OR id < ?)` 按索引倒序取 `limit + 1` 行。
   `EXPLAIN QUERY PLAN` 必须命中 `SEARCH shares USING COVERING INDEX shares_owner_mine`，不得回表、不得扫描 `client_usage`、不得使用 `USE TEMP B-TREE FOR ORDER BY`。
   耗时预算：在 40 万行用量明细与 100 条大载荷分享（含 32 MB 级或大 `rows_json`）的库上，单次 `listByOwner()` 与 `GET /api/v1/shares/mine` 响应均不超过 10 ms，`listConfirmed()` 保持不超过 150 ms。
+  管理列表、`PATCH`、`revoke`、`restore` 还需投影 `artifact_url_max_ttl_seconds`：列表在取到当前页后按页内 `share_id` 执行一次
+  `SELECT DISTINCT share_id FROM share_artifacts WHERE share_id IN (...)` 批量查询附件存在性（命中 `share_artifacts(share_id, artifact_id)`
+  主键覆盖索引，不做逐条 N+1 查询），单项响应复用同一投影；不读取附件描述和文件内容，不改变列表主查询的索引与耗时预算。
 - 实测（Windows 本机，`node:sqlite`；300 台终端、40 万行 `client_usage` 与对应 `usage_daily`、100 条每条约 740 KB / 合计约 74 MB 的已确认分享，目标设备持有 50 条，库大小 186.4 MB）：
   - `EXPLAIN QUERY PLAN`（第 1 页）：`SEARCH shares USING COVERING INDEX shares_owner_mine (owner_id=? AND status=?)`；
     游标第 2 页：`SEARCH shares USING COVERING INDEX shares_owner_mine (owner_id=? AND status=? AND confirmed_at<?)`；均无 `USE TEMP B-TREE FOR ORDER BY` 或表扫描。
@@ -882,7 +912,7 @@ Hub 是单进程，`node:sqlite` 的调用是同步的：一次耗时很长的�
   迁移期间 WAL 约 148 MB；共生成 31.7 万个汇总行，与「逐条解析明细、用另一套日界实现独立累计」的结果逐行一致，`PRAGMA quick_check` 为 ok。
   汇总表以完整主键存放，三个索引各再存一份主键列，体积与汇总表接近；能合并的明细越多，汇总行越少，体积与耗时越低。
   升级前按这个数据量需要预留约 300 MB 磁盘空间（文件增量约 147 MB，WAL 峰值约 148 MB），并先备份；数据库不能降级。
-- Computer Use 兼容版本表只存已登记版本的记录，版本白名单由发布校验代码单一持有；表结构不再用 CHECK 重复枚举版本，新增版本不需要再改结构。升级迁移保留既有 0.6.5、0.6.6 记录。
+- Computer Use 兼容版本表只存已登记版本的记录，版本白名单与最低客户端/Electron 门槛由发布兼容表单一持有；表结构不再用 CHECK 重复枚举版本，新增版本不需要再改结构。升级迁移保留既有 0.6.5、0.6.6 记录。
 - 数据库结构版本 15（只追加，不改写 1–14 历史迁移）：为 `shares` 表追加 `ttl_ms INTEGER`、`source_session_id TEXT`、`revoked_at INTEGER` 三列，并创建覆盖索引 `shares_owner_mine` 以支撑 `/api/v1/shares/mine` 键集分页查询；既有历史分享的这三列保持 `NULL`，不回填。
 
 ## 持续控制、终端管理与消息推送

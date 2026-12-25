@@ -1,13 +1,13 @@
 import type { ShareArtifactRecord, ShareRecord } from "../store/shares.js";
-import { parseRequest, type ShareDeps } from "./shareDeps.js";
+import {
+  IMPORT_GRANT_TTL_MS,
+  PREVIEW_URL_TTL_MS,
+  parseRequest,
+  type ShareDeps,
+} from "./shareDeps.js";
 import { shareErrors } from "./shareErrors.js";
 import { ShareFiles } from "./shareFiles.js";
 import { continuationRequestSchema, SHARE_SCHEMA_VERSION } from "./shareWire.js";
-
-/** 预览用的附件下载地址有效期。 */
-const PREVIEW_URL_TTL_MS = 60 * 60 * 1000;
-/** 导入授权及其附件下载地址的有效期，不超过分享自身的过期时间。 */
-const IMPORT_GRANT_TTL_MS = 60 * 60 * 1000;
 
 type Purpose = "preview" | "import";
 

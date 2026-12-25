@@ -176,8 +176,8 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
     // 修复只在 TCode 适配层，原生模块字节与 0.6.6 相同；启用状态和首次安装时间必须保留。
     const assets = await importRepoModule<{
       resolveComputerUseArchive(
-        kind: "distributionRepair",
-      ): Promise<{ path: string; version: string }>;
+        kind: "distributionRepair" | "distributionProjection",
+      ): Promise<{ path: string; version: string; sha256: string }>;
     }>("scripts/source-assets.mjs");
     const repair = await assets.resolveComputerUseArchive("distributionRepair");
     const repairRecord = await publishPlugin(hub.hub, repair.path);
@@ -212,6 +212,97 @@ test("完整 Computer Use 包经隔离 Hub 发布、下载、校验、客户端�
       repairedManifest.files["runtime/helper/build/Release/ax_native.node"],
       updatedManifest.files["runtime/helper/build/Release/ax_native.node"],
       "0.6.7 不修改原生模块，字节必须与 0.6.6 相同",
+    );
+    // 0.0.23 客户端在尚未登记 0.6.8 时仍应选择已登记的最高兼容包 0.6.7。
+    process.env.TCODE_APP_VERSION = "0.0.23";
+    process.env.TCODE_HOST_ELECTRON_VERSION = "44.7.0";
+    await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
+    const beforeProjection = client
+      .loadMarketplaceManifestSync(storageRoot, "tcode-hub")
+      .plugins.find((plugin: any) => plugin.name === "computer-use");
+    assert.equal(beforeProjection.version, repair.version);
+    assert.equal(beforeProjection.source.sha256, repairRecord.sha256);
+
+    // 0.6.8 投影版：使用真实固定 ZIP 经同一隔离 Hub 发布，0.6.7 安装逐级升级。
+    const projection = await assets.resolveComputerUseArchive("distributionProjection");
+    assert.equal(projection.version, "0.6.8");
+    const projectionRecord = await publishPlugin(hub.hub, projection.path);
+    assert.equal(projectionRecord.version, projection.version);
+
+    // 同一份已登记目录按真实客户端能力头切换：0.0.18 与 0.0.22 仍取 0.6.7，0.0.23 才取 0.6.8。
+    for (const appVersion of ["0.0.18", "0.0.22"]) {
+      process.env.TCODE_APP_VERSION = appVersion;
+      process.env.TCODE_HOST_ELECTRON_VERSION = "44.7.0";
+      await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
+      const entry = client
+        .loadMarketplaceManifestSync(storageRoot, "tcode-hub")
+        .plugins.find((plugin: any) => plugin.name === "computer-use");
+      assert.equal(entry.version, repair.version, appVersion);
+      assert.equal(entry.source.sha256, repairRecord.sha256, appVersion);
+    }
+    process.env.TCODE_APP_VERSION = "0.0.23";
+    process.env.TCODE_HOST_ELECTRON_VERSION = "44.7.0";
+    await client.updateMarketplace({ marketplace: "tcode-hub", storageRoot });
+    const projectionEntry = client
+      .loadMarketplaceManifestSync(storageRoot, "tcode-hub")
+      .plugins.find((plugin: any) => plugin.name === "computer-use");
+    assert.equal(projectionEntry.version, projection.version);
+    assert.equal(projectionEntry.source.sha256, projectionRecord.sha256);
+
+    const projected = await bootstrap.updateTCodeMarketplacePlugin({
+      pluginId: "computer-use@tcode-hub",
+      pluginStorageRoot: storageRoot,
+      userConfigPath,
+      workingDirectory,
+      officialPluginRoots: [],
+    });
+    assert.equal(projected.previousVersion, repair.version);
+    assert.equal(projected.installedPlugins[0].version, projection.version);
+    assert.equal(projected.installedPlugins[0].enabled, true);
+    const projectedRecord = client.listInstalledPluginRecords(storageRoot)[0];
+    assert.equal(projectedRecord.installedAt, reinstalled.installed[0].installedAt);
+
+    const projectedDescriptor = await runtime.resolveInstalledComputerUseRuntime({
+      pluginRoot: projectedRecord.installPath,
+      platform: "win32",
+      arch: "x64",
+      electronVersion: "44.7.0",
+      clientVersion: "0.0.23",
+    });
+    assert.equal(projectedDescriptor.pluginVersion, projection.version);
+    assert.equal(projectedDescriptor.minimumClientVersion, "0.0.23");
+    assert.equal(projectedDescriptor.electronVersion, "44.7.0");
+    await assert.rejects(
+      runtime.resolveInstalledComputerUseRuntime({
+        pluginRoot: projectedRecord.installPath,
+        platform: "win32",
+        arch: "x64",
+        electronVersion: "44.7.0",
+        clientVersion: "0.0.22",
+      }),
+      (error: any) =>
+        error?.code === "client_version_unsupported" &&
+        error?.details?.pluginVersion === projection.version &&
+        error?.details?.minimumClientVersion === "0.0.23",
+    );
+    const projectedManifest = JSON.parse(
+      await readFile(join(projectedDescriptor.pluginRoot, "computer-use-runtime.json"), "utf8"),
+    );
+    assert.equal(projectedManifest.minimumClientVersion, "0.0.23");
+    assert.equal(projectedManifest.electronVersion, "44.7.0");
+    assert.equal(
+      projectedManifest.source.installerSha256,
+      "41edab524e9636451ba9db3f4d78b68d166e5602401267a14e63317f89c43e48",
+    );
+    assert.ok(projectedManifest.files["runtime/helper/dist/tcode/windows-uia-bridge.exe"]);
+    assert.equal(
+      projectedManifest.files["runtime/helper/build/Release/ax_native.node"],
+      repairedManifest.files["runtime/helper/build/Release/ax_native.node"],
+      "0.6.8 不修改原生模块，字节必须与 0.6.6、0.6.7 相同",
+    );
+    assert.equal(
+      projectedManifest.files["runtime/helper/build/Release/ax_native.node"],
+      "11f8bc9c053636fd7199a1e5802a82df652db6bf5ae232165bc530da7530b534",
     );
   } finally {
     if (previous === undefined) delete process.env.TCODE_BASE_URL;

@@ -3,6 +3,7 @@ import { AdminHttpError } from "../admin/adminError.js";
 import { registerAdminRoutes } from "../admin/adminRoutes.js";
 import type { HubContext } from "../context.js";
 import { logError } from "../logger.js";
+import { resolveShareRequestId } from "../share/shareRequestId.js";
 import { ShareError } from "../share/shareErrors.js";
 import { registerSkillRoutes } from "./skillRoutes.js";
 import { registerClientRoutes } from "./clientRoutes.js";
@@ -53,7 +54,15 @@ export function createHubApp(hub: HubContext, options: HubAppOptions = {}): Hono
 
   app.onError((error, c) => {
     if (error instanceof ShareError) {
-      return c.json(errorEnvelope(error.code, error.message), error.status);
+      const requestId = resolveShareRequestId(c);
+      c.header("x-request-id", requestId);
+      return c.json(
+        errorEnvelope(error.code, error.message, {
+          logid: requestId,
+          ...(error.rejection === undefined ? {} : { data: error.rejection }),
+        }),
+        error.status,
+      );
     }
     if (error instanceof AdminHttpError) {
       return c.json(errorEnvelope(error.status, error.message), error.status);

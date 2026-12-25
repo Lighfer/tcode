@@ -284,7 +284,8 @@ export async function publishPrepared(
 
 export interface RawResult {
   status: number;
-  body: { code: number; success: boolean; msg: string; data?: unknown };
+  headers: Headers;
+  body: { code: number; success: boolean; msg: string; logid?: string; data?: unknown };
 }
 
 /** 绕过客户端直接调用分享接口，用于构造客户端不会发出的非法请求。 */
@@ -297,9 +298,10 @@ export async function rawShareRequest(
     json?: unknown;
     form?: FormData;
     rawBody?: string;
+    headers?: Record<string, string>;
   } = {},
 ): Promise<RawResult> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...options.headers };
   if (options.token) headers.authorization = `Bearer ${options.token}`;
   if (options.json !== undefined || options.rawBody !== undefined)
     headers["content-type"] = "application/json";
@@ -313,7 +315,11 @@ export async function rawShareRequest(
       options.rawBody ??
       (options.json === undefined ? undefined : JSON.stringify(options.json)),
   });
-  return { status: response.status, body: (await response.json()) as RawResult["body"] };
+  return {
+    status: response.status,
+    headers: response.headers,
+    body: (await response.json()) as RawResult["body"],
+  };
 }
 
 export function artifactForm(

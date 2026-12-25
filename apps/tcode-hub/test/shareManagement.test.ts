@@ -348,7 +348,11 @@ describe("分享有效期与设备自助管理（/shares/mine）", () => {
 
     // 验证 EXPLAIN QUERY PLAN 命中覆盖索引 shares_owner_mine，无回表、无临时排序。
     const spy = spyOnStatements(testHub!.hub.db);
-    const spiedApp = createHubApp({ ...testHub!.hub, shares: new ShareStore(spy.db) });
+    const spiedApp = createHubApp({
+      ...testHub!.hub,
+      db: spy.db,
+      shares: new ShareStore(spy.db),
+    });
 
     const page1Http = await spiedApp.request("http://hub.test/api/v1/shares/mine?limit=2", {
       headers: { authorization: `Bearer ${owner}` },
@@ -370,12 +374,23 @@ describe("分享有效期与设备自助管理（/shares/mine）", () => {
     assert.equal(page2.next_cursor, undefined);
     assert.equal("next_cursor" in (page2Json.data as Record<string, unknown>), false);
 
-    // 检查两条查询语句都命中 COVERING INDEX shares_owner_mine 且无 USE TEMP B-TREE。
-    assert.equal(spy.statements.length, 2);
-    for (const stmt of spy.statements) {
+    // 每页两次查询：列表命中 COVERING INDEX shares_owner_mine，附件存在性批量查询命中主键索引。
+    const listStatements = spy.statements.filter((stmt) => stmt.sql.includes("FROM shares"));
+    const artifactStatements = spy.statements.filter((stmt) =>
+      stmt.sql.includes("FROM share_artifacts"),
+    );
+    assert.equal(listStatements.length, 2);
+    assert.equal(artifactStatements.length, 2);
+    for (const stmt of listStatements) {
       const plan = queryPlanLines(testHub!.hub.db, stmt);
       assert.equal(plan.length, 1, plan.join("\n"));
       assert.match(plan[0]!, /^SEARCH shares USING COVERING INDEX shares_owner_mine/u);
+      assert.ok(plan.every((line) => !/USE TEMP B-TREE/u.test(line)));
+    }
+    for (const stmt of artifactStatements) {
+      const plan = queryPlanLines(testHub!.hub.db, stmt);
+      assert.equal(plan.length, 1, plan.join("\n"));
+      assert.match(plan[0]!, /^SEARCH share_artifacts USING COVERING INDEX/u);
       assert.ok(plan.every((line) => !/USE TEMP B-TREE/u.test(line)));
     }
 

@@ -16,7 +16,14 @@ export function validateShareContentBlocks(
 ): void {
   if (blocks === undefined) return;
   if (blocks.length > SHARE_CONTENT_LIMITS.blocks) {
-    throw shareErrors.limitExceeded("分享快照数量超过上限");
+    throw shareErrors.limitExceeded("分享快照数量超过上限", {
+      rule: "content_blocks_limit",
+      field: "projection.content_blocks",
+      actual: blocks.length,
+      limit: SHARE_CONTENT_LIMITS.blocks,
+      next_step: "adjust_selection",
+      retryable: false,
+    });
   }
   const rowById = new Map(
     rows.flatMap((row) => {
@@ -29,7 +36,15 @@ export function validateShareContentBlocks(
   const ids = new Set<string>();
   for (const raw of blocks) {
     const parsed = conversationShareContentBlockSchema.safeParse(raw);
-    if (!parsed.success) throw shareErrors.invalidRequest("分享快照结构或版本无效");
+    if (!parsed.success) {
+      throw shareErrors.invalidRequest("分享快照结构或版本无效", {
+        rule: "field_invalid",
+        field: "projection.content_blocks",
+        row_index: blocks.indexOf(raw),
+        next_step: "none",
+        retryable: false,
+      });
+    }
     const block = parsed.data;
     const fallback = rowById.get(block.fallback_row_id);
     const expectedKind = block.type === "workflow" ? "assistantText" : "toolCall";
@@ -38,7 +53,12 @@ export function validateShareContentBlocks(
       fallback?.kind !== expectedKind ||
       fallback.productTurnId !== block.product_turn_id
     ) {
-      throw shareErrors.invalidRequest("分享快照标识重复或正文落点无效");
+      throw shareErrors.invalidRequest("分享快照标识重复或正文落点无效", {
+        rule: ids.has(block.id) ? "duplicate" : "field_invalid",
+        field: "projection.content_blocks",
+        next_step: "none",
+        retryable: false,
+      });
     }
     ids.add(block.id);
     // 文件和图片必须来自同一分享、同一轮次的已上传附件，不能引用其它分享的资源。
@@ -58,7 +78,13 @@ export function validateShareContentBlocks(
         (id) => artifactById.get(id)?.producer_product_turn_id !== block.product_turn_id,
       )
     ) {
-      throw shareErrors.uploadIncomplete("分享快照引用的附件不完整或轮次不一致");
+      throw shareErrors.uploadIncomplete("分享快照引用的附件不完整或轮次不一致", {
+        rule: "artifact_manifest",
+        field: "projection.content_blocks",
+        product_turn_id: block.product_turn_id,
+        next_step: "check_file",
+        retryable: false,
+      });
     }
   }
 }

@@ -75,6 +75,14 @@ export function assertTtlWithinBounds(ttlMs: number | undefined, limits: ShareLi
   if (ttlMs < limits.minTtlMs || ttlMs > limits.maxTtlMs) {
     throw shareErrors.invalidRequest(
       `ttl_ms 必须在 ${limits.minTtlMs} 到 ${limits.maxTtlMs} 毫秒之间，当前值: ${ttlMs}`,
+      {
+        rule: "invalid_ttl",
+        field: "ttl_ms",
+        actual: ttlMs,
+        limit: ttlMs < limits.minTtlMs ? limits.minTtlMs : limits.maxTtlMs,
+        next_step: "adjust_selection",
+        retryable: false,
+      },
     );
   }
 }

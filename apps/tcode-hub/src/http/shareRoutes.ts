@@ -10,6 +10,7 @@ import { shareErrors } from "../share/shareErrors.js";
 import { resolveOwnerId } from "../share/shareIdentity.js";
 import { ShareManager } from "../share/shareManager.js";
 import { SharePublisher } from "../share/sharePublisher.js";
+import { resolveShareRequestId } from "../share/shareRequestId.js";
 import { ShareViewer } from "../share/shareViewer.js";
 import type { ArtifactDescriptor } from "../share/shareWire.js";
 import { okEnvelope, errorEnvelope } from "./envelope.js";
@@ -56,6 +57,7 @@ function contentDisposition(displayName: string): string {
 export function registerShareRoutes(app: Hono, hub: HubContext): void {
   const deps: ShareDeps = {
     limits: hub.config.share,
+    db: hub.db,
     store: hub.shares,
     files: hub.shareFiles,
     signer: ArtifactUrlSigner.fromSettings(hub.settings),
@@ -73,7 +75,21 @@ export function registerShareRoutes(app: Hono, hub: HubContext): void {
   const optionalOwner = (c: Context): string | null =>
     resolveOwnerId(c.req.header("authorization"));
   const limitBody = (maxSize: number) =>
-    bodyLimit({ maxSize, onError: (c) => c.json(errorEnvelope(3209, "请求体超过上限"), 413) });
+    bodyLimit({
+      maxSize,
+      onError: (c) => {
+        const requestId = resolveShareRequestId(c);
+        c.header("x-request-id", requestId);
+        return c.json(errorEnvelope(3209, "请求体超过上限", { logid: requestId }), 413);
+      },
+    });
+
+  app.use(`${SHARES_PREFIX}/*`, async (c, next) => {
+    const requestId = resolveShareRequestId(c);
+    c.header("x-request-id", requestId);
+    await next();
+    c.header("x-request-id", requestId);
+  });
 
   app.get(`${SHARES_PREFIX}/capabilities`, (c) => {
     requireOwner(c);

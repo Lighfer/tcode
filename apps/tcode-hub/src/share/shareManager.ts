@@ -1,5 +1,15 @@
-import type { ShareManagedCursor, ShareSummaryFields } from "../store/shares.js";
-import { managedShareData, parseRequest, type ShareDeps } from "./shareDeps.js";
+import type {
+  ShareManagedCursor,
+  ShareManagedSummary,
+  ShareSummaryFields,
+} from "../store/shares.js";
+import {
+  artifactUrlMaxTtlSeconds,
+  managedShareData,
+  parseRequest,
+  shareIdsWithArtifacts,
+  type ShareDeps,
+} from "./shareDeps.js";
 import { shareErrors } from "./shareErrors.js";
 import { discardShare } from "./shareLifecycle.js";
 import { assertTtlWithinBounds, managedUpdateRequestSchema } from "./shareWire.js";
@@ -74,7 +84,11 @@ export class ShareManager {
     });
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
-    const items = page.map((share) => managedShareData(share, origin));
+    const withArtifacts = shareIdsWithArtifacts(
+      this.deps.db,
+      page.map((share) => share.id),
+    );
+    const items = page.map((share) => this.managedView(share, origin, withArtifacts.has(share.id)));
     if (!hasMore) return { items };
     const last = page.at(-1)!;
     return {
@@ -95,7 +109,7 @@ export class ShareManager {
     });
     const updated = this.deps.store.findSummaryById(shareId);
     if (!updated) throw shareErrors.notFound();
-    return managedShareData(updated, origin);
+    return this.managedView(updated, origin);
   }
 
   revokeMine(ownerId: string, shareId: string, origin: string) {
@@ -104,7 +118,7 @@ export class ShareManager {
     this.deps.store.revoke(shareId, ownerId, now);
     const updated = this.deps.store.findSummaryById(shareId);
     if (!updated) throw shareErrors.notFound();
-    return managedShareData(updated, origin);
+    return this.managedView(updated, origin);
   }
 
   restoreMine(ownerId: string, shareId: string, origin: string) {
@@ -113,7 +127,7 @@ export class ShareManager {
     this.deps.store.restore(shareId, ownerId);
     const updated = this.deps.store.findSummaryById(shareId);
     if (!updated) throw shareErrors.notFound();
-    return managedShareData(updated, origin);
+    return this.managedView(updated, origin);
   }
 
   async deleteMine(ownerId: string, shareId: string): Promise<null> {
@@ -130,5 +144,20 @@ export class ShareManager {
     }
     if (share.expiresAt <= now) throw shareErrors.expired();
     return share;
+  }
+
+  private managedView(
+    share: ShareManagedSummary | ShareSummaryFields,
+    origin: string,
+    hasArtifacts = shareIdsWithArtifacts(this.deps.db, [share.id]).has(share.id),
+  ) {
+    return managedShareData(share, origin, {
+      artifactUrlMaxTtlSeconds: artifactUrlMaxTtlSeconds({
+        expiresAt: share.expiresAt,
+        now: this.deps.now(),
+        hasArtifacts,
+        revoked: share.revokedAt !== null,
+      }),
+    });
   }
 }

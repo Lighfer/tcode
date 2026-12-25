@@ -6,6 +6,19 @@ export function okEnvelope<T>(data: T): { code: 0; success: true; msg: "ok"; dat
 export function errorEnvelope(
   code: number,
   msg: string,
-): { code: number; success: false; msg: string } {
-  return { code, success: false, msg };
+  options: { logid?: string; data?: unknown } = {},
+): {
+  code: number;
+  success: false;
+  msg: string;
+  logid?: string;
+  data?: unknown;
+} {
+  return {
+    code,
+    success: false,
+    msg,
+    ...(options.logid === undefined ? {} : { logid: options.logid }),
+    ...(options.data === undefined ? {} : { data: options.data }),
+  };
 }

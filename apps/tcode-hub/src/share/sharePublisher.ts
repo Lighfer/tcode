@@ -45,10 +45,24 @@ export class SharePublisher {
     const { limits, store } = this.deps;
     const request = parseRequest(preparationRequestSchema, body, "发布准备请求");
     if (request.schema_version > SHARE_SCHEMA_VERSION) {
-      throw shareErrors.invalidRequest("schema_version 高于 Hub 支持的版本");
+      throw shareErrors.invalidRequest("schema_version 高于 Hub 支持的版本", {
+        rule: "unsupported_schema_version",
+        field: "schema_version",
+        actual: request.schema_version,
+        limit: SHARE_SCHEMA_VERSION,
+        next_step: "update_client",
+        retryable: false,
+      });
     }
     if (request.artifact_count > limits.maxArtifactCount) {
-      throw shareErrors.limitExceeded(`附件数量超过上限 ${limits.maxArtifactCount}`);
+      throw shareErrors.limitExceeded(`附件数量超过上限 ${limits.maxArtifactCount}`, {
+        rule: "artifact_count_limit",
+        field: "artifact_count",
+        actual: request.artifact_count,
+        limit: limits.maxArtifactCount,
+        next_step: "adjust_selection",
+        retryable: false,
+      });
     }
     assertTtlWithinBounds(request.ttl_ms, limits);
 
@@ -62,7 +76,14 @@ export class SharePublisher {
         existing.artifactCount === request.artifact_count &&
         existing.ttlMs === (request.ttl_ms ?? null) &&
         existing.sourceSessionId === (request.source_session_id ?? null);
-      if (!replayed) throw shareErrors.payloadMismatch("同一 client_request_id 的请求内容不一致");
+      if (!replayed) {
+        throw shareErrors.payloadMismatch("同一 client_request_id 的请求内容不一致", {
+          rule: "payload_mismatch",
+          field: "client_request_id",
+          next_step: "none",
+          retryable: false,
+        });
+      }
       // 已撤销分享的旧幂等键直接返回 3218，提示客户端重置 attempt 后重新发起。
       if (existing.revokedAt !== null) throw shareErrors.revoked();
       return this.preparationData(existing, origin);
@@ -99,39 +120,102 @@ export class SharePublisher {
       throw shareErrors.revoked();
     }
     if (preparation.status !== "preparing") {
-      throw shareErrors.invalidRequest("分享已确认，不能再上传附件");
+      throw shareErrors.invalidRequest("分享已确认，不能再上传附件", {
+        rule: "preparation_state_invalid",
+        field: "preparation_id",
+        next_step: "none",
+        retryable: false,
+      });
     }
     const descriptor = this.parseDescriptor(form.descriptor);
     const { artifact_id: artifactId } = descriptor;
     if (!isArtifactAllowed(descriptor.artifact_type, descriptor.extension, descriptor.mime_type)) {
       throw shareErrors.artifactNotAllowed(
         `不支持的附件类型: ${descriptor.artifact_type}/${descriptor.extension}`,
+        {
+          rule: "artifact_type_not_allowed",
+          field: "artifact_type",
+          artifact_id: artifactId,
+          product_turn_id: descriptor.producer_product_turn_id,
+          next_step: "deselect_turn",
+          retryable: false,
+        },
       );
     }
     if (descriptor.size_bytes > limits.maxArtifactBytes) {
-      throw shareErrors.limitExceeded(`单个附件超过上限 ${limits.maxArtifactBytes} 字节`);
+      throw shareErrors.limitExceeded(`单个附件超过上限 ${limits.maxArtifactBytes} 字节`, {
+        rule: "artifact_size_limit",
+        artifact_id: artifactId,
+        product_turn_id: descriptor.producer_product_turn_id,
+        actual: descriptor.size_bytes,
+        limit: limits.maxArtifactBytes,
+        next_step: "deselect_turn",
+        retryable: false,
+      });
     }
     const uploaded = store.listArtifacts(preparation.id);
     if (
       uploaded.length >= preparation.artifactCount &&
       !uploaded.some((artifact) => artifact.artifactId === artifactId)
     ) {
-      throw shareErrors.invalidRequest("附件数量超过准备时声明的数量");
+      throw shareErrors.invalidRequest("附件数量超过准备时声明的数量", {
+        rule: "artifact_count_limit",
+        artifact_id: artifactId,
+        product_turn_id: descriptor.producer_product_turn_id,
+        actual: uploaded.length + 1,
+        limit: preparation.artifactCount,
+        next_step: "adjust_selection",
+        retryable: false,
+      });
     }
     if (
       store.sumArtifactBytes(preparation.id, artifactId) + descriptor.size_bytes >
       limits.maxTotalArtifactBytes
     ) {
-      throw shareErrors.limitExceeded(`附件总大小超过上限 ${limits.maxTotalArtifactBytes} 字节`);
+      throw shareErrors.limitExceeded(`附件总大小超过上限 ${limits.maxTotalArtifactBytes} 字节`, {
+        rule: "artifact_total_size_limit",
+        artifact_id: artifactId,
+        actual: store.sumArtifactBytes(preparation.id, artifactId) + descriptor.size_bytes,
+        limit: limits.maxTotalArtifactBytes,
+        next_step: "adjust_selection",
+        retryable: false,
+      });
     }
 
     const { file } = form;
-    if (!(file instanceof File) || file.size !== descriptor.size_bytes) {
-      throw shareErrors.uploadIncomplete("附件内容大小与描述不一致");
+    if (!(file instanceof File)) {
+      throw shareErrors.uploadIncomplete("附件内容大小与描述不一致", {
+        rule: "artifact_upload_missing",
+        field: "file",
+        artifact_id: artifactId,
+        product_turn_id: descriptor.producer_product_turn_id,
+        limit: descriptor.size_bytes,
+        next_step: "retry",
+        retryable: true,
+      });
+    }
+    if (file.size !== descriptor.size_bytes) {
+      throw shareErrors.uploadIncomplete("附件内容大小与描述不一致", {
+        rule: "artifact_size_mismatch",
+        field: "file",
+        artifact_id: artifactId,
+        product_turn_id: descriptor.producer_product_turn_id,
+        actual: file.size,
+        limit: descriptor.size_bytes,
+        next_step: "check_file",
+        retryable: true,
+      });
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (sha256Hex(bytes) !== descriptor.sha256) {
-      throw shareErrors.uploadIncomplete("附件内容摘要与描述不一致");
+      throw shareErrors.uploadIncomplete("附件内容摘要与描述不一致", {
+        rule: "artifact_sha256_mismatch",
+        field: "sha256",
+        artifact_id: artifactId,
+        product_turn_id: descriptor.producer_product_turn_id,
+        next_step: "check_file",
+        retryable: true,
+      });
     }
     await files.write(preparation.id, artifactId, bytes);
     store.upsertArtifact(preparation.id, {
@@ -159,13 +243,28 @@ export class SharePublisher {
     if (!disclosureSchema.safeParse(disclosure).success) throw shareErrors.disclosureRequired();
     const rows = (body as { projection: { rows: unknown[] } }).projection.rows;
     if (rows.length > limits.maxRows) {
-      throw shareErrors.limitExceeded(`rows 数量超过上限 ${limits.maxRows}`);
+      throw shareErrors.limitExceeded(`rows 数量超过上限 ${limits.maxRows}`, {
+        rule: "rows_limit",
+        field: "projection.rows",
+        actual: rows.length,
+        limit: limits.maxRows,
+        next_step: "adjust_selection",
+        retryable: false,
+      });
     }
 
     const artifacts = store.listArtifacts(preparation.id);
     if (artifacts.length !== preparation.artifactCount) {
       throw shareErrors.uploadIncomplete(
         `已上传 ${artifacts.length} 个附件，准备时声明了 ${preparation.artifactCount} 个`,
+        {
+          rule: "artifact_upload_missing",
+          field: "artifact_count",
+          actual: artifacts.length,
+          limit: preparation.artifactCount,
+          next_step: "retry",
+          retryable: true,
+        },
       );
     }
     // 先校验公开结构与附件归属，再对原始请求验证摘要，不能靠删字段通过校验。
@@ -221,23 +320,47 @@ export class SharePublisher {
         artifactSet: sha256CanonicalJson(sortedDescriptors),
       };
     } catch {
-      throw shareErrors.payloadMismatch("确认请求包含无法规范化的内容");
+      throw shareErrors.payloadMismatch("确认请求包含无法规范化的内容", {
+        rule: "integrity_compute_failed",
+        next_step: "none",
+        retryable: false,
+      });
     }
     if (
       input.contentBlocks === undefined
         ? input.declared.content_blocks_sha256 !== undefined
         : sha256CanonicalJson(input.contentBlocks) !== input.declared.content_blocks_sha256
     ) {
-      throw shareErrors.payloadMismatch("工作流或工具快照与声明的摘要不一致");
+      throw shareErrors.payloadMismatch("工作流或工具快照与声明的摘要不一致", {
+        rule: "integrity_mismatch",
+        field: "integrity.content_blocks_sha256",
+        next_step: "retry",
+        retryable: false,
+      });
     }
     if (actual.payload !== input.expectedPayloadSha256) {
-      throw shareErrors.payloadMismatch("确认请求体与准备时声明的 payload_sha256 不一致");
+      throw shareErrors.payloadMismatch("确认请求体与准备时声明的 payload_sha256 不一致", {
+        rule: "integrity_mismatch",
+        field: "payload_sha256",
+        next_step: "retry",
+        retryable: false,
+      });
     }
     if (actual.projection !== input.declared.projection_sha256) {
-      throw shareErrors.payloadMismatch("投影内容与声明的 projection_sha256 不一致");
+      throw shareErrors.payloadMismatch("投影内容与声明的 projection_sha256 不一致", {
+        rule: "integrity_mismatch",
+        field: "integrity.projection_sha256",
+        next_step: "retry",
+        retryable: false,
+      });
     }
     if (actual.artifactSet !== input.declared.artifact_set_sha256) {
-      throw shareErrors.payloadMismatch("附件集合与声明的 artifact_set_sha256 不一致");
+      throw shareErrors.payloadMismatch("附件集合与声明的 artifact_set_sha256 不一致", {
+        rule: "integrity_mismatch",
+        field: "integrity.artifact_set_sha256",
+        next_step: "retry",
+        retryable: false,
+      });
     }
   }
 

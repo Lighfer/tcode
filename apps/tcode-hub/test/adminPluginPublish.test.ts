@@ -8,7 +8,11 @@ import { importRepoModule } from "./repoModules.js";
 import { pluginArchiveFile } from "../src/marketplace/pluginPublisher.js";
 import { buildZip } from "./zipFixtures.js";
 
-type ArchiveKind = "distribution" | "distributionNext" | "distributionRepair";
+type ArchiveKind =
+  | "distribution"
+  | "distributionNext"
+  | "distributionRepair"
+  | "distributionProjection";
 
 interface FixedArchive {
   version: string;
@@ -22,7 +26,7 @@ interface PluginView {
   sha256: string;
 }
 
-/** 固定分发基线：0.6.5 原字节、0.6.6、0.6.7，均为 Git 内经清单校验的真实 ZIP。 */
+/** 固定分发基线：0.6.5 原字节、0.6.6、0.6.7、0.6.8，均为 Git 内经清单校验的真实 ZIP。 */
 async function loadFixedArchive(kind: ArchiveKind): Promise<FixedArchive> {
   const assets = await importRepoModule<{
     resolveComputerUseArchive(
@@ -55,17 +59,26 @@ function withZipComment(zip: Buffer, comment: string): Buffer {
 }
 
 describe("管理接口发布插件的失败状态码", () => {
-  let archives: Record<"0.6.5" | "0.6.6" | "0.6.7", FixedArchive>;
+  let archives: Record<"0.6.5" | "0.6.6" | "0.6.7" | "0.6.8", FixedArchive>;
   let testHub: TestHub;
 
   before(async () => {
-    const [baseline, next, repair] = await Promise.all([
+    const [baseline, next, repair, projection] = await Promise.all([
       loadFixedArchive("distribution"),
       loadFixedArchive("distributionNext"),
       loadFixedArchive("distributionRepair"),
+      loadFixedArchive("distributionProjection"),
     ]);
-    assert.deepEqual([baseline.version, next.version, repair.version], ["0.6.5", "0.6.6", "0.6.7"]);
-    archives = { "0.6.5": baseline, "0.6.6": next, "0.6.7": repair };
+    assert.deepEqual(
+      [baseline.version, next.version, repair.version, projection.version],
+      ["0.6.5", "0.6.6", "0.6.7", "0.6.8"],
+    );
+    archives = {
+      "0.6.5": baseline,
+      "0.6.6": next,
+      "0.6.7": repair,
+      "0.6.8": projection,
+    };
   });
 
   beforeEach(async () => {
@@ -130,6 +143,72 @@ describe("管理接口发布插件的失败状态码", () => {
     );
   });
 
+  it("登记 0.6.5 之前发布 0.6.8 返回 409，登记后保留四份真实兼容包与原字节", async () => {
+    const rejected = await upload(archives["0.6.8"].bytes);
+
+    assert.equal(rejected.status, 409);
+    assert.equal(rejected.body.code, 409);
+    assert.equal(rejected.body.success, false);
+    assert.equal(rejected.body.msg, "发布 Computer Use 0.6.8 前必须先登记完整原字节 0.6.5");
+    assert.deepEqual(await listPlugins(), []);
+    assert.deepEqual(await storedArchives(), []);
+
+    for (const version of ["0.6.5", "0.6.6", "0.6.7", "0.6.8"] as const) {
+      const accepted = await upload(archives[version].bytes);
+      assert.equal(accepted.status, 200, version);
+      assert.equal(accepted.body.data.plugin.version, version);
+    }
+
+    assert.deepEqual(
+      (await listPlugins()).map((plugin) => [plugin.name, plugin.version, plugin.sha256]),
+      [["computer-use", "0.6.8", archives["0.6.8"].sha256]],
+    );
+    assert.deepEqual(
+      await storedArchives(),
+      Object.values(archives)
+        .map((archive) => `${archive.sha256}.zip`)
+        .sort(),
+    );
+    for (const version of ["0.6.5", "0.6.6", "0.6.7", "0.6.8"] as const) {
+      const archive = archives[version];
+      assert.deepEqual(
+        await readFile(
+          pluginArchiveFile(testHub.hub.paths.pluginsDir, "computer-use", archive.sha256),
+        ),
+        archive.bytes,
+        version,
+      );
+      const download = await testHub.app.request(
+        `/marketplace/plugins/computer-use/${archive.sha256}.zip`,
+      );
+      assert.equal(download.status, 200, version);
+      assert.deepEqual(Buffer.from(await download.arrayBuffer()), archive.bytes, version);
+    }
+    const compatibilityRows = testHub.hub.db
+      .prepare("SELECT version, compatibility_json FROM computer_use_versions ORDER BY version")
+      .all() as Array<{ version: string; compatibility_json: string }>;
+    assert.deepEqual(
+      compatibilityRows.map((row) => row.version),
+      ["0.6.5", "0.6.6", "0.6.7", "0.6.8"],
+    );
+    const expectedMinimum: Record<string, string> = {
+      "0.6.5": "0.0.11",
+      "0.6.6": "0.0.18",
+      "0.6.7": "0.0.18",
+      "0.6.8": "0.0.23",
+    };
+    for (const row of compatibilityRows) {
+      const compatibility = JSON.parse(row.compatibility_json) as {
+        minimumClientVersion: string;
+        electronVersion: string;
+        runtimeFingerprint: string;
+      };
+      assert.equal(compatibility.minimumClientVersion, expectedMinimum[row.version]);
+      assert.equal(compatibility.electronVersion, row.version === "0.6.5" ? "41.0.3" : "44.7.0");
+      assert.match(compatibility.runtimeFingerprint, /^[a-f0-9]{64}$/u);
+    }
+  });
+
   it("非原字节的 0.6.5 与同版本不同字节都返回 409，已登记的版本与包文件不变", async () => {
     const rebuiltBaseline = await upload(withZipComment(archives["0.6.5"].bytes, "重新打包"));
     assert.equal(rebuiltBaseline.status, 409);
@@ -163,6 +242,75 @@ describe("管理接口发布插件的失败状态码", () => {
       ),
       archives["0.6.6"].bytes,
     );
+
+    assert.equal((await upload(archives["0.6.7"].bytes)).status, 200);
+    assert.equal((await upload(archives["0.6.8"].bytes)).status, 200);
+    const rebuiltProjection = await upload(withZipComment(archives["0.6.8"].bytes, "重新打包"));
+    assert.equal(rebuiltProjection.status, 409);
+    assert.equal(rebuiltProjection.body.code, 409);
+    assert.equal(rebuiltProjection.body.success, false);
+    assert.equal(rebuiltProjection.body.msg, "Computer Use 同版本不同字节不能替换已登记分发包");
+    assert.deepEqual(
+      (await listPlugins()).map((plugin) => [plugin.name, plugin.version, plugin.sha256]),
+      [["computer-use", "0.6.8", archives["0.6.8"].sha256]],
+    );
+    assert.deepEqual(
+      await storedArchives(),
+      Object.values(archives)
+        .map((archive) => `${archive.sha256}.zip`)
+        .sort(),
+    );
+    assert.deepEqual(
+      await readFile(
+        pluginArchiveFile(testHub.hub.paths.pluginsDir, "computer-use", archives["0.6.8"].sha256),
+      ),
+      archives["0.6.8"].bytes,
+    );
+  });
+
+  it("市场清单按能力头切换 0.0.22 与 0.0.23 选包，并保留 Vary", async () => {
+    for (const version of ["0.6.5", "0.6.6", "0.6.7", "0.6.8"] as const) {
+      assert.equal((await upload(archives[version].bytes)).status, 200);
+    }
+
+    const selected = async (header?: string) => {
+      const response = await testHub.app.request("http://hub.test/marketplace/marketplace.json", {
+        headers: header === undefined ? {} : { "X-TCode-Plugin-Runtime": header },
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-cache");
+      assert.equal(response.headers.get("vary"), "X-TCode-Plugin-Runtime");
+      const manifest = (await response.json()) as {
+        plugins: Array<{ name: string; version: string; source: { sha256: string } }>;
+      };
+      return manifest.plugins.find((plugin) => plugin.name === "computer-use");
+    };
+    const capability = (appVersion: string, overrides: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        appVersion,
+        electronVersion: "44.7.0",
+        platform: "win32",
+        arch: "x64",
+        ...overrides,
+      });
+
+    const oldModern = await selected(capability("0.0.22"));
+    assert.equal(oldModern?.version, "0.6.7");
+    assert.equal(oldModern?.source.sha256, archives["0.6.7"].sha256);
+
+    const newModern = await selected(capability("0.0.23"));
+    assert.equal(newModern?.version, "0.6.8");
+    assert.equal(newModern?.source.sha256, archives["0.6.8"].sha256);
+
+    const legacy = await selected();
+    assert.equal(legacy?.version, "0.6.5");
+    assert.equal(legacy?.source.sha256, archives["0.6.5"].sha256);
+
+    assert.equal(await selected(capability("0.0.22", { platform: "darwin" })), undefined);
+    // 用 HTTP 可承载的截断 JSON，确保请求真的到达 Hub 的能力解析分支。
+    const malformed = await selected('{"appVersion":"0.0.23"');
+    assert.equal(malformed?.version, "0.6.5");
+    assert.equal(malformed?.source.sha256, archives["0.6.5"].sha256);
   });
 
   it("已登记的 0.6.5 包文件损坏属于 Hub 数据故障，返回通用 500 并把原因写入日志", async () => {

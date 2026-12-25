@@ -243,8 +243,18 @@ describe("分享生命周期：下载签名、过期清理、撤销与运维命�
 
   it("接口成功信封与错误信封结构稳定，未知分享码返回 3211", async () => {
     const result = await rawShareRequest(origin, "/shares/no-such-code/preview");
-    assert.deepEqual(result.body, { code: 3211, success: false, msg: result.body.msg });
     assert.equal(result.status, 404);
+    const requestId = result.headers.get("x-request-id");
+    assert.match(
+      requestId ?? "",
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu,
+    );
+    assert.deepEqual(result.body, {
+      code: 3211,
+      success: false,
+      msg: result.body.msg,
+      logid: requestId,
+    });
   });
 
   it("管理命令 share list / revoke / gc", async () => {

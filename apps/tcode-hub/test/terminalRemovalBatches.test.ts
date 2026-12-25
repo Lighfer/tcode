@@ -306,14 +306,16 @@ describe("终端删除：用量明细分批删除", () => {
     assert.deepEqual(batch.params, [removed.id, USAGE_DELETE_BATCH_ROWS]);
     assert.equal(batch.changes, 2);
     const plan = queryPlanLines(testHub.hub.db, batch);
-    assert.equal(plan.length, 3, plan.join("\n"));
+    // 较新的 SQLite 会在子查询上追加 Bloom Filter，不影响主键与覆盖索引选择。
+    const indexPlan = plan.filter((line) => !line.startsWith("CREATE BLOOM FILTER"));
+    assert.equal(indexPlan.length, 3, plan.join("\n"));
     assert.match(
-      plan[0]!,
+      indexPlan[0]!,
       /^SEARCH usage_daily USING PRIMARY KEY \(day=\? AND terminal_id=\? AND platform=\? AND app_version=\? AND provider_id=\? AND model_id=\?\)$/u,
     );
-    assert.match(plan[1]!, /^LIST SUBQUERY \d+$/u);
+    assert.match(indexPlan[1]!, /^LIST SUBQUERY \d+$/u);
     assert.match(
-      plan[2]!,
+      indexPlan[2]!,
       /^SEARCH usage_daily USING COVERING INDEX usage_daily_terminal \(terminal_id=\?\)$/u,
     );
     assert.equal(testHub.hub.db.prepare("PRAGMA foreign_key_check").all().length, 0);
