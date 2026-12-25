@@ -7,6 +7,51 @@ export const ORIGINAL_SDK_SHA256 =
 /** 原版 SDK 本地参数校验的抛出点个数（元素索引、坐标、目标类型、鼠标键、按键、滚动方向、文本类型）。 */
 const LOCAL_VALIDATION_THROW_COUNT = 10;
 
+// 来自 ZCode 4.2.0 的 computer-use-client.mjs。显示选项只影响宿主输出，
+// 调用方仍能拿到原始结果，内部观察也必须保留宿主使用的结构化字段。
+const PROJECT_TO_HOST_SOURCE = `/**
+ * 截图与帧引用相邻，紧随其后的元数据必须来自本次观察。
+ * 静默观察不输出媒体和元数据文本，失败仍保留工具的错误说明。
+ */
+function projectToHost(globals, result, options) {
+  const sink = globals.nodeRepl?.emitStructuredResult;
+  if (typeof sink !== "function" || !result || !Array.isArray(result.content)) return;
+  const raw = result.structuredContent;
+  const structured = raw && typeof raw === "object" ? forDisplay(raw) : undefined;
+  // 元数据曾只留在结构化字段，模型读取 content 时也需要它，并保持与本次截图一致。
+  const metadataContent =
+    options?.emit !== false && structured
+      ? [{ type: "text", text: JSON.stringify(structured) }]
+      : [];
+  const media =
+    options?.emit === false
+      ? []
+      : result.content.filter(
+          (block) =>
+            block?.type === "image" || (block?.type === "text" && isFrameAuthorityText(block.text)),
+        );
+  if (media.length > 0) {
+    const { structuredContent: _raw, ...rest } = result;
+    sink({
+      ...rest,
+      content: [...media, ...metadataContent],
+      ...(structured ? { structuredContent: structured } : {}),
+    });
+    return;
+  }
+  if (result.isError === true) {
+    sink(result);
+    return;
+  }
+  const meta = result._meta && typeof result._meta === "object" ? result._meta : undefined;
+  if (!meta && !structured) return;
+  sink({
+    content: metadataContent,
+    ...(structured ? { structuredContent: structured } : {}),
+    ...(meta ? { _meta: meta } : {}),
+  });
+}`;
+
 /**
  * 失败归类函数的源码，原样插入 SDK。
  *
@@ -69,6 +114,65 @@ export function adaptComputerUseSdk(source) {
     "桥接 Symbol",
     'Symbol.for("zcode.node-repl.computer-use-bridge")',
     'Symbol.for("tcode.node-repl.computer-use-bridge")',
+  );
+  replaceOnce(
+    "宿主不可用提示",
+    "Computer Use runtime bridge is unavailable. Use Computer Use from a ZCode desktop or shared-host session.",
+    "电脑控制运行时不可用。请从 TCode 桌面端或共享宿主会话使用电脑控制。",
+  );
+
+  // 原版输入已按 SHA-256 锁定。整体替换投影函数，避免多处零散改动留下两套展示规则。
+  const projection = adapted.match(/\/\*\*\r?\n \* 图片与 frame authority [\s\S]*?^\}/mu)?.[0];
+  if (!projection) throw new Error("Computer Use SDK 缺少原版结果投影函数");
+  replaceOnce("观察结果投影", projection, PROJECT_TO_HOST_SOURCE);
+  replaceOnce(
+    "观察传递显示选项",
+    'const result = await call("get_app_state", args);',
+    'const result = await call("get_app_state", args, options);',
+  );
+  replaceOnce(
+    "调用接收显示选项",
+    "const call = async (methodName, args) => {",
+    "const call = async (methodName, args, options) => {",
+  );
+  replaceOnce(
+    "宿主接收显示选项",
+    "projectToHost(globals, result);",
+    "projectToHost(globals, result, options);",
+  );
+  replaceOnce(
+    "绑定说明",
+    "绑定即观察：返回前展示该 app 的**全量** AX 树。",
+    "绑定只解析身份，元素表留给 SDK，结果不展示给模型。",
+  );
+  for (const indent of ["    ", "        "]) {
+    replaceOnce(
+      "绑定及备用应用引用的静默观察",
+      `tree_shown_to_model: false,\n${indent}});`,
+      `tree_shown_to_model: false,\n${indent}}, { emit: false });`,
+    );
+  }
+  replaceOnce(
+    "内部刷新元素表",
+    'await call("get_app_state", { app_ref: appRef, tree_shown_to_model: true })',
+    'await call("get_app_state", { app_ref: appRef, tree_shown_to_model: true }, { emit: false })',
+  );
+  replaceOnce("枚举应用", 'await call("list_apps", {})', 'await call("list_apps", {}, options)');
+  replaceOnce(
+    "解封时排除同次观察的元数据副本",
+    "    const textBlocks = result.content.filter(",
+    `    // 只移除与结构化结果配对的副本，不能丢掉工具本身的单一文本载荷。
+    const metadataText = result.structuredContent && JSON.stringify(forDisplay(result.structuredContent));
+    const content =
+      result.content.length > 1 && typeof metadataText === "string"
+        ? result.content.filter((block) => block?.type !== "text" || block.text !== metadataText)
+        : result.content;
+    const textBlocks = content.filter(`,
+  );
+  replaceOnce(
+    "按解封后的块数识别单文本",
+    "if (textBlocks.length !== 1 || result.content.length !== 1) return result;",
+    "if (textBlocks.length !== 1 || content.length !== 1) return result;",
   );
 
   // 文档明确 FOREGROUND_REQUIRED 不应重试；原版没有把它列入禁止重试的集合，retry 会误报为 "retry"。
@@ -215,7 +319,8 @@ const TEXT_CHANGING_ACTIONS = Object.freeze({
     source: adapted,
     sourceSha256: ORIGINAL_SDK_SHA256,
     adaptations: [
-      "桥接 Symbol 改为 TCode 现有宿主名称",
+      "按 ZCode 4.2.0 区分内部观察和可见观察，截图配对精简元数据并保持平台方法返回类型",
+      "桥接 Symbol 和宿主不可用提示使用 TCode 名称",
       "失败按提示文案归类为文档约定的错误码（应用未找到、前台不可用、控制已停止、元素索引越界、元素不可设置或不可选择、动作未声明等），不再一律 INTERNAL",
       "FOREGROUND_REQUIRED 列入禁止重试集合，与随包文档一致",
       "识别 Windows 工具层的“应用无法解析”文案，恢复按另一字段重查的回退",

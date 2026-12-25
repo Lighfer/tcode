@@ -6,7 +6,7 @@ import { packageComputerUsePlugin } from "./package-plugin.mjs";
 const NOT_WRITTEN_OUTPUT = ".agent-runtime/tests/computer-use/package-plugin-not-written";
 
 test("已固定为分发基线的版本不能重建替换，错误信息带版本号与受保护列表", async () => {
-  for (const version of ["0.6.4", "0.6.5", "0.6.6", "0.6.7"]) {
+  for (const version of ["0.6.4", "0.6.5", "0.6.6", "0.6.7", "0.6.8"]) {
     await assert.rejects(
       packageComputerUsePlugin({ output: NOT_WRITTEN_OUTPUT, version }),
       (error) => {
@@ -15,6 +15,7 @@ test("已固定为分发基线的版本不能重建替换，错误信息带版�
           `缺少版本号 ${version}：${error.message}`,
         );
         assert.ok(error.message.includes("0.6.7"), `缺少受保护列表：${error.message}`);
+        assert.ok(error.message.includes("0.6.8"), `缺少受保护列表：${error.message}`);
         return true;
       },
     );

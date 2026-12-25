@@ -58,6 +58,11 @@ test("补充的 Windows 约束写入技能与文档，且不重复追加", () =>
   assert.ok(adaptedSkill.includes("覆盖确认时不要选择“是”"));
   assert.equal(adaptedDoc.split("## TCode 在 Windows 上的补充说明").length - 1, 1);
   assert.ok(adaptedDoc.includes("PERMISSION_DENIED"));
+  assert.ok(adaptedDoc.includes("精简元数据"));
+  assert.ok(adaptedDoc.includes("compact structured metadata is ignored for this step."));
+  assert.ok(adaptedDoc.includes("to access the element table."));
+  assert.ok(!adaptedSkill.includes("网易云音乐app"));
+  assert.ok(adaptedSkill.includes("emit: false"));
   assert.ok(adaptedDoc.includes("连接身份校验在原版中处于临时关闭状态"));
 });
 

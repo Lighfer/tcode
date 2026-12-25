@@ -1,7 +1,7 @@
 /**
  * 随包文档与技能的 TCode 适配（在品牌与环境变量名替换之后执行）。
  *
- * 只改动环境变量取值、Windows 使用约束说明和与 SDK 适配对应的使用约束（错误码、按文字选择），不改 SDK 接口语义。
+ * 同步 SDK 的观察输出和返回类型，保留本地环境变量、Windows 使用约束与错误码说明。
  * 技能文本按需注入模型上下文，补充约束保持精炼；完整说明放在 docs 里。
  */
 
@@ -30,6 +30,7 @@ const DOC_PATH = "docs/computer-use.md";
 const SKILL_SUPPLEMENT = `
 ## TCode 补充约束（Windows）
 
+- 只需要在代码中判断状态时传入 \`{ emit: false }\`。绑定应用和内部元素读取默认不展示截图或整棵界面树。
 - 不能操作 TCode 自己的窗口；收到“不能操作 TCode 自己的窗口”的拒绝后改为操作其他应用，不要尝试绕过。
 - 向系统“另存为”“打开”等文件对话框写入文件名后，保存前先重新观察并核对完整保存路径；出现覆盖确认时不要选择“是”，除非用户明确要求覆盖。
 - \`setValue\` 写入后应用可能不会把文档标记为已修改（窗口标题没有“*”）。需要保存时显式使用应用自己的保存功能，并重新观察核对结果。
@@ -42,6 +43,7 @@ const SKILL_SUPPLEMENT = `
 const DOC_SUPPLEMENT = `
 ## TCode 在 Windows 上的补充说明
 
+- 0.6.8 起，观察结果附带同次截图的精简元数据。显式传入 \`{ emit: false }\` 时不展示截图或元数据文本，仍可使用方法的返回值。\`computer.*\` 解封单个文本载荷时会跳过重复的元数据副本。
 - **不能操作 TCode 自己的窗口。** 按进程识别，没有设置开关。权限确认卡片和设置页属于 TCode 窗口，模型自行点击会绕开用户确认。被拒绝时错误码为 \`PERMISSION_DENIED\`，改为操作其他应用。该限制只作用于按应用、窗口或元素绑定的操作；不带目标的屏幕坐标输入不受它约束，使用时仍须遵守上面的约定。
 - **系统文件对话框。** 对“另存为”“打开”等对话框里的“文件名”文本框使用 \`setValue\` 后，读回和屏幕显示的是新名字，但对话框内部有时仍按原文件名保存（已在经典记事本的另存为中观察到，原因没有查清，也有可能与对话框是否预填了原文件名有关）。保存前重新观察并核对完整保存路径；出现“确认另存为”之类的覆盖确认时选择“否”，除非用户明确要求覆盖。
 - **读取耗时。** 这类对话框的界面树有一百多个元素，单次读取可能需要数秒，偶尔出现“响应丢失”。出现后先观察当前界面，不要自动重放同一个动作；避免连续重复读取。
@@ -86,6 +88,35 @@ export function adaptComputerUseDocument(relativePath, content) {
   if (supplement === null) return content;
 
   const newline = content.includes("\r\n") ? "\r\n" : "\n";
-  const replaced = replaceBootstrap(relativePath, content, newline);
+  let replaced = replaceBootstrap(relativePath, content, newline);
+  if (relativePath === DOC_PATH) {
+    // 方法返回值与宿主展示遵循不同契约，同步更新原文中的解封条件。
+    replaced = replaced
+      .replace(
+        withNewline(
+          "itself produced, after one unwrapping step, so a call resolves to one of three\nshapes:",
+          newline,
+        ),
+        withNewline(
+          "itself produced after unwrapping. A separate JSON block that mirrors the producer's\ncompact structured metadata is ignored for this step. The metadata remains in the\nhost output. A call resolves to one of three shapes.",
+          newline,
+        ),
+      )
+      .replace(
+        withNewline(
+          "  tree and nothing else: the `structuredContent` that carried `state_id` and the\n  element rows does not survive the unwrap. Use a bound app's `elements()` for\n  that table.",
+          newline,
+        ),
+        "  tree. Use a bound app's `elements()` to access the element table.",
+      );
+  } else {
+    replaced = replaced.replace(
+      /identifier\. Do not translate,[\s\S]*?If the exact string does not resolve, call/u,
+      withNewline(
+        'identifier. Do not translate, localize, normalize, shorten, or remove a suffix.\nA rewritten name resolves to a different app or to nothing, and the failure reads\n"app not found". If the exact string does not resolve, call',
+        newline,
+      ),
+    );
+  }
   return replaced.trimEnd() + newline + withNewline(supplement, newline);
 }

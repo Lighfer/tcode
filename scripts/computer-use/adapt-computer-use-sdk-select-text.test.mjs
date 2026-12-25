@@ -55,6 +55,10 @@ function createFakeNotepad({ initialValue, snapshotMode = "full", pasteResult, s
     const content = [{ type: "text", text: tree }];
     if (args.include_screenshot === true) {
       content.push({ type: "image", data: ONE_PIXEL_PNG, mimeType: "image/png" });
+      content.push({
+        type: "text",
+        text: JSON.stringify({ image_ref: { frame_id: `frame-${fake.observations}` } }),
+      });
     }
     return {
       content,
@@ -125,6 +129,62 @@ async function bindFakeNotepad(options) {
   const app = await globals.agent.computerUse.getApp({ pid: 4242 });
   return { app, fake };
 }
+
+test("内部绑定和静默观察不展示媒体，用户请求的截图携带同一帧的精简信息", async () => {
+  const fake = createFakeNotepad({ initialValue: OLD_TEXT });
+  const projected = [];
+  const text = [];
+  const globals = {
+    [BRIDGE_SYMBOL]: fake.bridge,
+    nodeRepl: {
+      emitStructuredResult: (result) => projected.push(result),
+      write: (value) => text.push(value),
+    },
+  };
+  const { setupComputerUseRuntime } = await import(pathToFileURL(adaptedModulePath).href);
+  await setupComputerUseRuntime({ globals });
+  const app = await globals.agent.computerUse.getApp({ pid: 4242 });
+  assert.deepEqual(projected[0].content, []);
+  const bytes = await app.getScreenshot({ emit: false });
+  assert.equal(Buffer.from(bytes).toString("base64"), ONE_PIXEL_PNG);
+  await app.elements();
+  assert.deepEqual(
+    projected.map((view) => view.content),
+    [[], [], []],
+  );
+  assert.deepEqual(text, []);
+
+  const visible = await app.getAXStateAndScreenshot();
+  const view = projected.at(-1);
+  assert.equal(view.structuredContent.state_id, "s-4");
+  assert.equal(view.structuredContent.element_count, EDIT_INDEX + 1);
+  assert.equal(Object.hasOwn(view.structuredContent, "elements"), false);
+  assert.equal(Object.hasOwn(view.structuredContent, "text"), false);
+  assert.deepEqual(view.content, [
+    { type: "image", data: ONE_PIXEL_PNG, mimeType: "image/png" },
+    { type: "text", text: JSON.stringify({ image_ref: { frame_id: "frame-4" } }) },
+    { type: "text", text: JSON.stringify(view.structuredContent) },
+  ]);
+  assert.deepEqual(text, [visible.state]);
+});
+
+test("平台方法解封只剔除配对的元数据副本，保留真实多文本结果", async () => {
+  const structuredContent = { state_id: "s-1", element_count: 1 };
+  const result = {
+    content: [
+      { type: "text", text: '[{"pid":4242}]' },
+      { type: "text", text: JSON.stringify(structuredContent) },
+    ],
+    structuredContent,
+  };
+  const globals = { [BRIDGE_SYMBOL]: { call: async () => result } };
+  const { setupComputerUseRuntime } = await import(pathToFileURL(adaptedModulePath).href);
+  await setupComputerUseRuntime({ globals });
+  const api = globals.agent.computerUse.computer;
+  assert.deepEqual(await api.list_apps(), [{ pid: 4242 }]);
+  result.content[1] = { type: "text", text: "additional observation" };
+  assert.equal(await api.list_apps(), result);
+});
 
 test("按文字选择取最近一次观察的元素文本：绑定时为空的输入框写入并观察后可以选中", async () => {
   const { app, fake } = await bindFakeNotepad({ initialValue: "" });

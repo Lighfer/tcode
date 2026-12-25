@@ -176,11 +176,14 @@ test("适配后的 SDK 保持原结构并通过语法检查", async () => {
   assert.equal(ORIGINAL_SDK_SHA256.length, 64);
   assert.ok(adapted.source.includes('Symbol.for("tcode.node-repl.computer-use-bridge")'));
   assert.ok(!adapted.source.includes('Symbol.for("zcode.node-repl.computer-use-bridge")'));
+  assert.ok(adapted.source.includes("请从 TCode 桌面端或共享宿主会话使用电脑控制"));
+  assert.ok(!adapted.source.includes("Use Computer Use from a ZCode desktop"));
   assert.equal(adapted.source.split("function tcodeClassifyFailureCode(").length - 1, 1);
   assert.ok(adapted.source.includes("target Windows app could not be resolved"));
   assert.match(adapted.source, /const NEVER_RETRY_CODES = new Set\(\[[^\]]*"FOREGROUND_REQUIRED"/u);
   assert.ok(adapted.source.includes('(tcodeClassifyFailureCode(result, dispatch) ?? "INTERNAL")'));
-  assert.equal(adapted.adaptations.length, 6);
+  assert.equal(adapted.adaptations.length, 7);
+  assert.ok(adapted.adaptations.some((item) => item.includes("ZCode 4.2.0")));
 
   const file = join(testRoot, "adapted-client.mjs");
   await writeFile(file, adapted.source);
