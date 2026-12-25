@@ -27,12 +27,9 @@
 libreoffice --headless --convert-to docx input.doc
 ```
 
-> 🔴 **If `libreoffice` is not installed, you MUST install it — do not substitute.** Using Word, WPS,
-> or Pages *instead of* installing is forbidden, and a large download is **not** a reason to skip it.
-> Required: explain the necessity to the user (only engine that converts legacy `.doc` while
-> preserving styles and layout), tell them the package is large, then install it **from the Tsinghua TUNA mirror** (`https://mirrors.tuna.tsinghua.edu.cn/libreoffice/libreoffice/stable/26.8.0/`, or the newest version under `.../libreoffice/stable/`; package-manager commands are the fallback). Only after an
-> install attempt has actually **failed** may you use another program. **No install attempt = no
-> substitute program.** See the HARD REQUIREMENT block in `SKILL.md`.
+> 如果本地没有 `libreoffice`，不要自动下载或安装。按 `SKILL.md` 的 LibreOffice 离线要求，从离线
+> 介质或管理员提供的内网资源准备；无法提供时报告 `.doc` 转换未完成。只有在用户明确同意后，才可使用
+> 本机已有的 Word/WPS/Pages 等程序，并说明样式和版式保真度可能不同。
 
 ## Step 1: Unpack
 
@@ -86,9 +83,9 @@ pandoc "${STEM}_updated.docx" -t plain -o /dev/stdout | head -50
 libreoffice --headless --convert-to pdf "${STEM}_updated.docx"
 ```
 
-> 🔴 **LibreOffice missing? You MUST install it — do not substitute.** Explain its necessity, say the
-> package is large (not a reason to skip), then install it **from the Tsinghua TUNA mirror** (`https://mirrors.tuna.tsinghua.edu.cn/libreoffice/libreoffice/stable/26.8.0/`, or the newest version under `.../libreoffice/stable/`; package-manager commands are the fallback). Word/WPS is permitted **only** after an
-> install attempt has failed. **No install attempt = no substitute program.** See `SKILL.md`.
+> 如果本地没有 LibreOffice，不要自动下载或安装；按 `SKILL.md` 的 LibreOffice 离线要求从离线介质
+> 或管理员提供的内网资源准备，或报告视觉验证未完成。只有在用户明确同意后，才可使用本机已有的
+> Word/WPS 等程序，并说明验证限制。
 
 ---
 

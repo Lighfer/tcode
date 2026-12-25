@@ -1,9 +1,9 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "@tcode/presentations-plugin",
-  "version": "0.2.2",
+  "version": "0.2.10",
   "private": true,
-  "description": "PPTX presentation production skills and a PowerPoint viewer panel, published as an official ZCode plugin.",
+  "description": "PPTX presentation production skills and a PowerPoint viewer panel, published as an official TCode plugin.",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {

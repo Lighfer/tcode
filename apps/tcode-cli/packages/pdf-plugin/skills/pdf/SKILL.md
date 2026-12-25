@@ -23,15 +23,14 @@ python3 "$PDF_SKILL_DIR/scripts/pdf.py" env.fix     # 报告离线依赖准备�
 ```
 
 > **Core vs optional.** Only the **core** deps are needed up front: Python 3 + `reportlab`, `pypdf`,
-> `PyMuPDF`, `pikepdf`, `pdfplumber`, and a TrueType CJK font. These cover the Report route and all
-> covers (rendered with ReportLab). **Playwright/Chromium** (Creative/poster/HTML→PDF) and **Tectonic**
-> (Academic/LaTeX) are **optional** — do NOT install them at first run. Install them **on demand, and
-> only after asking the user** (they are large downloads / long first-run waits). See the per-route
-> preflight blocks in `briefs/creative.md`, `briefs/poster.md`, `briefs/process.md`, `briefs/academic.md`.
+> `PyMuPDF`, `pikepdf`, `pdfplumber`, and a local TrueType CJK font. **Playwright/Chromium** and
+> **Tectonic** are optional and must already be installed locally. This plugin does not download
+> dependencies or run online package managers; when an optional engine is missing, report the limit
+> or prepare it from offline media. See the per-route preflight blocks in `briefs/creative.md`,
+> `briefs/poster.md`, `briefs/process.md`, `briefs/academic.md`.
 
 > **Local-font-first.** Inspect fonts available in the user's local environment and prefer a suitable
-> installed font. Use bundled or downloaded fonts only as fallbacks; do not install fonts without the
-> user's confirmation.
+> installed font. Use bundled fonts only as fallbacks; do not download or install fonts.
 
 ## Triage
 
@@ -47,7 +46,7 @@ Light tasks skip typesetting files entirely. Standard tasks load them on demand 
 ### ⚠️ Pre-Routing Checks (run BEFORE matching brief)
 
 1. **Emoji Check** - Scan user content for intentional emoji (decorative 📊🎯🔥, not OS-level emoji input). If found → **force Creative brief** regardless of document type. ReportLab renders emoji as □ squares; LaTeX drops them entirely.
-2. **CJK Check** - Chinese/Japanese/Korean content needs font coverage. Report brief must use `UniSong`/`UniHei` registered fonts; Creative brief must load Google Fonts Noto Sans SC with `font-display: swap`; Academic brief must use `\usepackage{ctex}`.
+2. **CJK Check** - Chinese/Japanese/Korean content needs font coverage. Report brief must use `UniSong`/`UniHei` registered fonts; Creative brief must use locally installed Noto Sans SC (or another local CJK font with full glyph coverage) with `font-display: swap`; Academic brief must use `\usepackage{ctex}` with locally cached Tectonic resources.
 3. **Size Check** - Non-standard page sizes (not A4/Letter/A3) → prefer Creative brief (Playwright handles any dimension). ReportLab can do custom sizes but pagination is manual.
 4. **Character Fidelity Check** - Preserve every character of the user's original text, including Japanese kana such as `の` and repetition marks such as `々`. Select an available local font with the required glyph coverage. If encoding or font coverage cannot preserve the original text, report the missing characters and preparation requirement; never automatically translate, substitute, restrict Unicode ranges, or delete characters to hide the problem.
 
@@ -193,7 +192,7 @@ These are referenced by multiple briefs. **Do not load upfront** - each brief te
 | Cover Backgrounds | `typesetting/cover-backgrounds.md` | **Report + Creative + Academic** | Cover background rendering, transparency constraints |
 | Visual Framework | `configs/visual_framework.md` | Creative | Palette mode, color harmony, SVG background params |
 | Components Library | `configs/components.md` | Creative | Non-grid composition components (floating cards, oversized text, etc.) |
-| Font Stacks | `configs/fonts.md` | All pipelines | Font families per pipeline (Google Fonts, ReportLab, LaTeX) |
+| Font Stacks | `configs/fonts.md` | All pipelines | Font families per pipeline (local HTML fonts, ReportLab, LaTeX) |
 
 ---
 
@@ -689,7 +688,7 @@ palette.cascade --title "..." --format reportlab           # Ready-to-paste Repo
 | Report | ReportLab + pypdf | **ReportLab cover (`cover_render.py`)** | ❌ (tofu □) | Manual pagination |
 | Creative | Playwright *(optional)* | html2pdf-next.js (pdf-lib for post-processing) | ✅ native | ✅ any size |
 | Academic | Tectonic *(optional)* + pypdf | **ReportLab cover (`cover_render.py`)** | ❌ (dropped) | Template-dependent |
-| Process | pikepdf, pdfplumber | LibreOffice (soffice) *(install on demand — not substitutable)* | N/A | N/A |
+| Process | pikepdf, pdfplumber | Local LibreOffice via `tcode_libreoffice.py` *(must be prepared offline)* | N/A | N/A |
 
 > **Cover System (V4.0)**: Report and Academic covers are rendered with **ReportLab** via
 > `scripts/cover_render.py` (templates 01–05 report, 06–08 academic dark, 09 institutional) and
@@ -698,26 +697,14 @@ palette.cascade --title "..." --format reportlab           # Ready-to-paste Repo
 > `typesetting/cover.md` Part 3).
 >
 > **Optional engines**: Playwright/Chromium (Creative/poster/HTML→PDF) and Tectonic (Academic/LaTeX)
-> are optional — probe first and ask the user before installing (large downloads / long waits).
+> are optional local capabilities — probe first; if missing, report the gap and let the administrator
+> prepare them from offline media. Never download or install them during a task.
 >
-> **LibreOffice (Office→PDF) is different — you MUST install it, not substitute it.** Using Word,
-> WPS, Keynote or Pages *instead of* installing is forbidden, and a large download is **not** a reason
-> to skip it. Required: explain the necessity to the user (only engine that preserves
-> themes/layouts/master slides faithfully), say the package is large, then install it — **preferred
-> source is the Tsinghua TUNA mirror**
-> `https://mirrors.tuna.tsinghua.edu.cn/libreoffice/libreoffice/stable/26.8.0/` (pick the
-> platform/arch subdirectory; if that version is gone, take the newest under
-> `.../libreoffice/stable/`), with `brew install --cask libreoffice` /
-> `sudo apt install libreoffice-core` / `winget install TheDocumentFoundation.LibreOffice` as
-> fallbacks. **Then register the binary on `PATH` and re-verify `soffice --version`** — an install
-> left off the executable search path reads as "not installed" to the next probe and causes a
-> redundant multi-hundred-MB reinstall; the mechanism differs per OS (Linux/macOS symlink into
-> `/usr/local/bin`, Windows `setx` the program dir onto the user `PATH`). So **probe before
-> installing**: a binary already on disk but off-`PATH` needs registering, not reinstalling.
-> Another program is permitted **only after** an
-> install attempt has actually failed. **No install attempt = no substitute program.**
-> See `briefs/process.md` and `env_setup/setup.md` (→ *"Register the binary on PATH"*) for the full
-> procedure.
+> **LibreOffice (Office→PDF) 离线要求。** Office→PDF 依赖本地 LibreOffice，并统一经插件根目录的
+> `scripts/tcode_libreoffice.py`（`pdf.py convert.office` 已在内部接入）调用。本插件只检查本地环境，
+> 不自动下载、不运行在线包管理器、不修改系统 `PATH`。缺少依赖时，按 `env_setup/setup.md` 从离线介质
+> 或管理员提供的内网资源准备；无法提供时明确报告转换与视觉验证未完成。只有在用户明确同意后，才可
+> 使用本机已有的 Word/WPS/Keynote/Pages 等程序，并说明输出保真度可能不同。
 >
 > **Fallback**: If Report brief content has emoji → reroute to Creative.
 
@@ -815,7 +802,7 @@ python3 "$PDF_SKILL_DIR/scripts/pdf_qa.py" --skip-cover --formulas <output.pdf> 
 python3 "$PDF_SKILL_DIR/scripts/pdf_qa.py" --no-tables <output.pdf>   # creative mode: skip table centering check
 ```
 
-> **Dependency**: Requires `pymupdf` (`pip install pymupdf`). If not installed, skip automated detection and use the manual checklist below.
+> **Dependency**: Requires locally prepared `pymupdf`. If it is not available, report the gap, skip automated detection and use the manual checklist below; do not install it automatically.
 
 Run `pdf_qa.py` after generating a PDF. It auto-detects: metadata completeness, page size consistency, blank pages, CJK punctuation placement, color count, font embedding status, content overflow, content fill ratio, cover full-bleed, margin symmetry, table centering, formula overflow.
 - **`--poster` mode**: skips content fill ratio check (poster last page naturally has less content), checks ALL pages for full-bleed (not just cover)

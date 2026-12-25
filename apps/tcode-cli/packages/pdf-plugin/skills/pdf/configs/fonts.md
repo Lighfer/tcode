@@ -4,21 +4,19 @@
 
 ### Creative Pipeline (Playwright / HTML)
 
-Fonts are loaded via Google Fonts CDN in the HTML `<head>`:
+Creative rendering is offline: `design_engine.py` emits local font stacks without remote requests, and `html2pdf-next.js` / `html2poster.js` block non-local resources. HTML must not request Google Fonts or any other CDN. Use fonts already installed on the user's machine (or prepared offline by the administrator) through CSS `font-family` / local `@font-face`:
 
-```html
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&family=Noto+Sans+SC:wght@300;400;500;700;900&family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400&display=swap" rel="stylesheet">
+```css
+font-family: "Inter", "Noto Sans SC", "Helvetica Neue", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
 ```
+
+Do not add `<link>` tags or CSS `@import` rules pointing at online font services; the offline render policy aborts those requests and text falls back unpredictably.
 
 #### Variable Font (for Tension Typesetting)
 
-When `tension_score` is used on `Glass_Canvas`, the engine switches to **Inter Variable** for continuous weight interpolation (100–900):
+When `tension_score` is used on `Glass_Canvas` and a local **Inter Variable** font is installed, the engine can use `font-variation-settings: 'wght' <value>` for continuous weight interpolation (100–900). When no local variable font is available, keep the installed static weights; do not fetch fonts from the network.
 
-```html
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
-```
-
-This enables `font-variation-settings: 'wght' <value>` for smooth, non-discrete weight transitions. The standard discrete-weight URL is still used when tension is not active.
+This enables smooth, non-discrete weight transitions only with a locally available variable font.
 
 | Variable | Stack | Usage |
 |----------|-------|-------|
@@ -59,7 +57,7 @@ For manual font selection:
 All Creative pipeline font stacks include emoji fallback:
 - **macOS**: `Apple Color Emoji` (system default, full color emoji)
 - **Windows**: `Segoe UI Emoji`
-- **Linux**: `Noto Color Emoji` (install: `apt install fonts-noto-color-emoji`)
+- **Linux**: `Noto Color Emoji` (must already be installed locally; if missing, report the missing emoji font and continue without installing it)
 
 Chromium (used by Playwright) on macOS renders emoji natively — no extra configuration needed.
 
@@ -73,7 +71,7 @@ Chromium (used by Playwright) on macOS renders emoji natively — no extra confi
 | 700 | Bold | Bold | Headlines, emphasis |
 | 900 | Black | Black | Hero text, stat numbers |
 
-> **Tip**: Noto Sans SC weights 300–900 cover most use cases. Always load at least 400 and 700 via Google Fonts.
+> **Tip**: Noto Sans SC weights 300–900 cover most use cases. Use locally installed Noto Sans SC 400 and 700 when available, with the fallback stack above when not.
 
 ## Font Size Scale
 

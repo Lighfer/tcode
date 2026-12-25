@@ -51,6 +51,7 @@ Commands:
 
 from __future__ import annotations
 
+import asyncio
 import glob
 import html
 import json
@@ -65,6 +66,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+# 统一 LibreOffice 入口在插件根目录；导入时不生成字节码缓存，保持分发内容不变。
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from tcode_libreoffice import (
+    LibreOfficeInvocationError,
+    LibreOfficeUnavailable,
+    conversion_directory,
+    run_cli_operation,
+    run_libreoffice,
+)
 
 # ═══════════════════════════════════════════════════════════════
 #  Section 0: Framework — Output, @cmd registry, CLI parser
@@ -265,22 +277,11 @@ def _probe_python() -> tuple[str, str]:
 
 
 def _probe_libreoffice() -> tuple[str, str]:
-    candidates = [
-        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-        os.path.expanduser("~/Applications/LibreOffice.app/Contents/MacOS/soffice"),
-        "/usr/bin/soffice",
-        "/usr/local/bin/soffice",
-        "/usr/lib/libreoffice/program/soffice",
-        "/opt/libreoffice/program/soffice",
-        "/snap/bin/libreoffice.soffice",
-    ]
-    for c in candidates:
-        if Path(c).is_file():
-            return ("ok", "")
-    for alias in ("soffice", "libreoffice"):
-        if shutil.which(alias):
-            return ("ok", "")
-    return ("missing", "")
+    try:
+        result = run_cli_operation(run_libreoffice(["--version"], timeout=15))
+        return ("ok", f"{result.source}: {result.version}")
+    except (LibreOfficeUnavailable, LibreOfficeInvocationError, OSError, ValueError) as error:
+        return ("missing", str(error))
 
 
 def _probe_tectonic() -> tuple[str, str]:
@@ -314,9 +315,8 @@ def _probe_playwright_npm() -> tuple[str, str]:
     """Check if playwright npm package is installed."""
     node = _find_node()
     if node:
-        # Try the caller's cwd first, then node's own install dir — installing
-        # node privately and then running `npm install playwright` in that same
-        # directory is a common pattern, and node resolves require() from cwd.
+        # 先查调用方项目目录，再查 node 自身安装目录；依赖由管理员离线准备，
+        # Node 会从当前目录解析 require()。
         for cwd in (None, str(Path(node).parent.parent)):
             try:
                 result = subprocess.run(
@@ -387,7 +387,7 @@ def env_check(argv: list):
                 "pikepdf": s_pike[0], "pikepdf_version": s_pike[1],
                 "pdfplumber": s_plumb[0], "pdfplumber_version": s_plumb[1],
             },
-            "optional_html_route": {  # Creative / poster / HTML->PDF \u2014 install on demand
+            "optional_html_route": {  # Creative / poster / HTML->PDF：本地可选能力
                 "node": s_node[0], "node_version": s_node[1],
                 "playwright": s_pw[0], "playwright_version": s_pw[1],
                 "chromium": s_cr[0], "chromium_detail": s_cr[1],
@@ -418,13 +418,12 @@ def env_check(argv: list):
             detail = f" ({d})" if d else ""
             print(f"  \u2713 {name}{detail}")
         elif on_demand_required:
-            print(f"  \u25cb {name} (not installed \u2014 MUST be installed, not substituted)")
-            print(f"      \u2192 FORBIDDEN: using Word/WPS/Keynote/Pages instead of installing it.")
-            print(f"        A large download is NOT a reason to skip it.")
-            print(f"        REQUIRED: explain the necessity to the user, tell them the package is")
-            print(f"        large, then INSTALL it. No install attempt = no substitute program.")
+            print(f"  \u25cb {name} (missing \u2014 local installation required)")
+            print(f"      \u2192 Run scripts/tcode_libreoffice.py check; prepare LibreOffice from")
+            print(f"        offline media or the intranet resource provided by the administrator.")
+            print(f"        This plugin never downloads or installs LibreOffice automatically.")
         elif optional:
-            print(f"  \u25cb {name} (optional, not installed \u2014 install on demand)")
+            print(f"  \u25cb {name} (optional, not available locally \u2014 prepare from offline media)")
         else:
             print(f"  \u2717 {name} (missing)")
             rc = 2
@@ -454,8 +453,8 @@ def env_check(argv: list):
     show("libreoffice", s_lo, on_demand_required=True)
     show("tectonic", s_tec, optional=True)
 
-    print("\n=== Install Commands (optional engines \u2014 install only when a route needs them, with the user's OK) ===")
-    print("  TCode 只使用本地依赖，请通过管理员提供的离线包准备缺项。")
+    print("\n=== Offline dependency notes ===")
+    print("  TCode 只使用本地依赖，请通过管理员提供的离线包准备缺项；本工具不下载或安装依赖。")
 
 
 @cmd("env.fix")
@@ -1773,27 +1772,25 @@ _CONVERTIBLE_EXTENSIONS = frozenset({
     ".txt", ".html", ".htm",
 })
 
-_SOFFICE_CANDIDATES = [
-    "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-    os.path.expanduser("~/Applications/LibreOffice.app/Contents/MacOS/soffice"),
-    "/usr/bin/soffice",
-    "/usr/local/bin/soffice",
-    "/usr/lib/libreoffice/program/soffice",
-    "/opt/libreoffice/program/soffice",
-    "/snap/bin/libreoffice.soffice",
-]
+async def _convert_office_with_runtime(src: Path, final: Path):
+    await asyncio.to_thread(final.parent.mkdir, parents=True, exist_ok=True)
+    async with conversion_directory(final.parent) as temporary:
+        produced = temporary / f"{src.stem}.pdf"
+        result = await run_libreoffice(
+            ["--convert-to", "pdf", "--outdir", str(temporary), str(src)],
+            timeout=120,
+            temporary_outputs=[produced],
+        )
 
+        # 原实现会把同名旧 PDF 当作本轮成果；独立输出目录只接纳本次新生成的文件。
+        def verify_output():
+            with produced.open("rb") as output:
+                if output.read(5) != b"%PDF-":
+                    raise LibreOfficeInvocationError("Converted file is not a PDF")
 
-def _locate_soffice() -> str | None:
-    """Search for a working soffice binary."""
-    for candidate in _SOFFICE_CANDIDATES:
-        if Path(candidate).is_file():
-            return candidate
-    for alias in ("soffice", "libreoffice"):
-        found = shutil.which(alias)
-        if found:
-            return found
-    return None
+        await asyncio.to_thread(verify_output)
+        await asyncio.to_thread(os.replace, produced, final)
+        return result
 
 
 @cmd("convert.office")
@@ -1814,32 +1811,30 @@ def convert_office(argv: list):
             hint=f"Supported formats: {', '.join(sorted(_CONVERTIBLE_EXTENSIONS))}",
         )
 
-    binary = _locate_soffice()
-    if binary is None:
-        Output.error("DependencyMissing", "缺少本地 LibreOffice，未执行转换", hint="请由管理员从离线介质或已配置的内网资源准备 LibreOffice，并加入 PATH；本工具不下载或安装依赖。")
-
-    target_dir = Path(out_path).parent if out_path else src.parent
-    target_dir.mkdir(parents=True, exist_ok=True)
-    final = Path(out_path) if out_path else target_dir / f"{src.stem}.pdf"
+    final = Path(out_path).resolve() if out_path else src.with_suffix(".pdf").resolve()
+    # 转换只生成交付副本；输出路径指向输入时必须在执行前拒绝。
+    if final == src.resolve():
+        Output.error("OutputOverwritesInput", "PDF output must differ from the input document", code=4)
 
     try:
-        # 默认配置可能位于只读 Portable 介质，或被用户正在使用的实例占用；沿用表格工具的隔离配置方式。
-        with tempfile.TemporaryDirectory(prefix="tcode-office-", dir=str(target_dir), ignore_cleanup_errors=True) as work:
-            profile = Path(work, "profile").resolve()
-            output = Path(work, "output")
-            output.mkdir()
-            cmd_list = [binary, "-env:UserInstallation=" + profile.as_uri(), "--headless", "--norestore", "--nodefault", "--nofirststartwizard", "--convert-to", "pdf", "--outdir", str(output), str(src)]
-            proc = subprocess.run(cmd_list, capture_output=True, text=True, timeout=120)
-            converted = output / f"{src.stem}.pdf"
-            if proc.returncode != 0 or not converted.is_file():
-                Output.error("ConvertError", f"Conversion failed: {proc.stderr.strip() or proc.stdout.strip() or '本次未生成 PDF'}", code=4)
-            converted.replace(final)
-    except subprocess.TimeoutExpired:
-        Output.error("Timeout", "Conversion timeout (>120s)", code=4)
-    except Exception as exc:
-        Output.error("ConvertError", f"Conversion failed: {exc}", code=4)
-
-    Output.success({"input": str(src), "output": str(final), "format": ext})
+        result = run_cli_operation(_convert_office_with_runtime(src.resolve(), final))
+    except asyncio.CancelledError as error:
+        raise SystemExit(143 if error.args == ("SIGTERM",) else 130) from None
+    except LibreOfficeUnavailable as error:
+        Output.error("DependencyMissing", str(error), code=error.exit_code)
+    except LibreOfficeInvocationError as error:
+        # 统一入口的执行超时仍沿用 PDF CLI 的 Timeout 错误类型。
+        Output.error("Timeout" if error.exit_code == 124 else "ConvertError", str(error), code=4)
+    except (OSError, ValueError) as error:
+        Output.error("ConvertError", str(error), code=4)
+    if result.stderr:
+        print(result.stderr, file=sys.stderr, end="" if result.stderr.endswith("\n") else "\n")
+    Output.success({
+        "input": str(src),
+        "output": str(final),
+        "format": ext,
+        "libreoffice_source": result.source,
+    })
 
 
 @cmd("convert.html")
@@ -1889,13 +1884,12 @@ def _find_tectonic() -> str | None:
     Search order:
       1. scripts/ dir  (bundled binary — macOS arm64 only)
       2. ~/tectonic     (user-placed binary)
-      3. System PATH    (package-manager install)
+      3. System PATH    (locally prepared binary)
 
     NOTE: The bundled binary at scripts/tectonic is a macOS arm64 (Apple
-    Silicon) Mach-O executable.  It will NOT run on Linux or Windows.
-    On other platforms, install tectonic via the system package manager
-    or download the correct binary — see the error message in
-    convert_latex() for instructions.
+    Silicon) Mach-O executable. It will NOT run on Linux or Windows.
+    On other platforms, the administrator must prepare Tectonic and its
+    complete local resource cache from offline media.
     """
     local_bin = _SCRIPT_DIR / "tectonic"
     if local_bin.exists() and os.access(local_bin, os.X_OK):
@@ -2087,26 +2081,11 @@ def convert_latex(argv: list):
         print("\n\u2717 Error: tectonic command not found")
         print()
         print("The bundled scripts/tectonic binary is macOS arm64 only.")
-        print("Install tectonic for your platform:\n")
+        print("请在管理员提供的离线介质中准备 Tectonic 及完整本地资源缓存，")
+        print("并加入 PATH（或放在 ~/tectonic、scripts/tectonic）。本插件不会自动下载或安装。\n")
         sys_name = platform.system()
-        if sys_name == "Darwin":
-            print("  macOS：请从离线介质准备 Tectonic")
-            print("  macOS：将已离线准备的 Tectonic 加入 PATH")
-            print("                     mv tectonic ~/tectonic && chmod +x ~/tectonic")
-        elif sys_name == "Linux":
-            print("  Debian/Ubuntu:     apt install tectonic         (if available)")
-            print("  Arch Linux:        pacman -S tectonic")
-            print("  Conda:             conda install -c conda-forge tectonic")
-            print("  请从离线介质准备 Tectonic 并加入 PATH")
-            print("                     mv tectonic ~/tectonic && chmod +x ~/tectonic")
-        elif sys_name == "Windows":
-            print("  Windows (scoop):   scoop install tectonic")
-            print("  Windows (choco):   choco install tectonic")
-            print("  Conda:             conda install -c conda-forge tectonic")
-        else:
-            print("  See: https://tectonic-typesetting.github.io/")
         print()
-        print("After installing, verify with: tectonic --version")
+        print("离线准备完成后验证：tectonic --version")
         print()
         print("Quick check — is tectonic already installed somewhere?")
         print(f"  which tectonic:    {shutil.which('tectonic') or 'not found'}")

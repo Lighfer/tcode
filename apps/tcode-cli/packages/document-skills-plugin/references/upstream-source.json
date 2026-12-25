@@ -7,19 +7,11 @@
   "adaptations": [
     "聚合入口与 TCode 发布元数据",
     "离线环境规则与禁止自动安装",
-    "visual-judge 复用当前配置模型",
     "HTML renderer: local Chromium/Edge and KaTeX only; HTTP/WebSocket/service-worker blocked; Tectonic cached resources only.",
     "Spreadsheet recalculation uses isolated local LibreOffice profile/output and bounded subprocess; environment instructions and generated fonts are offline.",
     "Skill metadata and default generated document author use TCode; original license text and upstream file hashes remain unchanged."
   ],
   "files": [
-    {
-      "file": "documents-plugin/agents/visual-judge.md",
-      "sha256": "2bba129a9bc4184f306d780cec12b92e41d164b0317d44890e4bee83df32a399",
-      "size": 5378,
-      "adaptedFile": "agents/visual-judge.md",
-      "adaptedSha256": "c8231228289eaee7bc03778401d7505b1bab12d5ab914adf9352871e76e30c8f"
-    },
     {
       "file": "documents-plugin/skills/docx/env_setup/env_check.sh",
       "sha256": "41c99b416ac569381f5e91752dfd7c6f788d13dc3d6b9fddf8d660757a824543",
@@ -308,13 +300,6 @@
       "adaptedSha256": "13066a33e1548b70a19bc94829fa94901c7d7c709467a8d85f380d16fe21b0df"
     },
     {
-      "file": "pdf-plugin/agents/visual-judge.md",
-      "sha256": "2bba129a9bc4184f306d780cec12b92e41d164b0317d44890e4bee83df32a399",
-      "size": 5378,
-      "adaptedFile": "agents/visual-judge.md",
-      "adaptedSha256": "c8231228289eaee7bc03778401d7505b1bab12d5ab914adf9352871e76e30c8f"
-    },
-    {
       "file": "pdf-plugin/skills/pdf/briefs/academic.md",
       "sha256": "3dd2bf8c3d04b0fc80d77f6a95a40e0e3f70fa3328a0e7d117c24b88cbd5039c",
       "size": 46213,
@@ -595,13 +580,6 @@
       "adaptedSha256": "03f6101f53128b13a19acac521ffe6cb00a3cd6f2becee85b75dedb863ab5519"
     },
     {
-      "file": "presentations-plugin/agents/visual-judge.md",
-      "sha256": "2bba129a9bc4184f306d780cec12b92e41d164b0317d44890e4bee83df32a399",
-      "size": 5378,
-      "adaptedFile": "agents/visual-judge.md",
-      "adaptedSha256": "c8231228289eaee7bc03778401d7505b1bab12d5ab914adf9352871e76e30c8f"
-    },
-    {
       "file": "presentations-plugin/skills/pptx/LICENSE.txt",
       "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5",
       "size": 549,
@@ -614,13 +592,6 @@
       "size": 54472,
       "adaptedFile": "skills/pptx/SKILL.md",
       "adaptedSha256": "efddbf0c4115f845fa74de7e0eb0e6dfc585c5ada7197473eac9af7ea72eb97a"
-    },
-    {
-      "file": "spreadsheets-plugin/agents/visual-judge.md",
-      "sha256": "2bba129a9bc4184f306d780cec12b92e41d164b0317d44890e4bee83df32a399",
-      "size": 5378,
-      "adaptedFile": "agents/visual-judge.md",
-      "adaptedSha256": "c8231228289eaee7bc03778401d7505b1bab12d5ab914adf9352871e76e30c8f"
     },
     {
       "file": "spreadsheets-plugin/skills/xlsx/engines/chart-templates.md",

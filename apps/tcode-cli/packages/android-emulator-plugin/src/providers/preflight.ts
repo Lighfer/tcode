@@ -12,6 +12,7 @@ import {
 import { type Device, listDevices } from "./device.js";
 import { discover } from "./project.js";
 import { androidEnv, checkTool, findTool, javaHome, sdkRoot } from "./sdk.js";
+import { offlineGradle } from "./offline-gradle.js";
 
 export type Check = {
   name: string;
@@ -51,7 +52,7 @@ export async function preflight() {
     name: "Android SDK root",
     ok: Boolean(root),
     detail: root || "not found",
-    fix: "Install Android Studio or set ANDROID_HOME/ANDROID_SDK_ROOT/ANDROID_PLUGIN_SDK_PATH.",
+    fix: "Report the missing Android SDK root for administrator offline preparation, then set ANDROID_HOME/ANDROID_SDK_ROOT/ANDROID_PLUGIN_SDK_PATH.",
   });
   checks.push({
     name: "Android plugin defaults",
@@ -75,7 +76,7 @@ export async function preflight() {
       name: item[0],
       ok: check.ok,
       detail: check.path ? `${check.path}\n${check.detail}` : check.detail,
-      fix: `Install Android SDK ${item[0]} support with Android Studio SDK Manager or command-line tools.`,
+      fix: `Report the missing Android SDK component ${item[0]} for administrator offline preparation.`,
     });
   }
 
@@ -93,20 +94,17 @@ export async function preflight() {
     name: "Java",
     ok: Boolean(java && ok(java)),
     detail: java ? `${home}\n${brief(java, 1000) || "available"}` : "not found",
-    fix: "Install a JDK compatible with the Android Gradle Plugin.",
+    fix: `Report the missing JDK ${javaMajorVersion()} compatible with the Android Gradle Plugin for administrator offline preparation.`,
   });
 
   const project = await discover().catch(() => undefined);
-  const gradle = await findTool("gradle");
+  const projectRoot = path.resolve(project?.root || ".");
+  const gradle = await offlineGradle(projectRoot);
   checks.push({
     name: "Gradle",
-    ok: Boolean(project?.hasWrapper || gradle),
-    detail: project?.hasWrapper
-      ? "Gradle wrapper found"
-      : gradle
-        ? `gradle at ${gradle}`
-        : "not found",
-    fix: "Install Gradle or generate a Gradle wrapper in the Android project root.",
+    ok: Boolean(gradle),
+    detail: gradle ? `gradle at ${gradle}` : "not found",
+    fix: "Report the missing local Gradle or extracted wrapper cache for administrator offline preparation; do not download a distribution or run the wrapper.",
   });
 
   const emulator = await findTool("emulator");
@@ -116,7 +114,7 @@ export async function preflight() {
       name: "Emulator acceleration",
       ok: ok(accel),
       detail: brief(accel, 1000) || "available",
-      fix: "Enable CPU virtualization/WHPX or finish Android Emulator driver setup in Android Studio Device Manager.",
+      fix: "Ask the user or administrator to enable CPU virtualization/WHPX or finish existing offline Android Emulator driver setup; do not download drivers.",
     });
   }
 
@@ -128,8 +126,8 @@ export async function preflight() {
       ? `${avds.length} AVD(s): ${avds.map((item) => item.name).join(", ")}`
       : String(avds),
     fix:
-      "Create an emulator in Android Studio Device Manager or call android_create_avd " +
-      "only when no ready USB device target is available.",
+      "If an emulator is needed and no ready USB device target exists, create one from an already installed system image after user confirmation; " +
+      "missing images require administrator offline preparation, and existing AVDs must not be deleted.",
   });
 
   const devices = await listDevices().catch((err) => err);

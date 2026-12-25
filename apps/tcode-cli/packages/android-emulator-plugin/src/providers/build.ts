@@ -6,8 +6,8 @@ import { brief, ok, run, type Run } from "../lib/run.js";
 import { install, launch } from "./app.js";
 import { ensureDevice } from "./avd.js";
 import { discover, findApks } from "./project.js";
-import { androidEnv, findTool } from "./sdk.js";
-import { cachedGradle } from "./offline-gradle.js";
+import { androidEnv } from "./sdk.js";
+import { offlineGradle } from "./offline-gradle.js";
 
 type Build = {
   projectDir?: string;
@@ -86,11 +86,7 @@ async function projectRoot(raw?: string): Promise<string> {
   throw new Error("No Android Gradle project found. Use android_create_app first.");
 }
 
-async function findApk(
-  root: string,
-  module: string,
-  variant: string,
-): Promise<string | undefined> {
+async function findApk(root: string, module: string, variant: string): Promise<string | undefined> {
   const hits = await findApks(root, [module]);
   return pickApk(hits, variant);
 }
@@ -102,7 +98,7 @@ export function pickApk(hits: string[], variant: string): string | undefined {
 
 async function gradleCommand(root: string): Promise<string[]> {
   // --offline 不约束 wrapper 自己的发行版下载，因此直接选择现有可执行资源。
-  const gradle = await cachedGradle(root) || await findTool("gradle");
+  const gradle = await offlineGradle(root);
   if (gradle) return [gradle];
   throw new Error("缺少本地 Gradle 或已解压的匹配版本缓存；内网模式不会自动下载发行版或依赖。");
 }

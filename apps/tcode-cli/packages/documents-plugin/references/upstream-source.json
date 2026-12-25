@@ -1,22 +1,92 @@
 {
   "upstream": "ZCode",
-  "sourceCommit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "sourceCommit": "82a618d43999f50b22115cfba5d602ec2c6b9e8b",
   "plugin": "documents",
-  "version": "0.2.1",
-  "productionSkills": "保留固定a9官方生产能力及既有离线适配；本轮额外修复统一本地预检/入口脚本，逐文件原始及适配哈希见files。",
+  "version": "0.2.10",
+  "productionSkills": "按 ZCode v4.2.0 固定快照 82a618d4 核对并保留 TCode 离线适配；本文件逐项记录本地文件摘要、对应上游摘要及适配说明。",
   "adaptations": [
-    "本地依赖检查与禁止自动安装",
-    "当前配置模型的视觉检查",
-    "既有PDF外联拦截与离线字体/浏览器",
-    "LibreOffice隔离配置与有界进程",
-    "Quick Setup与实际离线检查一致，明确不安装/下载",
-    "本地预检识别用户项目已有Node依赖，真实缺项/成功退出，不自动安装"
+    "保留 TCode 品牌与纯离线规则：环境脚本只做本地预检，禁止自动安装、下载或修改系统 PATH",
+    "字体仅使用本机或随包字体，移除在线字体下载指引",
+    "由当前配置模型查看本地渲染结果；查看面板与只读状态归 office-runtime",
+    "统一本地 LibreOffice 启动器：隔离 profile、TCode.xba 重算宏、成功收据与有界进程",
+    "补充 docx-viewer 查看器技能，对应 open_document/read_document/search_document/show_in_viewer/get_view/capture_view 真实工具"
   ],
   "files": [
     {
+      "path": "scripts/check-offline-env.mjs",
+      "bytes": 3355,
+      "sha256": "7972dd18fb5474e4494afa0ddacf8ab5970d606f14df0fd8965cb6cccd861b41",
+      "source": "TCode本地依赖检查",
+      "adaptation": "本地预检优先解析当前项目Node依赖，保留插件和显式NODE_PATH回退；官方Word新建必须具备docx npm，受修订编辑/批注独立检查defusedxml；不下载/安装"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/TCode.xba",
+      "bytes": 1421,
+      "sha256": "4d3eebab29697191e749dcf2212106eba6f094698bdffd1ade7e9306638eaa71",
+      "upstreamPath": "scripts/libreoffice-profile/user/basic/Standard/ZCode.xba",
+      "upstreamSha256": "4cc5c0a01976e6c3a647b8523aca5bcfef893c1cd2c27202a465fc544cb02a24",
+      "adaptation": "宏库名与脚本名由 ZCode 改为 TCode，对应唯一重算宏"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/dialog.xlb",
+      "bytes": 192,
+      "sha256": "21fa07f93f467b2b1059657e82fe2033b1969438ab193eab0ecce2efb5144346"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/script.xlb",
+      "bytes": 252,
+      "sha256": "96a53e53861a6cc15f1b9a583a9e03d1a5ea98f6a37e11208dc787600e2e9d3e",
+      "upstreamSha256": "15bb1c3337971e3a57ee046e0b459d59b6d27f5a29d6e7711b56816ca70a10d4",
+      "adaptation": "宏库元素名改为 TCode，与 TCode.xba 对应"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/dialog.xlc",
+      "bytes": 240,
+      "sha256": "37fb9cfa4c1afa31caea3df19a80f9a6847e609b4988c6d93d47a034d2107412"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/script.xlc",
+      "bytes": 240,
+      "sha256": "37fb9cfa4c1afa31caea3df19a80f9a6847e609b4988c6d93d47a034d2107412"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/registrymodifications.xcu",
+      "bytes": 1087,
+      "sha256": "481bba1c7f990a44e7ccb168d9485126f5430c67b4dd1db30edcd9d182cec27a"
+    },
+    {
+      "path": "scripts/tcode_libreoffice.py",
+      "bytes": 15607,
+      "sha256": "e2b00ac79ffba32611767e76e1467f2aa9220e200875cd17f61abc99c90ee03c",
+      "upstreamPath": "scripts/zcode_libreoffice.py",
+      "upstreamSha256": "aeee202d15d8d22c907921d4db95b168f52602dee8923d9764569886dbd0e418",
+      "adaptation": "适配自上游 scripts/zcode_libreoffice.py；仅发现本地 LibreOffice，使用隔离 profile 与重算成功收据，移除受管入口和在线安装提示"
+    },
+    {
+      "path": "skills/docx-viewer/SKILL.md",
+      "bytes": 3601,
+      "sha256": "0bb0d71a50a949cc23559a9e65a609e4e209e756f38926d4f8d9082f86d79ef9",
+      "upstreamSha256": "695439c5e90063a7e1772684e85f6838cfd52d233ba28717e935870f11f68b89",
+      "adaptation": "产品名改为 TCode，保留真实查看工具、DOCX 锚点与只读边界"
+    },
+    {
+      "path": "skills/docx/LICENSE.txt",
+      "bytes": 549,
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
+    },
+    {
+      "path": "skills/docx/SKILL.md",
+      "bytes": 17454,
+      "sha256": "2f55c17753a4d3d7bf0fd9b2655887ffa1be05311ab1b22f876070daca5a45af",
+      "upstreamSha256": "16abb65a6c668e932353c8ecc38bfcbe7f88b6c4e211b16e5cdf64ef6a4105b2",
+      "adaptation": "保留 TCode 离线运行规则，字体说明改为仅使用本机或随包字体"
+    },
+    {
       "path": "skills/docx/env_setup/env_check.sh",
       "bytes": 157,
-      "sha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6"
+      "sha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6",
+      "upstreamSha256": "a875da37d0af71ed1c7dc9f813087f7400b24475a01305d6c970f175a9cdb1c0",
+      "adaptation": "改写为只报告本地能力的离线预检，不自动安装或下载"
     },
     {
       "path": "skills/docx/env_setup/font_list.txt",
@@ -26,22 +96,23 @@
     {
       "path": "skills/docx/env_setup/setup.md",
       "bytes": 536,
-      "sha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59"
+      "sha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59",
+      "upstreamSha256": "06a4adca7a3364d55d2b91fc0674d05399d109df75a153e498a59f24138b308b",
+      "adaptation": "改写为 TCode 纯离线依赖说明，移除在线安装命令"
     },
     {
       "path": "skills/docx/env_setup/setup_mac_linux.sh",
       "bytes": 186,
-      "sha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
+      "sha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86",
+      "upstreamSha256": "aabd5b9d312f67ffdaee3d6483d508dea91fecf51f900387586ed41ed5153a84",
+      "adaptation": "改写为只报告本地能力的离线预检，不自动安装或下载"
     },
     {
       "path": "skills/docx/env_setup/setup_windows.ps1",
       "bytes": 165,
-      "sha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47"
-    },
-    {
-      "path": "skills/docx/LICENSE.txt",
-      "bytes": 549,
-      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
+      "sha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47",
+      "upstreamSha256": "fc2c08d73579e6e9b3001071c9dacd6357e937bd15cc73d7a903ddb1aa054885",
+      "adaptation": "改写为只报告本地能力的离线预检，不自动安装或下载"
     },
     {
       "path": "skills/docx/references/chart-templates.md",
@@ -60,18 +131,24 @@
     },
     {
       "path": "skills/docx/references/design-system.md",
-      "bytes": 78731,
-      "sha256": "52a476d7bf94ba8f1f77574cd60876393cac76a32069c5df625d230c6cc7c738"
+      "bytes": 78768,
+      "sha256": "2d2a154ba2aedda255a547e355c40cef6894fa6264e5541ca58ba38f246948d2",
+      "upstreamSha256": "52a476d7bf94ba8f1f77574cd60876393cac76a32069c5df625d230c6cc7c738",
+      "adaptation": "移除字体下载指引，改为使用管理员本地准备的字体，并保留 TCode 品牌适配"
     },
     {
       "path": "skills/docx/references/docx-js-advanced.md",
-      "bytes": 9658,
-      "sha256": "894df6903e7bb51fe1e13096d8053d303f0fe6440eb4890032c51e00435f07c0"
+      "bytes": 8801,
+      "sha256": "80c04873012cb078eea89b20b5274d2602e035ad787d20c19724fc01c19423cf",
+      "upstreamSha256": "aa527aa287e7681ef7c3f6b6eed73eed82715099a6609c1988320521293c3dd0",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/references/docx-js-core.md",
       "bytes": 9730,
-      "sha256": "5d064f57f65d4bd93777890c82f8581f51907c79f57e993452355c69fcdc5474"
+      "sha256": "5d064f57f65d4bd93777890c82f8581f51907c79f57e993452355c69fcdc5474",
+      "upstreamSha256": "4c212590d71a7f8cdd1b482a1f08987f01e839ac636ea6c1360ba78b8a01d5e8",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/references/faq.md",
@@ -86,12 +163,16 @@
     {
       "path": "skills/docx/references/ooxml.md",
       "bytes": 9533,
-      "sha256": "18544de408e85f3122ed2ceeb74e0bfe2dbb19596ff93e6061f31163065653b2"
+      "sha256": "18544de408e85f3122ed2ceeb74e0bfe2dbb19596ff93e6061f31163065653b2",
+      "upstreamSha256": "29bac834f6cd7a64ad94638c3c0bc91d2913c2a6910644081b8853e5e58c166c",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/references/toc.md",
       "bytes": 11062,
-      "sha256": "9faa92483107ce1bcd8dd9c6abc9631d382463630324b0979f1d78a4d69f54fb"
+      "sha256": "9faa92483107ce1bcd8dd9c6abc9631d382463630324b0979f1d78a4d69f54fb",
+      "upstreamSha256": "6bafef478602f43ef48991c45589f941c7adf30137117b34daac13c2d6020515",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/routes/comment.md",
@@ -101,27 +182,37 @@
     {
       "path": "skills/docx/routes/create.md",
       "bytes": 11823,
-      "sha256": "e6b41c02e0b788723e6c8529d37c34f3f51a1759ab3ad989c0d4cf4bf52b9dc0"
+      "sha256": "e6b41c02e0b788723e6c8529d37c34f3f51a1759ab3ad989c0d4cf4bf52b9dc0",
+      "upstreamSha256": "6551a7f3f2ff2a4f2daa0a97e8c9aefe6a930ceb0b04ada27ec7c4b5d9b38c09",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/routes/edit.md",
-      "bytes": 5271,
-      "sha256": "bd60ea401a9d886a3863c5ca259e6cd4e17c7dd460c1853d9f00cd3c51109f76"
+      "bytes": 4653,
+      "sha256": "2ed980bc11119d7af501c8cadbca9dc207fc623ec6fc86311f2000000058ea10",
+      "upstreamSha256": "eec3c8e576cf8b719f23b4c8b9fe6767dace3fd79bc108d0eb4c89cca499f7ea",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/routes/format.md",
-      "bytes": 4728,
-      "sha256": "e73ca9e0eda9fabfd15561d1391e3a197e75d5c3a69b38dcda00d7293bc47beb"
+      "bytes": 3950,
+      "sha256": "b62a64f619b3c55209b97ca2e6e381f215b752fdfb85a9e6fcc448621dcbbc5c",
+      "upstreamSha256": "7209adaaa09ba29f3c49639ddb0cb7e0e408c1b45db171f45a1e4e4261f69e06",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/routes/read.md",
-      "bytes": 3840,
-      "sha256": "77e5e0cdef83831ebb6a4913cf7f2cdc191b0b71057729210e9657035db25a9e"
+      "bytes": 3193,
+      "sha256": "20e8e608c53339c0690ef8c8f56c189ea719505de8a3a7d1148a58ffad2a50e1",
+      "upstreamSha256": "54ab1145cc406e630e86f9fe3502060e5809e61f438d87855f0c927eae36f5ab",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/scenes/academic.md",
       "bytes": 33308,
-      "sha256": "9e4685e7c0679c8872ce46d4e5d853bd766f0d38be2d02088eeed69beae82d41"
+      "sha256": "9e4685e7c0679c8872ce46d4e5d853bd766f0d38be2d02088eeed69beae82d41",
+      "upstreamSha256": "e204206417e6407d114686b7fe8afa4c1c60f241a98d4c7b9b29285541e3ef45",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/scenes/contract.md",
@@ -154,24 +245,37 @@
       "sha256": "1ac3669d0b2ce017cf368bc5932b3e3da37dc4deb1c10d4e2c0748319af51e8d"
     },
     {
+      "path": "skills/docx/scripts/__init__.py",
+      "bytes": 65,
+      "sha256": "83e262a425814b72add701272b99ddcf9635251c5d4672bf9fc38d2b03f00d85"
+    },
+    {
       "path": "skills/docx/scripts/add_toc_placeholders.py",
       "bytes": 27948,
-      "sha256": "329dff233d5ce06749facd0dda9af92a7b74febd804117d5e9532e5fcc5405e0"
+      "sha256": "329dff233d5ce06749facd0dda9af92a7b74febd804117d5e9532e5fcc5405e0",
+      "upstreamSha256": "fbd390d636ef7699edb6d9b57c4fc305e9351934050ed8e8221667259a1ba021",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/scripts/document.py",
       "bytes": 53052,
-      "sha256": "76a58eaed95d85d2389d25b51fb1e6ed21e4e53fe608bae3c2d6cb6507074808"
+      "sha256": "76a58eaed95d85d2389d25b51fb1e6ed21e4e53fe608bae3c2d6cb6507074808",
+      "upstreamSha256": "0daeed76c27f961fde591d0411dcaeb8ca2b0dd30e79dfced796838af52c9f7b",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/scripts/fix_footer_fields.py",
       "bytes": 9999,
-      "sha256": "67b6e7f44c5dae9ad3a5687e1276619efc3283e7eb94ecd7427f6a17f2ae1095"
+      "sha256": "67b6e7f44c5dae9ad3a5687e1276619efc3283e7eb94ecd7427f6a17f2ae1095",
+      "upstreamSha256": "d447f9210462ef16d4e9370b40364524cf2f62b8051a0b735ba9482c77245c6e",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/scripts/postcheck.py",
       "bytes": 31006,
-      "sha256": "5fe34427fd2d790e09ecf58e5fb6c22482fbc8ddf47c9fb86027649fda65fbce"
+      "sha256": "5fe34427fd2d790e09ecf58e5fb6c22482fbc8ddf47c9fb86027649fda65fbce",
+      "upstreamSha256": "7cf6c0d8676dba9e8679b44272e2a2090baa8f8aea708546a82e7cbb376fa08d",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/docx/scripts/templates/comments.xml",
@@ -204,31 +308,11 @@
       "sha256": "d87a5a2d1cd0859d554c832613b7b19e2bb6cd1987411c405d24429ef4ae49e7"
     },
     {
-      "path": "skills/docx/scripts/__init__.py",
-      "bytes": 65,
-      "sha256": "83e262a425814b72add701272b99ddcf9635251c5d4672bf9fc38d2b03f00d85"
-    },
-    {
       "path": "skills/docx/setup.sh",
       "bytes": 422,
       "sha256": "74dd4931f6de1056cb604e6fab1cc42ca5b70cc82a1bd7fe40f13a0119627c30",
-      "adaptation": "只转交统一离线能力检查并透传真实退出码，缺Node返回127，不自动安装",
-      "previousAdaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86",
-      "sourceSha256": "64b769645c2ed7f280f10dd315d759eda1fbfb15e77be5609c15a25b62d1a1e3"
-    },
-    {
-      "path": "skills/docx/SKILL.md",
-      "bytes": 20446,
-      "sha256": "f2cb55d36b24f7cc7c24f63a9690a5734cc659a918e92c4a34ef934802267089",
-      "upstreamSha256": "48b5737f2ffd30fdec1332f1b7183161d09a70ff0b19ba524356edaf78bd13c5",
-      "adaptation": "Quick Setup与实际离线检查一致，明确不安装/下载"
-    },
-    {
-      "path": "scripts/check-offline-env.mjs",
-      "bytes": 3355,
-      "sha256": "7972dd18fb5474e4494afa0ddacf8ab5970d606f14df0fd8965cb6cccd861b41",
-      "adaptation": "本地预检优先解析当前项目Node依赖，保留插件和显式NODE_PATH回退；官方Word新建必须具备docx npm，受修订编辑/批注独立检查defusedxml；不下载/安装",
-      "source": "TCode本地依赖检查"
+      "upstreamSha256": "d92f6490403cfcb9b394c35b342c12c0656d4c4a43ccdf87d798c55bb26a34fa",
+      "adaptation": "改写为转交 check-offline-env.mjs 的离线预检入口"
     }
   ]
 }

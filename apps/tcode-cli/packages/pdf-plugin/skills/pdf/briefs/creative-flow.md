@@ -197,9 +197,9 @@ letter-spacing: 12px;
 ```
 
 ### Font Coverage
-For CJK content, always load Google Fonts via `<link>` tag in `<head>` (NOT `@import`):
-```html
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&family=Noto+Serif+SC:wght@400;700;900&display=swap" rel="stylesheet">
+For CJK content, use locally installed Noto Sans SC or Noto Serif SC (or another local CJK font with complete glyph coverage) through CSS `font-family`; offline rendering blocks non-local requests, so never load Google Fonts or other CDNs:
+```css
+font-family: "Noto Sans SC", "Noto Serif SC", sans-serif;
 ```
 
 ### Post-Generation Text Verification

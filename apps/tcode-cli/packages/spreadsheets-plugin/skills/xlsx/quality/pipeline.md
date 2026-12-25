@@ -18,21 +18,12 @@ All commands: `python3 "$XLSX_SKILL_DIR/xlsx.py" <command> [arguments]`
 | `chart-verify <file>` | Verify embedded charts have data | Builder (self-check) |
 | `validate <file>` | Structural validation (release gate) | Inspector |
 
-> 🔴 **`recalc` needs LibreOffice — if it is missing you MUST install it, not substitute it.**
-> Forbidden: skipping recalculation, or handing the workbook to the user's Excel/WPS/Numbers *instead
-> of* installing. A large download is **not** a reason to skip. Required: explain the necessity (it is
-> what actually recalculates the formulas so errors surface), say the package is large, then install
-> it — **preferred source is the Tsinghua TUNA mirror**
-> `https://mirrors.tuna.tsinghua.edu.cn/libreoffice/libreoffice/stable/26.8.0/` (pick the
-> platform/arch subdirectory; if that version is gone, take the newest under
-> `.../libreoffice/stable/`), with `brew install --cask libreoffice` /
-> `sudo apt install libreoffice-core` / `winget install TheDocumentFoundation.LibreOffice` as
-> fallbacks. Only after an install attempt has **failed**
-> may you use another program, and you must report which verification steps were skipped.
-> **No install attempt = no substitute program.** After installing, **register `soffice` on `PATH`
-> and re-verify `soffice --version`** (per-OS commands: `env_setup/setup.md` → *"Register the binary
-> on PATH"*) — an install left off the search path reads as "not installed" next time and gets
-> reinstalled needlessly. See `env_setup/setup.md`.
+> **`recalc` 需要本地 LibreOffice。** `xlsx.py recalc` 统一经插件根目录的 `scripts/tcode_libreoffice.py`
+> 调用（手工验证可运行 `python3 "<插件目录>/scripts/tcode_libreoffice.py" recalc --timeout 120 <file>`），
+> 由启动器发现本机入口、使用隔离 profile 并校验重算成功收据。本插件只检查本地环境，不自动下载、
+> 不运行在线包管理器或修改系统 `PATH`。缺少依赖时，按 `env_setup/setup.md` 从离线介质或管理员提供的
+> 内网资源准备；无法提供时明确报告公式重算与后续验证未完成。只有在用户明确同意后，才可使用本机已有
+> 的 Excel/WPS/Numbers 等程序，并说明哪些验证步骤被跳过。
 
 ---
 

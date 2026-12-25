@@ -80,7 +80,9 @@ export async function findTool(name: string): Promise<string | undefined> {
 export async function requireTool(name: string): Promise<string> {
   const found = await findTool(name);
   if (found) return found;
-  throw new Error(`Missing Android tool: ${name}. Run android_preflight for setup details.`);
+  throw new Error(
+    `Missing Android tool: ${name}. Run android_preflight to list missing offline dependencies.`,
+  );
 }
 
 export async function checkTool(

@@ -1,17 +1,73 @@
 {
   "upstream": "ZCode",
-  "sourceCommit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "sourceCommit": "82a618d43999f50b22115cfba5d602ec2c6b9e8b",
   "plugin": "presentations",
-  "version": "0.2.1",
-  "productionSkills": "保留固定a9官方生产能力及既有离线适配；本轮额外修复统一本地预检/入口脚本，逐文件原始及适配哈希见files。",
+  "version": "0.2.10",
+  "productionSkills": "按 ZCode v4.2.0 固定快照 82a618d4 核对并保留 TCode 离线适配；本文件逐项记录本地文件摘要、对应上游摘要及适配说明。",
   "adaptations": [
-    "本地依赖检查与禁止自动安装",
-    "当前配置模型的视觉检查",
-    "既有PDF外联拦截与离线字体/浏览器",
-    "LibreOffice隔离配置与有界进程",
-    "本地预检识别用户项目已有Node依赖，真实缺项/成功退出，不自动安装"
+    "保留 TCode 品牌与纯离线规则：环境脚本只做本地预检，禁止自动安装、下载或修改系统 PATH",
+    "补充纯离线 env_setup/setup.md，修复 SKILL.md 失效引用并清除 Homebrew/apt/winget 等在线安装说明",
+    "渲染示例改经统一 tcode_libreoffice.py run，由启动器发现本地 LibreOffice 并使用隔离 profile",
+    "补充 pptx-viewer 查看器技能，对应 open_document/read_document/search_document/show_in_viewer/get_view/capture_view 真实工具"
   ],
   "files": [
+    {
+      "path": "scripts/check-offline-env.mjs",
+      "bytes": 3193,
+      "sha256": "a7dd166fd13393a42731837c9be9b8d3382f9f505e91354992eb93ca8e9e2d67",
+      "source": "TCode本地依赖检查",
+      "adaptation": "本地预检优先解析当前项目Node依赖，再保留插件和显式NODE_PATH回退；不下载/安装"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/TCode.xba",
+      "bytes": 1421,
+      "sha256": "4d3eebab29697191e749dcf2212106eba6f094698bdffd1ade7e9306638eaa71",
+      "upstreamPath": "scripts/libreoffice-profile/user/basic/Standard/ZCode.xba",
+      "upstreamSha256": "4cc5c0a01976e6c3a647b8523aca5bcfef893c1cd2c27202a465fc544cb02a24",
+      "adaptation": "宏库名与脚本名由 ZCode 改为 TCode，对应唯一重算宏"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/dialog.xlb",
+      "bytes": 192,
+      "sha256": "21fa07f93f467b2b1059657e82fe2033b1969438ab193eab0ecce2efb5144346"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/script.xlb",
+      "bytes": 252,
+      "sha256": "96a53e53861a6cc15f1b9a583a9e03d1a5ea98f6a37e11208dc787600e2e9d3e",
+      "upstreamSha256": "15bb1c3337971e3a57ee046e0b459d59b6d27f5a29d6e7711b56816ca70a10d4",
+      "adaptation": "宏库元素名改为 TCode，与 TCode.xba 对应"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/dialog.xlc",
+      "bytes": 240,
+      "sha256": "37fb9cfa4c1afa31caea3df19a80f9a6847e609b4988c6d93d47a034d2107412"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/script.xlc",
+      "bytes": 240,
+      "sha256": "37fb9cfa4c1afa31caea3df19a80f9a6847e609b4988c6d93d47a034d2107412"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/registrymodifications.xcu",
+      "bytes": 1087,
+      "sha256": "481bba1c7f990a44e7ccb168d9485126f5430c67b4dd1db30edcd9d182cec27a"
+    },
+    {
+      "path": "scripts/tcode_libreoffice.py",
+      "bytes": 15607,
+      "sha256": "e2b00ac79ffba32611767e76e1467f2aa9220e200875cd17f61abc99c90ee03c",
+      "upstreamPath": "scripts/zcode_libreoffice.py",
+      "upstreamSha256": "aeee202d15d8d22c907921d4db95b168f52602dee8923d9764569886dbd0e418",
+      "adaptation": "适配自上游 scripts/zcode_libreoffice.py；仅发现本地 LibreOffice，使用隔离 profile 与重算成功收据，移除受管入口和在线安装提示"
+    },
+    {
+      "path": "skills/pptx-viewer/SKILL.md",
+      "bytes": 3668,
+      "sha256": "7f1fb4e68a0a315ad221389e860d9d61f40c7212034d6a77e9128f6f88535e90",
+      "upstreamSha256": "d63fb6aeeac83681cee7763401b007fddbbfa097ba104eb7a66be7cd2a7e6d92",
+      "adaptation": "产品名改为 TCode，保留真实查看工具、PPTX 锚点与只读边界"
+    },
     {
       "path": "skills/pptx/LICENSE.txt",
       "bytes": 549,
@@ -19,15 +75,17 @@
     },
     {
       "path": "skills/pptx/SKILL.md",
-      "bytes": 54990,
-      "sha256": "efddbf0c4115f845fa74de7e0eb0e6dfc585c5ada7197473eac9af7ea72eb97a"
+      "bytes": 50277,
+      "sha256": "39c308230d24ccecac736e7cf6d652aeadd74f3561fa4e86d355b02e933a5fed",
+      "upstreamSha256": "3686b4fccd55c379585386df7151806538a35eb8db8a8702fb56617c9319d5b8",
+      "adaptation": "离线规则、统一 LibreOffice 渲染入口与失效引用修复"
     },
     {
-      "path": "scripts/check-offline-env.mjs",
-      "bytes": 3193,
-      "sha256": "a7dd166fd13393a42731837c9be9b8d3382f9f505e91354992eb93ca8e9e2d67",
-      "adaptation": "本地预检优先解析当前项目Node依赖，再保留插件和显式NODE_PATH回退；不下载/安装",
-      "source": "TCode本地依赖检查"
+      "path": "skills/pptx/env_setup/setup.md",
+      "bytes": 536,
+      "sha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59",
+      "upstreamSha256": "638ce5576bcde76855c1cd922b189e517e9a7af50243daaba777f4c29b073cd5",
+      "adaptation": "改写为 TCode 纯离线依赖说明，移除上游在线安装命令（对应上游 setup.md）"
     }
   ]
 }

@@ -24,13 +24,12 @@ source "<skill_directory>/env_setup/env_check.sh"
 
 This auto-detects and exports `XLSX_SKILL_DIR` and `FONT_DIR`. No manual variable setup needed.
 
-**Only if the check fails**, read [`env_setup/setup.md`](env_setup/setup.md) for full platform-specific installation instructions (dependencies, fonts, China mirrors).
+**Only if the check fails**, read [`env_setup/setup.md`](env_setup/setup.md) for offline dependency preparation.
 
-> 🔴 **LibreOffice is install-on-demand and NOT substitutable.** `env_check.sh` reports it as
-> `on-demand MISSING` without failing, so a passing check does **not** mean it is present. The moment
-> a task needs `recalc`, `.xlsx`→PDF, or `.csv`→`.xlsx`, you **MUST install it** — using the user's
-> Excel/WPS/Numbers instead is forbidden, and a large download is not a reason to skip.
-> See [HARD REQUIREMENT](#-hard-requirement--libreoffice-is-missing) under Quality Gate.
+> **LibreOffice 仅在本地可用时使用。** `env_check.sh` 只报告本地状态，不自动安装。本插件不下载、
+> 不运行在线包管理器或修改系统 `PATH`；缺少本地 LibreOffice 时按离线介质准备，或明确报告重算与导出未完成。
+> `recalc` 与转换统一经 `<插件目录>/scripts/tcode_libreoffice.py` 调用，启动器会使用隔离 profile。
+> See [LibreOffice 离线要求](#libreoffice-离线要求) under Quality Gate.
 
 | Variable | Auto-set by env_check.sh | Description |
 |----------|--------------------------|-------------|
@@ -38,8 +37,8 @@ This auto-detects and exports `XLSX_SKILL_DIR` and `FONT_DIR`. No manual variabl
 | `FONT_DIR` | macOS: `~/Library/Fonts`, Linux: `/usr/share/fonts` | Font base directory |
 
 > **Local-font-first.** Inspect fonts available in the user's local environment and prefer a suitable
-> installed font. Use bundled or downloaded fonts only as fallbacks; do not install fonts without the
-> user's confirmation.
+> installed font. Use bundled fonts or locally prepared fonts only as fallbacks; do not download or
+> install fonts.
 
 ---
 ## Pre-Flight: Intent Gate
@@ -235,53 +234,20 @@ Quick reference:
 Blueprint → Build & Self-check (per-sheet) → Inspect → Pivot (if needed) → Release
 ```
 
-### 🔴 HARD REQUIREMENT — LibreOffice is missing
+### LibreOffice 离线要求
 
-`recalc` (formula recalculation), `.xlsx` → PDF, and `.csv` → `.xlsx` all run through
-LibreOffice/`soffice`. It is *install-on-demand* only in the sense that it is installed the moment a
-task needs it.
+`recalc`（公式重算）、`.xlsx` → PDF 与 `.csv` → `.xlsx` 依赖本地 LibreOffice，并统一经插件根目录的
+`scripts/tcode_libreoffice.py` 调用。`xlsx.py recalc` 在内部调用同一入口；手工验证与转换示例：
 
-**If LibreOffice is not installed, you MUST install it. This is not a choice.**
+```bash
+python3 "<插件目录>/scripts/tcode_libreoffice.py" recalc --timeout 120 workbook.xlsx
+python3 "<插件目录>/scripts/tcode_libreoffice.py" run --timeout 120 -- --convert-to pdf --outdir <out_dir> workbook.xlsx
+```
 
-**FORBIDDEN — do not do any of these:**
-- ❌ Using Microsoft Excel, WPS Office, Numbers, or any other program already on the user's machine
-  *instead of* installing LibreOffice.
-- ❌ Deciding on the user's behalf that the download is "too large", "too slow", or "not worth it".
-  **The package being large is NOT a reason to skip the install.** It is expected to be large.
-- ❌ Asking the user "should I just use Excel instead to save time?" — that is the same violation
-  dressed up as a question. Do not offer the substitution.
-- ❌ Skipping recalculation or the release gate altogether to avoid installing.
-
-**REQUIRED sequence — no steps skipped, in this order:**
-
-1. **Explain the necessity to the user.** LibreOffice is what actually recalculates the formulas so
-   errors (`#REF!`, `#DIV/0!`, `#VALUE!`) surface before delivery — without it, formula results are
-   unverified and the Live Formula Guarantee cannot be honored.
-2. **Tell them the download is large** (roughly several hundred MB) and may take a while. This is
-   information for the user, **not** a decision point for you — state it and proceed to install.
-3. **Install it now.** **Preferred source — Tsinghua TUNA mirror:**
-   `https://mirrors.tuna.tsinghua.edu.cn/libreoffice/libreoffice/stable/26.8.0/` — pick the
-   subdirectory for the platform/arch (`deb/x86_64`, `deb/aarch64`, `rpm/x86_64`, `mac/aarch64`,
-   `mac/x86_64`, `win/x86_64`, `win/aarch64`) and install the main package from it. If 26.8.0 is
-   gone, use the newest version under `.../libreoffice/stable/`. Full per-platform commands:
-   [`env_setup/setup.md`](env_setup/setup.md) → *"LibreOffice — Recommended Download Source"*.
-   Package-manager fallback, only if the mirror is unreachable: macOS
-   `brew install --cask libreoffice`; Linux (Debian/Ubuntu) `sudo apt install libreoffice-core`;
-   Windows `winget install TheDocumentFoundation.LibreOffice`.
-4. **Register the binary on `PATH`, then re-verify.** An install that leaves `soffice` off the
-   executable search path looks identical to "not installed" on the next probe — that is what causes
-   the same several-hundred-MB package to be downloaded twice. **The mechanism differs per OS**
-   (Linux/macOS: symlink into `/usr/local/bin`; Windows: append the program dir to the user `PATH`
-   with `setx`). Full per-OS commands: [`env_setup/setup.md`](env_setup/setup.md) → *"Register the
-   binary on PATH"*. Re-run `soffice --version` and only continue once it prints a version.
-   Corollary: **probe before installing** — if the binary already exists on disk but off-`PATH`,
-   register it instead of reinstalling.
-5. **Only after that install has actually been attempted AND failed** may you use software already
-   on the user's machine (Excel, WPS, Numbers). Report the install failure and which verification
-   steps were skipped.
-
-> **The gate is simple: no install attempt = no substitute program.** If you have not run the
-> install command and seen it fail, using Excel/WPS/Numbers is a violation of this skill.
+本插件只检查本地环境，不自动下载、不运行在线包管理器、不修改系统 `PATH`。缺少依赖时，按
+`env_setup/setup.md` 从离线介质或管理员提供的内网资源准备；无法提供时应明确报告公式重算或导出验证
+未完成，不声称已通过完整性门禁。只有在用户明确同意后，才可使用本机已有的 Excel/WPS/Numbers 等程序，
+并说明未执行的检查。
 
 ---
 

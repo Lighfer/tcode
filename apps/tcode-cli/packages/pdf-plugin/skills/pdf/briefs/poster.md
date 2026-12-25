@@ -1,6 +1,6 @@
 # Poster Scene Rules — Creative Pipeline (Poster-Specific Constraints)
 
-> 🟡 **Playwright/Chromium preflight applies here too.** Posters render via Playwright/Chromium (optional deps). Before rendering, probe availability and — if missing — use **AskUserQuestion** to warn about the long install/download and get confirmation before installing. See `briefs/creative.md` top for the full preflight.
+> 🟡 **Playwright/Chromium preflight applies here too.** Posters render via Playwright/Chromium (optional local dependencies). Before rendering, probe availability; if missing, report the missing local dependency and wait for the administrator to prepare it from offline media. Do not install or download anything. See `briefs/creative.md` top for the full preflight.
 
 
 > When poster / 海报 / 传单 / flyer / 宣传页 keywords are detected, load these rules on top of `creative.md`.
@@ -316,10 +316,8 @@ When content is minimal, prioritize the following compact forms:
 
 ## 6.5 Icons and Illustrations
 
-- Use **Material Design Icons** (Google Fonts method):
+- Use locally installed icon fonts, bundled/local SVG files, or emoji instead of an online icon CDN. For example, if the local Material Icons font is already installed:
   ```html
-  <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-  <!-- Usage: -->
   <i class="material-icons">icon_name</i>
   ```
 - Icon color: Use the **theme color** (not random colors)
@@ -352,9 +350,9 @@ When content is minimal, prioritize the following compact forms:
 
 When creating posters, actively use images to enrich visual effects. Good images can significantly enhance the poster's visual impact.
 
-- Priority: **installed image generation skill** > web image search
+- Priority: locally available image generation tool, user-provided images, or images explicitly approved and brought into the workspace by the user
 - Image style must match the poster theme
-- Download images locally first, then embed into the poster
+- Keep images in the workspace first, then embed them into the poster; never rely on remote URLs during offline rendering
 - Local images must be converted to base64 data URI in HTML (Playwright cannot load local absolute paths)
 
 ### 8.1 Core Principles
@@ -413,26 +411,26 @@ When creating posters, actively use images to enrich visual effects. Good images
 
 **For Chinese posters (serious/formal scenes):**
 
-| Purpose | Recommended Font | Google Fonts / CDN Name | Style |
+| Purpose | Recommended Font | Local Family Name | Style |
 |------|---------|-------------------|------|
 | CJK title (serious) | DingTalk JinBuTi | `DingTalk JinBuTi` (letter-spacing: -5%) | Bold, impactful |
-| CJK title (alt) | Douyin Sans / Alimama FangYuanTi VF Bold | Via CDN | Modern Chinese |
-| CJK title (serif) | Swei B2 Serif CJKtc Bold | Via CDN | Elegant serif |
+| CJK title (alt) | Douyin Sans / Alimama FangYuanTi VF Bold | Locally installed font | Modern Chinese |
+| CJK title (serif) | Swei B2 Serif CJKtc Bold | Locally installed font | Elegant serif |
 | CJK body | HarmonyOS Sans SC | `HarmonyOS Sans SC` | Clear, readable |
-| CJK body (fallback) | Noto Sans SC Regular | `Noto Sans SC:wght@400` | Google Fonts guaranteed |
-| CJK artistic | Noto Serif SC Bold | `Noto Serif SC:wght@700` | Elegant, artistic |
-| Handwritten | ZhanKuKuaiLeTi2016XiuDingBan-2 | Via CDN | Casual, playful |
-| Pixel/dot-matrix | DottedSongtiSquareRegular | Via CDN | Retro, xiangsuti |
+| CJK body (fallback) | Noto Sans SC Regular | `Noto Sans SC` | Requires local font with full glyph coverage |
+| CJK artistic | Noto Serif SC Bold | `Noto Serif SC` | Elegant, artistic |
+| Handwritten | ZhanKuKuaiLeTi2016XiuDingBan-2 | Locally installed font | Casual, playful |
+| Pixel/dot-matrix | DottedSongtiSquareRegular | Locally installed font | Retro, xiangsuti |
 
 **For English posters:**
 
-| Purpose | Recommended Font | Google Fonts Name | Style |
+| Purpose | Recommended Font | Local Family Name | Style |
 |------|---------|-------------------|------|
 | English/number title | Futura | System / `Futura` | Classic geometric |
 | English body | PingFang HK | System | Clean, modern |
-| English title (Google) | Inter Black | `Inter:wght@900` | Modern geometric |
-| English serif | Playfair Display | `Playfair+Display:wght@900` | Classic editorial |
-| Number emphasis | Inter Black | `Inter:wght@900` | Data sculpture |
+| English title | Inter Black | Locally installed `Inter` | Modern geometric |
+| English serif | Playfair Display | Locally installed `Playfair Display` | Classic editorial |
+| Number emphasis | Inter Black | Locally installed `Inter` | Data sculpture |
 
 ### 11.2 Font Usage Constraints
 - Entire poster **maximum 3 fonts**

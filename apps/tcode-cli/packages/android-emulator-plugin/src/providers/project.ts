@@ -78,7 +78,9 @@ function projectWarnings(input: {
     );
   }
   if (!input.hasWrapper) {
-    warnings.push("Missing Gradle wrapper. Install Gradle or generate ./gradlew before building.");
+    warnings.push(
+      "Missing Gradle wrapper. Builds can use a local gradle executable or an extracted distribution matching gradle-wrapper.properties; report missing Gradle for administrator offline preparation.",
+    );
   }
   return warnings;
 }
@@ -120,7 +122,7 @@ export async function create(input: {
     applicationId: pkg,
     files: files.map((file) => path.relative(cwd, file.path)),
     createdBy: "template",
-    note: "Build uses ./gradlew when present. If the wrapper is missing, android_build_app can generate it with gradle from PATH.",
+    note: "Builds run with --offline using a local gradle executable or an extracted distribution matching gradle/wrapper/gradle-wrapper.properties; the plugin never generates a wrapper or downloads Gradle.",
   };
 }
 

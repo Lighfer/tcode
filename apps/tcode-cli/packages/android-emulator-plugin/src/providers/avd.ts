@@ -40,7 +40,8 @@ export function parseAvds(value: string): Avd[] {
 
 export async function ensureDevice(input: StartInput = {}): Promise<Device> {
   const timeoutMs = input.timeoutMs ?? 180_000;
-  if (input.serial) return waitForReadyTarget(await pickDevice({ serial: input.serial }), timeoutMs);
+  if (input.serial)
+    return waitForReadyTarget(await pickDevice({ serial: input.serial }), timeoutMs);
   const ready = await pickDevice().catch(() => undefined);
   if (ready) return waitForReadyTarget(ready, timeoutMs);
   return startEmulator(input);
@@ -125,7 +126,7 @@ async function pickAvd(name?: string): Promise<Avd> {
   const first = avds[0];
   if (first) return first;
   throw new Error(
-    "No Android AVDs found. Create one in Android Studio or call android_create_avd after confirming setup.",
+    "No Android AVDs found. Create one from an already installed system image after user confirmation; report missing images for administrator offline preparation.",
   );
 }
 

@@ -211,7 +211,7 @@ For **English text within Chinese documents**, use the Chinese document's ascii 
 SIMHEI = "/System/Library/Fonts/Supplemental/SimHei.ttf"
 # Linux
 SIMHEI = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
-# Fallback: download SimHei.ttf to working directory
+# Fallback: use a local Chinese font prepared by the administrator; do not download fonts
 ```
 
 ### docx-js Font Configuration

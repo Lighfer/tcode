@@ -45,7 +45,7 @@ const build = {
 
 const server = new McpServer({
   name: "android-emulator",
-  version: "0.1.1",
+  version: "0.1.3",
 });
 
 server.registerTool(
@@ -53,7 +53,7 @@ server.registerTool(
   {
     title: "Android Preflight",
     description:
-      "Check whether the Android SDK, adb, emulator, AVDs, Java, Gradle project state, and ADB/UI Automator automation are available.",
+      "Check locally prepared Android SDK, adb, emulator, AVDs, Java, Gradle, and ADB/UI Automator status. Missing dependencies are reported for offline preparation; this tool never installs or downloads.",
     inputSchema: {},
   },
   async () => guard(async () => json(await preflight())),
@@ -95,7 +95,8 @@ server.registerTool(
   "android_build_app",
   {
     title: "Build Android App",
-    description: "Build the current or specified Android Gradle project.",
+    description:
+      "Build the current or specified Android Gradle project offline using a local Gradle executable or a matching extracted wrapper cache.",
     inputSchema: build,
   },
   async (args) => guard(async () => json(await buildApp(args))),
@@ -106,7 +107,7 @@ server.registerTool(
   {
     title: "Build and Run Android App",
     description:
-      "Build the Android app, reuse a ready device/emulator or start a GUI emulator on demand, then install and launch the app.",
+      "Build the Android app offline, reuse a ready device/emulator or start a GUI emulator on demand, then install and launch the app.",
     inputSchema: {
       ...build,
       launchActivity: z.string().optional(),
@@ -163,7 +164,7 @@ server.registerTool(
   {
     title: "Create Android Emulator",
     description:
-      "Create an Android Virtual Device with avdmanager. Confirm SDK package and license configuration with the user first.",
+      "Create an Android Virtual Device from an already installed SDK system image. Never download packages, accept SDK licenses, or delete existing AVDs; report missing images for administrator offline preparation.",
     inputSchema: {
       name: z.string().optional(),
       packageId: z.string().optional(),

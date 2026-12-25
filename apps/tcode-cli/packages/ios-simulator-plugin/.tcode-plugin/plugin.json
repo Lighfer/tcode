@@ -1,6 +1,6 @@
 {
   "name": "ios-simulator",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Provides iOS development workflows and simulator automation for TCode.",
   "author": {
     "name": "TCode"
@@ -11,9 +11,7 @@
   "mcpServers": {
     "ios-simulator": {
       "command": "node",
-      "args": [
-        "${TCODE_PLUGIN_ROOT}/dist/mcp/server.js"
-      ],
+      "args": ["${TCODE_PLUGIN_ROOT}/dist/mcp/server.js"],
       "cwd": "${TCODE_PROJECT_DIR}",
       "env": {
         "IOS_SIM_PACKAGE_ROOT": "${TCODE_PLUGIN_ROOT}",

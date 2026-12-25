@@ -19,18 +19,25 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
-import os
 import platform
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import zipfile
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+# 统一 LibreOffice 入口随插件分发；导入时不生成字节码缓存，避免改动已分发的插件目录。
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from tcode_libreoffice import (
+    LibreOfficeInvocationError,
+    LibreOfficeUnavailable,
+    run_cli_operation,
+    run_libreoffice,
+)
 
 try:
     from openpyxl import load_workbook, Workbook
@@ -125,55 +132,6 @@ def parse_range(range_str: str) -> Tuple[Optional[str], int, int, int, int]:
 #  Section 1: recalc — LibreOffice recalculation + error scan
 # ═══════════════════════════════════════════════════════════════
 
-def _find_soffice() -> Optional[str]:
-    """Locate soffice binary across macOS / Linux / Windows.
-
-    Search order:
-      1. PATH (shutil.which)
-      2. Platform-specific well-known locations
-    Returns the absolute path, or None if not found.
-    """
-    # 1. Check PATH first (works on all platforms if user configured it)
-    # Windows GUI 启动器可能先于后台 Office 返回；控制台入口等待转换和用户目录写入完成。
-    found = shutil.which("soffice.com") if platform.system() == "Windows" else None
-    found = found or shutil.which("soffice")
-    if found:
-        return found
-
-    # 2. Platform-specific search
-    system = platform.system()
-
-    if system == "Darwin":
-        candidates = [
-            "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-            os.path.expanduser("~/Applications/LibreOffice.app/Contents/MacOS/soffice"),
-        ]
-    elif system == "Linux":
-        candidates = [
-            "/usr/bin/soffice",
-            "/usr/local/bin/soffice",
-            "/usr/lib/libreoffice/program/soffice",
-            "/opt/libreoffice/program/soffice",
-            "/snap/bin/libreoffice.soffice",        # Snap package
-            "/var/lib/flatpak/exports/bin/org.libreoffice.LibreOffice",  # Flatpak
-        ]
-    elif system == "Windows":
-        candidates = [
-            r"C:\Program Files\LibreOffice\program\soffice.com",
-            r"C:\Program Files (x86)\LibreOffice\program\soffice.com",
-            r"C:\Program Files\LibreOffice\program\soffice.exe",
-            r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
-        ]
-    else:
-        candidates = []
-
-    for path in candidates:
-        if os.path.isfile(path):
-            return path
-
-    return None
-
-
 def _libreoffice_recalc(filename: str, timeout: int = 30) -> Dict[str, Any]:
     """
     Recalculate formulas in an Excel file via LibreOffice,
@@ -184,31 +142,15 @@ def _libreoffice_recalc(filename: str, timeout: int = 30) -> Dict[str, Any]:
     if not Path(filename).exists():
         return {"error": f"File {filename} does not exist"}
 
-    abs_path = str(Path(filename).absolute())
-
-    # 原版共享宏使用 Linux 用户路径，Windows 重算会失效且没有超时；隔离转换兼容三种平台。
-    soffice_bin = _find_soffice()
-    if not soffice_bin:
-        return {"error": "缺少本地 LibreOffice，请离线准备依赖并加入 PATH；未进行公式重算"}
-    if timeout <= 0:
-        return {"error": "重算超时必须为正数"}
+    # 修复原因：统一入口负责本机发现、隔离 profile、宏路径替换和成功收据校验；
+    # Windows 与 Unix 不再各自维护推导路径和临时目录。
     try:
-        # Windows 已完成转换后，系统文件占用仍可能让目录清理返回 145；清理不能改写真实重算结果。
-        with tempfile.TemporaryDirectory(prefix="tcode-xlsx-", dir=str(Path(abs_path).parent), ignore_cleanup_errors=True) as work:
-            profile = Path(work, "profile").resolve()
-            output = Path(work, "output")
-            output.mkdir()
-            command = [soffice_bin, "-env:UserInstallation=" + profile.as_uri(),
-                       "--headless", "--norestore", "--nodefault", "--nofirststartwizard",
-                       "--convert-to", "xlsx:Calc MS Excel 2007 XML", "--outdir", str(output), abs_path]
-            result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-            converted = output / Path(abs_path).name
-            if result.returncode != 0 or not converted.is_file():
-                return {"error": result.stderr or result.stdout or "LibreOffice 未生成重算文件"}
-            os.replace(converted, abs_path)
-    except subprocess.TimeoutExpired:
-        return {"error": "LibreOffice 公式重算超时，原文件保留"}
-    except Exception as error:
+        invocation = run_cli_operation(
+            run_libreoffice([], recalculate=Path(filename), timeout=timeout)
+        )
+    except asyncio.CancelledError as error:
+        raise SystemExit(143 if error.args == ("SIGTERM",) else 130) from None
+    except (LibreOfficeUnavailable, LibreOfficeInvocationError, OSError, ValueError) as error:
         return {"error": str(error)}
 
     # Scan recalculated file for Excel errors
@@ -238,7 +180,11 @@ def _libreoffice_recalc(filename: str, timeout: int = 30) -> Dict[str, Any]:
             "status": "success" if total_errors == 0 else "errors_found",
             "total_errors": total_errors,
             "error_summary": {},
+            "libreoffice_source": invocation.source,
+            "libreoffice_version": invocation.version,
         }
+        if invocation.notice:
+            out["notice"] = invocation.notice
 
         for err_type, locations in error_details.items():
             if locations:

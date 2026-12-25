@@ -58,7 +58,7 @@ Confirm with the user:
 ```
 1. Write .tex WITHOUT any title page
 2. Run poster_validate.py check-tex on .tex file - fix table overflow / image width ERRORs
-3. Compile with tectonic → body.pdf   (see §Tectonic preflight — ask before installing)
+3. Compile with tectonic → body.pdf   (see §Tectonic offline preflight)
 4. Render cover PDF via cover_render.py (template 06/07/08/09) from typesetting/cover.md
 5. Merge: insert cover as page 1 of body PDF via pypdf
 ```
@@ -153,7 +153,7 @@ Write the preamble. Start from this foundation and customise per document:
 - `hyperref` must load after virtually every other package - option clashes are the #1 preamble bug
 - When using a Scenario template (A/B/C) or Resume template, use that template's own preamble instead
 - `babel` and `polyglossia` are incompatible - load only one
-- CJK: `\usepackage{ctex}` - Tectonic auto-downloads fonts, zero manual setup
+- CJK: `\usepackage{ctex}` - requires locally cached Tectonic packages/fonts; offline runs never download resources
 - System fonts via `\setmainfont{}`: probe first with `fc-list :lang=XX`
 - **🔴 Margin symmetry:** `\geometry{left=X, right=X}` - left and right MUST be equal. Asymmetric margins = off-center content = critical bug
 - **🔴 Minimum margins with fancyhdr:** When using `fancyhdr` for headers/footers, `geometry` margins must leave enough room. **Minimum: `top >= 2.0cm`, `bottom >= 1.8cm`**. Also set `\setlength{\headheight}{14pt}` in the preamble. Margins smaller than this cause headers/footers to be pushed outside the page boundary (negative y-coordinates), making them invisible in print.
@@ -471,12 +471,12 @@ This has been studied\cite{smith2023}.     % → studied^[1]
 
 ### Phase 4 - COMPILE
 
-> ### 🟡 Tectonic preflight — ASK BEFORE INSTALLING (MANDATORY)
-> The LaTeX engine (Tectonic) is an **optional** dependency and may not be installed. Before compiling:
+> ### 🟡 Tectonic offline preflight (MANDATORY)
+> The LaTeX engine (Tectonic) is an **optional local** dependency and may not be available. Before compiling:
 > 1. Probe it: `python3 "$PDF_SKILL_DIR/scripts/pdf.py" env.check` (look at the `tectonic` line), or check for a `tectonic` binary on PATH / in `scripts/`.
-> 2. **If Tectonic is missing, do NOT auto-install.** Use the **AskUserQuestion** tool to ask whether to install it, and warn clearly: *installing Tectonic and downloading the LaTeX package/font set on first run can take several minutes to tens of minutes depending on network.*
-> 3. Only after the user confirms, install it (see `env_setup/setup.md` → optional Tectonic), then compile.
-> 4. If the user declines, offer the **Report route (ReportLab)** as a no-LaTeX alternative for non-math documents, or stop.
+> 2. **If Tectonic is missing, do NOT auto-install or download packages/fonts.** Report the missing local capability and let the administrator prepare Tectonic together with a complete offline resource cache.
+> 3. `pdf.py convert.latex` runs Tectonic with `--only-cached`, so compilation uses only locally cached packages/fonts; if the cache is incomplete, report the missing LaTeX resources and stop.
+> 4. If the local capability is unavailable, offer the **Report route (ReportLab)** as a no-LaTeX alternative for non-math documents only with the user's agreement, or stop.
 
 ```bash
 python3 "$PDF_SKILL_DIR/scripts/pdf.py" convert.latex main.tex --runs 2
@@ -976,11 +976,11 @@ Two templates available as separate files. Load the one you need:
 
 ### Operational Notes
 
-**CJK**: `\usepackage{ctex}` - Tectonic pulls font bundles on the fly, zero manual install.
+**CJK**: `\usepackage{ctex}` - Tectonic uses the locally cached package/font bundle; make sure the offline cache includes the required CJK resources.
 
-**Cold-start**: First compilation downloads packages (1-5 min). Cached builds: 10-30s.
+**Offline execution**: `pdf.py convert.latex` invokes Tectonic with `--only-cached`. It only uses local cached packages/fonts and fails when required resources are missing; prepare the complete cache from offline media before compiling.
 
-**Offline**: Cached packages in `~/.cache/Tectonic/` work offline. New packages require network.
+**Cache location**: Cached packages in `~/.cache/Tectonic/` are used offline. This plugin never downloads missing packages.
 
 **Tectonic vs TeX Live:**
 
@@ -990,19 +990,9 @@ Two templates available as separate files. Load the one you need:
 | Multi-pass compilation | Handled by engine | Explicit re-invocations |
 | Disk footprint | Single binary | Full TeX Live ≈ 4 GB |
 
-**Bundled binary note:** The `scripts/tectonic` binary shipped with this skill is a **macOS arm64 (Apple Silicon)** executable. It will NOT work on other platforms. If `pdf.py convert.latex` reports "tectonic command not found", run `python3 pdf.py status` to see platform-specific installation instructions, or install manually:
+**Bundled binary note:** The `scripts/tectonic` binary shipped with this skill is a **macOS arm64 (Apple Silicon)** executable. It will NOT work on other platforms. On other platforms, the administrator prepares Tectonic and its complete local resource cache from offline media and places the binary on PATH or at `~/tectonic`. If `pdf.py convert.latex` reports "tectonic command not found", report that the Academic route is unavailable and do not download or install anything.
 
-| Platform | Install Command |
-|----------|----------------|
-| macOS (Homebrew) | `brew install tectonic` |
-| macOS (binary) | `curl -sSL https://drop-sh.fullyjustified.net \| sh` |
-| Debian / Ubuntu | `apt install tectonic` (if available) or conda/binary |
-| Arch Linux | `pacman -S tectonic` |
-| Conda (any OS) | `conda install -c conda-forge tectonic` |
-| Windows (scoop) | `scoop install tectonic` |
-| Windows (choco) | `choco install tectonic` |
-
-After installing, verify: `tectonic --version`. The `_find_tectonic()` function searches: `scripts/tectonic` → `~/tectonic` → system PATH.
+After offline preparation, verify: `tectonic --version`. The `_find_tectonic()` function searches: `scripts/tectonic` → `~/tectonic` → system PATH.
 
 
 ---

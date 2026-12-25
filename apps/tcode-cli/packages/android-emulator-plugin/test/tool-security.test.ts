@@ -44,6 +44,7 @@ async function fixture() {
     "JAVA_HOME",
     "LOCALAPPDATA",
     "ProgramFiles",
+    "GRADLE_USER_HOME",
   ]) {
     vi.stubEnv(key, "");
   }
@@ -187,6 +188,67 @@ test("Java SDK scripts require a validated JDK instead of running their Java fal
   vi.stubEnv("JAVA_HOME", jdk);
   expect(await javaHome()).toBe(await realpath(jdk));
   expect(await findTool("sdkmanager")).toBe(await realpath(tool));
+  await expectNotExecuted(marker);
+});
+
+test("preflight fails without host Android tools and never executes workspace adb", async () => {
+  const { workspace, bin, marker } = await fixture();
+  await fakeExecutable(path.join(workspace, "adb"));
+  await fakeExecutable(path.join(workspace, "gradle"));
+  vi.stubEnv("PATH", [".", workspace, bin, process.env.PATH].join(path.delimiter));
+
+  const result = await preflight();
+
+  await expectNotExecuted(marker);
+  expect(result.ok).toBe(false);
+  for (const name of ["adb", "sdkmanager", "Java", "Gradle"]) {
+    const check = result.checks.find((item) => item.name === name);
+    expect(check, name).toMatchObject({ ok: false });
+    expect(check?.fix, name).toMatch(/administrator offline preparation/i);
+    expect(check?.fix, name).not.toMatch(/\binstall\b/i);
+  }
+});
+
+test("preflight requires usable offline Gradle instead of a wrapper script", async () => {
+  const { root, workspace, marker } = await fixture();
+  await fakeExecutable(path.join(workspace, "gradle"));
+  await writeFile(path.join(workspace, "settings.gradle.kts"), 'include(":app")\n');
+  await writeFile(
+    path.join(workspace, process.platform === "win32" ? "gradlew.bat" : "gradlew"),
+    "",
+  );
+  await mkdir(path.join(workspace, "gradle", "wrapper"), { recursive: true });
+  await writeFile(
+    path.join(workspace, "gradle", "wrapper", "gradle-wrapper.properties"),
+    "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\n",
+  );
+  vi.stubEnv("PATH", [".", workspace, process.env.PATH].join(path.delimiter));
+
+  const missing = await preflight();
+  const missingGradle = missing.checks.find((item) => item.name === "Gradle");
+  expect(missingGradle).toMatchObject({ ok: false });
+  expect(missingGradle?.fix).toMatch(/administrator offline preparation/i);
+  await expectNotExecuted(marker);
+
+  const gradleUserHome = path.join(root, "gradle-home");
+  const cachedBin = path.join(
+    gradleUserHome,
+    "wrapper",
+    "dists",
+    "gradle-8.9-bin",
+    "offline-cache",
+    "gradle-8.9",
+    "bin",
+  );
+  await mkdir(cachedBin, { recursive: true });
+  const cachedExecutable = path.join(cachedBin, windows ? "gradle.bat" : "gradle");
+  await writeFile(cachedExecutable, "cached");
+  vi.stubEnv("GRADLE_USER_HOME", gradleUserHome);
+
+  const ready = await preflight();
+  const readyGradle = ready.checks.find((item) => item.name === "Gradle");
+  expect(readyGradle).toMatchObject({ ok: true });
+  expect(readyGradle?.detail).toContain(cachedExecutable);
   await expectNotExecuted(marker);
 });
 

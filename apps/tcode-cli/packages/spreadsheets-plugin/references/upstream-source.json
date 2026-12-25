@@ -1,17 +1,86 @@
 {
   "upstream": "ZCode",
-  "sourceCommit": "a9fe401eede6e6e5e01be9048679c206fe6f02d9",
+  "sourceCommit": "82a618d43999f50b22115cfba5d602ec2c6b9e8b",
   "plugin": "spreadsheets",
-  "version": "0.2.1",
-  "productionSkills": "保留固定a9官方生产能力及既有离线适配；本轮额外修复统一本地预检/入口脚本，逐文件原始及适配哈希见files。",
+  "version": "0.2.10",
+  "productionSkills": "按 ZCode v4.2.0 固定快照 82a618d4 核对并保留 TCode 离线适配；本文件逐项记录本地文件摘要、对应上游摘要及适配说明。",
   "adaptations": [
-    "本地依赖检查与禁止自动安装",
-    "当前配置模型的视觉检查",
-    "既有PDF外联拦截与离线字体/浏览器",
-    "LibreOffice隔离配置与有界进程",
-    "本地预检识别用户项目已有Node依赖，真实缺项/成功退出，不自动安装"
+    "保留 TCode 品牌与纯离线规则：环境脚本只做本地预检，禁止自动安装、下载或修改系统 PATH",
+    "字体仅使用本机或随包字体，移除在线字体下载指引",
+    "xlsx.py 的 recalc 接入统一 tcode_libreoffice.py：隔离 profile、TCode.xba 重算宏、成功收据与明确失败",
+    "按 env_check 的必需能力口径保留本地电子表格生产依赖探测，不把其它格式变成前置条件",
+    "补充 xlsx-viewer 查看器技能，对应 open_document/read_document/search_document/show_in_viewer/get_view/capture_view 真实工具"
   ],
   "files": [
+    {
+      "path": "scripts/check-offline-env.mjs",
+      "bytes": 3176,
+      "sha256": "8a85e5a7cf7354c2450cfee117d91a8a9ecea7c010f98a59ef0b13f0cba8e356",
+      "source": "TCode本地依赖检查",
+      "adaptation": "本地预检优先解析当前项目Node依赖，再保留插件和显式NODE_PATH回退；不下载/安装"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/TCode.xba",
+      "bytes": 1421,
+      "sha256": "4d3eebab29697191e749dcf2212106eba6f094698bdffd1ade7e9306638eaa71",
+      "upstreamPath": "scripts/libreoffice-profile/user/basic/Standard/ZCode.xba",
+      "upstreamSha256": "4cc5c0a01976e6c3a647b8523aca5bcfef893c1cd2c27202a465fc544cb02a24",
+      "adaptation": "宏库名与脚本名由 ZCode 改为 TCode，对应唯一重算宏"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/dialog.xlb",
+      "bytes": 192,
+      "sha256": "21fa07f93f467b2b1059657e82fe2033b1969438ab193eab0ecce2efb5144346"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/Standard/script.xlb",
+      "bytes": 252,
+      "sha256": "96a53e53861a6cc15f1b9a583a9e03d1a5ea98f6a37e11208dc787600e2e9d3e",
+      "upstreamSha256": "15bb1c3337971e3a57ee046e0b459d59b6d27f5a29d6e7711b56816ca70a10d4",
+      "adaptation": "宏库元素名改为 TCode，与 TCode.xba 对应"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/dialog.xlc",
+      "bytes": 240,
+      "sha256": "37fb9cfa4c1afa31caea3df19a80f9a6847e609b4988c6d93d47a034d2107412"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/basic/script.xlc",
+      "bytes": 240,
+      "sha256": "37fb9cfa4c1afa31caea3df19a80f9a6847e609b4988c6d93d47a034d2107412"
+    },
+    {
+      "path": "scripts/libreoffice-profile/user/registrymodifications.xcu",
+      "bytes": 1087,
+      "sha256": "481bba1c7f990a44e7ccb168d9485126f5430c67b4dd1db30edcd9d182cec27a"
+    },
+    {
+      "path": "scripts/tcode_libreoffice.py",
+      "bytes": 15607,
+      "sha256": "e2b00ac79ffba32611767e76e1467f2aa9220e200875cd17f61abc99c90ee03c",
+      "upstreamPath": "scripts/zcode_libreoffice.py",
+      "upstreamSha256": "aeee202d15d8d22c907921d4db95b168f52602dee8923d9764569886dbd0e418",
+      "adaptation": "适配自上游 scripts/zcode_libreoffice.py；仅发现本地 LibreOffice，使用隔离 profile 与重算成功收据，移除受管入口和在线安装提示"
+    },
+    {
+      "path": "skills/xlsx-viewer/SKILL.md",
+      "bytes": 3778,
+      "sha256": "4ae61877a309e4443b82c2c63da4ef0906f461afed8141053b3c7f99f8a20046",
+      "upstreamSha256": "06a3f37c2d635d6d723d7ba4b520e421c36f8d83622ef29e9c0585e46246b72c",
+      "adaptation": "产品名改为 TCode，保留真实查看工具、XLSX 锚点、计算值说明与只读边界"
+    },
+    {
+      "path": "skills/xlsx/LICENSE.txt",
+      "bytes": 549,
+      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
+    },
+    {
+      "path": "skills/xlsx/SKILL.md",
+      "bytes": 16548,
+      "sha256": "c4aa87fede2ee86cea2278e5a9ba0085b427a7ab060d3a3097a11e3c825c28a5",
+      "upstreamSha256": "3e4703ed01fff6f4232bf3db77cf346be5c4b1319e742c686b48d2a518c91332",
+      "adaptation": "离线规则、字体与统一 LibreOffice 启动器说明"
+    },
     {
       "path": "skills/xlsx/engines/chart-templates.md",
       "bytes": 4786,
@@ -25,7 +94,9 @@
     {
       "path": "skills/xlsx/engines/design.md",
       "bytes": 22727,
-      "sha256": "47a03d4786455f3652db8b8a6181556414561697d5724996120966651fc5d5f7"
+      "sha256": "47a03d4786455f3652db8b8a6181556414561697d5724996120966651fc5d5f7",
+      "upstreamSha256": "f060c1c5dd20ab1e7001af58488d685b95443d6b7c2f602c81af709b43a770a2",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/xlsx/engines/vba-templates.md",
@@ -35,7 +106,9 @@
     {
       "path": "skills/xlsx/env_setup/env_check.sh",
       "bytes": 157,
-      "sha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6"
+      "sha256": "b4c8bfe005deec60131efb2967678d84b981f6b9c92ab45394e1598961400ad6",
+      "upstreamSha256": "08eb12766027aa951db1a95be05f36a650f86312c81d73781600fa4789c4395c",
+      "adaptation": "改写为只报告本地能力的离线预检，不自动安装或下载"
     },
     {
       "path": "skills/xlsx/env_setup/font_list.txt",
@@ -45,27 +118,30 @@
     {
       "path": "skills/xlsx/env_setup/setup.md",
       "bytes": 536,
-      "sha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59"
+      "sha256": "267f4058ef011b61158ed941e8354d5fc71c07e77acb775385616d42a9291e59",
+      "upstreamSha256": "4bea7a5546f3f6ce486e6916c577348b05d363d291989d3e14f7deeb110c3940",
+      "adaptation": "改写为 TCode 纯离线依赖说明，移除在线安装命令"
     },
     {
       "path": "skills/xlsx/env_setup/setup_mac_linux.sh",
       "bytes": 186,
-      "sha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86"
+      "sha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86",
+      "upstreamSha256": "eab423b9a063d1e28affae9cc91eb5196868490b4182b527fc78722f484e124a",
+      "adaptation": "改写为只报告本地能力的离线预检，不自动安装或下载"
     },
     {
       "path": "skills/xlsx/env_setup/setup_windows.ps1",
       "bytes": 165,
-      "sha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47"
-    },
-    {
-      "path": "skills/xlsx/LICENSE.txt",
-      "bytes": 549,
-      "sha256": "ea44298d818719ddb3da9b8d56a0cc507e5dab0f4afea57a2da619cd0644d0c5"
+      "sha256": "b9bea96d4116859be4343b9a501ece54a2c0b9d8668c05d22288c87e7a7aaf47",
+      "upstreamSha256": "6de6c0d84d7466a3c0b46696a61e9616cdbba5cc9459e8b02c971ef2c17c3aeb",
+      "adaptation": "改写为只报告本地能力的离线预检，不自动安装或下载"
     },
     {
       "path": "skills/xlsx/quality/pipeline.md",
-      "bytes": 10910,
-      "sha256": "517986581d1765d553e37e6253646a121a99e566055b4fb724d1ab6ed71f0a85"
+      "bytes": 10353,
+      "sha256": "94db77d949f2568325695c02292a561457188156601b64939bbd67569899ae80",
+      "upstreamSha256": "f60fff4b2b544be87888d833998f0c80868fc18f245af94cee9bc72e33c7badb",
+      "adaptation": "统一 LibreOffice recalc 入口与离线说明"
     },
     {
       "path": "skills/xlsx/scenes/advanced.md",
@@ -75,12 +151,16 @@
     {
       "path": "skills/xlsx/scenes/analyze-recipes.md",
       "bytes": 6607,
-      "sha256": "e6d745a27f2cbe4b5d4cf2227abe0e9b63e63cb7610593cdb9750e07a52e07ce"
+      "sha256": "e6d745a27f2cbe4b5d4cf2227abe0e9b63e63cb7610593cdb9750e07a52e07ce",
+      "upstreamSha256": "ff6410ea9828cd931f6b2284eb85f3916cead4b97b9d741725697f6702c75174",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/xlsx/scenes/analyze.md",
       "bytes": 3786,
-      "sha256": "26bad213514b18c7e973bda9237d6c29dfd90236a26a44cc3d32a229a3207f3d"
+      "sha256": "26bad213514b18c7e973bda9237d6c29dfd90236a26a44cc3d32a229a3207f3d",
+      "upstreamSha256": "76a7f894d7b3831b42329aae2152e554aec583e00e90dc3c90f9287861e56762",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/xlsx/scenes/convert.md",
@@ -100,12 +180,16 @@
     {
       "path": "skills/xlsx/scenes/edit.md",
       "bytes": 7158,
-      "sha256": "6545ecd4e8bf1d3a57b69dfa030f1d00846a16e1a0138c638172e0fafef53dc6"
+      "sha256": "6545ecd4e8bf1d3a57b69dfa030f1d00846a16e1a0138c638172e0fafef53dc6",
+      "upstreamSha256": "a963068214acb471d300623ad316201c6a8087e95d719b1a88905b7f53d3e684",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/xlsx/scenes/finance.md",
       "bytes": 9670,
-      "sha256": "a5fdd3a1691438596ff76e18199b415d112e8bce4096b8c6b222cb111c36db1e"
+      "sha256": "a5fdd3a1691438596ff76e18199b415d112e8bce4096b8c6b222cb111c36db1e",
+      "upstreamSha256": "22502aff110524eb5e16ff86aa9895628abf92f5b48a96b94b6c4e97af08fb02",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/xlsx/scenes/finance_lite.md",
@@ -115,20 +199,16 @@
     {
       "path": "skills/xlsx/scenes/vba.md",
       "bytes": 7931,
-      "sha256": "7ac3cf2b342420d6f6fafe3bb5236ce95535b8e24a3be9e8ce30f16610f04c49"
+      "sha256": "7ac3cf2b342420d6f6fafe3bb5236ce95535b8e24a3be9e8ce30f16610f04c49",
+      "upstreamSha256": "949fde2bb874fbdc6251c98358885df3cd1301035992ccf5932d167a0de245ef",
+      "adaptation": "按 TCode 品牌与离线边界适配（本地摘要不同于上游目标）"
     },
     {
       "path": "skills/xlsx/setup.sh",
       "bytes": 422,
       "sha256": "74dd4931f6de1056cb604e6fab1cc42ca5b70cc82a1bd7fe40f13a0119627c30",
-      "adaptation": "只转交统一离线能力检查并透传真实退出码，缺Node返回127，不自动安装",
-      "previousAdaptedSha256": "aa46e0c6651b53acba3dd5281fb7b6328dccdbdc09e896a73e9a071a62458f86",
-      "sourceSha256": "02419bee2d5f8dbcf21da2903a68cc1c648a8e3f2594a4d81ed9d5dc24ab510f"
-    },
-    {
-      "path": "skills/xlsx/SKILL.md",
-      "bytes": 19072,
-      "sha256": "dda58e42d80e268db0ce19c56b4c289500b0e2a81d7bb3e1eb68adbd1282cf89"
+      "upstreamSha256": "214beb55e0202fb433fa7955e4d1f1939ec585c8b2534c0f0475c552176189da",
+      "adaptation": "改写为转交 check-offline-env.mjs 的离线预检入口"
     },
     {
       "path": "skills/xlsx/templates/base.py",
@@ -142,15 +222,10 @@
     },
     {
       "path": "skills/xlsx/xlsx.py",
-      "bytes": 51196,
-      "sha256": "a61cbb085460d33da60797e364484d645c673b5a1329b80412732a3a582c0c4a"
-    },
-    {
-      "path": "scripts/check-offline-env.mjs",
-      "bytes": 3176,
-      "sha256": "8a85e5a7cf7354c2450cfee117d91a8a9ecea7c010f98a59ef0b13f0cba8e356",
-      "adaptation": "本地预检优先解析当前项目Node依赖，再保留插件和显式NODE_PATH回退；不下载/安装",
-      "source": "TCode本地依赖检查"
+      "bytes": 48883,
+      "sha256": "ef011741a40212ed32337f40a3ea9ff7e42b8eafd5573d0c1f6c7038e2dfcdba",
+      "upstreamSha256": "1271e054621a474382467a0fcec82e23b202d77ea2c79608c49b4fdaf46c3aad",
+      "adaptation": "recalc 接入 tcode_libreoffice.py，移除旧 soffice 直调并返回启动器来源与版本"
     }
   ]
 }

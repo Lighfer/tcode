@@ -79,15 +79,9 @@ pdftoppm -png -r 200 input.pdf page
 
 **Best for**: Visual layout analysis, comparing formatting, generating previews, when user asks "what does it look like".
 
-> 🔴 **This route needs LibreOffice — if it is missing you MUST install it, not substitute it.**
-> Using Word/WPS/Pages to make the preview *instead of* installing is forbidden, and a large download
-> is **not** a reason to skip. Required: explain the necessity (it renders the document exactly as
-> laid out, which is the whole point of a visual check), say the package is large, then install it **from the Tsinghua TUNA mirror** (`https://mirrors.tuna.tsinghua.edu.cn/libreoffice/libreoffice/stable/26.8.0/`, or the newest version under `.../libreoffice/stable/`; package-manager commands are the fallback). Only
-> after an install attempt has **failed** may you use another program, and you must say so.
-> **No install attempt = no substitute program.** After installing, **register `soffice` on `PATH`
-> and re-verify `soffice --version`** (per-OS commands: `env_setup/setup.md` → *"Register the binary
-> on PATH"*) — an install left off the search path reads as "not installed" next time and gets
-> reinstalled needlessly. See `SKILL.md`.
+> 此路由依赖本地 LibreOffice。本插件不自动下载、不运行在线包管理器或修改系统 `PATH`。缺少依赖时，
+> 按 `SKILL.md` 的 LibreOffice 离线要求从离线介质或管理员提供的内网资源准备，或明确报告未完成视觉
+> 验证。只有在用户明确同意后，才可使用本机已有的 Word/WPS/Pages 等程序，并说明版式结果可能不同。
 
 ## Method 4: python-docx Reading
 

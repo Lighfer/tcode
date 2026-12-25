@@ -21,7 +21,7 @@ TCode bundles this package as the official
 `android-emulator@tcode-plugins-official` plugin. Enable the plugin to project
 its skill, slash command, and MCP server into the session.
 At startup TCode copies the packaged plugin files into
-`~/.tcode/cli/plugins/cache/tcode-plugins-official/android-emulator/0.1.1/`
+`~/.tcode/cli/plugins/cache/tcode-plugins-official/android-emulator/0.1.3/`
 and runs the MCP server from that cache directory. SEA builds rewrite the
 official plugin's TCode manifest to launch the cached MCP server through TCode's
 internal plugin host, so the server uses the embedded Node.js runtime.
@@ -60,7 +60,7 @@ this package as a long-running daemon shared by multiple clients.
 - Use Android Emulator's desktop window for rendering.
 - Create a minimal Kotlin + Jetpack Compose app when no Android project exists.
 - Discover Gradle roots, modules, variants, application IDs, and APK outputs.
-- Build with Gradle wrapper or Gradle.
+- Build offline with a trusted local Gradle executable or an extracted distribution matching the project's Gradle wrapper cache.
 - Reuse selected Android devices or emulators by serial, start a new GUI emulator when needed, install, launch, terminate, open URL, screenshot, and read logs through Android SDK tools and ADB.
 - Expose optional UI actions through Android SDK ADB and UI Automator commands.
 
@@ -95,16 +95,24 @@ this package as a long-running daemon shared by multiple clients.
 - macOS or Windows.
 - Linux is intentionally unsupported in P0; `android_preflight` reports it as an
   unsupported host.
-- Android Studio or Android command-line tools.
+- An Android SDK preinstalled outside the workspace (Android command-line tools or Android Studio components). Missing components must be prepared offline by an administrator.
 - Android SDK platform-tools (`adb`).
 - For emulator workflows: Android SDK emulator tools and at least one Android
   Virtual Device.
 - For physical-device workflows: a ready USB device with USB debugging enabled
   can be used by serial without an AVD.
 - Node.js 24.
-- Optional: Gradle on `PATH` so generated projects can create a Gradle wrapper when one is missing.
+- For offline builds: a trusted `gradle` executable on `PATH` outside the
+  workspace, or an extracted Gradle distribution under `GRADLE_USER_HOME`
+  (default `~/.gradle`) in `wrapper/dists` that matches
+  `gradle/wrapper/gradle-wrapper.properties`.
 
-Use `android_preflight` for diagnostics. When setup is missing, the `android-dev` skill follows `skills/android-dev/INSTALL_ENVIRONMENT.md` for fixed macOS shell or Windows PowerShell setup procedures before returning to MCP tools.
+Use `android_preflight` for local diagnostics. When components are missing, the
+`android-dev` skill follows `skills/android-dev/INSTALL_ENVIRONMENT.md` to run
+read-only checks and report each missing item for administrator offline
+preparation. The plugin never installs tools, downloads dependencies, accepts
+SDK licenses, or deletes AVDs. Builds always pass `--offline` and never execute
+the Gradle wrapper bootstrap.
 
 Android SDK path, default AVD, API level, build-tools version, system image
 variant/ABI, and JDK major version are configurable through plugin user config.

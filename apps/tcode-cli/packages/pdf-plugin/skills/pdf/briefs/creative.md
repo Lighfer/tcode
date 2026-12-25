@@ -1,11 +1,10 @@
 # Brief: Creative Production (Art Director Blueprint Mode)
 
-> ### 🟡 Playwright/Chromium preflight — ASK BEFORE INSTALLING **OR FALLING BACK** (MANDATORY)
-> The Creative pipeline renders via **Playwright + Chromium**, which are **optional** dependencies and may not be installed. Before generating any HTML→PDF output (`convert.blueprint`, `html2pdf-next.js`, `html2poster.js`):
+> ### 🟡 Playwright/Chromium preflight — OFFLINE ONLY (MANDATORY)
+> The Creative pipeline renders via **Playwright + Chromium**, which are **optional local** dependencies and may not be available. Before generating any HTML→PDF output (`convert.blueprint`, `html2pdf-next.js`, `html2poster.js`):
 > 1. Probe them: `python3 "$PDF_SKILL_DIR/scripts/pdf.py" env.check` (look at the `playwright` / `chromium` lines).
-> 2. **If Playwright or Chromium is missing, do NOT auto-install — and do NOT work around it on your own.** Use the **AskUserQuestion** tool to ask whether to install, and warn clearly: *installing Playwright and downloading the Chromium browser can take several minutes and ~150–300 MB; on a slow network it may take much longer.* Finding a no-install workaround does not excuse skipping this question — using a system Chrome/Chromium (`--headless --print-to-pdf` or an `executablePath` override), hand-writing a renderer, or quietly switching to ReportLab are all forbidden before the user has decided.
-> 3. Only after the user confirms, install (see `env_setup/setup.md` → optional Playwright/Chromium), then render.
-> 4. **Only after the user declines**: for a text/report-style document, offer the **Report route (ReportLab, no browser)** instead; for a genuinely visual design (poster/infographic with emoji), explain it cannot proceed without Chromium and stop.
+> 2. **If Playwright or Chromium is missing, do NOT auto-install and do NOT download a browser.** Report the missing local dependency and let the administrator prepare it from offline media. Do not quietly switch to ReportLab or another route before the user agrees.
+> 3. For a text/report-style document, only with the user's agreement, offer the **Report route (ReportLab, no browser)** instead; for a genuinely visual design (poster/infographic with emoji), explain that it cannot proceed until the offline dependency is ready and stop.
 
 **Core Paradigm Shift**: You are NO LONGER a frontend developer writing HTML/CSS. You are an elite Art Director and Editorial Designer.
 
@@ -630,7 +629,7 @@ Study these examples to understand how to translate raw requests into perfect bl
 ## Pre-Flight Checklist (Self-Correction before generating output)
 
 Before you output the JSON block, verify:
-0a. **🚨 PLAYWRIGHT/CHROMIUM PREFLIGHT:** Did I run `env.check`? If `node`/`playwright`/`chromium` were not all ✓, did I ask the user via AskUserQuestion instead of picking a fallback myself? See the preflight at the top of this file.
+0a. **🚨 PLAYWRIGHT/CHROMIUM PREFLIGHT:** Did I run `env.check`? If `node`/`playwright`/`chromium` were not all ✓, did I report the missing local dependency and get the user's agreement before choosing the Report route instead of installing anything? See the preflight at the top of this file.
 0b. **🚨 VECTOR OUTPUT IRON RULE:** The final PDF MUST be generated via `page.pdf()` / `convert.blueprint` - NEVER `page.screenshot()` → image → wrap as PDF. Screenshot PDFs are blurry raster images. `page.pdf()` produces vector text that stays sharp at any zoom level.
 1. **Did I write ANY HTML or CSS?** If yes, delete it. Only output JSON.
 2. **Is any `Glass_Canvas` markdown content too long?** Count the words. Over 150? Summarize it or push to the next page.
@@ -763,11 +762,11 @@ node "$PDF_SKILL_DIR/scripts/html2pdf-next.js" input.html --output output.pdf --
    letter-spacing: 12px;         /* Typical CJK vertical spacing */
    ```
    Without `text-orientation: upright`, Latin/fallback fonts render rotated 90°. Without `white-space: nowrap`, CJK characters may wrap into unexpected multi-column layouts (e.g., 3 chars on one line + 1 char alone on next).
-3. **Font Coverage**: For CJK content via Playwright, always load Google Fonts Noto Serif SC or Noto Sans SC via `<link>` tag in `<head>` (NOT `@import` in CSS - `@import` must be the very first rule in a stylesheet or it's silently ignored). Example:
-   ```html
-   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+3. **Font Coverage**: For CJK content via Playwright, use locally installed Noto Sans SC (or another local CJK font with complete glyph coverage) in the CSS `font-family` stack. Offline rendering blocks all non-local requests, so never load Google Fonts or other CDNs. Example:
+   ```css
+   font-family: "Noto Sans SC", "Noto Serif SC", sans-serif;
    ```
-   System CJK fonts vary across macOS/Linux - Google Fonts guarantee glyph coverage without relying on system fonts. `design_engine.py` already handles this automatically via `<link>` tag.
+   `design_engine.py` uses local fonts without generating network requests. If required glyphs are missing from installed fonts, report the missing coverage and stop.
 4. **Post-Generation Text Verification**: After Playwright renders the PDF, extract text from every page and scan for `?` or `\ufffd`. If found, the source HTML has encoding-corrupted characters that must be replaced in the Python source.
 5. **🚨 HTML Pre-Render Validation (MANDATORY)**: After writing the HTML file and before running `html2pdf-next.js`, always run the HTML validator:
    ```bash

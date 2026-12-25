@@ -12,7 +12,7 @@ od:
   category: design-systems
   upstream: "https://github.com/Leonxlnx/taste-skill"
 ---
-<!-- Modified by TCode: renamed from design-taste-frontend and given triggers/od front matter; body unchanged. Derived from Leonxlnx/taste-skill (MIT, Copyright (c) 2026 Leonxlnx); license in LICENSE beside this file. -->
+<!-- Modified by TCode: renamed from design-taste-frontend, given triggers/od front matter and adapted image and logo asset guidance to offline local assets for the TCode design plugin. Derived from Leonxlnx/taste-skill (MIT, Copyright (c) 2026 Leonxlnx); license in LICENSE beside this file. -->
 
 # tasteskill: Anti-Slop Frontend Skill
 
@@ -275,18 +275,14 @@ LLMs default to "static successful state only." Always implement full cycles:
 Landing pages and portfolios are **visual products**. Text-only pages with fake-screenshot divs are slop.
 
 **Priority order for visual assets:**
-1. **Image-generation tool first.** If ANY image-gen tool is available in the environment (`generate_image`, MCP image tool, IDE-integrated gen, OpenAI image tools, etc.) you MUST use it to create section-specific assets: hero photography, product shots, texture backgrounds, mood images. Generate at the right aspect ratio for the section. Do not skip this step because hand-rolled CSS feels faster.
-2. **Real web images second.** When no gen tool is available, use real photography sources. Acceptable defaults:
-   * `https://picsum.photos/seed/{descriptive-seed}/{w}/{h}` for placeholder photography (seed should describe the section, e.g. `marrow-cookware-kitchen`)
-   * Actual stock or brand URLs when the brief provides them
-   * Open-license sources (Unsplash via direct URL, Pexels) if explicitly allowed
-3. **Last resort: tell the user.** If neither is possible, do NOT fill the page with hand-rolled SVG illustrations or div-based "fake screenshots." Instead, leave clearly-labeled placeholder slots (`<!-- TODO: hero product photo, 1600x1200 -->`) and at the end of the response say: *"This page needs real images at: \[list of placements\]. Please generate or provide them."*
+1. **User-provided local assets first.** Use images, logos or brand files the user supplied or that already live in the workspace; copy them beside the HTML and reference them with relative paths, or embed them as `data:`. This build cannot generate images and the deliverable must stay offline.
+2. **Self-contained visuals second.** Use an inline SVG diagram, chart, map or texture that carries meaning, or a real component preview built from actual markup. A picture you can draw accurately in code is better than a placeholder box; never reference external image hosts, stock-photo URLs or icon CDNs.
+3. **Last resort: tell the user.** If neither is possible, do NOT fill the page with div-based "fake screenshots." Instead, leave clearly-labeled local placeholder slots (`<!-- TODO: hero product photo, 1600x1200 -->`) and at the end of the response say: *"This page needs real images at: \[list of placements\]. Please provide local files for them."*
 
-**Even minimalist sites need real images.** A pure-text page is not minimalism. It is incomplete work. Even an editorial Linear-style site needs at least 2-3 real images (hero, one product/lifestyle shot, one supporting image). Generate B&W minimalist photography if the brief is restrained; do not skip images entirely because the dial is low.
+**Even minimalist sites need visuals.** A pure-text page is not minimalism. Give each key section a real self-contained visual (an inline SVG diagram, chart, typographic composition or the user's own image) rather than remote photography or a decorative blob; do not skip visuals entirely because the dial is low.
 
 **Real company logos for social proof.** When the brief calls for a "Trusted by / Used by / Customers" logo wall, do NOT default to plain text wordmarks (`<span>Acme Co</span>` styled in a row). Use real SVG logos:
-* **Source: Simple Icons** (`https://cdn.simpleicons.org/{slug}/ffffff` for any color, or `simple-icons` npm package). Covers most known brands.
-* **Alternative: devicon** for tech-stack logos (`@svgr/cli` or CDN).
+* **Source: user-supplied or local brand SVGs**, or an inline `<svg>` mark drawn from the brand's real geometry. Never fetch an icon CDN at runtime.
 * **Make-up the brand name? Then make-up an SVG mark too.** Generate a simple monogram (one letter in a circle, two-letter ligature, abstract glyph) rendered as an inline `<svg>` matching the page style. Plain text wordmarks for invented brand names look generic.
 * **Always** ensure logos render in both light and dark mode (white-on-dark, black-on-light, or single-color theme variable).
 * **LOGO-ONLY rule (mandatory):** logo wall = logos and nothing else. Do NOT print industry / category labels below each logo (no `Vercel` + `hosting` underneath, no `Stripe` + `payments`, no `Cloudflare` + `infra`). The logo is the credibility, the label adds nothing the user does not already know. Optional: brand name as alt-text for screen readers, optional link to the brand's site. That is it.
@@ -299,10 +295,9 @@ Landing pages and portfolios are **visual products**. Text-only pages with fake-
   - You're confident in the output quality
 
 **Div-based fake screenshots are banned.** A "hand-built product preview" rendered with `<div>` rectangles, fake task lists, fake dashboards, fake terminal windows is a Tell. If you need to show a product:
-* Use a real screenshot URL if one exists
-* Generate one via image tool
+* Use a real local screenshot the user supplied or that already exists in the workspace
 * Use a real component preview (an actual mini-version of the UI inside the page)
-* Or skip the preview entirely and use editorial photography
+* Or skip the preview entirely and leave a clearly-labelled local placeholder the user can fill
 
 **Hero needs a real visual.** Text + gradient blob is not a hero - it's a placeholder.
 
@@ -634,7 +629,7 @@ Avoid these signatures unless the brief explicitly asks for them.
 * **NO hand-rolled SVG icons.** Use Phosphor / HugeIcons / Radix / Tabler. Lucide on explicit request only.
 * **Hand-rolled decorative SVGs strongly discouraged** as default (see Section 4.8).
 * **NO div-based fake screenshots.** Never build a fake product UI out of `<div>` rectangles to simulate a screenshot. Use real images, generated images, or skip the preview.
-* **NO broken Unsplash links.** Use `https://picsum.photos/seed/{descriptive-string}/{w}/{h}`, or generated photo placeholders, or actual assets.
+* **NO remote image links.** Use local assets, self-contained inline visuals, or clearly-labelled local placeholder slots.
 * **shadcn/ui customization:** Allowed, but NEVER in default state. Customize radii, colors, shadows, typography to the project aesthetic.
 * **Production-Ready Cleanliness:** Code visually clean, memorable, meticulously refined.
 
@@ -676,7 +671,7 @@ These patterns came out of real LLM-generated landing-page tests. They are the s
 
 **Pills, labels and version stamps**
 * **NO pills/labels/tags overlaid on images.** No `<span>` overlays on photos with tags like `Brand · 02`, `PLATE · BRAND`, `Field notes - journal`. Either let the image speak alone, or add a caption directly below (outside the image).
-* **NO photo-credit captions as decoration.** Strings like `Field study no. 12 · Ines Caetano`, `Plate 03 · House archive`, `Frame XII · 35mm` under stock/picsum images are pretentious. Photo credit is allowed ONLY when there is a real photographer being credited for a real photo (with permission). Otherwise: skip the caption or use a one-line functional caption ("The 6-quart, in Sage.").
+* **NO photo-credit captions as decoration.** Strings like `Field study no. 12 · Ines Caetano`, `Plate 03 · House archive`, `Frame XII · 35mm` under stock or placeholder images are pretentious. Photo credit is allowed ONLY when there is a real photographer being credited for a real photo (with permission). Otherwise: skip the caption or use a one-line functional caption ("The 6-quart, in Sage.").
 * **NO version footers on marketing pages.** Footer strings like `v1.4.2`, `Build 0048`, `last sync 4s ago · main` are CLI / devtool fixtures, not landing-page content. Banned on marketing/landing/portfolio pages.
 * **NO "Reservation 412 of 800"-style live-stock counters** as decoration. Only if the brief is explicitly a limited-run waitlist with real data.
 
@@ -947,7 +942,7 @@ Run this matrix before outputting code. This is the last filter.
 - [ ] **No Duplicate CTA Intent**: no two CTAs with the same intent ("Get in touch" + "Let's talk" both on page = Fail)?
 - [ ] **Logo wall = logo only**: no industry / category labels printed below logos?
 - [ ] **Bento Background Diversity**: at least 2-3 bento cells have real visual variation (image, gradient, pattern), not all white-on-white text cards?
-- [ ] **"Used by / Trusted by" logo wall** lives UNDER the hero, not inside it, uses REAL SVG logos (Simple Icons / devicon) or generated SVG marks, NOT plain text wordmarks?
+- [ ] **"Used by / Trusted by" logo wall** lives UNDER the hero, not inside it, uses user-supplied or inline SVG marks, NOT plain text wordmarks?
 - [ ] **Copy Self-Audit**: every visible string re-read, no grammatically-broken or AI-hallucinated phrases ("free on its past" type) shipped?
 - [ ] **Motion motivated**: every animation can be justified in one sentence (hierarchy / storytelling / feedback / state transition), no GSAP-for-show?
 - [ ] **Marquee max-one-per-page**: no two horizontal marquees on the same page?
@@ -955,7 +950,7 @@ Run this matrix before outputting code. This is the last filter.
 - [ ] **Section-Layout-Repetition** check: no two sections share the same layout family (at least 4 different families across 8 sections)?
 - [ ] **Bento has rhythm AND exact cell count** (N items → N cells, no empty cells in middle or at end)?
 - [ ] **Long lists use the right UI component** (not default `<ul>` with `divide-y` for > 5 items - see Section 4.9 alternatives)?
-- [ ] **Real images used** (gen-tool first, then Picsum-seed, then explicit placeholder slots) - NO div-based fake screenshots, NO hand-rolled decorative SVGs, NO pure-text minimalism?
+- [ ] **Real visuals used** (user-provided local assets, then self-contained inline visuals, then labelled local placeholders) - NO remote asset links, NO div-based fake screenshots, NO hand-rolled decorative SVGs, NO pure-text minimalism?
 - [ ] **No pills/labels overlaid on images** (no `Plate · Brand`, no `Field notes - journal`)?
 - [ ] **No photo-credit captions as decoration** (`Field study no. 12 · Ines Caetano`)?
 - [ ] **No version footers** (`v1.4.2`, `Build 0048`) on marketing pages?

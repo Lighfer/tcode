@@ -1,6 +1,6 @@
 {
   "name": "android-emulator",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "description": "Provides Android development workflows and emulator automation for TCode.",
   "author": {
     "name": "TCode"
@@ -39,12 +39,12 @@
     "api_level": {
       "type": "string",
       "default": "35",
-      "description": "Android API level used when generating projects, installing SDK packages, and selecting the default system image."
+      "description": "Android API level used when generating projects and reporting offline SDK requirements."
     },
     "build_tools_version": {
       "type": "string",
       "default": "35.0.0",
-      "description": "Android SDK build-tools version used in installation guidance."
+      "description": "Android SDK build-tools version expected by the offline environment."
     },
     "system_image_variant": {
       "type": "string",
@@ -59,7 +59,7 @@
     "jdk_major": {
       "type": "string",
       "default": "17",
-      "description": "JDK major version used for preflight checks and installation guidance."
+      "description": "JDK major version used for offline preflight checks and environment requirements."
     }
   }
 }

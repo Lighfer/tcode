@@ -41,10 +41,10 @@
 ## 网络、文件与副作用
 
 - **文件写入**：设计稿、原型和演示稿写入当前工作区，默认目录 `原型/`；改版时保留旧版本文件。
-- **命令执行**：三个 Node 脚本经 Bash 运行，都不安装依赖：无限画布适配脚本 `scripts/adapt-canvas.mjs` 写出一个新的工作区文件；`scripts/import-design-system.mjs` 读工作区的 CSS、Tailwind 配置与 HTML（跳过点目录、`node_modules` 与构建产物），写 `design-system/<名字>.md`，不覆盖已有文件；`scripts/design-lint.mjs` 只读。
-- **网络**：插件本身不发请求。交付的设计稿自包含，不依赖外链资源；交付的设计稿须在离线环境下使用系统回退字体、不保留外链字体与脚本；上游开源骨架示例保留原始来源参考，离线时自动降级为系统字体。
+- **命令执行**：Node 脚本经 Bash 运行，都不安装依赖：无限画布适配脚本 `scripts/adapt-canvas.mjs` 写出一个新的工作区文件；`scripts/import-design-system.mjs` 读工作区的 CSS、Tailwind 配置与 HTML（跳过点目录、`node_modules` 与构建产物），写 `design-system/<名字>.md`，不覆盖已有文件；`scripts/design-lint.mjs` 只读；页面审查脚本 `scripts/audit.mjs` 使用本机已有的 Playwright 与 Chromium，截图只写系统临时目录，且只接受本地文件或回环地址；缺少时由 Agent 在宿主的浏览器工具里按各视口宽度执行 `scripts/audit-page.js`；交互探针 `scripts/probe.js` 同样在页面中执行。
+- **网络**：插件本身不发请求。交付的设计稿自包含，不依赖外链资源；交付的设计稿须在离线环境下使用系统回退字体、不保留外链字体与脚本；上游开源骨架示例保留原始来源参考，离线时自动降级为系统字体。页面审查脚本默认拒绝公网 URL。
 - **依赖其他插件（可选）**：浏览器验收使用任一可用的浏览器或截图工具（例如 browser-use 插件），导出 pptx 使用 presentations 插件。
-- **生图**：本版本不包含，二期在生图服务的账号鉴权打通后接入。
+- **生图**：本版本不包含生图工具，也不依赖 image-search 插件。
 - **会话上下文**：SessionStart hook（`hooks/design-rules`，POSIX sh，不需要 Node）在插件启用期间每个会话往模型上下文加一句话：做 HTML 设计稿、原型、HTML 演示稿或改版时先加载 `design` 技能，并给出技能目录（约 110 字节加路径）。工作流正文只在技能加载时读取。
 - 无命令。
 
