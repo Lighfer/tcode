@@ -85,13 +85,7 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
 - **`apps/tcode-cli` 内运行 Node 报版本错误**：该目录有 `.node-version`（24.14.0），本机若装的是其它 24.x，
   Windows 上的版本管理 shim 在此目录下可能拒绝运行 node。这是本机观察到的现象，原因是推断：shim 按该文件选版本。
   处理：从仓库根执行，用 `--dir` / `--cwd` 指定目录，或安装 24.14.0。
-- **`pnpm --dir apps/tcode-cli typecheck` 报 `'turbo' 不是内部或外部命令`**：`turbo` 只装在仓库根的
-  `node_modules/.bin`，`apps/tcode-cli/node_modules/.bin` 里没有它，而本机 pnpm 10.33.2 在子目录执行脚本时不会把根
-  `.bin` 加进 PATH（现象已复现，成因是推断）。处理：始终从仓库根执行 `pnpm exec turbo run <任务> --cwd apps/tcode-cli`，
-  `typecheck` 加 `--force` 可绕过缓存。`lint` 遇到第一个失败的包就中止，看全部包的结果要加 `--continue`；本机曾出现
-  `--continue` 跑完后 turbo 进程不退出，此时可在各包目录里直接执行 `apps/tcode-cli/node_modules/.bin/oxlint <脚本里的参数>`
-  （CLI 自带 oxlint 1.67，根目录是 1.60；本机观察到在包目录里用根目录的 1.60 得到 0 个 error，和脚本结果不一致，
-  原因推断是两个版本查找 `.oxlintrc.json` 的方式不同，不要用根目录的 oxlint 代替）。
+- **CLI 子目录找不到 Turbo**。从仓库根目录用 `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail typecheck` 和同样的过滤条件执行 `lint`，分别调用各包自己的脚本。避免用根目录的 oxlint 替代 CLI 自带版本。
 - **仓库内任何 `pnpm` 命令都不返回（连 `pnpm --version` 也挂起）**：本机观察到全局 pnpm 12 的启动器要按 `packageManager`
   切到 10.33.2，此时会检查 `%LOCALAPPDATA%\pnpm\package-manager-store\v11\tmp\engine-locks\package-manager-env.lock`；
   该目录残留（里面 `owner` 文件记录的 PID 已不存在）时启动器一直等待。在仓库外执行 `pnpm --version` 正常，
@@ -109,12 +103,7 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
   本机 Electron 缓存里已有按这个地址存放的压缩包，因此只需下载校验用的 `SHASUMS256.txt`，缓存没有时会从 GitHub 下载压缩包。
   执行 `pnpm prepare:remote-assets` 前把 `TCODE_NODE_DIST_MIRROR` 设为 `https://nodejs.org/dist`，归档的长度与摘要仍由
   `third-party/runtime/remote-node-distributions.json` 校验，换镜像不会放宽校验。
-- **随包 npm 的目录重命名偶发 `EPERM`**：`pnpm bundle:desktop` 在 `stageBundledNpm`
-  （`packages/desktop/scripts/bundled-npm-assets.mjs`）把 `.npm-stage-*\complete` 改名为 `node-runtime\npm` 时，
-  0.0.18 与 0.0.19 两次构建的第一次尝试都报 `EPERM: operation not permitted, rename`，原样重跑后通过
-  （0.0.19：第一次尝试 150 秒失败，第二次 706 秒完成）。0.0.20 一次通过（663 秒）；0.0.21 前两次尝试分别在 293.9 秒与 151.2 秒时失败，
-  第三次用 678.3 秒完成，失败后没有遗留 `.npm-stage-*` 目录。成因没有查明，怀疑是实时扫描占用了刚复制的文件，这只是推测。
-  处理：确认报错确实是这一条后重跑，其他失败不要自动重试。
+- **Windows 打包 npm 时报告 `EPERM` 或 `EBUSY`**。旧版在重命名 npm 暂存目录时曾多次失败。从 0.0.23 开始，`bundled-npm-assets.mjs` 核验固定归档及解包内容后直接切换目录。Windows 仅对上述两种临时占用错误等待 50、100、200、400 和 800 毫秒后重试。若仍失败，检查实际占用与原目录恢复情况，其他错误按日志定位。
 - **Windows `runtime-host` 编译与构建会话 `PATH` 清洗**：若打包或检查会话继承了过长或带残留工具目录的 `PATH`（例如 `.dotnet\tools`、`tcode-environment-checks`、`.work\`、`tcode-runtime-`），建议先剔除无关目录并将 `.agent-runtime/toolchain` 下的 `cmake\bin`、`ninja`、`llvm-mingw\bin` 置于 `PATH` 最前，再运行 `pnpm bundle:desktop -- --os win --arch x64` 或 `prepare:windows-runtime-host`。
 
 ## 2. 仓库结构
@@ -171,20 +160,20 @@ Computer Use 仍由 Hub 独立发布，桌面首装不新增自动安装。重�
 
 以下命令在仓库根执行，结果如实记录，不把既有失败写成通过：
 
-| 用途            | 命令                                                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------- |
-| 类型检查        | `pnpm typecheck`（`tsc -b`，含 `apps/tcode-hub`，Desktop仅覆盖Host）；要强制重编译见下            |
-| Desktop完整类型 | `pnpm exec tsc -b packages/desktop`：Main、Host、Scheduler、Preload、Renderer                     |
-| Lint            | `pnpm lint`（oxlint）：不得新增 error 与 warning，对比改动前后的输出                              |
-| 格式            | `pnpm fmt:check`；只检查自己改的文件用 `pnpm exec oxfmt --check <文件...>`，修复去掉 `--check`    |
-| 架构            | `pnpm architecture:check --changed`；读模块上下文 `pnpm architecture:context <module-id>`         |
-| CLI 类型与 lint | `pnpm exec turbo run typecheck --cwd apps/tcode-cli` / `lint`（见 1.4，`typecheck` 加 `--force`） |
-| 未使用依赖导出  | `pnpm knip`                                                                                       |
+| 用途             | 命令                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 类型检查         | `pnpm typecheck` 覆盖根脚本列出的项目，含 Hub、管理页和 Desktop 的 Main、Host、Renderer、Preload、Scheduler、扩展进程与渲染服务     |
+| Desktop 单独检查 | `pnpm exec tsc -b packages/desktop --pretty false`                                                                                  |
+| Lint             | `pnpm lint`（oxlint）：不得新增 error 与 warning，对比改动前后的输出                                                                |
+| 格式             | `pnpm fmt:check`；只检查自己改的文件用 `pnpm exec oxfmt --check <文件...>`，修复去掉 `--check`                                      |
+| 架构             | `pnpm architecture:check --changed`；读模块上下文 `pnpm architecture:context <module-id>`                                           |
+| CLI 类型与 Lint  | `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail typecheck` 与 `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail lint` |
+| 未使用依赖导出   | `pnpm knip`                                                                                                                         |
 
 强制重编译（避开 `tsc -b` 的增量缓存）：把根 `package.json` 里 `typecheck` 脚本的项目列表接在
 `pnpm exec tsc -b --force` 后面。
 
-Electron/Main、Preload或Renderer有变更时，根类型检查之外还须执行Desktop完整图，不能用根命令通过代替。检查普通输出目录后，仍须重新生产构建再做产物验收，不与生产构建并行写同一目录。
+根脚本已包含桌面各子项目。单独验证桌面时可执行上表的 Desktop 命令。类型检查应在生产构建前完成，普通输出目录不能直接作为验收产物。
 
 ### 4.2 单元测试
 
@@ -199,48 +188,45 @@ pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test packages/ui/test/turnM
 
 - 部分 CLI 测试依赖构建产物，先执行 `pnpm --filter "@tcode/adapters..." build`（包含 contracts、dynamic-workflow 等依赖）；
   仅构建 contracts 与 dynamic-workflow 不足以加载 `hub-marketplace.test.ts` 所需的 adapters 公共入口。
-- Computer Use 完整包契约测试默认读取 Git 固定的原字节 0.6.5 ZIP，以及 `manifest.json` 的真实 `distributionNext`（0.6.6）、`distributionRepair`（0.6.7）完整新包；也可用仅测试用途的 `TCODE_CUA_TEST_ARCHIVE` 显式指定完整旧包输入。测试在 `.agent-runtime/tests` 隔离解包（每份夹具约 47 MB），并在结束时自行删除这些目录：夹具由 `apps/tcode-hub/test/zipFixtures.ts` 的 `removeComputerUseFixtures` 统一清理，其余测试在各自的 `after` 或 `finally` 里清理；真实安装／升级按 0.6.5 → 0.6.6 → 0.6.7 逐级使用各自 SDK、原生文件与完整性清单一致的完整包，不再只改旧包版本元数据制造升级。下载篡改等失败用例只改隔离 Hub 副本以验证拒绝与保旧，不修改 Git 基线。历史元数据模拟记录不替代当前真实升级证据；无需准备旧机器运行目录。
+- Computer Use 使用固定完整分发包。真实逐级升级使用 0.6.5、0.6.6、0.6.7、0.6.8 对应的 SDK、原生文件和完整性清单。夹具的来源、覆盖变量和发布限制见[插件发布手册](./computer-use-release.md)。测试只改动隔离副本，结束后由各自的清理函数回收。
 - CLI 历史大文件的逐文件有限额度例外由项目所有者批准，规则与退出条件见 `docs/code-quality.spec.md`。新增文件继续使用默认 400 行上限。
 - 涉及随机值、时间、并发的测试要重复运行多次再判定稳定。Hub 曾有一个测试改动签名末位字符，
   因 base64url 末位只有 4 位有效，约 1/16 的概率解码结果不变而偶发失败；已改为修改首位字符。
 
 ### 4.3 全量回归
 
-按 Git 已跟踪加未跟踪（排除忽略）的文件枚举测试，非 UI 的 `.test.ts(x)` 每 40 个一批执行，避免命令行过长。
+在仓库根目录按已跟踪文件和未忽略的新文件枚举。Hub 用自带入口，UI 单独指定路径别名，使用 Vitest 的文件交给 Vitest，其他 TypeScript 用例按 40 个文件分批。JavaScript 包括 `.test.js`、`.test.mjs` 和 `.test.cjs`，加载 `tsx` 以便解析测试夹具。
 
-`packages/ui` 的源码使用 `@/` 路径别名，而别名只定义在 `packages/ui/tsconfig.json` 里。从仓库根直接运行，
-含别名的测试会在加载阶段报 `Cannot find package '@/lib'`（这是测试文件没能加载，不是断言失败），
-所以 UI 测试要加 `--tsconfig packages/ui/tsconfig.json` 单独运行。
-
-JavaScript 测试同时枚举 `.test.mjs` 与 `.test.cjs`，其中包括 Computer Use 的永久 CommonJS 测试。
-部分用例复用 TypeScript 夹具，也需要加载 `tsx`；仅用 `node --test` 不能把夹具中的 `.js` 引用解析到对应 `.ts` 源文件。
-
-下面是实际使用过的 PowerShell 写法：
+版本号变更后先执行 `pnpm --dir packages/desktop prepare:build-meta`，防止构建脚本读取旧版本的本地生成文件。以下命令适用于 PowerShell 7。配置文件只存放在本次测试的隔离目录。
 
 ```powershell
-$js = @(git ls-files --cached --others --exclude-standard -- "*.test.mjs" "*.test.cjs" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
-node --import tsx --test @js
-
-$ts = @(git ls-files --cached --others --exclude-standard -- "*.test.ts" "*.test.tsx" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
+$ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $true
+$run = Join-Path ".agent-runtime/tests" ([guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $run -Force | Out-Null
+$js = @(git -c core.quotepath=false ls-files --cached --others --exclude-standard -- "*.test.js" "*.test.mjs" "*.test.cjs" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
+$ts = @(git -c core.quotepath=false ls-files --cached --others --exclude-standard -- "*.test.ts" "*.test.tsx" | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique)
 $ui = @($ts | Where-Object { $_ -like "packages/ui/*" })
-$other = @($ts | Where-Object { $_ -notlike "packages/ui/*" })
-for ($i = 0; $i -lt $other.Count; $i += 40) {
-  $chunk = $other[$i..([Math]::Min($i + 40, $other.Count) - 1)]
-  pnpm exec tsx --test @chunk
+$hub = @($ts | Where-Object { $_ -like "apps/tcode-hub/*" })
+$vitest = @($ts | Where-Object { Select-String -LiteralPath $_ -Pattern '["'']vitest(?:/[^"'']+)?["'']' -Quiet })
+$other = @($ts | Where-Object { $_ -notin $ui -and $_ -notin $hub -and $_ -notin $vitest })
+if ($ui.Count + $hub.Count + $vitest.Count + $other.Count -ne $ts.Count) {
+    throw "测试分类重叠，请先核对实际执行入口"
 }
-pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test @ui
+$cfg = Join-Path $run "vitest.config.mts"
+$include = ConvertTo-Json -InputObject $vitest -Compress
+"export default { test: { environment: 'node', include: $include } }" | Set-Content -LiteralPath $cfg -Encoding utf8NoBOM
+pnpm exec vitest run --config $cfg --maxWorkers=5
+for ($i = 0; $i -lt $other.Count; $i += 40) {
+    $chunk = $other[$i..([Math]::Min($i + 40, $other.Count) - 1)]
+    pnpm exec tsx --test --test-concurrency=6 @chunk
+}
+pnpm --dir apps/tcode-hub test
+node --import tsx --test --test-concurrency=5 @js
+pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test --test-concurrency=6 @ui
 ```
 
-bash 等价写法（未实测）：
-
-```bash
-git ls-files -z --cached --others --exclude-standard -- '*.test.mjs' '*.test.cjs' | xargs -0 node --import tsx --test
-git ls-files -z --cached --others --exclude-standard -- '*.test.ts' '*.test.tsx' ':!packages/ui' | xargs -0 -n 40 pnpm exec tsx --test
-git ls-files -z --cached --others --exclude-standard -- 'packages/ui/*.test.ts' 'packages/ui/*.test.tsx' | xargs -0 pnpm exec tsx --tsconfig packages/ui/tsconfig.json --test
-```
-
-汇总时看每批输出里的 `ℹ tests`、`ℹ pass`、`ℹ fail` 行；过滤输出：
-`Where-Object { $_ -match '^(ℹ (tests|pass|fail|cancelled|skipped)|✖)' }`。
+按各组输出中的通过、失败、取消、跳过分别计数。修复后单独重验受影响的文件，汇总时不重复计算。
 
 ### 4.4 外联相关的守卫测试
 
@@ -266,7 +252,7 @@ git ls-files -z --cached --others --exclude-standard -- 'packages/ui/*.test.ts' 
    ```
 
    bash 写 `TCODE_ENV=production TCODE_SKIP_REMOTE_ASSETS=1 pnpm bundle:desktop -- --os <mac|win|linux> --arch <x64|arm64>`。
-   Windows x64 在开发机上约需 8～10 分钟。
+   Windows x64 在开发机上约需 8～10 分钟。发布时重新生成桌面运行资源。只有已经核对当前版本、平台及暂存文件时才能同时跳过准备和构建。即使复用暂存目录，打包程序仍会在构建前后检查 `/workflow` 依赖的三个内置技能文件。
 
 3. 产物在 `packages/desktop/dist`：安装包（`TCode-<版本>-<mac|win|linux>-<arch>.<扩展名>`）、`.blockmap` 与 `latest*.yml`。
    Linux 还会多出 `.pkg.tar.zst`，打包机必须装 `libarchive-tools`（`bsdtar`），否则 deb / rpm / AppImage 也一起失败。
@@ -370,7 +356,9 @@ rg -n -i "\bk[c]ode\b|k[c]ode-|-k[c]ode|_k[c]ode|k[c]ode_" . -g '!node_modules' 
 
 ## 9. 验证状态与已知边界
 
-2026-10-02 最新验证使用 Node 24.14.0、pnpm 10.33.2、Electron 41.0.3；WSL Hub 使用 Node 24 Alpine。管理台已经固定中文、亮色和无页脚，历史双语/主题组合与旧推荐首次复制流程不计入这次验收。所有新增测试文件及证据都在被忽略的 .codex-runtime，发布包只保留最新版。
+桌面 0.0.23、Hub 0.3.3 和 CLI 0.16.10 的结果见[4.2.0 同步验收](./upstream-sync-4.2.0.validation.md)。下列旧版本记录只说明对应交付时的情况。
+
+2026-10-02 的验证使用 Node 24.14.0、pnpm 10.33.2、Electron 41.0.3；WSL Hub 使用 Node 24 Alpine。管理台已经固定中文、亮色和无页脚，历史双语/主题组合与旧推荐首次复制流程不计入这次验收。所有新增测试文件及证据都在被忽略的 .codex-runtime，发布包只保留最新版。
 
 ### 9.1 检查与枚举回归
 

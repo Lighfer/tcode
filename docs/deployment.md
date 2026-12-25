@@ -1,5 +1,7 @@
 # TCode 部署手册（管理员）
 
+已有 Hub 的管理员可直接按 [0.0.23 内网更新步骤](./upgrade-0.0.23.md) 升级到 Hub 0.3.3、发布 Computer Use 0.6.8 与远端组件，最后开放 Windows 更新。旧数据目录和配置保留在原部署位置。
+
 面向负责在内网部署与维护 TCode 的管理员。顺序是：构建机准备交付物 → 服务器部署 Hub → 发布安装包与更新 →
 分发并验证客户端 → 日常运维。接口与行为细节见 [Hub README](../apps/tcode-hub/README.md) 与
 [hub.spec.md](../apps/tcode-hub/hub.spec.md)，打包细节见 [development.md](./development.md)，

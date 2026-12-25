@@ -73,21 +73,21 @@ Computer Use 支持专门的新旧兼容包选择，不能将这个例外推广�
 
 下面列出仓库已有的常用入口。执行前核对当前 `package.json`、包引用和构建脚本；只运行本轮需要的项目。
 
-| 检查项 | 执行入口 | 覆盖与适用条件 |
-| --- | --- | --- |
-| 根类型检查 | `pnpm typecheck` | 按当前脚本确定覆盖范围，CLI 需要独立检查 |
-| 完整桌面类型检查 | 根据 `packages/desktop` 的 TypeScript 项目引用执行完整构建 | 检查 Main、Host、preload 和 renderer，避免只验证其中一部分 |
-| 根 Lint | `pnpm lint` | 与 CLI Lint 分别记录 |
-| CLI 类型检查 | `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail typecheck` | `contracts` 或 `core` 变更后，先构建对应包，供下游读取最新 `dist` |
-| CLI Lint | `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail lint` | 记录实际执行的包和结果 |
-| 根格式检查 | `pnpm fmt:check` | CLI 不在根命令覆盖范围内 |
-| CLI 格式检查 | 在 `apps/tcode-cli` 下运行 `pnpm exec oxfmt --check`，传入改动文件 | 保留未改动文件的既有格式问题 |
-| 架构检查 | `pnpm architecture:check --changed` | 用于产品代码变更 |
-| 固定资源检查 | `pnpm verify:source-assets` | 确认构建与插件需要的固定输入齐全 |
-| Hub 回归 | `pnpm --dir apps/tcode-hub test` | Hub 行为变化时使用 |
-| Hub 镜像打包 | `pnpm --dir apps/tcode-hub package:image` | 仅在该组件需要重建且打包已获授权时执行 |
-| Hub 运行检查 | `pnpm --dir apps/tcode-hub smoke:image` | 对获准目标架构报告实际运行结果 |
-| 未使用依赖与导出 | `pnpm knip`，按需结合 `pnpm dep:refs` | 比较本次新增问题，删除导出前核对实际引用 |
+| 检查项           | 执行入口                                                           | 覆盖与适用条件                                                    |
+| ---------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| 根类型检查       | `pnpm typecheck`                                                   | 按当前脚本确定覆盖范围，CLI 需要独立检查                          |
+| 完整桌面类型检查 | 根据 `packages/desktop` 的 TypeScript 项目引用执行完整构建         | 检查 Main、Host、preload 和 renderer，避免只验证其中一部分        |
+| 根 Lint          | `pnpm lint`                                                        | 与 CLI Lint 分别记录                                              |
+| CLI 类型检查     | `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail typecheck` | `contracts` 或 `core` 变更后，先构建对应包，供下游读取最新 `dist` |
+| CLI Lint         | `pnpm --filter "./apps/tcode-cli/packages/**" --no-bail lint`      | 记录实际执行的包和结果                                            |
+| 根格式检查       | `pnpm fmt:check`                                                   | CLI 不在根命令覆盖范围内                                          |
+| CLI 格式检查     | 在 `apps/tcode-cli` 下运行 `pnpm exec oxfmt --check`，传入改动文件 | 保留未改动文件的既有格式问题                                      |
+| 架构检查         | `pnpm architecture:check --changed`                                | 用于产品代码变更                                                  |
+| 固定资源检查     | `pnpm verify:source-assets`                                        | 确认构建与插件需要的固定输入齐全                                  |
+| Hub 回归         | `pnpm --dir apps/tcode-hub test`                                   | Hub 行为变化时使用                                                |
+| Hub 镜像打包     | `pnpm --dir apps/tcode-hub package:image`                          | 仅在该组件需要重建且打包已获授权时执行                            |
+| Hub 运行检查     | `pnpm --dir apps/tcode-hub smoke:image`                            | 对获准目标架构报告实际运行结果                                    |
+| 未使用依赖与导出 | `pnpm knip`，按需结合 `pnpm dep:refs`                              | 比较本次新增问题，删除导出前核对实际引用                          |
 
 `contracts` 和 `core` 的构建入口分别是 `pnpm --dir apps/tcode-cli/packages/contracts build` 和 `pnpm --dir apps/tcode-cli/packages/core build`。先构建被修改的包，再检查依赖其编译结果的下游包。
 
