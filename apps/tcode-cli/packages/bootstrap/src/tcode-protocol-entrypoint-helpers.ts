@@ -8,15 +8,18 @@ import {
   tcodeProtocolNotifications,
   type TCodeProtocolNotification,
 } from "@tcode/shared";
-import type { Logger, ModelSelection } from "@tcode/contracts";
-import type { PresentationSurface } from "@tcode/core";
-import type { McpConnectionPool } from "@tcode/adapters/mcp";
+import type { Logger, McpToolCatalogPort, ModelSelection } from "@tcode/contracts";
+import type { McpStartupPolicy, PresentationSurface } from "@tcode/core";
+import type { McpConfigSourceRegistry, McpConnectionPool } from "@tcode/adapters/mcp";
+import type { SkillCatalogSourceRegistry } from "@tcode/adapters/skills/catalog";
+import type { EffectiveModelSelectionResolver } from "@tcode/shared/model-selection";
+import { completeNewModelSelection } from "@tcode/provider";
 import type { createNodeModelSelectionFacade } from "@tcode/provider-node";
 
 type ModelSelectionFacade = ReturnType<typeof createNodeModelSelectionFacade>;
 type ModelCatalogRegistryService = TCodeAppOptions["providerRegistry"];
 import type { OfficialPluginPreparation } from "./app/bundled-plugins.js";
-import { getCliStorageRoot, getProjectMemoryRoot } from "./app/paths.js";
+import { getCliStorageRoot, getProjectMemoryCliRoot, getProjectMemoryRoot } from "./app/paths.js";
 import { resolveTCodePlugins } from "./plugins.js";
 import type { TCodeAppOptions } from "./app/types.js";
 import type { NodeReplBrowserBroker } from "./app/node-repl-browser-broker.js";
@@ -49,6 +52,32 @@ export function applyProtocolProviderRegistry(
     ...options,
     providerRegistry,
     ...(configuredDefaultModelSelection ? { configuredDefaultModelSelection } : {}),
+  };
+}
+
+/**
+ * 给 Agent 的模型解析能力，只读同进程已应用的 Registry 快照。
+ * 需要补齐缺档位时复用界面相同的 completeNewModelSelection 规则并重新解析。
+ */
+export function createProtocolEffectiveModelSelectionResolver(
+  modelSelectionFacade: ModelSelectionFacade,
+): EffectiveModelSelectionResolver {
+  const resolve = (selection: ModelSelection) =>
+    modelSelectionFacade.getView(undefined, undefined, { selection });
+  return (selection, options) => {
+    let view = resolve(selection);
+    if (
+      options?.completeMissingReasoningLevel &&
+      view.selectionIssue === "reasoning-level-missing" &&
+      view.effectiveSelection
+    ) {
+      const completed = completeNewModelSelection(view, view.effectiveSelection);
+      if (completed) view = resolve(completed);
+    }
+    return {
+      effectiveSelection: view.effectiveSelection ?? null,
+      selectionIssue: view.selectionIssue,
+    };
   };
 }
 
@@ -94,6 +123,10 @@ export function buildProtocolTCodeAppOptions(input: {
   telemetryDeviceMid?: string;
   nodeReplBrowserBroker?: NodeReplBrowserBroker;
   mcpConnectionPool?: McpConnectionPool;
+  mcpToolCatalogPort?: McpToolCatalogPort;
+  mcpConfigSourceRegistry?: McpConfigSourceRegistry;
+  skillCatalogSourceRegistry?: SkillCatalogSourceRegistry;
+  mcpStartupPolicy?: McpStartupPolicy;
   sendNotification: (notification: TCodeProtocolNotification) => void;
 }): TCodeAppOptions {
   const {
@@ -106,6 +139,10 @@ export function buildProtocolTCodeAppOptions(input: {
     telemetryDeviceMid,
     nodeReplBrowserBroker,
     mcpConnectionPool,
+    mcpToolCatalogPort,
+    mcpConfigSourceRegistry,
+    skillCatalogSourceRegistry,
+    mcpStartupPolicy,
     sendNotification,
   } = input;
   return {
@@ -115,13 +152,8 @@ export function buildProtocolTCodeAppOptions(input: {
       configuredDefaultModelSelection,
     ),
     // 只读同进程已应用快照；不为子任务另发 Host RPC，也不在 ModelFactory 偷换模型。
-    resolveEffectiveModelSelection: (selection) => {
-      const view = modelSelectionFacade.getView(undefined, undefined, { selection });
-      return {
-        effectiveSelection: view.effectiveSelection ?? null,
-        selectionIssue: view.selectionIssue,
-      };
-    },
+    resolveEffectiveModelSelection:
+      createProtocolEffectiveModelSelectionResolver(modelSelectionFacade),
     env: {
       ...telemetryEnv,
       ...appOptions.env,
@@ -138,6 +170,10 @@ export function buildProtocolTCodeAppOptions(input: {
             }),
         }
       : {}),
+    ...(mcpToolCatalogPort ? { mcpToolCatalogPort } : {}),
+    ...(mcpConfigSourceRegistry ? { mcpConfigSourceRegistry } : {}),
+    ...(skillCatalogSourceRegistry ? { skillCatalogSourceRegistry } : {}),
+    ...(mcpStartupPolicy ? { mcpStartupPolicy } : {}),
     onToolExecResource: (params) =>
       sendNotification({ method: tcodeProtocolNotifications.toolExecResource, params }),
   };
@@ -172,11 +208,16 @@ export function startProtocolPluginPrewarm(input: {
   return { pluginDiscovery, pluginPrewarm };
 }
 
-export function createProtocolSessionDataFiles(storageRoot: string) {
+/** 会话附件沿用 CLI 存储配置，记忆的统计与清理必须和运行时命中同一目录。 */
+export function createProtocolSessionDataFiles(
+  storageRoot: string,
+  env?: Record<string, string | undefined>,
+) {
   const cliStorageRoot = getCliStorageRoot(storageRoot);
+  const memoryCliRoot = getProjectMemoryCliRoot(cliStorageRoot, env);
   return createNodeSessionDataFiles({
     cliStorageRoot,
     memoryRoot: ({ workspacePath, workspaceIdentity }) =>
-      getProjectMemoryRoot(cliStorageRoot, workspacePath, workspaceIdentity),
+      getProjectMemoryRoot(memoryCliRoot, workspacePath, workspaceIdentity),
   });
 }

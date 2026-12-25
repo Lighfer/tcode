@@ -1,3 +1,4 @@
+import type { ToolSearchDelivery } from "@tcode/contracts";
 import {
   CompactTrigger,
   CompactTimelineDisplay,
@@ -285,10 +286,13 @@ function isRecoverableRunningCompactTimelineStatus(
 }
 
 export interface CompactSummaryPersistenceOptions {
+  /** 与 live 条目相同的时间；冷恢复按它还原条目时间。 */
+  created?: number;
   model?: Model;
   operationId?: string;
   leadingReminderEntries?: readonly RuntimeMessageEntry[];
   postCompactReminderEntries?: readonly RuntimeMessageEntry[];
+  toolSearchDelivery?: ToolSearchDelivery;
 }
 
 export async function persistCompactSummary(
@@ -302,7 +306,7 @@ export async function persistCompactSummary(
 ): Promise<void> {
   if (!this.sessionStore) return;
 
-  const created = Date.now();
+  const created = options?.created ?? Date.now();
   const recordOptions = { created, model: options?.model };
   const leading = buildReminderRecords(this, options?.leadingReminderEntries, recordOptions);
   const attachments = buildReminderRecords(
@@ -333,6 +337,9 @@ export async function persistCompactSummary(
         transcriptVisibility: "hidden",
       },
       system: this.config.systemPrompt,
+      ...(options?.toolSearchDelivery
+        ? { metadata: { toolSearchDelivery: options.toolSearchDelivery } }
+        : {}),
     },
     parts: [
       {

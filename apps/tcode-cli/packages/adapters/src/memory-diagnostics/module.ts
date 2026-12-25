@@ -4,7 +4,7 @@
  */
 export const cliMemoryDiagnosticsModule = {
   id: "cli-memory-diagnostics",
-  requires: ["shared", "tcode-cli"],
+  requires: ["shared", "tcode-cli", "agent-crash-diagnostic"],
   provides: ["cli-memory-diagnostics"],
   publicEntrypoints: ["index.ts", "contract.ts"],
 } as const;

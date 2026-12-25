@@ -10,13 +10,7 @@ import {
   estimateMessageTokens,
   shouldAutoCompact,
 } from "../deps.js";
-import type {
-  AutoCompactPolicyConfig,
-  AutoCompactTokenOverride,
-  SessionEvent,
-  TraceContext,
-  TurnId,
-} from "../deps.js";
+import type { AutoCompactTokenOverride, SessionEvent, TraceContext, TurnId } from "../deps.js";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import {
   throwIfTurnAborted,
@@ -30,8 +24,13 @@ import type { TurnResult, RunModelTextRequestOptions } from "../types.js";
 import type { Model } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { autoCompactDecisionLogContext } from "./compact-log-context.js";
-import { resolveNormalRequestMaxOutputTokens } from "./model-token-limits.js";
-import type { AutoCompactLoopContext, AutoCompactOutcome } from "./turn-loop-state.js";
+import { resolveAutoCompactPolicyConfig } from "./model-token-limits.js";
+import type {
+  AutoCompactLoopContext,
+  AutoCompactOutcome,
+  CompactAttemptOutcome,
+  ReactiveCompactLoopContext,
+} from "./turn-loop-state.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
 import { findLatestCommittedAssistantUsage, latestContextTokens } from "./turn-model-step-usage.js";
 import { rollOverTotalTokensBudget } from "../helpers/total-tokens-budget.js";
@@ -184,14 +183,7 @@ export async function autoCompactIfNeeded(
 ): Promise<AutoCompactOutcome> {
   throwIfTurnAborted(abortSignal);
 
-  const config: AutoCompactPolicyConfig = {
-    contextWindow: context.model.properties.contextWindow,
-    ...this.config.compact,
-    maxOutputTokens: resolveNormalRequestMaxOutputTokens({
-      modelMaxOutputTokens: context.model.optionSpecs.maxOutputTokens.max,
-    }),
-    modelContextBudgetStrategy: this.config.modelContextBudgetStrategy,
-  };
+  const config = resolveAutoCompactPolicyConfig(this, context.model);
   const activeEntries = context.turnRequestState.entries;
   const activeProjection = buildRuntimeProviderRequestMessages(this, {
     entries: activeEntries,

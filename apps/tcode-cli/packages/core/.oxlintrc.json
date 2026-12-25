@@ -9,7 +9,7 @@
         "max-lines": [
           "error",
           {
-            "max": 431,
+            "max": 499,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -22,7 +22,7 @@
         "max-lines": [
           "error",
           {
-            "max": 536,
+            "max": 756,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -35,7 +35,7 @@
         "max-lines": [
           "error",
           {
-            "max": 424,
+            "max": 438,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -48,7 +48,7 @@
         "max-lines": [
           "error",
           {
-            "max": 464,
+            "max": 545,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -61,7 +61,7 @@
         "max-lines": [
           "error",
           {
-            "max": 594,
+            "max": 596,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -87,7 +87,20 @@
         "max-lines": [
           "error",
           {
-            "max": 496,
+            "max": 512,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/runtime/helpers/provider-request-messages.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 411,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -100,7 +113,7 @@
         "max-lines": [
           "error",
           {
-            "max": 443,
+            "max": 447,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -126,7 +139,7 @@
         "max-lines": [
           "error",
           {
-            "max": 687,
+            "max": 790,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -178,7 +191,7 @@
         "max-lines": [
           "error",
           {
-            "max": 656,
+            "max": 751,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -217,7 +230,7 @@
         "max-lines": [
           "error",
           {
-            "max": 416,
+            "max": 429,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -230,7 +243,7 @@
         "max-lines": [
           "error",
           {
-            "max": 442,
+            "max": 451,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -282,7 +295,7 @@
         "max-lines": [
           "error",
           {
-            "max": 854,
+            "max": 861,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -308,7 +321,7 @@
         "max-lines": [
           "error",
           {
-            "max": 982,
+            "max": 991,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -321,7 +334,7 @@
         "max-lines": [
           "error",
           {
-            "max": 668,
+            "max": 814,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -347,7 +360,7 @@
         "max-lines": [
           "error",
           {
-            "max": 570,
+            "max": 627,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -374,6 +387,123 @@
           "error",
           {
             "max": 540,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/runtime/internal-methods.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 401,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/runtime/methods/context-refresh.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 410,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/runtime/methods/mcp.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 503,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/runtime/methods/message-persistence.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 408,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/runtime/methods/turn-loop.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 435,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/tool/executor/permission-flow.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 429,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/tool/handlers/apply-patch.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 472,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/tool/handlers/bash-readonly-policy-callbacks.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 539,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/tool/types.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 432,
             "skipBlankLines": true,
             "skipComments": true
           }

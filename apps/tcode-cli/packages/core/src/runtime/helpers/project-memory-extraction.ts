@@ -152,6 +152,7 @@ async function executeProjectMemoryExtraction(
       await runMemoryAgentLoop({
         registry: runtime.registry,
         abortSignal: input.abortSignal,
+        bashShellSelection: input.snapshot.bashShellSelection,
         executeTool: (toolCall, options) =>
           executor.execute(toolCall, {
             signal: options.abortSignal,

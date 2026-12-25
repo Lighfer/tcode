@@ -6,6 +6,7 @@ export interface McpAppAccess {
   waitForMcpAppConnection(
     serverName: string,
   ): Promise<{ identity: string; generation: number } | null>;
+  reconnectMcpAppConnection(serverName: string): Promise<void>;
 }
 export function createMcpAppAccess(port: McpPort | undefined): McpAppAccess {
   return {
@@ -16,5 +17,8 @@ export function createMcpAppAccess(port: McpPort | undefined): McpAppAccess {
       port?.waitForAppConnection
         ? port.waitForAppConnection(name)
         : (port?.appConnectionSnapshot?.(name) ?? null),
+    reconnectMcpAppConnection: async (name) => {
+      await port?.waitForServer?.(name, { reconnect: true, timeoutMs: 30_000 });
+    },
   };
 }

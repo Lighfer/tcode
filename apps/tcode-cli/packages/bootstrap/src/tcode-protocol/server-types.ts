@@ -17,6 +17,7 @@ import type { WorkspaceHookPolicyProvider } from "@tcode/core";
 import type { AccountProviderConfigSnapshot } from "@tcode/provider";
 import {
   tcodeProtocolErrorCodes,
+  type AppToolSearchMode,
   type TCodeDeliveryKind,
   type ModelSelection,
   type TCodeModelContextBudgetStrategy,
@@ -102,6 +103,11 @@ export interface TCodeProtocolSessionRecord {
   disabledWebTools: readonly string[];
   /** 创建时固定的“允许网页抓取访问本机和内网”取值，派生会话继承。 */
   webFetchPrivateNetworkEnabled: boolean;
+  toolSearchMode: AppToolSearchMode;
+  /** 创建或冷恢复时从 Host 读一次；fork 与旁路会话沿用父记录。 */
+  totalTokensReminderEnabled: boolean;
+  /** Agent 是否总在后台运行；创建或冷恢复时从 Host 读一次，fork 与旁路会话沿用父记录。 */
+  agentAlwaysBackgroundEnabled: boolean;
   modelContextBudgetStrategy: TCodeModelContextBudgetStrategy;
   createdAt: number;
   deliveryKind?: TCodeDeliveryKind;

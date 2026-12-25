@@ -1,3 +1,4 @@
+import { providerReplayPartMetadata } from "@tcode/contracts";
 import type {
   CompletedToolPartMetadata,
   MessageId,
@@ -65,6 +66,10 @@ export async function persistPendingToolPart(
       metadata: {
         ...projected.metadata,
         ...options.metadata,
+        ...(options.toolCall.modelCallWrapper
+          ? { modelCallWrapper: options.toolCall.modelCallWrapper }
+          : {}),
+        ...providerReplayPartMetadata(options.toolCall.providerReplay),
       },
       state: {
         status: "pending",

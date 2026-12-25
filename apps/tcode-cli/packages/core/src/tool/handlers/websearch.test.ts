@@ -294,7 +294,18 @@ describe("provider-visible WebSearch wrapper", () => {
         blocked_domains: ["blocked.example"],
         query: "latest tcode",
       }).success,
-    ).toBe(false);
+    ).toBe(true);
+    expect(
+      webSearchToolEntry.validateInput?.({
+        allowed_domains: ["example.com"],
+        blocked_domains: ["blocked.example"],
+        query: "latest tcode",
+      }),
+    ).toEqual({
+      result: false,
+      errorCode: 2,
+      message: "Error: Cannot specify both allowed_domains and blocked_domains in the same request",
+    });
     expect(
       WebSearchInputSchema.safeParse({
         allowed_domains: ["https://example.com"],

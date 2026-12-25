@@ -40,15 +40,27 @@ export async function runModelTextRequest(
         : {}),
     },
   );
-  const modelInvocationContext = createRuntimeModelInvocationContext(
+  const baseModelInvocationContext = createRuntimeModelInvocationContext(
     this,
     projectedOptions,
     model,
     statusSink,
   );
+  const modelInvocationContext = projectedOptions.anomalyGuardMarkers?.length
+    ? {
+        ...baseModelInvocationContext,
+        anomalyGuardMarkers: projectedOptions.anomalyGuardMarkers,
+      }
+    : baseModelInvocationContext;
+  const requestOptions = projectedOptions as RunModelTextRequestOptions & {
+    toolSearchEnabled?: boolean;
+  };
   const modelRequest = {
     messages: projectedOptions.messages,
     tools: projectedOptions.tools,
+    ...(requestOptions.toolSearchEnabled !== undefined
+      ? { toolSearchEnabled: requestOptions.toolSearchEnabled }
+      : {}),
     abortSignal: projectedOptions.abortSignal,
     ...(projectedOptions.maxOutputTokens !== undefined
       ? { options: { maxOutputTokens: projectedOptions.maxOutputTokens } }

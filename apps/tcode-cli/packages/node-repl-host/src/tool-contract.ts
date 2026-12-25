@@ -16,8 +16,19 @@ export const NODE_REPL_DEFAULT_TIMEOUT_MS = 60_000;
 // 是把宿主职责推给模型——模型无法自行知道该传哪个 node_modules，能告诉它的只有 skill 文档，
 // 而文档知道的路径宿主自己就能注入。两者实测调用量均为 0。宿主协议变了就得让 serverInfo 能被
 // 据此识别，否则宿主无法区分自己连上的是哪一代工具面。
-// 调用账本和领域代理按每次调用签发凭据，工具面仍只有 js，宿主版本据此更新。
-export const NODE_REPL_SERVER_VERSION = "0.7.0";
+// 升到 0.6.1：browser bridge 不再按 runtime_scope 拒绝 subagent，subagent 也能使用 Browser Use；
+// 已装用户必须换到新缓存目录才能拿到新 server.js。
+// 升到 0.6.2：js 结果按 turn 追加无进展提示（同码、同结果、调用量），同样需要换缓存目录生效；0.7.1 撤销。
+// 升到 0.7.2：js 结果在未 bootstrap 的句柄引用错误后追加裸引用提醒，工具描述补“绑定不跨调用”事实句。
+// 与撤销提示升到 0.7.1 同理，js 结果的行为变了就升版。
+export const NODE_REPL_SERVER_VERSION = "0.7.2";
+
+// 裸引用提醒：只在 js 结果以未声明句柄的 ReferenceError 结束时追加。
+// 文案能力中立，js 由 Browser Use 与 Computer Use 共用，未 bootstrap 的调用没有能力归属。
+export const BARE_REFERENCE_REMINDER =
+  "[REMINDER before your next js call] Nothing carries over between `js` calls: `agent` and any tab or app " +
+  "handle exist only after the bootstrap of the same call. Start the next call with the official skill's " +
+  "bootstrap, then get the handle again as that skill describes.";
 
 // node_repl 的底层能力是通用 JS，旧文案却没有声明模型路由边界，导致非浏览器任务
 // 也会误选这个高权限工具。Browser Use 与 Computer Use 是合法入口，因此 server 与 tool 文案都要显式限域。
@@ -43,4 +54,6 @@ export const JS_TOOL_DESCRIPTION =
   "user-facing description in the user's language without implementation terms. If `timeout_ms` is omitted, execution times out " +
   `after ${NODE_REPL_DEFAULT_TIMEOUT_MS} ms. If the code may take more than 30000 ms including all awaited operations, you MUST set \`timeout_ms\` to at least the estimated total runtime plus 15000 ms; split the work into multiple calls if that exceeds the 120000 ms maximum. ` +
   "Use `nodeRepl.write(value)` for text and `await nodeRepl.emitImage(imageLike)` for images. " +
-  "Bootstrap the requested official capability in every call.";
+  "Bootstrap the requested official capability in every call. " +
+  "Bindings do not carry over between `js` calls: `agent` and the tab or app handles exist only after the " +
+  "bootstrap of the same call, so a bare reference throws.";

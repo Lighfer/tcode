@@ -6,7 +6,7 @@ import {
 } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { formatLocalAgentTaskNotification } from "../../subagent/completion-notification.js";
-import { readSubagentRunMetadata } from "../../subagent/runner.js";
+import { readLegacySubagentRunMetadata } from "../../subagent/runner.js";
 
 const SUBAGENT_DISPATCH_TOOL_NAMES = new Set(["Agent", "Task"]);
 const BACKGROUND_LAUNCH_ACK_PREFIX = "Async agent launched successfully.";
@@ -54,7 +54,7 @@ export async function collectPreviousRuntimeAgentInterruptions(
       if (this.runtimeTaskRegistry.get(agentId)) continue;
       // 取到行尾：Windows 的用户目录可能带空格。
       const outputFile = output.match(/(?:^|\n)output_file:[ \t]*([^\r\n]+)/)?.[1]?.trim();
-      const run = await readSubagentRunMetadata({
+      const run = await readLegacySubagentRunMetadata({
         agentId,
         outputFile,
         outputRootDir: this.config.subagents?.outputRootDir,

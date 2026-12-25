@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { findOfficialMcpReservedHeaders } from "@tcode/shared";
 import type {
   McpOAuthConfig,
@@ -9,17 +10,57 @@ import type {
 import { TCODE_OFFICIAL_PLUGIN_MARKETPLACE } from "@tcode/contracts";
 import { TCODE_PLUGIN_ID_ENV_KEY } from "@tcode/shared";
 import type { LoadedPlugin } from "./types.js";
-import { isPluginOptionValue, isRecord } from "./helpers.js";
-import { loadPluginMcpServerDefinitions } from "./mcp-definitions.js";
+import { isPluginOptionValue, isRecord, resolveInside } from "./helpers.js";
+import { loadPluginMcpServerDefinitions, normalizeMcpServersShape } from "./mcp-definitions.js";
 import { buildOfficialProvenance, parseTCodeOfficialAuth } from "./mcp-official-auth.js";
 import { createPluginPathEnvironment } from "./mcp-path-environment.js";
 import { createPluginMcpRuntimeBase } from "./mcp-protocol-version.js";
 
 export { loadPluginMcpServerDefinitions };
+export { normalizeMcpServersShape };
 
 const SUPPORTED_MCP_TYPES = new Set(["stdio", "http", "sse"]);
 const TEMPLATE_PATTERN = /\$\{([^}]+)\}/g;
 const ENVIRONMENT_VARIABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** 插件发现与 MCP 配置加载共用声明顺序和路径校验，读取方式由调用方决定。 */
+export function pluginMcpSources(input: {
+  diagnostics: PluginDiagnostic[];
+  loaded: LoadedPlugin;
+}): Array<string | Record<string, unknown>> {
+  return [
+    join(input.loaded.rootPath, ".mcp.json"),
+    ...mcpSourcesFromSpec(input.loaded.manifest.mcpServers, input),
+  ];
+}
+
+function mcpSourcesFromSpec(
+  spec: unknown,
+  input: {
+    diagnostics: PluginDiagnostic[];
+    loaded: LoadedPlugin;
+  },
+): Array<string | Record<string, unknown>> {
+  if (spec === undefined) return [];
+  if (typeof spec === "string") {
+    const path = resolveInside(input.loaded.rootPath, spec);
+    if (!path) {
+      input.diagnostics.push({
+        code: "plugin_component_path_invalid",
+        message: `Plugin mcpServers path escapes plugin root: ${spec}`,
+        path: input.loaded.manifestPath,
+        pluginId: input.loaded.id,
+        severity: "error",
+      });
+      return [];
+    }
+    return [path];
+  }
+  if (Array.isArray(spec)) {
+    return spec.flatMap((item) => mcpSourcesFromSpec(item, input));
+  }
+  return [normalizeMcpServersShape(spec, input)];
+}
 
 export function resolvePluginMcpServers(input: {
   dataPath: string;

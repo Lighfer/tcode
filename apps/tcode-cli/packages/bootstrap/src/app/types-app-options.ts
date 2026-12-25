@@ -9,6 +9,7 @@ import type {
   ExecutionShellSelection,
   FileSystemPort,
   HttpClientPort,
+  McpToolCatalogPort,
   ImageProcessorPort,
   InputHistoryStorePort,
   LoggerFactory,
@@ -35,14 +36,17 @@ import type {
 } from "@tcode/contracts";
 import type {
   AgentRuntimeConfig,
+  AgentRuntimeDeps,
+  McpStartupPolicy,
   ProviderRuntimeHeadersPort,
   SessionRequestIdentityPort,
   WorkspaceHookPolicyProvider,
 } from "@tcode/core";
 import type { SubagentRuntimeConfig, TCodeToolExecResource } from "@tcode/shared";
-import type { EffectiveModelSelectionResult } from "@tcode/shared/model-selection";
+import type { EffectiveModelSelectionResolver } from "@tcode/shared/model-selection";
 import type { AiSdkModelAdapter } from "@tcode/adapters/model";
-import type { McpServerConfigResolver } from "@tcode/adapters/mcp";
+import type { McpConfigSourceRegistry, McpServerConfigResolver } from "@tcode/adapters/mcp";
+import type { SkillCatalogSourceRegistry } from "@tcode/adapters/skills/catalog";
 import type { ModelProviderSourceTitle } from "../model-config.js";
 import type { NodeReplBrowserBroker } from "./node-repl-browser-broker.js";
 import type { ProviderRegistryModelSource } from "./provider-registry-model-runtime.js";
@@ -58,6 +62,8 @@ export interface WorkspaceHookReviewHostContext {
 export type TCodeAppRuntimeConfigInput = AgentRuntimeConfig;
 
 export interface TCodeAppOptions {
+  /** 独立 CLI 的配置菜单编辑输入默认值；其他装配保留显式 Session 配置语义。 */
+  modelSelectionMode?: "cli-default";
   /** 启动失败且清理仍失败时，将句柄交给现有进程资源 owner，供显式重试或退出收尾。 */
   onStartupCleanupFailed?: (
     handle: import("./startup-resource-close.js").StartupCleanupHandle,
@@ -83,7 +89,7 @@ export interface TCodeAppOptions {
   modelAdapter?: AiSdkModelAdapter;
   /** Worker 进程拥有的 Registry；App 只借用，不负责释放。 */
   providerRegistry: ProviderRegistryModelSource;
-  resolveEffectiveModelSelection?: (selection: ModelSelection) => EffectiveModelSelectionResult;
+  resolveEffectiveModelSelection?: EffectiveModelSelectionResolver;
   /** 新 Session 使用的 Environment 默认选择；仅在没有显式 runtime modelSelection 时参与初始化。 */
   configuredDefaultModelSelection?: ModelSelection;
   modelIoFullRetentionEnabled?: boolean;
@@ -94,6 +100,8 @@ export interface TCodeAppOptions {
    * runtime 取派生实例。
    */
   providerRuntimeHeadersPort?: ProviderRuntimeHeadersPort;
+  /** 回复语言来源：向 Host 读回复语言设置。只给主 runtime；没有 Host（TUI/headless）时缺省。 */
+  readReplyLanguage?: AgentRuntimeDeps["readReplyLanguage"];
   /**
    * 会话级模型请求的归属端口（根会话 ID 与所属项目名）。仅由持有会话记录的宿主注入；
    * 独立 CLI / TUI 不注入，请求就不带归属头。child runtime 沿用父端口，不另行派生。
@@ -120,6 +128,14 @@ export interface TCodeAppOptions {
   contextSourcePort?: ContextSourcePort;
   skillPort?: SkillPort;
   mcpPort?: McpPort;
+  /** protocol host 注入的进程级 catalog；不持有 live MCP client。 */
+  mcpToolCatalogPort?: McpToolCatalogPort;
+  /** protocol host 注入的进程级 MCP 配置源 registry；缺省时每个 app 各建一份私有配置源。 */
+  mcpConfigSourceRegistry?: McpConfigSourceRegistry;
+  /** protocol host 注入的进程级 Skill 实时目录 registry；缺省时每个 app 各建一份私有目录。 */
+  skillCatalogSourceRegistry?: SkillCatalogSourceRegistry;
+  /** MCP 启动策略，入口显式传入；缺省 blocking。交互入口传 background。 */
+  mcpStartupPolicy?: McpStartupPolicy;
   /** 由宿主提供 per-app lease；产出的端口归 app 所有。 */
   mcpPortFactory?: (input: {
     workingDirectory?: string;

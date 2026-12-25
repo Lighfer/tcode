@@ -1,4 +1,5 @@
 import type { CompactSummaryPersistenceOptions } from "./methods/compact-persistence.js";
+import type { ToolSearchDelivery } from "@tcode/contracts";
 import type { BackgroundBashOutputResult } from "@tcode/shared";
 import type { RuntimeInputPresentation } from "@tcode/contracts";
 import type {
@@ -262,6 +263,7 @@ export interface AgentRuntimeTurnMethods {
     traceContext?: TraceContext;
   }): Promise<void>;
   hasRunningBackgroundTasks(): boolean;
+  hasRuntimeTask(taskId: string): boolean;
   getSessionId(): SessionId;
   listWorkspaceCheckpoints(options?: { limit?: number }): Promise<WorkspaceCheckpointSummary[]>;
   forkWorkspaceFromCheckpoint(options?: {
@@ -377,6 +379,7 @@ export interface AgentRuntimeTurnMethods {
       clientId?: string;
       intent?: TurnInputIntentMetadata;
       executionKind?: TurnExecutionKind;
+      goalBoundary?: import("@tcode/contracts").StableForkGoalBoundaryMetadata;
       epilogueStart?: number;
     },
   ): Promise<void>;
@@ -425,6 +428,7 @@ export interface AgentRuntimeTurnMethods {
           finish?: string;
           tokens?: unknown;
           signedReasoningReset?: boolean;
+          toolSearchDelivery?: ToolSearchDelivery;
         }
       | undefined,
     traceContext: TraceContext,

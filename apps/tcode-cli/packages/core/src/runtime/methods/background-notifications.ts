@@ -119,12 +119,22 @@ interface PersistedBackgroundTaskNotificationBatch {
 
 const MAX_BACKGROUND_RESULT_TITLES = 3;
 
+/**
+ * 后台 Agent 的无进展提醒与中间通知（parked 时发出）都不是这次运行的结果：不计入「消费了后台 Agent 结果」，
+ * 也不决定这一轮的 message_source。三处埋点判断（合批轮、回合中途消费、来源）共用这一个函数。
+ */
+export function isBackgroundSubagentNotice(
+  originMeta: BackgroundResultOriginMeta | undefined,
+): boolean {
+  return originMeta?.subagentStall !== undefined || originMeta?.subagentInterim === true;
+}
+
 function resolveBackgroundTaskNotificationSource(
   commands: readonly [TaskNotificationRuntimeCommand, ...TaskNotificationRuntimeCommand[]],
 ): BackgroundResultOriginMeta["backgroundSource"] | undefined {
-  // 无进展提醒不是后台结果：不让它把这一轮记成「由 subagent completion 唤起」
-  // （message_source=background_subagent）。整批只有提醒时不带来源。
-  const results = commands.filter((command) => command.originMeta?.subagentStall === undefined);
+  // 无进展提醒、中间通知不是后台结果：不让它把这一轮记成「由 subagent completion 唤起」
+  // （message_source=background_subagent）。整批只有这类通知时不带来源。
+  const results = commands.filter((command) => !isBackgroundSubagentNotice(command.originMeta));
   const source = results[0]?.originMeta?.backgroundSource;
   if (!source || results.some((command) => command.originMeta?.backgroundSource !== source)) {
     // 展示 metadata 只保留代表任务，不能把首项来源当作整批因果来源；

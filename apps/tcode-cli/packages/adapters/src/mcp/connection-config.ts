@@ -18,16 +18,6 @@ export function createMcpAppConnectionIdentity(
   config: unknown,
   workingDirectory?: string,
 ): string {
-  const canonical = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonical);
-    if (value && typeof value === "object")
-      return Object.fromEntries(
-        Object.entries(value)
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([k, v]) => [k, canonical(v)]),
-      );
-    return value;
-  };
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -35,7 +25,7 @@ export function createMcpAppConnectionIdentity(
         process.execPath,
         workingDirectory ?? "",
         name,
-        canonical(config),
+        stableStringify(config),
       ]),
     )
     .digest("hex");

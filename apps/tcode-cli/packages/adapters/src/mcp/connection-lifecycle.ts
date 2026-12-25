@@ -146,5 +146,5 @@ export function createMcpConnectionLifecycle(options: {
     await entry.revalidating;
   };
 
-  return { closeEntry, scheduleClose, revalidateEntry };
+  return { closeEntry, closeIdleEntry, scheduleClose, revalidateEntry };
 }

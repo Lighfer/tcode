@@ -403,6 +403,7 @@ export {
   classifyLocalSessionDirectory,
   createConfig,
   createConfigWithPluginMigrations,
+  resolveManagedWorktreeRoots,
   resolveWorkspaceHookTrustIdentityForWorkspace,
   resolveWorkspaceStorageDir,
   resolveTCodeDataBaseDir,
@@ -414,6 +415,8 @@ export {
 } from "./config-factory.js";
 export {
   PLUGIN_SECRETS_FILE_NAME,
+  resolvePluginSecretsPath,
+  resolvePluginSecretOverrides,
   createEmptyPluginSecretsFile,
   getPluginSecretsForScope,
   normalizePluginConfigPathForComparison,

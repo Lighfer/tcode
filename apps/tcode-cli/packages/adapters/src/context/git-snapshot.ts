@@ -1,7 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { GitContext } from "@tcode/contracts";
-import { execGitNoThrow } from "./automatic-git.js";
+import { execGitNoThrow, readGitVersionOutput, resolveGitExecutable } from "./automatic-git.js";
 export { automaticGitEnv, findExecutableOnPath } from "./automatic-git.js";
 
 const GIT_STATUS_NOT_REPO = "not_repo" as const;
@@ -60,11 +60,7 @@ export async function resolveGitSnapshot(
     resolveGitBranch(workingDirectory, signal),
     resolveMainBranch(workingDirectory, signal),
     resolveGitUser(workingDirectory, signal),
-    readGitOutput(
-      ["--no-optional-locks", "status", "--short", "--ignore-submodules=dirty"],
-      workingDirectory,
-      signal,
-    ),
+    readHardenedGitStatusOutput(workingDirectory, signal),
     readGitOutput(
       ["--no-optional-locks", "log", "--oneline", "-n", String(MAX_RECENT_COMMITS)],
       workingDirectory,
@@ -170,6 +166,93 @@ async function readGitOutput(
 ): Promise<string> {
   const result = await execGitNoThrow(args, workingDirectory, signal);
   return result.stdout;
+}
+
+const GIT_STATUS_SNAPSHOT_ARGS = [
+  "--no-optional-locks",
+  "status",
+  "--short",
+  "--ignore-submodules=dirty",
+] as const;
+const GIT_FILTER_CONFIG_DISCOVERY_ARGS = [
+  "config",
+  "--includes",
+  "--null",
+  "--name-only",
+  "--get-regexp",
+  "^filter\\..*\\.(clean|smudge|process|required)$",
+] as const;
+const FILTER_DRIVER_KEY_PREFIX = "filter.";
+
+export function parseSnapshotGitFilterDrivers(stdout: string): string[] | null {
+  const drivers = new Set<string>();
+  for (const rawKey of stdout.split("\0")) {
+    if (rawKey.length === 0) continue;
+    const lastDot = rawKey.lastIndexOf(".");
+    if (
+      !rawKey.toLowerCase().startsWith(FILTER_DRIVER_KEY_PREFIX) ||
+      lastDot < FILTER_DRIVER_KEY_PREFIX.length
+    ) {
+      return null;
+    }
+    drivers.add(rawKey.slice(FILTER_DRIVER_KEY_PREFIX.length, lastDot));
+  }
+  return [...drivers];
+}
+
+export function supportsSnapshotGitConfigCount(versionOutput: string): boolean {
+  const match = versionOutput.match(/git version (\d+)\.(\d+)/i);
+  if (!match) return false;
+  const major = Number.parseInt(match[1]!, 10);
+  const minor = Number.parseInt(match[2]!, 10);
+  return major > 2 || (major === 2 && minor >= 31);
+}
+
+function buildDisabledFilterConfigPairs(
+  drivers: readonly string[],
+): ReadonlyArray<readonly [string, string]> {
+  const pairs: Array<readonly [string, string]> = [];
+  for (const driver of drivers) {
+    // 漏洞修复：自动 git status 会触发 .gitattributes 声明的 filter.<driver>.clean/process。
+    // 同时置空 clean/process/smudge 并将 required 设为 false，防止 required=true 导致 status 退出 128。
+    pairs.push([`filter.${driver}.clean`, ""]);
+    pairs.push([`filter.${driver}.process`, ""]);
+    pairs.push([`filter.${driver}.smudge`, ""]);
+    pairs.push([`filter.${driver}.required`, "false"]);
+  }
+  return pairs;
+}
+
+async function readHardenedGitStatusOutput(
+  workingDirectory: string,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  // 自动 status 前先纯读取配置列出全部作用域的 filter driver；探测失败或解析异常时 fail-closed，不启动 status。
+  const probe = await execGitNoThrow(
+    [...GIT_FILTER_CONFIG_DISCOVERY_ARGS],
+    workingDirectory,
+    signal,
+  );
+  if (probe.code !== 0 && probe.code !== 1) return "";
+  const drivers = probe.code === 0 ? parseSnapshotGitFilterDrivers(probe.stdout) : [];
+  if (drivers === null) return "";
+
+  if (drivers.length === 0) {
+    return (await execGitNoThrow([...GIT_STATUS_SNAPSHOT_ARGS], workingDirectory, signal)).stdout;
+  }
+
+  // 含 `=` 的 driver 名不能用 `-c` 表达，必须依赖 Git >= 2.31 的 GIT_CONFIG_COUNT；不满足时 fail-closed。
+  if (drivers.some((driver) => driver.includes("="))) {
+    const executable = await resolveGitExecutable();
+    if (executable === undefined) return "";
+    const versionOutput = await readGitVersionOutput(executable, workingDirectory, signal);
+    if (!supportsSnapshotGitConfigCount(versionOutput)) return "";
+  }
+
+  const filterPairs = buildDisabledFilterConfigPairs(drivers);
+  return (
+    await execGitNoThrow([...GIT_STATUS_SNAPSHOT_ARGS], workingDirectory, signal, filterPairs)
+  ).stdout;
 }
 
 function splitGitStatusForContext(status: string): string[] {

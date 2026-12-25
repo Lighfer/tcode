@@ -10,6 +10,7 @@ import {
 import type { TraceContext } from "../deps.js";
 import {
   cloneRuntimeMessageEntry,
+  isContextPrefixEntry,
   isRuntimeAttachmentEntry,
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
@@ -141,12 +142,12 @@ export function selectCompactEntriesForInitialPromptTooLong(input: {
 export function getRuntimeEntriesToSummarize(
   entries: readonly RuntimeMessageEntry[],
 ): RuntimeMessageEntry[] {
-  return entries.filter((entry) => !isRuntimeContextPrefixEntry(entry)).map(cloneRuntimeEntry);
+  return entries.filter((entry) => !isContextPrefixEntry(entry)).map(cloneRuntimeEntry);
 }
 
 export function hasEnoughRuntimeEntriesToCompact(entries: readonly RuntimeMessageEntry[]): boolean {
   // 只读判断，不拷贝条目：auto compact 每个模型步都会调用；分组和角色判断都不改条目，结果只有布尔值。
-  const entriesToSummarize = entries.filter((entry) => !isRuntimeContextPrefixEntry(entry));
+  const entriesToSummarize = entries.filter((entry) => !isContextPrefixEntry(entry));
   return (
     groupRuntimeEntriesByCompactRound(entriesToSummarize).length >= 2 &&
     entriesToSummarize.some((entry) => runtimeEntryRole(entry) === "assistant")
@@ -284,7 +285,7 @@ function truncateRuntimeEntriesForCompactRetry(
 ): RuntimeMessageEntry[] | null {
   const prefix: RuntimeMessageEntry[] = [];
   let index = 0;
-  while (index < entries.length && isRuntimeContextPrefixEntry(entries[index]!)) {
+  while (index < entries.length && isContextPrefixEntry(entries[index]!)) {
     prefix.push(cloneRuntimeEntry(entries[index]!));
     index += 1;
   }
@@ -333,20 +334,6 @@ function truncateRuntimeEntriesForCompactRetry(
       : []),
     ...sliced,
   ];
-}
-
-function isRuntimeContextPrefixEntry(entry: RuntimeMessageEntry): boolean {
-  if (isRuntimeAttachmentEntry(entry)) {
-    return entry.metadata.source === "context_prefix" || entry.metadata.source === "skills_listing";
-  }
-  if (entry.message.role === "system") return true;
-  if (entry.message.role !== "user") return false;
-  if (entry.metadata) {
-    return entry.metadata.source === "context_prefix" || entry.metadata.source === "skills_listing";
-  }
-  return modelMessageContentToText(entry.message.content)
-    .trimStart()
-    .startsWith("<system-reminder>");
 }
 
 function isCompactPromptTooLongRetryMarker(entry: RuntimeMessageEntry): boolean {

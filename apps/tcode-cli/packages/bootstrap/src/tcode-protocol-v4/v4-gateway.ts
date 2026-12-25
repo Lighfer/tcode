@@ -43,7 +43,12 @@ import type {
 import type { ConversationSnapshot } from "@tcode/shared/tcode-protocol-v4";
 import { SessionEventType, slimRetainedModelRequest } from "@tcode/contracts";
 import type { TCodeWorkspaceRef } from "@tcode/shared";
-import { extractMarkdownArtifactImageRefs } from "@tcode/shared";
+import {
+  extractMarkdownArtifactImageRefs,
+  isOfficePreviewPayload,
+  isTextLikePreviewPayload,
+  resolveAttachmentSidePanePreviewKind,
+} from "@tcode/shared";
 import type {
   CommandAck,
   AttachmentRef,
@@ -164,6 +169,7 @@ interface PersistedEventsLoadResult {
   synthesized: boolean;
   /** durable transcript 重放后、live buffer 补回前注入的 store-verified child manifest。 */
   subagentsSeed?: SessionSubagentsSeed;
+  workflowActivityHistory?: import("@tcode/contracts").DynamicWorkflowActivityHistory | null;
   /** shared_context 不生成可见 row；只把脱敏 handover metadata 下发。 */
   sharedContextImport?: ConversationSnapshot["sharedContextImport"];
   /** memory eventStore 取快照时已包含的 raw sequence 水位。 */
@@ -2190,10 +2196,22 @@ export class ConversationV4Gateway {
     target?: { rowId: number; entityId: string },
     attachmentIndex?: number,
   ): { attachment: AttachmentRef; messageId?: string; attachmentIndex?: number } | null {
-    const isPreviewable = (attachment: AttachmentRef) => {
+    const isPreviewableMaterial = (attachment: AttachmentRef) => {
       const mime = attachment.mime.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-      return mime.startsWith("image/") || mime.startsWith("video/") || mime === "application/pdf";
+      // 文本只开放既有材料标记，后续仍须通过权威行、附件索引和 ref 的归属校验。
+      return (
+        mime.startsWith("image/") ||
+        mime.startsWith("video/") ||
+        mime === "application/pdf" ||
+        (mime === "text/plain" &&
+          (attachment.sourceKind === "topic-history" || attachment.sourceKind === "clipboard-text"))
+      );
     };
+    // 用户上传的文本与 Office 附件仅在带 row 身份和附件序号的精确授权分支中放行；
+    // 旧的 ref-only 分支保持原范围，避免扩大按 ref 猜测读取的权限面。
+    const isPreviewableInRow = (attachment: AttachmentRef) =>
+      isPreviewableMaterial(attachment) ||
+      resolveAttachmentSidePanePreviewKind(attachment.fileName, attachment.mime) !== null;
     const matchesRef = (attachment: AttachmentRef) =>
       attachment.ref === ref || attachment.previewRef === ref;
     if (target && attachmentIndex !== undefined) {
@@ -2204,7 +2222,7 @@ export class ConversationV4Gateway {
         );
       if (row?.kind !== "userInput") return null;
       const attachment = row.attachments?.[attachmentIndex];
-      if (!attachment || !isPreviewable(attachment) || !matchesRef(attachment)) {
+      if (!attachment || !isPreviewableInRow(attachment) || !matchesRef(attachment)) {
         return null;
       }
       // 热态 renderer 可能还持有 original ref，而 hydrate 后的权威 row 已补
@@ -2222,7 +2240,7 @@ export class ConversationV4Gateway {
     for (const row of publisher.getSnapshot().rows.window) {
       if (row.kind === "userInput") {
         for (const attachment of row.attachments ?? []) {
-          if (!isPreviewable(attachment)) continue;
+          if (!isPreviewableMaterial(attachment)) continue;
           if ((attachment.previewRef ?? attachment.ref) === ref) return { attachment };
         }
       }
@@ -2537,6 +2555,11 @@ export class ConversationV4Gateway {
   /** Resident 回收保护：publisher queue 与 CommandInbox pinned facts 任一存在都不可关闭。 */
   hasResidencyBlockingCommands(sessionId: string): boolean {
     return this.getQueueLength(sessionId) > 0 || this.inbox.hasPinnedSessionState(sessionId);
+  }
+
+  /** Host 已持久记录 timeline-only 命令完成，释放对应 live input。 */
+  settleTimelineCommand(sessionId: string, commandId: string): void {
+    this.inbox.releaseLiveInput({ sessionId, commandId });
   }
 
   getQueueHead(sessionId: string): {
@@ -3056,7 +3079,9 @@ export class ConversationV4Gateway {
     if (loaded.sharedContextImport) {
       publisher.seedSharedContextImport(loaded.sharedContextImport);
     }
-    if (loaded.subagentsSeed) publisher.seedSubagents(loaded.subagentsSeed);
+    if (loaded.subagentsSeed || loaded.workflowActivityHistory !== undefined) {
+      publisher.seedSubagents(loaded.subagentsSeed, loaded.workflowActivityHistory);
+    }
     // 同次恢复的种子先应用，再补 live buffer；较新的使用量和选模事件始终获胜。
     if (loaded.usageSeed) publisher.seedUsage(loaded.usageSeed);
     const sourceEventSeq = Math.max(

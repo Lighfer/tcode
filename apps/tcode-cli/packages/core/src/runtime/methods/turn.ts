@@ -1,5 +1,6 @@
 import { appendInterruptMarker } from "./interrupt-marker.js";
 import { readTurnPreparationStage } from "./turn-preparation.js";
+import { settleTurnFileChanges } from "./workspace-checkpoint-persistence.js";
 import {
   recordModelCreationFailure,
   resolveTurnExecutionFailure,
@@ -12,6 +13,8 @@ import {
   commitPendingSessionStartContext,
   stageSessionStartContext,
 } from "./hooks.js";
+import { refreshWorkspaceTrustAdmission } from "./mcp.js";
+import { withConversationQuotes } from "../helpers/conversation-quotes.js";
 import {
   CoreErrorType,
   HookEventName,
@@ -101,8 +104,10 @@ export async function executeTurnCommand(
     this.config.outputStyle = admittedOutputStyle;
     rebuildContextPrefix(this);
   }
-  const compactInstructions = parseCompactCommand(input);
-  const rewindCommand = parseRewindCommand(input);
+  const typedText =
+    options?.intent?.inputSyntax === "resolved" && options.intent.kind === "sendText";
+  const compactInstructions = typedText ? null : parseCompactCommand(input);
+  const rewindCommand = typedText ? null : parseRewindCommand(input);
   const turnId = startReservation?.turnId ?? createTurnId();
   const queryId = options?.queryId ?? (options?.inputId as QueryId | undefined) ?? createQueryId();
   const displayInput = options?.displayInput ?? input;
@@ -445,6 +450,8 @@ export async function executeTurnCommand(
           artifactStore: this.artifactStore,
           fileSystemPort: this.fileSystemPort,
           imageProcessorPort: this.imageProcessorPort,
+          logger: this.logger,
+          pdfDocumentPort: this.pdfDocumentPort,
           sessionId: this.sessionId,
           traceContext: turnTraceContext,
           turnId,
@@ -533,14 +540,22 @@ export async function executeTurnCommand(
           });
         } else if (options?.skipInputRecord !== true) {
           this.messageHistory.addEntries(
-            buildRuntimeUserEntriesFromTurn(input, resolvedAttachments, {
-              browserAmbientContext: options?.browserAmbientContext,
-              // 设计模式能力信号只认 Host 在 v4 命令里可信注入的 intent.inputOrigin，不用 trace 属性兜底。
-              ...(options?.intent?.inputOrigin ? { inputOrigin: options.intent.inputOrigin } : {}),
-              ...(options?.intent?.clientId ? { inputClientId: options.intent.clientId } : {}),
-            }).map((entry) => {
+            buildRuntimeUserEntriesFromTurn(
+              withConversationQuotes(input, options?.intent?.conversationQuotes),
+              resolvedAttachments,
+              {
+                browserAmbientContext: options?.browserAmbientContext,
+                genUiContext: options?.intent?.genUiContext,
+                // 设计模式能力信号只认 Host 在 v4 命令里可信注入的 intent.inputOrigin，不用 trace 属性兜底。
+                ...(options?.intent?.inputOrigin
+                  ? { inputOrigin: options.intent.inputOrigin }
+                  : {}),
+              },
+            ).map((entry) => {
               const metadata = runtimeInputMetadata(options?.inputPresentation);
-              return entry.kind !== "attachment" && metadata ? { ...entry, metadata } : entry;
+              return entry.kind !== "attachment" && metadata
+                ? { ...entry, metadata: { ...entry.metadata, ...metadata } }
+                : entry;
             }),
           );
           // /init 和自定义 slash command 会把模型输入展开成较长的内部
@@ -561,18 +576,14 @@ export async function executeTurnCommand(
                 : { epilogueStart: options.epilogueStart }),
             },
           );
-        }
-
-        // 用户正文和附件已沿原路径记录后，抛出先前的模型创建错误；不启动标题或模型请求。
-        // 跟随真实用户输入刷新提示；模型续步、合成消息不能触发重复读取或改变准入。
-        if (
-          this.mcpToolsRegistered &&
-          options?.skipInputRecord !== true &&
-          options?.inputVisibility !== "model-only" &&
-          (options?.inputSource === undefined || options.inputSource === "workflow_launch") &&
-          runtimeInputMetadata(options?.inputPresentation)?.source !== "legacy_synthetic"
-        ) {
-          await refreshWorkspaceTrustAdmission(this, turnTraceContext);
+          // 提示读取跟随真实新输入，不随模型续步重复；首输入复用 MCP 初始化的读取。
+          if (
+            this.mcpTrustAdmissionRead &&
+            (options?.inputSource === undefined || options.inputSource === "workflow_launch") &&
+            runtimeInputMetadata(options?.inputPresentation)?.source !== "legacy_synthetic"
+          ) {
+            await refreshWorkspaceTrustAdmission(this, turnTraceContext);
+          }
         }
         if (creationFailure) {
           turnPhase = "model_creation";
@@ -601,18 +612,6 @@ export async function executeTurnCommand(
             },
           );
           shouldRetryTitleGenerationAfterTurn = !titleGenerationStarted;
-        }
-        // Plugin reminder 必须在对应 user 消息写入历史和 session store 后再追加：
-        // provider 形态因此稳定为 user → system，cold hydration 也按同一因果顺序恢复。
-        // 根因：input 可能已经被自定义命令展开，解析它会让命令模板里的 plugin://
-        // 凭空获得“用户引用”语义；这里只解析真实持久化的 canonical displayInput。
-        // runtime 内部的 model-only continuation 不代表新的用户意图，不重复解析。
-        if (options?.inputVisibility !== "model-only") {
-          await this.injectPluginReferenceReminderFromTurn(
-            displayInput,
-            turnTraceContext,
-            options?.toolDisallowlist,
-          );
         }
 
         this.messageHistory.setCacheMiss();
@@ -648,7 +647,10 @@ export async function executeTurnCommand(
           modelStepCount: 0,
           historyRoundCount: 0,
           completedRealToolResultBatch: false,
-          inputAttachmentCollectionPending: "turn_input",
+          normalInputPreparationPending: "turn_input",
+          // 只解析真实持久化输入一次，不把命令展开或 model-only 续跑当作用户引用。
+          pluginReferenceInput:
+            options?.inputVisibility === "model-only" ? undefined : displayInput,
           ...(userPromptHookContext ? { userPromptHookContext } : {}),
           reactiveCompactAttemptedInCurrentModelStep: false,
           repeatedToolCallSignature: undefined,
@@ -901,6 +903,16 @@ export async function executeTurnCommand(
     );
 
   return turnTelemetry.run(execute).finally(async () => {
+    try {
+      await settleTurnFileChanges(this, turnTraceContext);
+    } catch (error) {
+      // 辅助结算异常不能阻断轮次锁、配额和取消监听释放，也不能覆盖原有终态。
+      this.logger?.warn("File change settlement failed during turn cleanup", {
+        event: "file_change_summary.cleanup.failed",
+        turnId: String(turnId),
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+    }
     if (targetRunHeartbeat) {
       clearInterval(targetRunHeartbeat);
     }
@@ -924,4 +936,3 @@ export async function executeTurnCommand(
     }
   });
 }
-import { refreshWorkspaceTrustAdmission } from "./mcp.js";

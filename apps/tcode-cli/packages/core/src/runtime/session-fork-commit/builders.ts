@@ -102,8 +102,9 @@ export function buildForkedSessionInput(
 ): CreateSessionInput {
   const now = Date.now();
   // fork 到同一 workspace 下的受管 worktree：只换 cwd，workspaceID 沿用父会话（本地为空），
-  // 会话仍按 workspace key 归属项目。projectID 由 bootstrap 按映射后的源仓库路径派生，
-  // 与新建 worktree 会话一致；会话级 allow 规则与父 cwd 绑定，不带入新目录。
+  // 会话仍按 workspace key 归属项目。projectID 由 bootstrap 按映射后的源仓库路径派生；
+  // 远程 workspace 带 identity 时按 identity 派生，与新建 worktree 会话一致。
+  // 会话级 allow 规则与父 cwd 绑定，不带入新目录。
   const placement = targetCwd
     ? {
         projectID: targetCwd.projectID,
@@ -120,6 +121,7 @@ export function buildForkedSessionInput(
   return {
     id: forkedSessionId,
     projectID: placement.projectID,
+    ownerProjectPath: targetCwd?.ownerProjectPath ?? parentSession.ownerProjectPath,
     workspaceID: parentSession.workspaceID,
     parentID: runtime.sessionId,
     traceID: runtime.rootTraceContext.traceId,
@@ -127,8 +129,14 @@ export function buildForkedSessionInput(
     slug: `${slugify(parentSession.slug)}-${kind}-${now.toString(36)}`.slice(0, 120),
     directory: placement.directory,
     path: placement.path,
+    // 只递增父标题末尾编号，避免连续 fork 堆叠前缀；同父分叉允许同名，不查库计数。
     title:
-      kind === "selection_side_chat" ? "Selection side chat" : `Fork of ${parentSession.title}`,
+      kind === "selection_side_chat"
+        ? "Selection side chat"
+        : parentSession.title.replace(
+            /(?:\((\d+)\))?$/,
+            (_suffix, number: string | undefined) => `(${BigInt(number ?? 1) + 1n})`,
+          ),
     titleSource: "generated",
     version: parentSession.version,
     permission: placement.permission,

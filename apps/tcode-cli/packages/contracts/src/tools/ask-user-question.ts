@@ -70,20 +70,22 @@ export const AskUserQuestionSchema = z
   })
   .strict()
   .superRefine((question, context) => {
+    // addIssue 按 code、path、message 书写：superRefine 的 issue 按对象 key 顺序原样发给模型，
+    // 这个顺序与 refine 生成的 issue 相同（docs/model-tool-call-validation.md）。
     const labels = question.options.map((option) => option.label);
     if (labels.length !== new Set(labels).size) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Option labels must be unique within each question",
         path: ["options"],
+        message: "Option labels must be unique within each question",
       });
     }
 
     if (labels.some((label) => label.trim().toLowerCase() === "other")) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Do not include an Other option; clients provide it automatically",
         path: ["options"],
+        message: "Do not include an Other option; clients provide it automatically",
       });
     }
   });
@@ -121,11 +123,11 @@ export const AskUserQuestionInputSchema = z
       .max(4)
       .describe("Questions to ask the user (1-4 questions)"),
     answers: z
-      .record(z.string())
+      .record(z.string(), z.string())
       .optional()
       .describe("User answers collected by the permission component"),
     annotations: z
-      .record(AskUserQuestionAnnotationSchema)
+      .record(z.string(), AskUserQuestionAnnotationSchema)
       .optional()
       .describe(
         "Optional per-question annotations from the user (e.g., notes on preview selections). Keyed by question text.",
@@ -140,8 +142,8 @@ export const AskUserQuestionInputSchema = z
     if (questions.length !== new Set(questions).size) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Question texts must be unique",
         path: ["questions"],
+        message: "Question texts must be unique",
       });
     }
   });
@@ -155,8 +157,8 @@ export const AskUserQuestionAnsweredInputSchema = AskUserQuestionInputSchema.sup
     if (input.answers === undefined) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Answers have not been collected yet",
         path: ["answers"],
+        message: "Answers have not been collected yet",
       });
       return;
     }
@@ -164,8 +166,8 @@ export const AskUserQuestionAnsweredInputSchema = AskUserQuestionInputSchema.sup
       if (answer.trim().length === 0) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Blank answer is not allowed for question: ${question}`,
           path: ["answers", question],
+          message: `Blank answer is not allowed for question: ${question}`,
         });
       }
     }
@@ -175,9 +177,9 @@ export const AskUserQuestionAnsweredInputSchema = AskUserQuestionInputSchema.sup
 export const AskUserQuestionOutputSchema = z
   .object({
     questions: z.array(AskUserQuestionSchema).min(1).max(4),
-    answers: z.record(z.string()).describe("User answers keyed by question text."),
+    answers: z.record(z.string(), z.string()).describe("User answers keyed by question text."),
     annotations: z
-      .record(AskUserQuestionAnnotationSchema)
+      .record(z.string(), AskUserQuestionAnnotationSchema)
       .optional()
       .describe("Optional per-question annotations keyed by question text."),
   })
@@ -204,7 +206,7 @@ export const askUserQuestionToolResultDisplayPayloadSchema = z
     kind: z.literal("ask_user_question"),
     // key = 问题原文，与 output.answers / formatModelContent 同一映射；
     // 空对象表示用户未作答而 runtime 自动继续，与「没有 display」语义不同。
-    answers: z.record(z.string().max(ASK_USER_QUESTION_DISPLAY_ANSWER_MAX_CHARS)),
+    answers: z.record(z.string(), z.string().max(ASK_USER_QUESTION_DISPLAY_ANSWER_MAX_CHARS)),
   })
   .strict();
 
@@ -254,24 +256,24 @@ function validateAskUserQuestionPreview(preview: string, context: z.RefinementCt
   if (HTML_PREVIEW_DOCUMENT_PATTERN.test(preview)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "HTML preview must be a fragment without html, body, or doctype",
       path: ["preview"],
+      message: "HTML preview must be a fragment without html, body, or doctype",
     });
   }
 
   if (HTML_PREVIEW_SCRIPT_STYLE_PATTERN.test(preview)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "HTML preview cannot contain script or style tags",
       path: ["preview"],
+      message: "HTML preview cannot contain script or style tags",
     });
   }
 
   if (!HTML_PREVIEW_TAG_PATTERN.test(preview)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
-      message: "HTML preview must contain an HTML tag",
       path: ["preview"],
+      message: "HTML preview must contain an HTML tag",
     });
   }
 }

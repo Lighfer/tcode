@@ -45,6 +45,8 @@ export type SessionTaskType = (typeof SESSION_TASK_TYPES)[number];
 export const SESSION_TITLE_SOURCES = ["default", "first_input", "generated", "custom"] as const;
 export type SessionTitleSource = (typeof SESSION_TITLE_SOURCES)[number];
 
+export type SessionLastOutcome = "completed" | "error" | "interrupted";
+
 export const MESSAGE_VISIBILITIES = ["user-visible", "model-only"] as const;
 export type MessageVisibility = (typeof MESSAGE_VISIBILITIES)[number];
 
@@ -140,10 +142,12 @@ export interface MessageProjectionAnchor {
   productTurnId?: string;
   orderedMessageIds?: MessageId[];
   boundaryMessageId?: MessageId;
+  /** Assistant: state at completed boundary. Goal user command: state before setting the goal. */
   goalBoundary?: StableForkGoalBoundaryMetadata;
 }
 
 export interface SessionInfo {
+  ownerProjectPath?: string;
   id: SessionId;
   projectID: ProjectId;
   workspaceID?: WorkspaceId;
@@ -157,6 +161,7 @@ export interface SessionInfo {
   titleSource?: SessionTitleSource;
   titleMessageID?: MessageId;
   version: string;
+  lastOutcome?: SessionLastOutcome;
   shareURL?: string;
   summaryAdditions?: number;
   summaryDeletions?: number;
@@ -175,6 +180,7 @@ export interface SessionInfo {
 }
 
 export interface CreateSessionInput {
+  ownerProjectPath?: string;
   id: SessionId;
   projectID: ProjectId;
   workspaceID?: WorkspaceId;
@@ -268,6 +274,7 @@ export interface MessageCommitBundle {
 
 export interface UpdateSessionInput {
   id: SessionId;
+  lastOutcome?: SessionLastOutcome;
   directory?: string;
   path?: string | null;
   timeUpdated?: number;
@@ -505,6 +512,12 @@ export type FilePartSource =
 export interface AttachmentStorageMetadata {
   sizeBytes?: number;
   sha256?: string;
+  /** PDF 的页数，解析附件时由 pdfinfo 取得；缺失表示未知，请求前不按页数省略。 */
+  pageCount?: number;
+  /** 长粘贴或主题历史等来源标记；缺失表示普通附件，不得补默认值。 */
+  sourceKind?: "clipboard-text" | "topic-history";
+  /** 主题历史附件引用消息数；仅原输入明确提供时保留。 */
+  messageCount?: number;
   image?: {
     maxDimension?: number;
     originalWidth?: number;
@@ -795,6 +808,7 @@ export interface SessionInputRecord {
   kind: string;
   delivery: SessionInputDelivery;
   payload: { text: string; [key: string]: unknown };
+  /** session 内从 0 开始单调分配；取消、晋升和同 ID 重入不重置。 */
   admittedSequence: number;
   promotedSequence?: number;
   promotedMessageID?: MessageId;
@@ -1022,16 +1036,27 @@ export interface LocalSettingStorePort {
   }): CollaborationMode | Promise<CollaborationMode>;
 }
 
-import type { SessionDeletionSnapshot } from "./session-deletion.port.js";
+import type {
+  SessionDeletionInspectOptions,
+  SessionDeletionSnapshot,
+} from "./session-deletion.port.js";
 export * from "./session-deletion.port.js";
 
 export interface SessionStorePort {
-  inspectSessionDeletion?(sessionID: SessionId): Promise<SessionDeletionSnapshot>;
+  inspectSessionDeletion?(
+    sessionID: SessionId,
+    options?: SessionDeletionInspectOptions,
+  ): Promise<SessionDeletionSnapshot>;
+  /** 一批根共用一次扫描；结果按入参顺序，与逐个 inspectSessionDeletion 一致。 */
+  inspectSessionDeletions?(
+    targets: ReadonlyArray<{ sessionId: SessionId } & SessionDeletionInspectOptions>,
+  ): Promise<SessionDeletionSnapshot[]>;
   beginSessionDeletion?(
     sessionID: SessionId,
     revision: string,
     operationId: string,
     retained: Array<{ sessionId: SessionId; artifactId: string }>,
+    options?: SessionDeletionInspectOptions,
   ): Promise<void>;
   completeSessionDeletion?(sessionID: SessionId): Promise<void>;
   registerSessionRuntime?(sessionID: SessionId): Promise<void>;
@@ -1087,7 +1112,15 @@ export interface SessionStorePort {
     sessionID: SessionId;
     messageID: MessageId;
   }): Promise<MessageWithParts | null>;
-  messages(input: { sessionID: SessionId }): Promise<MessageWithParts[]>;
+  /**
+   * index 仅供索引快照派生：可清空 reasoning.text 和 tool 的 raw/output/error 正文。
+   * 数量、顺序、info、input、metadata 及其它字段保持完整，供待办、用量和状态计算。
+   * 缺省/full 保留全部内容；index 结果不能写回持久层或用于恢复模型上下文。
+   */
+  messages(input: {
+    sessionID: SessionId;
+    contentProfile?: "full" | "index";
+  }): Promise<MessageWithParts[]>;
   saveSessionEntry?(input: SessionEntryInfo): Promise<void>;
   sessionEntries?(input: {
     sessionID: SessionId;
@@ -1219,5 +1252,11 @@ export interface SessionStorePort {
     revert: SessionRevert;
     summary?: { additions: number; deletions: number; files: number; diffs?: FileDiff[] };
   }): Promise<void>;
+  /** Branch cut and historical Goal state must commit together; no schema change. */
+  commitConversationRewind?(input: {
+    sessionID: SessionId;
+    revert: SessionRevert;
+    restoreGoal: SessionGoal | null;
+  }): Promise<SessionGoal | null>;
   clearRevert(sessionID: SessionId): Promise<void>;
 }

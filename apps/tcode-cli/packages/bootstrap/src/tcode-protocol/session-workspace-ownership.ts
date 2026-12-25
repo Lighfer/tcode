@@ -1,5 +1,6 @@
 import { isAbsolute, resolve } from "node:path";
 import { classifyLocalSessionDirectory } from "@tcode/adapters/config";
+import { resolveRemoteWorkspaceExecutionPath } from "@tcode/core";
 import type { SessionId, SessionInfo, WorkspaceId } from "@tcode/contracts";
 import {
   isAuxiliarySessionKind,
@@ -46,6 +47,7 @@ export async function isLocalSessionDirectoryInWorkspace(
   context: Pick<TCodeProtocolAgentServerContext, "deps">,
   session: { directory: string; projectID?: string },
   workspacePath: string,
+  workspaceIdentity?: string,
 ): Promise<boolean> {
   if (session.directory === workspacePath) return true;
   const relation = await classifyLocalSessionDirectory({
@@ -57,7 +59,7 @@ export async function isLocalSessionDirectoryInWorkspace(
   return (
     relation === "removed-worktree" &&
     session.projectID !== undefined &&
-    session.projectID === projectIdFromDirectory(workspacePath)
+    session.projectID === projectIdFromDirectory(workspacePath, workspaceIdentity)
   );
 }
 
@@ -74,21 +76,37 @@ async function isSameSessionWorkspacePath(
       resolve(storedPath) === resolve(workspace.workspacePath))
   )
     return true;
-  if (workspace.workspaceIdentity?.trim() || workspace.workspaceKey.startsWith("remote:"))
-    return false;
-  // 受管 worktree 的 cwd 不等于项目 workspace；本地 workspace 的 key 就是项目目录。
+  // 受管 worktree 的 cwd 不等于项目 workspace（本地与远程相同）：项目目录取 workspace
+  // 身份。本地 key 就是项目目录；远程 identity 中的路径由本机按执行端规则还原，
+  // 无法解析的远程 identity 一律拒绝。
+  const projectDirectory = workspaceProjectDirectory(workspace);
+  if (!projectDirectory) return false;
+  const projectIdentity =
+    workspace.workspaceIdentity?.trim() ||
+    (workspace.workspaceKey.startsWith("remote:") ? workspace.workspaceKey : undefined);
   return (
     (await isLocalSessionDirectoryInWorkspace(
       context,
       { directory: storedPath, ...(projectID ? { projectID } : {}) },
-      workspace.workspaceKey,
+      projectDirectory,
+      projectIdentity,
     )) &&
     (await isLocalSessionDirectoryInWorkspace(
       context,
       { directory: workspace.workspacePath, ...(projectID ? { projectID } : {}) },
-      workspace.workspaceKey,
+      projectDirectory,
+      projectIdentity,
     ))
   );
+}
+
+function workspaceProjectDirectory(workspace: TCodeWorkspaceRef): string | null {
+  const identity =
+    workspace.workspaceIdentity?.trim() ||
+    (workspace.workspaceKey.startsWith("remote:") ? workspace.workspaceKey : "");
+  if (!identity) return workspace.workspaceKey;
+  const remote = parseRemoteWorkspaceIdentity(identity);
+  return remote ? resolveRemoteWorkspaceExecutionPath(remote.workspacePath) : null;
 }
 
 export async function resolvePersistedDirectorySession(

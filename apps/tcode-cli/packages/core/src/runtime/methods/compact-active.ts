@@ -1,4 +1,21 @@
-import { prepareCompactRestoration } from "./compact-restoration.js";
+import {
+  SEND_MESSAGE_TOOL_NAME,
+  type ModelToolContract,
+  type ToolSearchMode,
+} from "@tcode/contracts";
+import { buildToolSearchAnnouncement } from "../../tool/search/exposure.js";
+import { buildCompactTaskStatusEntries } from "../helpers/compact-task-status.js";
+import { canReadBackgroundOutputFile } from "../../tool/executor/background-task-output.js";
+import {
+  prepareRuntimeProviderRequest,
+  shouldUseMidConversationSystem,
+} from "../helpers/runtime-provider-request-messages.js";
+import {
+  collectDiscoveredTools,
+  compactDiscoveryMetadata,
+  compactToolSearchDelivery,
+} from "../../tool/search/history.js";
+import { collectRuntimeAgentListing } from "../helpers/agent-listing.js";
 import {
   CompactPhase,
   CompactReason,
@@ -37,18 +54,29 @@ import {
   projectCompactMediaForRetry,
   projectMessagesForModelMediaPolicy,
   logCompactMediaRetryProjection,
+  readApprovedPlanFileReferenceEntry,
+  restorePostCompactFiles,
+  buildRuntimeModeReminderBodyForTask,
+  hasFullRuntimeModeReminder,
 } from "../helpers/index.js";
+import {
+  buildCompactLeadingAnnouncements,
+  collectSkillsListing,
+  rebuildContextPrefix,
+  resolveSessionContextAnnouncement,
+  restateContextAfterCompact,
+} from "./context-refresh.js";
 import type { CompactTimelineContext, RuntimeModelTextResult } from "../types.js";
 import type { Model } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { CompactAttemptOutcome } from "./turn-loop-state.js";
 import {
   legacySyntheticRuntimeMetadata,
+  systemReminderAttachmentEntry,
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
 import { selectPersistedCompactTail } from "../helpers/compact-preservation.js";
 import {
-  buildCompactSummaryRequestMessages,
   canUseCompactSummaryTruncationFallback,
   capCompactSummaryMaxOutputTokens,
   createCompactContextExceededFinishError,
@@ -57,6 +85,7 @@ import {
   isAutoCompactRetryableError,
   persistCompactTimelineEvent,
   selectInitialCompactEntriesForActiveConversation,
+  warnCompactSummaryOutputLimit,
 } from "./compact-active-helpers.js";
 import { runCompactSummaryModelRequest } from "./compact-summary-model-request.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
@@ -64,19 +93,17 @@ import { recordModelUsageFact } from "./usage-observability.js";
 import { resetProjectMemoryRecall } from "../helpers/project-memory-recall.js";
 import { createRuntimeModel } from "./runtime-model.js";
 import { supersedeContextComposition } from "../context-composition/state.js";
-import { requestCapabilityProjectionOptions } from "../helpers/runtime-provider-request-messages.js";
-import { rebuildContextPrefix } from "./context-refresh.js";
-import { applyRereadInstructionSources } from "./context.js";
+import {
+  applyRereadInstructionSources,
+  buildRereadInstructionContext,
+  rereadInstructionSources,
+} from "./context.js";
 import { setReadFileStateEntry } from "../../tool/read-file-state.js";
 import { clearPromptSnapshot } from "../helpers/prompt-snapshot.js";
-import { discardPendingSessionStartContext } from "./hooks.js";
-import {
-  filterOutputTokenContinuationEntries,
-  preserveCanonicalContextPrefix,
-} from "./turn-output-token-continuation.js";
+import { preserveCanonicalContextPrefix } from "./turn-output-token-continuation.js";
+import { discardPendingSessionStartContext, runCompactSessionStartHooks } from "./hooks.js";
 
 const AUTO_COMPACT_MAX_ATTEMPTS = 3;
-const COMPACT_TOOL_KEEP_MAX_COUNT = 100;
 
 export async function compactActiveConversation(
   this: AgentRuntimeInternal,
@@ -100,6 +127,7 @@ export async function compactActiveConversation(
     model?: Model;
     agentListingTools?: readonly { name: string }[];
     activeEntries?: readonly RuntimeMessageEntry[];
+    getContinuationTools?: () => readonly ModelToolContract[];
   } = {},
 ): Promise<{
   displayText: string;
@@ -168,6 +196,7 @@ async function compactActiveConversationImpl(
     model?: Model;
     agentListingTools?: readonly { name: string }[];
     activeEntries?: readonly RuntimeMessageEntry[];
+    getContinuationTools?: () => readonly ModelToolContract[];
   } = {},
 ): Promise<{
   displayText: string;
@@ -190,9 +219,7 @@ async function compactActiveConversationImpl(
   const activeEntries = [
     ...(options.activeEntries ?? this.messageHistory.borrowReadOnlyRuntimeEntries()),
   ];
-  const useMidConversationSystem =
-    this.config.midConversationSystem?.mode === "force" ||
-    compactModel.properties.supportsMidConversationSystem;
+  const useMidConversationSystem = shouldUseMidConversationSystem(this.config, compactModel);
   const initialSelection = selectInitialCompactEntriesForActiveConversation({
     activeEntries,
     initialPromptTooLongCause: options.initialPromptTooLongCause,
@@ -255,13 +282,11 @@ async function compactActiveConversationImpl(
     turnTraceContext,
     events,
   );
-  // 止血原因：massive MCP 工具会把 compact summary request 的 provider context 撑爆。
-  // ToolSearch/deferred tools 完成前，仅在工具数超过阈值时让 compact summary 保持无工具。
-  await this.initializeMcp(turnTraceContext);
+  // 自动/超窗压缩重发已有输入，不能消费后台已更新的能力快照。
+  if (trigger === CompactTrigger.Manual) await this.initializeMcp(turnTraceContext);
   throwIfTurnAborted(options.abortSignal);
-  const runtimeCompactTools = this.getTools(compactModel);
-  const compactTools =
-    runtimeCompactTools.length > COMPACT_TOOL_KEEP_MAX_COUNT ? [] : runtimeCompactTools;
+  const compactCandidates = options.getContinuationTools?.() ?? this.getTools(compactModel);
+  const registry = this.getToolRegistry();
 
   while (true) {
     try {
@@ -313,24 +338,20 @@ async function compactActiveConversationImpl(
       };
 
       while (true) {
-        const summaryProjectionOptions = {
-          useMidConversationSystem,
-          ...requestCapabilityProjectionOptions(compactModel),
-        };
-        const requestMessages = buildCompactSummaryRequestMessages(
-          entriesForSummary,
-          compactPrompt,
-          summaryProjectionOptions,
+        const prepared = prepareRuntimeProviderRequest(
+          this as unknown as Parameters<typeof prepareRuntimeProviderRequest>[0],
+          {
+            model: compactModel,
+            tools: compactCandidates,
+            registry,
+            // 已发现工具按本次请求的消息计算：只在保留段里发现的工具不发送。
+            entries: entriesForSummary,
+            prompt: compactPrompt,
+            applyCacheControl: true,
+            skipCacheWrite: true,
+          },
         );
-        const recordableEntries = filterOutputTokenContinuationEntries(entriesForSummary);
-        const recordableRequestMessages =
-          recordableEntries === entriesForSummary
-            ? requestMessages
-            : buildCompactSummaryRequestMessages(
-                recordableEntries,
-                compactPrompt,
-                summaryProjectionOptions,
-              );
+        const requestMessages = prepared.request.messages;
         // Compact 曾只执行 capability projection，漏掉普通 turn 共用的聚合
         // 媒体预算；统一走模型媒体策略，避免 summary 请求绕过全局请求上限。
         const mediaPolicyProjection = projectMessagesForModelMediaPolicy(
@@ -357,34 +378,21 @@ async function compactActiveConversationImpl(
           },
         );
         let projectedRequestMessages = mediaPolicyProjection.messages;
-        let projectedRecordableMessages =
-          recordableRequestMessages === requestMessages
-            ? projectedRequestMessages
-            : projectMessagesForModelMediaPolicy(
-                recordableRequestMessages,
-                compactModel.properties.inputFormat,
-              ).messages;
         if (stripMediaForSummary) {
           // 复用通用 media budget 文案会污染 summary 的 provider-visible 内容。
           const mediaProjection = projectCompactMediaForRetry(projectedRequestMessages);
           projectedRequestMessages = mediaProjection.messages;
-          projectedRecordableMessages =
-            recordableRequestMessages === requestMessages
-              ? projectedRequestMessages
-              : projectCompactMediaForRetry(projectedRecordableMessages).messages;
           logCompactMediaRetryProjection(this.logger, modelTraceContext, mediaProjection);
         }
 
         const modelRequestEvent = this.createEvent(
           SessionEventType.ModelRequest,
           {
-            // 事件误用了含 Continue 的实际请求数组，导致 query-local 提示进入持久化轨迹。
-            // 与 v0.16.6 一致：事件记录过滤后的投影，下面的 provider 请求仍使用完整上下文。
-            messages: projectedRecordableMessages,
+            messages: projectedRequestMessages,
             providerId: String(compactModel.providerId),
             modelId: String(compactModel.modelId),
             querySource: "compact",
-            toolCount: compactTools.length,
+            toolCount: prepared.request.tools.length,
             compactPromptTooLongRetry: compactPromptTooLongAttempts,
           },
           modelTraceContext,
@@ -393,7 +401,7 @@ async function compactActiveConversationImpl(
         events.push(modelRequestEvent);
         const modelStartedAt = Date.now();
         const networkEventStartIndex = events.length;
-        const compactSummaryMaxOutputTokens = capCompactSummaryMaxOutputTokens(compactModel);
+        const compactSummaryMaxOutputTokens = capCompactSummaryMaxOutputTokens(this, compactModel);
         using statusSink = this.createModelStatusSink(modelTraceContext, events);
         const compactModelRequest = {
           abortSignal: options.abortSignal,
@@ -413,7 +421,8 @@ async function compactActiveConversationImpl(
           // content block 提交前仍可丢弃并 HTTP fallback，block end 后则禁止任何重放。
           preserveProviderStreamBoundaries: true,
           traceContext: modelTraceContext,
-          tools: compactTools,
+          tools: prepared.request.tools,
+          toolSearchEnabled: prepared.request.toolSearchEnabled,
           refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
             abortSignal: options.abortSignal,
             model: compactModel,
@@ -491,26 +500,146 @@ async function compactActiveConversationImpl(
             preCompactTokenCount,
           });
         }
+        warnCompactSummaryOutputLimit(this, result, {
+          maxOutputTokens: compactSummaryMaxOutputTokens,
+          traceContext: modelTraceContext,
+          trigger,
+        });
         break;
       }
 
-      const summary = formatCompactSummaryOrThrow(this, result);
+      const summary = formatCompactSummaryOrThrow(this, result, modelTraceContext);
       const persistedSummary = summary;
-      const {
-        fileRestore,
-        instructionReread,
-        compactSessionStart,
-        leadingReminderEntries,
-        postCompactReminderEntries,
-      } = await prepareCompactRestoration(this, {
-        abortSignal: options.abortSignal,
-        traceContext: modelTraceContext,
-        model: options.model ?? compactModel,
+      // 修复原因：文件恢复曾用读取状态里缓存的视图，补回的可能是旧内容或片段；现在重读当前文件。
+      // plan 文件、补回文件和指令文件互不依赖，并行读取。
+      const [planFileReferenceEntry, fileRestore, instructionReread] = await Promise.all([
+        this.fileSystemPort
+          ? readApprovedPlanFileReferenceEntry({
+              abortSignal: options.abortSignal,
+              fileSystemPort: this.fileSystemPort,
+              sessionId: this.sessionId,
+              traceContext: modelTraceContext,
+              workspaceRoot: this.workspaceRoot,
+            })
+          : undefined,
+        restorePostCompactFiles(this, {
+          abortSignal: options.abortSignal,
+          preservedEntries,
+          traceContext: modelTraceContext,
+        }),
+        rereadInstructionSources(this, modelTraceContext, options.abortSignal),
+      ]);
+      // Bug 根因：compact 丢弃旧公告后曾依赖下一次请求补齐，纯 Continue 无正常收集机会。
+      // 在取消检查后按保留历史重建，使用继续执行的作用域，不使用摘要候选工具。
+      throwIfTurnAborted(options.abortSignal);
+      // 重读的指令内容只用于 summary 之前的完整公告；compact 落库后才交给 runtime。
+      const rereadInstructionContext = instructionReread
+        ? buildRereadInstructionContext(this, instructionReread, compactModel)
+        : undefined;
+      const preCompactDiscoveredTools = collectDiscoveredTools(activeEntries);
+      const discovery = compactDiscoveryMetadata({
+        boundaryId: createCompactBoundaryId(),
+        preCompactDiscoveredTools: [...preCompactDiscoveredTools],
+      });
+      // 新检查点尚未提交；公告使用同一候选分类，避免把即将提升的工具重新公告为待加载。
+      const toolSearchDelivery = compactToolSearchDelivery(
         activeEntries,
         preservedEntries,
-        runtimeCompactTools,
-        agentListingTools: options.agentListingTools,
+        (name) => registry.get(name) !== undefined,
+      );
+      const deliveryCarrier = {
+        message: { role: "user" as const, content: "" },
+        toolSearchDelivery,
+      };
+      const toolAnnouncement = buildToolSearchAnnouncement(
+        {
+          model: compactModel,
+          mode: (this.config as typeof this.config & { toolSearch?: { mode?: ToolSearchMode } })
+            .toolSearch?.mode,
+          tools: options.getContinuationTools?.() ?? this.getTools(compactModel),
+          registry,
+          entries: [...preservedEntries, deliveryCarrier],
+          mcp: this.mcpServerStatusFacts,
+        },
+        preCompactDiscoveredTools,
+      );
+      const agentListingEntry = collectRuntimeAgentListing(
+        this,
+        preservedEntries,
+        options.agentListingTools ?? this.getTools(options.model ?? compactModel),
+      );
+      const skillsListingEntry = collectSkillsListing(
+        this,
+        preservedEntries,
+        options.agentListingTools ?? this.getTools(options.model ?? compactModel),
+      );
+      // 保留段非空时，请求前公告放在 summary 之前（去掉保留段已有的来源），Git 按当前目录重读；
+      // 保留段为空时由下一次请求的请求前公告追加在末尾，Git 也在那时读取。
+      const leadingReminderEntries =
+        preservedEntries.length > 0
+          ? buildCompactLeadingAnnouncements(
+              this,
+              preservedEntries,
+              await resolveSessionContextAnnouncement(
+                this,
+                preservedEntries,
+                "compaction",
+                modelTraceContext,
+                options.abortSignal,
+              ),
+              rereadInstructionContext,
+            )
+          : [];
+      // 计划模式下 compaction 重发完整的 plan 提醒。
+      // 修复原因：输入附件与 auto/reactive compaction 在同一次循环中，且先于 compaction 收集；
+      // 保留段可能已带本次收集的完整提醒，无条件重发会出现两条完整提醒，周期也多算一次。
+      // 保留段只有简短提醒时，完整说明已被摘要，仍要重发。
+      // 修复原因：这里曾不区分子会话，子会话 compact 后又收到主会话的五阶段提醒；与轮内收集共用选择逻辑。
+      const planModeReminderBody = hasFullRuntimeModeReminder(preservedEntries)
+        ? null
+        : buildRuntimeModeReminderBodyForTask([], {
+            mode: this.getMode(),
+            planEnabled: this.getPlanEnabled(),
+            taskType: this.config.taskType,
+            tools: compactCandidates,
+          });
+      const compactSessionStart = await runCompactSessionStartHooks(
+        this,
+        preservedEntries,
+        turnTraceContext,
+        options.abortSignal,
+        compactModel,
+      );
+      // hook runner 把取消当作单个 hook 失败，不会抛错；hook 返回后要再检查一次取消，
+      // 否则 hook 运行期间点停止，compaction 仍会提交。
+      throwIfTurnAborted(options.abortSignal);
+      // 后台任务状态：summary 返回后读一次本 runtime 的注册表，之后结束的任务由通知队列送达。
+      const continuationToolNames = (
+        options.agentListingTools ?? this.getTools(options.model ?? compactModel)
+      ).map((tool) => tool.name);
+      const taskStatusEntries = buildCompactTaskStatusEntries({
+        branchGeneration: this.branchGeneration,
+        canContinueAgent: continuationToolNames.includes(SEND_MESSAGE_TOOL_NAME),
+        canReadOutputFile: canReadBackgroundOutputFile(continuationToolNames),
+        now: this.now(),
+        tasks: Object.values(this.runtimeTaskRegistry.all()),
       });
+      // compaction 附件顺序：文件恢复 → 任务状态 → plan 文件 → plan 提醒 → ToolSearch 公告
+      // → agent listing → skill 列表 → 环境 → 模型 → 输出风格 → 回复语言 → compact SessionStart 上下文。
+      // 修复原因：agent listing 排在文件恢复之前，顺序错误。
+      const postCompactReminderEntries = [
+        ...fileRestore.entries,
+        ...taskStatusEntries,
+        ...(planFileReferenceEntry ? [planFileReferenceEntry] : []),
+        ...(planModeReminderBody
+          ? [systemReminderAttachmentEntry("runtime_mode", planModeReminderBody)]
+          : []),
+        ...(toolAnnouncement ? [toolAnnouncement] : []),
+        ...(agentListingEntry ? [agentListingEntry] : []),
+        ...(skillsListingEntry ? [skillsListingEntry] : []),
+        ...restateContextAfterCompact(this, activeEntries, preservedEntries),
+        ...(compactSessionStart.entry ? [compactSessionStart.entry] : []),
+      ];
 
       const modelCompleteEvent = this.createEvent(
         SessionEventType.ModelComplete,
@@ -531,8 +660,6 @@ async function compactActiveConversationImpl(
         preservedMessagesKept: preservedEntries.length > 0,
         suppressFollowup: true,
       });
-      // Continue 没有对应 Session message；无 store 的统计也不能把它计入保留记录。
-      const recordablePreservedEntries = filterOutputTokenContinuationEntries(preservedEntries);
       const preservation = this.sessionStore
         ? await selectPersistedCompactTail({
             sessionStore: this.sessionStore,
@@ -540,27 +667,31 @@ async function compactActiveConversationImpl(
             groupsPreserved: currentSelection.groupsPreserved,
             summaryMessageId,
           })
-        : { keptMessageCount: countCompactPreservedRuntimeMessages(recordablePreservedEntries) };
-      const postCompactEntries = buildPostCompactRuntimeEntries(
-        activeEntries,
-        {
-          message: {
-            role: "user",
-            content: summaryMessageContent,
-          },
-          metadata: legacySyntheticRuntimeMetadata(),
-        },
-        {
-          leadingReminderEntries,
-          postCompactReminderEntries,
-          preservedEntries,
-        },
-      );
+        : { keptMessageCount: countCompactPreservedRuntimeMessages(preservedEntries) };
+      // 新写入的记录（请求前公告、summary、compaction 附件）与它们的 live 条目用同一个时间；
+      // 保留段条目带着原时间。静默提醒按条目时间计时，冷恢复读回的时间与 live 相同。
+      const compactCreated = this.now().getTime();
+      const withCompactTime = (entries: readonly RuntimeMessageEntry[]) =>
+        entries.map((entry) => ({ ...entry, time: compactCreated }));
+      const leadingEntries = withCompactTime(leadingReminderEntries);
+      const postCompactAttachmentEntries = withCompactTime(postCompactReminderEntries);
+      const summaryEntry = {
+        message: { role: "user" as const, content: summaryMessageContent },
+        metadata: { ...legacySyntheticRuntimeMetadata(), compactBoundary: discovery },
+        ...(toolSearchDelivery ? { toolSearchDelivery } : {}),
+        time: compactCreated,
+      };
+      const postCompactEntries = buildPostCompactRuntimeEntries(activeEntries, summaryEntry, {
+        leadingReminderEntries: leadingEntries,
+        postCompactReminderEntries: postCompactAttachmentEntries,
+        preservedEntries,
+      });
       const truePostCompactTokenCount = estimateRuntimeEntryTokens(postCompactEntries, {
         useMidConversationSystem,
       });
       const providerPostCompactTokenCount = getUsageTotalTokens(result.usage);
       const compactBoundary = buildManualCompactBoundary({
+        ...discovery,
         boundaryId: createCompactBoundaryId(),
         autoCompactThreshold: options.autoCompactThreshold,
         compactReason,
@@ -593,10 +724,12 @@ async function compactActiveConversationImpl(
         compactBoundary,
         modelTraceContext,
         {
+          created: compactCreated,
           model: compactModel,
           operationId: compactTimeline.operationId,
-          leadingReminderEntries,
-          postCompactReminderEntries,
+          leadingReminderEntries: leadingEntries,
+          postCompactReminderEntries: postCompactAttachmentEntries,
+          toolSearchDelivery,
         },
       );
 
@@ -630,14 +763,13 @@ async function compactActiveConversationImpl(
       // compaction 已提交：compact 有结果时替换还没提交的 startup / resume 结果；没有结果时保留，下一轮照常提交。
       if (compactSessionStart.hasContext) discardPendingSessionStartContext(this);
       this.latestConversationMessageId = summaryMessageId;
-      const recordablePostCompactEntries = filterOutputTokenContinuationEntries(postCompactEntries);
       this.messageHistory.replaceMessages(
         options.activeEntries
           ? preserveCanonicalContextPrefix(
               this.messageHistory.borrowReadOnlyRuntimeEntries(),
-              recordablePostCompactEntries,
+              postCompactEntries,
             )
-          : recordablePostCompactEntries,
+          : postCompactEntries,
       );
       replaceReadFileStateAfterCompact(this.readFileState, fileRestore.readFileStateEntries);
       if (instructionReread) {

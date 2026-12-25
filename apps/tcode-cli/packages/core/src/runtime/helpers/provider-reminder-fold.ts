@@ -18,19 +18,24 @@ interface MessageMergeResult {
   messages: ModelInputMessage[];
   indexMap: number[];
 }
-// 紧跟 tool result 的 user 侧提醒并入这组最后一个 tool result 的内容。
-// MCS 只决定哪些提醒留在 user 侧，不改变这条规则。遇到第一条不折叠的消息即停止。
-export function foldRemindersIntoToolResults(
+
+/** 在整批工具结果后投递原生搜索成功提示，按模型能力折叠紧邻工具的 user 侧提醒。 */
+export function projectToolResultReminders(
   messages: readonly ModelInputMessage[],
-  entries: readonly (ProjectedRuntimeMessageEntry | undefined)[],
+  entries: readonly ProjectedRuntimeMessageEntry[],
+  options: { foldRemindersIntoToolResults?: boolean; loadedToolCallIds?: ReadonlySet<string> },
 ): MessageMergeResult {
   const result: ModelInputMessage[] = [];
   const indexMap: number[] = [];
+  let pendingLoaded = 0;
   for (const [index, message] of messages.entries()) {
     const previous = result.at(-1);
     const entry = entries[index];
     const content =
-      previous?.role === "tool" && entry && isFoldableReminder(entry, message)
+      options.foldRemindersIntoToolResults &&
+      previous?.role === "tool" &&
+      entry &&
+      isFoldableReminder(entry, message)
         ? foldIntoToolResultContent(previous.content, message.content)
         : undefined;
     if (previous && content) {
@@ -45,6 +50,14 @@ export function foldRemindersIntoToolResults(
     }
     indexMap.push(result.length);
     result.push(message);
+    if (message.role !== "tool") continue;
+    if (message.toolCallId && options.loadedToolCallIds?.has(message.toolCallId)) pendingLoaded++;
+    // 工具结果必须连续。派生提示不写回历史，也不占用原始条目的索引。
+    if (messages[index + 1]?.role === "tool") continue;
+    while (pendingLoaded > 0) {
+      result.push({ role: "user", content: "Tool loaded." });
+      pendingLoaded--;
+    }
   }
   return { messages: result, indexMap };
 }
@@ -57,6 +70,12 @@ function isFoldableReminder(
 ): boolean {
   if (message.role !== "user" || isToolResultUserMessage(message)) return false;
   if (typeof message.content !== "string" && message.content.some((b) => b.type !== "text")) {
+    return false;
+  }
+  if (
+    isRuntimeAttachmentEntry(entry) &&
+    entry.metadata.source === "resume_referenced_session_context"
+  ) {
     return false;
   }
   if (isRuntimeAttachmentEntry(entry)) return true;
@@ -81,6 +100,7 @@ function foldIntoToolResultContent(
       .filter(Boolean)
       .join("\n\n");
   }
+  if (toolContent.some((block) => block.type === "tool_reference")) return undefined;
   return [...appendNewlineToLastTextBlock(toolContent), ...reminderBlocks];
 }
 

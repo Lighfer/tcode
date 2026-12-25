@@ -218,6 +218,8 @@ export async function executeStreamingModelRequest(
         }
 
         case "tool_input_delta": {
+          // 先检测再入缓冲：重复检测抛错时，触发错误的增量及其后续事件都不能进入流队列。
+          options.onStreamToolInputDelta?.(event.id, event.delta);
           await appendToolInputDelta(event.id as ToolCallId, event.delta);
           break;
         }

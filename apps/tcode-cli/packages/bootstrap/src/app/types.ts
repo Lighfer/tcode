@@ -20,6 +20,7 @@ import type {
   McpReadResourceResult,
   McpServerStatus,
   McpToolCallResult,
+  McpToolCatalogPort,
   MessageWithParts,
   ModelSelection,
   ModelToolCall,
@@ -55,6 +56,7 @@ import type {
   LockPendingInputEditResult,
   McpAppProvidedToolDefinition,
   McpAppProvidedToolExecutor,
+  McpStartupPolicy,
   ModelExecutionContext,
   ResumeSessionResult,
   StartSavedWorkflowRunResult,
@@ -352,6 +354,7 @@ export interface TCodeApp extends McpAppAccess {
    * {@link listDynamicWorkflowRunEvents}；journal 无枚举窄查询时回空列表（诚实答案——
    * 内存 journal 的 run 本就不会活过进程）。`resumable` 按 resume 门的同一个谓词算好。
    */
+  getWorkflowActivityHistory?(): Promise<import("@tcode/contracts").DynamicWorkflowActivityHistory>;
   listDynamicWorkflowRuns?(input: { limit?: number }): Promise<DynamicWorkflowRunSessionSummary[]>;
   /**
    * workflow run 的冷回放：本会话名下、`excludeRunIds`

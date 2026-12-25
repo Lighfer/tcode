@@ -14,7 +14,7 @@
 // 这里是治理器里**唯一**会碰时钟与定时器的地方：控制器只收 `now`；冷却到期要唤醒等待者，
 // 所以需要一个 setTimeout（可注入，unref）。
 
-import { resolveWorkflowModelFailurePolicy } from "@tcode/adapters/model";
+import { resolveWorkflowModelFailurePolicy, retryWaitJitterSpreadMs } from "@tcode/adapters/model";
 import { ModelErrorCode, type ModelRequestFailedStatusEvent } from "@tcode/contracts";
 import type {
   ModelNetworkStatusEvent,
@@ -115,10 +115,16 @@ interface Bucket {
    */
   readonly runs: Set<string>;
   cancelCooldownWake?: () => void;
+  /** 缺 Retry-After 时限流的估计冷却；仅给主代理重试等待参考，不改变闸门与排队者行为。 */
+  estimatedCooldownUntil?: number;
 }
 
 /** observer（主代理）的 run 身份：不排队、不订阅，只在扇出过滤里作为「不是任何 run」出现。 */
 const OBSERVER_RUN_ID = "\0observer";
+/** 估计冷却上限，与 runner 采信 Retry-After 的上限相同。 */
+const MAX_ESTIMATED_COOLDOWN_MS = 5 * 60_000;
+/** 判定重试是否跟随已有冷却时给时间差留的余量。 */
+const ESTIMATE_FOLLOWER_SLACK_MS = 1_000;
 
 const defaultSchedule = (callback: () => void, delayMs: number): (() => void) => {
   const timer = setTimeout(callback, delayMs);
@@ -222,6 +228,35 @@ export function createWorkflowConcurrencyGovernor(
     else bucket.inFlightByRun.set(runId, next);
   };
 
+  /** 记录缺 Retry-After 的限流估计冷却；不把跟随已有冷却的抖动重试记成新证据。 */
+  const noteEstimatedCooldown = (bucket: Bucket, delayMs: number): void => {
+    if (!Number.isFinite(delayMs) || delayMs <= 0) return;
+    const at = now();
+    const until = at + Math.min(delayMs, MAX_ESTIMATED_COOLDOWN_MS);
+    const existing = Math.max(
+      bucket.controller.snapshot().cooldownUntil ?? 0,
+      bucket.estimatedCooldownUntil ?? 0,
+    );
+    if (
+      existing > at &&
+      until <= existing + retryWaitJitterSpreadMs(delayMs) + ESTIMATE_FOLLOWER_SLACK_MS
+    ) {
+      return;
+    }
+    bucket.estimatedCooldownUntil = Math.max(bucket.estimatedCooldownUntil ?? 0, until);
+  };
+
+  /** 主代理重试前还需等待的冷却时间；只读，不建桶也不扇出。 */
+  const retryCooldownMs = (key: string): number => {
+    const bucket = buckets.get(key);
+    if (bucket === undefined) return 0;
+    const until = Math.max(
+      bucket.controller.snapshot().cooldownUntil ?? 0,
+      bucket.estimatedCooldownUntil ?? 0,
+    );
+    return Math.max(0, until - now());
+  };
+
   /**
    * 一次已准入尝试的 ticket：事件映射保持一致。任一终结映射后结算（幂等）；`release()`
    * 未见终结事件即按 `ended` 处理。结算后的 publish / release 一律惰性——runner 在极少数路径上
@@ -261,6 +296,9 @@ export function createWorkflowConcurrencyGovernor(
               return;
             }
             if (THROTTLE_REASONS.has(reason)) {
+              if (reason === "rate_limited" && event.retryAfterMs === undefined) {
+                noteEstimatedCooldown(bucket, event.delayMs);
+              }
               settle((at) =>
                 bucket.controller.throttled(
                   at,
@@ -417,6 +455,7 @@ export function createWorkflowConcurrencyGovernor(
     tryAcquire: ({ model }) => grant(bucketFor(workflowConcurrencyKey(model)), OBSERVER_RUN_ID),
     acquire: ({ model }) =>
       Promise.resolve(grant(bucketFor(workflowConcurrencyKey(model)), OBSERVER_RUN_ID)),
+    retryCooldownMs: ({ model }) => retryCooldownMs(workflowConcurrencyKey(model)),
   };
 
   return {

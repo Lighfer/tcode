@@ -52,8 +52,10 @@ describe("永久删除迁移兼容", () => {
           values('kept','project','kept','/work/example','保留会话','1',1,1);
         insert into message(id,session_id,time_created,time_updated,data)
           values('message','kept',1,1,'{"text":"保留正文"}');
-        insert into session_purge values('deleting','deleting','operation','["artifact"]','/work/example',null,'deleting');
-        insert into session_purge values('deleted','deleted','operation','[]','/work/example',null,'deleted');
+        insert into session_purge(session_id,root_id,operation_id,retained_artifacts,workspace_path,workspace_identity,state)
+          values('deleting','deleting','operation','["artifact"]','/work/example',null,'deleting');
+        insert into session_purge(session_id,root_id,operation_id,retained_artifacts,workspace_path,workspace_identity,state)
+          values('deleted','deleted','operation','[]','/work/example',null,'deleted');
         insert into session_runtime_presence values('kept','owner',123);
       `);
       return { db, dbPath, checksum: checksum as string };
@@ -107,13 +109,23 @@ describe("永久删除迁移兼容", () => {
           if (!keep.includes(name)) db.exec(`drop ${type} "${name}"`);
         }
       }
-      db.prepare("delete from schema_migration where id=?").run(migrationId);
       const emptyHash = createHash("sha256").update("[]").digest("hex");
       const expectedContents = {
         session_purge: emptyHash,
         session_runtime_presence: emptyHash,
         ...contentHashes(db),
       };
+      // 0027 为 session 与 session_purge 追加 owner_project_path；模拟 0025 之前的旧库时一并撤掉，
+      // 避免遗留后续迁移的列，却只重跑 0025。
+      const hasSessionPurge = Boolean(
+        db.prepare("select 1 from sqlite_master where type='table' and name='session_purge'").get(),
+      );
+      if (hasSessionPurge) db.exec("alter table session_purge drop column owner_project_path");
+      db.exec("alter table session drop column owner_project_path");
+      db.prepare("delete from schema_migration where id in (?, ?)").run(
+        migrationId,
+        "0027_session_owner_project_path",
+      );
       runSqliteSessionMigrations(db, dbPath);
       expect(schema()).toEqual(expectedSchema);
       expect(contentHashes(db)).toEqual(expectedContents);
@@ -121,10 +133,10 @@ describe("永久删除迁移兼容", () => {
         db.prepare("select checksum from schema_migration where id=?").get(migrationId)?.checksum,
       ).toBe(checksum);
       db.exec(
-        "insert or ignore into session_purge values('deleted','deleted','operation','[]','/work/example',null,'deleted')",
+        "insert or ignore into session_purge(session_id,root_id,operation_id,retained_artifacts,workspace_path,workspace_identity,state) values('deleted','deleted','operation','[]','/work/example',null,'deleted')",
       );
       db.exec(
-        "insert or ignore into session_purge values('deleting','deleting','operation','[\"artifact\"]','/work/example',null,'deleting')",
+        "insert or ignore into session_purge(session_id,root_id,operation_id,retained_artifacts,workspace_path,workspace_identity,state) values('deleting','deleting','operation','[\"artifact\"]','/work/example',null,'deleting')",
       );
       expect(() =>
         db.exec("insert into session_runtime_presence values('deleted','owner',123)"),

@@ -6,6 +6,7 @@ import {
 } from "@tcode/shared";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { MigrationResult } from "@tcode/shared/sqlite-migrations";
 import { SqliteSessionMigrationError } from "./errors.js";
 import { SQLITE_MIGRATIONS } from "./migrations.js";
 import type { SchemaMigrationRow } from "./rows.js";
@@ -50,24 +51,28 @@ export function runSqliteSessionMigrations(
   db: DatabaseSync,
   dbPath: string,
   lockTimeoutMs = DEFAULT_SQLITE_STARTUP_LOCK_TIMEOUT_MS,
-): void {
-  for (const step of migrationSteps(db, dbPath, lockTimeoutMs)) {
+): MigrationResult {
+  const appliedMigrationIds: string[] = [];
+  for (const step of migrationSteps(db, dbPath, lockTimeoutMs, appliedMigrationIds)) {
     if ("delayMs" in step) waitSync(step.delayMs);
   }
+  return { applied: appliedMigrationIds, backupSkipped: true };
 }
 
 export async function runSqliteSessionMigrationsAsync(
   db: DatabaseSync,
   dbPath: string,
   options: AsyncSqliteMigrationOptions = {},
-): Promise<void> {
+): Promise<MigrationResult> {
   // 同步 SQLite 仅短暂等待一次；真正的启动等待让出事件循环，通知可以先 flush。
   // 业务连接不能继承升级的一小时等待预算。迁移结束（含失败）恢复原有 5 秒策略。
   db.exec(`pragma busy_timeout = ${ASYNC_NATIVE_BUSY_TIMEOUT_MS}`);
+  const appliedMigrationIds: string[] = [];
   const steps = migrationSteps(
     db,
     dbPath,
     options.lockWaitTimeoutMs ?? DEFAULT_SQLITE_MIGRATION_WAIT_MS,
+    appliedMigrationIds,
   );
   let failed = false;
   let failure: unknown;
@@ -100,12 +105,14 @@ export async function runSqliteSessionMigrationsAsync(
   }
   // 收尾错误只在没有迁移或通知首因时生效，不能由 finally 改写失败结果。
   if (failed) throw failure;
+  return { applied: appliedMigrationIds, backupSkipped: true };
 }
 
 function* migrationSteps(
   db: DatabaseSync,
   dbPath: string,
   lockTimeoutMs: number,
+  appliedMigrationIds: string[],
 ): Generator<MigrationStep, void> {
   const startedAt = Date.now();
   const deadline = startedAt + Math.max(0, lockTimeoutMs);
@@ -198,6 +205,7 @@ function* migrationSteps(
         db.prepare(
           "insert into schema_migration (id, checksum, app_version, time_applied) values (?, ?, ?, ?)",
         ).run(migration.id, checksum, migration.appVersion, Date.now());
+        appliedMigrationIds.push(migration.id);
         completed++;
       } catch (error) {
         throw normalizeMigrationError(error, dbPath, migration.id);

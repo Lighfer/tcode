@@ -2,12 +2,13 @@
 // 用真实 git 临时仓库 + 受管 worktree 布局 <dataBaseDir>/.tcode/worktrees/<4hex>/<repo> 验证：
 // - adapter 与共享 resolver 得到同一个 Trust identity；
 // - Runtime snapshot（createConfig）在 worktree 中归一为源仓库路径，bundleDigest 与源仓库一致；
-// - 伪造反向链接不继承；远程 identity 原样返回。
+// - 伪造反向链接不继承；远程 identity 保留主机命名空间并绑定实际执行路径。
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { remoteWorkspaceTrustIdentity } from "@tcode/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { createConfig, resolveWorkspaceHookTrustIdentityForWorkspace } from "./index.js";
 
@@ -119,16 +120,17 @@ describe("resolveWorkspaceHookTrustIdentityForWorkspace", () => {
     ).resolves.toBe(value.worktree);
   });
 
-  it("远程 identity 原样返回，不做本地解析", async () => {
+  it("远程 identity 保留主机命名空间并绑定实际执行路径，不借用其他路径授权", async () => {
     const value = await managedWorktreeFixture();
     const identity = "remote:ssh:example.test:22:coder:/workspace/repo";
-    await expect(
-      resolveWorkspaceHookTrustIdentityForWorkspace({
-        workspacePath: value.worktree,
-        workspaceIdentity: identity,
-        env: value.env,
-      }),
-    ).resolves.toBe(identity);
+    const resolved = await resolveWorkspaceHookTrustIdentityForWorkspace({
+      workspacePath: value.worktree,
+      workspaceIdentity: identity,
+      env: value.env,
+    });
+    expect(resolved).toBe(remoteWorkspaceTrustIdentity(identity, value.worktree));
+    expect(resolved).toMatch(/^remote:ssh:example\.test:22:coder:\//);
+    expect(resolved).not.toBe(identity);
   });
 });
 

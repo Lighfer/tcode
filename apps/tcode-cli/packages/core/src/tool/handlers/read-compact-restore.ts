@@ -16,7 +16,7 @@ import {
 import { resolveWorkspacePath } from "../path-policy.js";
 import { inferImageMimeFromPath } from "./read-image.js";
 import { inferVideoMimeFromPath } from "../../runtime/helpers/attachment-video.js";
-import { isPdfPath } from "./read-pdf.js";
+import { isPdfPath } from "@tcode/contracts";
 import { READ_OUTPUT_TOO_MANY_TOKENS_CODE, readTextFileForModel } from "./read-text.js";
 
 interface ReadTextFileStateInput {

@@ -1,9 +1,11 @@
 import {
+  ModelErrorCode,
   modelMessageContentToText,
   type ModelCacheControl,
   type ModelMessageContent,
   type ModelMessageContentBlock,
 } from "@tcode/contracts";
+import { AiSdkModelAdapterError } from "./errors.js";
 import { dataUrlToDataContent, unsupportedInputMediaText } from "./media-transform-policy.js";
 import type {
   AiSdkMessageTransformOptions,
@@ -31,6 +33,12 @@ function contentBlockToAiSdkUserParts(
   options: AiSdkMessageTransformOptions,
 ): Extract<AiSdkUserContent, unknown[]> {
   switch (block.type) {
+    case "tool_reference":
+      throw new AiSdkModelAdapterError(
+        ModelErrorCode.InvalidModelRequest,
+        "Tool references must appear inside tool results",
+      );
+
     case "text":
       return block.text.length > 0 ? [{ type: "text", text: block.text }] : [];
 

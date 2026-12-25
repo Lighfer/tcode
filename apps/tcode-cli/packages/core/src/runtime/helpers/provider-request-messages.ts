@@ -1,4 +1,4 @@
-import { foldRemindersIntoToolResults } from "./provider-reminder-fold.js";
+import { projectToolResultReminders } from "./provider-reminder-fold.js";
 import {
   ProviderEntryOrigins,
   isPresentedInput,
@@ -16,11 +16,15 @@ import {
 import type { ModelMessageContent, ModelMessageContentBlock } from "@tcode/contracts";
 import type { ModelInputMessage, RuntimeMessageEntry } from "../../agent/message-history.js";
 import {
+  OUTPUT_TOKEN_CONTINUATION_SOURCE,
   cloneModelInputMessage,
+  toModelToolCall,
   cloneModelMessageContent,
   isKnownSystemReminderSource,
   isRuntimeAttachmentEntry,
+  systemReminderAttachmentEntry,
 } from "../../agent/message-history.js";
+import { isToolSearchAnnouncementMetadata } from "../../tool/search/history.js";
 import {
   getSystemReminderDescriptor,
   isMidConversationSystemSource,
@@ -62,6 +66,8 @@ export function buildProviderRequestMessages(input: {
   applyCacheControl?: boolean;
   skipCacheWrite?: boolean;
   useMidConversationSystem?: boolean;
+  /** 仅包含原生搜索实际投递了工具引用的调用，Local 的加载说明已在结果内。 */
+  loadedToolCallIds?: ReadonlySet<string>;
   /** 由模型请求能力决定；不传时不折叠、不补换行（OpenAI 兼容协议、估算与 microcompact）。 */
   foldRemindersIntoToolResults?: boolean;
   /** 由模型请求能力决定；不传时保留没有可见内容的回复（OpenAI 兼容协议、估算与 microcompact）。 */
@@ -75,23 +81,33 @@ export function buildProviderRequestMessages(input: {
       ? input.entries.filter((entry) => !isReasoningOnlyOrBlankAssistant(entry))
       : input.entries;
   const reorderResult = reorderAttachmentLikeEntries(
-    projectIncomingMessageEntries(presentEntries, origins),
+    projectIncomingMessageEntries(
+      presentEntries.filter(
+        (entry) =>
+          !(
+            entry.kind === "attachment" &&
+            isToolSearchAnnouncementMetadata(entry.metadata) &&
+            !entry.content
+          ),
+      ),
+      origins,
+    ),
   );
   const midSystemProjection = useMidConversationSystem
     ? projectMidConversationSystemEntries(reorderResult.entries, origins)
     : { entries: reorderResult.entries };
-  const projectedEntries = moveLegacySystemRemindersAfterToolResultRun(midSystemProjection.entries);
+  const projectedEntries = deriveGenUiStates(
+    moveLegacySystemRemindersAfterToolResultRun(midSystemProjection.entries),
+    origins,
+  );
   // media-budget 在 provider-clean messages 上运行，必须在剥离 metadata 前记录
   // latest real user 的 projection 后索引，避免用户 literal system-reminder 被误当成 meta。
   const latestRealUserMessageIndex = origins.latestRealUserIndex(projectedEntries, input.entries);
   const renderedMessages = projectedEntries.map(renderProjectedEntryToModelMessage);
-  const folded =
-    input.foldRemindersIntoToolResults === true
-      ? foldRemindersIntoToolResults(renderedMessages, projectedEntries)
-      : skipAdjacentUserMessageMerge(renderedMessages);
+  const folded = projectToolResultReminders(renderedMessages, projectedEntries, input);
   // 相邻 user 文本合并协议只在真实输入前补分隔，保持其他历史字节稳定。
   if (input.foldRemindersIntoToolResults === true) {
-    // 合并结果只借首个来源代表（工具结果不能冒充其后并入的用户提醒），线性重建映射。
+    // 合并结果只借首个来源代表，派生的工具加载提示没有历史来源。
     const foldedEntries: Array<ProjectedRuntimeMessageEntry | undefined> = Array.from({
       length: folded.messages.length,
     });
@@ -135,13 +151,33 @@ export function buildProviderRequestMessages(input: {
     diagnostics: {
       bubbledAttachmentEntryCount: reorderResult.bubbledAttachmentEntryCount,
       // 新标记能证明“没有真实用户”；省略索引会让媒体预算按 user role 重新猜来源。
-      ...(finalLatestRealUserMessageIndex >= 0 || input.entries.some(isPresentedInput)
+      ...(finalLatestRealUserMessageIndex >= 0 ||
+      input.entries.some(isPresentedInput) ||
+      input.loadedToolCallIds?.size
         ? { latestRealUserMessageIndex: finalLatestRealUserMessageIndex }
         : {}),
       strippedRuntimeMetaCount: input.entries.filter((entry) => entry.metadata).length,
       ...(cacheControlIndex !== undefined ? { cacheControlIndex } : {}),
     },
   };
+}
+
+// 页面状态挂在所属输入上，排序全部结束后才在输入旁派生，不参与冒泡和 MCS 合并。
+// 输入并入 MCS system 时状态留在 user 侧、排在这条 system 之前；其余为 [输入][状态]。
+function deriveGenUiStates(
+  entries: readonly ProjectedRuntimeMessageEntry[],
+  origins: ProviderEntryOrigins,
+): ProjectedRuntimeMessageEntry[] {
+  return entries.flatMap((entry) => {
+    const states = origins.get(entry).flatMap((origin) => {
+      const body = origin.metadata?.genUiState;
+      return body ? [systemReminderAttachmentEntry("gen_ui_state", body)] : [];
+    });
+    if (states.length === 0) return [entry];
+    return !isRuntimeAttachmentEntry(entry) && entry.message.role === "system"
+      ? [...states, entry]
+      : [entry, ...states];
+  });
 }
 
 // 没有工具调用、没有可见内容（每个块都是思考或空白文字）的回复：在思考中被打断（send now、停止）、
@@ -271,7 +307,62 @@ function renderProjectedEntryToModelMessage(
     }
     return message;
   }
-  return cloneModelInputMessage(entry.message);
+  const message = cloneModelInputMessage(entry.message);
+  // 内部历史使用目标身份；只在现有 provider render 中恢复真实模型包装。
+  for (let index = 0; index < (message.toolCalls?.length ?? 0); index++) {
+    message.toolCalls![index] = toModelToolCall(message.toolCalls![index]!);
+  }
+  if (message.modelCallWrapper) {
+    message.toolName = message.modelCallWrapper;
+    delete message.modelCallWrapper;
+  }
+  return message;
+}
+
+// 相邻 user 消息合并规则：user 输入消息、compaction 补回的文件正文和 Continue 提示前紧挨的 user 文本以换行结尾；
+// attachment 并入前一条时不补。按位置补换行，与前一块的来源无关；tool result 不是文本，不补。
+// 已以换行结尾时不再补，保持投影对自身输出幂等。
+function separateUserTextBeforeUserInput(
+  messages: ModelInputMessage[],
+  entries: readonly (ProjectedRuntimeMessageEntry | undefined)[],
+): ModelInputMessage[] {
+  for (let index = 1; index < messages.length; index++) {
+    const previous = messages[index - 1]!;
+    const entry = entries[index];
+    if (!entry || !startsWithText(messages[index]!.content)) continue;
+    if (
+      !isUserInputMessage(entry) &&
+      !isOutputTokenContinuation(entry) &&
+      !isCompactFileRestoreEntry(entry)
+    ) {
+      continue;
+    }
+    if (previous.role !== "user" || isToolResultUserMessage(previous)) continue;
+    messages[index - 1] = { ...previous, content: appendNewlineToLastText(previous.content) };
+  }
+  return messages;
+}
+
+// 输出达到上限后追加的 Continue 提示不算用户输入，但它也会直接接在 user 文本后面：前一条回复只有思考、
+// 被删除；零输出截断没有留下 assistant；提醒冒泡到它前面。
+// 修复原因：删除挪到投影第一步后，这里原来不给它补换行，两段文字合成一条消息时连在一起
+// （「原文Output token limit hit…」）；删除原在 adapter 时，它合并 user 会补换行。
+// Continue 持久化后按 metadata.source 识别，live 与冷恢复同一判据。
+function isOutputTokenContinuation(entry: ProjectedRuntimeMessageEntry): boolean {
+  return (
+    !isRuntimeAttachmentEntry(entry) && entry.metadata?.source === OUTPUT_TOKEN_CONTINUATION_SOURCE
+  );
+}
+
+function startsWithText(content: ModelMessageContent): boolean {
+  return typeof content === "string" || content[0]?.type === "text";
+}
+
+function appendNewlineToLastText(content: ModelMessageContent): ModelMessageContent {
+  if (typeof content === "string") return content.endsWith("\n") ? content : `${content}\n`;
+  const last = content.at(-1);
+  if (last?.type !== "text" || last.text.endsWith("\n")) return content;
+  return [...content.slice(0, -1), { ...last, text: `${last.text}\n` }];
 }
 
 interface MessageMergeResult {
@@ -279,6 +370,13 @@ interface MessageMergeResult {
   indexMap: number[];
 }
 
+// 修复原因：补回正文曾按普通附件投影，auto/reactive 的保留段以 tool result 结尾时会并入那个 tool result，
+// 两条正文之间也不换行；读文件的补回应是 tool result 之后的独立 user 文本，与普通 user 消息的合并方式相同。
+function isCompactFileRestoreEntry(entry: ProjectedRuntimeMessageEntry): boolean {
+  return (
+    isRuntimeAttachmentEntry(entry) && entry.metadata.source === "resume_referenced_session_context"
+  );
+}
 function mergeAdjacentUserMessages(messages: readonly ModelInputMessage[]): MessageMergeResult {
   const merged: ModelInputMessage[] = [];
   const indexMap: number[] = [];
@@ -395,41 +493,4 @@ function clearNonSystemMessageCacheControl(messages: ModelInputMessage[]): void 
     const { cacheControl: _cacheControl, ...messageWithoutCacheControl } = message;
     messages[index] = messageWithoutCacheControl;
   }
-}
-
-// 相邻 user 消息合并规则：user 输入消息和 Continue 提示前紧挨的 user 文本以换行结尾；
-// attachment 并入前一条时不补。按位置补换行，与前一块的来源无关；tool result 不是文本，不补。
-// 已以换行结尾时不再补，保持投影对自身输出幂等。
-function separateUserTextBeforeUserInput(
-  messages: ModelInputMessage[],
-  entries: readonly (ProjectedRuntimeMessageEntry | undefined)[],
-): ModelInputMessage[] {
-  for (let index = 1; index < messages.length; index++) {
-    const previous = messages[index - 1]!;
-    const entry = entries[index];
-    if (!entry || !startsWithText(messages[index]!.content)) continue;
-    if (!isUserInputMessage(entry) && !isOutputTokenContinuation(entry)) continue;
-    if (previous.role !== "user" || isToolResultUserMessage(previous)) continue;
-    messages[index - 1] = { ...previous, content: appendNewlineToLastText(previous.content) };
-  }
-  return messages;
-}
-
-// 输出达到上限后追加的 Continue 提示不算用户输入，但它也会直接接在 user 文本后面：前一条回复只有思考、
-// 被删除；零输出截断没有留下 assistant；提醒冒泡到它前面。
-// 修复原因：删除挪到投影第一步后，这里原来不给它补换行，两段文字合成一条消息时连在一起
-// （「原文Output token limit hit…」）；删除原在 adapter 时，它合并 user 会补换行。
-function isOutputTokenContinuation(entry: ProjectedRuntimeMessageEntry): boolean {
-  return !isRuntimeAttachmentEntry(entry) && entry.queryScope === "output_token_continuation";
-}
-
-function startsWithText(content: ModelMessageContent): boolean {
-  return typeof content === "string" || content[0]?.type === "text";
-}
-
-function appendNewlineToLastText(content: ModelMessageContent): ModelMessageContent {
-  if (typeof content === "string") return content.endsWith("\n") ? content : `${content}\n`;
-  const last = content.at(-1);
-  if (last?.type !== "text" || last.text.endsWith("\n")) return content;
-  return [...content.slice(0, -1), { ...last, text: `${last.text}\n` }];
 }

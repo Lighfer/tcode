@@ -1,5 +1,6 @@
 import { generateText as aiGenerateText, streamText as aiStreamText } from "ai";
 import type {
+  ModelAnomalyGuardMarker,
   ModelProperties,
   ModelRequestAuth,
   ModelTextRequest,
@@ -44,6 +45,8 @@ export interface AiSdkModelTextRequest extends ModelTextRequest {
   // 同一源文件加载边界还需显式接住 compact 专用 provider stream 边界，
   // 避免 contracts 构建产物尚未刷新时 adapter 独立 typecheck 丢失该 runtime-only 字段。
   preserveProviderStreamBoundaries?: boolean;
+  // 模型异常兜底的请求标记（docs/design/v2/loop/model-anomaly-fallbacks.md §4.3、§5）同样只经调用上下文到达。
+  anomalyGuardMarkers?: readonly ModelAnomalyGuardMarker[];
 }
 
 export const defaultRuntime: AiSdkModelRuntime = {

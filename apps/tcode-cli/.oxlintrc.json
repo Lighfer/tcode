@@ -8,7 +8,7 @@
         "max-lines": [
           "error",
           {
-            "max": 414,
+            "max": 436,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -60,7 +60,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2124,
+            "max": 2475,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -112,7 +112,7 @@
         "max-lines": [
           "error",
           {
-            "max": 604,
+            "max": 705,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -125,7 +125,7 @@
         "max-lines": [
           "error",
           {
-            "max": 562,
+            "max": 575,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -177,7 +177,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1510,
+            "max": 1524,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -255,7 +255,7 @@
         "max-lines": [
           "error",
           {
-            "max": 423,
+            "max": 483,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -268,7 +268,7 @@
         "max-lines": [
           "error",
           {
-            "max": 435,
+            "max": 469,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -307,7 +307,7 @@
         "max-lines": [
           "error",
           {
-            "max": 936,
+            "max": 975,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -502,7 +502,7 @@
         "max-lines": [
           "error",
           {
-            "max": 4967,
+            "max": 5545,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -528,7 +528,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2789,
+            "max": 2804,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -593,7 +593,7 @@
         "max-lines": [
           "error",
           {
-            "max": 456,
+            "max": 514,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -606,7 +606,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1701,
+            "max": 1741,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -632,7 +632,7 @@
         "max-lines": [
           "error",
           {
-            "max": 539,
+            "max": 585,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -645,7 +645,7 @@
         "max-lines": [
           "error",
           {
-            "max": 525,
+            "max": 671,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -854,6 +854,149 @@
           "error",
           {
             "max": 427,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/adapters/src/exec/node-execution-adapter-process.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 415,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/adapters/src/model/reasoning-history-normalization.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 416,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/adapters/src/model/runner.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 478,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/bootstrap/src/app/dynamic-workflow-run-service.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 405,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/bootstrap/src/tcode-protocol-entrypoint.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 415,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/contracts/src/interfaces/mcp.port.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 406,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/dynamic-workflow-runtime/src/harness.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 414,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/design-plugin/skills/design/scripts/audit.mjs"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1049,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/design-plugin/skills/design/scripts/audit-page.js"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 1444,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/design-plugin/skills/design/scripts/probe.js"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 423,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/design-plugin/skills/design/scripts/build-catalog.mjs"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 597,
             "skipBlankLines": true,
             "skipComments": true
           }

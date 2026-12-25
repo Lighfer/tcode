@@ -3,6 +3,7 @@ import {
   TCODE_ATTACHMENT_FAULT_CODES,
   TCodeAttachmentFaultError,
 } from "@tcode/shared/tcode-protocol-v4";
+import { isOfficePreviewPayload, isTextLikePreviewPayload } from "@tcode/shared";
 
 /**
  * 附件/artifact 读取共享同一个 TTL/字节预算缓存。
@@ -99,7 +100,9 @@ export class GatewayBinaryReadCache {
         !allowGeneric &&
         !resultMime.startsWith("image/") &&
         !resultMime.startsWith("video/") &&
-        resultMime !== "application/pdf"
+        resultMime !== "application/pdf" &&
+        !isTextLikePreviewPayload(resultMime, mime) &&
+        !isOfficePreviewPayload(resultMime, mime)
       ) {
         throw new TCodeAttachmentFaultError(TCODE_ATTACHMENT_FAULT_CODES.previewNotMedia);
       }

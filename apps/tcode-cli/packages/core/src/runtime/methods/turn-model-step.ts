@@ -1,5 +1,6 @@
 import { recoverModelStepAfterContextExceeded } from "./turn-context-recovery.js";
-import { beginLocalTurnPreparation } from "@tcode/contracts";
+import { committedToolSearchDelivery } from "./turn-output-token-continuation.js";
+import { beginLocalTurnPreparation, type ToolSearchExecutionContext } from "@tcode/contracts";
 import {
   CoreErrorType,
   SessionEventType,
@@ -36,6 +37,12 @@ import type {
 } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { executeToolCallsForModelStep } from "./turn-tools.js";
+import {
+  completeRepetitionGuardStep,
+  createModelStepRepetitionGuard,
+  recordRepetitionLoopFailure,
+  takePendingAnomalyGuardMarkers,
+} from "./turn-repetition-guard.js";
 import {
   captureAssistantPersistenceAnchor,
   finishModelStepWithoutToolCalls,
@@ -87,9 +94,9 @@ export async function runModelBackedTurnStep(
     messages: RunModelTextRequestOptions["messages"];
     sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
     originEntries?: readonly (readonly RuntimeMessageEntry[])[];
-    recordedMessages: RunModelTextRequestOptions["messages"];
     requestEntries: readonly RuntimeMessageEntry[];
     tools: ModelToolContract[];
+    toolSearch?: ToolSearchExecutionContext;
   },
 ): Promise<ModelStepResult> {
   const assistantMessageId = createMessageId();
@@ -133,9 +140,9 @@ async function runModelBackedTurnStepImpl(
     messages: RunModelTextRequestOptions["messages"];
     sourceEntries: readonly (RuntimeMessageEntry | undefined)[];
     originEntries?: readonly (readonly RuntimeMessageEntry[])[];
-    recordedMessages: RunModelTextRequestOptions["messages"];
     requestEntries: readonly RuntimeMessageEntry[];
     tools: ModelToolContract[];
+    toolSearch?: ToolSearchExecutionContext;
   },
   assistantMessageId: MessageId,
 ): Promise<ModelStepResult> {
@@ -188,8 +195,7 @@ async function runModelBackedTurnStepImpl(
   const modelRequestEvent = this.createEvent(
     SessionEventType.ModelRequest,
     {
-      // 自动续写提示只属于本次请求，不应写入持久化的 ModelRequest 轨迹。
-      messages: options.recordedMessages,
+      messages: options.messages,
       providerId: String(model.providerId),
       modelId: String(model.modelId),
       querySource,
@@ -222,13 +228,33 @@ async function runModelBackedTurnStepImpl(
     }
   };
 
+  // 本次模型请求的独立中止信号：与回合取消联动，重复检测命中时单独中止底层请求，
+  // 不把请求级中止误记为整个回合被用户取消。
+  const modelRequestAbortController = new AbortController();
+  const abortModelRequestOnTurnAbort = () => {
+    if (!modelRequestAbortController.signal.aborted) {
+      modelRequestAbortController.abort(state.turnAbortSignal.reason);
+    }
+  };
+  if (state.turnAbortSignal.aborted) {
+    abortModelRequestOnTurnAbort();
+  } else {
+    state.turnAbortSignal.addEventListener("abort", abortModelRequestOnTurnAbort, { once: true });
+  }
+  // model-anomaly-fallbacks.md §5：按请求创建；重发预算用完时为空实现。
+  const repetitionGuard = createModelStepRepetitionGuard(this, state, () => {
+    if (!modelRequestAbortController.signal.aborted) {
+      modelRequestAbortController.abort(new Error("Model repetition loop detected."));
+    }
+  });
+  const anomalyGuardMarkers = takePendingAnomalyGuardMarkers(state);
   let result: RuntimeModelTextResult;
   try {
     const baselineMaxOutputTokens = resolveNormalRequestMaxOutputTokens({
       modelMaxOutputTokens: executionMaxOutputTokens,
     });
-    result = await this.runModelTextRequest({
-      abortSignal: state.turnAbortSignal,
+    const modelTextRequest: RunModelTextRequestOptions & { toolSearchEnabled: boolean } = {
+      abortSignal: modelRequestAbortController.signal,
       assistantMessageId,
       events: state.events,
       maxOutputTokens: resolveModelStepMaxOutputTokens({
@@ -249,16 +275,35 @@ async function runModelBackedTurnStepImpl(
         latestStreamSnapshot = snapshot;
       },
       onModelNetworkStatus: recordModelNetworkStatus,
-      onStreamReasoningDelta: (text) => streamingToolCoordinator.recordReasoningDelta(text),
-      onStreamTextDelta: (text) => streamingToolCoordinator.recordTextDelta(text),
-      onStreamToolCall: (toolCall) => streamingToolCoordinator.accept(toolCall),
+      onStreamReasoningDelta: (text) => {
+        streamingToolCoordinator.recordReasoningDelta(text);
+        repetitionGuard.onReasoningDelta(text);
+      },
+      onStreamTextDelta: (text) => {
+        streamingToolCoordinator.recordTextDelta(text);
+        repetitionGuard.onTextDelta(text);
+      },
+      onStreamToolInputDelta: (toolCallId, delta) => {
+        streamingToolCoordinator.recordToolInputDelta(delta);
+        repetitionGuard.onToolInputDelta(toolCallId, delta);
+      },
+      // 先检测再交给 coordinator：同一回复里第 5 个相同调用不应再被提前执行。
+      onStreamToolCall: (toolCall) => {
+        repetitionGuard.onToolCall(toolCall);
+        streamingToolCoordinator.accept(toolCall);
+      },
       streamRecovery: streamRecoveryRequest,
+      ...(anomalyGuardMarkers ? { anomalyGuardMarkers } : {}),
       tools: options.tools,
+      toolSearchEnabled: options.toolSearch?.mode === "native",
       traceContext: modelTraceContext,
-    });
+    };
+    result = await this.runModelTextRequest(modelTextRequest);
     throwIfTurnAborted(state.turnAbortSignal);
+    completeRepetitionGuardStep(state);
   } catch (error) {
     let finalError = error;
+    await recordRepetitionLoopFailure(this, state, error, modelTraceContext);
     await recordMainTurnModelUsage(this, state, {
       assistantMessageId,
       error: finalError,
@@ -317,6 +362,7 @@ async function runModelBackedTurnStepImpl(
         state.userMessageId,
         assistantCreatedAt,
         {
+          toolSearchDelivery: committedToolSearchDelivery(state.turnRequestState),
           completed: Date.now(),
           finish: "start_plan_admission_retry_discarded",
         },
@@ -402,6 +448,7 @@ async function runModelBackedTurnStepImpl(
       state.userMessageId,
       assistantCreatedAt,
       {
+        toolSearchDelivery: committedToolSearchDelivery(state.turnRequestState),
         completed: Date.now(),
         error: {
           name: finalError instanceof Error ? finalError.name : "UnknownError",
@@ -434,6 +481,8 @@ async function runModelBackedTurnStepImpl(
       return "continue";
     }
     throw finalError;
+  } finally {
+    state.turnAbortSignal.removeEventListener("abort", abortModelRequestOnTurnAbort);
   }
 
   state.modelResponse = result.text;
@@ -627,7 +676,7 @@ async function runModelBackedTurnStepImpl(
   const supportsTurnFileChanges = querySource === "main_turn" || querySource === "subagent";
   const fileChanges =
     supportsTurnFileChanges && toolCalls.length === 0
-      ? buildTurnFileChangeSummary(this.currentTurnFileChanges)
+      ? buildTurnFileChangeSummary(this.currentTurnFileChanges, String(state.userMessageId))
       : undefined;
   const modelCompleteEvent = this.createEvent(
     SessionEventType.ModelComplete,
@@ -692,7 +741,7 @@ async function runModelBackedTurnStepImpl(
     });
     if (assistantCommitted) recordModelHistoryRound(state);
     if (outputTokenContinuation === "continue") {
-      appendOutputTokenContinuation(state.turnRequestState);
+      await appendOutputTokenContinuation(this, state);
       state.reactiveCompactAttemptedInCurrentModelStep = false;
       state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
       return "output_continuation";
@@ -756,6 +805,7 @@ async function runModelBackedTurnStepImpl(
     recordModelHistoryRound(state);
   }
   const toolStepResult = await executeToolCallsForModelStep.call(this, state, {
+    toolSearch: options.toolSearch,
     assistantCreatedAt,
     assistantMessageId,
     modelTraceContext,

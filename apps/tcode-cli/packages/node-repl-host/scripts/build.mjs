@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -37,6 +38,12 @@ const require = __tcodeCreateRequire(import.meta.url);`;
 // （dev Helper 不走下载/pin 校验）。见 packages/desktop/tsup.config.ts 同名 define 的注释。
 const resolveCuaHelperBuildId = (env = process.env) => env.TCODE_CUA_HELPER_BUILD_ID?.trim() ?? "";
 
+/** 保留 CUA Helper build id，并追加 server.js 字节摘要，使同版本产物变化也能触发 seed 缓存刷新。 */
+export const createBuildIdentity = ({ bundled, cuaHelperBuildId }) => ({
+  cuaHelperBuildId,
+  serverSha256: createHash("sha256").update(bundled).digest("hex"),
+});
+
 export const buildNodeReplHostBundle = async ({
   outfile = resolve(packageRoot, "dist", "mcp", "server.js"),
   cuaHelperBuildId = resolveCuaHelperBuildId(),
@@ -56,24 +63,24 @@ export const buildNodeReplHostBundle = async ({
     target: "node24",
     external: ["sharp"],
   });
+  // 只读一次产物字节，同时供 build id 折叠校验与 SHA-256 身份计算使用。
+  const bundled = await readFile(outfile);
   // 构建期守卫：define 名一旦漂移（改名、被 createSharedDefines 之类重构吞掉），
   // 产物会静默退回空串，而症状只在正式包出现且表现为超时。这里立刻失败，别再让它溜到用户手上。
-  if (cuaHelperBuildId) {
-    const bundled = await readFile(outfile, "utf8");
-    if (!bundled.includes(cuaHelperBuildId)) {
-      throw new Error(
-        `[node-repl-host] TCODE_CUA_HELPER_BUILD_ID=${cuaHelperBuildId} 未折叠进 ${outfile}：` +
-          "__TCODE_CUA_HELPER_BUILD_ID__ define 没有生效，正式包的 Helper 安装会被 fail-closed 拒绝。",
-      );
-    }
+  if (cuaHelperBuildId && !bundled.includes(cuaHelperBuildId)) {
+    throw new Error(
+      `[node-repl-host] TCODE_CUA_HELPER_BUILD_ID=${cuaHelperBuildId} 未折叠进 ${outfile}：` +
+        "__TCODE_CUA_HELPER_BUILD_ID__ define 没有生效，正式包的 Helper 安装会被 fail-closed 拒绝。",
+    );
   }
-  // 官方插件 seed 按版本复用缓存，而 server.js 的 build id 随构建变化、版本号不变。
+  const buildIdentity = createBuildIdentity({ bundled, cuaHelperBuildId });
+  // 官方插件 seed 按版本复用缓存，而 server.js 的 build id 与产物内容随构建变化、版本号不变。
   // 写出构建身份文件，供 bootstrap 的 buildIdentityPath 比较，升级后才会重新 seed。
   await writeFile(
     resolve(dirname(outfile), "..", "build-identity.json"),
-    `${JSON.stringify({ cuaHelperBuildId })}\n`,
+    `${JSON.stringify(buildIdentity)}\n`,
   );
-  return { outfile, cuaHelperBuildId };
+  return { outfile, ...buildIdentity };
 };
 
 // 这里原先写成 `file://${process.argv[1]}`。

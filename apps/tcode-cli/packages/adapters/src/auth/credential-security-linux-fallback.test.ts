@@ -13,7 +13,12 @@ import { createSharedTCodeCredentialStore } from "./shared-credentials.js";
 // 回退开关是进程级的：本文件独立运行（vitest 按文件隔离），模拟开启回退的 Linux Desktop Main。
 const dirs: string[] = [];
 afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  // Windows 并行执行时文件句柄/杀毒扫描可能短暂占用刚写入的临时文件，递归删除需要重试才稳定。
+  await Promise.all(
+    dirs
+      .splice(0)
+      .map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })),
+  );
 });
 let fallbacks = 0;
 let enabled = false;

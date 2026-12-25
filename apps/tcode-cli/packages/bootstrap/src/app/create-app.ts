@@ -1,6 +1,8 @@
 import { resolveMcpNodeFallbackProvider } from "./mcp-node-fallback.js";
 import { startAppWorkflowQuotaAutoResume } from "./dynamic-workflow-quota-resume.js";
 import { loadAppSubagentProfiles } from "./subagent-profiles.js";
+import { createAppMcpConfigurationSource } from "./dynamic-mcp-config.js";
+import { createAppSkillPort } from "./dynamic-skill-catalog.js";
 import { subagentProfilesFromSnapshot } from "../subagent-runtime-config.js";
 import { join, resolve } from "node:path";
 import {
@@ -23,7 +25,6 @@ import { createJimpImageProcessorAdapter } from "@tcode/adapters/image";
 import { createPopplerPdfDocumentAdapter } from "@tcode/adapters/pdf";
 import { createNodeSessionMailboxAdapter } from "@tcode/adapters/mailbox";
 import { createNodeContextSourceAdapter } from "@tcode/adapters/context";
-import { createNodeSkillAdapter } from "@tcode/adapters/skills";
 import { createMcpAdapter } from "@tcode/adapters/mcp";
 import {
   AgentRuntime,
@@ -44,7 +45,12 @@ import {
   createSessionEvent,
   type ExecutionShellSelection,
 } from "@tcode/contracts";
-import { isRemoteWorkspaceIdentity, resolveTCodeRuntimeEnv } from "@tcode/shared";
+import {
+  isOfficePreviewPayload,
+  isRemoteWorkspaceIdentity,
+  isTextLikePreviewPayload,
+  resolveTCodeRuntimeEnv,
+} from "@tcode/shared";
 
 import { createModelAdapter } from "../model-factory.js";
 import { StartupTimer, startupNow } from "../startup-logging.js";
@@ -76,7 +82,6 @@ import { createSessionFacade } from "./session-facade.js";
 import { createStartupResourceCleanup } from "./startup-resource-close.js";
 import { resolveAppRuntimeConfig, runtimeConfigLogContext } from "./runtime-config.js";
 import { resolveBundledSkillRoots } from "./bundled-skills.js";
-import { collectDynamicWorkflowDisabledSkillPaths } from "./dynamic-workflow-gate.js";
 import { createWorkspaceHookRuntimeSecurity } from "./workspace-hook-trust.js";
 import { createScriptWorkflowBridge } from "./script-workflow-methods.js";
 import {
@@ -95,14 +100,15 @@ import {
   workflowActorPermissionPolicy,
 } from "./workflow-actor-permission.js";
 import { workflowActorToolPolicy } from "./workflow-actor-tools.js";
-import type { NodeReplBrowserBroker } from "./node-repl-browser-broker.js";
-import { configureAppBrowserBroker } from "./app-browser-broker.js";
+import {
+  createNodeReplBrowserBroker,
+  type NodeReplBrowserBroker,
+} from "./node-repl-browser-broker.js";
 import { resolveBuiltInNodeReplMcpServers } from "./built-in-node-repl.js";
 import { createNodeReplMaintenanceResolver } from "./node-repl-maintenance.js";
 import { resolveTCodeCustomCommandPrompt } from "../custom-command-prompt.js";
 import { resolveTCodeBuiltinPromptCommandInvocation } from "../builtin-prompt-command.js";
 import { BUILTIN_WORKFLOW_COMMAND_NAME } from "../builtin-workflow-command.js";
-import { collectDisabledPaths, collectEnabledPaths } from "../skill-command-overrides.js";
 import { loadPluginAgentTemplates, resolvePluginAgentProfiles } from "../subagents.js";
 import { createRuntimeAiSdkModelExecutionConfig } from "../model-config.js";
 import { ApiProviderModelRuntime } from "./provider-registry-model-runtime.js";
@@ -183,6 +189,10 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
   let ownedNodeReplBrowserBroker: NodeReplBrowserBroker | undefined;
   let providerModelRuntime: ApiProviderModelRuntime | undefined;
   let standaloneSessionControl: CliSessionControlRuntime | undefined;
+  let mcpConfigurationSource:
+    | Awaited<ReturnType<typeof createAppMcpConfigurationSource>>
+    | undefined;
+  let skillCatalogPending: ReturnType<typeof createAppSkillPort> | undefined;
   const startupCleanup = createStartupResourceCleanup(sessionId, logger);
   startupCleanup.resource("model_telemetry", () => modelTelemetry.shutdown());
   try {
@@ -262,13 +272,18 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     const fallbackProjectDirectory = options.runtimeConfig?.projectDirectory?.trim()
       ? resolve(options.runtimeConfig.projectDirectory.trim())
       : undefined;
-    const projectDirectory = !options.runtimeConfig?.memory?.workspaceIdentity?.trim()
-      ? workspaceHookTrustIdentity !== workingDirectory
-        ? workspaceHookTrustIdentity
+    const sourceDirectory = options.runtimeConfig?.memory?.workspaceIdentity?.trim()
+      ? await resolveWorkspaceHookTrustIdentityForWorkspace({
+          workspacePath: workingDirectory,
+          ...(options.env ? { env: options.env } : {}),
+        })
+      : workspaceHookTrustIdentity;
+    const projectDirectory =
+      sourceDirectory !== workingDirectory
+        ? sourceDirectory
         : fallbackProjectDirectory && fallbackProjectDirectory !== workingDirectory
           ? fallbackProjectDirectory
-          : undefined
-      : undefined;
+          : undefined;
     const { projectID, persistedMode, localSettingStore, inputHistoryStore } =
       await prepareAppProjectIdentity({
         sessionStore,
@@ -277,24 +292,77 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         ...(projectDirectory ? { projectDirectory } : {}),
         options,
       });
-    let { configuredMcpServers, runtimeConfig, untrustedProjectMcpServers } =
-      resolveAppRuntimeConfig({
-        cliStorageRoot,
-        configResult,
-        options,
-        persistedMode,
-        pluginHooks: pluginOutcome.hooks,
-        pluginMcpServers: pluginOutcome.mcpServers,
-        builtInMcpServers,
-        pluginRuntimeFeatures,
-        builtInSubagentModelSelectionOverrides:
-          tcodeSubagentProfileOutcome.builtInModelSelectionOverrides,
-        subagentOutputRootDir: getSubagentOutputRootDir(cliStorageRoot),
-        subagentProfiles,
-        storageRoot,
-        workingDirectory,
-        workspaceIdentity: options.runtimeConfig?.memory?.workspaceIdentity,
-      });
+    const browserControlPort = options.browserControlPort;
+    const getNodeReplBrowserBroker = (): NodeReplBrowserBroker | undefined => {
+      if (!browserControlPort || pluginRuntimeFeatures.browserUse !== true) return undefined;
+      if (nodeReplBrowserBroker) return nodeReplBrowserBroker;
+      nodeReplBrowserBroker =
+        options.nodeReplBrowserBroker ??
+        (ownedNodeReplBrowserBroker = createNodeReplBrowserBroker({
+          browserControlPort,
+          logger,
+          platform: options.platform,
+        }));
+      if (ownedNodeReplBrowserBroker) {
+        startupCleanup.resource("node_repl_browser_broker", () =>
+          ownedNodeReplBrowserBroker!.close(),
+        );
+      }
+      return nodeReplBrowserBroker;
+    };
+    // 与 MCP 配置源并发获取：两者读盘互不等待；注入 skillPort（测试）时不建实时目录。
+    skillCatalogPending =
+      configResult.config.features.skill && configResult.config.skills.enabled && !options.skillPort
+        ? createAppSkillPort({
+            options,
+            configResult,
+            pluginOutcome,
+            bundledSkillRoots,
+            cliStorageRoot,
+            workingDirectory,
+            logger,
+          })
+        : undefined;
+    skillCatalogPending?.catch(() => undefined);
+    mcpConfigurationSource = await createAppMcpConfigurationSource({
+      options,
+      configResult,
+      runtimeFeatures: pluginRuntimeFeatures,
+      pluginOutcome,
+      builtInMcpServers,
+      cliStorageRoot,
+      workingDirectory,
+      logger,
+      getNodeReplBrowserBroker,
+    });
+    const catalogSkillPort = await skillCatalogPending;
+    startupCleanup.resource("mcp_config_source", () => mcpConfigurationSource?.close());
+    startupCleanup.resource("skill_catalog", () => {
+      void skillCatalogPending?.then(
+        (port) => port.close(),
+        () => undefined,
+      );
+    });
+    const configuredMcpServers =
+      mcpConfigurationSource?.getSnapshot().servers ?? options.runtimeConfig?.mcp?.servers ?? {};
+    let { runtimeConfig, untrustedProjectMcpServers } = resolveAppRuntimeConfig({
+      cliStorageRoot,
+      configResult,
+      options,
+      persistedMode,
+      pluginHooks: pluginOutcome.hooks,
+      mcpConfiguration: mcpConfigurationSource?.getSnapshot() ??
+        options.runtimeConfig?.mcp ?? { enabled: false, servers: {} },
+      pluginRuntimeFeatures,
+      builtInSubagentModelSelectionOverrides:
+        tcodeSubagentProfileOutcome.builtInModelSelectionOverrides,
+      builtInSubagentModelInheritParent: tcodeSubagentProfileOutcome.builtInModelInheritParent,
+      subagentOutputRootDir: getSubagentOutputRootDir(cliStorageRoot),
+      subagentProfiles,
+      storageRoot,
+      workingDirectory,
+      workspaceIdentity: options.runtimeConfig?.memory?.workspaceIdentity,
+    });
     if (
       !pluginOutcome.plugins.some(
         (plugin) => plugin.id === OFFICIAL_VISUALIZE_PLUGIN_ID && plugin.enabled,
@@ -304,22 +372,6 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     }
     if (projectDirectory) runtimeConfig.projectDirectory = projectDirectory;
     if (options.workspaceKey) runtimeConfig.workspaceKey = options.workspaceKey;
-    const browserControlPort = options.browserControlPort;
-    ({
-      broker: nodeReplBrowserBroker,
-      ownedBroker: ownedNodeReplBrowserBroker,
-      configuredMcpServers,
-    } = configureAppBrowserBroker({
-      browserControlPort,
-      injectedBroker: options.nodeReplBrowserBroker,
-      browserUse: pluginRuntimeFeatures.browserUse,
-      runtimeConfig,
-      configuredMcpServers,
-      logger,
-      platform: options.platform,
-      onOwned: (broker) =>
-        startupCleanup.resource("node_repl_browser_broker", () => broker.close()),
-    }));
     startupTimer.mark("TCode runtime configuration resolved", {
       context: runtimeConfigLogContext(runtimeConfig, workingDirectory),
       event: "bootstrap.app.startup.runtime_config.completed",
@@ -413,35 +465,34 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
     });
     const rawMcpPort =
       options.mcpPort ??
-      (runtimeConfig.mcp?.enabled === false
-        ? undefined
-        : (options.mcpPortFactory?.({
-            workingDirectory,
-            resolveServerConfig: createNodeReplMaintenanceResolver({
-              options,
-              cliStorageRoot,
-              workingDirectory,
-              logger,
-              startupTimer,
-              initialBuiltInNodeRepl: builtInMcpServers.node_repl,
-              getBrowserBroker: () => nodeReplBrowserBroker,
-            }),
-          }) ??
-          createMcpAdapter({
-            clientVersion: appVersion,
-            nodeFallback: resolveMcpNodeFallbackProvider({
-              cliStorageRoot: cliStorageRoot,
-              logger,
-            }),
-            env: options.env,
-            logger,
-            network: {
-              httpProxy: configResult.config.network.httpProxy,
-              noProxy: configResult.config.network.noProxy,
-              caCertFile: configResult.config.network.caCertFile,
-            },
-            workingDirectory,
-          })));
+      // MCP 开关可由配置热更新打开，端口始终创建，不按启动时的开关省略。
+      options.mcpPortFactory?.({
+        workingDirectory,
+        resolveServerConfig: createNodeReplMaintenanceResolver({
+          options,
+          cliStorageRoot,
+          workingDirectory,
+          logger,
+          startupTimer,
+          initialBuiltInNodeRepl: builtInMcpServers.node_repl,
+          getBrowserBroker: () => nodeReplBrowserBroker,
+        }),
+      }) ??
+      createMcpAdapter({
+        clientVersion: appVersion,
+        nodeFallback: resolveMcpNodeFallbackProvider({
+          cliStorageRoot: cliStorageRoot,
+          logger,
+        }),
+        env: options.env,
+        logger,
+        network: {
+          httpProxy: configResult.config.network.httpProxy,
+          noProxy: configResult.config.network.noProxy,
+          caCertFile: configResult.config.network.caCertFile,
+        },
+        workingDirectory,
+      });
     if (options.mcpPort === undefined && rawMcpPort)
       startupCleanup.resource("mcp", () => rawMcpPort.close());
     const mcpPort = guardAppWorkspaceMcpPort({
@@ -500,15 +551,18 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       return runtime;
     };
     let resumePrepared = false;
-    const resolveDefaultShellSelection = (): ExecutionShellSelection =>
-      resolveEffectiveBashShellSelection({
-        env: options.env ?? process.env,
-        platform: options.platform ?? process.platform,
-      }).selection;
+    const resolveDefaultShellSelection = async (): Promise<ExecutionShellSelection> =>
+      (
+        await resolveEffectiveBashShellSelection({
+          env: options.env ?? process.env,
+          platform: options.platform ?? process.platform,
+        })
+      ).selection;
     let initialShellSelectionPromise: Promise<ExecutionShellSelection> | undefined;
     const resolveInitialShellSelection = (): Promise<ExecutionShellSelection> => {
       initialShellSelectionPromise ??= (async () =>
-        (await options.resolveInitialBashShellSelection?.()) ?? resolveDefaultShellSelection())();
+        (await options.resolveInitialBashShellSelection?.()) ??
+        (await resolveDefaultShellSelection()))();
       return initialShellSelectionPromise;
     };
     const initializeSessionShellEnvironment = async (): Promise<void> => {
@@ -658,7 +712,6 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       imageProcessorPort,
       pdfDocumentPort,
       logger,
-      mcpPort,
       modelFactory,
       permissionService,
       pluginSkillRoots: pluginOutcome.skillRoots,
@@ -738,7 +791,6 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
                   httpClientPort,
                   imageProcessorPort,
                   logger,
-                  mcpPort,
                   // 父会话的 model factory：actor 与主 turn 从同一份 Registry 视图造 Model，
                   // 不各自冻结一份。
                   modelFactory,
@@ -846,6 +898,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       currentSelection: () => getRuntime().getSessionModelSelection(),
     });
     runtime = new AgentRuntime(sessionId, runtimeConfig, {
+      mcpConfigurationSource,
       ...(options.readSubagentRuntimeConfig
         ? {
             loadAgentDefinitions: async (input) => {
@@ -875,6 +928,13 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
                       ...parsed.builtInModelSelectionOverrides,
                       ...options.runtimeConfig?.subagents?.builtInModelSelectionOverrides,
                     },
+                    builtInModelInheritParent: [
+                      ...parsed.builtInModelInheritParent,
+                      ...(options.runtimeConfig?.subagents?.builtInModelInheritParent ?? []),
+                    ].filter(
+                      (name) =>
+                        !options.runtimeConfig?.subagents?.builtInModelSelectionOverrides?.[name],
+                    ),
                   },
                 ),
               };
@@ -901,27 +961,16 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
         options.contextSourcePort ?? createNodeContextSourceAdapter({ env: options.env }),
       skillPort:
         configResult.config.features.skill && configResult.config.skills.enabled
-          ? (options.skillPort ??
-            createNodeSkillAdapter({
-              additionalDirectories: options.additionalDirectories,
-              extraRoots: configResult.config.skills.roots,
-              extraResolvedRoots: [...pluginOutcome.skillRoots, ...bundledSkillRoots],
-              enabledPaths: collectEnabledPaths(configResult.config.skillOverrides),
-              disabledPaths: [
-                ...collectDisabledPaths(configResult.config.skillOverrides),
-                // 动态工作流关闭时不提供 dynamic-workflows 技能：
-                // 十个工具都不在场，再让模型读到「怎么写工作流脚本」只会诱导它去调不存在的工具。
-                ...(runtimeConfig.dynamicWorkflowEnabled === false
-                  ? collectDynamicWorkflowDisabledSkillPaths(bundledSkillRoots)
-                  : []),
-              ],
-            }))
+          ? (options.skillPort ?? catalogSkillPort)
           : undefined,
       mcpPort,
+      mcpToolCatalogPort: options.mcpToolCatalogPort,
+      mcpStartupPolicy: options.mcpStartupPolicy,
       eventSink: options.eventSink,
       modelFactory,
       modelIoDir,
       providerRuntimeHeadersPort: options.providerRuntimeHeadersPort,
+      readReplyLanguage: options.readReplyLanguage,
       sessionRequestIdentityPort: options.sessionRequestIdentityPort,
       resolveEffectiveModelSelection: options.resolveEffectiveModelSelection,
       isRemoteWorkspace: () =>
@@ -1007,7 +1056,6 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       imageProcessorPort,
       pdfDocumentPort,
       logger,
-      mcpPort,
       modelFactory,
       permissionService,
       prepareUserExecutionBoundary,
@@ -1042,7 +1090,8 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
             },
           }),
       configResult,
-      configuredMcpServers,
+      getConfiguredMcpServers: () =>
+        mcpConfigurationSource?.getSnapshot().servers ?? configuredMcpServers,
       ...(options.configuredDefaultModelSelection
         ? {
             configuredDefaultModelSelection: options.configuredDefaultModelSelection,
@@ -1060,6 +1109,7 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
       },
       closeProviderRuntime: () => providerModelRuntime?.dispose(),
       closeModelTelemetry: () => modelTelemetry.shutdown(),
+      closeSkillCatalog: () => catalogSkillPort?.close(),
       ownsSessionStore,
       prepareUserExecutionBoundary,
       prepareResume,
@@ -1264,6 +1314,9 @@ export async function createTCodeApp(options: TCodeAppOptions): Promise<TCodeApp
             listDynamicWorkflowRuns: async (input: { limit?: number }) =>
               dynamicWorkflowRunPort.listRunsForSession!(input.limit),
           }),
+      ...(dynamicWorkflowRunPort?.getActivityHistory
+        ? { getWorkflowActivityHistory: () => dynamicWorkflowRunPort.getActivityHistory!() }
+        : {}),
       // workflow run 的冷回放。能力缺席条件同上。
       ...(dynamicWorkflowRunPort === undefined ||
       typeof dynamicWorkflowRunPort.replayProgressForSession !== "function"

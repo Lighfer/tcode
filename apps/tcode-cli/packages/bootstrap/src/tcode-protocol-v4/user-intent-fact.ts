@@ -22,6 +22,7 @@ export interface CanonicalUserIntentFact extends CanonicalConversationFactBase {
   input: string;
   intentText: string;
   intentKind: "sendText" | "sendGoalCommand";
+  genUiContext?: TurnInputIntentMetadata["genUiContext"];
   turnNumber: number;
   executionKind: "agent" | "controlOnly";
   turnHeaderOrigin:
@@ -82,6 +83,8 @@ export interface ConversationEditTarget {
     requestedDelivery?: "auto" | "startNow" | "queue" | "guide";
     admittedDelivery?: "startNow" | "queue" | "guide";
     fallbackReasonCode?: string;
+    genUiContext?: TurnInputIntentMetadata["genUiContext"];
+    sharedContextRefs?: TurnInputIntentMetadata["sharedContextRefs"];
     modelSelection?: TurnInputIntentMetadata["modelSelection"];
     mode?: TurnInputIntentMetadata["mode"];
     planEnabled?: boolean;

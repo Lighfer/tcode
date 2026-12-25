@@ -71,6 +71,7 @@ export function buildChildEnvironmentUpdate(
     withDesktopContext(runtime, child, childSessionId, childCwd),
     previous,
     hasFullBlock,
+    runtime.config.workMode,
   );
   return announcement ? environmentAttachment(announcement) : undefined;
 }

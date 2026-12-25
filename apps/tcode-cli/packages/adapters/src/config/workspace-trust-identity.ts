@@ -32,8 +32,8 @@ const nodeTrustIdentityFs: WorkspaceHookTrustIdentityFs = {
 };
 
 /**
- * 计算 workspace 的 Hook Trust identity。远程 identity 原样返回；本地受管 worktree 严格校验通过后
- * 归一为源仓库对应路径；其余情况返回 workspacePath（调用方负责传入已规范化的路径）。
+ * 计算 workspace 的 Hook Trust identity。远程 identity 保留主机命名空间并绑定实际执行路径；
+ * 本地受管 worktree 严格校验通过后归一为源仓库对应路径；其余情况返回 workspacePath。
  */
 export function resolveWorkspaceHookTrustIdentityForWorkspace(input: {
   workspacePath: string;
@@ -48,6 +48,18 @@ export function resolveWorkspaceHookTrustIdentityForWorkspace(input: {
     },
     nodeTrustIdentityFs,
   );
+}
+
+/**
+ * 受管 worktree 根目录的两种写法（原路径与 realpath）：会话 cwd 落盘时是 realpath，受管根目录本身
+ * 可能经过软链，只给“是否位于受管布局内”的路径判断使用。
+ */
+export async function resolveManagedWorktreeRoots(
+  env?: Record<string, string | undefined>,
+): Promise<string[]> {
+  const root = resolveManagedWorktreeRoot(resolveTCodeDataBaseDir(env));
+  const real = (await realpathOrNull(root)) ?? root;
+  return real === root ? [root] : [root, real];
 }
 
 /** 本地会话目录相对 workspace 目录的文件系统关系，见 classifyLocalSessionDirectory。 */

@@ -3,7 +3,11 @@ import { GENERAL_PURPOSE_AGENT_TYPE, buildGeneralPurposeSystemPrompt } from "./g
 import { EXPLORE_AGENT_TYPE } from "./explore.js";
 import { formatExploreAllowedToolsForAgentDescription } from "./explore-tools.js";
 import { filterSubagentChildToolNames } from "./tool-policy.js";
-import type { ModelSelection, AgentProfile } from "@tcode/shared";
+import {
+  isReservedSubagentProfileName,
+  type ModelSelection,
+  type AgentProfile,
+} from "@tcode/shared";
 export { parseAgentProfileFromMarkdown } from "@tcode/shared";
 export type {
   AgentProfile,
@@ -21,7 +25,7 @@ export type BuiltInSubagentModelSelectionOverrides = Partial<
 >;
 
 export function createBuiltInExploreAgentProfile(
-  options: { modelSelection?: ModelSelection } = {},
+  options: { modelSelection?: ModelSelection; inheritParentModel?: boolean } = {},
 ): AgentProfile {
   return {
     name: EXPLORE_AGENT_TYPE,
@@ -30,6 +34,7 @@ export function createBuiltInExploreAgentProfile(
     color: "cyan",
     injectAgentsMd: false,
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
+    ...(options.inheritParentModel ? { inheritParentModel: true } : {}),
     source: "built-in",
     systemPrompt: "",
     tools: ["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "TodoWrite"],
@@ -39,7 +44,7 @@ export function createBuiltInExploreAgentProfile(
 export function isBuiltInExploreAgentProfile(
   profile: Pick<AgentProfile, "name" | "source">,
 ): boolean {
-  // 用户/项目 profile 可以同名覆盖内置 Explore，不能只按名称套用内置行为。
+  // 保留名 profile 会在归一化时被丢弃，这里仍按来源确认内置身份，避免外部构造的 profile 冒用内置行为。
   return profile.name === EXPLORE_AGENT_TYPE && profile.source === "built-in";
 }
 
@@ -47,30 +52,40 @@ export function normalizeAgentProfiles(
   profiles: readonly AgentProfile[],
   options: {
     builtInModelSelectionOverrides?: BuiltInSubagentModelSelectionOverrides;
+    /** 选了「跟随主模型」的内置 agent；已有具体覆盖的 agent 以覆盖为准。 */
+    builtInModelInheritParent?: readonly (
+      | typeof DEFAULT_SUBAGENT_TYPE
+      | typeof EXPLORE_AGENT_TYPE
+    )[];
   } = {},
 ): AgentProfile[] {
   const overrides = options.builtInModelSelectionOverrides ?? {};
+  const inheritParent = new Set(options.builtInModelInheritParent ?? []);
   const active = new Map<string, AgentProfile>();
   active.set(
     DEFAULT_SUBAGENT_TYPE,
     createBuiltInGeneralPurposeAgentProfile({
       modelSelection: overrides[DEFAULT_SUBAGENT_TYPE],
+      inheritParentModel: inheritParent.has(DEFAULT_SUBAGENT_TYPE),
     }),
   );
   active.set(
     EXPLORE_AGENT_TYPE,
     createBuiltInExploreAgentProfile({
       modelSelection: overrides[EXPLORE_AGENT_TYPE],
+      inheritParentModel: inheritParent.has(EXPLORE_AGENT_TYPE),
     }),
   );
   for (const profile of profiles) {
+    // 保留名不能被用户/项目/插件 profile 覆盖内置子智能体（服务层与运行期归一化保持同一结论）。
+    if (isReservedSubagentProfileName(profile.name)) continue;
     active.set(profile.name, profile);
   }
   return Array.from(active.values());
 }
 
 export function createBuiltInGeneralPurposeAgentProfile(
-  options: { modelSelection?: ModelSelection } = {},
+  options: { modelSelection?: ModelSelection; inheritParentModel?: boolean } = {},
 ): AgentProfile {
   return {
     name: DEFAULT_SUBAGENT_TYPE,
@@ -80,6 +95,7 @@ export function createBuiltInGeneralPurposeAgentProfile(
     color: "blue",
     injectAgentsMd: true,
     ...(options.modelSelection ? { modelSelection: options.modelSelection } : {}),
+    ...(options.inheritParentModel ? { inheritParentModel: true } : {}),
     source: "built-in",
     systemPrompt: buildGeneralPurposeSystemPrompt(),
     tools: ["*"],

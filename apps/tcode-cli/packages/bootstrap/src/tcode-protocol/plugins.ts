@@ -8,6 +8,7 @@ import {
   tcodePluginsOverviewParamsSchema,
   tcodePluginsListParamsSchema,
   tcodePluginsSetEnabledParamsSchema,
+  tcodePluginsWorkspaceTrustParamsSchema,
   tcodePluginsUninstallParamsSchema,
   tcodePluginsUpdateParamsSchema,
   tcodePluginsValidateParamsSchema,
@@ -27,6 +28,8 @@ import {
   type TCodePluginsSetEnabledResult,
   type TCodePluginsUninstallResult,
   type TCodePluginsValidateResult,
+  type TCodePluginsWorkspaceTrustResult,
+  isUserFacingPlugin,
 } from "@tcode/shared";
 import type { PluginDiagnostic, PluginMetadata } from "@tcode/contracts";
 import {
@@ -46,6 +49,7 @@ import {
   validateTCodePlugin,
 } from "../plugins.js";
 import { listInstalledPluginRecords } from "@tcode/adapters/plugins";
+import { setWorkspacePluginTrust } from "../workspace-plugin-trust/index.js";
 import { withPluginStorageLock } from "../lib/plugin-storage-lock.js";
 import { refreshHubMarketplaceIfStale } from "./hub-marketplace.js";
 import { resolveOfficialPluginHostMcpServerNames } from "../app/official-plugin-definitions.js";
@@ -112,6 +116,7 @@ function toPluginInfo(plugin: PluginMetadata, configResult?: ConfigResult): TCod
     ...(rootSource ? { rootSource } : {}),
     ...(enabledSource ? { enabledSource } : {}),
     ...(optionSources && Object.keys(optionSources).length > 0 ? { optionSources } : {}),
+    ...(plugin.workspaceTrust ? { workspaceTrust: plugin.workspaceTrust } : {}),
   };
 }
 
@@ -278,6 +283,29 @@ export async function setPluginEnabled(
     },
     enabled: result.enabled,
   };
+}
+
+/** 设置页「项目」视图里信任一个项目目录插件；只写用户域记录，对之后新建的会话生效。 */
+export async function setPluginWorkspaceTrust(
+  context: TCodeProtocolAgentServerContext,
+  rawParams: unknown,
+): Promise<TCodePluginsWorkspaceTrustResult> {
+  const params = parseParams(tcodePluginsWorkspaceTrustParamsSchema, rawParams);
+  const result = await setWorkspacePluginTrust({
+    workingDirectory: params.workspace.workspacePath,
+    workspaceIdentity: params.workspace.workspaceIdentity,
+    env: context.deps?.env,
+    pluginRoot: params.pluginRoot,
+    declarationDigest: params.declarationDigest,
+    trusted: params.trusted,
+  });
+  context.logger?.info("Workspace plugin trust decided", {
+    pluginRoot: params.pluginRoot,
+    trusted: params.trusted,
+    accepted: result.accepted,
+    ...(result.reasonCode ? { reasonCode: result.reasonCode } : {}),
+  });
+  return result;
 }
 
 export async function getPluginsOverview(

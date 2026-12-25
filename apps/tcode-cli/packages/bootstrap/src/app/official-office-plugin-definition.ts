@@ -1,5 +1,14 @@
 import type { OfficialPluginDefinition } from "./official-plugin-definition-types.js";
 const TCODE_AUTHOR = { name: "TCode" } as const;
+const OFFICE_INVOCATION_PATHS = [
+  "scripts/tcode_libreoffice.py",
+  "scripts/libreoffice-profile/user/registrymodifications.xcu",
+  "scripts/libreoffice-profile/user/basic/script.xlc",
+  "scripts/libreoffice-profile/user/basic/dialog.xlc",
+  "scripts/libreoffice-profile/user/basic/Standard/script.xlb",
+  "scripts/libreoffice-profile/user/basic/Standard/dialog.xlb",
+  "scripts/libreoffice-profile/user/basic/Standard/TCode.xba",
+] as const;
 
 /**
  * 办公包商店条目的多语言说明。设置页与输入框“+”菜单只读商店条目的 description_i18n，缺失时会回退到
@@ -18,9 +27,9 @@ const OFFICE_DESCRIPTIONS_I18N: Record<string, Record<string, string>> = {
       "PDF 制作技能：报告、简历、海报、封面的排版与渲染输出；并可在侧栏查看 PDF，把内容引用到对话，Agent 可以阅读、搜索、定位高亮并截取页面。",
   },
   presentations: {
-    en: "Presentation production skills for PPTX, with a visual acceptance reviewer agent. View decks in a side panel: reference slides in chat, and the agent can read, search, point at and capture them.",
+    en: "Presentation production skills for PPTX: create, edit, and lay out decks. View decks in a side panel: reference slides in chat, and the agent can read, search, point at and capture them.",
     "zh-CN":
-      "面向 PPTX 的演示文稿制作技能，并提供视觉验收评审 Agent；还可在侧栏查看演示文稿，把幻灯片引用到对话，Agent 可以阅读、搜索、定位高亮并截取画面。",
+      "面向 PPTX 的演示文稿制作技能：创建、编辑与排版；并可在侧栏查看演示文稿，把幻灯片引用到对话，Agent 可以阅读、搜索、定位高亮并截取画面。",
   },
   spreadsheets: {
     en: "Spreadsheet skills for XLSX: create, edit, analyze, chart, and convert workbooks. View workbooks in a side panel: reference cells in chat, and the agent can read, search, point at and capture them.",
@@ -61,8 +70,10 @@ export function officePluginDefinition(
       "package.json",
       `skills/${format}/SKILL.md`,
       `skills/${format}/LICENSE.txt`,
-      "agents/visual-judge.md",
+      `skills/${format}-viewer/SKILL.md`,
+      `skills/${format}/env_setup/setup.md`,
       "scripts/check-offline-env.mjs",
+      ...OFFICE_INVOCATION_PATHS,
       "references/upstream-source.json",
       "dist/server.mjs",
       "dist/ui/assets.json",

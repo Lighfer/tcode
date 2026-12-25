@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { isAbsolute, posix as posixPath, win32 as win32Path } from "node:path";
 import type {
   FileSystemPort,
   MessageId,
@@ -57,9 +57,15 @@ export function createPromptAttachmentAccess(input: {
           (persistedAttachment.url.startsWith("tcode-artifact://")
             ? persistedAttachment.url
             : undefined);
+        // 无路径文本附件（粘贴、Web）上传成 artifact 后，FilePart.url 可能只剩文件名；
+        // 只有绝对路径才是可读的原始位置，其余继续使用已由当前行授权的 request ref。
+        const persistedUrl = persistedAttachment.url;
         ref =
           artifactUri ??
-          (!persistedAttachment.url.startsWith("data:") ? persistedAttachment.url : req.ref);
+          (!persistedUrl.startsWith("data:") &&
+          (posixPath.isAbsolute(persistedUrl) || win32Path.isAbsolute(persistedUrl))
+            ? persistedUrl
+            : req.ref);
       }
     }
     return { ref, mediaType, ...(artifactUri ? { artifactUri } : {}) };
@@ -119,9 +125,13 @@ export function createPromptAttachmentAccess(input: {
           uri: artifactUri,
           trace: traceContext,
         });
+        // 上传附件按 data URL 落盘；预检字节数必须取解码后的原始字节，而不是文件长度。
+        if (result.dataUrlPayloadBytes === undefined) {
+          throw new Error("fault.attachment.previewArtifactInvalid");
+        }
         return {
-          totalBytes: result.bytes,
-          mediaType: result.contentType || mediaType,
+          totalBytes: result.dataUrlPayloadBytes,
+          mediaType,
           ...(result.mtimeMs === undefined ? {} : { mtimeMs: result.mtimeMs }),
         };
       }

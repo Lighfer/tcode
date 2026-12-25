@@ -3,6 +3,7 @@ import { activeSessionMessages, modelMessageContentToText } from "../deps.js";
 import { buildPromptAttachmentBlocks } from "../../system-reminder/prompt-attachment.js";
 import {
   buildUserMessageEntries,
+  attachGenUiContext,
   isPastedInlineImageAttachment,
   isFailedTextAttachmentPlaceholder,
   promptAttachmentInputForResolvedAttachment,
@@ -15,6 +16,7 @@ import type {
   ModelMessageContentBlock,
 } from "../deps.js";
 import type { ResolvedTurnAttachment, RunModelTextRequestOptions } from "../types.js";
+import type { GenUiModelContext } from "@tcode/shared/gen-ui";
 
 /**
  * 隐藏提醒记录：公告、批次提示、中断标记等只给模型看的 system_reminder 记录。它是模型上下文，
@@ -127,14 +129,16 @@ export function buildRuntimeUserEntriesFromTurn(
   attachments: ResolvedTurnAttachment[],
   options: {
     browserAmbientContext?: { tabCount: number; currentUrl?: string };
+    genUiContext?: GenUiModelContext;
     /** Host 可信注入的输入来源（clientMode 派生），决定 ambient 块里是否声明设计模式。 */
     inputOrigin?: "desktop" | "mobile";
   } = {},
 ): RuntimeMessageEntry[] {
-  return buildUserMessageEntries(
+  const [userEntry, ...attachmentEntries] = buildUserMessageEntries(
     formatBrowserAmbientUserInput(input, options.browserAmbientContext, options.inputOrigin),
     attachments,
   );
+  return [attachGenUiContext(userEntry, options.genUiContext), ...attachmentEntries];
 }
 
 const DESIGN_MODE_AMBIENT_LINE =

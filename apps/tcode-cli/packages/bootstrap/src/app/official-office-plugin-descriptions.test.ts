@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -25,5 +25,11 @@ for (const name of OFFICE_PLUGIN_NAMES) {
 
     assert.ok(manifest.description_i18n?.["zh-CN"], `${name} 的 manifest 缺少中文说明`);
     assert.deepEqual(definition.listing?.description_i18n, manifest.description_i18n);
+    assert.equal((manifest as { agents?: unknown }).agents, undefined);
+    assert.equal(definition.requiredSeedPaths?.includes("agents/visual-judge.md") ?? false, false);
+    await assert.rejects(
+      access(join(PACKAGES_DIR, `${name}-plugin`, "agents", "visual-judge.md")),
+      /ENOENT/,
+    );
   });
 }

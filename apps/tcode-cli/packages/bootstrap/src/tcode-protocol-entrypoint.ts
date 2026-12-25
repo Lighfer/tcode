@@ -14,13 +14,20 @@ import { createNodeModelSelectionFacade } from "@tcode/provider-node";
 import { createNodeLoggerFactory } from "@tcode/adapters/logging";
 import {
   createMcpAdapterConnectionPool,
+  createInMemoryMcpToolCatalog,
+  createMcpConfigSourceRegistry,
   createMcpTelemetryTracker,
+  type McpConfigSourceRegistry,
   type McpConnectionPool,
   type McpTelemetryTracker,
 } from "@tcode/adapters/mcp";
+import {
+  createSkillCatalogSourceRegistry,
+  type SkillCatalogSourceRegistry,
+} from "@tcode/adapters/skills/catalog";
 import type { SqliteSessionStore } from "@tcode/adapters/storage";
 import { traceContextToLogContext, createRootTraceContext } from "@tcode/contracts";
-import type { McpPort } from "@tcode/contracts";
+import type { McpPort, McpToolCatalogPort } from "@tcode/contracts";
 import type { RunTCodeProtocolAgentOptions } from "./app/types.js";
 import { createTCodeApp } from "./app/create-app.js";
 import {
@@ -118,6 +125,9 @@ export async function runTCodeProtocolAgent(
   let mcpConnectionPool: McpConnectionPool | undefined;
   let credentialCipherBridge: ReturnType<typeof createProtocolCredentialCipher> | undefined;
   let mcpPort: McpPort | undefined;
+  let mcpToolCatalogPort: McpToolCatalogPort | undefined;
+  let mcpConfigSourceRegistry: McpConfigSourceRegistry | undefined;
+  let skillCatalogSourceRegistry: SkillCatalogSourceRegistry | undefined;
   let mcpTelemetryTracker: McpTelemetryTracker | undefined;
   let mcpResourceSink: ((samples: TCodeMcpResourceSample[]) => void) | undefined;
   let mcpTelemetrySink: ((event: TCodeMcpTelemetryEvent) => void) | undefined;
@@ -144,10 +154,10 @@ export async function runTCodeProtocolAgent(
             }),
         }),
     });
+    const storageRoot = resolvePath(configResult.config.storage.dir);
+    const cliStorageRoot = getCliStorageRoot(storageRoot);
     const prewarm = startProtocolPluginPrewarm({
-      storageRoot: getPluginStorageRoot(
-        getCliStorageRoot(resolvePath(configResult.config.storage.dir)),
-      ),
+      storageRoot: getPluginStorageRoot(cliStorageRoot),
       env: options.env,
       logger,
       cwd: options.cwd,
@@ -267,7 +277,7 @@ export async function runTCodeProtocolAgent(
             },
             clientVersion: options.version ?? "0.0.0",
             nodeFallback: resolveMcpNodeFallbackProvider({
-              cliStorageRoot: getCliStorageRoot(resolvePath(configResult.config.storage.dir)),
+              cliStorageRoot,
               logger,
             }),
             env: options.env,
@@ -282,6 +292,12 @@ export async function runTCodeProtocolAgent(
             workingDirectory: options.cwd,
           });
     mcpPort = mcpConnectionPool?.acquireLease({ leaseId: "protocol-settings" });
+    mcpToolCatalogPort = mcpConnectionPool
+      ? createInMemoryMcpToolCatalog({ platform: process.platform })
+      : undefined;
+    // 同一 CLI 进程内的会话共用 MCP 配置和 skill 目录 watcher 与读盘结果。
+    mcpConfigSourceRegistry = createMcpConfigSourceRegistry({ logger });
+    skillCatalogSourceRegistry = createSkillCatalogSourceRegistry({ logger });
     const activeProviderRegistryRuntime = providerRegistryRuntime;
     const modelSelectionFacade = createNodeModelSelectionFacade(
       activeProviderRegistryRuntime.runtime.registryService,
@@ -301,6 +317,10 @@ export async function runTCodeProtocolAgent(
             telemetryDeviceMid,
             nodeReplBrowserBroker,
             mcpConnectionPool,
+            mcpToolCatalogPort,
+            mcpConfigSourceRegistry,
+            skillCatalogSourceRegistry,
+            mcpStartupPolicy: "background",
             sendNotification: (notification) => connection.send(notification),
           }),
         ),
@@ -314,9 +334,7 @@ export async function runTCodeProtocolAgent(
       setMcpRuntimeMaintenance: (paused) =>
         mcpConnectionPool?.setServerMaintenance("node_repl", paused) ?? Promise.resolve(0),
       sessionStore,
-      sessionDataFiles: createProtocolSessionDataFiles(
-        resolvePath(configResult.config.storage.dir),
-      ),
+      sessionDataFiles: createProtocolSessionDataFiles(storageRoot, runtimeEnv),
       syncAccountProviderConfig: activeProviderRegistryRuntime.syncAccountProviderConfig,
       refreshProviderRegistry: async (reason) => {
         await activeProviderRegistryRuntime.runtime.registryService.refresh(reason);
@@ -410,5 +428,8 @@ export async function runTCodeProtocolAgent(
       sessionStore,
       providerRegistryRuntime,
     });
+    // 会话关闭有时限；清理后强制关闭 watcher，避免句柄阻止进程退出。
+    mcpConfigSourceRegistry?.close();
+    skillCatalogSourceRegistry?.close();
   }
 }

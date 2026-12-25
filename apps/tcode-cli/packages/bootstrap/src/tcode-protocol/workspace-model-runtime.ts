@@ -2,7 +2,9 @@
 import { createInMemorySessionEventStore } from "@tcode/adapters/storage";
 import type { ModelSelection, WorkspaceId } from "@tcode/contracts";
 import {
+  TCODE_REPLY_LANGUAGE_REQUEST_TIMEOUT_MS,
   tcodeProviderTestModelConnectivityParamsSchema,
+  tcodeSessionReadReplyLanguageResultSchema,
   tcodeWorkspaceReadPresentationParamsSchema,
   type TCodeWorkspaceRef,
 } from "@tcode/shared";
@@ -10,11 +12,13 @@ import type { TCodeApp, TCodeAppOptions } from "../app/types.js";
 import { listProtocolSlashCommands } from "./slash-commands.js";
 import {
   parseParams,
+  protocolTraceFromTraceContext,
   type TCodeProtocolAgentServerContext,
   type TCodeProtocolSessionRecord,
 } from "./server-types.js";
 import { createProviderRuntimeHeadersPort } from "./provider-runtime-headers.js";
 import { ownershipWorkspaceRef } from "./workspace.js";
+import { tcodeProtocolMethods } from "@tcode/shared";
 
 export async function readWorkspacePresentation(
   context: TCodeProtocolAgentServerContext,
@@ -78,6 +82,7 @@ export async function createWorkspaceTCodeApp(
   const providerRuntimeHeadersPort =
     options.providerRuntimeHeadersPort ??
     createProviderRuntimeHeadersPort(context, ownershipWorkspaceRef(workspace));
+  const readReplyLanguage = options.readReplyLanguage ?? createReplyLanguageReader(context);
   return context.deps.createTCodeApp({
     ...options,
     // Hook Trust 等对外字段用会话所属 workspace 的 key；受管 worktree 会话 = 项目 key。
@@ -85,6 +90,7 @@ export async function createWorkspaceTCodeApp(
     includeVisualize: true,
     platform: context.deps.platform,
     providerRuntimeHeadersPort,
+    readReplyLanguage,
     runtimeConfig: {
       ...options.runtimeConfig,
       // createTCodeApp 会把 workingDirectory 规范化为执行 cwd。把协议入口的
@@ -128,4 +134,27 @@ export function resolveSessionModelContextWindow(
   const selection = record.app.runtime.getSessionModelSelection() ?? record.restoredModelSelection;
   const value = selection && record.app.getModelOption?.(selection)?.contextWindow;
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+/**
+ * 回复语言的独立反向请求（docs/i18n/agent-reply-language.md）：Host 从内存同步应答，
+ * 单独的方法与短超时让这次读取的耗时可控，不受其他反向请求排队影响。
+ * 只做传输：失败原样抛出，由 core 统一跳过本次公告。
+ */
+function createReplyLanguageReader(
+  context: TCodeProtocolAgentServerContext,
+): NonNullable<TCodeAppOptions["readReplyLanguage"]> {
+  return async ({ sessionId, signal, traceContext }) => {
+    const result = await context.requestClient(
+      tcodeProtocolMethods.sessionReadReplyLanguage,
+      { sessionId },
+      tcodeSessionReadReplyLanguageResultSchema,
+      {
+        signal,
+        trace: protocolTraceFromTraceContext(traceContext),
+        timeoutMs: TCODE_REPLY_LANGUAGE_REQUEST_TIMEOUT_MS,
+      },
+    );
+    return result.language;
+  };
 }

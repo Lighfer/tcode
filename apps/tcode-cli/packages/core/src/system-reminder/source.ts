@@ -1,5 +1,4 @@
 export type SystemReminderDeliveryChannel =
-  | "request_prefix"
   | "current_turn"
   | "tool_result"
   | "history_continuity"
@@ -7,7 +6,6 @@ export type SystemReminderDeliveryChannel =
   | "real_user";
 
 export type SystemReminderLifecycle =
-  | "request_prefix"
   | "per_current_turn"
   | "runtime_local"
   | "tool_result"
@@ -17,14 +15,17 @@ export type SystemReminderLifecycle =
 
 export type SystemReminderProviderVisibility = "provider_visible" | "provider_hidden";
 
-export const SYSTEM_REMINDER_PREFIX_SOURCES = ["context_prefix", "skills_listing"] as const;
-
 export const SYSTEM_REMINDER_PERSISTED_SOURCES = [
+  "context_prefix",
   "session_context",
   "environment",
   "model",
   "output_style_instructions",
+  "language",
   "date",
+  "skills_listing",
+  "gen_ui_state",
+  "tool_search_announcement",
   "read_truncation_notice",
   "tool_hook_context",
   "hook_context",
@@ -35,6 +36,7 @@ export const SYSTEM_REMINDER_PERSISTED_SOURCES = [
   "task_status",
   "tool_result_warning",
   "resume_referenced_session_context",
+  "compact_file_reference",
   "plan_file_reference",
   "resume_goal_state",
   "goal_state_change",
@@ -62,14 +64,10 @@ export const SYSTEM_REMINDER_PER_REQUEST_SOURCES = [
   "diagnostics",
 ] as const;
 
-export type SystemReminderPrefixSource = (typeof SYSTEM_REMINDER_PREFIX_SOURCES)[number];
 export type SystemReminderPersistedSource = (typeof SYSTEM_REMINDER_PERSISTED_SOURCES)[number];
 export type SystemReminderPerRequestSource = (typeof SYSTEM_REMINDER_PER_REQUEST_SOURCES)[number];
 
-export type SystemReminderSource =
-  | SystemReminderPrefixSource
-  | SystemReminderPersistedSource
-  | SystemReminderPerRequestSource;
+export type SystemReminderSource = SystemReminderPersistedSource | SystemReminderPerRequestSource;
 
 export interface SystemReminderSourceDescriptor {
   source: SystemReminderSource;
@@ -85,19 +83,24 @@ type DescriptorShape = Omit<SystemReminderSourceDescriptor, "source">;
 const SYSTEM_REMINDER_TAG_PATTERN = /<\/?system-reminder\b/i;
 const SYSTEM_REMINDER_NESTED_TAG_PATTERN = /<\/?system-reminder\b/gi;
 const NON_MID_CONVERSATION_SYSTEM_SOURCES = new Set<SystemReminderSource>([
+  // 页面状态是不可信数据，必须留在 user 侧，不能升为 system。
+  "gen_ui_state",
   "context_prefix",
   "session_context",
-  "resume_referenced_session_context",
   // Fork 和辅助对话边界必须位于新问题之前；走 MCS 会被移到问题之后，改变上下文顺序。
   "conversation_fork",
   "selection_side_chat",
-  "plan_file_reference",
   "target_continuation",
   "tool_result_warning",
   "goal_completion_verification",
+  // compaction 补回的文件正文（调用说明与结果）在 MCS 开关下都留在 user 侧；过大文件的引用提示用
+  // compact_file_reference，仍和其余 compaction 附件一起走 MCS。
+  // 修复原因：正文曾作为 system 与 Agent 列表等附件合成一条，模型看到的补回位置和形态与读文件的结果不同。
+  "resume_referenced_session_context",
 ]);
 
 const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape> = {
+  gen_ui_state: descriptor("current_turn", "resume_history", true, "sr.gen_ui_state"),
   session_context: descriptor("current_turn", "resume_history", true, "sr.session_context"),
   environment: descriptor("current_turn", "resume_history", true, "sr.environment"),
   model: descriptor("current_turn", "resume_history", true, "sr.model"),
@@ -107,7 +110,15 @@ const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape>
     true,
     "sr.output_style_instructions",
   ),
+  // 回复语言：Host 的回复语言设置变化时宣告一次；compaction 后按最近一次重述（docs/i18n/agent-reply-language.md）。
+  language: descriptor("current_turn", "resume_history", true, "sr.language"),
   date: descriptor("current_turn", "resume_history", true, "sr.date"),
+  tool_search_announcement: descriptor(
+    "current_turn",
+    "resume_history",
+    true,
+    "sr.tool_search_announcement",
+  ),
   read_truncation_notice: descriptor(
     "current_turn",
     "resume_history",
@@ -160,18 +171,23 @@ const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape>
   task_status: descriptor("mid_turn_event", "mid_turn_event", true, "sr.task_status"),
   // 只用于 Read 等 tool result 内容内联 warning，不作为 synthetic user notice 持久化。
   tool_result_warning: descriptor("tool_result", "tool_result", true, "sr.tool_result_warning"),
+  // compaction 附件（文件恢复、过大文件的引用提示、plan 文件）与 runtime_mode/environment/model 一样参与冒泡，
+  // 附件之间保持生成顺序；MCS 下除文件恢复的正文外合成同一条 system（正文见 NON_MID_CONVERSATION_SYSTEM_SOURCES）。
+  // 修复原因：两者是 history_continuity 时不冒泡，文件恢复留在 user 侧；
+  // 冒泡的 runtime_mode/environment/model 会越过它们，compaction 附件顺序与生成顺序不同。
   resume_referenced_session_context: descriptor(
-    "history_continuity",
+    "current_turn",
     "resume_history",
     true,
     "sr.resume_referenced_session_context",
   ),
-  plan_file_reference: descriptor(
-    "history_continuity",
+  compact_file_reference: descriptor(
+    "current_turn",
     "resume_history",
     true,
-    "sr.plan_file_reference",
+    "sr.compact_file_reference",
   ),
+  plan_file_reference: descriptor("current_turn", "resume_history", true, "sr.plan_file_reference"),
   resume_goal_state: descriptor(
     "history_continuity",
     "resume_history",
@@ -212,7 +228,6 @@ const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape>
 };
 
 export const SYSTEM_REMINDER_SOURCES = Object.freeze([
-  ...SYSTEM_REMINDER_PREFIX_SOURCES,
   ...SYSTEM_REMINDER_PERSISTED_SOURCES,
   ...SYSTEM_REMINDER_PER_REQUEST_SOURCES,
 ]);

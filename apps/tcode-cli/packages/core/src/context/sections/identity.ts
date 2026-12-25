@@ -7,6 +7,12 @@ import type { OutputStylePromptConfig } from "../types.js";
 import { estimateTokens } from "../utils.js";
 import { OFFICE_WORK_INSTRUCTIONS } from "./office.js";
 
+const DEFAULT_AGENT_IDENTITY =
+  "You are an agent working with the user toward their goals, using your own judgment along the way.";
+
+const OUTPUT_STYLE_AGENT_IDENTITY =
+  'You are an interactive agent that helps users according to your "Output Style", which describes how you should respond to user queries.';
+
 const SECURITY_NOTICE =
   "IMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.";
 
@@ -30,12 +36,14 @@ export function buildHarnessBlock(
   return [
     "# Harness",
     workMode === "office"
-      ? "- Text outside tool use is displayed to the user in the conversation. Use readable Markdown and usable file references."
-      : "- Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.",
-    "- Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.",
-    `- ${deliveryNotice} Hooks may intercept tool calls; treat hook output as user feedback.`,
-    "- Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.",
-    "- Reference code as `file_path:line_number` \u2014 it's clickable.",
+      ? " - Text outside tool use is displayed to the user in the conversation. Use readable Markdown and usable file references."
+      : " - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.",
+    " - Tools run behind a user-selected permission mode; a denied call means the user declined it \u2014 adjust, don't retry verbatim.",
+    ` - ${deliveryNotice} Hooks may intercept tool calls; treat hook output as user feedback.`,
+    " - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.",
+    ...(workMode === "office"
+      ? []
+      : [" - Reference code as `file_path:line_number` \u2014 it's clickable."]),
   ].join("\n");
 }
 
@@ -45,10 +53,10 @@ function buildIdentityPrompt(
   midConversationSystem = true,
 ): string {
   const intro = outputStyle
-    ? "You respond to the user according to the active Output Style below while using TCode's tools and instructions."
+    ? OUTPUT_STYLE_AGENT_IDENTITY
     : workMode === "office"
       ? "You are an interactive TCode assistant that helps users finish professional knowledge work."
-      : "You are an interactive TCode agent that helps users with software engineering tasks.";
+      : DEFAULT_AGENT_IDENTITY;
 
   const identityLines = ["", intro, "", SECURITY_NOTICE].join("\n");
 

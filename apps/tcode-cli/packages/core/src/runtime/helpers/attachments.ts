@@ -3,14 +3,10 @@ import { READ_DEFAULT_MAX_LINES, READ_MAX_FILE_SIZE_BYTES } from "@tcode/contrac
 import type {
   FilePartSource,
   FileSystemPort,
-  ImageProcessorPort,
-  SessionId,
-  ToolArtifactStorePort,
   TraceContext,
   TurnAttachment,
   TurnAttachmentMeta,
   TurnState,
-  TurnId,
 } from "../deps.js";
 import { readTextFileForModel } from "../../tool/handlers/read-text.js";
 import type { ResolvedTurnAttachment } from "../types.js";
@@ -19,6 +15,7 @@ import { parseDataUrlHeader } from "./attachment-data-url.js";
 import {
   resolveInlineMediaAttachment,
   resolveLocalMediaAttachment,
+  type InlineMediaResolverOptions,
 } from "./attachment-media-resolver.js";
 import { resolvedPlaceholderAttachment } from "./attachment-placeholder.js";
 import { inferImageMimeFromPath } from "./attachment-image.js";
@@ -30,14 +27,8 @@ import {
   resolvedPathReferenceAttachment,
 } from "./attachment-path-reference.js";
 
-type ResolveAttachmentOptions = {
-  abortSignal?: AbortSignal;
-  artifactStore?: ToolArtifactStorePort;
+type ResolveAttachmentOptions = Omit<InlineMediaResolverOptions, "existingArtifactUri"> & {
   fileSystemPort?: FileSystemPort;
-  imageProcessorPort?: ImageProcessorPort;
-  sessionId?: SessionId;
-  traceContext: TraceContext;
-  turnId?: TurnId;
   workingDirectory: string;
 };
 
@@ -79,26 +70,55 @@ export function summarizeTurnAttachmentsForEvent(
         : attachment.type === "url"
           ? (attachment.content ?? path)
           : undefined;
-    return { fileName, mime, bytes, ...(ref ? { ref } : {}) };
+    return {
+      fileName,
+      mime,
+      bytes,
+      ...(ref ? { ref } : {}),
+      ...(attachment.sourceKind ? { sourceKind: attachment.sourceKind } : {}),
+      ...(attachment.messageCount !== undefined ? { messageCount: attachment.messageCount } : {}),
+    };
   });
 }
 
+/**
+ * 解析本轮附件并保留输入已有的来源展示字段。
+ * 缺省字段不补造；返回项 metadata 可直接由 persistUserPrompt 写入 FilePart。
+ */
 export async function resolveTurnAttachments(
   attachments: TurnState["attachments"],
   options: ResolveAttachmentOptions,
 ): Promise<ResolvedTurnAttachment[]> {
   const resolved: ResolvedTurnAttachment[] = [];
   for (const [index, attachment] of (attachments ?? []).entries()) {
-    resolved.push(await resolveTurnAttachment(attachment, index, options));
+    const item = await resolveTurnAttachment(attachment, index, options);
+    resolved.push(withAttachmentSourceMetadata(item, attachment));
   }
   return resolved;
+}
+
+// 来源字段只随输入原样进入持久化 metadata，供 FilePart 冷恢复和 resolved 汇总共同读取。
+function withAttachmentSourceMetadata(
+  resolved: ResolvedTurnAttachment,
+  source: TurnAttachment,
+): ResolvedTurnAttachment {
+  if (!source.sourceKind && source.messageCount === undefined) return resolved;
+  return {
+    ...resolved,
+    metadata: {
+      ...resolved.metadata,
+      ...(source.sourceKind ? { sourceKind: source.sourceKind } : {}),
+      ...(source.messageCount !== undefined ? { messageCount: source.messageCount } : {}),
+    },
+  };
 }
 
 /**
  * resolve 之后的附件展示元信息，供 `turn_attachments_resolved` 事件下发。
  *
  * TurnStarted 早于 resolve，那里只能给无 IO 推断值；只有读到内容才知道的截断事实只能在这之后补。
- * 缺省表示「未知」，不得写成 `false`——展示层靠缺省区分「未截断」与「不知道」。
+ * 缺省表示「未知」，不得写成 `false`——展示层靠缺省区分「未截断」与「不知道」；
+ * 已持久化的来源与消息数只从解析结果 metadata 透传，不重新推断。
  */
 export function summarizeResolvedTurnAttachmentsForEvent(
   resolved: readonly ResolvedTurnAttachment[],
@@ -117,6 +137,10 @@ export function summarizeResolvedTurnAttachmentsForEvent(
       ...(ref ? { ref } : {}),
       ...(truncated ? { truncated: true } : {}),
       ...(truncated && preview?.totalLines !== undefined ? { totalLines: preview.totalLines } : {}),
+      ...(attachment.metadata.sourceKind ? { sourceKind: attachment.metadata.sourceKind } : {}),
+      ...(attachment.metadata.messageCount !== undefined
+        ? { messageCount: attachment.metadata.messageCount }
+        : {}),
     };
   });
 }
@@ -230,15 +254,7 @@ async function resolveTurnAttachment(
 async function resolvedInlineAttachment(
   attachment: TurnAttachment,
   index: number,
-  options: {
-    abortSignal?: AbortSignal;
-    artifactStore?: ToolArtifactStorePort;
-    existingArtifactUri?: string;
-    imageProcessorPort?: ImageProcessorPort;
-    sessionId?: SessionId;
-    traceContext: TraceContext;
-    turnId?: TurnId;
-  },
+  options: InlineMediaResolverOptions,
 ): Promise<ResolvedTurnAttachment> {
   const parsed = attachment.content?.startsWith("data:")
     ? parseDataUrlHeader(attachment.content)

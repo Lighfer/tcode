@@ -21,7 +21,6 @@ import { createErrorResult, createPermissionErrorResult } from "./errors.js";
 import { emitPermissionDenied, emitPermissionResolved } from "./events.js";
 import { applyPreToolPermissionDecision } from "./hook-flow.js";
 import { applyEditScopePermission } from "./edit-scope-permission.js";
-import { applyMemoryFilePermission } from "./memory-file-permission.js";
 import { resolveRuntimePermissionContext } from "./permission-capability.js";
 import { preparePermissionInput } from "./permission-input.js";
 import { snapshotPermissionInput } from "./permission-input.js";
@@ -29,6 +28,7 @@ import { reviewPermissionDecision } from "./permission-model-review.js";
 import { applyPermissionInputAdjustments } from "./permission-input-adjustments.js";
 import { recheckPermissionHookModifiedInput } from "./permission-input-recheck.js";
 import { requestPermissionResponse } from "./permission-request.js";
+import { checkStaticToolPermission } from "./permission-static.js";
 import {
   interpretPermissionResponse,
   type PermissionFlowResult,
@@ -107,7 +107,7 @@ export async function resolveToolPermission(
       decision = applyPreToolPermissionDecision(decision, preToolHookResult, mode);
     }
     firstInput = false;
-    // 链接逃逸复核排在 Memory 专用放行之前：降为询问后，Memory Markdown 仍可按原规则放行。
+    // 链接逃逸复核先于审批询问收口：降为询问后仍需按真实目标范围判断，不能借链接绕过工作区边界。
     decision = await applyEditScopePermission({
       deps,
       decision,
@@ -116,14 +116,10 @@ export async function resolveToolPermission(
       workingDirectory: context.workingDirectory,
       workspaceRoot: context.workspaceRoot,
     });
-    decision = applyMemoryFilePermission({
-      decision,
-      executionInput,
-      memoryRoot: deps.getMemoryRoot?.(),
-      toolName: toolCall.name,
-      workingDirectory: context.workingDirectory,
-      workspaceRoot: context.workspaceRoot,
-    });
+    // 修复原因：此处曾按路径豁免 memory 目录内的 .md 写入（applyMemoryFilePermission），
+    // 覆盖了默认 build 的审批确认与 plan 的只读拒绝，使未受信任输入可零弹窗改写 MEMORY.md
+    // 并在新会话注入指令。前台 memory 写入改为统一走 PermissionService；后台 Extraction/Dream
+    // 运行在独立的 yolo 执行器中并由 evaluateMemoryAgentToolPolicy 拦截，不依赖此豁免。
     decision = await reviewPermissionDecision({
       deps,
       decision,
@@ -367,4 +363,3 @@ export async function resolveToolPermission(
     };
   }
 }
-import { checkStaticToolPermission } from "./permission-static.js";

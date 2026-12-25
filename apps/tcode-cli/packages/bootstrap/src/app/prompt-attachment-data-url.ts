@@ -1,3 +1,5 @@
+import { isOfficePreviewPayload, isTextLikePreviewPayload } from "@tcode/shared";
+
 /** 解码受支持的预览附件；返回字节受调用方上限限制，无效或非预览数据抛出稳定业务错误。 */
 export function decodePromptAttachmentDataUrl(
   content: string,
@@ -22,11 +24,9 @@ export function decodePromptAttachmentDataUrl(
     !mediaType.startsWith("image/") &&
     !mediaType.startsWith("video/") &&
     mediaType !== "application/pdf" &&
-    // 根因：文本材料复用上传 artifact，但原 data URL 解码器仅接受媒体，合法预览被二次拒绝。
-    !(
-      mediaType === "text/plain" &&
-      fallbackMime.split(";", 1)[0]?.trim().toLowerCase() === "text/plain"
-    )
+    // 文本与 Office 附件复用上传 artifact，类型范围由 gateway 行授权决定。
+    !isTextLikePreviewPayload(mediaType, fallbackMime) &&
+    !isOfficePreviewPayload(mediaType, fallbackMime)
   ) {
     throw new Error("fault.attachment.previewNotMedia");
   }

@@ -1,36 +1,32 @@
-import type { MessagePart, MessageWithParts } from "@tcode/contracts";
+import type { MessagePart, MessageWithParts, TurnAttachmentMeta } from "@tcode/contracts";
 import { getConversationMessageProjectionPolicy } from "@tcode/shared";
 
 /**
  * 附件渲染：FilePart → TurnStarted 附件展示元信息（TurnAttachmentMeta）。
  * 冷订阅/fork-child 的历史附件由 transcript 反向合成——与 live 事件同一投影入口
- * （buildUserInputRow），保证冷/热路径行内容一致。
+ * （buildUserInputRow），保证冷/热路径行内容一致；来源字段只还原已持久化值。
  */
-export function attachmentMetasOfMessage(parts: readonly MessagePart[]): Array<{
-  fileName: string;
-  mime: string;
-  bytes: number;
-  ref?: string;
-  truncated?: boolean;
-  totalLines?: number;
-}> {
+export function attachmentMetasOfMessage(parts: readonly MessagePart[]): TurnAttachmentMeta[] {
   const fileParts = parts.filter(
     (part): part is Extract<MessagePart, { type: "file" }> => part.type === "file",
   );
   return fileParts.map((part, index) => {
     const urlIsStableRef = part.url.length > 0 && !part.url.startsWith("data:");
     const basenameFromUrl = urlIsStableRef ? (part.url.split(/[\\/]/).pop() ?? "") : "";
+    const metadata = part.metadata;
     // 截断事实在 resolve 时写进 part.metadata.preview，冷恢复据此与 live 的
     // turn_attachments_resolved 给出一致结果；缺省即未知。
-    const truncated = part.metadata?.preview?.truncated === true;
+    const truncated = metadata?.preview?.truncated === true;
     return {
       fileName: part.filename ?? (basenameFromUrl || `attachment-${index + 1}`),
       mime: part.mime,
-      bytes: part.metadata?.sizeBytes ?? 0,
+      bytes: metadata?.sizeBytes ?? 0,
       ...(urlIsStableRef ? { ref: part.url } : {}),
+      ...(metadata?.sourceKind ? { sourceKind: metadata.sourceKind } : {}),
+      ...(metadata?.messageCount !== undefined ? { messageCount: metadata.messageCount } : {}),
       ...(truncated ? { truncated: true } : {}),
-      ...(truncated && part.metadata?.preview?.totalLines !== undefined
-        ? { totalLines: part.metadata.preview.totalLines }
+      ...(truncated && metadata?.preview?.totalLines !== undefined
+        ? { totalLines: metadata.preview.totalLines }
         : {}),
     };
   });

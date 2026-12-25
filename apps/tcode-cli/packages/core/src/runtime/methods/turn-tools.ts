@@ -1,4 +1,8 @@
-import { sortByCompleteIndex } from "@tcode/contracts";
+import {
+  providerReplayPartMetadata,
+  sortByCompleteIndex,
+  type ToolSearchExecutionContext,
+} from "@tcode/contracts";
 import { withUserStoppedToolResultContent } from "./interrupt-marker.js";
 import { createPartId, TurnMachineImpl } from "../deps.js";
 import type {
@@ -27,12 +31,20 @@ import {
   isOffPeakCreateRestrictedTurn,
   recordCompletedToolBatch,
 } from "./turn-loop-state.js";
-import { settleToolResults, type ToolResultPart } from "./tool-result-settlement.js";
+import {
+  settleToolResults,
+  registerToolFileChanges,
+  registerToolFileMutation,
+  markPendingFileCheckpointsMissing,
+  type PendingFileCheckpoints,
+  type ToolResultPart,
+} from "./tool-result-settlement.js";
 
 export async function executeToolCallsForModelStep(
   this: AgentRuntimeInternal,
   state: RegularTurnLoopState,
   options: {
+    toolSearch?: ToolSearchExecutionContext;
     assistantCreatedAt: number;
     assistantMessageId: MessageId;
     modelTraceContext: TraceContext;
@@ -58,6 +70,8 @@ export async function executeToolCallsForModelStep(
     name: tc.name,
     input: tc.input,
     ...(tc.blockIndex !== undefined ? { blockIndex: tc.blockIndex } : {}),
+    // Gemini 签名必须随调用保存；tool part 每次写入都整体替换，各写入点都要带上。
+    ...(tc.providerReplay ? { providerReplay: tc.providerReplay } : {}),
   }));
   const streamedResultsById = new Map(
     (options.streamedToolResults ?? []).map((entry) => [entry.toolCallId, entry]),
@@ -133,6 +147,7 @@ export async function executeToolCallsForModelStep(
     (toolCall) => !streamedResultsById.has(toolCall.id as ToolCallId),
   );
   let pendingExecutionResults: ToolExecutionResult[] = [];
+  const registeredCheckpoints: PendingFileCheckpoints = new Map();
   state.turnMachine = new TurnMachineImpl(state.turnMachine.startToolExecution());
   if (pendingToolCalls.length > 0) {
     const pendingSchedule =
@@ -161,6 +176,19 @@ export async function executeToolCallsForModelStep(
       tools: pendingToolCalls.map((tc) => tc.name),
     });
     const execution = await this.executeTools(pendingToolCalls, pendingSchedule, {
+      onFileMutation: (toolCallId, toolName, mutation) => {
+        registerToolFileMutation(
+          this,
+          String(state.userMessageId),
+          toolCallId,
+          toolName,
+          mutation,
+          registeredCheckpoints,
+        );
+      },
+      onBatchResults: (results) => {
+        registerToolFileChanges(this, String(state.userMessageId), results, registeredCheckpoints);
+      },
       pluginDiscoveryUi: state.pluginDiscoveryUi,
       automationTurn: isAutomationMutationRestrictedTurn(state),
       automationId: state.automationId,
@@ -169,6 +197,8 @@ export async function executeToolCallsForModelStep(
       traceContext: options.modelTraceContext,
       subagentModelOverride: state.subagentModelOverride,
       model: state.model,
+      toolSearch: options.toolSearch,
+      responseId: options.assistantMessageId,
       onBatchStart: async (toolCallIds) => {
         // 已取消的 batch 仍由 executor 返回 cancelled results，但不能把从未进入
         // handler 的 tool parts 误标记为 running。
@@ -189,7 +219,10 @@ export async function executeToolCallsForModelStep(
               callID: toolCall.id,
               ...(toolCall.blockIndex !== undefined ? { blockIndex: toolCall.blockIndex } : {}),
               tool: projectedToolName.toolName,
-              metadata: projectedToolName.metadata,
+              metadata: {
+                ...projectedToolName.metadata,
+                ...providerReplayPartMetadata(toolCall.providerReplay),
+              },
               state: {
                 status: "running",
                 input: persisted.input,
@@ -213,6 +246,9 @@ export async function executeToolCallsForModelStep(
           });
         }
       },
+    }).catch((error: unknown) => {
+      markPendingFileCheckpointsMissing(this, String(state.userMessageId), registeredCheckpoints);
+      throw error;
     });
     pendingExecutionResults = execution.results;
     state.events.push(...execution.events);
@@ -233,6 +269,7 @@ export async function executeToolCallsForModelStep(
   );
   try {
     await settleToolResults.call(this, state, {
+      registeredCheckpoints,
       assistantMessageId: options.assistantMessageId,
       modelTraceContext: options.modelTraceContext,
       results,
@@ -288,6 +325,7 @@ export async function executeToolCallsForModelStep(
   await handleToolCallAnomalyWarnings(this, state, {
     modelTraceContext: options.modelTraceContext,
     toolCalls: options.toolCalls,
+    results,
   });
   await persistToolModelStepFinish(this, state, options);
   if (coreToolCalls.length > 0 && results.length === coreToolCalls.length) {

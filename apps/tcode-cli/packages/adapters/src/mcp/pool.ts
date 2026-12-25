@@ -5,9 +5,9 @@ import {
   type McpConnectionContext,
 } from "./connection-config.js";
 import { createLeaseCancellation } from "./lease-cancellation.js";
+import { createLeaseToolTableVersion } from "./tool-table-version.js";
 import { withActiveMcpCall } from "./connection-activity.js";
 import { describeMcpCloseError } from "./physical-resource-close.js";
-import { createLeaseToolTableVersion } from "./tool-table-version.js";
 import type {
   Logger,
   McpCallToolOptions,
@@ -19,8 +19,10 @@ import type {
   McpReadResourceResult,
   McpServerConfig,
   McpServerStatus,
+  McpServerToolSnapshot,
   McpToolCallResult,
   McpToolDescriptor,
+  McpWaitForServerOptions,
 } from "@tcode/contracts";
 import type { McpTelemetryTracker } from "./telemetry.js";
 
@@ -71,13 +73,28 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
   let leaseSequence = 0;
   const maintenance = new Set<string>();
   const maintenanceGeneration = new Map<string, number>();
+  const snapshotListeners = new Set<() => void>();
+  const notifySnapshot = () => {
+    for (const listener of snapshotListeners) {
+      try {
+        listener();
+      } catch (error) {
+        logger?.error(
+          "MCP snapshot listener failed",
+          error instanceof Error ? error : new Error(String(error)),
+          { event: "mcp.snapshot.listener_failed" },
+        );
+      }
+    }
+  };
 
-  const { closeEntry, scheduleClose, revalidateEntry } = createMcpConnectionLifecycle({
-    entries,
-    idleGraceMs,
-    logger,
-    telemetry: options.telemetry,
-  });
+  const { closeEntry, closeIdleEntry, scheduleClose, revalidateEntry } =
+    createMcpConnectionLifecycle({
+      entries,
+      idleGraceMs,
+      logger,
+      telemetry: options.telemetry,
+    });
 
   const acquireLease = (leaseOptions: McpConnectionLeaseOptions = {}): McpPort => {
     if (closed) throw new Error("MCP connection pool is closed");
@@ -98,6 +115,17 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
     const configuredServers = new Map<string, McpServerConfig>();
     const connectionOptions = new Map<string, McpConnectOptions>();
     const restoring = new Map<string, Promise<PoolEntry>>();
+    // 经本租约登记的资源订阅：serverName → JSON [uri, subscriberKey]。
+    const subscriptions = new Map<string, Set<string>>();
+    const releaseSubscriptions = (serverName: string, adapter: McpPort): void => {
+      const keys = subscriptions.get(serverName);
+      subscriptions.delete(serverName);
+      if (!adapter.unsubscribeResource) return;
+      for (const item of keys ?? []) {
+        const [uri, subscriberKey] = JSON.parse(item) as [string, string];
+        void adapter.unsubscribeResource({ serverName, uri, subscriberKey }).catch(() => undefined);
+      }
+    };
     let leaseClosed = false;
     const {
       assertOpen,
@@ -106,6 +134,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       close: cancelLease,
     } = createLeaseCancellation(() => closed);
     let leaseClose: Promise<void> | undefined;
+    const leaseListeners = new Set<() => void>();
     let sessionStartupReported = false;
     // 工具表版本按租约合成，规则见 pool-lifecycle.spec.md「工具表版本」。
     const toolTableVersion = createLeaseToolTableVersion();
@@ -120,14 +149,20 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       return entry;
     };
 
-    const release = (serverName: string, immediate = false): Promise<void> | undefined => {
+    const release = (
+      serverName: string,
+      dispose = false,
+      immediate = false,
+    ): Promise<void> | undefined => {
       const key = leased.get(serverName);
       if (!key) return;
       leased.delete(serverName);
+      queueMicrotask(notifySnapshot);
       invalidateApps(serverName);
       connectionOptions.delete(serverName);
       const entry = entries.get(key);
       if (!entry) return;
+      releaseSubscriptions(serverName, entry.adapter);
       if (entry.refs.delete(leaseId)) {
         options.telemetry?.releaseOwner({
           connectionId: entry.connectionContext.mcpConnectionId,
@@ -143,14 +178,14 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         });
       }
       if (entry.refs.size === 0) {
-        if (immediate && entry.connectionContext.mcpIsolation === "session") {
+        if (dispose) closeIdleEntry(entry);
+        else if (immediate && entry.connectionContext.mcpIsolation === "session") {
           // 失败时保留原租约的资源引用，重试 close 才能再次等待同一物理连接关闭。
           leased.set(serverName, key);
           return closeEntry(entry).then(() => {
             if (leased.get(serverName) === key) leased.delete(serverName);
           });
-        }
-        scheduleClose(entry);
+        } else scheduleClose(entry);
       }
     };
 
@@ -171,22 +206,18 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       });
       const previousKey = leased.get(serverName);
       let entry = entries.get(key);
-      // 命中已中止的记录说明它正在关闭，或上次关闭失败后保留了下来。原先这里直接拒绝，而没有任何入口
-      // 会重试那次关闭：workspace 共享的 MCP 服务器一次空闲回收失败，之后该 workspace 的所有会话
-      // 都连不上它，只能重启应用。现在等待同一次 closeEntry（并发共享，失败后再调用会重试 adapter
-      // 保留的失败项），记录删除后再按新连接创建；仍失败就带真实原因拒绝，不使用已中止的连接。
+      // 命中已中止的记录说明它正在关闭，或上次关闭失败后保留了下来。等待同一次 closeEntry，
+      // 记录删除后再按新连接创建；仍失败就带真实原因拒绝，不使用已中止的连接。
       while (entry?.controller.signal.aborted) {
         try {
           await wait(closeEntry(entry), signal);
         } catch (error) {
-          // 本租约自己被取消或关闭时保持取消原因；其余是关闭本身失败。
           if (signal.aborted) throw error;
           throw new Error(
             `MCP 物理连接关闭失败，无法重新连接 ${serverName}: ${describeMcpCloseError(error)}`,
             { cause: error },
           );
         }
-        // 等待期间租约、连接池或维护状态可能已变化，按获取入口的原检查再确认一遍。
         assertOpen();
         signal.throwIfAborted();
         if (maintenance.has(serverName)) throw new Error("共享 MCP 宿主正在维护，请稍后重试");
@@ -230,6 +261,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         });
         // 共享连接不能继承首个会话的 signal，否则该会话取消会中断其它租约。
         const controller = new AbortController();
+        adapter.onSnapshotChanged?.(notifySnapshot);
         entry = {
           activeCalls: 0,
           adapter,
@@ -256,6 +288,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         invalidateApps(serverName);
         const previous = entries.get(previousKey);
         if (previous) {
+          releaseSubscriptions(serverName, previous.adapter);
           if (previous.refs.delete(leaseId)) {
             options.telemetry?.releaseOwner({
               connectionId: previous.connectionContext.mcpConnectionId,
@@ -269,13 +302,14 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
               refCount: previous.refs.size,
               ...(sessionId ? { sessionId } : {}),
             });
-            if (previous.refs.size === 0) scheduleClose(previous);
+            if (previous.refs.size === 0) void closeEntry(previous);
           }
         }
       }
       leased.set(serverName, key);
       configuredServers.set(serverName, config);
       connectionOptions.set(serverName, { ...connectOptions });
+      queueMicrotask(notifySnapshot);
       if (ownerAdded) {
         options.telemetry?.acquireOwner({
           connectionId: entry.connectionContext.mcpConnectionId,
@@ -371,33 +405,54 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       return { statuses, tools };
     };
 
+    // 修复原因：App 连接身份必须只有一种格式。waitForAppConnection 曾直接返回 adapter 原始快照，
+    // appConnectionSnapshot 却带租约连接前缀；MCP App 打开时比较两者 identity，经 pool 的连接
+    // 永远判为"连接不可用"（Windows E2E 插件沙箱握手失败，日志可见两种 identity）。
+    const toLeaseSnapshot = (
+      entry: PoolEntry,
+      snapshot: { identity: string; generation: number } | null | undefined,
+    ) =>
+      snapshot
+        ? {
+            ...snapshot,
+            identity: `${entry.connectionContext.mcpConnectionId}:${snapshot.identity}`,
+          }
+        : null;
+
     return {
       async waitForAppConnection(serverName) {
         const key = leased.get(serverName);
         if (!key) return null;
         const entry = entries.get(key);
         if (!entry) return null;
-        const connecting = entry.connecting;
+        // 连接任务归 adapter 的连接记录；同一 entry 内的重连由 adapter 按连接代际判定。
         try {
-          await wait(connecting);
           const source = entry.adapter.waitForAppConnection
             ? await wait(entry.adapter.waitForAppConnection(serverName))
             : (entry.adapter.appConnectionSnapshot?.(serverName) ?? null);
           // 共享连接可能仍被其它会话持有；等待结束不能复活已释放或换源的本会话 lease。
-          return !leaseClosed &&
-            leased.get(serverName) === key &&
-            entries.get(key) === entry &&
-            entry.connecting === connecting
-            ? source
+          return !leaseClosed && leased.get(serverName) === key && entries.get(key) === entry
+            ? toLeaseSnapshot(entry, source)
             : null;
         } catch (error) {
           if (leaseClosed) return null;
           throw error;
         }
       },
+      onSnapshotChanged(listener) {
+        snapshotListeners.add(listener);
+        leaseListeners.add(listener);
+        return () => {
+          snapshotListeners.delete(listener);
+          leaseListeners.delete(listener);
+        };
+      },
       appConnectionSnapshot(serverName) {
         const key = leased.get(serverName);
-        return key ? (entries.get(key)?.adapter.appConnectionSnapshot?.(serverName) ?? null) : null;
+        const entry = key ? entries.get(key) : undefined;
+        return entry
+          ? toLeaseSnapshot(entry, entry.adapter.appConnectionSnapshot?.(serverName))
+          : null;
       },
       onAppConnectionInvalidated(serverName, listener) {
         const entry = requireEntry(serverName);
@@ -419,15 +474,33 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         callOptions?: McpCallToolOptions,
       ): Promise<McpToolCallResult> {
         const candidate = getEntryForCall(request.serverName);
-        // 已连接调用在同一个同步边界登记，避免维护检查越过一次不必要的 await。
         const entry = candidate instanceof Promise ? await candidate : candidate;
         if (requireEntry(request.serverName) !== entry)
           throw new Error("共享 MCP 宿主连接已变更，请重试当前调用");
         entry.activeCalls++;
         try {
+          const signal = callerSignal(callOptions?.signal);
+          if (!callOptions?.appConnection)
+            return await entry.adapter.callTool(request, {
+              ...callOptions,
+              signal,
+              retryAllowed: () =>
+                leased.get(request.serverName) === entry.key &&
+                entries.get(entry.key) === entry &&
+                callOptions?.retryAllowed?.() !== false,
+            });
+          const current = entry.adapter.appConnectionSnapshot?.(request.serverName);
+          if (
+            !current ||
+            `${entry.connectionContext.mcpConnectionId}:${current.identity}` !==
+              callOptions.appConnection.identity ||
+            current.generation !== callOptions.appConnection.generation
+          )
+            throw new Error("MCP App connection changed");
           return await entry.adapter.callTool(request, {
             ...callOptions,
-            signal: callerSignal(callOptions?.signal),
+            signal,
+            appConnection: current,
           });
         } finally {
           entry.activeCalls--;
@@ -482,6 +555,11 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         if (!adapter.subscribeResource) {
           throw new Error(`MCP adapter does not support resources: ${request.serverName}`);
         }
+        const keys = subscriptions.get(request.serverName) ?? new Set<string>();
+        subscriptions.set(
+          request.serverName,
+          keys.add(JSON.stringify([request.uri, request.subscriberKey])),
+        );
         await withActiveMcpCall(entry, () =>
           adapter.subscribeResource!(request, {
             ...callOptions,
@@ -492,6 +570,9 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
       async unsubscribeResource(request, callOptions) {
         const entry = requireEntry(request.serverName);
         const adapter = entry.adapter;
+        subscriptions
+          .get(request.serverName)
+          ?.delete(JSON.stringify([request.uri, request.subscriberKey]));
         if (!adapter.unsubscribeResource) return;
         await withActiveMcpCall(entry, () =>
           adapter.unsubscribeResource!(request, {
@@ -501,6 +582,9 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         );
       },
       async unsubscribeResourcesBySubscriber(prefix) {
+        for (const keys of subscriptions.values())
+          for (const item of keys)
+            if ((JSON.parse(item) as [string, string])[1].startsWith(prefix)) keys.delete(item);
         let released = 0;
         const seen = new Set<string>();
         for (const key of leased.values()) {
@@ -517,9 +601,11 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         if (leaseClose) return leaseClose;
         leaseClosed = true;
         cancelLease();
+        for (const listener of leaseListeners) snapshotListeners.delete(listener);
+        leaseListeners.clear();
         // release 在失败可重试关闭期间会保留 key；先取快照，避免遍历中的删除/重插不断延长迭代。
         leaseClose = Promise.all(
-          Array.from(leased.keys()).map((serverName) => release(serverName, true)),
+          Array.from(leased.keys()).map((serverName) => release(serverName, false, true)),
         ).then(() => undefined);
         const currentClose = leaseClose;
         void currentClose.catch(() => {
@@ -538,7 +624,7 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         }
         const configuredNames = new Set(Object.keys(servers));
         for (const serverName of Array.from(leased.keys())) {
-          if (!configuredNames.has(serverName)) release(serverName);
+          if (!configuredNames.has(serverName)) release(serverName, true);
         }
         await Promise.all(
           Object.entries(servers).map(([serverName, config]) =>
@@ -575,6 +661,36 @@ export function createMcpConnectionPool(options: McpConnectionPoolOptions): McpC
         return toolTableVersion.read(
           leased.values(),
           (key) => entries.get(key)?.adapter.toolListRevision?.() ?? 0,
+        );
+      },
+      getToolSnapshot(): Record<string, McpServerToolSnapshot> {
+        const result: Record<string, McpServerToolSnapshot> = {};
+        for (const [serverName, key] of leased) {
+          const entry = entries.get(key);
+          if (!entry) continue;
+          const adapterSnapshot = entry.adapter.getToolSnapshot();
+          const current = adapterSnapshot[serverName];
+          if (current) {
+            result[serverName] = current.toolsVersion
+              ? {
+                  ...current,
+                  toolsVersion: `${entry.connectionContext.mcpConnectionId}:${current.toolsVersion}`,
+                }
+              : current;
+          }
+        }
+        return result;
+      },
+      async waitForServer(
+        serverName: string,
+        waitOptions: McpWaitForServerOptions,
+      ): Promise<{ timedOut: boolean }> {
+        waitOptions.signal?.throwIfAborted();
+        const key = leased.get(serverName);
+        const entry = key ? entries.get(key) : undefined;
+        if (!entry) return { timedOut: false };
+        return (
+          (await entry.adapter.waitForServer?.(serverName, waitOptions)) ?? { timedOut: false }
         );
       },
       async pingServer(serverName: string, pingOptions?: { timeoutMs?: number }): Promise<boolean> {

@@ -57,6 +57,7 @@ import { detectProviderBusinessFinishError } from "./provider-finish-business-er
 import {
   calculateRetryDelay,
   logRetryDelayDecision,
+  retryDelayWithAdmissionCooldown,
   sleep,
   TerminalStreamChunkError,
   toAdapterError,
@@ -69,6 +70,7 @@ import {
   publishModelTelemetryMilestone,
 } from "./runner-status.js";
 import { StreamingToolCallAssembler } from "./streaming-tool-call-assembler.js";
+import { closeStreamIteratorBestEffort } from "./stream-attempt-cleanup.js";
 import type { ResolvedAiSdkModelRetryOptions } from "./retry-policy.js";
 import type {
   AiSdkStreamTextResult,
@@ -84,13 +86,11 @@ import {
   readModelFailureErrorPhase,
 } from "./runner-telemetry.js";
 import {
-  repairReasoningHistoryAfterSignatureRejection,
+  repairReasoningHistoryAfterRejection,
   thinkingSignatureRejectionEvidence,
 } from "./reasoning-history-normalization.js";
 
 type StreamFailurePhase = "request_setup" | "response_body";
-
-const STREAM_ATTEMPT_CLEANUP_TIMEOUT_MS = 1_000;
 
 export async function* runStreamText(input: {
   debugDir?: string;
@@ -168,7 +168,6 @@ export async function* runStreamText(input: {
     let streamIterator: AsyncIterator<TextStreamPart<ToolSet>> | undefined;
     let streamReachedNaturalEnd = false;
     let attemptFailed = false;
-    let awaitIteratorClose = false;
     let terminalStatusPublished = false;
     // 提升到 try 外,使 catch 分支也能拿到 options/result 记录失败 model-io。
     let options: ReturnType<typeof createStreamTextOptions> | undefined;
@@ -183,25 +182,26 @@ export async function* runStreamText(input: {
     let streamStallCount = 0;
     let streamOutputCommitted = false;
     const repairThinkingSignatureRejection = (error: unknown): boolean => {
-      if (signatureRepairAttempted || resolved.providerKind !== "anthropic") {
-        return false;
-      }
-      const repairedMessages = repairReasoningHistoryAfterSignatureRejection(
+      if (signatureRepairAttempted) return false;
+      const repairedMessages = repairReasoningHistoryAfterRejection(
         requestMessages,
         error,
+        resolved.providerKind,
       );
       if (!repairedMessages) return false;
 
-      // 签名只对生成它的 thinking block 有效。流尚未提交输出时，只替换
+      // 签名和加密推理只对生成它的上游有效。流尚未提交输出时，只替换
       // 本次请求副本，并给一次不占普通 retry 预算且拥有新 requestId 的物理请求机会；
       // 不能把清理结果写回 canonical history。
       signatureRepairAttempted = true;
       requestMessages = repairedMessages;
-      input.logger?.warn("Retrying model stream after thinking signature rejection", {
+      input.logger?.warn("Retrying model stream after reasoning rejection", {
         attempt,
         event: "model.reasoning_signature_repair.retry",
         maxAttempts: input.retry.maxAttempts + 1,
         nextAttempt: attempt + 1,
+        // 同一事件也用于 Responses 加密推理被拒，记下类型以区分。
+        providerKind: resolved.providerKind,
         requestId: statusContext.requestId,
         status: "waiting",
         // 记下 provider 原文和 prefix 不一致响应头：写明哪一块、因为什么被拒，排查前缀变化时用。
@@ -432,7 +432,6 @@ export async function* runStreamText(input: {
           // 若不显式标记失败，finally 会跳过旧 attempt 的 iterator/tee 清理。
           // 下一次物理请求必须等待本轮 abort 与有界清理后才能启动。
           attemptFailed = true;
-          awaitIteratorClose = true;
           retryScheduledFromStreamChunk = true;
           offPeakQueueHoldFromStreamChunk = event.offPeakQueueHold;
           break;
@@ -574,10 +573,12 @@ export async function* runStreamText(input: {
             emptyCompletionRetryCount += 1;
             await scheduleEmptyCompletionRetry({
               abortSignal: input.request.abortSignal,
+              admission,
               attempt,
               completedAt,
               errorPhase: "stream",
               logger: input.logger,
+              modelRequestAdmission: input.request.modelRequestAdmission,
               requestHeaders,
               requestStatusSink: input.request.statusSink,
               responseHeaders,
@@ -668,7 +669,6 @@ export async function* runStreamText(input: {
         });
       }
       if (error instanceof TerminalStreamChunkError) {
-        awaitIteratorClose = true;
         throw error.adapterError;
       }
       if (
@@ -716,7 +716,6 @@ export async function* runStreamText(input: {
             : classified;
       const errorPhase =
         readModelFailureErrorPhase(error) ?? (streamIterator === undefined ? "prepare" : "stream");
-      awaitIteratorClose = failure.reason !== ModelFailureReasonValue.Cancelled;
       const responseHeaders = sanitizeModelNetworkHeaders(
         getResponseHeaders(unwrapRetryError(error)),
       );
@@ -813,12 +812,20 @@ export async function* runStreamText(input: {
         });
       }
 
-      const delayMs =
+      // off-peak 排队有自己的服务端协议，等待不叠加冷却；普通重试取 max(本地退避, 准入端口的剩余冷却)。
+      const { admissionCooldownMs, backoffMs, delayMs } =
         offPeak?.kind === "queued"
-          ? offPeak.delayMs
-          : calculateRetryDelay(input.retry, retryBudgetAttempt, failure.retryAfterMs);
+          ? { admissionCooldownMs: 0, backoffMs: offPeak.delayMs, delayMs: offPeak.delayMs }
+          : retryDelayWithAdmissionCooldown({
+              admission: input.request.modelRequestAdmission,
+              backoffMs: calculateRetryDelay(input.retry, retryBudgetAttempt, failure.retryAfterMs),
+              jitter: input.retry.jitter,
+              statusContext,
+            });
       logRetryDelayDecision({
+        admissionCooldownMs,
         attempt,
+        backoffMs,
         canRetry: failureDecision.canRetry,
         delayMs,
         failure,
@@ -911,95 +918,27 @@ export async function* runStreamText(input: {
             statusPublishOptions(input, admission),
           );
         }
-        if (attemptFailed && awaitIteratorClose) {
-          await closeStreamIteratorBestEffort(streamIterator, {
-            attempt,
-            logger: input.logger,
-            result,
-          });
-        } else {
-          void closeStreamIteratorBestEffort(streamIterator, {
-            attempt,
-            logger: input.logger,
-          });
-        }
-      } else if (attemptAbortController.signal.aborted) {
-        // 普通 main 保留既有生命周期：只有 caller/idle 已经 abort 时才 best-effort 关闭 iterator。
-        void closeStreamIteratorBestEffort(streamIterator, {
+        // 失败尝试（含取消、取消抛错、鉴权缺失）与 compact 保留 provider 边界时的
+        // 消费者提前关闭都要等待 iterator.return 与 result.consumeStream 收口；
+        // 内部 1 秒超时只告警，不覆盖原始错误，也不把清理留到回退之后的后台执行。
+        await closeStreamIteratorBestEffort(streamIterator, {
           attempt,
           logger: input.logger,
+          result,
+        });
+      } else if (attemptAbortController.signal.aborted) {
+        // 调用方中止或消费者主动 return() 后必须等待内层流与 tee 收口，
+        // 避免物理连接在租约释放后仍由后台异步清理持有。
+        await closeStreamIteratorBestEffort(streamIterator, {
+          attempt,
+          logger: input.logger,
+          result,
         });
       }
       attemptAbortController.cleanup();
       // 兜底归还（成功 / 抛出 / 消费者提前 return 都到这里）；正常失败路径已在 sleep 前归还，幂等。
       admission.release();
     }
-  }
-}
-
-async function closeStreamIteratorBestEffort(
-  streamIterator: AsyncIterator<TextStreamPart<ToolSet>> | undefined,
-  options: { attempt: number; logger?: Logger; result?: AiSdkStreamTextResult },
-): Promise<void> {
-  const cleanupOperations: Array<{ name: string; promise: Promise<unknown> }> = [];
-  if (streamIterator?.return) {
-    cleanupOperations.push({
-      name: "iterator.return",
-      promise: Promise.resolve().then(() => streamIterator.return?.()),
-    });
-  }
-  if (options.result?.consumeStream) {
-    cleanupOperations.push({
-      name: "result.consumeStream",
-      // AI SDK fullStream getter 会 tee 并把另一支保存在 baseStream；
-      // 只等待外层 iterator.return() 仍可能让底层 reader/连接槽继续被保留。
-      promise: Promise.resolve().then(() => options.result?.consumeStream()),
-    });
-  }
-  if (cleanupOperations.length === 0) return;
-
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  const outcome = await Promise.race([
-    Promise.allSettled(cleanupOperations.map((operation) => operation.promise)).then((results) => ({
-      results,
-      type: "settled" as const,
-    })),
-    new Promise<{ type: "timed_out" }>((resolve) => {
-      timeout = setTimeout(() => resolve({ type: "timed_out" }), STREAM_ATTEMPT_CLEANUP_TIMEOUT_MS);
-    }),
-  ]);
-  if (timeout !== undefined) clearTimeout(timeout);
-
-  if (outcome.type === "timed_out") {
-    options.logger?.warn("Model stream attempt cleanup timed out", {
-      attempt: options.attempt,
-      cleanupOperations: cleanupOperations.map((operation) => operation.name),
-      event: "model.stream_attempt_cleanup.timeout",
-      status: "waiting",
-      timeoutMs: STREAM_ATTEMPT_CLEANUP_TIMEOUT_MS,
-    });
-    return;
-  }
-
-  const failures = outcome.results.flatMap((result, index) =>
-    result.status === "rejected"
-      ? [
-          {
-            errorMessage:
-              result.reason instanceof Error ? result.reason.message : String(result.reason),
-            operation: cleanupOperations[index]?.name,
-          },
-        ]
-      : [],
-  );
-  if (failures.length > 0) {
-    // 异步清理失败或超时只能降级告警，不能覆盖原始 provider/retry 错误。
-    options.logger?.warn("Model stream attempt cleanup failed", {
-      attempt: options.attempt,
-      event: "model.stream_attempt_cleanup.failed",
-      failures,
-      status: "failed",
-    });
   }
 }
 
@@ -1327,12 +1266,25 @@ async function handleStreamErrorEvent(
     });
   }
 
-  const delayMs =
+  // off-peak 排队有自己的服务端协议，等待不叠加冷却；普通重试取 max(本地退避, 准入端口的剩余冷却)。
+  // BigModel 的 1302 常以 SSE error chunk 到达，走的就是这里。
+  const { admissionCooldownMs, backoffMs, delayMs } =
     offPeak?.kind === "queued"
-      ? offPeak.delayMs
-      : calculateRetryDelay(input.input.retry, input.retryBudgetAttempt, failure.retryAfterMs);
+      ? { admissionCooldownMs: 0, backoffMs: offPeak.delayMs, delayMs: offPeak.delayMs }
+      : retryDelayWithAdmissionCooldown({
+          admission: input.input.request.modelRequestAdmission,
+          backoffMs: calculateRetryDelay(
+            input.input.retry,
+            input.retryBudgetAttempt,
+            failure.retryAfterMs,
+          ),
+          jitter: input.input.retry.jitter,
+          statusContext,
+        });
   logRetryDelayDecision({
+    admissionCooldownMs,
     attempt: input.attempt,
+    backoffMs,
     canRetry: failureDecision.canRetry,
     delayMs,
     failure,

@@ -9,6 +9,7 @@ interface SqliteMigration {
   appVersion: string;
   id: string;
   sql: string;
+  touchedTables?: readonly string[];
   apply?: (db: DatabaseSync) => void;
 }
 
@@ -869,5 +870,20 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
       db.exec(this.sql.replaceAll(/create (table|index|trigger) /g, "create $1 if not exists "));
     },
     sql: SESSION_PERMANENT_DELETION_MIGRATION_SQL,
+  },
+  {
+    id: "0026_dwf_run_parent_session_index",
+    appVersion: "0.17.3",
+    touchedTables: ["dwf_run"],
+    // 完整活动历史按父会话查询；缺少索引会同步扫描其他会话的 run 和 actor。
+    // 追加迁移而不修改已发布 SQL，保留现有数据及 checksum。
+    sql: `create index if not exists dwf_run_parent_session_idx on dwf_run(parent_session_id);`,
+  },
+  {
+    id: "0027_session_owner_project_path",
+    appVersion: "0.17.3",
+    touchedTables: ["session", "session_purge"],
+    sql: `alter table session add column owner_project_path text;
+          alter table session_purge add column owner_project_path text;`,
   },
 ];

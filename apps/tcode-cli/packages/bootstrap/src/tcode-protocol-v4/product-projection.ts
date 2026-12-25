@@ -9,6 +9,7 @@ import { projectWorkspaceMcpAdmission } from "./mcp-admission-projection.js";
 // 权限交互、turn-steer 队列、usage、错误态、迟到终态拒收、
 // compact marker、goal 状态机、fork marker。传输外壳（TopicFrame/subscribe）在后续片。
 import { cloneInputPresentationMetadata } from "./input-presentation-metadata.js";
+import { normalizeGenUiInput } from "@tcode/core";
 import type { ConversationEditTarget } from "./user-intent-fact.js";
 import {
   projectToolActivity,
@@ -59,7 +60,14 @@ import type {
   WorkspaceHookReviewSupersededPayload,
   WorkspaceHookAdmissionUpdatedPayload,
 } from "@tcode/contracts";
-import { CoreErrorType, SessionEventType, getModelUsageContextTokens } from "@tcode/contracts";
+import {
+  CoreErrorType,
+  SessionEventType,
+  createSessionId,
+  getModelUsageContextTokens,
+  parseCheckpointCreatedPayload,
+  turnFileChangeSummarySchema,
+} from "@tcode/contracts";
 // review 单调性裁决单一来源；projection 只实现“应用策略”（advance/no_current 接受，
 // 其余忽略；跨 flow 等 onSessionResumed 清空）。
 // （改直连 monotonicity subpath；discovery barrel 的该 re-export
@@ -213,9 +221,36 @@ interface ContextWindowProjectionState {
 }
 
 export interface SessionSubagentsSeed {
+  parentMessageIdsByChildId?: Readonly<Record<string, readonly string[]>>;
   revision: number;
   childSessionIds: string[];
   running: RunningSubagentSummary[];
+  ended?: NonNullable<SubagentProjectionState["ended"]>;
+}
+
+const SUBAGENT_ENDED_PREVIEW_LIMIT = 100;
+const SUBAGENT_SUMMARY_PREVIEW_CHARS = 4096;
+const SUBAGENT_TITLE_PREVIEW_CHARS = 256;
+const SUBAGENT_TYPE_PREVIEW_CHARS = 128;
+
+function boundEndedSubagentPreviews(
+  items: NonNullable<SubagentProjectionState["ended"]>,
+): NonNullable<SubagentProjectionState["ended"]> {
+  return items
+    .sort(
+      (left, right) =>
+        (right.endedAt ?? 0) - (left.endedAt ?? 0) ||
+        right.childSessionId.localeCompare(left.childSessionId),
+    )
+    .slice(0, SUBAGENT_ENDED_PREVIEW_LIMIT)
+    .map((item) => ({
+      ...item,
+      title: item.title.slice(0, SUBAGENT_TITLE_PREVIEW_CHARS),
+      subagentType: item.subagentType.slice(0, SUBAGENT_TYPE_PREVIEW_CHARS),
+      ...(item.summary === undefined
+        ? {}
+        : { summary: item.summary.slice(0, SUBAGENT_SUMMARY_PREVIEW_CHARS) }),
+    }));
 }
 
 export interface StableForkCandidate {
@@ -319,6 +354,17 @@ export class ProductProjection {
     { taskId: string; executionId: string }
   >();
   private subagentRowIdByAgentId = new Map<string, number>();
+  // 完成数不能取有界预览；保留身份、终态、水位与持久来源，随投影事务提交并从权威事实重建。
+  private subagentOutcomeByChildId: Map<
+    string,
+    { status: string; endedAt: number; parentMessageIds?: readonly string[] }
+  > = new TransactionalMap();
+  private workflowOutcomeByRunId: Map<
+    string,
+    { status: string; sequence: number; replayedSequence?: number }
+  > = new TransactionalMap();
+  private workflowChildSessionIds: Map<string, true> = new TransactionalMap();
+  private completedActivityTotal = 0;
   private hookRowIdByInvocationId = new Map<string, number>();
   // resume SessionStart 没有 turnId；先保留在 CLI projection，下一条真实 user-intent
   // TurnStarted 到达后再分配 rowId/turnId。不得构造 session-hooks:* synthetic turn。
@@ -403,7 +449,11 @@ export class ProductProjection {
   private normalizationDiagnostics: ConversationNormalizationDiagnostic[] = [];
 
   constructor(sessionId: string, logEpoch: string) {
-    this.snapshot = createInitialConversationSnapshot(sessionId, logEpoch);
+    this.snapshot = {
+      ...createInitialConversationSnapshot(sessionId, logEpoch),
+      completedActivityCount: 0,
+      latestFileChanges: null,
+    };
   }
 
   getSnapshot(): ConversationSnapshot {
@@ -633,6 +683,51 @@ export class ProductProjection {
     };
   }
 
+  /** 冷恢复的完整工作流摘要；读取失败时保留未知状态，不把有界回放当成完整历史。 */
+  seedWorkflowActivityHistory(
+    seed: import("@tcode/contracts").DynamicWorkflowActivityHistory | null,
+  ): void {
+    // 读取失败不能把有界回放伪装成完整历史；新种子可解除未知状态。
+    this.snapshot = { ...this.snapshot, completedActivityCount: seed === null ? null : 0 };
+    if (seed === null) return;
+    // 详细回放只有八条 run；晚补完整种子时按持久化结算时间归档预览外历史。
+    // 不能用目录加载时刻，也不能让旧种子覆盖更新的 live 执行。
+    for (const key of ["activitySummaryDismissed", "activityAvatarDismissed"] as const) {
+      const boundary = this.snapshot[key];
+      if (!boundary) continue;
+      const archived = seed.runs
+        .filter(
+          (item) =>
+            item.status !== "running" &&
+            item.status !== "pending" &&
+            item.settledAt != null &&
+            item.settledAt <= boundary.at &&
+            item.sequence >= (this.workflowOutcomeByRunId.get(item.runId)?.sequence ?? -1),
+        )
+        .map((item) => item.runId);
+      this.snapshot = {
+        ...this.snapshot,
+        [key]: {
+          ...boundary,
+          workflowRunIds: [...new Set([...boundary.workflowRunIds, ...archived])],
+        },
+      };
+    }
+    for (const item of seed.runs) {
+      const prior = this.workflowOutcomeByRunId.get(item.runId);
+      if (!prior || item.sequence > prior.sequence) {
+        this.setWorkflowOutcome(item.runId, {
+          ...prior,
+          status: item.status,
+          sequence: item.sequence,
+        });
+      }
+    }
+    for (const childId of seed.childSessionIds) this.markWorkflowChild(childId);
+    this.completedActivityTotal = this.recountCompletedActivities();
+    this.snapshot = { ...this.snapshot, completedActivityCount: this.countCompletedActivities() };
+  }
+
   /**
    * 冷恢复的 subagent store 校验种子。transcript 可以恢复可见 row，但只有 session
    * store 能证明 child 已持久化为 subagent_child；因此在 candidate publisher 发布前
@@ -648,14 +743,82 @@ export class ProductProjection {
           : [],
       ),
     );
+    // 种子来自 strict 的旧版子代理查询，没有 parked：按 backgroundWorks 补上，与 materialize 同一个判断。
+    const parkedChildIds = this.parkedSubagentChildIds(this.snapshot.backgroundWorks);
     const running = seed.running
       .filter((item) => allowed.has(item.childSessionId))
       .map((item) => {
-        const { stopControl: _stopControl, ...display } = item;
-        return display;
+        const { stopControl: _stopControl, parked: _parked, ...display } = item;
+        return display.status === "running" && parkedChildIds.has(display.childSessionId)
+          ? { ...display, parked: true }
+          : display;
       });
+    const runningIds = new Set(running.map((item) => item.childSessionId));
+    const endedById = new Map(
+      (this.snapshot.subagents?.ended ?? []).map((item) => [item.childSessionId, item]),
+    );
+    // SendMessage 的新终态不在父会话 Agent tool part 内；用同一持久化 child 查询补齐。
+    for (const item of seed.ended ?? []) {
+      const prior = endedById.get(item.childSessionId);
+      if (!prior || (item.endedAt ?? 0) > (prior.endedAt ?? 0))
+        endedById.set(item.childSessionId, item);
+    }
+    this.subagentOutcomeByChildId = new TransactionalMap(
+      childSessionIds.map((childSessionId) => {
+        const item = endedById.get(childSessionId);
+        return [
+          childSessionId,
+          {
+            status: runningIds.has(childSessionId) ? "running" : (item?.status ?? "lost"),
+            endedAt: runningIds.has(childSessionId) ? 0 : (item?.endedAt ?? 0),
+            ...(seed.parentMessageIdsByChildId?.[childSessionId]
+              ? { parentMessageIds: [...seed.parentMessageIdsByChildId[childSessionId]] }
+              : {}),
+          },
+        ];
+      }),
+    );
+    const dismissed = this.snapshot.activitySummaryDismissed;
+    // 冷恢复先回放输入，再补目录；旧 child 未出现在回放中时也必须归入历史，不能复活本轮结果。
+    const archivedSeedIds = (seed.ended ?? [])
+      .filter(
+        (item) =>
+          dismissed &&
+          allowed.has(item.childSessionId) &&
+          !runningIds.has(item.childSessionId) &&
+          (item.endedAt ?? 0) <= dismissed.at,
+      )
+      .map((item) => item.childSessionId);
     this.snapshot = {
       ...this.snapshot,
+      ...(dismissed && archivedSeedIds.length > 0
+        ? {
+            activitySummaryDismissed: {
+              ...dismissed,
+              subagentIds: [...new Set([...dismissed.subagentIds, ...archivedSeedIds])],
+            },
+          }
+        : {}),
+      ...(this.snapshot.activityAvatarDismissed
+        ? {
+            activityAvatarDismissed: {
+              ...this.snapshot.activityAvatarDismissed,
+              subagentIds: [
+                ...new Set([
+                  ...this.snapshot.activityAvatarDismissed.subagentIds,
+                  ...(seed.ended ?? [])
+                    .filter(
+                      (item) =>
+                        allowed.has(item.childSessionId) &&
+                        !runningIds.has(item.childSessionId) &&
+                        (item.endedAt ?? 0) <= this.snapshot.activityAvatarDismissed!.at,
+                    )
+                    .map((item) => item.childSessionId),
+                ]),
+              ],
+            },
+          }
+        : {}),
       subagents: {
         // 非空 cold manifest 必须至少从 1 开始；renderer 用 0 区分尚未建立权威态，
         // 否则旧 session 的 stateRevision=0 会让 child tab 失效同步被永久跳过。
@@ -663,8 +826,17 @@ export class ProductProjection {
         childSessionIds,
         running,
         endedTotal: Math.max(0, childSessionIds.length - running.length),
+        // 冷恢复先回放结束事件，再校验持久化目录；整体替换曾丢掉有效的 ended 摘要。
+        // 只保留合法且未重新运行的 child，会话内结束记录继续可见。
+        ended: boundEndedSubagentPreviews(
+          [...endedById.values()].filter(
+            (item) => allowed.has(item.childSessionId) && !runningIds.has(item.childSessionId),
+          ),
+        ),
       },
     };
+    this.completedActivityTotal = this.recountCompletedActivities();
+    this.snapshot = { ...this.snapshot, completedActivityCount: this.countCompletedActivities() };
   }
 
   /** 原 admission owner 的当前事实；不改变 CAS revision，也不作为冷启动恢复队列。 */
@@ -945,6 +1117,46 @@ export class ProductProjection {
     return deltas;
   }
 
+  private onFileChanges(event: SessionEvent): ConversationDelta[] {
+    if (String(event.sessionId) !== this.snapshot.sessionId) return [];
+    const checkpoint =
+      event.type === SessionEventType.CheckpointCreated
+        ? parseCheckpointCreatedPayload(event.payload)
+        : undefined;
+    const summary = checkpoint
+      ? checkpoint.fileChanges
+      : turnFileChangeSummarySchema.parse(event.payload);
+    if (!summary || summary.files === 0) return [];
+    const messageId = checkpoint
+      ? String(checkpoint.targetMessageId ?? checkpoint.messageId)
+      : (summary as { messageId?: string }).messageId;
+    if (!messageId) return [];
+    // 按稳定消息归属，不能把迟到 checkpoint 归到当前 runtime 的新 queue 轮。
+    const target = [...this.messageIdByRowId].find(([, id]) => id === messageId);
+    const turnId = target ? this.findRow(target[0])?.turnId : undefined;
+    const rowId = turnId ? this.turnHeaderRowIdByTurnId.get(turnId) : undefined;
+    const row = rowId === undefined ? undefined : this.findRow(rowId);
+    if (row?.kind !== "turnHeader") return [];
+    if ((row.fileChanges?.version ?? 0) >= (summary.version ?? 0)) return [];
+    return [
+      {
+        op: "row.upserted",
+        // 收尾可能晚于 Stop/TurnError，不重开结束行，也不清除已撤销状态。
+        row: {
+          ...row,
+          fileChanges: {
+            files: summary.files,
+            additions: summary.additions,
+            deletions: summary.deletions,
+            version: summary.version,
+            ...(summary.discontinuous ? { discontinuous: true } : {}),
+            state: row.fileChanges?.state ?? "active",
+          },
+        },
+      },
+    ];
+  }
+
   private applyEventInternal(
     event: SessionEvent,
     materializeActions: boolean,
@@ -963,22 +1175,76 @@ export class ProductProjection {
       event.type === SessionEventType.TurnStarted
         ? undefined
         : (this.productTurnIdByRuntimeTurnId.get(runtimeTurnId) ?? runtimeTurnId);
+    const firstNewRowId = this.nextRowId;
     const reduced =
-      event.type === SessionEventType.AssistantFeedbackUpdated
-        ? this.onAssistantFeedbackUpdated(event)
-        : event.type === SessionEventType.TurnAttachmentsResolved
-          ? this.onTurnAttachmentsResolved(event)
-          : (() => {
-              const fact = normalizeConversationEvent(event, {
-                productTurnId,
-                openAssistantSegments: this.openAssistantSegments(),
-              });
-              this.normalizationDiagnostics.push(...fact.diagnostics);
-              return this.reduce(fact);
-            })();
-    const subagentDeltas = this.shouldMaterializeSubagentProjection(reduced)
-      ? this.materializeSubagentProjection(reduced)
-      : [];
+      event.type === SessionEventType.CheckpointCreated ||
+      event.type === SessionEventType.WorkspaceFileChangeSummary
+        ? this.onFileChanges(event)
+        : event.type === SessionEventType.AssistantFeedbackUpdated
+          ? this.onAssistantFeedbackUpdated(event)
+          : event.type === SessionEventType.TurnAttachmentsResolved
+            ? this.onTurnAttachmentsResolved(event)
+            : (() => {
+                const fact = normalizeConversationEvent(event, {
+                  productTurnId,
+                  openAssistantSegments: this.openAssistantSegments(),
+                });
+                this.normalizationDiagnostics.push(...fact.diagnostics);
+                return this.reduce(fact);
+              })();
+    // 只有真实输入已接纳才收起上一轮结束明细；保留权威记录和运行项，供目录与冷恢复使用。
+    // Goal/Todo 属于会话常驻状态，不随 Activity 的展示阶段变化。
+    const hasNewUserInput = reduced.some(
+      (delta) =>
+        (delta.op === "row.upserted" || delta.op === "row.appended") &&
+        delta.row.kind === "userInput" &&
+        delta.row.origin === "realUser" &&
+        delta.row.rowId >= firstNewRowId,
+    );
+    if (hasNewUserInput) {
+      const runningChildren = new Set(
+        this.snapshot.subagents?.running.map((item) => item.childSessionId),
+      );
+      reduced.push({
+        op: "state.updated",
+        patch: {
+          activitySummaryDismissed: {
+            at: this.ms(event),
+            workIds: this.snapshot.backgroundWorks
+              .filter((work) => work.status !== "running")
+              .map((work) => work.workId),
+            subagentIds: (this.snapshot.subagents?.childSessionIds ?? []).filter(
+              (id) => !runningChildren.has(id),
+            ),
+            workflowRunIds: [...this.workflowOutcomeByRunId]
+              .filter(([, run]) => run.status !== "running" && run.status !== "pending")
+              .map(([runId]) => runId),
+          },
+        },
+      });
+    }
+    // child 生命周期还会修改持久身份校验/停止控制侧表；重复行可无 delta，但合法 spawn
+    // 仍须解除 cold seed 的幽灵排除，不能仅按可见行变化判断。
+    const rewind = event.payload as {
+      scope?: string;
+      branchGeneration?: number;
+      branchCutAfterMessageId?: string;
+      removedMessageIds?: string[];
+    };
+    const removedMessageIds =
+      event.type === SessionEventType.RewindTriggered &&
+      (rewind.scope === "conversation" || rewind.scope === "both") &&
+      rewind.branchGeneration !== undefined &&
+      rewind.branchCutAfterMessageId !== undefined
+        ? rewind.removedMessageIds
+        : undefined;
+    const subagentDeltas =
+      removedMessageIds !== undefined ||
+      event.type === SessionEventType.SubagentSpawned ||
+      event.type === SessionEventType.SubagentStopped ||
+      this.shouldMaterializeSubagentProjection(reduced)
+        ? this.materializeSubagentProjection(reduced, removedMessageIds)
+        : [];
     const pendingPayload = event.payload as {
       inputId?: string;
       sourceCommandId?: string;
@@ -1011,6 +1277,132 @@ export class ProductProjection {
     const deltas = materializeActions
       ? [...reducedWithSubagents, ...this.materializeCommandRowActions(reducedWithSubagents)]
       : reducedWithSubagents;
+    // 最近记录属于完整会话投影；前端尾部窗口和虚拟行卸载不能改变它。
+    let latest = this.snapshot.latestFileChanges ?? null;
+    if (deltas.some((delta) => delta.op === "row.removed")) {
+      latest =
+        applyConversationDeltas(this.snapshot, deltas).rows.window.findLast(
+          (row): row is TurnHeaderRow =>
+            row.kind === "turnHeader" && (row.fileChanges?.files ?? 0) > 0,
+        ) ?? null;
+    } else {
+      for (const delta of deltas) {
+        if (
+          (delta.op === "row.upserted" || delta.op === "row.appended") &&
+          delta.row.kind === "turnHeader" &&
+          (delta.row.fileChanges?.files ?? 0) > 0 &&
+          (!latest || delta.row.rowId >= latest.rowId)
+        )
+          latest = delta.row;
+      }
+    }
+    if (latest !== (this.snapshot.latestFileChanges ?? null)) {
+      deltas.push({ op: "state.updated", patch: { latestFileChanges: latest } });
+    }
+    // 发送空轮不能清头像；只有真实新活动/恢复开始，才把输入边界升级为头像边界。
+    // 从同一事务的投影 delta 识别启动，重放和双端无需另存 UI 轮次状态。
+    // BackgroundTask* 仅在内存，冷恢复需读取持久化工具启动；不能把排队/待审批算作启动。
+    const startsBackgroundBash = deltas.some(
+      (delta) =>
+        (delta.op === "row.upserted" || delta.op === "row.appended") &&
+        delta.row.kind === "toolCall" &&
+        delta.row.toolName === "Bash" &&
+        delta.row.status === "running" &&
+        typeof delta.row.input === "object" &&
+        delta.row.input !== null &&
+        "run_in_background" in delta.row.input &&
+        delta.row.input.run_in_background === true,
+    );
+    // SubagentSpawned 仅在内存；成功恢复回执持久化，冷重放据此还原批次。
+    // 只认工具固定回执，不把 queued/steered、待审批或失败误判为恢复启动。
+    const resumedChildren = deltas.flatMap((delta) => {
+      if (
+        (delta.op !== "row.upserted" && delta.op !== "row.appended") ||
+        delta.row.kind !== "toolCall" ||
+        delta.row.toolName !== "SendMessage" ||
+        delta.row.status !== "success"
+      )
+        return [];
+      const receipt =
+        /^Agent "([^"]+)" was stopped \([^)]+\); resumed it in the background with your message\./.exec(
+          delta.row.output?.text ?? "",
+        );
+      return receipt ? [createSessionId(`subagent_${receipt[1]}`)] : [];
+    });
+    if (
+      resumedChildren.length > 0 ||
+      startsBackgroundBash ||
+      deltas.some(
+        (delta) =>
+          delta.op === "workflowRun.updated" ||
+          (delta.op === "state.updated" && (delta.patch.backgroundWorks || delta.patch.subagents)),
+      )
+    ) {
+      let avatarBoundary = this.snapshot.activitySummaryDismissed;
+      let newActivity = startsBackgroundBash || resumedChildren.length > 0;
+      const activeChildren = new Set([
+        ...(this.snapshot.subagents?.running.map((item) => item.childSessionId) ?? []),
+        ...resumedChildren,
+      ]);
+      const activeRuns = new Set(
+        (this.snapshot.workflowRuns?.runs ?? [])
+          .filter((run) => run.status === "running" || run.status === "pending")
+          .map((run) => run.runId),
+      );
+      for (const delta of deltas) {
+        if (delta.op === "state.updated") {
+          if (delta.patch.activitySummaryDismissed)
+            avatarBoundary = delta.patch.activitySummaryDismissed;
+          if (
+            delta.patch.backgroundWorks?.some(
+              (work) =>
+                work.status === "running" &&
+                !this.snapshot.backgroundWorks.some(
+                  (old) => old.workId === work.workId && old.status === "running",
+                ),
+            )
+          )
+            newActivity = true;
+          if (delta.patch.subagents) {
+            for (const child of delta.patch.subagents.running) {
+              if (!activeChildren.has(child.childSessionId)) newActivity = true;
+              activeChildren.add(child.childSessionId);
+            }
+          }
+        } else if (
+          delta.op === "workflowRun.updated" &&
+          (delta.run?.status === "running" || delta.run?.status === "pending")
+        ) {
+          if (!activeRuns.has(delta.runId)) newActivity = true;
+          activeRuns.add(delta.runId);
+        }
+      }
+      if (newActivity && avatarBoundary) {
+        const next = {
+          ...avatarBoundary,
+          subagentIds: avatarBoundary.subagentIds.filter((id) => !activeChildren.has(id)),
+          workflowRunIds: avatarBoundary.workflowRunIds.filter((id) => !activeRuns.has(id)),
+        };
+        if (JSON.stringify(next) !== JSON.stringify(this.snapshot.activityAvatarDismissed)) {
+          deltas.push({ op: "state.updated", patch: { activityAvatarDismissed: next } });
+        }
+      }
+    }
+    // 旧计数跨批累计；只在新活动推进头像边界时重建，空轮不清除数字。
+    const batchBoundary = deltas.findLast(
+      (delta) => delta.op === "state.updated" && delta.patch.activityAvatarDismissed,
+    );
+    if (batchBoundary?.op === "state.updated") {
+      this.completedActivityTotal = this.recountCompletedActivities(
+        batchBoundary.patch.activityAvatarDismissed,
+      );
+    }
+    // 预览外 child 的结果也会改变完整数，不能用有界预览是否变化决定是否发布。
+    // 派生标量读取为常数成本，并与索引一起在当前候选事务中提交或回滚。
+    const completedActivityCount = this.countCompletedActivities();
+    if (completedActivityCount !== this.snapshot.completedActivityCount) {
+      deltas.push({ op: "state.updated", patch: { completedActivityCount } });
+    }
     const finalDeltas = this.attachRevision(clearSettledOutputPreviews(deltas));
     if (this.hydrationAccumulator) {
       applyConversationDeltasMutable(this.hydrationAccumulator, finalDeltas);
@@ -1084,6 +1476,10 @@ export class ProductProjection {
     );
     clone.liveSubagentStopControlByChildId = new Map(this.liveSubagentStopControlByChildId);
     clone.subagentRowIdByAgentId = new Map(this.subagentRowIdByAgentId);
+    clone.subagentOutcomeByChildId = share(this.subagentOutcomeByChildId);
+    clone.workflowOutcomeByRunId = share(this.workflowOutcomeByRunId);
+    clone.workflowChildSessionIds = share(this.workflowChildSessionIds);
+    clone.completedActivityTotal = this.completedActivityTotal;
     clone.hookRowIdByInvocationId = new Map(this.hookRowIdByInvocationId);
     clone.pendingSessionHookInvocations = new Map(
       [...this.pendingSessionHookInvocations].map(([invocationId, pending]) => [
@@ -1149,6 +1545,10 @@ export class ProductProjection {
     this.fileToolInputPreviewByCallId = candidate.fileToolInputPreviewByCallId;
     this.liveSubagentStopControlByChildId = candidate.liveSubagentStopControlByChildId;
     this.subagentRowIdByAgentId = candidate.subagentRowIdByAgentId;
+    this.subagentOutcomeByChildId = candidate.subagentOutcomeByChildId;
+    this.workflowOutcomeByRunId = candidate.workflowOutcomeByRunId;
+    this.workflowChildSessionIds = candidate.workflowChildSessionIds;
+    this.completedActivityTotal = candidate.completedActivityTotal;
     this.hookRowIdByInvocationId = candidate.hookRowIdByInvocationId;
     this.pendingSessionHookInvocations = candidate.pendingSessionHookInvocations;
     this.rewoundHookInvocationIds = candidate.rewoundHookInvocationIds;
@@ -2159,6 +2559,7 @@ export class ProductProjection {
                 text: fact.intentText,
                 ...(fact.inputOrigin ? { inputOrigin: fact.inputOrigin } : {}),
                 ...(fact.conversationQuotes ? { conversationQuotes: fact.conversationQuotes } : {}),
+                ...(fact.genUiContext !== undefined ? { genUiContext: fact.genUiContext } : {}),
                 ...cloneInputPresentationMetadata(fact),
                 ...(fact.sourceCommandId ? { sourceCommandId: fact.sourceCommandId } : {}),
                 ...(fact.clientId ? { clientId: fact.clientId } : {}),
@@ -2785,6 +3186,8 @@ export class ProductProjection {
           fileName: meta.fileName,
           mime: meta.mime,
           bytes: meta.bytes,
+          ...(meta.sourceKind ? { sourceKind: meta.sourceKind } : {}),
+          ...(meta.messageCount !== undefined ? { messageCount: meta.messageCount } : {}),
           ...(meta.truncated === true ? { truncated: true } : {}),
           ...(meta.truncated === true && meta.totalLines !== undefined
             ? { totalLines: meta.totalLines }
@@ -3465,6 +3868,10 @@ export class ProductProjection {
       payload.intent?.requestedDelivery ?? existing?.delivery.requested ?? admittedDelivery;
     const fallbackReasonCode =
       payload.intent?.fallbackReasonCode ?? existing?.delivery.fallbackReasonCode;
+    const normalizedInput = normalizeGenUiInput(
+      payload.input,
+      payload.intent?.genUiContext ?? existing?.genUiContext,
+    );
     const nextItem: QueueItem = {
       queueItemId,
       kind:
@@ -3473,7 +3880,10 @@ export class ProductProjection {
           : payload.intent?.kind === "sendGoalCommand" || payload.commandKind === "sendGoalCommand"
             ? ("sendGoalCommand" as const)
             : (existing?.kind ?? ("sendText" as const)),
-      text: payload.input,
+      text: normalizedInput.text,
+      ...(normalizedInput.genUiContext !== undefined
+        ? { genUiContext: normalizedInput.genUiContext }
+        : {}),
       sourceCommandId:
         payload.intent?.sourceCommandId ??
         existing?.sourceCommandId ??
@@ -3664,6 +4074,7 @@ export class ProductProjection {
           ...(queueItem.modelSelection ? { modelSelection: queueItem.modelSelection } : {}),
           ...(queueItem.mode ? { mode: queueItem.mode } : {}),
           ...(queueItem.planEnabled !== undefined ? { planEnabled: queueItem.planEnabled } : {}),
+          ...(queueItem.genUiContext !== undefined ? { genUiContext: queueItem.genUiContext } : {}),
           admissionSeq: queueItem.order.admissionSeq,
           admittedAt: queueItem.admittedAt,
           requestedDelivery: queueItem.delivery.requested,
@@ -3705,10 +4116,14 @@ export class ProductProjection {
       const productTurnId = this.turnIdOf(event);
       const rootSourceCommandId =
         item.intent?.provenance?.sourceCommandId ?? item.intent?.sourceCommandId;
+      const normalizedInput = normalizeGenUiInput(
+        item.intent?.text ?? item.text,
+        item.intent?.genUiContext,
+      );
       const row = {
         ...this.rowBase(event, productTurnId, entityId),
         kind: "userInput" as const,
-        text: item.intent?.conversationQuotes ? (item.intent.text ?? item.text) : item.text,
+        text: normalizedInput.text,
         origin: "realUser" as const,
         ...(delivery === "guide" ? { guided: true as const } : {}),
         ...(item.intent?.inputOrigin ? { inputOrigin: item.intent.inputOrigin } : {}),
@@ -3734,10 +4149,13 @@ export class ProductProjection {
               coveredByStableCompact: false,
               intent: {
                 kind: item.intent?.kind === "sendGoalCommand" ? "sendGoalCommand" : "sendText",
-                text: item.intent?.text ?? item.text,
+                text: normalizedInput.text,
                 ...(item.intent?.inputOrigin ? { inputOrigin: item.intent.inputOrigin } : {}),
                 ...(item.intent?.conversationQuotes
                   ? { conversationQuotes: item.intent.conversationQuotes }
+                  : {}),
+                ...(normalizedInput.genUiContext !== undefined
+                  ? { genUiContext: normalizedInput.genUiContext }
                   : {}),
                 ...cloneInputPresentationMetadata(item.intent),
                 ...(item.intent?.sourceCommandId
@@ -4058,17 +4476,55 @@ export class ProductProjection {
     return false;
   }
 
+  private waitingSubagentChildIds(interactions: readonly PendingInteraction[]): Set<string> {
+    return new Set(
+      interactions.flatMap((interaction) => {
+        const origin = "origin" in interaction.payload ? interaction.payload.origin : undefined;
+        return origin?.kind === "subagent" ? [origin.childSessionId] : [];
+      }),
+    );
+  }
+
+  private blockedSubagentChildIds(works: readonly BackgroundWorkSummary[]): Set<string> {
+    return new Set(
+      works.flatMap((work) =>
+        work.kind === "subagent" && work.status === "running" && work.blocked && work.childSessionId
+          ? [work.childSessionId]
+          : [],
+      ),
+    );
+  }
+
+  // 后台子代理 parked：这一轮已结束，在等它自己的后台工作；status 仍是 running 且可停止。
+  private parkedSubagentChildIds(works: readonly BackgroundWorkSummary[]): Set<string> {
+    return new Set(
+      works.flatMap((work) =>
+        work.kind === "subagent" && work.status === "running" && work.parked && work.childSessionId
+          ? [work.childSessionId]
+          : [],
+      ),
+    );
+  }
+
   private materializeSubagentProjection(
     reduced: readonly ConversationDelta[],
+    removedMessageIds?: readonly string[],
   ): ConversationDelta[] {
-    const previous: SubagentProjectionState = this.snapshot.subagents ?? {
+    let previous: SubagentProjectionState = this.snapshot.subagents ?? {
       revision: 0,
       childSessionIds: [],
       running: [],
       endedTotal: 0,
     };
+    for (const delta of reduced) {
+      if (delta.op !== "state.updated") continue;
+      if (delta.patch.subagents !== undefined) previous = delta.patch.subagents;
+    }
     const previousRunningById = new Map(
       previous.running.map((item) => [item.childSessionId, item]),
+    );
+    const previousEndedById = new Map(
+      (previous.ended ?? []).map((item) => [item.childSessionId, item]),
     );
     const latestRowByChildId = new Map<string, SubagentRow>();
     const collectSubagentRow = (row: SubagentRow | null): void => {
@@ -4116,22 +4572,49 @@ export class ProductProjection {
         backgroundWorks = delta.patch.backgroundWorks;
       }
     }
-    const waitingChildIds = new Set<string>();
-    // workspace-hook-trust 新增的 hook review 交互 payload 没有 origin 字段，跳过守卫避免误读。
-    for (const interaction of pendingInteractions) {
-      if (!("origin" in interaction.payload)) continue;
-      const origin = interaction.payload.origin;
-      if (origin?.kind === "subagent") waitingChildIds.add(origin.childSessionId);
-    }
-    const blockedChildIds = new Set(
-      backgroundWorks.flatMap((work) =>
-        work.kind === "subagent" && work.status === "running" && work.blocked && work.childSessionId
-          ? [work.childSessionId]
-          : [],
-      ),
+    const waitingChildIds = this.waitingSubagentChildIds(pendingInteractions);
+    const blockedChildIds = this.blockedSubagentChildIds(backgroundWorks);
+    const parkedChildIds = this.parkedSubagentChildIds(backgroundWorks);
+    const removedFrom = reduced.reduce(
+      (from, delta) => (delta.op === "row.removed" ? Math.min(from, delta.fromRowId) : from),
+      Infinity,
     );
-
-    const childSessionIds = [...latestRowByChildId.keys()];
+    const revokedChildIds = new Set(
+      removedFrom === Infinity
+        ? []
+        : this.snapshot.rows.window.flatMap((row) =>
+            row.rowId >= removedFrom && row.kind === "subagent" && row.childSessionId
+              ? [row.childSessionId]
+              : [],
+          ),
+    );
+    const removedMessages = new Set(removedMessageIds);
+    if (removedFrom !== Infinity || removedMessageIds !== undefined) {
+      for (const [childId, outcome] of this.subagentOutcomeByChildId) {
+        if (!outcome.parentMessageIds?.length) continue;
+        const remaining = outcome.parentMessageIds.filter((id) => !removedMessages.has(id));
+        if (remaining.length !== outcome.parentMessageIds.length) {
+          this.subagentOutcomeByChildId.set(childId, { ...outcome, parentMessageIds: remaining });
+        }
+        if (remaining.length > 0) revokedChildIds.delete(childId);
+        else revokedChildIds.add(childId);
+      }
+    }
+    for (const childId of latestRowByChildId.keys()) revokedChildIds.delete(childId);
+    const retainedEnded = (previous.ended ?? []).filter(
+      (item) =>
+        !latestRowByChildId.has(item.childSessionId) &&
+        !revokedChildIds.has(item.childSessionId) &&
+        !this.invalidSubagentChildSessionIds.has(item.childSessionId),
+    );
+    const childSessionIds = [
+      ...new Set([
+        ...latestRowByChildId.keys(),
+        ...previous.childSessionIds.filter(
+          (id) => !revokedChildIds.has(id) && !this.invalidSubagentChildSessionIds.has(id),
+        ),
+      ]),
+    ];
     for (const childId of this.liveSubagentStopControlByChildId.keys()) {
       if (
         !latestRowByChildId.has(childId) ||
@@ -4145,6 +4628,11 @@ export class ProductProjection {
       if (row.status !== "running") continue;
       const previousItem = previousRunningById.get(childSessionId);
       const title = previousItem?.title || row.summaryText.trim() || row.subagentType;
+      const status: RunningSubagentSummary["status"] = waitingChildIds.has(childSessionId)
+        ? "waiting"
+        : blockedChildIds.has(childSessionId)
+          ? "blocked"
+          : "running";
       running.push({
         childSessionId,
         ...(this.liveSubagentStopControlByChildId.get(childSessionId)
@@ -4154,11 +4642,8 @@ export class ProductProjection {
         ...(row.parentToolCallId ? { toolCallId: row.parentToolCallId } : {}),
         subagentType: row.subagentType,
         title,
-        status: waitingChildIds.has(childSessionId)
-          ? "waiting"
-          : blockedChildIds.has(childSessionId)
-            ? "blocked"
-            : "running",
+        status,
+        ...(status === "running" && parkedChildIds.has(childSessionId) ? { parked: true } : {}),
         ...(row.startedAt !== undefined ? { startedAt: row.startedAt } : {}),
       });
     }
@@ -4168,18 +4653,76 @@ export class ProductProjection {
         right.childSessionId.localeCompare(left.childSessionId),
     );
     const endedTotal = childSessionIds.length - running.length;
-    const semanticState = { childSessionIds, running, endedTotal };
+    const ended = [...latestRowByChildId.entries()].flatMap(([childSessionId, row]) => {
+      if (row.status === "running") return [];
+      const prior =
+        previousRunningById.get(childSessionId) ?? previousEndedById.get(childSessionId);
+      const priorEnded = previousEndedById.get(childSessionId);
+      if (priorEnded && (priorEnded.endedAt ?? 0) > (row.endedAt ?? 0)) return [priorEnded];
+      return [
+        {
+          childSessionId,
+          agentId: row.entityId,
+          subagentType: row.subagentType,
+          title: prior?.title || row.subagentType,
+          summary: row.summaryText,
+          status: row.status,
+          ...(row.startedAt !== undefined ? { startedAt: row.startedAt } : {}),
+          ...(row.endedAt !== undefined ? { endedAt: row.endedAt } : {}),
+        },
+      ];
+    });
+    const allowedChildIds = new Set(childSessionIds);
+    for (const childId of this.subagentOutcomeByChildId.keys()) {
+      if (!allowedChildIds.has(childId)) this.setSubagentOutcome(childId, undefined);
+    }
+    for (const item of running)
+      this.setSubagentOutcome(item.childSessionId, { status: "running", endedAt: 0 });
+    for (const item of ended) {
+      const prior = this.subagentOutcomeByChildId.get(item.childSessionId);
+      if (!prior || (item.endedAt ?? 0) >= prior.endedAt) {
+        this.setSubagentOutcome(item.childSessionId, {
+          status: item.status,
+          endedAt: item.endedAt ?? 0,
+        });
+      }
+    }
+    const semanticState = {
+      childSessionIds,
+      running,
+      endedTotal,
+      ended: boundEndedSubagentPreviews([...ended, ...retainedEnded]),
+    };
+    const dismissed = this.snapshot.activitySummaryDismissed;
+    const resumedIds = new Set(running.map((item) => item.childSessionId));
+    const visibilityDeltas: ConversationDelta[] = dismissed?.subagentIds.some((id) =>
+      resumedIds.has(id),
+    )
+      ? [
+          {
+            op: "state.updated",
+            patch: {
+              activitySummaryDismissed: {
+                ...dismissed,
+                subagentIds: dismissed.subagentIds.filter((id) => !resumedIds.has(id)),
+              },
+            },
+          },
+        ]
+      : [];
     if (
       JSON.stringify(semanticState) ===
       JSON.stringify({
         childSessionIds: previous.childSessionIds,
         running: previous.running,
         endedTotal: previous.endedTotal,
+        ended: previous.ended ?? [],
       })
     ) {
-      return [];
+      return visibilityDeltas;
     }
     return [
+      ...visibilityDeltas,
       {
         op: "state.updated",
         patch: {
@@ -4190,6 +4733,76 @@ export class ProductProjection {
         },
       },
     ];
+  }
+
+  private setSubagentOutcome(
+    childId: string,
+    outcome: { status: string; endedAt: number } | undefined,
+  ): void {
+    const prior = this.subagentOutcomeByChildId.get(childId);
+    if (prior?.status === outcome?.status && prior?.endedAt === outcome?.endedAt) return;
+    if (!this.workflowChildSessionIds.has(childId)) {
+      this.completedActivityTotal +=
+        Number(this.isCurrentSubagentSuccess(childId, outcome)) -
+        Number(this.isCurrentSubagentSuccess(childId, prior));
+    }
+    if (outcome) this.subagentOutcomeByChildId.set(childId, { ...prior, ...outcome });
+    else this.subagentOutcomeByChildId.delete(childId);
+  }
+
+  private setWorkflowOutcome(
+    runId: string,
+    outcome: { status: string; sequence: number; replayedSequence?: number },
+  ): void {
+    this.completedActivityTotal +=
+      Number(this.isCurrentWorkflowSuccess(runId, outcome)) -
+      Number(this.isCurrentWorkflowSuccess(runId, this.workflowOutcomeByRunId.get(runId)));
+    this.workflowOutcomeByRunId.set(runId, outcome);
+  }
+
+  private markWorkflowChild(childId: string): void {
+    if (this.workflowChildSessionIds.has(childId)) return;
+    if (this.isCurrentSubagentSuccess(childId, this.subagentOutcomeByChildId.get(childId)))
+      this.completedActivityTotal--;
+    this.workflowChildSessionIds.set(childId, true);
+  }
+
+  private countCompletedActivities(): number | null {
+    return this.snapshot.completedActivityCount === null ? null : this.completedActivityTotal;
+  }
+
+  private isCurrentSubagentSuccess(
+    childId: string,
+    outcome: { status: string; endedAt: number } | undefined,
+    boundary = this.snapshot.activityAvatarDismissed,
+  ): boolean {
+    return (
+      outcome?.status === "success" &&
+      (!boundary?.subagentIds.includes(childId) || outcome.endedAt > boundary.at)
+    );
+  }
+
+  private isCurrentWorkflowSuccess(
+    runId: string,
+    outcome: { status: string } | undefined,
+    boundary = this.snapshot.activityAvatarDismissed,
+  ): boolean {
+    return outcome?.status === "completed" && !boundary?.workflowRunIds.includes(runId);
+  }
+
+  private recountCompletedActivities(boundary = this.snapshot.activityAvatarDismissed): number {
+    let count = 0;
+    for (const [childId, outcome] of this.subagentOutcomeByChildId) {
+      if (
+        this.isCurrentSubagentSuccess(childId, outcome, boundary) &&
+        !this.workflowChildSessionIds.has(childId)
+      )
+        count++;
+    }
+    for (const [runId, outcome] of this.workflowOutcomeByRunId) {
+      if (this.isCurrentWorkflowSuccess(runId, outcome, boundary)) count++;
+    }
+    return count;
   }
 
   private prospectiveSubagentRow(
@@ -4444,7 +5057,10 @@ export class ProductProjection {
       status?: string;
       cancellable?: boolean;
       blocked?: boolean;
+      parked?: boolean;
       childSessionId?: string;
+      outputTail?: string;
+      stderrTail?: string;
     };
     const workId = payload.taskId;
     if (!workId) return [];
@@ -4485,6 +5101,9 @@ export class ProductProjection {
       payload.toolName ||
       workId;
     const next: BackgroundWorkSummary = {
+      ...(status !== "running" && (payload.stderrTail || payload.outputTail)
+        ? { resultSummary: (payload.stderrTail || payload.outputTail)!.slice(-4096) }
+        : {}),
       workId,
       kind,
       title,
@@ -4501,6 +5120,10 @@ export class ProductProjection {
         : existing?.blocked !== undefined
           ? { blocked: existing.blocked }
           : {}),
+      ...(status === "running" &&
+      (typeof payload.parked === "boolean" ? payload.parked : existing?.parked) === true
+        ? { parked: true }
+        : {}),
       anchorRowId: existing?.anchorRowId ?? null,
       ...(payload.childSessionId
         ? { childSessionId: payload.childSessionId }
@@ -4516,14 +5139,34 @@ export class ProductProjection {
       existing.kind === next.kind &&
       existing.cancellable === next.cancellable &&
       existing.blocked === next.blocked &&
-      existing.childSessionId === next.childSessionId
+      existing.parked === next.parked &&
+      existing.childSessionId === next.childSessionId &&
+      existing.resultSummary === next.resultSummary
     ) {
       return [];
     }
     const backgroundWorks = existing
       ? prev.map((work) => (work.workId === workId ? next : work))
       : [...prev, next];
-    return [{ op: "state.updated", patch: { backgroundWorks } }];
+    return [
+      {
+        op: "state.updated",
+        patch: {
+          backgroundWorks,
+          ...(status === "running" &&
+          this.snapshot.activitySummaryDismissed?.workIds.includes(workId)
+            ? {
+                activitySummaryDismissed: {
+                  ...this.snapshot.activitySummaryDismissed,
+                  workIds: this.snapshot.activitySummaryDismissed.workIds.filter(
+                    (id) => id !== workId,
+                  ),
+                },
+              }
+            : {}),
+        },
+      },
+    ];
   }
 
   // ── dwf 实时运行态：DynamicWorkflowRunProgress → workflowRuns 状态键 ──
@@ -4538,7 +5181,18 @@ export class ProductProjection {
     // 的编译期闸（shared 不得反向依赖 contracts，所以入参类型只能结构化定义）。
     const envelope: WorkflowRunProgressEnvelope =
       event.payload as DynamicWorkflowRunProgressPayload;
+    const synthetic =
+      (event.payload as DynamicWorkflowRunProgressPayload).syntheticSettlement === true;
+    const known = envelope.runId ? this.workflowOutcomeByRunId.get(envelope.runId) : undefined;
     const prior = this.snapshot.workflowRuns;
+    // journal 摘要水位只保护计数；只有实际消费过的事件水位才可拒绝 buffer 重放。
+    if (
+      known?.replayedSequence !== undefined &&
+      (synthetic
+        ? (envelope.sequence ?? 0) < known.replayedSequence
+        : (envelope.sequence ?? 0) <= known.replayedSequence)
+    )
+      return [];
     const workflowRuns = reduceWorkflowRunsState(prior, envelope);
     // null = 语义无变化（无效事件或同一条事件重放）：不产 delta，revision 不抬。
     if (workflowRuns === null) return [];
@@ -4546,7 +5200,45 @@ export class ProductProjection {
     // 全程 O(N²)（workflow-runs-delta.ts 的文件头讲了这笔账怎么变成节点上界和 UI 卡死的）。
     // `applyAll(prior, diff(prior, next))` 与 next **逐字节**一致是增量协议的契约，
     // 所以 applyEventInternal 把这串 delta 应用回去之后，this.snapshot.workflowRuns 仍是 next。
-    return diffWorkflowRunsState(prior, workflowRuns);
+    const deltas = diffWorkflowRunsState(prior, workflowRuns);
+    const dismissed = this.snapshot.activitySummaryDismissed;
+    const run = workflowRuns.runs.find((item) => item.runId === envelope.runId);
+    if (run) {
+      const advancesOutcome =
+        !known ||
+        (envelope.sequence ?? 0) > known.sequence ||
+        (synthetic && (envelope.sequence ?? 0) === known.sequence);
+      this.setWorkflowOutcome(run.runId, {
+        status:
+          advancesOutcome &&
+          (!known || envelope.eventType === "run-started" || envelope.eventType === "run-settled")
+            ? run.status
+            : known!.status,
+        sequence: synthetic
+          ? (known?.sequence ?? -1)
+          : Math.max(known?.sequence ?? -1, envelope.sequence ?? 0),
+        replayedSequence: synthetic ? known?.replayedSequence : (envelope.sequence ?? 0),
+      });
+      for (const actor of run.actors) {
+        if (actor.sessionId) this.markWorkflowChild(actor.sessionId);
+      }
+      if (envelope.actorSessionId) this.markWorkflowChild(envelope.actorSessionId);
+    }
+    if (
+      (run?.status === "running" || run?.status === "pending") &&
+      dismissed?.workflowRunIds.includes(run.runId)
+    ) {
+      deltas.push({
+        op: "state.updated",
+        patch: {
+          activitySummaryDismissed: {
+            ...dismissed,
+            workflowRunIds: dismissed.workflowRunIds.filter((id) => id !== run.runId),
+          },
+        },
+      });
+    }
+    return deltas;
   }
 
   private removeQueueItems(ids: readonly string[]): ConversationDelta[] {
@@ -4715,16 +5407,24 @@ export class ProductProjection {
       const turnId = this.turnIdOf(event);
       const headerRowId = this.turnHeaderRowIdByTurnId.get(turnId);
       const headerRow = headerRowId !== undefined ? this.findRow(headerRowId) : undefined;
-      if (headerRow?.kind === "turnHeader") {
+      if (
+        headerRow?.kind === "turnHeader" &&
+        (!headerRow.fileChanges?.version ||
+          (payload.fileChanges.version ?? 0) > headerRow.fileChanges.version)
+      ) {
         deltas.push({
           op: "row.upserted",
           row: {
             ...headerRow,
             fileChanges: {
+              ...(payload.fileChanges.version !== undefined
+                ? { version: payload.fileChanges.version }
+                : {}),
+              ...(payload.fileChanges.discontinuous ? { discontinuous: true } : {}),
               additions: payload.fileChanges.additions,
               deletions: payload.fileChanges.deletions,
               files: payload.fileChanges.files,
-              state: "active",
+              state: headerRow.fileChanges?.state ?? "active",
             },
           },
         });

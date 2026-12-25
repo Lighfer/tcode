@@ -22,6 +22,7 @@ import {
   type ModelRequest,
   type ModelResult,
   type SessionId,
+  type WorkspaceId,
 } from "@tcode/contracts";
 import {
   ApiKeyAccessConfig,
@@ -38,6 +39,7 @@ import {
   type ProviderId,
 } from "@tcode/provider";
 import {
+  buildRemoteWorkspaceIdentity,
   tcodeProtocolMethods,
   tcodeRuntimeCapabilitiesSchema,
   type TCodeProtocolMessage,
@@ -186,13 +188,18 @@ function createRegistryBackedTestModelAdapter(executor: {
 
 type Booted = Awaited<ReturnType<typeof bootServer>>;
 
-async function seedParentSession(dbPath: string, directory: string) {
+async function seedParentSession(
+  dbPath: string,
+  directory: string,
+  options: { workspaceID?: string } = {},
+) {
   const store = createSqliteSessionStore({ dbPath });
   const sessionID = PARENT_SESSION_ID as SessionId;
   try {
     await store.createSession({
       id: sessionID,
-      projectID: projectIdFromDirectory(directory),
+      projectID: projectIdFromDirectory(directory, options.workspaceID),
+      ...(options.workspaceID ? { workspaceID: options.workspaceID as WorkspaceId } : {}),
       slug: "worktree-fork-parent",
       directory,
       path: directory,
@@ -808,7 +815,7 @@ describe(
       }
     });
 
-    it("createSession.cwd 指向普通目录：项目身份回退为 cwd；远程 workspace 结构化拒绝", async () => {
+    it("createSession.cwd 指向普通目录：项目身份回退为 cwd", async () => {
       const booted = await bootServer(join(root, "fallback.db"), paths.dataBaseDir);
       try {
         const ack = commandAckSchema.parse(
@@ -824,17 +831,160 @@ describe(
         expect(booted.apps.at(-1)!.app.runtime.getProjectId()).toBe(
           projectIdFromDirectory(paths.plain),
         );
+      } finally {
+        await booted.close();
+      }
+    });
 
-        const remote = commandAckSchema.parse(
+    it("远程 workspace：createSession.cwd、冷恢复、冷列表与本地相同且不误落本地 workspace", async () => {
+      const identity = buildRemoteWorkspaceIdentity(paths.source, {
+        kind: "ssh",
+        host: "example.test",
+        port: 22,
+        username: "coder",
+      });
+      const dbPath = join(root, "remote-create.db");
+      const live = await bootServer(dbPath, paths.dataBaseDir);
+      let sessionId = "";
+      try {
+        const ack = commandAckSchema.parse(
           await requestResult(
-            booted.server,
-            command("create-remote", "createSession", {
-              workspaceId: "remote:ssh:example.test:22:coder:/workspace/project",
-              cwd: "/workspace/project-wt",
+            live.server,
+            command("create-remote-wt", "createSession", {
+              workspaceId: identity,
+              cwd: paths.worktree,
+              worktreeCreation: { path: paths.worktree, sha: paths.sha, ref: null, output: "" },
+              firstInput: { text: "远程 worktree", modelSelection: MODEL },
             }),
           ),
         );
-        expect(remote.status).not.toBe("accepted");
+        expect(ack.status).toBe("accepted");
+        if (ack.result?.type !== "createSession") throw new Error("Expected createSession result");
+        sessionId = ack.result.sessionId;
+        const created = live.apps.at(-1)!;
+        expect(created.options.runtimeConfig?.workingDirectory).toBe(paths.worktree);
+        expect(created.options.workspaceKey).toBe(identity);
+        expect(created.options.runtimeConfig?.workspacePath).toBe(paths.worktree);
+        expect(created.options.runtimeConfig?.workspacePath).not.toBe(paths.source);
+        expect(created.app.runtime.getProjectId()).toBe(
+          projectIdFromDirectory(paths.source, identity),
+        );
+        await waitFor(async () => {
+          const messages = await live.store.messages({ sessionID: sessionId as SessionId });
+          return messages.some((message) => message.info.role === "user");
+        });
+        const stored = await live.store.getSession(sessionId as SessionId);
+        expect(stored).toMatchObject({
+          directory: paths.worktree,
+          path: paths.worktree,
+          workspaceID: identity,
+        });
+        expect(await sessionsIndexIds(live, identity)).toContain(sessionId);
+      } finally {
+        await live.close();
+      }
+
+      const cold = await bootServer(dbPath, paths.dataBaseDir);
+      try {
+        const project = {
+          workspaceKey: identity,
+          workspaceIdentity: identity,
+          workspacePath: paths.source,
+        };
+        const rejected = await cold.server.handleMessage({
+          id: "reject-remote-foreign",
+          method: tcodeProtocolMethods.sessionResume,
+          params: {
+            sessionId,
+            workspace: { ...project, workspacePath: paths.plain },
+          },
+        });
+        expect(rejected).toHaveProperty("error");
+        expect(cold.apps).toHaveLength(0);
+        expect(await sessionsIndexIds(cold, identity)).not.toContain(sessionId);
+        expect(await sessionsIndexIds(cold, identity, [sessionId])).toContain(sessionId);
+        const snapshot = await conversationSnapshot(cold, sessionId, project);
+        expect(rowKinds(snapshot)).toContain("userInput");
+        const resumed = cold.apps.at(-1)!;
+        expect(resumed.options.runtimeConfig?.workingDirectory).toBe(paths.worktree);
+        expect(resumed.options.workspaceKey).toBe(identity);
+        expect(resumed.options.runtimeConfig?.workspacePath).toBe(paths.worktree);
+        await requestResult(cold.server, {
+          id: "ensure-remote-active",
+          method: tcodeProtocolMethods.sessionResume,
+          params: { sessionId, workspace: project },
+        });
+      } finally {
+        await cold.close();
+      }
+
+      await rm(paths.worktree, { recursive: true, force: true });
+      const afterRemoval = await bootServer(dbPath, paths.dataBaseDir);
+      try {
+        expect(await sessionsIndexIds(afterRemoval, identity)).not.toContain(sessionId);
+        expect(await sessionsIndexIds(afterRemoval, identity, [sessionId])).toContain(sessionId);
+      } finally {
+        await afterRemoval.close();
+      }
+    });
+
+    it("远程 workspace：forkAssistant.targetCwd 的 child 在远程 workspace 中注册", async () => {
+      const identity = buildRemoteWorkspaceIdentity(paths.source, {
+        kind: "ssh",
+        host: "example.test",
+        port: 22,
+        username: "coder",
+      });
+      const dbPath = join(root, "remote-fork.db");
+      await seedParentSession(dbPath, paths.source, { workspaceID: identity });
+      const booted = await bootServer(dbPath, paths.dataBaseDir);
+      const childSessionId = "sess_remote_worktree_fork_child";
+      try {
+        const project = {
+          workspaceKey: identity,
+          workspaceIdentity: identity,
+          workspacePath: paths.source,
+        };
+        const snapshot = await conversationSnapshot(booted, PARENT_SESSION_ID, project);
+        const assistantRow = snapshot.rows.window.find(
+          (row) => row.kind === "assistantText" && row.actions?.canFork,
+        )!;
+        const ack = commandAckSchema.parse(
+          await requestResult(
+            booted.server,
+            command(
+              "remote-fork",
+              "forkAssistant",
+              {
+                target: { rowId: assistantRow.rowId, entityId: assistantRow.entityId },
+                targetCwd: {
+                  cwd: paths.worktree,
+                  childSessionId,
+                  worktreeCreation: { path: paths.worktree, sha: paths.sha, ref: null, output: "" },
+                },
+              },
+              {
+                sessionId: PARENT_SESSION_ID,
+                baseRevision: snapshot.revision,
+                baseLogEpoch: snapshot.logEpoch,
+              },
+            ),
+          ),
+        );
+        expect(ack).toMatchObject({
+          status: "accepted",
+          result: { type: "forkAssistant", sessionId: childSessionId },
+        });
+        const childApp = booted.apps.at(-1)!;
+        expect(childApp.options.runtimeConfig?.workingDirectory).toBe(paths.worktree);
+        expect(childApp.options.runtimeConfig?.workspacePath).toBe(paths.worktree);
+        expect(childApp.options.workspaceKey).toBe(identity);
+        expect(await booted.store.getSession(childSessionId as SessionId)).toMatchObject({
+          directory: paths.worktree,
+          path: paths.worktree,
+          workspaceID: identity,
+          projectID: projectIdFromDirectory(paths.source, identity),
+        });
       } finally {
         await booted.close();
       }

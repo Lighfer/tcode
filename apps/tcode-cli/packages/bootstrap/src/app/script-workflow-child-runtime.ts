@@ -22,7 +22,6 @@ import {
   type JsonSchema,
   type PdfDocumentPort,
   type Logger,
-  type McpPort,
   type ModelRequestAdmission,
   type SessionId,
   type SessionStorePort,
@@ -51,7 +50,6 @@ export interface ScriptWorkflowAgentRuntimeDeps {
   imageProcessorPort: ImageProcessorPort;
   pdfDocumentPort?: PdfDocumentPort;
   logger: Logger;
-  mcpPort?: McpPort;
   /** 父会话的 model factory：child 与主 turn 从同一份 Registry 视图造 Model，不各自冻结。 */
   modelFactory: NonNullable<AgentRuntimeDeps["modelFactory"]>;
   permissionService: PermissionService;
@@ -68,7 +66,7 @@ export interface ScriptWorkflowAgentRuntimeDeps {
   workingDirectory: string;
 }
 
-export function createScriptWorkflowAgentRuntime(input: {
+export async function createScriptWorkflowAgentRuntime(input: {
   childSessionId: SessionId;
   deps: ScriptWorkflowAgentRuntimeDeps;
   request: WorkflowAgentCallInput;
@@ -116,7 +114,7 @@ export function createScriptWorkflowAgentRuntime(input: {
    * （apps/tcode-cli/packages/dynamic-workflow/docs/execution-engine.md「Subagent sessions」）。
    */
   browserControlPort?: BrowserControlPort;
-}): AgentRuntime {
+}): Promise<AgentRuntime> {
   // dwf actor 经 configOverrides.workflowActor 走 builder 的叠加路径，此时 systemPrompt 必须
   // 缺席（builder 对二者同在抛错）——父会话自带的 custom system prompt 不得漏给子代理，所以
   // 从继承的配置里把它剥掉，而不是靠后面的覆盖。
@@ -125,6 +123,7 @@ export function createScriptWorkflowAgentRuntime(input: {
     input.configOverrides?.workflowActor === undefined
       ? (input.request.opts?.systemPrompt ?? inheritedSystemPrompt)
       : undefined;
+  const childMcp = await input.deps.runtime.createChildMcpAccess();
   const parentSelection = input.deps.runtime.getSessionModelSelection();
   const requestedSelection = input.request.opts?.model
     ? parseProviderQualifiedModelSelection(input.request.opts.model)
@@ -146,6 +145,13 @@ export function createScriptWorkflowAgentRuntime(input: {
       mode: "yolo",
       modelSelection,
       parentSessionId: input.deps.sessionId,
+      // 子会话里不能再起子代理，也是子代理目录「登记表判据」的前提（docs/design/v2/tool/
+      // 07-subagent.md「上一代 runtime 遗留的 Agent」）：目录只看得到父会话 runtime 的登记表，
+      // 而 workflow child 是 detached live session、不在这份会话表里——它能起后台 Agent 的话，
+      // 那个 Agent 一启动就会被判成遗留（lost）。core 以 subagentPort 在场为准注册 Agent，所以
+      // 这一片必须整体保持关闭。它排在下面的 `...input.configOverrides` 之前：调用方不得在覆盖里
+      // 再带 `subagents`，否则整片被冲掉。回归用例见 script-workflow-child-runtime.test.ts
+      // 「子会话里没有 Agent 工具」。
       subagents: { enabled: false },
       taskType: "workflow_child",
       // actor 只存在于一次 run 之下，天然「已激活」（launch.md「On demand: activation」Children 段）：
@@ -154,6 +160,7 @@ export function createScriptWorkflowAgentRuntime(input: {
       toolAllowlist: input.request.opts?.tools,
       workingDirectory: input.deps.workingDirectory,
       ...input.configOverrides,
+      mcp: childMcp.config,
     },
     {
       ...createRuntimeDeps(input.deps, input.traceContext, input.childSessionId, {
@@ -173,6 +180,7 @@ export function createScriptWorkflowAgentRuntime(input: {
           ? {}
           : { parentTurnId: input.traceContext.turnId }),
       }),
+      ...childMcp.deps,
       ...(input.browserControlPort === undefined
         ? {}
         : {
@@ -262,7 +270,6 @@ function createRuntimeDeps(
     imageProcessorPort: deps.imageProcessorPort,
     pdfDocumentPort: deps.pdfDocumentPort,
     logger: deps.logger,
-    mcpPort: deps.mcpPort,
     modelFactory: deps.modelFactory,
     resolveEffectiveModelSelection: deps.appOptions.resolveEffectiveModelSelection,
     // permissionBroker + providerRuntimeHeadersPort 都在这里面：父 runtime 派生，路由身份已改写成父会话。

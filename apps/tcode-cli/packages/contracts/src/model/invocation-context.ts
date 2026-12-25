@@ -8,6 +8,7 @@ import type {
   ModelRetryBudget,
   ModelSessionIdentity,
   ModelStatusSink,
+  ModelAnomalyGuardMarker,
   ModelStreamRecoveryStatus,
 } from "./index.js";
 
@@ -31,6 +32,8 @@ export interface ModelInvocationContext {
   traceContext?: TraceContext;
   streamIdleTimeoutRetryNumber?: number;
   streamRecovery?: ModelStreamRecoveryStatus;
+  /** 异常处理的本地调用标记，不发送给模型服务商。 */
+  anomalyGuardMarkers?: readonly ModelAnomalyGuardMarker[];
   preserveProviderStreamBoundaries?: boolean;
   refreshRuntimeHeadersBeforeAttempt?: (input: {
     accountAccess?: TCodeProviderAccountAccess;

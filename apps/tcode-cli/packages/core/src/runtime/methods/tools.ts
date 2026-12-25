@@ -20,12 +20,9 @@ import {
   isResolvablePermissionBroker,
   getFileMutationCheckpointCandidates,
   WORKSPACE_CHECKPOINT_CONTENT_TYPE,
-  stringifyWorkspaceCheckpointArtifact,
-  throwIfTurnAborted,
-  createTurnCancelledError,
-  isTurnCancellationError,
   findParallelGroupIndex,
-  recordTurnFileChange,
+  buildTurnFileChangeSummary,
+  isTurnCancellationError,
 } from "../helpers/index.js";
 import type {
   PermissionDecisionResult,
@@ -80,6 +77,7 @@ export async function executeTools(
   });
 
   const generator = this.executor.executeSchedule(executableCalls, schedule, {
+    onFileMutation: options?.onFileMutation,
     pluginDiscoveryUi: options?.pluginDiscoveryUi,
     automationTurn: options?.automationTurn,
     automationId: options?.automationId,
@@ -88,6 +86,8 @@ export async function executeTools(
     traceContext,
     subagentModelOverride: options?.subagentModelOverride,
     model: options?.model,
+    toolSearch: options?.toolSearch,
+    responseId: options?.responseId,
   });
   let results: ToolExecutionResult[] = [];
 
@@ -105,6 +105,7 @@ export async function executeTools(
 
     if (next.value.type === "batch_complete") {
       const batchResults = next.value.results;
+      options?.onBatchResults?.(batchResults);
       const batchCompleteEvent = this.createEvent(
         SessionEventType.ToolBatchComplete,
         {
@@ -168,6 +169,36 @@ export async function emitToolScheduledEvents(
   return events;
 }
 
+export function fileMutationCheckpointFiles(result: ToolExecutionResult) {
+  const candidates = result.success ? getFileMutationCheckpointCandidates(result.output) : [];
+  const recordedFiles = result.fileMutations?.length
+    ? result.fileMutations
+    : candidates.map((candidate) => ({
+        path: candidate.filePath,
+        beforeContent: candidate.originalFile,
+        afterContent: candidate.content,
+        existedBefore: candidate.originalFile !== null,
+        structuredPatch: candidate.structuredPatch,
+      }));
+  // 重写完全相同的内容没有文件变更；新建空文件仍需保留。
+  const files = recordedFiles.filter(
+    (file) =>
+      ("checkpointMissing" in file && file.checkpointMissing) ||
+      ("formatChanged" in file && file.formatChanged) ||
+      file.beforeContent === null ||
+      file.afterContent === undefined ||
+      file.beforeContent !== file.afterContent,
+  );
+  return files.map((file) => {
+    // 格式变化标志只用于登记；artifact 已保存恢复所需的原格式，不重复扩充协议。
+    if ("formatChanged" in file) {
+      const { formatChanged: _formatChanged, ...checkpoint } = file;
+      return checkpoint;
+    }
+    return file;
+  });
+}
+
 export async function emitFileMutationCheckpoint(
   this: AgentRuntimeInternal,
   options: {
@@ -179,80 +210,81 @@ export async function emitFileMutationCheckpoint(
     traceContext: TraceContext;
   },
 ): Promise<void> {
-  if (!this.artifactStore || !options.result.success) return;
-
-  // 一次工具调用可能改多个文件（ApplyPatch）：整批写进同一份检查点工件，撤销时整批还原。
-  const candidates = getFileMutationCheckpointCandidates(options.result.output);
-  if (candidates.length === 0) return;
-
+  const files = fileMutationCheckpointFiles(options.result);
+  if (!files.length) return;
   try {
-    throwIfTurnAborted(options.abortSignal);
-    const artifact = await this.artifactStore.writeToolResultArtifact(
-      {
-        sessionId: this.sessionId,
-        turnId: options.traceContext.turnId,
+    if (files.some((file) => "checkpointMissing" in file && file.checkpointMissing))
+      throw new Error("File IO result could not be verified.");
+    if (!this.artifactStore) throw new Error("ArtifactStore is not configured.");
+    // 副作用已完成：checkpoint 收尾不使用 turn abortSignal，防止 Stop 后真实修改丢失。
+    const artifact = await this.artifactStore.writeToolResultArtifact({
+      sessionId: this.sessionId,
+      turnId: options.traceContext.turnId,
+      toolCallId: options.result.toolCallId,
+      toolName: options.result.toolName,
+      content: JSON.stringify({
+        version: 1,
+        kind: "workspace_file_before_change",
+        createdAt: new Date().toISOString(),
         toolCallId: options.result.toolCallId,
         toolName: options.result.toolName,
-        content: stringifyWorkspaceCheckpointArtifact(candidates, options.result),
-        contentType: WORKSPACE_CHECKPOINT_CONTENT_TYPE,
-        retention: "session",
-        trace: options.traceContext,
-      },
-      { signal: options.abortSignal },
-    );
-    throwIfTurnAborted(options.abortSignal);
-
+        files,
+      }),
+      contentType: WORKSPACE_CHECKPOINT_CONTENT_TYPE,
+      retention: "session",
+      trace: options.traceContext,
+    });
+    // 文件变更由工具调用登记阶段写入 currentTurnFileChanges；这里只据其生成结算摘要。
+    const summary = buildTurnFileChangeSummary(
+      this.currentTurnFileChanges,
+      String(options.messageId),
+    )!;
     const event = this.createEvent(
       SessionEventType.CheckpointCreated,
       {
         checkpointId: `checkpoint_${crypto.randomUUID()}`,
+        requiresFileChangeSettlement: true,
         messageId: options.messageId,
         targetMessageId: options.messageId,
         toolMessageId: options.toolMessageId,
         scope: RewindScope.Workspace,
         snapshotRef: artifact.uri,
         diffRef: artifact.uri,
-        fileCount: candidates.length,
+        fileCount: files.length,
+        fileChanges: {
+          ...(summary.discontinuous ? { discontinuous: true } : {}),
+          files: summary.files,
+          additions: summary.additions,
+          deletions: summary.deletions,
+          version: summary.version!,
+          ...(summary.items.some((item) => item.checkpointMissing)
+            ? { items: summary.items.filter((item) => item.checkpointMissing) }
+            : {}),
+        },
       },
       options.traceContext,
     );
     await this.appendEvent(event, options.traceContext);
     options.events.push(event);
-    for (const candidate of candidates) {
-      recordTurnFileChange(this.currentTurnFileChanges, {
-        // 变更后不存在的文件（删除、移动的源）按空内容统计，行数全部计为删除。
-        afterContent: candidate.content === null ? "" : candidate.content,
-        beforeContent: candidate.originalFile,
-        path: candidate.filePath,
-        structuredPatch: candidate.structuredPatch,
-        toolName: options.result.toolName,
-      });
-    }
-
-    this.logger?.debug("Workspace checkpoint created", {
-      ...traceContextToLogContext(options.traceContext),
-      event: "checkpoint.created",
-      fileCount: candidates.length,
-      module: "core.runtime",
-      status: "completed",
-      toolCallId: options.result.toolCallId,
-      toolName: options.result.toolName,
-    });
   } catch (error) {
-    if (isTurnCancellationError(error, options.abortSignal)) {
-      throw createTurnCancelledError(error);
+    // 文件已写入但回退记录不完整；后续摘要必须携带缺口，不能只撤销成功子集。
+    for (const file of files) {
+      const entry = this.currentTurnFileChanges.get(`${String(options.messageId)}\0${file.path}`);
+      if (entry) entry.checkpointMissing = true;
     }
-
-    this.logger?.warn("Workspace checkpoint creation failed", {
+    // Stop 与存储错误可能同时发生，必须先留下副作用缺口再传播取消。
+    if (isTurnCancellationError(error, options.abortSignal)) throw error;
+    this.logger?.warn("checkpoint.create.failed", {
       ...traceContextToLogContext(options.traceContext),
       errorMessage: error instanceof Error ? error.message : String(error),
       event: "checkpoint.create.failed",
-      fileCount: candidates.length,
-      filePath: candidates[0]?.filePath,
+      fileCount: files.length,
+      filePath: files[0]?.path,
       module: "core.runtime",
       status: "failed",
       toolCallId: options.result.toolCallId,
       toolName: options.result.toolName,
+      error: error instanceof Error ? error.message : String(error),
     });
   }
 }

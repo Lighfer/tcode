@@ -1,21 +1,63 @@
 import {
-  splitProviderToolRoundParts,
-  assistantTextFromParts,
-  assistantReasoningFromParts,
-} from "./provider-tool-hydration.js";
+  ModelCallWrapperSchema,
+  ToolSearchDeliverySchema,
+  modelMessageContentToText,
+} from "@tcode/contracts";
 import { STREAM_RECOVERY_DISCARDED_ERROR_NAME } from "@tcode/contracts";
 import {
   isProviderExecutedToolPartMetadata,
   withCompactGroupKey,
 } from "../runtime/provider-tool-rounds/contract.js";
 import {
+  assistantReasoningFromParts,
+  assistantTextFromParts,
+  splitProviderToolRoundParts,
+} from "./provider-tool-hydration.js";
+import {
   buildAssistantEntries,
+  buildUserMessageEntries,
   createRuntimeAssistantEntry,
   createRuntimeToolResultEntry,
+  INTERRUPT_MARKER_SOURCE,
+  OUTPUT_TOKEN_CONTINUATION_SOURCE,
+  isKnownSystemReminderSource,
+  normalizeGenUiInput,
+  attachGenUiContext,
+  legacySyntheticRuntimeMetadata,
+  realUserRuntimeMetadata,
+  systemReminderAttachmentEntry,
+  systemReminderRuntimeMetadata,
+  todoReminderRuntimeMetadata,
   withSignedReasoningReset,
   type AssistantHistoryBlock,
+  type MessageHistory,
+  type RuntimeMessageEntry,
+  type RuntimeMessageMetadata,
+  type RuntimeMessageSource,
+  type ToolCallInput,
+  type UserMessageAttachment,
 } from "./message-history.js";
+import { genUiModelContextSchema, type GenUiModelContext } from "@tcode/shared/gen-ui";
 import { runtimeInputMetadata } from "./runtime-input-presentation.js";
+import {
+  getSystemReminderDescriptor,
+  wrapSystemReminderForSource,
+  type SystemReminderSource,
+} from "../system-reminder/source.js";
+import { parseAgentListingDelta } from "./agent-listing-metadata.js";
+import { parseSkillsListingDelta } from "../skills/listing-metadata.js";
+import { parseEnvironmentAnnouncement } from "../context/sections/env-info.js";
+import { parseInstructionAnnouncement } from "../context/sections/instruction-files.js";
+import {
+  hydrateCompactDiscovery,
+  hydrateToolSearchAnnouncement,
+  hydrateToolSearchContent,
+  hydrateToolSearchMcpDelta,
+} from "./tool-search-hydration.js";
+import {
+  isToolSearchAnnouncementMetadata,
+  parseToolSearchHiddenNames,
+} from "../tool/search/history.js";
 // ============================================================
 // Session History Hydration - rebuild provider-visible context
 // ============================================================
@@ -23,32 +65,29 @@ import { runtimeInputMetadata } from "./runtime-input-presentation.js";
 import {
   hasOrderedAssistantBlocks,
   isBrowserTurnScreenshotPart,
+  providerReplayFromPartMetadata,
   selectActiveConversationBranch,
 } from "@tcode/contracts";
 import type {
+  Logger,
   MessagePart,
   MessageWithParts,
+  ModelMessageContentBlock,
+  ModelTextContentBlock,
   MessageId,
+  TextPart,
   ToolArtifactStorePort,
   ToolPart,
 } from "@tcode/contracts";
 import { persistedTokenUsageBaseline } from "./message-history-usage.js";
-import {
-  legacySyntheticRuntimeMetadata,
-  type MessageHistory,
-  type RuntimeMessageEntry,
-  type ToolCallInput,
-} from "./message-history.js";
 import { compactActiveSessionMessages, isActiveCompactionBoundaryPart } from "./compact-session.js";
 import { filePartToContentBlock, projectPersistedToolMediaContent } from "./file-part-hydration.js";
 import { selectToolPartsForHistory } from "./tool-part-order.js";
 import {
   isToolPart,
-  metadataFromSyntheticTextPart,
-  providerToolNameFromPart,
-  syntheticSystemReminderAttachmentFromParts,
-  userEntriesFromParts,
+  providerToolNameFromPart as historyToolNameFromPart,
 } from "./session-history-hydrator-user.js";
+export { promptAttachmentReminderInputForFilePart } from "./session-history-hydrator-user.js";
 
 const INTERRUPTED_TOOL_RESULT = "[Tool execution was interrupted before resume]";
 
@@ -60,6 +99,7 @@ export interface SessionHistoryHydrationResult {
 }
 
 export async function hydrateMessageHistoryFromSession(input: {
+  logger?: Logger;
   artifactStore?: ToolArtifactStorePort;
   branchCutAfterMessageId?: MessageId;
   history: MessageHistory;
@@ -91,10 +131,25 @@ export async function hydrateMessageHistoryFromSession(input: {
         !(
           part.type === "text" &&
           part.synthetic &&
-          metadataFromSyntheticTextPart(part).source === "bot_topic_context"
+          (metadataFromSyntheticTextPart(part).source === "bot_topic_context" ||
+            // 旧状态正文包含已移除工具的指令，只过滤恢复投影，不改写存储。
+            part.metadata?.source === "mcp_server_status" ||
+            (isRecord(part.metadata?.runtimeMessage) &&
+              part.metadata.runtimeMessage.source === "mcp_server_status"))
         ),
     );
     partCount += parts.length;
+    // 条目时间取这条持久化记录的时间（assistant 取完成时间），与 live 加入历史的时间对应；
+    // 静默提醒按它计时（meta-user-context.md「Silent-turn reminder」）。
+    // TODO(silent-reminder-entry-time): 带工具调用的 assistant，live 在工具执行前记时间，time.completed 在工具
+    // 结算后才写，冷恢复后晚一个工具批次。db 没有“响应结束”这个时刻，方案与取舍见
+    // docs/issues/silent-reminder-entry-time/01-tool-call-response-time-after-cold-resume.md。
+    const time =
+      message.info.role === "assistant"
+        ? (message.info.time.completed ?? message.info.time.created)
+        : message.info.time.created;
+    const timed = <T extends RuntimeMessageEntry>(entries: T[]): T[] =>
+      entries.map((entry) => ({ ...entry, time }));
 
     if (message.info.role === "user") {
       const sharedContextStatus =
@@ -116,44 +171,59 @@ export async function hydrateMessageHistoryFromSession(input: {
       // user <system-reminder>，后续 mid-conversation system projection 会失去 attachment source。
       const syntheticAttachment = syntheticSystemReminderAttachmentFromParts(parts);
       if (syntheticAttachment) {
-        input.history.addEntries([
-          {
-            kind: "attachment",
-            content: syntheticAttachment.content,
-            metadata: syntheticAttachment.metadata,
-          },
-        ]);
+        input.history.addEntries(timed([syntheticAttachment]));
         appliedMessageCount++;
         continue;
       }
 
+      const intentMetadata =
+        message.info.metadata?.conversationInputIntent ?? message.info.metadata?.inputIntent;
+      const contextResult = genUiModelContextSchema.safeParse(
+        intentMetadata && typeof intentMetadata === "object"
+          ? (intentMetadata as Record<string, unknown>).genUiContext
+          : undefined,
+      );
+      const genUiContext = contextResult.success ? contextResult.data : undefined;
       const presentation = runtimeInputMetadata(
         (message.info.metadata as Record<string, unknown> | undefined)?.inputPresentation,
       );
       const entries = await userEntriesFromParts(
         parts,
         input.artifactStore,
+        genUiContext,
         presentation?.inputPresentation === "task_notification",
       );
       if (entries.length === 0) continue;
       const boundaryPart = parts.find(isActiveCompactionBoundaryPart);
-      if (boundaryPart?.type === "compaction" && boundaryPart.compactBoundary && entries[0])
+      const compactBoundary =
+        boundaryPart?.type === "compaction"
+          ? hydrateCompactDiscovery(boundaryPart.compactBoundary)
+          : undefined;
+      if (compactBoundary && entries[0]) {
         entries[0] = {
           ...entries[0],
           metadata: {
             ...legacySyntheticRuntimeMetadata(),
             ...entries[0].metadata,
-            compactBoundary: { boundaryId: boundaryPart.compactBoundary.boundaryId },
+            compactBoundary,
           },
         };
+      }
+      const delivery = ToolSearchDeliverySchema.safeParse(
+        message.info.metadata?.toolSearchDelivery,
+      ).data;
+      if (boundaryPart && delivery && entries[0] && entries[0].kind !== "attachment")
+        entries[0] = { ...entries[0], toolSearchDelivery: delivery };
       input.history.addEntries(
-        presentation
-          ? entries.map((entry) =>
-              entry.kind === "attachment"
-                ? entry
-                : { ...entry, metadata: { ...entry.metadata, ...presentation } },
-            )
-          : entries,
+        timed(
+          presentation
+            ? entries.map((entry) =>
+                entry.kind === "attachment"
+                  ? entry
+                  : { ...entry, metadata: { ...entry.metadata, ...presentation } },
+              )
+            : entries,
+        ),
       );
       appliedMessageCount++;
       continue;
@@ -226,9 +296,24 @@ export async function hydrateMessageHistoryFromSession(input: {
         keepEmptyFinal: persistedTokenUsageBaseline(message.info.tokens) !== undefined,
       });
       if (entries.length === 0) continue;
-      input.history.addEntries(markRepaired(entries));
+      // 修复原因：有序分支曾不挂已交付定义，冷恢复请求丢失移除后仍须保留的定义，历史里的
+      // tool_reference 也被当成失效改写。与 live 提交（commitTurnRequestEntries）一致，
+      // 挂在第一条非空的 assistant entry 上。
+      const delivery = ToolSearchDeliverySchema.safeParse(
+        message.info.metadata?.toolSearchDelivery,
+      ).data;
+      const deliveryIndex = delivery
+        ? entries.findIndex(
+            (entry) =>
+              entry.message.role === "assistant" &&
+              (entry.message.content.length > 0 || (entry.message.toolCalls?.length ?? 0) > 0),
+          )
+        : -1;
+      if (delivery && deliveryIndex >= 0)
+        entries[deliveryIndex] = { ...entries[deliveryIndex]!, toolSearchDelivery: delivery };
+      input.history.addEntries(timed(markRepaired(entries)));
       appliedMessageCount++;
-      interruptedToolCount += await addToolResultsFromParts(input, toolParts);
+      interruptedToolCount += await addToolResultsFromParts(input, toolParts, time);
       continue;
     }
 
@@ -238,26 +323,28 @@ export async function hydrateMessageHistoryFromSession(input: {
     // 这条消息拆出的所有 assistant entry 共用分组键：compact 按数据库消息定持久化边界，两边组数才一致。
     const compactGroupKey = providerRounds.length > 0 ? message.info.id : undefined;
     input.history.addEntries(
-      markRepaired(
-        withCompactGroupKey(
-          providerRounds.flatMap((round) => {
-            const toolPart = round.toolPart;
-            return [
-              createRuntimeAssistantEntry(
-                assistantTextFromParts(round.parts),
-                [{ id: toolPart.callID, input: toolPart.state.input, name: toolPart.tool }],
-                assistantReasoningFromParts(round.parts),
-                assistantModel,
-              ),
-              createRuntimeToolResultEntry(
-                toolPart.callID,
-                toolPart.tool,
-                providerToolResultFromPart(toolPart).output,
-                providerToolResultFromPart(toolPart).isError,
-              ),
-            ];
-          }),
-          compactGroupKey,
+      timed(
+        markRepaired(
+          withCompactGroupKey(
+            providerRounds.flatMap((round) => {
+              const toolPart = round.toolPart;
+              return [
+                createRuntimeAssistantEntry(
+                  assistantTextFromParts(round.parts),
+                  [{ id: toolPart.callID, input: toolPart.state.input, name: toolPart.tool }],
+                  assistantReasoningFromParts(round.parts),
+                  assistantModel,
+                ),
+                createRuntimeToolResultEntry(
+                  toolPart.callID,
+                  toolPart.tool,
+                  providerToolResultFromPart(toolPart).output,
+                  providerToolResultFromPart(toolPart).isError,
+                ),
+              ];
+            }),
+            compactGroupKey,
+          ),
         ),
       ),
     );
@@ -281,14 +368,27 @@ export async function hydrateMessageHistoryFromSession(input: {
     }
 
     const finalToolCalls = toolParts.map(toolCallInputFromPart);
+    // 已交付的工具定义随这条 assistant 恢复；上游把入口改成 entry 构造后，仍挂在同一条记录上。
+    const delivery = ToolSearchDeliverySchema.safeParse(
+      message.info.metadata?.toolSearchDelivery,
+    ).data;
+    const assistantEntry = createRuntimeAssistantEntry(
+      text,
+      finalToolCalls,
+      reasoning,
+      assistantModel,
+      contextUsage,
+    );
     const finalEntries = withCompactGroupKey(
-      [createRuntimeAssistantEntry(text, finalToolCalls, reasoning, assistantModel, contextUsage)],
+      [delivery ? { ...assistantEntry, toolSearchDelivery: delivery } : assistantEntry],
       compactGroupKey,
     );
-    input.history.addEntries(providerRounds.length > 0 ? finalEntries : markRepaired(finalEntries));
+    input.history.addEntries(
+      timed(providerRounds.length > 0 ? finalEntries : markRepaired(finalEntries)),
+    );
     appliedMessageCount++;
 
-    interruptedToolCount += await addToolResultsFromParts(input, toolParts);
+    interruptedToolCount += await addToolResultsFromParts(input, toolParts, time);
   }
 
   return {
@@ -300,12 +400,16 @@ export async function hydrateMessageHistoryFromSession(input: {
 }
 
 async function addToolResultsFromParts(
-  input: { artifactStore?: ToolArtifactStorePort; history: MessageHistory },
+  input: { artifactStore?: ToolArtifactStorePort; history: MessageHistory; logger?: Logger },
   toolParts: readonly ToolPart[],
+  time: number,
 ): Promise<number> {
   let interruptedToolCount = 0;
+  const addToolResult = (...args: Parameters<typeof createRuntimeToolResultEntry>) =>
+    input.history.addEntries([{ ...createRuntimeToolResultEntry(...args), time }]);
   for (const part of toolParts) {
-    const providerToolName = providerToolNameFromPart(part);
+    const providerToolName = historyToolNameFromPart(part);
+    const modelCallWrapper = modelCallWrapperFromPart(part);
     if (part.state.status === "completed") {
       // live tool result 使用结构化媒体，但旧恢复只读取 output 摘要，
       // 导致模型切换或冷恢复后丢失 Read/MCP 产生的真实媒体。
@@ -325,8 +429,19 @@ async function addToolResultsFromParts(
               attachmentBlocks,
             )
           : undefined;
-      const content = projectedMediaContent ?? part.state.output;
-      input.history.addToolResult(part.callID, providerToolName, content, true);
+      const content =
+        hydrateToolSearchContent(part.state.metadata?.modelContent, input.logger) ??
+        projectedMediaContent ??
+        part.state.output;
+      // 修复原因：原来固定传 isError=false，错误结果冷恢复后丢掉 live 请求里的 is_error。按结算时存下的
+      // providerIsError 还原；旧 part 没有这个标记，按成功结果回放，不按输出文字推断。
+      addToolResult(
+        part.callID,
+        providerToolName,
+        content,
+        part.state.metadata?.providerIsError === true,
+        modelCallWrapper,
+      );
       continue;
     }
 
@@ -334,26 +449,31 @@ async function addToolResultsFromParts(
       const persistedModelContent = part.state.metadata?.modelContent;
       // 实时链路使用 ToolExecutionResult.modelContent，但旧恢复逻辑只重放
       // 面向 UI / 日志的 state.error；优先使用持久化字符串并兼容旧 session。
-      input.history.addToolResult(
+      addToolResult(
         part.callID,
         providerToolName,
         typeof persistedModelContent === "string" ? persistedModelContent : part.state.error,
-        false,
+        true,
+        modelCallWrapper,
       );
       continue;
     }
 
     interruptedToolCount++;
-    input.history.addToolResult(part.callID, providerToolName, INTERRUPTED_TOOL_RESULT, false);
+    addToolResult(part.callID, providerToolName, INTERRUPTED_TOOL_RESULT, true, modelCallWrapper);
   }
   return interruptedToolCount;
 }
 
 function toolCallInputFromPart(part: ToolPart): ToolCallInput {
+  // 冷恢复与 live 一致：Gemini 签名从 tool part metadata 还原（google-gemini-protocols.md §4.3）。
+  const providerReplay = providerReplayFromPartMetadata(part.metadata);
   return {
     id: part.callID,
     input: part.state.input,
-    name: providerToolNameFromPart(part),
+    modelCallWrapper: modelCallWrapperFromPart(part),
+    name: historyToolNameFromPart(part),
+    ...(providerReplay ? { providerReplay } : {}),
   };
 }
 
@@ -385,11 +505,21 @@ function orderedContentBlocksFromParts(parts: MessagePart[]): AssistantHistoryBl
     } else if (part.type === "text" && !part.ignored) {
       blocks.push({
         kind: "content",
-        block: { type: "text", text: part.text, blockIndex: part.blockIndex },
+        block: textBlockFromPart(part),
       });
     }
   }
   return blocks;
+}
+
+function textBlockFromPart(part: TextPart): ModelTextContentBlock {
+  const providerReplay = providerReplayFromPartMetadata(part.metadata);
+  return {
+    type: "text",
+    text: part.text,
+    blockIndex: part.blockIndex,
+    ...(providerReplay ? { providerReplay } : {}),
+  };
 }
 
 export function activeSessionMessages(
@@ -457,4 +587,275 @@ function dedupeParts(parts: MessagePart[]): MessagePart[] {
   return [...byId.values()];
 }
 
-export { promptAttachmentReminderInputForFilePart } from "./session-history-hydrator-user.js";
+async function userEntriesFromParts(
+  parts: MessagePart[],
+  artifactStore: ToolArtifactStorePort | undefined,
+  genUiContext?: GenUiModelContext,
+  keepTextBlocks = false,
+): Promise<RuntimeMessageEntry[]> {
+  const attachments: UserMessageAttachment[] = [];
+  const promptBlocks: ModelMessageContentBlock[] = [];
+  const syntheticAttachmentEntries: RuntimeMessageEntry[] = [];
+
+  for (const part of parts) {
+    if (part.type === "text" && !part.ignored) {
+      const syntheticAttachment = syntheticSystemReminderAttachmentFromTextPart(part);
+      if (syntheticAttachment) {
+        syntheticAttachmentEntries.push(syntheticAttachment);
+        continue;
+      }
+      const input = part.synthetic
+        ? { text: textPartToProviderText(part) }
+        : normalizeGenUiInput(part.text, genUiContext);
+      if (input.genUiContext !== undefined) genUiContext = input.genUiContext;
+      promptBlocks.push({ type: "text", text: input.text });
+      continue;
+    }
+
+    if (part.type === "file") {
+      attachments.push({
+        ...part,
+        contentBlock: await filePartToContentBlock(part, artifactStore),
+      });
+      continue;
+    }
+
+    if (part.type === "agent") {
+      promptBlocks.push({ type: "text", text: `[Selected agent: ${part.name}]` });
+    }
+  }
+
+  const prompt =
+    attachments.length > 0 || (keepTextBlocks && promptBlocks.length > 1)
+      ? promptBlocks
+      : promptBlocks
+          .map((block) => (block.type === "text" ? block.text : ""))
+          .filter(Boolean)
+          .join("\n\n");
+  const [userEntry, ...promptAttachmentEntries] = buildUserMessageEntries(prompt, attachments);
+  const content = userEntry.message.content;
+  const hasUserContent = modelMessageContentToText(content).trim().length > 0;
+  const userMetadata = metadataFromUserParts(parts);
+  // 文本附件从原始 file part 恢复为 prompt_attachment 后，空正文的
+  // real_user envelope 曾被 trim 判空丢弃，导致 live 与 resume 的 provider history 不一致。
+  // 这里只恢复 Agent 内存锚点；bare-empty 和纯 synthetic/meta user 仍不生成空消息。
+  const shouldRestoreRealUserEnvelope =
+    hasUserContent || (userMetadata.source === "real_user" && promptAttachmentEntries.length > 0);
+  if (
+    !shouldRestoreRealUserEnvelope &&
+    syntheticAttachmentEntries.length === 0 &&
+    promptAttachmentEntries.length === 0
+  ) {
+    return [];
+  }
+  return [
+    ...(shouldRestoreRealUserEnvelope
+      ? [
+          attachGenUiContext(
+            { message: { role: "user" as const, content }, metadata: userMetadata },
+            genUiContext,
+          ),
+        ]
+      : []),
+    ...syntheticAttachmentEntries,
+    ...promptAttachmentEntries,
+  ];
+}
+
+function textPartToProviderText(part: Extract<MessagePart, { type: "text" }>): string {
+  if (!part.synthetic) {
+    return part.text;
+  }
+  if (isProviderWrappedSystemReminderText(part.text)) {
+    return part.text;
+  }
+
+  const runtimeMetadata = runtimeMessageMetadataFromPartMetadata(part.metadata);
+  if (runtimeMetadata?.source === "task_status" && part.metadata?.source !== "background_task") {
+    return wrapSystemReminderForSource("task_status", part.text);
+  }
+  if (
+    runtimeMetadata?.source === "queued_system_notification" ||
+    part.metadata?.source === "subagent"
+  ) {
+    // subagent notification 同样只在 provider history 恢复时包外层，避免改动 session/UI raw transcript。
+    return wrapSystemReminderForSource("queued_system_notification", part.text);
+  }
+  return part.text;
+}
+
+type SyntheticSystemReminderAttachment = ReturnType<typeof systemReminderAttachmentEntry>;
+
+function syntheticSystemReminderAttachmentFromParts(
+  parts: MessagePart[],
+): SyntheticSystemReminderAttachment | undefined {
+  const visibleParts = parts.filter((part) => !(part.type === "text" && part.ignored));
+  if (visibleParts.length !== 1) return undefined;
+
+  const part = visibleParts[0]!;
+  if (part.type !== "text" || !part.synthetic) return undefined;
+  return syntheticSystemReminderAttachmentFromTextPart(part);
+}
+
+function syntheticSystemReminderAttachmentFromTextPart(
+  part: Extract<MessagePart, { type: "text" }>,
+): SyntheticSystemReminderAttachment | undefined {
+  if (!part.synthetic) return undefined;
+  const metadata = metadataFromSyntheticTextPart(part);
+  // 无正文的目录状态结算仍需恢复，否则冷恢复会重复公告已经结算的 pending。
+  const announcement = isToolSearchAnnouncementMetadata(metadata);
+  if (part.text.trim().length === 0 && !announcement) return undefined;
+  // 只凭已校验的公告身份适配旧包装，不从普通用户正文推断提醒来源。
+  const wrapped = isProviderWrappedSystemReminderText(part.text);
+  if (wrapped && !announcement) return undefined;
+  if (!isRestorableSystemReminderAttachmentSource(metadata.source)) return undefined;
+
+  return {
+    ...systemReminderAttachmentEntry(
+      metadata.source,
+      wrapped && announcement
+        ? part.text
+            .trim()
+            .replace(/^<system-reminder>\s*/, "")
+            .replace(/\s*<\/system-reminder>$/, "")
+        : part.text,
+    ),
+    metadata,
+  };
+}
+
+function isRestorableSystemReminderAttachmentSource(
+  source: RuntimeMessageSource,
+): source is SystemReminderSource {
+  if (!isKnownSystemReminderSource(source)) return false;
+  const descriptor = getSystemReminderDescriptor(source);
+  return (
+    descriptor.isMeta &&
+    descriptor.providerVisibility === "provider_visible" &&
+    descriptor.channel !== "real_user" &&
+    descriptor.channel !== "tool_result"
+  );
+}
+
+function isProviderWrappedSystemReminderText(text: string): boolean {
+  return text.trimStart().startsWith("<system-reminder");
+}
+
+function metadataFromUserParts(parts: MessagePart[]): RuntimeMessageMetadata {
+  const visibleTextParts = parts.filter(
+    (part): part is Extract<MessagePart, { type: "text" }> => part.type === "text" && !part.ignored,
+  );
+  const hasRealUserText = visibleTextParts.some((part) => !part.synthetic);
+  const hasStructuredUserPart = parts.some((part) => part.type === "file" || part.type === "agent");
+  if (hasRealUserText || hasStructuredUserPart) {
+    return realUserRuntimeMetadata();
+  }
+
+  const syntheticTextPart = visibleTextParts.find((part) => part.synthetic);
+  if (!syntheticTextPart) {
+    return realUserRuntimeMetadata();
+  }
+
+  return metadataFromSyntheticTextPart(syntheticTextPart);
+}
+
+function metadataFromSyntheticTextPart(
+  part: Extract<MessagePart, { type: "text" }>,
+): RuntimeMessageMetadata {
+  const source = part.metadata?.source;
+  if (source === "background_task" || source === "subagent_message") {
+    // runtime command carrier 对齐直接 user-like 注入；即使旧持久化里带过
+    // system reminder metadata，恢复时也不能把后台完成或 child 回复重新包成 reminder。
+    return legacySyntheticRuntimeMetadata();
+  }
+
+  const persistedRuntimeMetadata = runtimeMessageMetadataFromPartMetadata(part.metadata);
+  if (persistedRuntimeMetadata) {
+    return persistedRuntimeMetadata;
+  }
+
+  if (source === "subagent") {
+    return systemReminderRuntimeMetadata("queued_system_notification");
+  }
+  if (source === "todo_reminder") {
+    return todoReminderRuntimeMetadata();
+  }
+  if (source === "goal-continuation") {
+    return systemReminderRuntimeMetadata("target_continuation");
+  }
+  if (source === "rewind" || source === "fork") {
+    return systemReminderRuntimeMetadata("rewind_notice");
+  }
+  if (isKnownSystemReminderSource(source)) {
+    return systemReminderRuntimeMetadata(source);
+  }
+
+  return legacySyntheticRuntimeMetadata();
+}
+
+function runtimeMessageMetadataFromPartMetadata(
+  metadata: Record<string, unknown> | undefined,
+): RuntimeMessageMetadata | undefined {
+  const runtimeMessage = metadata?.runtimeMessage;
+  if (!isRecord(runtimeMessage)) return undefined;
+
+  const presentation = runtimeInputMetadata(runtimeMessage.inputPresentation);
+  if (presentation) return presentation;
+  const source = runtimeMessage.source;
+  if (source === "environment") {
+    const environment = parseEnvironmentAnnouncement(runtimeMessage.environment);
+    return { source, ...(environment ? { environment } : {}) };
+  }
+  if (source === "agent_listing_delta") {
+    const delta = parseAgentListingDelta(runtimeMessage.agentListingDelta);
+    return { source, ...(delta ? { agentListingDelta: delta } : {}) };
+  }
+  if (source === "skills_listing") {
+    // 通用分支只保留 source；冷恢复丢了指纹会把整份列表再发一次，所以单独解析增量。
+    const delta = parseSkillsListingDelta(runtimeMessage.skillsListingDelta);
+    return { source, ...(delta ? { skillsListingDelta: delta } : {}) };
+  }
+  if (source === "context_prefix") {
+    const instructions = parseInstructionAnnouncement(runtimeMessage.instructions);
+    return { source, ...(instructions ? { instructions } : {}) };
+  }
+  if (source === "real_user") {
+    return realUserRuntimeMetadata();
+  }
+  if (source === INTERRUPT_MARKER_SOURCE || source === OUTPUT_TOKEN_CONTINUATION_SOURCE) {
+    return { source };
+  }
+  if (source === "legacy_synthetic" || source === "tool_search_announcement") {
+    const announcement = hydrateToolSearchAnnouncement(runtimeMessage.toolSearchAnnouncement);
+    const hiddenNames =
+      announcement &&
+      parseToolSearchHiddenNames(runtimeMessage.toolSearchHiddenNames, announcement);
+    const mcpDelta = hydrateToolSearchMcpDelta(runtimeMessage.toolSearchMcpDelta);
+    return {
+      ...legacySyntheticRuntimeMetadata(),
+      ...(mcpDelta ? { toolSearchMcpDelta: mcpDelta } : {}),
+      ...(announcement || mcpDelta
+        ? { source: "tool_search_announcement" as RuntimeMessageSource }
+        : {}),
+      ...(announcement ? { toolSearchAnnouncement: announcement } : {}),
+      ...(hiddenNames ? { toolSearchHiddenNames: hiddenNames } : {}),
+    };
+  }
+  if (source === "todo_reminder") {
+    return todoReminderRuntimeMetadata();
+  }
+  if (isKnownSystemReminderSource(source)) {
+    return systemReminderRuntimeMetadata(source);
+  }
+
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function modelCallWrapperFromPart(part: ToolPart) {
+  const parsed = ModelCallWrapperSchema.safeParse(part.metadata?.modelCallWrapper);
+  return parsed.success ? parsed.data : undefined;
+}

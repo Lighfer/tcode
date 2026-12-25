@@ -31,4 +31,4 @@ sed 只对已完整识别的安全打印与替换语法免审批。脚本执行�
 
 父会话已接受的 Plan 状态是本次子代理执行的不可放宽上限。插件和用户 profile 的 bypassPermissions、dontAsk、acceptEdits、auto 都不能解除；非 Plan 父会话继续遵守用户显式 profile 的官方语义。新建子会话使用创建时父状态快照，冷恢复按本次父状态重新约束，子代理调用 ExitPlanMode 也不能自行解除父级限制。有效 planEnabled 必须为 true，不能因 auto 尚未实现而偶然没有执行。
 
-Plan 的硬禁止判定优先于项目 ask、alwaysAsk 和 Memory Markdown 特例，人工批准普通审批不能解除禁止写入或破坏性操作。合法 Enter/ExitPlan 会话控制保持原入口。非 Plan 的原审批语义、只读项目 ask、可信 Hook 对可询问的非破坏 MCP 的 allow 语义保留；Hook 改写输入后仍按同一 Plan 上限重新判定。硬禁止不能在 Memory 专用路径被改成 allow。
+Plan 的硬禁止判定优先于项目 ask、alwaysAsk 和普通审批放行，人工批准普通审批不能解除禁止写入或破坏性操作。合法 Enter/ExitPlan 会话控制保持原入口。非 Plan 的原审批语义、只读项目 ask、可信 Hook 对可询问的非破坏 MCP 的 allow 语义保留；Hook 改写输入后仍按同一 Plan 上限重新判定。硬禁止不能在 Memory 写入路径被改成 allow。

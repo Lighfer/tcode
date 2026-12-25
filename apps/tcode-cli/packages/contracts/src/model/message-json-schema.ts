@@ -12,6 +12,7 @@ const attachmentRefJsonSchema = {
     mimeType: { type: "string" },
     sizeBytes: { type: "number" },
     sha256: { type: "string" },
+    pageCount: { type: "integer", minimum: 1 },
     placeholder: { type: "string" },
   },
 } satisfies JsonSchema;
@@ -26,6 +27,7 @@ const modelMessageContentBlockJsonSchema = {
         type: { enum: ["text"] },
         text: { type: "string" },
         blockIndex: { type: "integer", minimum: 0 },
+        providerReplay: { type: "object" },
       },
     },
     {

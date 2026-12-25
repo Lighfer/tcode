@@ -17,7 +17,9 @@ import {
   createPluginAgentStateId,
   parsePluginSubagentModelSelectionOverrides,
   modelSelectionSchema,
+  parseBuiltInModelInheritParent,
   type BuiltInSubagentModelSelectionOverrides,
+  type BuiltInSubagentName,
   type PluginSubagentModelSelectionOverrides,
 } from "@tcode/shared";
 
@@ -31,6 +33,7 @@ interface LoadTCodeAgentProfilesInput {
 
 interface LoadTCodeAgentProfilesResult {
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
+  builtInModelInheritParent: BuiltInSubagentName[];
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   diagnostics: AgentProfileParseDiagnostic[];
   profiles: AgentProfile[];
@@ -178,6 +181,7 @@ export function resolvePluginAgentProfiles(
 
   return {
     builtInModelSelectionOverrides: {},
+    builtInModelInheritParent: [],
     pluginAgentModelSelectionOverrides: {},
     diagnostics,
     profiles,
@@ -252,6 +256,7 @@ function countBareProfileNames(
 
 async function readAgentState(storageRoot: string): Promise<{
   builtInModelSelectionOverrides: BuiltInSubagentModelSelectionOverrides;
+  builtInModelInheritParent: BuiltInSubagentName[];
   pluginAgentModelSelectionOverrides: PluginSubagentModelSelectionOverrides;
   disabledAgentIds: Set<string>;
 }> {
@@ -259,16 +264,22 @@ async function readAgentState(storageRoot: string): Promise<{
     const raw = await readFile(join(storageRoot, "v2", "agents-state.json"), "utf8");
     const parsed = JSON.parse(raw) as {
       builtInModelSelectionOverrides?: unknown;
+      builtInModelInheritParent?: unknown;
       pluginAgentModelSelectionOverrides?: unknown;
       disabledAgentIds?: unknown;
     };
+    const builtInModelSelectionOverrides = normalizeBuiltInSelectionOverrides(
+      parsed.builtInModelSelectionOverrides,
+    );
     return {
+      // 与具体覆盖互斥，同时出现时以具体模型为准，与 Host 读取规则一致。
+      builtInModelInheritParent: parseBuiltInModelInheritParent(
+        parsed.builtInModelInheritParent,
+      ).filter((name) => !builtInModelSelectionOverrides[name]),
       pluginAgentModelSelectionOverrides: parsePluginSubagentModelSelectionOverrides(
         parsed.pluginAgentModelSelectionOverrides,
       ),
-      builtInModelSelectionOverrides: normalizeBuiltInSelectionOverrides(
-        parsed.builtInModelSelectionOverrides,
-      ),
+      builtInModelSelectionOverrides,
       disabledAgentIds: new Set(
         Array.isArray(parsed.disabledAgentIds)
           ? parsed.disabledAgentIds.filter(
@@ -280,6 +291,7 @@ async function readAgentState(storageRoot: string): Promise<{
   } catch {
     return {
       builtInModelSelectionOverrides: {},
+      builtInModelInheritParent: [],
       pluginAgentModelSelectionOverrides: {},
       disabledAgentIds: new Set(),
     };

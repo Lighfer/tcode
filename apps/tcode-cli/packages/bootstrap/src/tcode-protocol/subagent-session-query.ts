@@ -8,7 +8,12 @@ import {
   type ToolPart,
   STREAM_RECOVERY_DISCARDED_ERROR_NAME,
 } from "@tcode/contracts";
-import { readSubagentRunMetadata, type SubagentRunMetadata } from "@tcode/core";
+import {
+  hasStructuredSubagentFacts,
+  readLegacySubagentRunMetadata,
+  readSubagentRunMetadata,
+  type SubagentRunMetadata,
+} from "@tcode/core";
 import type { TCodeSessionEndedSubagent, TCodeSessionRunningSubagent } from "@tcode/shared";
 import {
   activeBranchMessages,
@@ -30,12 +35,13 @@ const CANCELLATION_PATTERN = /abort|cancel|interrupt|stop/i;
 const BACKGROUND_LAUNCH_ACK_PREFIX = "Async agent launched successfully.";
 
 interface SubagentCandidate {
+  parentMessageIds?: string[];
   agentId?: string;
   childSessionId: string;
-  runInBackground: boolean;
-  /** 父 tool part 是后台 launch ACK（纯文本）：它的 completed 只表示「已启动」，不是 child 的终态。 */
+  /** 父 tool part 记录的是后台启动（part.metadata.background；旧 part 是 launch ACK 前缀）。 */
   launchAcknowledged: boolean;
-  /** launch ACK 里的 output_file（metadata.json 在同一目录）。 */
+  legacyReceipt: boolean;
+  /** 后台启动时定下的输出文件；metadata.json 在同一目录。 */
   outputFile?: string;
   output: Record<string, unknown> | null;
   part: ToolPart;
@@ -62,9 +68,9 @@ interface ProjectSessionSubagentsInput {
   childProjectionsById: ReadonlyMap<string, SessionProjection>;
   parentProjection?: SessionProjection;
   parentEvents?: readonly SessionEvent[];
+  hasRuntimeTask?: (agentId: string) => boolean;
   /**
-   * 当前 runtime 进程的启动时间（`performance.timeOrigin`）。给出时，启动早于本进程、且本进程
-   * 没有任何活事实的 Agent 判为上一代 runtime 的遗留，不再算 running。缺省时不做该判断。
+   * 当前 runtime 进程启动时间；后台 Agent 优先按 hasRuntimeTask 判断遗留，前台 Agent 按时间判断。
    */
   runtimeStartedAt?: number;
   /**
@@ -86,14 +92,16 @@ function candidateFromToolPart(
   const input = asRecord(part.state.input);
   const stateMetadata = "metadata" in part.state ? asRecord(part.state.metadata) : {};
   const metadata = { ...asRecord(part.metadata), ...stateMetadata };
-  const agentId =
-    stringField(output ?? {}, "agentId") ??
-    // 后台 Agent 的持久化 launch ACK 是纯文本，cold query 未携带
-    // 临时 spawn event 时无法恢复 childSessionId，导致真实 running Agent 被整条跳过。
-    // 标准 ACK 自带 agentId，按该稳定字段恢复，与 runtime 的 session id 规则对齐。
-    agentIdFromLaunchAcknowledgement(completedOutput) ??
-    stringField(metadata, "agentId") ??
-    relation?.agentId;
+  // 结算把身份与后台启动事实写进 part.metadata；升级前旧 part 没有这些字段时继续读回执文本。
+  const legacyReceipt = !hasStructuredSubagentFacts(part.metadata);
+  const agentId = legacyReceipt
+    ? (stringField(output ?? {}, "agentId") ??
+      agentIdFromLaunchAcknowledgement(completedOutput) ??
+      stringField(metadata, "agentId") ??
+      relation?.agentId)
+    : (stringField(metadata, "agentId") ??
+      stringField(output ?? {}, "agentId") ??
+      relation?.agentId);
   const childSessionId =
     stringField(output ?? {}, "childSessionId") ??
     stringField(metadata, "childSessionId") ??
@@ -107,15 +115,18 @@ function candidateFromToolPart(
     relation?.description ??
     stringField(input, "prompt") ??
     "Subagent";
-  const launchAcknowledged = completedOutput?.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX) === true;
-  // 取到行尾：Windows 的用户目录可能带空格。
-  const outputFile = launchAcknowledged
-    ? nonEmptyString(completedOutput?.match(/(?:^|\n)output_file:[ \t]*([^\r\n]+)/)?.[1]?.trim())
-    : undefined;
+  const launchAcknowledged = legacyReceipt
+    ? completedOutput?.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX) === true
+    : part.state.status === "completed" && metadata.background === true;
+  const outputFile = !launchAcknowledged
+    ? undefined
+    : legacyReceipt
+      ? nonEmptyString(completedOutput?.match(/(?:^|\n)output_file:[ \t]*([^\r\n]+)/)?.[1]?.trim())
+      : stringField(metadata, "outputFile");
   return {
     childSessionId,
-    runInBackground: input.run_in_background === true,
     launchAcknowledged,
+    legacyReceipt,
     ...(outputFile ? { outputFile } : {}),
     part,
     output,
@@ -149,10 +160,32 @@ function collectCandidates(
     for (const part of message.parts) {
       if (part.type !== "tool") continue;
       const candidate = candidateFromToolPart(part, relations.get(part.callID));
-      if (candidate) candidates.set(candidate.childSessionId, candidate);
+      if (candidate) {
+        const previous = candidates.get(candidate.childSessionId);
+        candidates.set(candidate.childSessionId, {
+          ...candidate,
+          parentMessageIds: [
+            ...new Set([...(previous?.parentMessageIds ?? []), String(message.info.id)]),
+          ],
+        });
+      }
     }
   }
   return [...candidates.values()];
+}
+
+/** 与身份候选共用解析和活动分支筛选，不能用投影行是否存在代替持久来源。 */
+export function collectSubagentParentMessageIds(
+  session: Pick<SessionInfo, "revert"> | undefined,
+  messages: readonly MessageWithParts[],
+  parentEvents?: readonly SessionEvent[],
+): Record<string, string[]> {
+  return Object.fromEntries(
+    collectCandidates(session, messages, parentEvents).map((candidate) => [
+      candidate.childSessionId,
+      candidate.parentMessageIds ?? [],
+    ]),
+  );
 }
 
 export function collectSubagentChildSessionIds(
@@ -232,8 +265,13 @@ function candidateLaunchedAt(candidate: SubagentCandidate): number | undefined {
 function isFromPreviousRuntime(input: {
   candidate: SubagentCandidate;
   childSession: SessionInfo;
+  hasRuntimeTask?: (agentId: string) => boolean;
   runtimeStartedAt?: number;
 }): boolean {
+  const agentId = input.candidate.agentId;
+  if (input.candidate.launchAcknowledged && agentId !== undefined && input.hasRuntimeTask) {
+    return !input.hasRuntimeTask(agentId);
+  }
   if (input.runtimeStartedAt === undefined) return false;
   const launchedAt = candidateLaunchedAt(input.candidate);
   return (
@@ -262,7 +300,7 @@ function runningStatus(input: {
   // child 还没有终态输出、spawn relation 也没有 stop 时，background input 本身
   // 是可恢复的 running 事实；真实终态仍由 background/child projection/outcome 优先。
   if (
-    input.candidate.runInBackground &&
+    input.candidate.launchAcknowledged &&
     input.background === undefined &&
     input.childProjection === undefined &&
     input.candidate.stoppedStatus === undefined &&
@@ -318,6 +356,8 @@ function runMetadataEndedStatus(
       return "failed";
     case "stopped":
       return "cancelled";
+    case "parked":
+      return "lost";
     default:
       return undefined;
   }
@@ -349,7 +389,7 @@ function endedStatus(input: {
   const outputStatus = stringField(input.candidate.output ?? {}, "status");
   if (outputStatus === "cancelled" || outputStatus === "stopped") return "cancelled";
   if (outputStatus === "failed" || outputStatus === "error") return "failed";
-  // 纯文本 launch ACK 与结构化的 async_launched 同义：completed 只表示已启动，终态看 child。
+  // 后台启动记录与结构化的 async_launched 同义：completed 只表示已启动，终态看 child。
   if (outputStatus === "async_launched" || input.candidate.launchAcknowledged) {
     return input.childOutcome.status ?? "lost";
   }
@@ -374,33 +414,40 @@ export async function loadPreviousRuntimeRunMetadata(input: {
   parentSession: SessionInfo;
   messages: readonly MessageWithParts[];
   parentEvents?: readonly SessionEvent[];
-  runtimeStartedAt: number;
+  runtimeStartedAt?: number;
   resolveOutputRootDir?: () => string | undefined;
 }): Promise<Map<string, SubagentRunMetadata>> {
   const result = new Map<string, SubagentRunMetadata>();
+  const launchedBefore = input.runtimeStartedAt;
   const launches = collectCandidates(
     input.parentSession,
     input.messages,
     input.parentEvents,
   ).filter((candidate) => {
+    if (!candidate.launchAcknowledged || candidate.agentId === undefined) return false;
+    if (launchedBefore === undefined) return true;
     const launchedAt = candidateLaunchedAt(candidate);
-    return (
-      candidate.launchAcknowledged &&
-      candidate.agentId !== undefined &&
-      launchedAt !== undefined &&
-      launchedAt < input.runtimeStartedAt
-    );
+    return launchedAt !== undefined && launchedAt < launchedBefore;
   });
   let outputRootDir: string | undefined;
   let outputRootResolved = false;
   await Promise.all(
     launches.map(async (candidate) => {
+      if (!candidate.legacyReceipt) {
+        if (!candidate.outputFile) return;
+        const metadata = await readSubagentRunMetadata({
+          agentId: candidate.agentId!,
+          outputFile: candidate.outputFile,
+        });
+        if (metadata) result.set(candidate.childSessionId, metadata);
+        return;
+      }
       if (!candidate.outputFile && !outputRootResolved) {
         outputRootResolved = true;
         outputRootDir = input.resolveOutputRootDir?.();
       }
       if (!candidate.outputFile && !outputRootDir) return;
-      const metadata = await readSubagentRunMetadata({
+      const metadata = await readLegacySubagentRunMetadata({
         agentId: candidate.agentId!,
         ...(candidate.outputFile ? { outputFile: candidate.outputFile } : {}),
         ...(outputRootDir ? { outputRootDir } : {}),
@@ -410,6 +457,24 @@ export async function loadPreviousRuntimeRunMetadata(input: {
     }),
   );
   return result;
+}
+
+/** 目录查询需要的 runtime 读能力：只读本实例的任务登记表。 */
+export interface SubagentRuntimeTaskRegistryReader {
+  hasRuntimeTask?(taskId: string): boolean;
+}
+
+/**
+ * 取子代理目录查询判断「上一代 runtime 遗留」要用的两个事实。
+ * 后台 Agent 按父会话 runtime 登记表判断，前台 Agent 始终按进程启动时间判断。
+ */
+export function resolveSubagentLeftoverInput(
+  runtime: SubagentRuntimeTaskRegistryReader | undefined,
+): Pick<ProjectSessionSubagentsInput, "hasRuntimeTask" | "runtimeStartedAt"> {
+  const runtimeStartedAt = performance.timeOrigin;
+  if (!runtime) return { hasRuntimeTask: () => false, runtimeStartedAt };
+  if (typeof runtime.hasRuntimeTask !== "function") return { runtimeStartedAt };
+  return { hasRuntimeTask: (taskId) => runtime.hasRuntimeTask!(taskId), runtimeStartedAt };
 }
 
 export function projectSessionSubagents(
@@ -430,6 +495,7 @@ export function projectSessionSubagents(
     const fromPreviousRuntime = isFromPreviousRuntime({
       candidate,
       childSession,
+      hasRuntimeTask: input.hasRuntimeTask,
       runtimeStartedAt: input.runtimeStartedAt,
     });
     const liveStatus = runningStatus({
@@ -459,7 +525,7 @@ export function projectSessionSubagents(
         ? candidate.part.state.time.end
         : undefined;
     const runMetadata = input.previousRuntimeRunMetadata?.get(candidate.childSessionId);
-    const status = endedStatus({
+    const persistedStatus = endedStatus({
       background,
       candidate,
       childOutcome,
@@ -467,6 +533,17 @@ export function projectSessionSubagents(
       fromPreviousRuntime,
       runMetadata,
     });
+    // 首次前台 Agent 的 tool end 早于 SendMessage 恢复后的 child 终态；
+    // 冷查询采用新一轮持久化结果，避免清除时间误过滤新结果。
+    const resumedOutcome =
+      !candidate.launchAcknowledged &&
+      fromPreviousRuntime &&
+      childOutcome.status !== undefined &&
+      (childOutcome.endedAt ?? 0) > (stateEndedAt ?? 0)
+        ? childOutcome
+        : undefined;
+    const status = resumedOutcome?.status ?? persistedStatus;
+    const summary = resumedOutcome?.summary ?? candidate.summary ?? childOutcome.summary;
     const metadataEndedAt =
       fromPreviousRuntime && runMetadataEndedStatus(runMetadata) === status
         ? runMetadata?.completedAt
@@ -474,14 +551,13 @@ export function projectSessionSubagents(
     ended.push({
       ...common,
       status,
-      ...(candidate.summary || childOutcome.summary
-        ? { summary: candidate.summary ?? childOutcome.summary }
-        : {}),
+      ...(summary ? { summary } : {}),
       endedAt:
         (fromPreviousRuntime && status === "lost"
           ? (childOutcome.endedAt ?? childSession.time.updated)
           : undefined) ??
         metadataEndedAt ??
+        resumedOutcome?.endedAt ??
         background?.completedAt?.getTime() ??
         candidate.stoppedAt ??
         stateEndedAt ??

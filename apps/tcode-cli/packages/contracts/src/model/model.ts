@@ -9,6 +9,7 @@ import type {
 } from "./index.js";
 import { modelSelectionSchema, type ModelSelection } from "@tcode/shared/model-selection";
 import type { ModelPropertiesData, ModelOptionSpecsData } from "@tcode/shared/model-config";
+import type { ToolSearchCapability } from "../tools/tool-search.js";
 
 export type { ModelSelection } from "@tcode/shared/model-selection";
 
@@ -29,6 +30,7 @@ export interface ModelOptions {
 }
 
 export interface ModelRequest {
+  toolSearchEnabled?: boolean;
   messages: ModelInputMessage[];
   tools?: ModelToolContract[];
   responseJsonSchema?: JsonSchema;
@@ -50,6 +52,7 @@ export interface Model {
   readonly options: ModelOptions;
   /** 仅由已解析协议决定的请求形态；缺省保持 provider-neutral 旧投影。 */
   readonly requestCapabilities?: {
+    readonly toolSearch?: ToolSearchCapability;
     readonly foldRemindersIntoToolResults?: boolean;
     /** 协议的请求不带没有工具调用、没有可见内容（只有思考和空白文字）的回复时为 true，投影第一步删除这类回复。 */
     readonly dropReasoningOnlyOrBlankAssistants?: boolean;

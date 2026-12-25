@@ -61,6 +61,33 @@ test("TurnStarted 阶段不带截断事实（缺省即未知）", () => {
   assert.equal(attachment.totalLines, undefined);
 });
 
+test("无 intent 的 TurnStarted 展示元信息保留附件来源与消息数量", () => {
+  const target = new ProductProjection(sessionId, "turn-attachments-source-meta-test");
+  target.applyEvent(
+    createSessionEvent(
+      SessionEventType.TurnStarted,
+      sessionId,
+      {
+        turnNumber: 1,
+        input: "看看粘贴文本",
+        messageId: "msg-source-meta" as MessageId,
+        attachments: [
+          {
+            ...ATTACHMENT,
+            sourceKind: "clipboard-text",
+            messageCount: 5,
+          },
+        ],
+      },
+      { turnId: "turn-source-meta" as TurnId, traceId, sequenceNumber: 1 },
+    ),
+  );
+
+  const attachment = attachmentOf(target);
+  assert.equal(attachment.sourceKind, "clipboard-text");
+  assert.equal(attachment.messageCount, 5);
+});
+
 test("turn_attachments_resolved 补上截断事实，且不改既有展示字段", () => {
   const target = projectionWithAttachment();
   target.applyEvent(
@@ -214,6 +241,28 @@ test("guide drain 无 intent 附件引用时直接采用自带元信息", () => 
   assert.equal(attachment.truncated, true);
   assert.equal(attachment.totalLines, 4_000);
   assert.equal(attachment.fileName, ATTACHMENT.fileName);
+  assert.equal(Object.hasOwn(attachment, "sourceKind"), false);
+  assert.equal(Object.hasOwn(attachment, "messageCount"), false);
+});
+
+test("guide drain 无 intent 附件引用时保留自带来源与消息数", () => {
+  const target = projectionWithGuideDrain({
+    attachments: [
+      {
+        ...ATTACHMENT,
+        sourceKind: "topic-history",
+        messageCount: 12,
+      },
+    ],
+    delivery: "guide",
+  });
+
+  const guidedRow = rowsOf(target).find((row) => row.guided === true);
+  assert.ok(guidedRow);
+  const attachment = guidedRow.attachments?.[0];
+  assert.ok(attachment);
+  assert.equal(attachment.sourceKind, "topic-history");
+  assert.equal(attachment.messageCount, 12);
 });
 
 test("guide drain 附件未截断时不写入截断字段，原输入行不受影响", () => {

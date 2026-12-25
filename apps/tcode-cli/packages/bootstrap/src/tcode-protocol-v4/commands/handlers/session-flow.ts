@@ -8,7 +8,7 @@ import type {
 } from "@tcode/shared/tcode-protocol-v4";
 import { createModelExecutionContext } from "../../../tcode-protocol/model-execution.js";
 import type { SteerTurnOptions } from "../../../app/types.js";
-import type { TurnAttachment } from "@tcode/core";
+import { normalizeGenUiInput, type TurnAttachment } from "@tcode/core";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import { inputIntentMetadata } from "../input-intent.js";
 import { startPromptTurn, turnBackgroundAttributionOf } from "../prompt-turn.js";
@@ -139,7 +139,11 @@ async function sendText(
   host: V4CommandCoreHost,
   envelope: CommandEnvelope,
 ): Promise<CommandResult | undefined> {
-  const payload = envelope.payload as CommandPayloadMap["sendText"];
+  const originalPayload = envelope.payload as CommandPayloadMap["sendText"];
+  const payload = {
+    ...originalPayload,
+    ...normalizeGenUiInput(originalPayload.text, originalPayload.genUiContext),
+  };
   const record = requireRecord(host, envelope.sessionId);
   // 旧校验只看正文，UI 已允许的 attachment-only / quote-only query 会在 CLI 被误判为空。
   if (!hasPromptInput(payload.text, payload.attachments) && !payload.conversationQuotes?.length) {
@@ -148,7 +152,11 @@ async function sendText(
   const attachments = await mapAttachmentRefsToTurnAttachments(record.app, payload.attachments);
   const submittedExecutionState = resolveSubmittedExecutionState(record, payload);
   const submissionIntent = (options: Parameters<typeof inputIntentMetadata>[1]) =>
-    inputIntentMetadata(envelope, { ...options, ...submittedExecutionState });
+    inputIntentMetadata(envelope, {
+      ...options,
+      ...submittedExecutionState,
+      genUiContext: payload.genUiContext,
+    });
   const routingMode = host.getInputRoutingMode?.(envelope.sessionId ?? "") ?? null;
   const forceStartNow = payload.requestedDelivery === "startNow";
   // 队首被 composer 编辑态冻结时 Core 可能完全空闲；不强制入队会 startNow 越过冻结项。

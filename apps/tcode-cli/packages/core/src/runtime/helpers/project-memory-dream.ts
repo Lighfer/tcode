@@ -146,6 +146,7 @@ async function executeProjectMemoryDream(
 
       await runMemoryAgentLoop({
         registry: runtime.registry,
+        bashShellSelection: context.bashShellSelection,
         executeTool: (toolCall, options) => {
           collectDreamTouchedPaths(touchedPaths, {
             rootDir: context.memoryRoot,

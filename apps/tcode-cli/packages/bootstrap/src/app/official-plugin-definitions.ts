@@ -40,6 +40,8 @@ const NODE_REPL_HOST_BUILD_IDENTITY_PATH = "dist/build-identity.json";
 export const OFFICIAL_BROWSER_USE_REQUIRED_SEED_PATHS = [
   "docs/api.json",
   "docs/documents.json",
+  // documents.json 已注册扩展后端文档；缺失时模型无法读取 Chrome/Edge 连接说明。
+  "docs/chrome-extension.md",
   "docs/overview.md",
   // documents.json 已注册 recording lookup；若不强制校验正文，会 seed 出无法读取录屏指南的残缺插件。
   "docs/recording.md",
@@ -119,7 +121,8 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     // 约定要防的是「首启即注入整套工具集并拉起 Helper」，而 seed 宿主两件都不做——工具是否
     // 进模型工具池由两个能力插件的启停决定，Helper 由 SDK 首次调用时才拉起。
     defaultEnabled: true,
-    // server.js 内嵌 CUA Helper build id（每条流水线不同），由构建脚本同步写出。
+    // dist/build-identity.json 同时记录 cuaHelperBuildId 与 server.js 的 serverSha256，
+    // 由构建脚本同步写出；同版本产物变化时据此触发重新 seed。
     buildIdentityPath: NODE_REPL_HOST_BUILD_IDENTITY_PATH,
     name: OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME,
     requiredSeedPaths: OFFICIAL_NODE_REPL_HOST_REQUIRED_SEED_PATHS,
@@ -129,7 +132,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../node-repl-host",
       "../../../node-repl-host",
     ],
-    version: "0.7.0",
+    version: "0.7.2",
   },
   {
     listing: {
@@ -148,6 +151,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "package.json",
       "dist/mcp/server.js",
       "skills/android-dev/SKILL.md",
+      "skills/android-dev/INSTALL_ENVIRONMENT.md",
       "commands/android-dev.md",
     ],
     rootCandidates: [
@@ -156,7 +160,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../android-emulator-plugin",
       "../../../android-emulator-plugin",
     ],
-    version: "0.1.1",
+    version: "0.1.3",
   },
   {
     // manifest 只声明 browser-use skill；宿主 node_repl MCP 独立注入，package 另外携带其 server/client
@@ -182,7 +186,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
     // 插件 package/manifest 升版时遗漏官方 seed 版本，会继续加载旧缓存目录。
     // package、manifest、definition 三处版本应保持一致，避免发布内容和安装版本再次分叉。
-    version: "0.5.1",
+    version: "0.5.3",
   },
   {
     defaultEnabled: true,
@@ -213,10 +217,10 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
     version: "0.1.9",
   },
-  officePluginDefinition("documents", "docx", "0.2.2", "Word 文档"),
-  officePluginDefinition("pdf", "pdf", "0.2.3", "PDF 文档"),
-  officePluginDefinition("presentations", "pptx", "0.2.2", "演示文稿"),
-  officePluginDefinition("spreadsheets", "xlsx", "0.2.2", "电子表格"),
+  officePluginDefinition("documents", "docx", "0.2.10", "Word 文档"),
+  officePluginDefinition("pdf", "pdf", "0.2.11", "PDF 文档"),
+  officePluginDefinition("presentations", "pptx", "0.2.10", "演示文稿"),
+  officePluginDefinition("spreadsheets", "xlsx", "0.2.10", "电子表格"),
   {
     listing: {
       author: TCODE_AUTHOR,
@@ -242,7 +246,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../ios-simulator-plugin",
       "../../../ios-simulator-plugin",
     ],
-    version: "0.1.0",
+    version: "0.1.1",
   },
   {
     listing: {
@@ -354,7 +358,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../tcode-guide-plugin",
       "../../../tcode-guide-plugin",
     ],
-    version: "0.3.0",
+    version: "0.3.1",
   },
   DESIGN_OFFICIAL_PLUGIN_DEFINITION,
   {

@@ -96,6 +96,8 @@ export function buildUserInputRow(base: RowBaseInput, payload: TurnStartedPayloa
       fileName: meta.fileName,
       mime: meta.mime,
       bytes: meta.bytes,
+      ...(meta.sourceKind ? { sourceKind: meta.sourceKind } : {}),
+      ...(meta.messageCount !== undefined ? { messageCount: meta.messageCount } : {}),
       // 冷恢复（transcript 合成）时元信息由消息 parts 派生，这里能带上截断事实；
       // live 的 TurnStarted 阶段还不知道，缺省即未知。
       ...(meta.truncated === true ? { truncated: true } : {}),

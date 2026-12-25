@@ -7,7 +7,7 @@ import type {
   TuiSubmitPromptResult,
 } from "@tcode/tui";
 import type { SupportedLocale, UiLocale } from "@tcode/i18n";
-import type { ModelSelection, TCodeModelOption } from "@tcode/shared";
+import type { DynamicWorkflowMode, ModelSelection, TCodeModelOption } from "@tcode/shared";
 import type {
   BackgroundTaskCancelResult,
   DynamicWorkflowRunResumeResult,
@@ -321,4 +321,9 @@ export type CommandCenterDeps = {
   logout?: () => Promise<CommandCenterLogoutResult>;
   setLocale?: (locale: UiLocale) => Promise<CommandCenterLocaleResult> | CommandCenterLocaleResult;
   setMode?: (mode: SwitchableCommandCenterMode) => Promise<CommandCenterMode> | CommandCenterMode;
+  /**
+   * 本进程的 `--workflow-mode`（launch.md「The standalone CLI: `--workflow-mode`」）。`disabled` 时
+   * `/workflow` 与 `/dwf resume` 给本地提示；缺席不设门（单测、嵌入方），CLI 入口总会传入。
+   */
+  workflowMode?: DynamicWorkflowMode;
 };

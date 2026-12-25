@@ -7,6 +7,7 @@ import type {
   TurnStartedPayload,
 } from "@tcode/contracts";
 import { SessionEventType } from "@tcode/contracts";
+import { normalizeGenUiInput } from "@tcode/core";
 
 export type CanonicalConversationVisibility = "visible" | "modelOnly" | "stateOnly";
 export type CanonicalConversationOrigin =
@@ -52,6 +53,10 @@ export interface CanonicalTurnAttachment {
   mime: string;
   bytes: number;
   previewRef?: string;
+  /** 来源材料标记；缺失表示普通附件。 */
+  sourceKind?: "clipboard-text" | "topic-history";
+  /** 来源材料引用消息数；缺失表示原输入未提供。 */
+  messageCount?: number;
   /** 附件在上下文里是否被截断；缺省表示未知，不写成 false。 */
   truncated?: boolean;
   totalLines?: number;
@@ -173,6 +178,11 @@ function normalizeTurnStarted(
 ): CanonicalUserIntentFact {
   const transcriptMessageId = payload.messageId ? String(payload.messageId) : null;
   const origin = userInputOrigin(payload.inputSource);
+  const input = normalizeGenUiInput(payload.input, payload.intent?.genUiContext);
+  const intentInput = normalizeGenUiInput(
+    payload.intent?.text ?? payload.input,
+    payload.intent?.genUiContext,
+  );
   // live 使用 runtime turnId、cold 使用 hydrate-turn-N；即使二者指向
   // 同一条持久 user message，过去仍生成不同 productTurnId，导致行分组与命令边界
   // 在恢复前后漂移。真实用户轮以持久 user messageId 作为稳定 product turn 身份；
@@ -201,8 +211,8 @@ function normalizeTurnStarted(
     origin,
     placement: { lane: "trigger", relation: "withinProductTurn" },
     diagnostics,
-    input: payload.input,
-    intentText: payload.intent?.text ?? payload.input,
+    input: input.text,
+    intentText: intentInput.text,
     intentKind: payload.intent?.kind === "sendGoalCommand" ? "sendGoalCommand" : "sendText",
     turnNumber: payload.turnNumber,
     executionKind: payload.executionKind ?? "agent",
@@ -232,6 +242,7 @@ function normalizeTurnStarted(
     ...(payload.intent?.admittedDelivery
       ? { admittedDelivery: payload.intent.admittedDelivery }
       : {}),
+    ...(intentInput.genUiContext !== undefined ? { genUiContext: intentInput.genUiContext } : {}),
     ...(payload.intent?.sharedContextRefs
       ? { sharedContextRefs: payload.intent.sharedContextRefs }
       : {}),
@@ -352,6 +363,8 @@ function normalizeAttachment(attachment: TurnAttachmentMeta): CanonicalTurnAttac
     fileName: attachment.fileName,
     mime: attachment.mime,
     bytes: attachment.bytes,
+    ...(attachment.sourceKind ? { sourceKind: attachment.sourceKind } : {}),
+    ...(attachment.messageCount !== undefined ? { messageCount: attachment.messageCount } : {}),
     ...(attachment.truncated === true ? { truncated: true } : {}),
     ...(attachment.truncated === true && attachment.totalLines !== undefined
       ? { totalLines: attachment.totalLines }

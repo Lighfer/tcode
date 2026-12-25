@@ -48,6 +48,7 @@ import type {
   ScriptWorkflowRunRecord,
   ScriptWorkflowRunStatus,
   ScriptWorkflowStorePort,
+  SessionDeletionInspectOptions,
   SessionGoal,
   SessionId,
   SessionInfo,
@@ -115,6 +116,7 @@ import * as todoRepository from "./repositories/todos.js";
 import * as usageRepository from "./repositories/usage.js";
 import * as hubUsageRepository from "./repositories/hub-usage.js";
 import type { HubUsageBatchEntry } from "@tcode/shared";
+import type { MigrationResult } from "@tcode/shared/sqlite-migrations";
 
 const deferredStartup = Symbol("deferredSqliteStartup");
 
@@ -130,6 +132,7 @@ export class SqliteSessionStore
   private readonly dbPath: string;
   private readonly forkCommitFaultAt?: ForkCommitFaultStage;
   private readonly runtimeOwnerId = `${process.pid}:${randomUUID()}`;
+  migrationResult: MigrationResult = { applied: [], backupSkipped: true };
   private dwfJournalStore?: JournalStorePort;
   private readonly closeListeners = new Set<() => void>();
   private readonly usageListeners = new Set<() => void>();
@@ -157,7 +160,11 @@ export class SqliteSessionStore
     }
     try {
       if (startupToken !== deferredStartup)
-        runSqliteSessionMigrations(this.db, this.dbPath, startupLockTimeoutMs);
+        this.migrationResult = runSqliteSessionMigrations(
+          this.db,
+          this.dbPath,
+          startupLockTimeoutMs,
+        );
     } catch (error) {
       try {
         this.db.close();
@@ -175,7 +182,11 @@ export class SqliteSessionStore
     // 未迁移的实例只保留在这个工厂内部；所有 Repo/业务只可能拿到 COMMIT 后的连接。
     const store = new SqliteSessionStore(options, deferredStartup);
     try {
-      await runSqliteSessionMigrationsAsync(store.db, store.dbPath, migrationOptions);
+      store.migrationResult = await runSqliteSessionMigrationsAsync(
+        store.db,
+        store.dbPath,
+        migrationOptions,
+      );
       return store;
     } catch (error) {
       // close 也可能因 IO 失败；迁移的原始 cause 才是用户应处理的原因。
@@ -206,9 +217,20 @@ export class SqliteSessionStore
       .prepare("delete from session_runtime_presence where session_id=? and owner_id=?")
       .run(id, this.runtimeOwnerId);
   }
-
-  async inspectSessionDeletion(id: SessionId) {
-    return sessionRepository.inspectSessionDeletion(this.db, id, this.runtimeOwnerId);
+  async inspectSessionDeletion(id: SessionId, options?: SessionDeletionInspectOptions) {
+    return sessionRepository.inspectSessionDeletion(this.db, id, this.runtimeOwnerId, options);
+  }
+  async inspectSessionDeletions(
+    targets: ReadonlyArray<{ sessionId: SessionId } & SessionDeletionInspectOptions>,
+  ) {
+    return sessionRepository.inspectSessionDeletions(
+      this.db,
+      targets.map(({ sessionId, scanArtifactReferences }) => ({
+        root: sessionId,
+        scanArtifactReferences,
+      })),
+      this.runtimeOwnerId,
+    );
   }
 
   async beginSessionDeletion(
@@ -216,6 +238,7 @@ export class SqliteSessionStore
     revision: string,
     operationId: string,
     retained: Array<{ sessionId: SessionId; artifactId: string }>,
+    options?: SessionDeletionInspectOptions,
   ): Promise<void> {
     this.throwBeforeWrite();
     sessionRepository.beginSessionDeletion(
@@ -225,6 +248,7 @@ export class SqliteSessionStore
       revision,
       operationId,
       retained,
+      options,
     );
   }
 
@@ -665,7 +689,7 @@ export class SqliteSessionStore
     return messageRepository.messageWithParts(this.db, input);
   }
 
-  async messages(input: { sessionID: SessionId }): Promise<MessageWithParts[]> {
+  async messages(input: Parameters<SessionStorePort["messages"]>[0]): Promise<MessageWithParts[]> {
     return messageRepository.messages(this.db, input);
   }
 
@@ -923,6 +947,34 @@ export class SqliteSessionStore
     summary?: { additions: number; deletions: number; files: number; diffs?: FileDiff[] };
   }): Promise<void> {
     return sessionRepository.setRevert(this.db, input);
+  }
+
+  async commitConversationRewind(input: {
+    sessionID: SessionId;
+    revert: SessionRevert;
+    restoreGoal: SessionGoal | null;
+  }): Promise<SessionGoal | null> {
+    this.throwBeforeWrite();
+    this.db.exec("begin immediate");
+    try {
+      sessionRepository.updateSession(this.db, { id: input.sessionID, revert: input.revert });
+      const source = input.restoreGoal;
+      if (source && source.sessionID !== input.sessionID)
+        throw new Error("Goal snapshot belongs to another session");
+      const target = source
+        ? cloneSessionTargetForFork(this.db, {
+            sessionID: input.sessionID,
+            source,
+            status: source.status === "active" ? "paused" : source.status,
+          })
+        : null;
+      if (!source) clearSessionTarget(this.db, { sessionID: input.sessionID });
+      this.db.exec("commit");
+      return target;
+    } catch (error) {
+      this.db.exec("rollback");
+      throw error;
+    }
   }
 
   async clearRevert(sessionID: SessionId): Promise<void> {

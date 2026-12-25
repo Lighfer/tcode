@@ -15,7 +15,7 @@ import {
   parseRemoteWorkspaceIdentity,
   type TCodeSessionContextUsage,
 } from "@tcode/shared";
-import { createExternalTurnFaultError } from "@tcode/core";
+import { createExternalTurnFaultError, normalizeGenUiInput } from "@tcode/core";
 import {
   V4_NOTIFICATIONS,
   conversationInputIntentSchema,
@@ -26,6 +26,7 @@ import {
   type V4ConversationFileRewindPreviewResult,
 } from "@tcode/shared/tcode-protocol-v4";
 import { V4CommandExecutor } from "../tcode-protocol-v4/commands/executor.js";
+import { resolveEditedInput } from "../tcode-protocol-v4/commands/input-intent.js";
 import {
   V4QueueItemEditLockedError,
   V4QueuePromotionLeaseUnavailableError,
@@ -54,6 +55,7 @@ import { isTaskListSessionType } from "../tcode-protocol-v4/task-list-session-me
 import {
   loadPersistentCommandFacts,
   savePersistentCommandFact,
+  settleCompactCommandInput,
 } from "../tcode-protocol-v4/persistent-command-facts.js";
 import {
   ConversationV4Gateway,
@@ -249,11 +251,13 @@ interface InputCommandForAdmission {
   kind: ConversationInputIntent["kind"];
   text: string;
   attachments: readonly AttachmentRef[];
+  genUiContext?: ConversationInputIntent["genUiContext"];
   sharedContextRefs?: ConversationInputIntent["sharedContextRefs"];
   requestedDelivery?: ConversationInputIntent["delivery"]["requested"];
   admittedDelivery?: ConversationInputIntent["delivery"]["admitted"];
   fallbackReasonCode?: string;
   provenance?: ConversationInputIntent["provenance"];
+  source?: ConversationInputIntent["source"];
 }
 
 type ResolveAdmissionRowTarget = (
@@ -325,13 +329,21 @@ function resolveInputCommandForAdmission(
     const payload = envelope.payload as {
       text: string;
       attachments?: AttachmentRef[];
+      genUiContext?: ConversationInputIntent["genUiContext"];
       context_refs?: ConversationInputIntent["sharedContextRefs"];
+      source?: ConversationInputIntent["source"];
     };
+    const normalizedInput =
+      envelope.type === "sendText"
+        ? normalizeGenUiInput(payload.text, payload.genUiContext)
+        : { text: payload.text };
     return {
       kind: envelope.type,
-      text: payload.text,
+      ...normalizedInput,
       attachments: payload.attachments ?? [],
+      ...(payload.genUiContext !== undefined ? { genUiContext: payload.genUiContext } : {}),
       ...(payload.context_refs ? { sharedContextRefs: payload.context_refs } : {}),
+      ...(payload.source ? { source: payload.source } : {}),
     };
   }
   if (envelope.type === "compact") {
@@ -343,33 +355,64 @@ function resolveInputCommandForAdmission(
     target: { rowId: number; entityId: string };
     newText?: string;
     attachments?: AttachmentRef[];
+    replacementKind?: import("@tcode/shared/tcode-protocol-v4").CommandPayloadMap["editUserQuery"]["replacementKind"];
+    genUiContext?: ConversationInputIntent["genUiContext"];
+    context_refs?: ConversationInputIntent["sharedContextRefs"];
+    source?: ConversationInputIntent["source"];
   };
   const resolution = resolveRowTarget(envelope.sessionId, payload.target, envelope.type);
   if (!resolution?.ok || !resolution.editTarget) return null;
   const canonical = resolution.editTarget;
+  const replacement =
+    envelope.type === "editUserQuery"
+      ? resolveEditedInput(
+          envelope.payload as import("@tcode/shared/tcode-protocol-v4").CommandPayloadMap["editUserQuery"],
+          canonical,
+        )
+      : undefined;
+  // Side's first input belongs to the child; resumeGoal is a control command, not a parent user input.
+  if (replacement?.kind === "createSelectionSideSession" || replacement?.kind === "resumeGoal")
+    return null;
+  const editPayload =
+    envelope.type === "editUserQuery"
+      ? (envelope.payload as import("@tcode/shared/tcode-protocol-v4").CommandPayloadMap["editUserQuery"])
+      : undefined;
 
-  // 会先提交 append-only branch cut，不再为 edit 创建 hidden child。
+  // Normal replacements stay in the original branch; explicit Side admission belongs to the child.
   const originalSourceCommandId =
     canonical.intent.provenance?.sourceCommandId ?? canonical.intent.sourceCommandId;
+  const sharedContextRefs = editPayload?.replacementKind
+    ? editPayload.context_refs
+    : (editPayload?.context_refs ?? canonical.intent.sharedContextRefs);
+  const source = editPayload?.replacementKind ? editPayload.source : canonical.intent.source;
+  const normalizedInput = normalizeGenUiInput(
+    replacement?.canonicalText ?? canonical.intent.text,
+    editPayload?.genUiContext ?? canonical.intent.genUiContext,
+  );
+  const genUiContext = normalizedInput.genUiContext;
   return {
-    kind: canonical.intent.kind,
-    text:
-      envelope.type === "editUserQuery"
-        ? (payload.newText ?? canonical.intent.text)
-        : canonical.intent.text,
+    kind: replacement?.kind ?? canonical.intent.kind,
+    ...(genUiContext !== undefined ? { genUiContext } : {}),
+    ...(sharedContextRefs ? { sharedContextRefs: [...sharedContextRefs] } : {}),
+    ...(source ? { source } : {}),
+    text: normalizedInput.text,
     attachments:
       envelope.type === "editUserQuery" && payload.attachments
         ? payload.attachments
         : admissionAttachmentRefs(canonical.intent.attachments),
-    ...(canonical.intent.requestedDelivery
-      ? { requestedDelivery: canonical.intent.requestedDelivery }
-      : {}),
-    ...(canonical.intent.admittedDelivery
-      ? { admittedDelivery: canonical.intent.admittedDelivery }
-      : {}),
-    ...(canonical.intent.fallbackReasonCode
-      ? { fallbackReasonCode: canonical.intent.fallbackReasonCode }
-      : {}),
+    ...(editPayload?.replacementKind || replacement?.kind === "compact"
+      ? { requestedDelivery: "startNow" as const, admittedDelivery: "startNow" as const }
+      : {
+          ...(canonical.intent.requestedDelivery
+            ? { requestedDelivery: canonical.intent.requestedDelivery }
+            : {}),
+          ...(canonical.intent.admittedDelivery
+            ? { admittedDelivery: canonical.intent.admittedDelivery }
+            : {}),
+          ...(canonical.intent.fallbackReasonCode
+            ? { fallbackReasonCode: canonical.intent.fallbackReasonCode }
+            : {}),
+        }),
     ...(originalSourceCommandId
       ? {
           provenance: canonical.intent.provenance ?? {
@@ -409,6 +452,7 @@ function buildForkInitialInput(
     clientId: envelope.clientId || "cli",
     kind: input.kind,
     text: input.text,
+    ...(input.genUiContext !== undefined ? { genUiContext: input.genUiContext } : {}),
     attachments: input.attachments,
     delivery: {
       requested,
@@ -422,6 +466,7 @@ function buildForkInitialInput(
     dispatch: { state: "admitted" },
     admittedAt: admission.admittedAt,
     ...(input.provenance ? { provenance: input.provenance } : {}),
+    ...(input.source ? { source: input.source } : {}),
   });
   return {
     id: admission.queueItemId,
@@ -759,6 +804,7 @@ export function createConversationV4Gateway(
         kind,
         text: input.text ?? "",
         attachments: attachmentRefs,
+        ...(input.genUiContext !== undefined ? { genUiContext: input.genUiContext } : {}),
         ...(input.sharedContextRefs ? { sharedContextRefs: input.sharedContextRefs } : {}),
         delivery: {
           requested: requestedDelivery,
@@ -793,6 +839,9 @@ export function createConversationV4Gateway(
             admittedDelivery: conversationInputIntent.delivery.admitted,
             ...(fallbackReasonCode ? { fallbackReasonCode } : {}),
             attachmentRefs,
+            ...(conversationInputIntent.genUiContext !== undefined
+              ? { genUiContext: conversationInputIntent.genUiContext }
+              : {}),
             ...(conversationInputIntent.sharedContextRefs
               ? { sharedContextRefs: conversationInputIntent.sharedContextRefs }
               : {}),
@@ -957,6 +1006,20 @@ export function createConversationV4Gateway(
         throw new Error("fault.command.persistentFactSessionNotFound");
       }
       await savePersistentCommandFact(store, sessionId as SessionId, source, ack, metadata);
+      if (source === "timeline") {
+        // The receipt is now durable. A compact never emits a user-message promotion, so
+        // settle the existing input ledger against its actual marker and release the memory pin.
+        try {
+          await settleCompactCommandInput(
+            store,
+            sessionId as SessionId,
+            queueItemIdForCommand(ack.commandId),
+            ack.commandId,
+          );
+        } finally {
+          context.v4Gateway?.settleTimelineCommand(sessionId, ack.commandId);
+        }
+      }
       const workspacePath = live?.workspace.workspacePath ?? stored?.directory;
       if (!workspacePath) throw new Error("fault.command.persistentFactWorkspaceMissing");
       const workspaceIdentity = live?.workspace.workspaceIdentity ?? stored?.workspaceID;
@@ -1177,20 +1240,24 @@ export function createConversationV4Gateway(
       const { goalBoundary, revisionAtDecision, sourceCommandId, target } = options;
       const record = context.sessions.get(sessionId);
       if (!record) throw new Error("proto.sessionNotFound");
-      // 先校验再读历史：远程 workspace 在任何持久化之前结构化拒绝。
-      const targetCwd = options.targetCwd
-        ? {
-            directory: workspaceRefWithCwd(record.workspace, options.targetCwd.cwd).workspacePath,
-            // 权限与记忆的项目身份按映射回源仓库的路径派生。
-            projectID: projectIdFromDirectory(
-              await resolveWorkspaceHookTrustIdentityForWorkspace({
-                workspacePath: options.targetCwd.cwd,
-                ...(context.deps.env ? { env: context.deps.env } : {}),
-              }),
-            ),
-            worktreeCreation: options.targetCwd.worktreeCreation,
-          }
-        : undefined;
+      // 先校验 worktree cwd 能映射回源仓库，校验失败时不写任何持久化。
+      const ownerPath =
+        options.targetCwd &&
+        (await resolveWorkspaceHookTrustIdentityForWorkspace({
+          workspacePath: options.targetCwd.cwd,
+          ...(context.deps.env ? { env: context.deps.env } : {}),
+        }));
+      const targetCwd =
+        options.targetCwd && ownerPath
+          ? {
+              directory: workspaceRefWithCwd(record.workspace, options.targetCwd.cwd).workspacePath,
+              // 本地按映射回源仓库的路径派生项目身份；远程沿用 workspace identity，才能与
+              // 远程项目主目录会话共用权限记录（docs/git/worktree.md §6.6.3）。
+              projectID: projectIdFromDirectory(ownerPath, record.workspace.workspaceIdentity),
+              ownerProjectPath: ownerPath,
+              worktreeCreation: options.targetCwd.worktreeCreation,
+            }
+          : undefined;
       const store = context.deps.sessionStore;
       if (!store) throw new Error("fault.command.stableForkStoreUnavailable");
       const messages = await store.messages({ sessionID: sessionId as SessionId });
@@ -1732,6 +1799,20 @@ export function createConversationV4Gateway(
       // workflow run 的冷回放：journal 回放出的进度
       // 事件前置到内存事件之前——cold merge 已把该类型归为 memory-only 权威（保序进 supplements），
       // 投影经同一个 reducer 归约，`workflowRuns` 因此在重启前后一致。
+      // 在回放和 live buffer 补回前读取完整轻量摘要；每 run 水位防止覆盖更新的内存事实。
+      const workflowActivityHistory =
+        context.sessions.get(sessionId) === record
+          ? await record.app.getWorkflowActivityHistory?.().catch((error) => {
+              // 摘要不是会话正文依赖；读取失败保留 transcript 和 live buffer。
+              context.logger?.warn("v4 hydrate activity history read failed", {
+                event: "tcode_protocol.v4.hydrate_activity_history_failed",
+                module: "bootstrap.tcode_protocol",
+                sessionId,
+                error: error instanceof Error ? error.message : String(error),
+              });
+              return null;
+            })
+          : undefined;
       const replayed = await replayDynamicWorkflowRunEvents(context, sessionId, record, liveEvents);
       const events = replayed.length === 0 ? liveEvents : [...replayed, ...liveEvents];
       const store = context.deps.sessionStore;
@@ -1818,11 +1899,15 @@ export function createConversationV4Gateway(
       // transcript 可恢复 Agent row，却不能证明 child session 已经落库。
       // 这里在 gateway 的 raw-event buffer 补回前生成校验种子，既排除旧幽灵引用，
       // 又避免异步查询覆盖 seed 之后新到达的 live spawn/stop。
-      const subagents = await listSessionSubagents(
-        context,
-        { sessionId, endedLimit: 1 },
-        persistedMessages,
-      );
+      const subagents = await listSessionSubagents(context, { sessionId }, persistedMessages, true);
+      log?.debug("v4 hydrate seeded persisted subagent outcomes", {
+        sessionId,
+        ended: subagents.ended.items.map(({ childSessionId, status, endedAt }) => ({
+          childSessionId,
+          status,
+          endedAt,
+        })),
+      });
       return {
         events: merged.events,
         // 与合成事件共用本次查询结果；不在后续回填阶段重新读取另一份容量。
@@ -1830,10 +1915,16 @@ export function createConversationV4Gateway(
         // gateway 旧字段名仍叫 synthesized；这里表示投影已由 durable
         // transcript 重物化，需替换 ingest 抢先建的 cold publisher。
         synthesized: merged.usedDurableTranscript,
+        ...(workflowActivityHistory !== undefined ? { workflowActivityHistory } : {}),
         subagentsSeed: {
           revision: subagents.revision,
           childSessionIds: subagents.childSessionIds,
+          parentMessageIdsByChildId: subagents.parentMessageIdsByChildId,
           running: subagents.running,
+          // lost 没有已确认的执行终态，不将它当作完成摘要。
+          ended: subagents.ended.items.flatMap((item) =>
+            item.status === "lost" ? [] : [{ ...item, status: item.status }],
+          ),
         },
         ...(source.sharedContextImport ? { sharedContextImport: source.sharedContextImport } : {}),
         sourceEventSeq,

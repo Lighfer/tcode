@@ -29,6 +29,14 @@ import {
 export { queueItemIdForCommand };
 export type { CommandInboxHost, CommandInboxOutcome, GuardDecision };
 
+/** Host 编排、延后发出的 fork 到新 worktree：targetCwd 只有 Host 的 worktree 服务能设置。 */
+function isHostDeferredFork(envelope: CommandEnvelope): boolean {
+  return (
+    envelope.type === "forkAssistant" &&
+    (envelope.payload as { targetCwd?: unknown } | null)?.targetCwd !== undefined
+  );
+}
+
 export class CommandInbox {
   private readonly inFlight = new Map<string, Map<string, InFlightEntry>>();
   private readonly liveInputs = new Map<string, Map<string, LiveInputEntry>>();
@@ -296,7 +304,9 @@ export class CommandInbox {
           },
         };
       }
-      if (envelope.baseRevision !== revision) {
+      // Host 编排的 fork 到新 worktree 在 worktree 建好后才发出，使用点击时的 baseRevision；
+      // 行目标校验（行、canFork、会话锁）和 log epoch 仍会拦住真正的过期命令。
+      if (envelope.baseRevision !== revision && !isHostDeferredFork(envelope)) {
         return {
           kind: "ack",
           remember: false,

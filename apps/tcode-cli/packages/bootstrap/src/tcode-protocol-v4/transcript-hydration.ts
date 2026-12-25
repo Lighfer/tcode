@@ -407,6 +407,7 @@ function inputIntentOfMessage(message: MessageWithParts): TurnInputIntentMetadat
       // 可见 text 是展示事实；goal 的 canonical objective 只能读取持久 intent.text，
       // 禁止从 `/goal replace ...` 文案再做大小写/关键字解析。
       text: value.text,
+      genUiContext: value.genUiContext,
       ...cloneInputPresentationMetadata(value),
       ...(value.modelSelection ? { modelSelection: value.modelSelection } : {}),
       ...(value.mode ? { mode: value.mode } : {}),
@@ -1005,13 +1006,8 @@ function hydratedModelKey(modelSelection: ModelSelection): string {
   return `${modelSelection.providerId}\u0000${modelSelection.modelId}\u0000${modelSelection.options?.reasoningLevel ?? ""}`;
 }
 
-function turnModelSelectionOfUserMessage(message: MessageWithParts): ModelSelection | null {
-  if (message.info.role !== "user") return null;
-  return message.info.modelSelection ?? null;
-}
-
-function assistantModelSelectionOf(message: MessageWithParts): ModelSelection | null {
-  if (message.info.role !== "assistant") return null;
+function turnModelSnapshot(message: MessageWithParts): ModelSelection | null {
+  if (message.info.role === "user") return message.info.modelSelection ?? null;
   if (message.info.semantics?.kind === "timeline_event") return null;
   if (!message.info.providerId || !message.info.modelId) return null;
   return {
@@ -1021,6 +1017,22 @@ function assistantModelSelectionOf(message: MessageWithParts): ModelSelection | 
       ? { options: { reasoningLevel: message.info.reasoningLevel } }
       : {}),
   };
+}
+
+function acceptedTurnModel(
+  message: MessageWithParts,
+  pending: HydratedTimelineModel | null,
+): HydratedTimelineModel | null {
+  const snapshot = turnModelSnapshot(message);
+  const model = snapshot ?? pending?.modelSelection;
+  if (!model) return null;
+  if (!snapshot) return pending;
+  // 只有特殊的子代理首轮需要保留“正在使用”语义；普通配置意图不能覆盖提交事实。
+  return pending?.previousModelSelection === null &&
+    pending.modelSelection.providerId === model.providerId &&
+    pending.modelSelection.modelId === model.modelId
+    ? { modelSelection: model, previousModelSelection: null }
+    : { modelSelection: model };
 }
 
 function modelChangeToModelOf(message: MessageWithParts): HydratedTimelineModel | null {
@@ -1565,14 +1577,13 @@ export function synthesizeEventsFromMessages(
         : {}),
     });
   };
-  const selectAcceptedTurnModel = (fallback: ModelSelection | null): void => {
-    const selected = pendingTimelineModel ?? (fallback ? { modelSelection: fallback } : null);
+  const selectAcceptedTurnModel = (message: MessageWithParts): void => {
+    const selected = acceptedTurnModel(message, pendingTimelineModel);
     pendingTimelineModel = null;
     selectTurnModel(selected);
   };
   const recordTimelineModel = (selection: HydratedTimelineModel): void => {
     pendingTimelineModel = selection;
-    selectTurnModel(selection);
   };
 
   const finishTurn = (input: {
@@ -1689,7 +1700,7 @@ export function synthesizeEventsFromMessages(
       lastTurnId = turnId;
       const launchText = textOfMessage(message.parts);
       const turnStartedAtMs = messageCreatedAtMs(message) ?? baseMs + seq;
-      selectAcceptedTurnModel(turnModelSelectionOfUserMessage(message));
+      selectAcceptedTurnModel(message);
       push(
         SessionEventType.TurnStarted,
         {
@@ -1742,7 +1753,7 @@ export function synthesizeEventsFromMessages(
         const turnId = `hydrate-turn-${turnNumber}`;
         lastTurnId = turnId;
         const turnStartedAtMs = messageCreatedAtMs(message) ?? baseMs + seq;
-        selectAcceptedTurnModel(turnModelSelectionOfUserMessage(message));
+        selectAcceptedTurnModel(message);
         push(
           SessionEventType.TurnStarted,
           {
@@ -1802,7 +1813,7 @@ export function synthesizeEventsFromMessages(
       const turnId = `hydrate-turn-${turnNumber}`;
       lastTurnId = turnId;
       const turnStartedAtMs = messageCreatedAtMs(message) ?? baseMs + seq;
-      selectAcceptedTurnModel(assistantModelSelectionOf(message));
+      selectAcceptedTurnModel(message);
       push(
         SessionEventType.TurnStarted,
         { turnNumber, input: "", inputVisibility: "model-only" },
@@ -1845,7 +1856,7 @@ export function synthesizeEventsFromMessages(
     const turnStartedAtMs = messageCreatedAtMs(message) ?? baseMs + seq;
     // timeline part 与下一个 accepted turn 之间可以夹着 legacy synthetic
     // context，不能靠「紧邻前一条」猜测；持有显式边界直到真正开轮。
-    selectAcceptedTurnModel(turnModelSelectionOfUserMessage(message));
+    selectAcceptedTurnModel(message);
     push(
       SessionEventType.TurnStarted,
       {

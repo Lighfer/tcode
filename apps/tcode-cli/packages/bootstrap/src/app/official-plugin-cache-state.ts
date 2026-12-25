@@ -27,8 +27,8 @@ export async function isSeedCurrent(
       // filesystem 以发布版本为准，兼容旧 marker 的 hash；SEA 继续验证内嵌资源摘要。
       (plugin.hash === undefined || marker.hash === plugin.hash) &&
       marker.pluginVersion === plugin.definition.version &&
-      // 修复原因：node-repl-host 的 server.js 内嵌不同流水线的 CUA Helper build id，
-      // 版本号却不变；只比版本会让升级后继续用旧 build id。
+      // node-repl-host 的 build-identity.json 同时记录 cuaHelperBuildId 与 server.js 的
+      // serverSha256；版本号不变时只比较版本会继续使用旧产物缓存。
       marker.buildIdentity === plugin.buildIdentity &&
       (await isSeedUsable(targetRoot, plugin.definition))
     );

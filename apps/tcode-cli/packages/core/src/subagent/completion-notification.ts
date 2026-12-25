@@ -1,9 +1,13 @@
 import type { ModelUsage } from "@tcode/contracts";
 import { formatTaskNotification } from "../runtime-task/notification.js";
 
-type LocalAgentTaskNotificationStatus = "completed" | "failed" | "stopped";
+/**
+ * parked：后台子代理 parked 时的中间通知，不是这次运行的终态（07-subagent.md「子代理自己的后台工作」）。
+ * 崩溃后的对账按 `<status>` 区分中间通知和终态通知。
+ */
+export type LocalAgentTaskNotificationStatus = "completed" | "failed" | "stopped" | "parked";
 
-interface LocalAgentTaskNotificationInput {
+export interface LocalAgentTaskNotificationInput {
   agentId: string;
   agentType: string;
   description: string;
@@ -31,12 +35,16 @@ export function formatLocalAgentTaskNotification(input: LocalAgentTaskNotificati
     taskId: input.agentId,
     taskType: "local_agent",
     toolUseId: input.parentToolCallId,
-    usage: {
-      durationMs: input.totalDurationMs,
-      modelUsage: input.usage,
-      toolUseCount: input.totalToolUseCount,
-      totalTokens: input.totalTokens,
-    },
+    // completed 与 parked（中间通知，统计到此为止）带 <usage>；failed / stopped 不带。
+    usage:
+      input.status === "completed" || input.status === "parked"
+        ? {
+            durationMs: input.totalDurationMs,
+            modelUsage: input.usage,
+            toolUseCount: input.totalToolUseCount,
+            totalTokens: input.totalTokens,
+          }
+        : undefined,
   });
 }
 

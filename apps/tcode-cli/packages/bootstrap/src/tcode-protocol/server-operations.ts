@@ -55,10 +55,12 @@ import {
   type TurnId,
   type UsageStorePort,
   type WorkspaceId,
+  WINDOWS_CMD_SHELL_DISPLAY_NAME,
 } from "@tcode/contracts";
 import {
   DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
   TCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
+  subagentRuntimeConfigSchema,
   tcodeProtocolErrorCodes,
   tcodeProtocolMethods,
   tcodeSessionCancelBackgroundTaskParamsSchema,
@@ -84,6 +86,7 @@ import {
   tcodeUsageStatsParamsSchema,
   tcodeWorkspaceGenerateTextParamsSchema,
   getConversationMessageProjectionPolicy,
+  type AppToolSearchMode,
   type TCodeSessionCreateParams,
   type TCodeDeliveryKind,
   type IntegratedTerminalShellSelection,
@@ -118,7 +121,7 @@ import {
   type TCodeProtocolSessionRecord,
   type TCodeProtocolToolInputTransmissionState,
 } from "./server-types.js";
-import { createConfig, resolvePath } from "@tcode/adapters/config";
+import { createConfig, resolveManagedWorktreeRoots, resolvePath } from "@tcode/adapters/config";
 import { mapSnapshotMessages } from "./mapper.js";
 import { ownershipWorkspaceRef, resolveResumeWorkspaceRef } from "./workspace.js";
 import { createWorkspaceTCodeApp } from "./workspace-model-runtime.js";
@@ -145,9 +148,11 @@ import {
 } from "../app/paths.js";
 import {
   collectSubagentChildSessionIds,
+  collectSubagentParentMessageIds,
   loadPreviousRuntimeRunMetadata,
   paginateEndedSubagents,
   projectSessionSubagents,
+  resolveSubagentLeftoverInput,
 } from "./subagent-session-query.js";
 import { runSessionModelConfigMutation } from "../tcode-protocol-v4/model-config-mutation.js";
 import {
@@ -182,8 +187,12 @@ interface SessionStartupPreferences {
   appControlEnabled?: boolean;
   additionalDirectories?: readonly string[];
   memoryEnabled: boolean;
+  subagentRuntimeConfigEnabled?: boolean;
   modelContextBudgetStrategy: TCodeModelContextBudgetStrategy;
   nativeSearchEnhancementsEnabled: boolean;
+  toolSearchMode: AppToolSearchMode;
+  totalTokensReminderEnabled: boolean;
+  agentAlwaysBackgroundEnabled: boolean;
   disabledWebTools: readonly string[];
   webFetchPrivateNetworkEnabled: boolean;
   resolveInitialBashShellSelection: () => Promise<ExecutionShellSelection | undefined>;
@@ -552,10 +561,24 @@ function mapProtocolPromptAttachment(attachment: unknown): TurnAttachment | unde
   // 这里在协议边界完成语义转换，避免把 renderer 的传输格式泄漏到 agent 内部。
   // 展示元信息（filename/mimeType/sizeBytes）在协议边界保真透传，
   // TurnStarted 事件与 v4 userInput row 的附件展示不再依赖 basename/扩展名推断。
+  const sourceKind = stringValue(record.sourceKind);
+  const fileSourceKind: "clipboard-text" | "topic-history" | undefined =
+    kind === "file" && (sourceKind === "clipboard-text" || sourceKind === "topic-history")
+      ? sourceKind
+      : undefined;
+  const messageCount =
+    kind === "file" &&
+    typeof record.messageCount === "number" &&
+    Number.isInteger(record.messageCount) &&
+    record.messageCount >= 0
+      ? record.messageCount
+      : undefined;
   const displayMeta = {
     filename,
     ...(mimeType ? { mimeType } : {}),
     ...(typeof record.sizeBytes === "number" ? { sizeBytes: record.sizeBytes } : {}),
+    ...(fileSourceKind ? { sourceKind: fileSourceKind } : {}),
+    ...(messageCount !== undefined ? { messageCount } : {}),
   };
   if (isPdf) {
     if (localPath) {
@@ -608,9 +631,6 @@ function mapProtocolPromptAttachment(attachment: unknown): TurnAttachment | unde
     if (localPath) {
       return {
         path: localPath,
-        ...(kind === "file" && stringValue(record.sourceKind) === "clipboard-text"
-          ? { sourceKind: "clipboard-text" as const }
-          : {}),
         type: "file",
         ...displayMeta,
       };
@@ -1583,11 +1603,15 @@ export async function activateSessionRuntime(
   // V4 历史会话冷订阅只传 sessionId 时按存储重建：远端会话若仅用目录重建 workspace，
   // identity 会退化成 path key，无法命中按 workspaceID 隔离的 provider registry。
   // Host 携带本地 workspace 时只取它的身份，执行路径仍用存储的 cwd（受管 worktree 任务）。
-  const workspace = resolveResumeWorkspaceRef(params.workspace, {
-    ...(session.workspaceID ? { workspaceID: String(session.workspaceID) } : {}),
-    ...(session.path ? { path: session.path } : {}),
-    directory: session.directory,
-  });
+  const workspace = resolveResumeWorkspaceRef(
+    params.workspace,
+    {
+      ...(session.workspaceID ? { workspaceID: String(session.workspaceID) } : {}),
+      ...(session.path ? { path: session.path } : {}),
+      directory: session.directory,
+    },
+    { managedRoots: await resolveManagedWorktreeRoots(context.deps.env) },
+  );
   const ownershipWorkspace = ownershipWorkspaceRef(workspace);
   // 受管 worktree 目录被删除后，createTCodeApp 无法再读取 .git 反向解析源仓库；
   // 仅当已落盘 session.projectID 与协议归属目录一致时才透传兜底，不影响普通目录 cwd 回退。
@@ -1799,12 +1823,14 @@ export async function listSessionSubagents(
   context: TCodeProtocolAgentServerContext,
   rawParams: unknown,
   persistedMessages?: MessageWithParts[],
+  includeAllEnded = false,
 ) {
   const params = parseParams(tcodeSessionSubagentsParamsSchema, rawParams ?? {});
   const store = context.deps.sessionStore;
   const liveParent = context.sessions.get(params.sessionId);
   if (!store) {
     return {
+      parentMessageIdsByChildId: undefined as Record<string, string[]> | undefined,
       revision: liveParent?.stateRevision ?? 0,
       childSessionIds: [],
       running: [],
@@ -1864,13 +1890,14 @@ export async function listSessionSubagents(
   const parentProjection = liveParent
     ? await liveParent.app.runtime.getProjection().catch(() => undefined)
     : undefined;
-  const runtimeStartedAt = performance.timeOrigin;
+  // 遗留判断按父会话 runtime 的登记表，而不是进程启动时间；同一进程重建 runtime 时
+  // 按进程启动时间会漏判上一代遗留。
+  const leftoverInput = resolveSubagentLeftoverInput(liveParent?.app.runtime);
   const previousRuntimeRunMetadata = parentSession
     ? await loadPreviousRuntimeRunMetadata({
         parentSession,
         messages,
         parentEvents,
-        runtimeStartedAt,
         // 与 create-app 写入时同一目录规则；只有 launch ACK 不带 output_file 时才解析配置。
         resolveOutputRootDir: () => {
           try {
@@ -1904,7 +1931,7 @@ export async function listSessionSubagents(
     ),
     ...(parentProjection ? { parentProjection } : {}),
     ...(parentEvents.length > 0 ? { parentEvents } : {}),
-    runtimeStartedAt,
+    ...leftoverInput,
     previousRuntimeRunMetadata,
   });
   const ended = paginateEndedSubagents(projection.ended, {
@@ -1912,13 +1939,22 @@ export async function listSessionSubagents(
     limit: params.endedLimit,
   });
   return {
+    ...(includeAllEnded
+      ? {
+          parentMessageIdsByChildId: collectSubagentParentMessageIds(
+            parentSession ?? undefined,
+            messages,
+            parentEvents,
+          ),
+        }
+      : {}),
     revision: projection.revision,
     childSessionIds: persistedChildren.map((entry) => entry.childSessionId),
     running: projection.running,
     ended: {
       total: projection.ended.length,
-      items: ended.items,
-      ...(ended.nextCursor ? { nextCursor: ended.nextCursor } : {}),
+      items: includeAllEnded ? projection.ended : ended.items,
+      ...(!includeAllEnded && ended.nextCursor ? { nextCursor: ended.nextCursor } : {}),
     },
   };
 }
@@ -1987,6 +2023,7 @@ export async function readSession(context: TCodeProtocolAgentServerContext, rawP
   });
   record.deliveryKind = params.deliveryKind ?? record.deliveryKind;
   return await snapshot(context, record, undefined, {
+    contentProfile: params.contentProfile,
     messageLimit: params.messageLimit,
     modelAvailability: "current",
   });
@@ -2210,6 +2247,7 @@ export async function sendPrompt(context: TCodeProtocolAgentServerContext, rawPa
           },
           {
             text: params.content,
+            inputSyntax: "legacy",
             requestedDelivery: "startNow",
             modelSelection: admittedModelSelection,
           },
@@ -2538,10 +2576,14 @@ export async function registerForkedSession(
       taskType: forkedSession.taskType,
       // 子会话属于父会话的 workspace；执行路径取子会话持久化的 cwd。fork 到受管 worktree
       // 时两者不同，普通 fork 下与父路径相同。
-      workspace: resolveResumeWorkspaceRef(record.workspace, {
-        ...(forkedSession.path ? { path: forkedSession.path } : {}),
-        directory: forkedSession.directory,
-      }),
+      workspace: resolveResumeWorkspaceRef(
+        record.workspace,
+        {
+          ...(forkedSession.path ? { path: forkedSession.path } : {}),
+          directory: forkedSession.directory,
+        },
+        { managedRoots: await resolveManagedWorktreeRoots(context.deps.env) },
+      ),
     },
     fork.forkedSessionId as SessionId,
     true,
@@ -3447,7 +3489,7 @@ function integratedTerminalShellToExecutionSelection(
   }
   return {
     display: {
-      name: selection.dialect === "git-bash" ? "Git Bash" : "CMD",
+      name: selection.dialect === "git-bash" ? "Git Bash" : WINDOWS_CMD_SHELL_DISPLAY_NAME,
     },
     dialect: selection.dialect,
     id: selection.id,
@@ -3457,16 +3499,18 @@ function integratedTerminalShellToExecutionSelection(
   };
 }
 
-function resolveProtocolBashShellSelection(
+async function resolveProtocolBashShellSelection(
   context: TCodeProtocolAgentServerContext,
   selection: IntegratedTerminalShellSelection | undefined,
-): ExecutionShellSelection {
+): Promise<ExecutionShellSelection> {
   const configuredSelection = integratedTerminalShellToExecutionSelection(selection);
-  return resolveEffectiveBashShellSelection({
-    env: context.deps.env ?? process.env,
-    override: configuredSelection,
-    platform: context.deps.platform ?? process.platform,
-  }).selection;
+  return (
+    await resolveEffectiveBashShellSelection({
+      env: context.deps.env ?? process.env,
+      override: configuredSelection,
+      platform: context.deps.platform ?? process.platform,
+    })
+  ).selection;
 }
 
 async function requestSessionRuntimePreferences(
@@ -3545,6 +3589,9 @@ async function requestSessionRuntimePreferences(
         memoryEnabled: false,
         modelContextBudgetStrategy: DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
         nativeSearchEnhancementsEnabled: true,
+        toolSearchMode: "off",
+        totalTokensReminderEnabled: false,
+        agentAlwaysBackgroundEnabled: true,
         webFetchEnabled: false,
         webFetchPrivateNetworkEnabled: false,
         webSearchEnabled: false,
@@ -3568,8 +3615,12 @@ async function resolveSessionStartupPreferences(
       appControlEnabled: source.parent.appControlEnabled === true,
       additionalDirectories: source.parent.additionalDirectories,
       memoryEnabled: source.parent.memoryEnabled,
+      subagentRuntimeConfigEnabled: source.parent.subagentRuntimeConfigEnabled,
       modelContextBudgetStrategy: DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
       nativeSearchEnhancementsEnabled: source.parent.nativeSearchEnhancementsEnabled,
+      toolSearchMode: source.parent.toolSearchMode,
+      totalTokensReminderEnabled: source.parent.totalTokensReminderEnabled,
+      agentAlwaysBackgroundEnabled: source.parent.agentAlwaysBackgroundEnabled,
       disabledWebTools: source.parent.disabledWebTools,
       webFetchPrivateNetworkEnabled: source.parent.webFetchPrivateNetworkEnabled,
       resolveInitialBashShellSelection: async () => inheritedShellSelection,
@@ -3592,8 +3643,12 @@ async function resolveSessionStartupPreferences(
     appControlEnabled: runtimePreferences.appControlEnabled === true,
     additionalDirectories: runtimePreferences.additionalDirectories,
     memoryEnabled: runtimePreferences.memoryEnabled,
+    subagentRuntimeConfigEnabled: runtimePreferences.subagentRuntimeConfigEnabled,
     modelContextBudgetStrategy: DEFAULT_TCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
     nativeSearchEnhancementsEnabled: runtimePreferences.nativeSearchEnhancementsEnabled,
+    toolSearchMode: runtimePreferences.toolSearchMode,
+    totalTokensReminderEnabled: runtimePreferences.totalTokensReminderEnabled,
+    agentAlwaysBackgroundEnabled: runtimePreferences.agentAlwaysBackgroundEnabled,
     disabledWebTools: resolveDisabledWebTools(runtimePreferences),
     webFetchPrivateNetworkEnabled: runtimePreferences.webFetchPrivateNetworkEnabled,
     resolveInitialBashShellSelection: async () => {
@@ -3730,6 +3785,9 @@ async function createRecord(
         startupPreferences.disabledWebTools,
       ),
       nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
+      toolSearch: { mode: startupPreferences.toolSearchMode },
+      totalTokensReminder: { enabled: startupPreferences.totalTokensReminderEnabled },
+      subagents: { alwaysBackground: startupPreferences.agentAlwaysBackgroundEnabled },
       // “允许网页抓取访问本机和内网”随 session 创建/恢复固定，子代理通过 runtimeConfig 沿用。
       webFetchPrivateNetworkEnabled: startupPreferences.webFetchPrivateNetworkEnabled,
       modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
@@ -3802,6 +3860,25 @@ async function createRecord(
       ? { offPeakPort: createProtocolOffPeakPort(context, () => ownSessionRecord) }
       : {}),
     resolveInitialBashShellSelection: startupPreferences.resolveInitialBashShellSelection,
+    ...(startupPreferences.subagentRuntimeConfigEnabled
+      ? {
+          readSubagentRuntimeConfig: async ({ signal, traceContext }) => {
+            signal.throwIfAborted();
+            const result = await context.requestClient(
+              tcodeProtocolMethods.subagentsReadRuntimeConfig,
+              { sessionId, ...(context.sessionWorkspaceRoutingEnabled ? { workspace } : {}) },
+              subagentRuntimeConfigSchema,
+              {
+                signal,
+                timeoutMs: TCODE_SESSION_RUNTIME_PREFERENCES_REQUEST_TIMEOUT_MS,
+                trace: { traceId: traceContext.traceId },
+              },
+            );
+            signal.throwIfAborted();
+            return result;
+          },
+        }
+      : {}),
     // browser-use：agent.browsers.* 经此把命令转成 interaction/browserExecute 反向请求。
     browserControlPort: createProtocolBrowserControlBroker(context),
     // Protocol server 是受信任的 Desktop/Web/Mobile Host；灰度开关由这里显式注入，
@@ -3831,8 +3908,12 @@ async function createRecord(
     eventStore,
     additionalDirectories: params.additionalDirectories ?? startupPreferences.additionalDirectories,
     memoryEnabled: startupPreferences.memoryEnabled,
+    subagentRuntimeConfigEnabled: startupPreferences.subagentRuntimeConfigEnabled,
     modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
     nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
+    toolSearchMode: startupPreferences.toolSearchMode,
+    totalTokensReminderEnabled: startupPreferences.totalTokensReminderEnabled,
+    agentAlwaysBackgroundEnabled: startupPreferences.agentAlwaysBackgroundEnabled,
     disabledWebTools: startupPreferences.disabledWebTools,
     webFetchPrivateNetworkEnabled: startupPreferences.webFetchPrivateNetworkEnabled,
     ...(parentSessionId ? { parentSessionId } : {}),
@@ -3918,6 +3999,7 @@ async function snapshot(
   record: TCodeProtocolSessionRecord,
   knownSession?: SessionInfo | null,
   options: {
+    contentProfile?: "full" | "index";
     messageLimit?: number;
     modelAvailability?: "all" | "current";
   } = {},
@@ -3930,6 +4012,7 @@ async function snapshotWithDiagnostics(
   record: TCodeProtocolSessionRecord,
   knownSession?: SessionInfo | null,
   options: {
+    contentProfile?: "full" | "index";
     messageLimit?: number;
     modelAvailability?: "all" | "current";
   } = {},
@@ -3970,7 +4053,9 @@ async function snapshotWithDiagnostics(
     measureSnapshotPhase("eventSeq", () =>
       getProtocolEventSeq(context, record, record.deliveryKind),
     ),
-    measureSnapshotPhase("persistedMessages", () => readSessionMessages(context, record)),
+    measureSnapshotPhase("persistedMessages", () =>
+      readSessionMessages(context, record, options.contentProfile),
+    ),
     knownSession === undefined
       ? measureSnapshotPhase("persistedSession", () =>
           getPersistedSession(context, record.app.sessionId),
@@ -4196,10 +4281,12 @@ function limitMessages<T>(messages: T[], limit?: number): T[] {
 async function readSessionMessages(
   context: TCodeProtocolAgentServerContext,
   record: TCodeProtocolSessionRecord,
+  contentProfile?: "full" | "index",
 ) {
   if (!context.deps.sessionStore) return [];
   return await context.deps.sessionStore.messages({
     sessionID: record.app.sessionId as SessionId,
+    ...(contentProfile ? { contentProfile } : {}),
   });
 }
 

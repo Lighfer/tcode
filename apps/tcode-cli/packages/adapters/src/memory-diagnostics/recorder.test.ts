@@ -39,9 +39,9 @@ const metadata = {
 function fixture(measure: () => number = () => 0, heapUsed = 50) {
   let now = 0;
   const profiler = {
-    start: vi.fn(async () => {}),
-    read: vi.fn(async () => profile),
-    reset: vi.fn(async () => {}),
+    start: vi.fn(async () => 0),
+    read: vi.fn(async () => ({ ...profile, durationMs: 0 })),
+    reset: vi.fn(async () => 0),
     dispose: vi.fn(),
   };
   const write = vi.fn(async (_record: CliMemoryDiagnostic) => {});
@@ -120,6 +120,7 @@ describe("bounded CLI memory evidence", () => {
     await f.recorder.start();
     f.profiler.read.mockResolvedValueOnce({
       ...profile,
+      durationMs: 0,
       head: {
         ...profile.head,
         children: Array.from({ length: 4100 }, () => profile.head.children[0]),
@@ -137,7 +138,7 @@ describe("bounded CLI memory evidence", () => {
     await f.recorder.start();
     f.profiler.read.mockImplementationOnce(async () => {
       elapsed = 30;
-      return profile;
+      return { ...profile, durationMs: 30 };
     });
     await f.recorder.sample();
     await f.recorder.sample();

@@ -13,9 +13,12 @@ import {
   DefaultRuntimeConfig,
   createWorkspaceHookBundleSnapshot,
 } from "@tcode/contracts";
+import { remoteWorkspaceTrustIdentity } from "@tcode/shared";
 import {
   buildWorkspaceHookBundleSnapshot,
+  readWorkspaceHookScriptStates,
   resolveWorkspaceHookRuntimeRoot,
+  type WorkspaceHookScriptState,
   type WorkspaceHookRuntimeRoot,
 } from "@tcode/shared/workspace-hook-discovery";
 import { createConfigPort } from "./index.js";
@@ -48,6 +51,7 @@ export type { McpServerConfigSource };
 
 export {
   classifyLocalSessionDirectory,
+  resolveManagedWorktreeRoots,
   resolveTCodeDataBaseDir,
   resolveWorkspaceHookTrustIdentityForWorkspace,
   type LocalSessionDirectoryRelation,
@@ -210,7 +214,13 @@ export async function createConfigWithPluginMigrations(
     else enabledPlugins[VISUALIZE_PLUGIN_ID] = enabled;
     file.config = { ...file.config, plugins: { ...file.config.plugins, enabledPlugins } };
   }
-  return assembleConfig(options, sources);
+  // Hook Trust 绑定入口脚本内容（docs/specs/workspace-hook-trust.md D24）：读文件是异步 IO，
+  // 只能在这个异步入口完成。Runtime 会话只走本入口；同步 createConfig 的入口记为 unverifiable。
+  const workspaceHookScriptStates = await readWorkspaceHookScriptStates({
+    workspacePath: resolve(options.workingDirectory ?? process.cwd()),
+    sources: sources.discoveredProjectConfigs.hookCandidates,
+  });
+  return assembleConfig(options, sources, workspaceHookScriptStates);
 }
 
 /**
@@ -227,7 +237,11 @@ export function createConfig(options: ConfigFactoryOptions = {}): ConfigResult {
   return assembleConfig(options, loadConfigSources(options));
 }
 
-function assembleConfig(options: ConfigFactoryOptions, sources: LoadedConfigSources): ConfigResult {
+function assembleConfig(
+  options: ConfigFactoryOptions,
+  sources: LoadedConfigSources,
+  workspaceHookScriptStates?: ReadonlyMap<string, WorkspaceHookScriptState>,
+): ConfigResult {
   const { userConfigResult, discoveredProjectConfigs } = sources;
   // 1. System defaults
   const configs: ReturnType<typeof createPrioritizedConfig>[] = [
@@ -305,14 +319,18 @@ function assembleConfig(options: ConfigFactoryOptions, sources: LoadedConfigSour
     options.cliOverrides?.hooks,
   ]);
   const workspacePath = resolve(options.workingDirectory ?? process.cwd());
+  const fallbackIdentity = options.workspaceIdentity?.trim();
   const workspaceHookSnapshotData = buildWorkspaceHookBundleSnapshot({
+    // 未经解析的 identity 与共享 resolver 同一规则：远程保留 host 命名空间、路径取执行目录，
+    // 其他自报 identity 忽略。
     workspaceIdentity:
       options.workspaceHookTrustIdentity?.trim() ||
-      options.workspaceIdentity?.trim() ||
+      (fallbackIdentity && remoteWorkspaceTrustIdentity(fallbackIdentity, workspacePath)) ||
       workspacePath,
     workspacePath,
     sources: projectSummary.hookCandidates,
     runtimeRoot: workspaceHookRuntimeRoot,
+    ...(workspaceHookScriptStates ? { scriptStates: workspaceHookScriptStates } : {}),
   });
   const workspaceHookSnapshot = workspaceHookSnapshotData
     ? createWorkspaceHookBundleSnapshot(workspaceHookSnapshotData)
@@ -416,7 +434,8 @@ function resolvePluginConfigSources(input: {
   return {
     dirs: {
       user: input.userConfig.plugins?.dirs ?? [],
-      workspace: input.projectConfig.plugins?.dirs ?? [],
+      // 项目目录只是待信任候选；config.plugins.dirs 不含它们，发现时按信任记录准入。
+      workspace: [...new Set(input.projectFiles.flatMap((file) => file.pluginDirCandidates ?? []))],
     },
     enabled,
     marketplaces,

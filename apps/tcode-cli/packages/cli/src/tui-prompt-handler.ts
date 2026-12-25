@@ -1,9 +1,11 @@
+import type { ToolSearchMode } from "@tcode/contracts";
 import { getDefaultConfigPath, updateUiLocaleInFileConfig } from "@tcode/adapters/config";
 import type { SessionEvent } from "@tcode/contracts";
 import type { TCodeAppOptions } from "@tcode/bootstrap";
 import { DEFAULT_LOCALE, type SupportedLocale } from "@tcode/i18n";
 import type { TuiRequestPermission } from "@tcode/tui";
 import type { GlobalOptions } from "@tcode/shared-types";
+import type { DynamicWorkflowMode } from "@tcode/shared";
 import { createCommandCenter, parseSlashCommand } from "./command-center.js";
 import type { CommandCenterApp } from "./command-center.js";
 import { resolveDisplayLocale } from "./locale.js";
@@ -38,6 +40,7 @@ import {
 } from "./tui-command-state.js";
 import { createTuiModelAvailabilityChecker } from "./tui-login-state.js";
 import { withTuiMetadata } from "./tui-submit-metadata.js";
+import { DEFAULT_CLI_WORKFLOW_MODE, resolveWorkflowModeRuntimeConfig } from "./workflow-mode.js";
 import type {
   CliModeState,
   CliPermissionMode,
@@ -57,8 +60,13 @@ export function createTuiSubmitPrompt(
   startupLocale: SupportedLocale = DEFAULT_LOCALE,
   toolDisallowlist?: readonly string[],
   forceMcs = false,
+  toolsearchMode: ToolSearchMode = "off",
   browserUse?: GlobalOptions["browserUse"],
   browserExecutable?: GlobalOptions["browserExecutable"],
+  workflowMode: DynamicWorkflowMode = DEFAULT_CLI_WORKFLOW_MODE,
+  totalTokensReminder = false,
+  agentAlwaysBackground = true,
+  browserState?: GlobalOptions["browserState"],
 ): TuiPromptHandler {
   let app: Awaited<ReturnType<NonNullable<RunDependencies["createTCodeApp"]>>> | undefined;
   let activeUiLocale = uiLocale;
@@ -70,8 +78,9 @@ export function createTuiSubmitPrompt(
     object,
     NonNullable<ReturnType<typeof createCliHeadlessBrowserRuntime>>
   >();
-  // 审批入口由 TUI 挂载时登记、卸载时注销，不随单次提交切换：
-  // 通知驱动的回合和 CreateSession 建的后台会话也走同一个审批队列。
+  // Bug 根因：审批入口原先只在单次 submitPrompt/sendInput 调用内有效，调用结束即恢复为空；
+  // 通知驱动的回合和 CreateSession 建的后台会话在这之外询问，只能被 fail closed 拒绝。
+  // 现在由 TUI 挂载时登记、卸载时注销，入口只有这一个 owner，不再按提交切换。
   let registeredRequestPermission: TuiRequestPermission | undefined;
   const cleanupTimeoutMs = Math.max(
     1,
@@ -143,14 +152,22 @@ export function createTuiSubmitPrompt(
       sessionId,
       workingDirectory,
     } = await prepareTuiAppRuntime(deps, version, request, processRuntime);
-    const browserRuntime = createCliHeadlessBrowserRuntime({ browserExecutable, browserUse }, deps);
+    const providerEndpointRoutingPort = processRuntime.providerEndpointRoutingPort;
+    const browserRuntime = createCliHeadlessBrowserRuntime(
+      { browserExecutable, browserState, browserUse },
+      deps,
+    );
     let createdApp: Awaited<ReturnType<NonNullable<RunDependencies["createTCodeApp"]>>>;
     try {
       createdApp = await createAppFactory({
+        modelSelectionMode: "cli-default",
         standaloneSessionControl: true,
+        // TUI 交互入口：首个请求不等全部 MCP server；prompt 命令等其他入口保持默认 blocking。
+        mcpStartupPolicy: "background",
         browserControlPort: browserRuntime?.browserControlPort,
         env: appEnv,
         projectConfigPath: deps.projectConfigPath,
+        ...(providerEndpointRoutingPort ? { providerEndpointRoutingPort } : {}),
         providerRegistry: providerRegistryRuntime.runtime.registryService,
         configuredDefaultModelSelection,
         ...(providerRegistryRuntime.providerRuntimeHeadersPort
@@ -162,7 +179,12 @@ export function createTuiSubmitPrompt(
         runtimeConfig: {
           ...(modeState.override ? { mode: modeState.override } : {}),
           ...(toolDisallowlist ? { toolDisallowlist } : {}),
+          toolSearch: { mode: toolsearchMode },
+          totalTokensReminder: { enabled: totalTokensReminder },
+          subagents: { alwaysBackground: agentAlwaysBackground },
           ...(forceMcs ? { midConversationSystem: { mode: "force" as const } } : {}),
+          // 首个 app 与 /new、/resume、fork 都经这里创建，mode 因此在进程内一致。
+          ...resolveWorkflowModeRuntimeConfig(workflowMode),
           modelStreaming: "on",
           titleGeneration: TUI_TITLE_GENERATION_CONFIG,
           workingDirectory,
@@ -302,6 +324,7 @@ export function createTuiSubmitPrompt(
       };
     },
     setMode: setCliMode,
+    workflowMode,
   });
 
   const submitPrompt: TuiPromptHandler = async (input, options) => {

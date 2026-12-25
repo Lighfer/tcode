@@ -49,6 +49,7 @@ import type {
 } from "../types.js";
 import {
   createRuntimeUserEntry,
+  attachGenUiContext,
   realUserRuntimeMetadata,
   type RuntimeMessageEntry,
 } from "../../agent/message-history.js";
@@ -1073,6 +1074,7 @@ export async function emitModeChanged(
 export async function drainPendingInput(
   this: AgentRuntimeInternal,
   options: {
+    abortSignal: AbortSignal;
     activeTurn: ActiveTurnSteeringState;
     events: SessionEvent[];
     traceContext: TraceContext;
@@ -1132,10 +1134,14 @@ async function drainPendingInputUnlocked(
     // 投递语义缺省按 queue（排队消费=独立轮）；guide 由 v4 命令面
     // 按 inputRouting 显式标注。落到持久 metadata 供冷恢复还原同一切分。
     const delivery = pendingInput.delivery ?? "queue";
+    // 与首轮同一个取消信号：读附件、取 PDF 页数都能随本轮一起取消。
     const resolvedAttachments = await resolveTurnAttachments(pendingInput.attachments, {
+      abortSignal: options.abortSignal,
       artifactStore: this.artifactStore,
       fileSystemPort: this.fileSystemPort,
       imageProcessorPort: this.imageProcessorPort,
+      logger: this.logger,
+      pdfDocumentPort: this.pdfDocumentPort,
       sessionId: this.sessionId,
       traceContext: drainTraceContext,
       turnId: options.activeTurn.turnId,
@@ -1154,12 +1160,13 @@ async function drainPendingInputUnlocked(
       delivery === "guide" && !pendingInput.source && !pendingInput.attachments?.length
         ? parseRuntimeInputPresentation(pendingInput.inputPresentation)
         : undefined;
-    const runtimeEntry = createRuntimeUserEntry(
-      buildUserContentFromTurn(pendingInput.input, resolvedAttachments),
-      runtimeInputMetadata(inputPresentation) ?? realUserRuntimeMetadata(),
+    const runtimeEntry = attachGenUiContext(
+      createRuntimeUserEntry(
+        buildUserContentFromTurn(pendingInput.input, resolvedAttachments),
+        runtimeInputMetadata(inputPresentation) ?? realUserRuntimeMetadata(),
+      ),
+      pendingInput.intent?.genUiContext,
     );
-    this.messageHistory.addEntries([runtimeEntry]);
-    runtimeEntries.push(runtimeEntry);
     await this.persistUserPrompt(
       messageId,
       pendingInput.input,
@@ -1175,13 +1182,25 @@ async function drainPendingInputUnlocked(
         intent: pendingInput.intent,
       },
     );
-    messageIds.push(messageId);
+    // 写库成功后才进入内存历史。
+    // 修复原因：先进内存历史时，写库失败的 guide 仍在队列里，下一轮请求却已经带着它；
+    // 用户继续队列后，模型会看到它两次，冷恢复后又只剩一次。
+    // 修复原因：历史只给自己的副本记时间，交给本轮请求的这一份没有时间；不带展示标记的 Guide
+    // 是静默段的锚点，没有时间时本轮再也不发静默提醒，冷恢复后却会发。先记时间，两边同一份。
+    const entry = {
+      ...runtimeEntry,
+      time: this.now().getTime(),
+    };
+    this.messageHistory.addEntries([entry]);
+    runtimeEntries.push(entry);
+    // 按原始来源判断；附件会省略展示标记，不能把合成消息误当成用户输入。
     if (
-      this.mcpToolsRegistered &&
+      this.mcpTrustAdmissionRead &&
       runtimeInputMetadata(inputPresentation)?.source !== "legacy_synthetic"
     ) {
       await refreshWorkspaceTrustAdmission(this, drainTraceContext);
     }
+    messageIds.push(messageId);
     drainedInputs.push({
       pendingInputId: pendingInput.id,
       messageId,

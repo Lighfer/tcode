@@ -10,6 +10,7 @@ import type {
   PluginDiagnostic,
   PluginManifest,
   PluginStoreListing,
+  PluginStoreRegion,
 } from "@tcode/contracts";
 import {
   isOfficialMarketplaceId,
@@ -59,6 +60,7 @@ import {
   type InstalledPluginsState,
   type RejectedInstalledPluginRecord,
 } from "./installed-state.js";
+export { normalizeInstalledPluginsState };
 import { applyNetworkEgressEnv } from "../network/subprocess-env.js";
 import { createNodeWebFetchHttpClientAdapter } from "../http/index.js";
 import {
@@ -435,12 +437,19 @@ function shouldRewriteOfficialMarketplaceSource(record: KnownMarketplaceRecord):
 
 export async function ensureMarketplaceManifestAvailable(input: {
   marketplace: string;
+  pluginName?: string;
   signal?: AbortSignal;
   storageRoot: string;
 }): Promise<KnownMarketplaceRecord | null> {
   throwIfPluginOperationAborted(input.signal);
   await ensureDefaultPluginMarketplaces(input.storageRoot);
-  if (loadMarketplaceManifestSync(input.storageRoot, input.marketplace)) {
+  const manifest = loadMarketplaceManifestSync(input.storageRoot, input.marketplace);
+  // 内置分片也会生成目录文件；安装前须确认目标条目存在，否则按已登记来源补齐目录。
+  if (
+    manifest &&
+    (input.pluginName === undefined ||
+      manifest.plugins.some((entry) => entry.name === input.pluginName))
+  ) {
     return (
       loadKnownMarketplacesSync(input.storageRoot).find(
         (record) => record.id === input.marketplace,
@@ -933,24 +942,26 @@ function partitionStoredRecords(
   );
 }
 
+/** 安装记录对应的插件根目录：记录没有 installPath 时按缓存目录规则推出。启动与实时清单共用。 */
+export function installedPluginPath(storageRoot: string, record: InstalledPluginRecord): string {
+  return (
+    record.installPath ||
+    getPluginCacheDir(storageRoot, record.marketplace, record.name, record.version)
+  );
+}
+
 export function resolveInstalledPluginRoot(
   storageRoot: string,
   record: InstalledPluginRecord,
 ): string {
-  const root =
-    record.installPath ||
-    getPluginCacheDir(storageRoot, record.marketplace, record.name, record.version);
-  return recoverAtomicTargetSync(root);
+  return recoverAtomicTargetSync(installedPluginPath(storageRoot, record));
 }
 
 export async function resolveInstalledPluginRootAsync(
   storageRoot: string,
   record: InstalledPluginRecord,
 ): Promise<string> {
-  const root =
-    record.installPath ||
-    getPluginCacheDir(storageRoot, record.marketplace, record.name, record.version);
-  return resolveAtomicReadPath(root);
+  return resolveAtomicReadPath(installedPluginPath(storageRoot, record));
 }
 
 export async function installMarketplacePlugin(input: {
@@ -964,6 +975,7 @@ export async function installMarketplacePlugin(input: {
 }): Promise<MarketplaceInstallResult> {
   await ensureMarketplaceManifestAvailable({
     marketplace: input.marketplace,
+    pluginName: input.name,
     signal: input.signal,
     storageRoot: input.storageRoot,
   });
@@ -1916,7 +1928,8 @@ function createManifestFromMarketplaceEntry(
   delete raw.examplePrompts;
   delete raw.examplePrompts_i18n;
   delete raw.requiresPaidPlan;
-  // 扩展摘要也是目录层的信息，不是清单的 extension 键。
+  delete raw.regions;
+  // 扩展摘要也是目录层的信息（docs/plugins/plugin-publishing.md §4.2），不是清单的 extension 键。
   delete raw.extensionSummary;
   return {
     ...raw,

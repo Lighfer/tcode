@@ -14,6 +14,7 @@ import {
   measureSessionData,
   purgeSessionData,
   previewSessionDeletion,
+  previewSessionDeletions,
   executeSessionDeletion,
 } from "./session-data/index.js";
 import { querySessionDebug } from "./session-debug.js";
@@ -88,6 +89,7 @@ import {
   resetPluginConfig,
   restoreBuiltinPlugin,
   setPluginEnabled,
+  setPluginWorkspaceTrust,
   uninstallPlugin,
   updatePlugin,
   updatePluginMarketplace,
@@ -492,6 +494,7 @@ export class TCodeProtocolAgentServer {
     let releaseResidencyOperation: (() => void) | undefined;
     const deletionRequest =
       request.method === V4_METHODS.sessionDeletionPreview ||
+      request.method === V4_METHODS.sessionDeletionPreviewBatch ||
       request.method === V4_METHODS.sessionDeletionExecute;
     const requestSessionIds = deletionRequest ? [] : collectResidencySessionIds(request.params);
     const requestCounts = (this.context.sessionRequestCounts ??= new Map<string, number>());
@@ -514,10 +517,7 @@ export class TCodeProtocolAgentServer {
       }
       // 等待维护门期间进程可能已关闭；迟到请求不能再访问即将释放的 SQLite 或重建实例。
       this.runtimeResources.assertServing();
-      if (
-        request.method !== V4_METHODS.sessionDeletionPreview &&
-        request.method !== V4_METHODS.sessionDeletionExecute
-      ) {
+      if (!deletionRequest) {
         for (const id of collectResidencySessionIds(request.params)) {
           await this.context.deps.sessionStore?.assertSessionNotDeleting?.(id as SessionId);
         }
@@ -560,6 +560,8 @@ export class TCodeProtocolAgentServer {
       // 项目数据彻底删除：不经 v4Gateway 会话投影，直接操作本进程的 store 与会话注册表。
       case V4_METHODS.sessionDeletionPreview:
         return previewSessionDeletion(this.context, request.params);
+      case V4_METHODS.sessionDeletionPreviewBatch:
+        return previewSessionDeletions(this.context, request.params);
       case V4_METHODS.sessionDeletionExecute:
         return executeSessionDeletion(this.context, request.params);
       case V4_METHODS.sessionDataMeasure:
@@ -720,6 +722,8 @@ export class TCodeProtocolAgentServer {
         return await this.withPluginOperationSignal(request, (signal) =>
           setPluginEnabled(this.context, request.params, signal),
         );
+      case tcodeProtocolMethods.pluginsWorkspaceTrust:
+        return await setPluginWorkspaceTrust(this.context, request.params);
       case tcodeProtocolMethods.pluginsOverview:
         return await getPluginsOverview(this.context, request.params);
       case tcodeProtocolMethods.processChildProcesses:
@@ -740,6 +744,7 @@ export class TCodeProtocolAgentServer {
         }
         return {
           independentPlanState: true,
+          genUiContext: true,
           sessionLifecycleWorkspace: true,
           sessionDirectorySource: true,
           sessionWorkspaceRouting: true,

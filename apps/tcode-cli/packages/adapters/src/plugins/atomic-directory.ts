@@ -9,13 +9,19 @@ import {
   atomicProcessOwnerId,
   getAtomicRecoveryPaths,
   pathExists,
+  readAtomicTarget,
   readStandaloneAtomicFile,
   recoverAtomicTargetSync,
   resolveAtomicReadPath,
   type AtomicTransactionRecordV2,
 } from "./atomic-recovery.js";
 
-export { readStandaloneAtomicFile, recoverAtomicTargetSync, resolveAtomicReadPath };
+export {
+  readAtomicTarget,
+  readStandaloneAtomicFile,
+  recoverAtomicTargetSync,
+  resolveAtomicReadPath,
+};
 
 export interface ActivateDirectoryAtomicallyInput {
   authorityPath?: string;

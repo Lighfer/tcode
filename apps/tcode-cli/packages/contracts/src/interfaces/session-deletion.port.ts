@@ -8,6 +8,7 @@ export interface SessionDeletionReference {
 }
 
 export interface SessionDeletionSnapshot {
+  ownerProjectPath?: string;
   workspacePath?: string;
   workspaceIdentity?: string;
   revision: string;
@@ -19,4 +20,14 @@ export interface SessionDeletionSnapshot {
   pendingWork: boolean;
   deleting: boolean;
   completed: boolean;
+}
+
+/**
+ * scanArtifactReferences=false：调用方已确认 owned tree 没有 artifact 文件，跳过引用扫描
+ * （删除凭据仍有保留附件时照样扫描）。缺省为 true。预检、执行与写锁内复检必须传同一判定。
+ */
+export interface SessionDeletionInspectOptions {
+  /** Project path proven at deletion admission; persisted in the purge receipt. */
+  verifiedProjectPath?: string;
+  scanArtifactReferences?: boolean;
 }

@@ -21,7 +21,7 @@ interface ExecFileFailure extends Error {
 // 找到的 git 在进程内复用；没找到不记住，装好 git 后下一次读取就能用上。
 let gitExecutable: Promise<string | undefined> | undefined;
 
-function resolveGitExecutable(): Promise<string | undefined> {
+export function resolveGitExecutable(): Promise<string | undefined> {
   // 查找不会失败：唯一会抛错的进程目录读取只在相对条目上发生，读不到就跳过该条目。
   gitExecutable ??= findExecutableOnPath(GIT_COMMAND, process.env).then((found) => {
     if (found === undefined) gitExecutable = undefined;
@@ -35,24 +35,29 @@ export async function execGitNoThrow(
   args: string[],
   workingDirectory: string,
   signal: AbortSignal | undefined,
+  extraConfigPairs: ReadonlyArray<readonly [string, string]> = [],
 ): Promise<GitCommandResult> {
   const executable = await resolveGitExecutable();
   // 没找到 git 与 git 无法启动相同：没有退出码，输出为空。
   if (executable === undefined) return { code: undefined, stderr: "", stdout: "" };
   try {
     // 修复原因：自动 git 不是工具调用，不经过权限判定。原来按裸名执行并继承全部环境，Windows 会运行
-    // 工作区里的 git.exe；仓库配置的 fsmonitor、hooks 等会被执行；继承的 GIT_DIR 会让快照读另一个
+    // 工作区里的 git.exe；仓库配置的 fsmonitor、hooks、filter 等会被执行；继承的 GIT_DIR 会让快照读另一个
     // 仓库。现在用 PATH 上的绝对路径，每条命令带固定的配置覆盖和环境。
-    const result = await execFile(executable, automaticGitArgs(args), {
-      cwd: workingDirectory,
-      encoding: "utf8",
-      env: automaticGitEnv(process.env),
-      maxBuffer: DEFAULT_COMMAND_MAX_BUFFER_BYTES,
-      // 请求取消时 git 立即结束，不必等到 3 秒超时。
-      signal,
-      timeout: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
-      windowsHide: true,
-    });
+    const result = await execFile(
+      executable,
+      automaticGitArgs(args, process.platform, extraConfigPairs),
+      {
+        cwd: workingDirectory,
+        encoding: "utf8",
+        env: automaticGitEnv(process.env, process.platform, extraConfigPairs),
+        maxBuffer: DEFAULT_COMMAND_MAX_BUFFER_BYTES,
+        // 请求取消时 git 立即结束，不必等到 3 秒超时。
+        signal,
+        timeout: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+        windowsHide: true,
+      },
+    );
     return {
       code: 0,
       stderr: outputToString(result.stderr),
@@ -184,21 +189,39 @@ function nullDevice(platform: NodeJS.Platform): string {
   return platform === "win32" ? WINDOWS_NULL_DEVICE : POSIX_NULL_DEVICE;
 }
 
-/** 自动 git 命令的完整参数：配置覆盖在前，命令在后。 */
+/** 自动 git 命令的完整参数：配置覆盖在前，命令在后。含 `=` 的键只通过 GIT_CONFIG_COUNT 传递，避免 `-c` 按首个 `=` 误切。 */
 function automaticGitArgs(
   args: readonly string[],
   platform: NodeJS.Platform = process.platform,
+  extraConfigPairs: ReadonlyArray<readonly [string, string]> = [],
 ): string[] {
-  return [...automaticGitConfig(platform).args, ...args];
+  const extraArgs = extraConfigPairs
+    .filter(([key]) => !key.includes("="))
+    .flatMap(([key, value]) => ["-c", `${key}=${value}`]);
+  return [...automaticGitConfig(platform).args, ...extraArgs, ...args];
 }
 
 /** 自动 git 命令的环境：去掉继承的仓库与配置选择变量，加上固定的安全变量和配置镜像。 */
 export function automaticGitEnv(
   baseEnv: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
+  extraConfigPairs: ReadonlyArray<readonly [string, string]> = [],
 ): NodeJS.ProcessEnv {
   const mirrored = automaticGitConfig(platform).env;
-  const setKeys = new Set([...Object.keys(GIT_CONTEXT_ENV), ...Object.keys(mirrored)]);
+  const baseCount = Number.parseInt(mirrored.GIT_CONFIG_COUNT ?? "0", 10);
+  const configEnv: Record<string, string> =
+    extraConfigPairs.length === 0
+      ? { ...mirrored }
+      : {
+          ...mirrored,
+          GIT_CONFIG_COUNT: String(baseCount + extraConfigPairs.length),
+        };
+  extraConfigPairs.forEach(([key, value], offset) => {
+    const index = baseCount + offset;
+    configEnv[`GIT_CONFIG_KEY_${index}`] = key;
+    configEnv[`GIT_CONFIG_VALUE_${index}`] = value;
+  });
+  const setKeys = new Set([...Object.keys(GIT_CONTEXT_ENV), ...Object.keys(configEnv)]);
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     const upper = key.toUpperCase();
@@ -207,7 +230,7 @@ export function automaticGitEnv(
     if (INHERITED_GIT_ENV.has(upper) || INHERITED_GIT_CONFIG_ENTRY.test(key) || replaced) continue;
     env[key] = value;
   }
-  Object.assign(env, GIT_CONTEXT_ENV, mirrored);
+  Object.assign(env, GIT_CONTEXT_ENV, configEnv);
   env.GIT_PROXY_COMMAND = baseEnv.GIT_PROXY_COMMAND ?? "";
   // Windows 上变量名不分大小写；其他系统只处理名为 PATH 的变量。
   for (const key of Object.keys(env)) {
@@ -309,4 +332,26 @@ function outputToString(output: Buffer | string | undefined): string {
     return output;
   }
   return output?.toString("utf8") ?? "";
+}
+
+/** 读取 Git 版本，用于判断是否支持通过 GIT_CONFIG_COUNT 传递含 `=` 的 filter 配置键。 */
+export async function readGitVersionOutput(
+  executable: string,
+  workingDirectory: string,
+  signal: AbortSignal | undefined,
+): Promise<string> {
+  try {
+    const result = await execFile(executable, ["--version"], {
+      cwd: workingDirectory,
+      encoding: "utf8",
+      env: automaticGitEnv(process.env),
+      maxBuffer: DEFAULT_COMMAND_MAX_BUFFER_BYTES,
+      signal,
+      timeout: DEFAULT_GIT_COMMAND_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    return outputToString(result.stdout);
+  } catch {
+    return "";
+  }
 }

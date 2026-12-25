@@ -60,6 +60,19 @@
           }
         ]
       }
+    },
+    {
+      "files": ["src/engine/engine.ts"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 401,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
     }
   ]
 }

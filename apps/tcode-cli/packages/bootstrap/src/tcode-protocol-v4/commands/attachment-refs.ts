@@ -28,7 +28,8 @@ function displayMetaOf(
     filename: ref.fileName,
     mimeType: ref.mime,
     sizeBytes: ref.bytes,
-    ...(ref.sourceKind ? { sourceKind: ref.sourceKind, messageCount: ref.messageCount } : {}),
+    ...(ref.sourceKind ? { sourceKind: ref.sourceKind } : {}),
+    ...(ref.messageCount !== undefined ? { messageCount: ref.messageCount } : {}),
   };
 }
 

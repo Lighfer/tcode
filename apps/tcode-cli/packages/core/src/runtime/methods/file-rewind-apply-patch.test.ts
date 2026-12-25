@@ -94,6 +94,8 @@ async function applyPatchAndCheckpoint(
     workspaceRoot: WORKSPACE_ROOT,
     rootTraceContext: { traceId: "trace_rewind_test" },
     fileSystemPort: fs.port,
+    currentTurnFileChanges: new Map(),
+    activeTurn: undefined,
     artifactStore: {
       async readToolResultArtifact({ uri }: { uri: string }) {
         assert.equal(uri, SNAPSHOT_REF);

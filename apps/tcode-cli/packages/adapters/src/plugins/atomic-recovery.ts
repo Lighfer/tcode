@@ -248,3 +248,90 @@ export async function resolveAtomicReadPath(targetPath: string): Promise<string>
   // 恢复内部会再检查一次活跃事务：异步检查之后才启动的 writer 不会被抢走 backup。
   return recoverAtomicTargetSync(targetPath);
 }
+
+type AtomicGeneration = Pick<
+  AtomicTransactionRecordV2,
+  "authorityPath" | "hadTarget" | "mode" | "transactionId"
+>;
+
+/** 两个读取入口各自收集的磁盘事实。 */
+interface AtomicTargetFacts {
+  /** 本进程登记的活跃事务，否则为磁盘上的 v2 事务记录。 */
+  generation?: AtomicGeneration;
+  /** 事务仍由本进程或另一个存活进程持有。 */
+  live: boolean;
+  /** coordinated 事务的 transactionId 已写入权威状态。 */
+  committed: boolean;
+  targetExists: boolean;
+  backupExists: boolean;
+}
+
+interface AtomicTargetDecision {
+  /** 已提交的一代当前所在位置。 */
+  read: "target" | "backup";
+  /** 读的是 target，且没有仍在进行的未提交事务；只有 stable 的 target 可作为执行根。 */
+  stable: boolean;
+  /** 事务无人持有时的修复动作，只由同步恢复入口执行。 */
+  repair: "none" | "restore_backup" | "drop_backup" | "drop_target";
+}
+
+/** 同步恢复与异步只读入口共用的原子事务状态判定。 */
+function decideAtomicState(facts: AtomicTargetFacts): AtomicTargetDecision {
+  const { generation, live, committed, targetExists, backupExists } = facts;
+  const repair = (action: AtomicTargetDecision["repair"]) => (live ? "none" : action);
+  if (committed) {
+    if (targetExists || !backupExists)
+      return {
+        read: "target",
+        stable: true,
+        repair: repair(backupExists ? "drop_backup" : "none"),
+      };
+    return { read: "backup", stable: false, repair: repair("restore_backup") };
+  }
+  if (live || generation?.mode === "coordinated") {
+    if (backupExists) return { read: "backup", stable: false, repair: repair("restore_backup") };
+    if (generation?.hadTarget || !targetExists)
+      return { read: "target", stable: !live, repair: "none" };
+    return { read: "backup", stable: false, repair: repair("drop_target") };
+  }
+  if (targetExists || !backupExists)
+    return { read: "target", stable: true, repair: backupExists ? "drop_backup" : "none" };
+  return { read: "backup", stable: false, repair: "restore_backup" };
+}
+
+/** 异步 discovery 只选择已提交的一代；事务清理仍归安装/恢复所有者。 */
+export async function readAtomicTarget(targetPath: string): Promise<{
+  path: string;
+  stable: boolean;
+  files: string[];
+}> {
+  const { backupPath, transactionPath } = getAtomicRecoveryPaths(targetPath);
+  const files = [transactionPath];
+  const transaction = await readFile(transactionPath, "utf8")
+    .then((text) => parseAtomicTransaction(JSON.parse(text)))
+    .catch(() => undefined);
+  const active = activeAtomicTargets.get(resolve(targetPath));
+  const generation = active ?? (transaction?.version === 2 ? transaction : undefined);
+  let committed = false;
+  if (generation?.mode === "coordinated" && generation.authorityPath) {
+    const authority = await readAtomicTarget(generation.authorityPath);
+    files.push(generation.authorityPath, ...authority.files);
+    committed = await readFile(authority.path, "utf8")
+      .then((text) => containsTransaction(JSON.parse(text), generation.transactionId))
+      .catch(() => false);
+  }
+  const decision = decideAtomicState({
+    generation,
+    live:
+      Boolean(active) || (transaction?.version === 2 && isAtomicTransactionOwnerAlive(transaction)),
+    committed,
+    targetExists: await pathExists(targetPath),
+    backupExists: await pathExists(backupPath),
+  });
+  // backup 仅是提交前的读取视图，不能成为 cwd、环境变量或命令中的执行根。
+  return {
+    path: decision.read === "backup" ? backupPath : targetPath,
+    stable: decision.stable,
+    files,
+  };
+}

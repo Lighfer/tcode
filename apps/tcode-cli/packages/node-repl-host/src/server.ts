@@ -37,7 +37,6 @@ import {
   type NodeReplCuaBrokerConnection,
 } from "./cua-bridge.js";
 import { createNodeReplCuaBroker } from "./cua-broker.js";
-import { createNoProgressGuard } from "./no-progress-guard.js";
 import {
   isDirectMcpEntrypoint,
   installNodeReplProcessGuards,
@@ -183,12 +182,9 @@ export function createNodeReplMcpRuntime(
     cuaRuntime?: ComputerUseRuntime;
     /** TCode 主进程浏览器 broker 的地址和 token；默认从环境变量读取（测试注入假 broker）。 */
     browserBrokerUpstream?: NodeReplBrowserBrokerUpstream;
-    writeStderr?: (text: string) => void;
   } = {},
 ): NodeReplMcpRuntime {
   const executeJs = input.executeJs ?? executeJsInWorker;
-  const writeStderr = input.writeStderr ?? ((text: string) => void process.stderr.write(text));
-  const noProgressGuard = createNoProgressGuard();
   const cuaRuntime = input.cuaRuntime ?? captureComputerUseRuntimeFromEnvironment();
   // 本次调用的可信事实只由主线程的两个 broker 记进账本（20-node-repl-call-ledger.md）。
   const ledger = createNodeReplCallLedger();
@@ -272,16 +268,7 @@ export function createNodeReplMcpRuntime(
                 }
               : {}),
           });
-          const result = toMcpRunResult(run, call.facts);
-          const hint = noProgressGuard.observe({ requestMeta, code: args.code, result });
-          if (hint) {
-            result.content.push({ type: "text", text: hint.text });
-            writeStderr(
-              `[node_repl] no-progress hint kind=${hint.kind} count=${hint.count} ` +
-                `session=${String(requestMeta.session_id)} turn=${String(requestMeta.turn_id)}\n`,
-            );
-          }
-          return result;
+          return toMcpRunResult(run, call.facts);
         } finally {
           call.close();
           activeCalls.delete(callController);

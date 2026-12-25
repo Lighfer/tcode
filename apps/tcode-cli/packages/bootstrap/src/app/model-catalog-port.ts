@@ -42,45 +42,48 @@ export function createModelCatalogPort(deps: ModelCatalogPortDeps): ModelCatalog
       const view = deps.registry.getView();
       const current = deps.currentSelection();
       return view.providers.flatMap((provider) =>
-        provider.models.map((model): ModelCatalogEntry => {
-          const reasoning = model.config.optionSpecs.reasoningLevel;
-          // 档位表**复制**而不是原样递出：注册表的 values 是 readonly 视图的一部分，
-          // 端口契约给的是一个普通可读数组，让调用方拿到一份不会随注册表变动的副本。
-          const reasoningLevels = [...reasoning.values];
-          // 默认档位 = 最后一档，与 provider-registry-selection.ts 的 `toModelOption`
-          // （GUI picker 的 `reasoning.defaultLevel`）**同一条规则**。两处给出不同的默认，
-          // 就会出现「picker 里默认 high、`subagent_model` 不写档位时默认 low」这种只有用户
-          // 会发现的偏差。没有档位的模型整个字段缺席（空数组 + 无默认）。
-          const defaultReasoningLevel = reasoning.values.at(-1);
-          const contextWindow = model.config.properties.contextWindow;
-          // `providerName` 在注册表里是 `string | null | undefined`（config-service.ts 把空串
-          // 归一成 `null`），而端口契约上是 `string | undefined`。三种「没名字」在这里合成
-          // **一个**答案：键缺席。绝不放一个 `null` 或空串过去——它会原样印进 ListModels 的
-          // 那一行，而读侧要的是「没取过名字就退回 providerId」。
-          const providerLabel = provider.providerName?.trim();
-          return {
-            providerId: provider.providerId,
-            modelId: model.modelId,
-            // provider 的人类可读名；没取过就缺席（读侧退回 providerId），不在这里兜成
-            // providerId——那会让「有没有取过名字」这件事在端口上消失。
-            ...(providerLabel ? { providerLabel } : {}),
-            reasoningLevels,
-            ...(defaultReasoningLevel === undefined ? {} : { defaultReasoningLevel }),
-            ...(contextWindow === undefined ? {} : { contextWindow }),
-            // 身份两段相等即当前选择；options 不是身份的一部分（与 workflow-actor-model.ts
-            // 的 pin 比对同一条判据）。整张表至多一条为真。
-            current:
-              current !== undefined &&
-              current.providerId === provider.providerId &&
-              current.modelId === model.modelId,
-            // `disabledReason` 刻意**恒缺席**：本宿主今天没有这条事实的来源。GUI 的模型列表
-            // 走同一份注册表（listRegistryBackedModels → toModelOption），那条路也从不写这个
-            // 字段；`registry.validateSelection()` 也不是来源——我们枚举的每一条都来自注册表
-            // 视图本身，按构造必然校验通过。仓库里唯一产出 disabledReason 的地方在
-            // packages/services 的桌面端 legacy 配置迁移里，够不到这份注册表。将来真有了
-            // 「配了但不可用」的判据（缺密钥、被策略禁用），补在这里即可，端口契约不用动。
-          };
-        }),
+        // 隐藏 Provider 的模型不属于当前可选目录；不暴露给子代理默认规则或工具解析。
+        provider.config.visibility === "hidden"
+          ? []
+          : provider.models.map((model): ModelCatalogEntry => {
+              const reasoning = model.config.optionSpecs.reasoningLevel;
+              // 档位表**复制**而不是原样递出：注册表的 values 是 readonly 视图的一部分，
+              // 端口契约给的是一个普通可读数组，让调用方拿到一份不会随注册表变动的副本。
+              const reasoningLevels = [...reasoning.values];
+              // 默认档位 = 最后一档，与 provider-registry-selection.ts 的 `toModelOption`
+              // （GUI picker 的 `reasoning.defaultLevel`）**同一条规则**。两处给出不同的默认，
+              // 就会出现「picker 里默认 high、`subagent_model` 不写档位时默认 low」这种只有用户
+              // 会发现的偏差。没有档位的模型整个字段缺席（空数组 + 无默认）。
+              const defaultReasoningLevel = reasoning.values.at(-1);
+              const contextWindow = model.config.properties.contextWindow;
+              // `providerName` 在注册表里是 `string | null | undefined`（config-service.ts 把空串
+              // 归一成 `null`），而端口契约上是 `string | undefined`。三种「没名字」在这里合成
+              // **一个**答案：键缺席。绝不放一个 `null` 或空串过去——它会原样印进 ListModels 的
+              // 那一行，而读侧要的是「没取过名字就退回 providerId」。
+              const providerLabel = provider.providerName?.trim();
+              return {
+                providerId: provider.providerId,
+                modelId: model.modelId,
+                // provider 的人类可读名；没取过就缺席（读侧退回 providerId），不在这里兜成
+                // providerId——那会让「有没有取过名字」这件事在端口上消失。
+                ...(providerLabel ? { providerLabel } : {}),
+                reasoningLevels,
+                ...(defaultReasoningLevel === undefined ? {} : { defaultReasoningLevel }),
+                ...(contextWindow === undefined ? {} : { contextWindow }),
+                // 身份两段相等即当前选择；options 不是身份的一部分（与 workflow-actor-model.ts
+                // 的 pin 比对同一条判据）。整张表至多一条为真。
+                current:
+                  current !== undefined &&
+                  current.providerId === provider.providerId &&
+                  current.modelId === model.modelId,
+                // `disabledReason` 刻意**恒缺席**：本宿主今天没有这条事实的来源。GUI 的模型列表
+                // 走同一份注册表（listRegistryBackedModels → toModelOption），那条路也从不写这个
+                // 字段；`registry.validateSelection()` 也不是来源——我们枚举的每一条都来自注册表
+                // 视图本身，按构造必然校验通过。仓库里唯一产出 disabledReason 的地方在
+                // packages/services 的桌面端 legacy 配置迁移里，够不到这份注册表。将来真有了
+                // 「配了但不可用」的判据（缺密钥、被策略禁用），补在这里即可，端口契约不用动。
+              };
+            }),
       );
     },
   };

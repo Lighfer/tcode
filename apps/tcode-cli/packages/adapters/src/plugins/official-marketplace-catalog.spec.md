@@ -31,10 +31,11 @@
 ## 原版文档与技能创建插件
 
 - 用户已确认持有官方商业授权。文档内容取自官方 ZCode 3.14.4 Windows 发行包中的 documents/pdf/presentations/spreadsheets 0.1.7，
-  完整保留四类技能、路由、参考、生成/编辑/检查脚本、visual-judge 和各技能的 LICENSE.txt；发布为聚合的 `document-skills`。
+  完整保留四类技能、路由、参考、生成/编辑/检查脚本和各技能的 LICENSE.txt；发布为兼容聚合入口 `document-skills`。
   额外提供同名技能/命令作为路由入口，不能只有商店卡片而没有实际功能。原版 `skill-creator` 0.1.0 保留完整正文。
 - 发布元数据作者为 TCode；上游来源登记为 ZCode，来源清单记录原安装包与逐文件 SHA256。许可证原文不改写；
-  产品路径 `.zcode` 适配为 `.tcode`，visual-judge 使用当前配置的模型，不绑定已下线的官方账号。
+  产品路径 `.zcode` 适配为 `.tcode`，不绑定已下线的官方账号。v4.2.0 同步后办公四插件不再分发 visual-judge 子代理，
+  演示文稿视觉检查由当前 Agent 直接查看本地渲染图完成。
 - 原版技能自动下载/安装 Python、Node、字体、LibreOffice 与浏览器的路径关闭，环境检查只报告本地能力与缺项。
   PDF 工具的 `env.fix` 和缺少 pypdf 的自动安装也必须在调用包管理器前拒绝。Node/Python 脚本不自动安装依赖。
   本地依赖由离线安装或管理员提供的内网资源准备；不能把宿主已安装依赖当作干净 Sandbox 的运行证据。
@@ -83,6 +84,7 @@ Hub 记录的补种与改写由 `reconcileHubMarketplaceRecord` 完成。
 - 用户仍可添加个人 git/URL 市场，供后续自建仓库接入
 - Hub 上发布的插件可在商店安装；包被篡改或替换后旧清单的下载被拒绝
 - 商店与插件详情中所有用户可见的随包内置插件的开发者显示 `TCode`；内部宿主无用户管理入口
+
 # Hub 官方镜像兼容
 
 官方远端目录仍不由客户端读取。Hub 的官方镜像条目属于 `tcode-hub` 市场，本地内置市场保持 bundled。

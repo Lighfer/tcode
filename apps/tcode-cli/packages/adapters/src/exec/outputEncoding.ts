@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import iconv from "iconv-lite";
+import { resolveWindowsComSpec } from "./windows-executable.js";
 
 const WINDOWS_OUTPUT_ENCODING_OVERRIDE_ENV = "TCODE_WINDOWS_OUTPUT_ENCODING";
 const PYTHON_UTF8_ENV_PATCH = {
@@ -208,6 +209,7 @@ function readWindowsActiveCodePageEncoding(
   env: NodeJS.ProcessEnv,
   onDiagnostic?: (diagnostic: ExecutionOutputEncodingDiagnostic) => void,
 ): string | null {
+  const comSpec = resolveWindowsComSpec(env);
   try {
     const systemRoot = getEnvValue(env, "SystemRoot", "win32") ?? process.env.SystemRoot;
     if (!systemRoot || !win32.isAbsolute(systemRoot)) {

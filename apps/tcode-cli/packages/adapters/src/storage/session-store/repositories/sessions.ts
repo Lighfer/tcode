@@ -29,10 +29,11 @@ export function createSession(db: DatabaseSync, input: CreateSessionInput): Sess
         title, title_source, title_message_id, version,
         share_url, summary_additions, summary_deletions, summary_files, summary_diffs,
         revert, permission, time_created, time_updated, time_title_updated,
-        time_compacting, time_archived
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, null, null, ?, ?, ?, ?, null, null)
+        time_compacting, time_archived, owner_project_path
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, null, null, ?, ?, ?, ?, null, null, ?)
       on conflict(id) do update set
         project_id = excluded.project_id,
+        owner_project_path = coalesce(session.owner_project_path, excluded.owner_project_path),
         workspace_id = excluded.workspace_id,
         parent_id = excluded.parent_id,
         trace_id = coalesce(session.trace_id, excluded.trace_id),
@@ -68,15 +69,13 @@ export function createSession(db: DatabaseSync, input: CreateSessionInput): Sess
     timeCreated,
     timeUpdated,
     input.titleSource || input.titleMessageID ? timeUpdated : null,
+    input.ownerProjectPath ?? null,
   );
 
   return mustGetSession(db, input.id);
 }
 
-export async function updateSession(
-  db: DatabaseSync,
-  input: UpdateSessionInput,
-): Promise<SessionInfo> {
+export function updateSession(db: DatabaseSync, input: UpdateSessionInput): SessionInfo {
   const fields: string[] = [];
   const values: SQLInputValue[] = [];
   const set = (column: string, value: SQLInputValue | undefined) => {
@@ -438,6 +437,7 @@ function mustGetSession(db: DatabaseSync, sessionID: SessionId): SessionInfo {
 
 export {
   inspectSessionDeletion,
+  inspectSessionDeletions,
   beginSessionDeletion,
   completeSessionDeletion,
 } from "./session-deletion.js";

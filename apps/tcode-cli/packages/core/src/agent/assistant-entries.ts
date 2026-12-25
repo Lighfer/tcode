@@ -47,6 +47,9 @@ export function cloneHistoryToolCall(call: ToolCallInput): ToolCallInput {
     id: call.id,
     name: call.name,
     input: call.input,
+    ...(call.modelCallWrapper ? { modelCallWrapper: call.modelCallWrapper } : {}),
+    // Gemini 签名属于模型历史，live 与冷恢复都要带上。
+    ...(call.providerReplay ? { providerReplay: call.providerReplay } : {}),
   };
 }
 
@@ -185,9 +188,8 @@ function createOrderedAssistantEntry(
 function cloneOrderedContentBlock(
   block: ModelReasoningContentBlock | ModelTextContentBlock,
 ): ModelReasoningContentBlock | ModelTextContentBlock {
-  return block.type === "reasoning"
-    ? cloneReasoningBlock(block)
-    : { type: "text", text: block.text, blockIndex: block.blockIndex };
+  // 文字块的字段都属于模型历史（含 Gemini 签名 providerReplay），整体浅拷贝。
+  return block.type === "reasoning" ? cloneReasoningBlock(block) : { ...block };
 }
 
 function cloneOrderedToolCall(call: ToolCallInput): ToolCallInput {

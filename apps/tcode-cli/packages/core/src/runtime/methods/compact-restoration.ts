@@ -61,7 +61,11 @@ export async function prepareCompactRestoration(
     input.preservedEntries,
     input.agentListingTools ?? runtime.getTools(input.model),
   );
-  const skillsListingEntry = collectSkillsListing(runtime, input.preservedEntries);
+  const skillsListingEntry = collectSkillsListing(
+    runtime,
+    input.preservedEntries,
+    input.agentListingTools ?? runtime.getTools(input.model),
+  );
   const leadingReminderEntries =
     input.preservedEntries.length > 0
       ? buildCompactLeadingAnnouncements(
